@@ -64,7 +64,7 @@ fn shown(runtime: &crate::Runtime) -> String {
         .flat_map(|row| &row.elements)
         .find_map(|element| match element {
             rot_scene::game_ui::UiElement::Text { id, value } if id == "play-text" => {
-                Some(ui.text(id, value).to_owned())
+                Some(ui.text(id, value).into_owned())
             }
             _ => None,
         })
@@ -179,4 +179,320 @@ fn a_language_chosen_in_a_tick_that_errors_is_not_saved() {
     assert!(runtime.flush_saves().is_empty());
     let next = start(&menu(None), session(Some(&store)));
     assert_eq!(shown(&next), "Play");
+}
+
+fn tagged() -> Arc<StringTable> {
+    Arc::new(
+        StringTable::parse("key,en,fr,ja\nmenu.play,Play,Jouer,プレイ\nmenu.quit,Quit,,\n")
+            .unwrap(),
+    )
+}
+
+fn settings(default: Option<&str>, fallback: Option<&str>) -> LocalizationSettings {
+    LocalizationSettings {
+        default_language: default.map(Into::into),
+        fallback_language: fallback.map(Into::into),
+        ..Default::default()
+    }
+}
+
+/// A session over the tagged table with the project's settings and the
+/// system's languages passed in as data.
+fn localized(settings: &LocalizationSettings, system: &[&str]) -> SceneSession {
+    let table = tagged();
+    let columns = table.languages.clone();
+    SceneSession::new(Vec::new(), "locale-table".into())
+        .with_string_table(table)
+        .with_localization(
+            settings,
+            &columns,
+            system.iter().map(|name| (*name).to_owned()).collect(),
+        )
+}
+
+#[test]
+fn a_game_starts_in_the_matching_system_language_then_the_default() {
+    let unset = settings(None, None);
+    assert_eq!(shown(&start(&menu(None), localized(&unset, &[]))), "Play");
+    assert_eq!(
+        shown(&start(&menu(None), localized(&unset, &["fr_CA.UTF-8"]))),
+        "Jouer"
+    );
+    assert_eq!(
+        shown(&start(&menu(None), localized(&unset, &["de", "ja_JP"]))),
+        "プレイ"
+    );
+    let french = settings(Some("fr"), None);
+    assert_eq!(shown(&start(&menu(None), localized(&french, &[]))), "Jouer");
+    assert_eq!(
+        shown(&start(&menu(None), localized(&french, &["de"]))),
+        "Jouer"
+    );
+    assert_eq!(
+        shown(&start(&menu(None), localized(&french, &["en-GB"]))),
+        "Play"
+    );
+    // A default that is not a column starts in the first column.
+    let missing = settings(Some("de"), Some("de"));
+    assert_eq!(shown(&start(&menu(None), localized(&missing, &[]))), "Play");
+}
+
+#[test]
+fn a_saved_choice_wins_over_the_system_and_the_default() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = SaveStore::for_game(&temp.path().canonicalize().unwrap(), "Locale").unwrap();
+    let chooser = menu(Some(
+        r#"return { on_start = function(_, _, host) host.locale.set("en") end }"#,
+    ));
+    let french = settings(Some("fr"), None);
+    let first = start(
+        &chooser,
+        localized(&french, &["ja"]).with_save_store(store.clone()),
+    );
+    assert!(first.flush_saves().is_empty());
+    for system in [&[][..], &["ja"], &["fr"]] {
+        let next = start(
+            &menu(None),
+            localized(&french, system).with_save_store(store.clone()),
+        );
+        assert_eq!(shown(&next), "Play", "{system:?}");
+    }
+    // A language kept across Reset also wins over the system.
+    let kept = start(&menu(None), localized(&french, &["ja"]).with_language("en"));
+    assert_eq!(shown(&kept), "Play");
+}
+
+#[test]
+fn the_fallback_language_fills_keys_the_shown_language_lacks() {
+    let scene = menu(Some(
+        r#"return { on_start = function(_, _, host)
+            host.log(tostring(host.locale.text("menu.quit")))
+            host.locale.add("en", { ["menu.help"] = "Help" })
+            host.log(tostring(host.locale.text("menu.help")))
+            host.locale.set("")
+            host.log(tostring(host.locale.text("menu.quit")))
+        end }"#,
+    ));
+    let logs = |runtime: &crate::Runtime| {
+        runtime
+            .script_logs()
+            .iter()
+            .map(|log| log.message.clone())
+            .collect::<Vec<_>>()
+    };
+    let with = start(&scene, localized(&settings(Some("fr"), Some("en")), &[]));
+    assert_eq!(logs(&with), ["Quit", "Help", "nil"]);
+    let without = start(&scene, localized(&settings(Some("fr"), None), &[]));
+    assert_eq!(logs(&without), ["nil", "nil", "nil"]);
+    // The Canvas shows the fallback's string for a key the language lacks.
+    let quit = |runtime: &crate::Runtime| {
+        runtime
+            .draw_frame()
+            .ui()
+            .unwrap()
+            .strings
+            .get("menu.quit")
+            .cloned()
+    };
+    let with = start(
+        &menu(None),
+        localized(&settings(Some("fr"), Some("en")), &[]),
+    );
+    assert_eq!(quit(&with).as_deref(), Some("Quit"));
+    assert_eq!(shown(&with), "Jouer");
+    let without = start(&menu(None), localized(&settings(Some("fr"), None), &[]));
+    assert_eq!(quit(&without), None);
+}
+
+#[test]
+fn host_locale_system_returns_what_the_host_read_and_nothing_otherwise() {
+    let scene = menu(Some(
+        r#"return { on_start = function(_, _, host)
+            host.log(table.concat(host.locale.system(), " ") .. "|" .. #host.locale.system())
+        end }"#,
+    ));
+    let read = |session| start(&scene, session).script_logs()[0].message.clone();
+    assert_eq!(
+        read(localized(&settings(None, None), &["pt_BR", "en"])),
+        "pt_BR en|2"
+    );
+    assert_eq!(read(localized(&settings(None, None), &[])), "|0");
+    // A run whose host passes no system languages, such as a Play Check or
+    // the Build's check run, never sees the machine's.
+    assert_eq!(read(session(None)), "|0");
+}
+
+use rot_scene::localization::LocalizationSettings;
+
+fn valued() -> SceneSession {
+    let table = Arc::new(
+        StringTable::parse(
+            "key,en,fr\nmenu.play,Play {name},Jouer {name}\nbroken,Hello {name,Salut\n",
+        )
+        .unwrap(),
+    );
+    SceneSession::new(Vec::new(), "locale-table".into()).with_string_table(table)
+}
+
+fn messages(runtime: &crate::Runtime) -> Vec<(crate::ScriptLogLevel, String)> {
+    runtime
+        .script_logs()
+        .iter()
+        .map(|log| (log.level, log.message.clone()))
+        .collect()
+}
+
+#[test]
+fn host_locale_format_fills_places_and_reports_each_problem_once() {
+    use crate::ScriptLogLevel::{Info, Warning};
+    let scene = menu(Some(
+        r#"return { on_start = function(_, _, host)
+            host.log(host.locale.format("menu.play", { name = "Ada" }))
+            host.log(host.locale.format("menu.play", {}))
+            host.log(host.locale.format("menu.play"))
+            host.log(host.locale.format("broken", { name = "Ada" }))
+            host.log(host.locale.format("broken", { name = "Ada" }))
+            host.log(tostring(host.locale.format("menu.none", {})))
+            host.locale.set("fr")
+            host.log(host.locale.format("menu.play", { name = 7 }))
+        end }"#,
+    ));
+    let logs = messages(&start(&scene, valued()));
+    let info = |text: &str| (Info, text.to_owned());
+    assert_eq!(
+        logs,
+        [
+            info("Play Ada"),
+            (Warning, "String menu.play (en): no value for {name}".into()),
+            info("Play {name}"),
+            info("Play {name}"),
+            (Warning, "String broken (en): a { is not closed".into()),
+            info("Hello {name"),
+            info("Hello {name"),
+            info("nil"),
+            info("Jouer 7"),
+        ]
+    );
+    // Values a script gives wrongly are the script's error.
+    for (values, error) in [
+        (r#"{ [1] = "x" }"#, "Value names must be strings"),
+        (r#"{ name = {} }"#, "must be a string or a finite number"),
+        (r#"{ ["a b"] = 1 }"#, "must be 1 to 64 letters"),
+        ("{ name = 0/0 }", "must be a string or a finite number"),
+    ] {
+        let scene = menu(Some(&format!(
+            r#"return {{ on_start = function(_, _, host)
+                host.locale.format("menu.play", {values})
+            end }}"#
+        )));
+        let failure = Engine::new(Limits::default())
+            .unwrap()
+            .reset_component_with_session(&scene, 0, false, valued())
+            .map(|_| ())
+            .expect_err("bad values fail");
+        assert!(failure.to_string().contains(error), "{failure}");
+    }
+}
+
+#[test]
+fn a_keyed_text_shows_its_string_with_values_in_each_language() {
+    let scene = menu(Some(
+        r#"local step = 0
+        return {
+            on_start = function(_, _, host)
+                host.self:component("UiText"):set_values({ name = "Ada" })
+            end,
+            on_update = function(_, _, _, host)
+                step = step + 1
+                local text = host.self:component("UiText")
+                if step == 1 then host.locale.set("fr")
+                elseif step == 2 then text:set_text("Own")
+                elseif step == 3 then text:set_values({ name = 3 })
+                elseif step == 4 then text:set_values(nil) end
+            end,
+        }"#,
+    ));
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component_with_session(&scene, 0, false, valued())
+        .unwrap();
+    assert_eq!(shown(&runtime), "Play Ada");
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        engine.step(&mut runtime).unwrap();
+        seen.push(shown(&runtime));
+    }
+    assert_eq!(seen, ["Jouer Ada", "Own", "Jouer 3", "Jouer {name}"]);
+}
+
+#[test]
+fn set_values_needs_a_text_with_a_key() {
+    let mut scene = menu(Some(
+        r#"return { on_start = function(_, _, host)
+            host.self:component("UiText"):set_values({ name = "Ada" })
+        end }"#,
+    ));
+    let Component::UiText(text) = &mut scene.objects[1].components[1].kind else {
+        unreachable!()
+    };
+    text.key.clear();
+    let error = Engine::new(Limits::default())
+        .unwrap()
+        .reset_component_with_session(&scene, 0, false, valued())
+        .map(|_| ())
+        .expect_err("set_values on a Text without a key fails");
+    assert!(error.to_string().contains("Localization Key"), "{error}");
+}
+
+#[test]
+fn plural_forms_follow_the_shown_language_in_scripts_and_on_the_canvas() {
+    let table = Arc::new(
+        StringTable::parse(concat!(
+            "key,en,fr,ru\n",
+            "menu.play,\"{n, plural, one {# coin} other {# coins}}\",",
+            "\"{n, plural, one {# pièce} other {# pièces}}\",",
+            "\"{n, plural, one {# монета} few {# монеты} many {# монет} other {# монеты}}\"\n",
+        ))
+        .unwrap(),
+    );
+    let scene = menu(Some(
+        r#"local step = 0
+        return {
+            on_start = function(_, _, host)
+                host.self:component("UiText"):set_values({ n = 0 })
+                local said = {}
+                for _, language in ipairs({ "en", "fr", "ru" }) do
+                    host.locale.set(language)
+                    for _, n in ipairs({ 0, 1, 2, 5, 21 }) do
+                        said[#said + 1] = host.locale.format("menu.play", { n = n })
+                    end
+                end
+                host.log(table.concat(said, "|"))
+                host.locale.set("en")
+            end,
+            on_update = function(_, _, _, host)
+                step = step + 1
+                if step == 1 then host.locale.set("fr")
+                elseif step == 2 then host.locale.set("ru")
+                elseif step == 3 then host.self:component("UiText"):set_values({ n = 22 }) end
+            end,
+        }"#,
+    ));
+    let session = SceneSession::new(Vec::new(), "locale-table".into()).with_string_table(table);
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component_with_session(&scene, 0, false, session)
+        .unwrap();
+    assert_eq!(
+        runtime.script_logs()[0].message,
+        "0 coins|1 coin|2 coins|5 coins|21 coins|\
+         0 pièce|1 pièce|2 pièces|5 pièces|21 pièces|\
+         0 монет|1 монета|2 монеты|5 монет|21 монета"
+    );
+    let mut seen = vec![shown(&runtime)];
+    for _ in 0..3 {
+        engine.step(&mut runtime).unwrap();
+        seen.push(shown(&runtime));
+    }
+    assert_eq!(seen, ["0 coins", "0 pièce", "0 монет", "22 монеты"]);
 }

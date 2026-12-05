@@ -3541,6 +3541,7 @@ mod tests {
             }),
             overrides: Arc::default(),
             strings: Arc::default(),
+            language: Arc::default(),
         };
         // No language: the authored text.
         assert_eq!(frame.text("play-text", &keyed), "Play");

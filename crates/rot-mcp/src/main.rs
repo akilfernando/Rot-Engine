@@ -621,8 +621,15 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     "quality",
                     "render_scale",
                     "quality_levels",
+                    "localization",
                 ],
             )
+            && profile.get("localization").is_none_or(|value| {
+                serde_json::from_value::<rot_scene::localization::LocalizationSettings>(
+                    value.clone(),
+                )
+                .is_ok_and(|settings| settings.validate().is_ok())
+            })
             && bounded_string("title", 128)
             && bounded_string("product_version", 64)
             && bounded_string("icon", 256)
@@ -933,6 +940,12 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             && args.get("prefab_offset").is_none_or(canonical_u64)
             && args.get("material_offset").is_none_or(canonical_u64)
             && args.get("issue_offset").is_none_or(canonical_u64);
+    }
+    if name == "asset_entry_inspect" {
+        return exact_keys(args, &["asset_id"], &[])
+            && args["asset_id"]
+                .as_str()
+                .is_some_and(|id| rot_scene::validate_id(id).is_ok());
     }
     if name == "terrain_create" {
         let extent = |value: &Value| {
@@ -1417,6 +1430,7 @@ fn tools() -> Value {
                 "quality":{"enum":["default","low","medium","high"]},
                 "render_scale":{"type":"number","minimum":0.5,"maximum":1,"description":"Fraction of the window the 3D scene renders at. Omit for 1."},
                 "quality_levels":quality_levels,
+                "localization":localization_tools::player_profile_schema(),
                 "initial_size":object_schema(json!({
                     "width":{"type":"integer","minimum":800,"maximum":3840},
                     "height":{"type":"integer","minimum":540,"maximum":2160}
@@ -1603,6 +1617,14 @@ fn tools() -> Value {
     tools.extend(view_tools::list());
     tools.extend(capture_tools::list());
     tools.extend(export_tools::list());
+    tools.push(json!({
+        "name":"asset_entry_inspect",
+        "inputSchema":object_schema(json!({
+            "asset_id":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$",
+                "description":"Exact registered ID from the assets page of asset_inspect."}
+        }), vec!["asset_id"]),
+        "annotations":{"readOnlyHint":true,"openWorldHint":false}
+    }));
     tools.extend(build_request_tools::list());
     tools.push(project_scene_tools::definition());
     tools.push(project_scene_tools::open_request_definition());
@@ -2599,6 +2621,55 @@ mod tests {
     }
 
     #[test]
+    fn asset_entry_lookup_is_discoverable_by_exact_id_without_edit_guards() {
+        let mut server = ready();
+        let tool = "asset_entry_inspect";
+        let mut calls = Vec::new();
+        let mut bridge = |name: &str, arguments: &Value| {
+            calls.push((name.to_owned(), arguments.clone()));
+            json!({"ok":true,"result":{"asset":{"id":"hud-hearts"}}})
+        };
+        let catalog = tool_catalog::handle(&mut server, &json!({"action":"list"}), &mut bridge);
+        assert!(catalog["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["name"] == tool));
+        let advertised = listed();
+        let advertised = advertised["tools"].as_array().unwrap();
+        assert!(!advertised.iter().any(|entry| entry["name"] == tool));
+        assert!(advertised
+            .iter()
+            .any(|entry| entry["name"] == "asset_inspect"
+                && entry["description"].as_str().unwrap().contains(tool)));
+        let description = tool_catalog::handle(
+            &mut server,
+            &json!({"action":"describe","name":tool}),
+            &mut bridge,
+        );
+        assert_eq!(description["result"]["annotations"]["readOnlyHint"], true);
+        assert_eq!(
+            description["result"]["inputSchema"]["required"],
+            json!(["asset_id"])
+        );
+        let call = |arguments| json!({"action":"call","name":tool,"arguments":arguments});
+        for arguments in [
+            json!({}),
+            json!({"asset_id":""}),
+            json!({"asset_id":"Assets/Heart Strip.png"}),
+            json!({"asset_id":123}),
+            json!({"asset_id":"hud-hearts","offset":"16"}),
+        ] {
+            let reply = tool_catalog::handle(&mut server, &call(arguments), &mut bridge);
+            assert_eq!(reply["error"]["code"], "invalid_arguments");
+        }
+        let id = json!({"asset_id":"hud-hearts"});
+        let reply = tool_catalog::handle(&mut server, &call(id.clone()), &mut bridge);
+        assert_eq!(reply["result"]["asset"]["id"], "hud-hearts");
+        assert_eq!(calls, vec![(tool.to_owned(), id)]);
+    }
+
+    #[test]
     fn scene_inspect_search_continuation_requires_both_scene_guards() {
         assert!(valid_arguments("scene_inspect", &json!({"offset":"16"})));
         assert!(valid_arguments("scene_inspect", &json!({"search":"Étage"})));
@@ -3402,6 +3473,7 @@ mod tests {
                 "viewport_capture_start",
                 "viewport_capture_inspect",
                 "creation_export_inspect",
+                "asset_entry_inspect",
                 "creation_build_request",
                 "creation_build_request_inspect",
                 "project_scene_list",

@@ -130,6 +130,8 @@ pub struct PlayerApp {
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     physics_settings: rot_scene::physics_settings::PhysicsSettings,
     string_table: Option<Arc<rot_scene::localization::StringTable>>,
+    localization: rot_scene::localization::LocalizationSettings,
+    system_languages: Arc<[String]>,
     quality_settings: rot_scene::quality::QualitySettings,
     gamepad_connected: bool,
     physical_input_owned: bool,
@@ -209,6 +211,8 @@ impl PlayerApp {
             audio_settings: Default::default(),
             physics_settings: Default::default(),
             string_table: None,
+            localization: Default::default(),
+            system_languages: Arc::default(),
             quality_settings: Default::default(),
             gamepad_connected: false,
             physical_input_owned: false,
@@ -542,6 +546,24 @@ impl PlayerApp {
     pub fn set_string_table(&mut self, table: Arc<rot_scene::localization::StringTable>) {
         self.string_table = Some(table);
         self.needs_reset = true;
+    }
+
+    /// The project's default and fallback languages, and the system's
+    /// languages the game may start in. Pass none for a run that must not
+    /// depend on the machine.
+    pub fn set_localization(
+        &mut self,
+        settings: rot_scene::localization::LocalizationSettings,
+        system_languages: Arc<[String]>,
+    ) {
+        self.localization = settings;
+        self.system_languages = system_languages;
+        self.needs_reset = true;
+    }
+
+    /// The project's fonts for game text, in order.
+    pub fn set_game_fonts(&mut self, fonts: Arc<rot_app::game_fonts::GameFonts>) {
+        self.ui_painter.set_fonts(fonts);
     }
 
     /// The project's quality levels; the game starts at its level until
@@ -1002,7 +1024,11 @@ impl Application for PlayerApp {
                 .with_audio_settings(self.audio_settings.clone())
                 .with_physics_settings(self.physics_settings.clone());
             if let Some(table) = &self.string_table {
-                session = session.with_string_table(table.clone());
+                session = session.with_string_table(table.clone()).with_localization(
+                    &self.localization,
+                    &table.languages,
+                    self.system_languages.clone(),
+                );
             }
             if let Some(language) = &kept_language {
                 session = session.with_language(language);
@@ -1932,11 +1958,19 @@ mod tests {
     /// The localization menu's title, Play, Quit and the toggle's label, as
     /// the Canvas paints them.
     fn localization_shown(runtime: &rot_app::Runtime<PlayerApp>) -> Vec<String> {
+        localization_texts(
+            runtime,
+            &["title-text", "play-text", "quit-text", "french-label-text"],
+        )
+    }
+
+    /// What the Canvas paints for these Texts.
+    fn localization_texts(runtime: &rot_app::Runtime<PlayerApp>, ids: &[&str]) -> Vec<String> {
         use rot_scene::game_ui::UiElement;
         let game = runtime.app().runtime.as_ref().unwrap();
         let ui = game.draw_frame().ui().unwrap();
-        ["title-text", "play-text", "quit-text", "french-label-text"]
-            .into_iter()
+        ids.iter()
+            .copied()
             .map(|wanted| {
                 ui.plan
                     .layers
@@ -1945,7 +1979,7 @@ mod tests {
                     .flat_map(|row| &row.elements)
                     .find_map(|element| match element {
                         UiElement::Text { id, value } if id == wanted => {
-                            Some(ui.text(id, value).to_owned())
+                            Some(ui.text(id, value).into_owned())
                         }
                         _ => None,
                     })
@@ -1998,6 +2032,49 @@ mod tests {
         assert_eq!(
             localization_shown(&runtime),
             ["Rot Yard", "Play", "Quit", "French"]
+        );
+    }
+
+    #[test]
+    fn localization_sample_fills_a_name_and_a_plural_in_each_language() {
+        let temp = tempfile::tempdir().unwrap();
+        let scene = localization_menu(temp.path());
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        let mut app = PlayerApp::from_component_scene(
+            "Menu".into(),
+            Box::new(scene),
+            Default::default(),
+            Default::default(),
+            dt,
+        )
+        .unwrap();
+        let strings = localization_strings();
+        assert_eq!(strings.languages, ["en", "fr", "ja"]);
+        app.set_string_table(strings);
+        // The machine's language does not matter: none is passed in, and the
+        // project's default is Japanese.
+        app.set_localization(
+            rot_scene::localization::LocalizationSettings {
+                default_language: Some("ja".into()),
+                ..Default::default()
+            },
+            Default::default(),
+        );
+        let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+        runtime.reset().unwrap();
+        let shown = |runtime: &rot_app::Runtime<PlayerApp>| {
+            localization_texts(runtime, &["play-text", "coins-text", "welcome-text"])
+        };
+        assert_eq!(shown(&runtime), ["プレイ", "コイン2枚", "ようこそ、Ada"]);
+        choose_french(&mut runtime, true);
+        assert_eq!(shown(&runtime), ["Jouer", "3 pièces", "Bienvenue, Ada"]);
+        choose_french(&mut runtime, false);
+        assert_eq!(shown(&runtime), ["Play", "4 coins", "Welcome, Ada"]);
+        let logs = &runtime.app().runtime.as_ref().unwrap().script_logs();
+        assert!(
+            logs.iter()
+                .all(|log| log.level == rot_behavior::ScriptLogLevel::Info),
+            "{logs:?}"
         );
     }
 

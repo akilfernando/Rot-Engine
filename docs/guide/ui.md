@@ -111,16 +111,39 @@ Shift+Enter inserts a line break in a translation. Edits write to
 `strings.csv` at the project root and can be undone with the project's
 shared Undo history. Use **Refresh Table** after editing the CSV elsewhere.
 
-Play and Build use the first language by default. Choose another with
-`host.locale.set("fr")`. The game remembers the choice for the next
+A game starts in the player's system language when the table has a
+column for it, so name columns with language tags such as `en`, `fr` or
+`pt-BR`. Otherwise it starts in the **Default Language** set at the top of
+the page, or the first column when none is set. Set a
+**Fallback Language** to show its string for a key the shown language
+lacks. Choose another language with `host.locale.set("fr")`. The game remembers the choice for the next
 launch; a built game that cannot save keeps it across Reset only. A Text with an empty or missing translation displays its authored
 text, which is also what you see while editing the scene. Use **Clear**
 beside a translation to restore that fallback. Read a string in Lua with
 `host.locale.text("menu.play")`. The
 [Lua API](../LUA-API.md#localization) has the details, and the
 [localization sample](../../examples/content/localization/menu.scene.json)
-switches a menu between English and French with a Toggle, with its
+switches a menu between English and French with a Toggle, fills a name and
+a coin count, and has a Japanese column, with its
 strings in [strings.csv](../../examples/content/localization/strings.csv).
+
+A translation can carry values and plurals. Write a place such as
+`{name}` in the cell and give its value from a script with
+`set_values({ name = "Ada" })` on the Text. A cell such as
+`{count, plural, =0 {No coins} one {# coin} other {# coins}}` picks the
+form the shown language needs for the number. A place left without a
+value shows as written, and the Console names the key once.
+
+The built-in font has Latin, Greek and Cyrillic letters. For Japanese,
+Chinese, Korean or other scripts, put a `.ttf`, `.otf` or `.ttc` font
+file in Assets and choose it under
+**Game Fonts** with **Add Font** on the same page. Game text uses the
+listed fonts in order: a character the first font lacks comes from the
+next, then from the built-in font. The Game view uses the list as soon as
+it changes, and Build packs the files into the game. A file that is not a
+usable font is named on the page and left out, and Build refuses it.
+Check a font's license before you ship it. The editor's own text keeps
+its fonts.
 
 ## Let the player type
 
