@@ -8,24 +8,36 @@ type CaptureResult = Result<GameCaptureImage, &'static str>;
 type Complete = Box<dyn FnOnce(CaptureResult) + Send>;
 
 pub struct GameCaptureInput<'a> {
+    pub world: Option<GameCaptureWorld<'a>>,
+    pub size: [u32; 2],
+    pub overlay: Option<GameCaptureOverlay<'a>>,
+}
+
+pub struct GameCaptureWorld<'a> {
     pub frame: &'a rot_scene::SceneDrawFrame,
     pub meshes: &'a BTreeMap<String, Arc<rot_assets::Mesh>>,
     pub textures: &'a BTreeMap<String, Arc<rot_assets::Texture>>,
     pub camera: Option<rot_scene::component_scene::TransformCameraPose>,
-    pub size: [u32; 2],
     pub navigation: NavigationOptions,
-    pub overlay: Option<GameCaptureOverlay<'a>>,
 }
 
 pub struct GameCaptureOverlay<'a> {
     pub fonts: egui::FontDefinitions,
     pub paint: &'a mut dyn FnMut(&egui::Painter, egui::Rect),
+    /// Lay out the overlay at its Game view size before scaling into the capture.
+    pub layout: Option<GameCaptureOverlayLayout>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GameCaptureOverlayLayout {
+    pub size_in_pixels: [u32; 2],
+    pub pixels_per_point: f32,
 }
 
 #[derive(Debug)]
 pub struct GameCaptureImage {
     pub image: egui::ColorImage,
-    pub matrices: CameraMatrices,
+    pub matrices: Option<CameraMatrices>,
     /// The primary camera content rectangle in local output pixels.
     pub player_content: Option<egui::Rect>,
 }
@@ -67,9 +79,9 @@ impl DrawOutput<'_> {
     }
 }
 
-/// Queue one Game image on the final editor UI pass while Game is inactive.
-/// An overlay paints into a private input-free context using the Game content
-/// rectangle. A discarded editor pass or cancellation drops the request.
+/// Queue one private Game image on the final editor UI pass.
+/// An overlay paints into the Game content rectangle in an input-free context.
+/// With no world, the overlay fills the output over opaque black.
 pub fn queue_game_capture(
     ui: &egui::Ui,
     input: GameCaptureInput<'_>,
@@ -83,6 +95,9 @@ pub fn queue_game_capture(
     {
         return Err("capture_size_limit");
     }
+    if input.world.is_none() && input.overlay.is_none() {
+        return Err("game_camera_unavailable");
+    }
     let context = ui.ctx().clone();
     let clip = ui.clip_rect().intersect(context.viewport_rect());
     if !clip.is_positive() || !clip.is_finite() {
@@ -92,6 +107,49 @@ pub fn queue_game_capture(
         egui::Pos2::ZERO,
         egui::vec2(input.size[0] as f32, input.size[1] as f32),
     );
+    let world = input
+        .world
+        .map(|world| prepare_world(world, capture_rect, &context))
+        .transpose()?;
+    let content = world
+        .as_ref()
+        .and_then(|world| world.player_content)
+        .unwrap_or(capture_rect);
+    let overlay = match input.overlay {
+        Some(overlay) => paint_overlay(overlay, capture_rect, content, &context)?,
+        None => None,
+    };
+    let job = GameCaptureCallback(Arc::new(GameCapture {
+        context: context.clone(),
+        world,
+        size: input.size,
+        overlay,
+        cancelled,
+        completion: Mutex::new(Some(Box::new(completion))),
+    }));
+    // The real renderer needs one visible paint anchor for prepare callbacks.
+    // This callback allocates no editor layout, takes no input and paints nothing.
+    let anchor = egui::Rect::from_min_size(clip.min, egui::Vec2::splat(2.)).intersect(clip);
+    ui.painter()
+        .with_clip_rect(clip)
+        .add(egui_wgpu::Callback::new_paint_callback(anchor, job));
+    context.request_repaint();
+    Ok(())
+}
+
+struct WorldPaint {
+    draw: RegisteredCallback,
+    receipt: FrameReceipt,
+    rect: egui::Rect,
+    matrices: CameraMatrices,
+    player_content: Option<egui::Rect>,
+}
+
+fn prepare_world(
+    world: GameCaptureWorld<'_>,
+    capture_rect: egui::Rect,
+    context: &egui::Context,
+) -> Result<WorldPaint, &'static str> {
     let mut packet = None;
     let mut observation = None;
     // Packet building uses ordinary Game camera and aspect logic. Keep its
@@ -110,7 +168,7 @@ pub fn queue_game_capture(
         selection_feedback: false,
         profiler: None,
         frame_debugger: None,
-        ..input.navigation
+        ..world.navigation
     };
     let mut virtual_output = virtual_ui.run_ui(
         egui::RawInput {
@@ -126,18 +184,18 @@ pub fn queue_game_capture(
             );
             viewport.set_clip_rect(capture_rect);
             let mut surface =
-                allocate_viewport(&mut viewport, input.frame.scene(), &[], &mut navigation);
-            surface.set_transform_camera(input.camera);
+                allocate_viewport(&mut viewport, world.frame.scene(), &[], &mut navigation);
+            surface.set_transform_camera(world.camera);
             observation = Some(camera_presentation::render_game_draw_frame_to(
                 &mut viewport,
-                input.frame,
+                world.frame,
                 &[],
-                input.meshes,
-                input.textures,
+                world.meshes,
+                world.textures,
                 &mut navigation,
                 surface,
                 DrawOutput::Capture {
-                    context: &context,
+                    context,
                     packet: &mut packet,
                 },
             ));
@@ -147,35 +205,13 @@ pub fn queue_game_capture(
     virtual_output.textures_delta.clear();
     let (rect, draw) = packet.ok_or("game_camera_unavailable")?;
     let observed = observation.ok_or("game_camera_unavailable")?;
-    let overlay = match input.overlay {
-        Some(overlay) => paint_overlay(
-            overlay,
-            capture_rect,
-            observed.player_content.unwrap_or(capture_rect),
-            &context,
-        )?,
-        None => None,
-    };
-    let job = GameCaptureCallback(Arc::new(GameCapture {
-        context: context.clone(),
+    Ok(WorldPaint {
         draw,
         receipt: observed.receipt,
         rect,
-        size: input.size,
         matrices: (observed.view, observed.projection),
         player_content: observed.player_content,
-        overlay,
-        cancelled,
-        completion: Mutex::new(Some(Box::new(completion))),
-    }));
-    // The real renderer needs one visible paint anchor for prepare callbacks.
-    // This callback allocates no editor layout, takes no input and paints nothing.
-    let anchor = egui::Rect::from_min_size(clip.min, egui::Vec2::splat(2.)).intersect(clip);
-    ui.painter()
-        .with_clip_rect(clip)
-        .add(egui_wgpu::Callback::new_paint_callback(anchor, job));
-    context.request_repaint();
-    Ok(())
+    })
 }
 
 struct OverlayPaint {
@@ -232,26 +268,61 @@ fn paint_overlay(
     let context = egui::Context::default();
     context.set_fonts(overlay.fonts);
     context.set_global_style(window.global_style());
-    let mut output = context.run_ui(
-        egui::RawInput {
-            screen_rect: Some(screen),
-            max_texture_side: Some(window.input(|input| input.max_texture_side)),
-            ..Default::default()
-        },
-        |ui| (overlay.paint)(&ui.painter().with_clip_rect(content), content),
-    );
-    let primitives = context.tessellate(output.shapes, output.pixels_per_point);
+    let mut input = egui::RawInput {
+        screen_rect: Some(screen),
+        max_texture_side: Some(window.input(|input| input.max_texture_side)),
+        ..Default::default()
+    };
+    let (source, output_scale) = if let Some(layout) = overlay.layout {
+        let [width, height] = layout.size_in_pixels;
+        if !layout.pixels_per_point.is_finite() || layout.pixels_per_point <= 0.0 {
+            return Err("invalid_capture_size");
+        }
+        let size = egui::vec2(width as f32, height as f32) / layout.pixels_per_point;
+        let scale = content.size() / size;
+        if !size.is_finite()
+            || size.min_elem() <= 0.0
+            || !scale.is_finite()
+            || scale.min_elem() <= 0.0
+        {
+            return Err("invalid_capture_size");
+        }
+        let source = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        input.screen_rect = Some(source);
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(layout.pixels_per_point);
+        (source, Some(scale))
+    } else {
+        (content, None)
+    };
+    let mut output = context.run_ui(input, |ui| {
+        (overlay.paint)(&ui.painter().with_clip_rect(source), source);
+    });
+    let mut primitives = context.tessellate(output.shapes, output.pixels_per_point);
+    for primitive in &mut primitives {
+        let egui::epaint::Primitive::Mesh(mesh) = &mut primitive.primitive else {
+            return Err("unsupported_capture_overlay");
+        };
+        if let Some(scale) = output_scale {
+            // Resize the already laid-out overlay without allocating a source-size target.
+            let to_output = |pos: egui::Pos2| content.min + pos.to_vec2() * scale;
+            primitive.clip_rect = egui::Rect::from_min_max(
+                to_output(primitive.clip_rect.min),
+                to_output(primitive.clip_rect.max),
+            );
+            for vertex in &mut mesh.vertices {
+                vertex.pos = to_output(vertex.pos);
+            }
+        }
+    }
     let textures = std::mem::take(&mut output.textures_delta.set)
         .into_iter()
         .flat_map(|(id, updates)| updates.into_iter().map(move |update| (id, update)))
         .collect();
     output.textures_delta.clear();
-    if primitives
-        .iter()
-        .any(|primitive| matches!(&primitive.primitive, egui::epaint::Primitive::Callback(_)))
-    {
-        return Err("unsupported_capture_overlay");
-    }
     Ok((!primitives.is_empty()).then_some(OverlayPaint {
         primitives,
         textures,
@@ -263,12 +334,8 @@ pub(super) struct GameCaptureCallback(Arc<GameCapture>);
 
 struct GameCapture {
     context: egui::Context,
-    draw: RegisteredCallback,
-    receipt: FrameReceipt,
-    rect: egui::Rect,
+    world: Option<WorldPaint>,
     size: [u32; 2],
-    matrices: CameraMatrices,
-    player_content: Option<egui::Rect>,
     overlay: Option<OverlayPaint>,
     cancelled: Arc<AtomicBool>,
     completion: Mutex<Option<Complete>>,
@@ -279,8 +346,8 @@ impl GameCaptureCallback {
         &self.0.context
     }
 
-    pub(super) fn draw(&self) -> &RegisteredCallback {
-        &self.0.draw
+    pub(super) fn draw(&self) -> Option<&RegisteredCallback> {
+        self.0.world.as_ref().map(|world| &world.draw)
     }
 
     pub(super) fn cancelled(&self) -> bool {
@@ -316,7 +383,8 @@ impl GameCaptureCallback {
             self.fail("capture_cancelled");
             return;
         }
-        if assets_pending {
+        let world = self.0.world.as_ref();
+        if world.is_some() && assets_pending {
             self.fail("render_pending");
             return;
         }
@@ -334,13 +402,15 @@ impl GameCaptureCallback {
             size_in_pixels: self.0.size,
             pixels_per_point: 1.0,
         };
-        self.draw().reset();
-        resources.encode_callback(self.draw(), device, queue, &screen, encoder, false, start);
-        // The split output can label a retained image with this packet's
-        // receipt. Only an exact newly encoded image can satisfy this request.
-        if self.draw().has_pending_surface_shaders() || !self.0.receipt.is_fresh_encoded() {
-            self.fail("render_pending");
-            return;
+        if let Some(world) = world {
+            world.draw.reset();
+            resources.encode_callback(&world.draw, device, queue, &screen, encoder, false, start);
+            // The split output can label a retained image with this packet's
+            // receipt. Only an exact newly encoded image can satisfy this request.
+            if world.draw.has_pending_surface_shaders() || !world.receipt.is_fresh_encoded() {
+                self.fail("render_pending");
+                return;
+            }
         }
         let extent = wgpu::Extent3d {
             width,
@@ -358,17 +428,6 @@ impl GameCaptureCallback {
             view_formats: &[],
         });
         let view = target.create_view(&Default::default());
-        let viewport = egui::PaintCallbackInfo {
-            viewport: self.0.rect,
-            clip_rect: self.0.rect,
-            pixels_per_point: 1.0,
-            screen_size_px: self.0.size,
-        }
-        .viewport_in_pixels();
-        if viewport.width_px <= 0 || viewport.height_px <= 0 {
-            self.fail("viewport_unavailable");
-            return;
-        }
         {
             let mut pass = encoder
                 .begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -385,17 +444,30 @@ impl GameCaptureCallback {
                     ..Default::default()
                 })
                 .forget_lifetime();
-            pass.set_viewport(
-                viewport.left_px as f32,
-                viewport.top_px as f32,
-                viewport.width_px as f32,
-                viewport.height_px as f32,
-                0.,
-                1.,
-            );
-            self.draw().composite(&mut pass, resources);
+            if let Some(world) = world {
+                let viewport = egui::PaintCallbackInfo {
+                    viewport: world.rect,
+                    clip_rect: world.rect,
+                    pixels_per_point: 1.0,
+                    screen_size_px: self.0.size,
+                }
+                .viewport_in_pixels();
+                if viewport.width_px <= 0 || viewport.height_px <= 0 {
+                    self.fail("viewport_unavailable");
+                    return;
+                }
+                pass.set_viewport(
+                    viewport.left_px as f32,
+                    viewport.top_px as f32,
+                    viewport.width_px as f32,
+                    viewport.height_px as f32,
+                    0.,
+                    1.,
+                );
+                world.draw.composite(&mut pass, resources);
+            }
         }
-        if !self.0.receipt.is_fresh_painted() {
+        if world.is_some_and(|world| !world.receipt.is_fresh_painted()) {
             self.fail("render_pending");
             return;
         }
@@ -435,8 +507,8 @@ impl GameCaptureCallback {
                 let image = unpack(&read, self.0.size, pitch, bgra);
                 self.finish(image.map(|image| GameCaptureImage {
                     image,
-                    matrices: self.0.matrices,
-                    player_content: self.0.player_content,
+                    matrices: self.0.world.as_ref().map(|world| world.matrices),
+                    player_content: self.0.world.as_ref().and_then(|world| world.player_content),
                 }));
             } else {
                 self.fail("capture_cancelled");

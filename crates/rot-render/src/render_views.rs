@@ -758,7 +758,7 @@ impl Resources {
             callbacks
                 .iter()
                 .flatten()
-                .chain(capture.iter().map(GameCaptureCallback::draw))
+                .chain(capture.iter().filter_map(GameCaptureCallback::draw))
                 .flat_map(RegisteredCallback::scenes),
         );
         for callback in callbacks.into_iter().flatten() {
