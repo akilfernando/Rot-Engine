@@ -4520,3 +4520,6 @@ mod post_tests;
 
 #[path = "lua_camera_shake_tests.rs"]
 mod camera_shake_tests;
+
+#[path = "lua_screen_position_tests.rs"]
+mod screen_position_tests;

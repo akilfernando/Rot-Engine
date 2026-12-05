@@ -24,6 +24,8 @@ use rot_support::save_data::SaveStore;
 
 #[cfg(test)]
 mod additive_sample_tests;
+#[cfg(test)]
+mod camera_tools_sample_tests;
 mod commands;
 #[cfg(test)]
 mod decal_sample_tests;

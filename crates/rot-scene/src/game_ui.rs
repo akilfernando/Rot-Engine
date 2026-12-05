@@ -733,6 +733,9 @@ pub struct UiOverride {
     /// A slider's value during Play, or a toggle's: 1 for on, 0 for off;
     /// a scrolling Layout Group's position from 0 to 1.
     pub value: Option<f32>,
+    /// Where a script placed the centre of this Text's or Image's object, in
+    /// physical pixels from the top left of the Game content.
+    pub position: Option<[f32; 2]>,
 }
 
 #[derive(Clone, Debug)]

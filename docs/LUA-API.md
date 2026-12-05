@@ -708,9 +708,11 @@ Text and fill getters read the last committed frame.
 | `UiText.text` | The current UTF-8 text. |
 | `UiText:set_text(text)` | Stages up to 16 KiB of UTF-8 text. |
 | `UiText:set_color(color)` | Stages RGB or RGBA channels in 0 to 1. Omitted alpha keeps its current value. |
+| `UiText:set_screen_position(x, y)` | Stages where the centre of the Text's object goes: pixel `x, y` of the Game content, measured as `host.mouse_position()` and `Camera:world_to_screen` are. The rectangle keeps its size, its children move with it, and it stays there for the rest of Play. Use it to pin a label over a moving object. |
 | `UiImage.fill` | The currently visible fraction from 0 to 1. |
 | `UiImage:set_fill(fraction)` | Stages a visible fraction from 0 to 1 along the Image's fill direction. |
 | `UiImage:set_color(color)` | Stages RGB or RGBA channels in 0 to 1. Omitted alpha keeps its current value. |
+| `UiImage:set_screen_position(x, y)` | The same as `UiText:set_screen_position` for the Image's object. |
 
 Call `object:set_enabled(false)` to hide an object and its Canvas descendants.
 When Play ends, the authored values return.

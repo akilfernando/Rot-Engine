@@ -888,6 +888,9 @@ fn build_trial_overrides(
             if changes.interactable.is_some() {
                 entry.interactable = changes.interactable;
             }
+            if changes.position.is_some() {
+                entry.position = changes.position;
+            }
             visual_changed |= previous != *entry;
         }
         if !writes.cameras.fovs.is_empty() {
@@ -1839,6 +1842,7 @@ impl Engine {
                                 && entry.fill.is_none()
                                 && entry.interactable.is_none()
                                 && entry.value.is_none()
+                                && entry.position.is_none()
                             {
                                 entries.remove(&updated.id);
                             }
