@@ -119,6 +119,8 @@ editor_text! {
     AgentPanelNoResponse => "Turn complete.",
     AgentPanelAlreadyRunning => "Stop the current turn before starting another.",
     AgentPanelProblem => "⚠ Agent error",
+    AgentReplyTableScroll => "Table Scroll",
+    AgentReplyTableScrollHint => "Press Left or Right to scroll the table.",
     AgentConversationMenu => "Conversation",
     AgentConversationSave => "Save Conversation",
     AgentConversationSaveHint => "Keep recent messages and the draft on this machine for this saved scene.",

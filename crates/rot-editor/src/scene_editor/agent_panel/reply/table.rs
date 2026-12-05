@@ -1,6 +1,7 @@
 //! Top-level GFM tables in completed Agent replies.
 
 use super::InlineReply;
+use crate::strings::Text;
 use crate::ui_kit::tokens::{SPACE_S, SPACE_XS};
 use eframe::egui;
 use pulldown_cmark::{Alignment, Event, Options, Parser, Tag, TagEnd};
@@ -154,6 +155,11 @@ impl Table {
                     ..Default::default()
                 },
             );
+        });
+        ui.ctx().accesskit_node_builder(focus.id, |node| {
+            node.set_role(egui::Role::ScrollView);
+            node.set_label(Text::AgentReplyTableScroll.plain());
+            node.set_description(Text::AgentReplyTableScrollHint.plain());
         });
         crate::editor_theme::paint_focus_ring(ui, &focus);
     }
@@ -320,5 +326,31 @@ mod tests {
         let wide_rows = render(760.0);
         assert!(render(240.0) > wide_rows);
         assert_eq!(render(760.0), wide_rows);
+    }
+
+    #[test]
+    fn overflowing_table_names_its_keyboard_scroll_region() {
+        let mut tables = parse("| A | B | C | D |\n| --- | --- | --- | --- |\n| a | b | c | d |");
+        let (_, table) = tables.pop().unwrap();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(150.0, 300.0),
+                )),
+                ..Default::default()
+            },
+            |ui| table.show(ui),
+        );
+        output.textures_delta.clear();
+        let tree = output.platform_output.accesskit_update.unwrap();
+        assert!(tree.nodes.iter().any(|(_, node)| {
+            node.role() == egui::Role::ScrollView
+                && node.label() == Some(Text::AgentReplyTableScroll.plain())
+                && node.description() == Some(Text::AgentReplyTableScrollHint.plain())
+        }));
     }
 }
