@@ -67,7 +67,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("creation_export_inspect", "Read Build state, startup and player_window context with no arguments. On Linux, request_readiness gives the current request prerequisite. A finished build reports destination and elapsed_ms."),
     ("creation_build_request", "Ask the creator to review a standalone build of the current saved project in the Linux editor. Pin the current session, scene and asset revisions. Returns request_id. The creator chooses the destination and starts Build."),
     ("creation_build_request_inspect", "Read the status of an exact build request by request_id, including the published destination when available."),
-    ("play_check_inspect", "Read the project's play checks and the result of the last run."),
+    ("play_check_inspect", "Read Play Check results. A scene-load check reports its expected room, actual room and crossing frame."),
     ("play_check_start", "Run a saved scene's Play Check in isolation. Returns operation_id; poll play_check_inspect."),
     ("play_check_cancel", "Cancel a running play check."),
     ("scene_persistence_inspect", "Read the save guards, destination, blockers and last receipt. Inspect here after an unknown save outcome."),

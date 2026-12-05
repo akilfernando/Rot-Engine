@@ -7,7 +7,7 @@
 //! `Assets` folder are copied to a private scratch folder first, because
 //! opening a scene or the asset catalog takes lock files and refreshes the
 //! catalog and import cache in the folder it opens.
-use super::{component_check_assets, execute, state_label, Completion, Snapshot, Work};
+use super::{execute, read_case, state_label, Completion, Snapshot, Work};
 use crate::scene_editor::project_startup::ProjectDirectory;
 use crate::strings::Text;
 use crate::ui_kit::{self as kit, tokens::*};
@@ -15,6 +15,7 @@ use eframe::egui;
 use rot_behavior::play_check::{self as check, Comparison, Expectation, Report, Selection};
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -382,7 +383,7 @@ pub(crate) fn run_project(
         std::fs::symlink_metadata(check::sidecar_path(&root.join(scene)))
             .is_ok_and(|meta| meta.is_file())
     };
-    let checked: Vec<&String> = scenes.iter().filter(|scene| has_check(scene)).collect();
+    let checked: BTreeSet<&String> = scenes.iter().filter(|scene| has_check(scene)).collect();
     let mut loaded = None;
     if !checked.is_empty() {
         let folder = match scratch {
@@ -396,12 +397,15 @@ pub(crate) fn run_project(
         .map_err(|error| unreadable(format!("Couldn't make a scratch folder: {error}")))?;
         copy_project(&root, folder.path(), &checked)
             .map_err(|error| unreadable(format!("Couldn't copy {}: {error}", root.display())))?;
+        copy_declared_destinations(&directory, folder.path(), &checked)
+            .map_err(|error| unreadable(format!("Couldn't copy a check destination: {error}")))?;
         let mut store = rot_assets::AssetStore::open(folder.path())
             .map_err(|error| unreadable(format!("Assets: {error}")))?;
         suite.warnings =
             store.update_project_files(&Default::default(), || !cancel.load(Ordering::Acquire));
         let copy = ProjectDirectory::capture(folder.path()).map_err(unreadable)?;
-        loaded = Some((folder, store, copy));
+        let accepted = Arc::new(store.play_snapshot());
+        loaded = Some((folder, store, copy, accepted));
     }
     for (index, scene) in scenes.iter().enumerate() {
         if cancel.load(Ordering::Acquire) {
@@ -414,8 +418,8 @@ pub(crate) fn run_project(
             scene,
         });
         let result = match &loaded {
-            Some((folder, store, copy)) if has_check(scene) => {
-                run_scene(folder.path(), scene, store, copy, cancel)
+            Some((folder, store, copy, accepted)) if checked.contains(scene) => {
+                run_scene(folder.path(), scene, store, copy, accepted, cancel)
             }
             _ => SceneResult::new(scene, Outcome::NoCheck),
         };
@@ -434,7 +438,7 @@ pub(crate) fn run_project(
 /// Copy what a check reads: settings, the asset catalog with its import cache
 /// and accepted model generations, the checked scenes with their checks, and
 /// the `Assets` folder.
-fn copy_project(root: &Path, target: &Path, scenes: &[&String]) -> std::io::Result<()> {
+fn copy_project(root: &Path, target: &Path, scenes: &BTreeSet<&String>) -> std::io::Result<()> {
     let mut files = vec![
         ".rot-project.json".to_owned(),
         ".rot-assets.json".to_owned(),
@@ -476,11 +480,51 @@ fn copy_tree(source: &Path, target: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+fn copy_declared_destinations(
+    project: &ProjectDirectory,
+    target: &Path,
+    checked: &BTreeSet<&String>,
+) -> std::io::Result<()> {
+    let targets: Vec<_> = checked
+        .iter()
+        .filter_map(|scene| {
+            let path = check::sidecar_path(&target.join(scene));
+            let case = check::PlayCheck::decode(&read_case(&path).ok()?).ok()?;
+            case.scene_load
+        })
+        .collect();
+    if targets.is_empty() {
+        return Ok(());
+    }
+    let Ok(observed) = project.observe() else {
+        return Ok(());
+    };
+    let Ok(scenes) = observed.play_scene_list() else {
+        return Ok(());
+    };
+    for load in targets {
+        let destination = target.join(&load.file);
+        if destination.exists()
+            || !scenes
+                .iter()
+                .any(|(file, id)| file == &load.file && id == &load.scene_id)
+        {
+            continue;
+        }
+        // Let the individual case report a missing or unreadable destination.
+        if let Ok(Some(bytes)) = observed.read_scene_bytes(&load.file) {
+            std::fs::write(destination, bytes)?;
+        }
+    }
+    Ok(())
+}
+
 fn run_scene(
     folder: &Path,
     scene: &str,
     store: &rot_assets::AssetStore,
     project: &ProjectDirectory,
+    accepted: &Arc<rot_assets::PlayAssetSnapshot>,
     cancel: &Arc<AtomicBool>,
 ) -> SceneResult {
     let path = folder.join(scene);
@@ -500,7 +544,7 @@ fn run_scene(
     let snapshot = Snapshot {
         saved,
         path,
-        resources: component_check_assets(session.scene(), Some(store)),
+        assets: Some(Arc::clone(accepted)),
         project: Ok(project.clone()),
     };
     match execute(snapshot, Work::Run, cancel.clone()) {
@@ -561,6 +605,20 @@ fn from_report(
             }
         })
         .collect();
+    if let Some(load) = report
+        .scene_load
+        .as_ref()
+        .filter(|load| !load.passed && report.status == check::Status::AssertionFailed)
+    {
+        result.failures.push(Failure {
+            assertion: report.results.len() + 1,
+            selection: Text::PlayChecksSceneLoad.plain().into(),
+            expected: load.expected.file.clone(),
+            actual: load.actual.file.clone(),
+            tick: Some(report.completed_tick),
+            world_position: None,
+        });
+    }
     result.script = report.script.as_ref().map(|script| {
         let info = store.asset_info(&script.source_id);
         let file = info
@@ -802,6 +860,25 @@ fn show_scene(ui: &mut egui::Ui, scene: &SceneResult) {
             ui.label(egui::RichText::new(check).small().weak());
         }
     });
+    if let Some(load) = scene
+        .report
+        .as_ref()
+        .and_then(|report| report.scene_load.as_ref())
+        .filter(|load| load.passed)
+    {
+        ui.label(format!(
+            "{} · {}",
+            Text::PlayChecksSceneLoad.plain(),
+            load.actual.file
+        ));
+        if let Some(frame) = load.transition_frame {
+            ui.label(
+                Text::PlayChecksSceneLoadFrame
+                    .plain()
+                    .replace("{frame}", &frame.to_string()),
+            );
+        }
+    }
     for failure in &scene.failures {
         ui.label(format!(
             "{} {} · {} · {}",
@@ -827,6 +904,14 @@ fn show_scene(ui: &mut egui::Ui, scene: &SceneResult) {
         let detail = scene.detail();
         if !detail.is_empty() {
             ui.label(egui::RichText::new(detail).small().weak());
+        }
+    } else if scene
+        .report
+        .as_ref()
+        .is_some_and(|report| report.scene_load.is_some())
+    {
+        if let Some(diagnostic) = &scene.diagnostic {
+            ui.label(diagnostic);
         }
     }
 }

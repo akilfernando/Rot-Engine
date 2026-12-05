@@ -1,6 +1,9 @@
 //! Bounded, isolated fixed-step checks against a captured authored session.
-use crate::{Diagnostic, DiagnosticCode, Engine, Limits, Runtime};
-use rot_scene::{input::ActionFrame, physics_settings::PhysicsSettings, Session, StateValue};
+use crate::{Diagnostic, DiagnosticCode, Engine, Limits, Runtime, SceneRequest, SceneSession};
+use rot_scene::{
+    component_scene::ComponentScene, input::ActionFrame, physics_settings::PhysicsSettings,
+    Session, StateValue,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -28,6 +31,11 @@ pub fn sidecar_path(scene: &Path) -> PathBuf {
 
 fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
+}
+
+/// Pin the ordered file key and scene name pairs passed to the Play session.
+pub fn build_scene_list_sha256(entries: &[(String, String)]) -> String {
+    hash(&serde_json::to_vec(entries).expect("string pairs serialize to JSON"))
 }
 
 fn is_hash(value: &str) -> bool {
@@ -87,6 +95,21 @@ impl CheckIdentity {
         })
     }
 
+    fn validate(&self) -> Result<(), String> {
+        if ![
+            &self.scene_sha256,
+            &self.action_map_sha256,
+            &self.resources_sha256,
+        ]
+        .into_iter()
+        .all(|digest| is_hash(digest))
+            || !(1_000_000..=1_000_000_000).contains(&self.tick_nanos)
+        {
+            return Err("invalid play check scene, action, resource or fixed-tick identity".into());
+        }
+        Ok(())
+    }
+
     pub fn stale_fields(&self, current: &Self) -> Vec<&'static str> {
         [
             (self.scene_sha256 != current.scene_sha256, "scene/source"),
@@ -115,6 +138,34 @@ pub struct PlayCheck {
     pub identity: CheckIdentity,
     pub frames: Vec<ActionFrame>,
     pub expectations: Vec<Expectation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene_load: Option<ExpectedSceneLoad>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExpectedSceneLoad {
+    pub file: String,
+    pub scene_id: String,
+    pub identity: CheckIdentity,
+    pub build_scenes_sha256: String,
+}
+
+impl ExpectedSceneLoad {
+    fn validate(&self, source: &CheckIdentity) -> Result<(), String> {
+        rot_scene::validate_scene_file(&self.file).map_err(|error| error.to_string())?;
+        rot_scene::validate_id(&self.scene_id).map_err(|error| error.to_string())?;
+        self.identity.validate()?;
+        if !is_hash(&self.build_scenes_sha256) {
+            return Err("invalid Scenes in Build identity".into());
+        }
+        if self.identity.action_map_sha256 != source.action_map_sha256
+            || self.identity.tick_nanos != source.tick_nanos
+        {
+            return Err("both scenes must use the same input map and fixed tick".into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -159,25 +210,19 @@ impl PlayCheck {
         {
             return Err("play check name requires 1..128 UTF-8 bytes without controls or surrounding whitespace".into());
         }
+        let count = self.expectations.len() + usize::from(self.scene_load.is_some());
         if self.frames.is_empty()
             || self.frames.len() > MAX_FRAMES
-            || self.expectations.is_empty()
-            || self.expectations.len() > MAX_EXPECTATIONS
+            || !(1..=MAX_EXPECTATIONS).contains(&count)
         {
             return Err(format!(
                 "play check requires 1..{MAX_FRAMES} frames and 1..{MAX_EXPECTATIONS} expectations"
             ));
         }
-        if ![
-            &self.identity.scene_sha256,
-            &self.identity.action_map_sha256,
-            &self.identity.resources_sha256,
-        ]
-        .into_iter()
-        .all(|digest| is_hash(digest))
-            || !(1_000_000..=1_000_000_000).contains(&self.identity.tick_nanos)
-        {
-            return Err("invalid play check scene, action, resource or fixed-tick identity".into());
+        self.identity.validate()?;
+        if let Some(load) = &self.scene_load {
+            load.validate(&self.identity)
+                .map_err(|error| format!("scene load expectation: {error}"))?;
         }
         for (index, expectation) in self.expectations.iter().enumerate() {
             expectation
@@ -366,6 +411,24 @@ pub struct Report {
     /// The script and line of a script error, when the runtime knows them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub script: Option<ScriptLocation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scene_load: Option<SceneLoadResult>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SceneLoadRoom {
+    pub file: String,
+    pub scene_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SceneLoadResult {
+    pub expected: SceneLoadRoom,
+    pub actual: SceneLoadRoom,
+    /// One-based index of the admitted input frame that installed the destination.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transition_frame: Option<u64>,
+    pub passed: bool,
 }
 
 /// Where a script error happened: the script's source ID and its line.
@@ -373,6 +436,8 @@ pub struct Report {
 pub struct ScriptLocation {
     pub source_id: String,
     pub line: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scene_file: Option<String>,
 }
 
 impl Report {
@@ -381,10 +446,16 @@ impl Report {
         self.diagnostic = Some(diagnostic.into().chars().take(512).collect());
         self
     }
-    fn script_error(mut self, failure: Diagnostic) -> Self {
+    fn script_error(mut self, failure: Diagnostic, attempted_file: Option<String>) -> Self {
+        let scene_file = attempted_file.or_else(|| {
+            self.scene_load
+                .as_ref()
+                .map(|load| load.actual.file.clone())
+        });
         self.script = failure.source_id.as_deref().map(|source| ScriptLocation {
             source_id: source.to_owned(),
             line: failure.line,
+            scene_file,
         });
         let status = if failure.code == DiagnosticCode::Cancelled {
             Status::Cancelled
@@ -421,13 +492,14 @@ pub fn run_with_identity(
         CheckSource::Behavior(session, clips),
         case,
         identity,
+        None,
         cancel,
     )
 }
 
 /// Run a Play Check directly against an authored/baked v23 `ComponentScene` using `ComponentRuntime`.
 pub fn run_component(
-    scene: &rot_scene::component_scene::ComponentScene,
+    scene: &ComponentScene,
     case: &PlayCheck,
     identity: CheckIdentity,
     clips: &crate::Clips,
@@ -438,7 +510,7 @@ pub fn run_component(
 
 /// Run a component check with the same accepted collision meshes as Play.
 pub fn run_component_with_meshes(
-    scene: &rot_scene::component_scene::ComponentScene,
+    scene: &ComponentScene,
     case: &PlayCheck,
     identity: CheckIdentity,
     clips: &crate::Clips,
@@ -478,7 +550,7 @@ pub struct ComponentResources {
 
 /// Run against the accepted mesh, animation and sound metadata used by Play.
 pub fn run_component_with_assets(
-    scene: &rot_scene::component_scene::ComponentScene,
+    scene: &ComponentScene,
     case: &PlayCheck,
     identity: CheckIdentity,
     clips: &crate::Clips,
@@ -502,7 +574,7 @@ pub fn run_component_with_assets(
 
 /// Run against the accepted assets and project collision profile used by Play.
 pub fn run_component_with_resources(
-    scene: &rot_scene::component_scene::ComponentScene,
+    scene: &ComponentScene,
     case: &PlayCheck,
     identity: CheckIdentity,
     clips: &crate::Clips,
@@ -513,23 +585,173 @@ pub fn run_component_with_resources(
         CheckSource::Component(scene, clips, resources),
         case,
         Ok(identity),
+        None,
         cancel,
     )
 }
 
+/// The verified saved destination and ordered Scenes in Build for a routed case.
+pub struct SceneLoadTarget<'a> {
+    pub source_file: String,
+    pub file: String,
+    pub entries: Vec<(String, String)>,
+    pub identity: CheckIdentity,
+    pub scene: &'a ComponentScene,
+    pub clips: &'a crate::Clips,
+    pub resources: ComponentResources,
+}
+
+/// Run one declared scene load using preverified authored scenes and assets.
+pub fn run_component_with_scene_load(
+    scene: &ComponentScene,
+    case: &PlayCheck,
+    identity: CheckIdentity,
+    clips: &crate::Clips,
+    resources: ComponentResources,
+    target: SceneLoadTarget<'_>,
+    cancel: Arc<AtomicBool>,
+) -> Report {
+    run_with_source(
+        CheckSource::Component(scene, clips, resources),
+        case,
+        Ok(identity),
+        Some(target),
+        cancel,
+    )
+}
+
+fn validate_scene_load(
+    expected: &ExpectedSceneLoad,
+    source: &ComponentScene,
+    resources: &ComponentResources,
+    target: &SceneLoadTarget<'_>,
+) -> Result<(), (Status, String)> {
+    rot_scene::validate_scene_file(&target.source_file)
+        .map_err(|error| (Status::InvalidCase, error.to_string()))?;
+    if target.source_file == expected.file {
+        return Err((
+            Status::InvalidCase,
+            "Choose a destination different from the starting scene.".into(),
+        ));
+    }
+    if target.file != expected.file
+        || target.scene.id != expected.scene_id
+        || !target
+            .entries
+            .iter()
+            .any(|(file, id)| file == &expected.file && id == &expected.scene_id)
+        || target
+            .entries
+            .iter()
+            .any(|(file, id)| file == &target.source_file && id != &source.id)
+        || build_scene_list_sha256(&target.entries) != expected.build_scenes_sha256
+    {
+        return Err((
+            Status::Stale,
+            "Changed scene load destination or Scenes in Build; re-pin the case explicitly.".into(),
+        ));
+    }
+    let stale = expected.identity.stale_fields(&target.identity);
+    if !stale.is_empty() {
+        return Err((
+            Status::Stale,
+            format!(
+                "Changed destination {}; re-pin the case explicitly.",
+                stale.join(", ")
+            ),
+        ));
+    }
+    let current = CheckIdentity::for_saved_scene(
+        target.identity.scene_sha256.clone(),
+        &target.scene.actions,
+        target.identity.resources_sha256.clone(),
+        target.identity.tick_nanos,
+    )
+    .map_err(|error| (Status::InvalidCase, error))?;
+    if source.actions != target.scene.actions
+        || current.action_map_sha256 != expected.identity.action_map_sha256
+    {
+        return Err((
+            Status::InvalidCase,
+            "Both scenes must use the pinned input map.".into(),
+        ));
+    }
+    if resources.physics != target.resources.physics {
+        return Err((
+            Status::InvalidCase,
+            "Both scenes must use the same project collision profile.".into(),
+        ));
+    }
+    Ok(())
+}
+
+enum SceneLoadFailure {
+    Request(String),
+    Reset(Diagnostic),
+}
+
+fn install_scene_load(
+    source_engine: &Engine,
+    source: &Runtime,
+    target: &mut Option<SceneLoadTarget<'_>>,
+    request: SceneRequest,
+) -> Result<(Engine, Runtime, SceneLoadRoom), SceneLoadFailure> {
+    let file = match request {
+        SceneRequest::Load(file) => file,
+        SceneRequest::Quit => {
+            return Err(SceneLoadFailure::Request(
+                "Quit is unavailable in a saved scene load check.".into(),
+            ));
+        }
+    };
+    let target = target.take().ok_or_else(|| {
+        SceneLoadFailure::Request(format!(
+            "Requested a second scene load to {file:?}; use a separate Play Check."
+        ))
+    })?;
+    if file != target.file {
+        return Err(SceneLoadFailure::Request(format!(
+            "Requested scene {file:?}; this Play Check expects {:?}.",
+            target.file
+        )));
+    }
+    let session = source.scene_session_for(file.clone());
+    let mut engine = Engine::with_cancellation(
+        source_engine.limits.clone(),
+        Arc::clone(&source_engine.cancel),
+    )
+    .map_err(SceneLoadFailure::Reset)?;
+    engine.set_clips(target.clips.clone());
+    engine.set_collision_meshes(target.resources.meshes);
+    engine.set_sound_durations(target.resources.sound_durations);
+    let next = engine
+        .reset_component_with_session(target.scene, 0, false, session)
+        .map_err(SceneLoadFailure::Reset)?;
+    if next.has_scene_request() {
+        return Err(SceneLoadFailure::Request(format!(
+            "Destination {file:?} requested another load or Quit during startup; use a separate Play Check."
+        )));
+    }
+    Ok((
+        engine,
+        next,
+        SceneLoadRoom {
+            file,
+            scene_id: target.scene.id.clone(),
+        },
+    ))
+}
+
 enum CheckSource<'a> {
     Behavior(&'a Session, &'a crate::Clips),
-    Component(
-        &'a rot_scene::component_scene::ComponentScene,
-        &'a crate::Clips,
-        ComponentResources,
-    ),
+    Component(&'a ComponentScene, &'a crate::Clips, ComponentResources),
 }
 
 fn run_with_source(
     source: CheckSource<'_>,
     case: &PlayCheck,
     identity: Result<CheckIdentity, String>,
+    mut target: Option<SceneLoadTarget<'_>>,
     cancel: Arc<AtomicBool>,
 ) -> Report {
     let deadline = Instant::now() + MAX_RUN_TIME;
@@ -547,6 +769,7 @@ fn run_with_source(
         results: Vec::new(),
         diagnostic: None,
         script: None,
+        scene_load: None,
     };
     let bytes = match case.encode() {
         Ok(bytes) => bytes,
@@ -567,6 +790,39 @@ fn run_with_source(
             ),
         );
     }
+    let scene_load = match (&case.scene_load, target.as_ref(), &source) {
+        (None, None, _) => None,
+        (Some(expected), Some(target), CheckSource::Component(scene, _, resources)) => {
+            if let Err((status, message)) = validate_scene_load(expected, scene, resources, target)
+            {
+                return report.finish(status, message);
+            }
+            Some(SceneLoadResult {
+                expected: SceneLoadRoom {
+                    file: expected.file.clone(),
+                    scene_id: expected.scene_id.clone(),
+                },
+                actual: SceneLoadRoom {
+                    file: target.source_file.clone(),
+                    scene_id: scene.id.clone(),
+                },
+                transition_frame: None,
+                passed: false,
+            })
+        }
+        (Some(_), _, _) => {
+            return report.finish(
+                Status::InvalidCase,
+                "Run this saved scene load check with its prepared project destination.",
+            );
+        }
+        (None, Some(_), _) => {
+            return report.finish(
+                Status::InvalidCase,
+                "This Play Check has no saved scene load expectation.",
+            );
+        }
+    };
     if matches!(&source, CheckSource::Behavior(session, _) if !session.scene().hierarchy.is_empty())
     {
         return report.finish(
@@ -609,26 +865,75 @@ fn run_with_source(
             };
             let mut engine = match Engine::with_cancellation(limits, cancel.clone()) {
                 Ok(engine) => engine,
-                Err(failure) => return report.script_error(failure),
+                Err(failure) => return report.script_error(failure, None),
             };
             engine.set_clips(clips.clone());
             engine.set_collision_meshes(resources.meshes);
             engine.set_sound_durations(resources.sound_durations);
-            let session = crate::SceneSession::new(Vec::new(), component_scene.id.clone())
+            let (entries, source_file) = target.as_mut().map_or_else(
+                || (Vec::new(), component_scene.id.clone()),
+                |target| {
+                    (
+                        std::mem::take(&mut target.entries),
+                        target.source_file.clone(),
+                    )
+                },
+            );
+            let session = SceneSession::new(entries, source_file)
                 .with_shared_physics_settings(resources.physics);
             let mut runtime =
                 match engine.reset_component_with_session(component_scene, 0, false, session) {
                     Ok(runtime) => runtime,
-                    Err(failure) => return report.script_error(failure),
+                    Err(failure) => {
+                        let file = scene_load.map(|load| load.actual.file);
+                        return report.script_error(failure, file);
+                    }
                 };
-            for frame in &case.frames {
+            report.scene_load = scene_load;
+            for (index, frame) in case.frames.iter().enumerate() {
                 if let Some((status, message)) = stopped() {
                     return report.finish(status, message);
                 }
-                if let Err(failure) = engine.step_with_input(&mut runtime, frame) {
-                    return report.script_error(failure);
+                let routed = report.scene_load.is_some();
+                let mut request = routed.then(|| runtime.take_scene_request()).flatten();
+                let frame_number = index as u64 + 1;
+                // A request left by startup consumes this frame as a handoff,
+                // without stepping either scene. An ordinary step can in turn
+                // commit a crossing at this frame's boundary.
+                if request.is_none() {
+                    if let Err(failure) = engine.step_with_input(&mut runtime, frame) {
+                        return report.script_error(failure, None);
+                    }
+                    report.completed_tick = if routed { frame_number } else { runtime.tick() };
+                    if routed {
+                        request = runtime.take_scene_request();
+                    }
                 }
-                report.completed_tick = runtime.tick();
+                if let Some(request) = request {
+                    if let Some((status, message)) = stopped() {
+                        return report.finish(status, message);
+                    }
+                    match install_scene_load(&engine, &runtime, &mut target, request) {
+                        Ok((next_engine, next, room)) => {
+                            runtime = next;
+                            engine = next_engine;
+                            report.completed_tick = frame_number;
+                            let load = report.scene_load.as_mut().expect("routed scene load");
+                            load.actual = room;
+                            load.transition_frame = Some(frame_number);
+                        }
+                        Err(SceneLoadFailure::Request(message)) => {
+                            return report.finish(Status::AssertionFailed, message);
+                        }
+                        Err(SceneLoadFailure::Reset(failure)) => {
+                            let file = report
+                                .scene_load
+                                .as_ref()
+                                .map(|load| load.expected.file.clone());
+                            return report.script_error(failure, file);
+                        }
+                    }
+                }
             }
             (None, Some(runtime))
         }
@@ -639,19 +944,19 @@ fn run_with_source(
             };
             let mut engine = match Engine::with_cancellation(limits, cancel.clone()) {
                 Ok(engine) => engine,
-                Err(failure) => return report.script_error(failure),
+                Err(failure) => return report.script_error(failure, None),
             };
             engine.set_clips(clips.clone());
             let mut runtime = match engine.reset(session.scene(), session.authoring()) {
                 Ok(runtime) => runtime,
-                Err(failure) => return report.script_error(failure),
+                Err(failure) => return report.script_error(failure, None),
             };
             for frame in &case.frames {
                 if let Some((status, message)) = stopped() {
                     return report.finish(status, message);
                 }
                 if let Err(failure) = engine.step_with_input(&mut runtime, frame) {
-                    return report.script_error(failure);
+                    return report.script_error(failure, None);
                 }
                 report.completed_tick = runtime.tick();
             }
@@ -701,7 +1006,12 @@ fn run_with_source(
             }
         })
         .collect();
-    report.status = if report.results.iter().all(|result| result.passed) {
+    if let Some(load) = report.scene_load.as_mut() {
+        load.passed = load.transition_frame.is_some() && load.actual == load.expected;
+    }
+    report.status = if report.results.iter().all(|result| result.passed)
+        && report.scene_load.as_ref().is_none_or(|load| load.passed)
+    {
         Status::Passed
     } else {
         Status::AssertionFailed
@@ -731,6 +1041,7 @@ mod tests {
                     tolerance: None,
                 },
             }],
+            scene_load: None,
         }
     }
 
@@ -874,6 +1185,357 @@ mod tests {
         cancel.store(true, Ordering::Release);
         assert_eq!(run_case(&case).status, Status::Cancelled);
         assert_eq!(session.scene().revision, 0);
+    }
+
+    const SOURCE: &str = "First Room.scene.json";
+    const DESTINATION: &str = "Atrium.scene.json";
+    const OTHER: &str = "Other.scene.json";
+
+    const CROSS_ON_FORWARD: &str = r#"local count = 0
+        return {on_update = function(_, _, _, host)
+            if host.axis("forward") == 1 then count = count + 1 end
+            if count == 21 then
+                host.globals.admitted = count
+                host.load_scene("atrium")
+            end
+        end}"#;
+    const ARRIVE: &str = r#"return {
+        on_start = function(pose, _, host)
+            assert(host.globals.admitted == 21)
+            pose.translation[1] = 5
+        end,
+        on_update = function(pose)
+            pose.translation[1] = pose.translation[1] + 1
+        end,
+    }"#;
+
+    struct RoutedFixture {
+        source: ComponentScene,
+        target: ComponentScene,
+        entries: Vec<(String, String)>,
+        case: PlayCheck,
+    }
+
+    impl RoutedFixture {
+        fn new(source: &str, destination: &str) -> Self {
+            use crate::lua_component_tests::{
+                attach_file_script, empty_component_scene, simple_object,
+            };
+            let make_room = |id: &str, code: &str| {
+                let mut scene = empty_component_scene(id);
+                scene.objects.push(simple_object("driver", None));
+                attach_file_script(
+                    &mut scene,
+                    "driver",
+                    "room-script",
+                    id,
+                    &format!("Assets/{id}.lua"),
+                    code,
+                    Default::default(),
+                );
+                scene.actions = serde_json::from_str(
+                    r#"{"forward":{"kind":{"type":"axis1d","negative":["s"],"positive":["w"]}}}"#,
+                )
+                .unwrap();
+                scene
+            };
+            let source = make_room("first-room", source);
+            let target = make_room("atrium", destination);
+            let entries = vec![
+                (SOURCE.into(), source.id.clone()),
+                (DESTINATION.into(), target.id.clone()),
+                (OTHER.into(), "other".into()),
+            ];
+            let identity = |scene: &ComponentScene| {
+                CheckIdentity::for_saved_scene(
+                    hash(scene.id.as_bytes()),
+                    &scene.actions,
+                    RESOURCE_HASH.into(),
+                    TICK,
+                )
+                .unwrap()
+            };
+            let mut case = fixture(
+                &Session::new(Scene::empty("legacy")).unwrap(),
+                vec![ActionFrame::default(); 21],
+            );
+            case.identity = identity(&source);
+            case.expectations.clear();
+            case.scene_load = Some(ExpectedSceneLoad {
+                file: DESTINATION.into(),
+                scene_id: target.id.clone(),
+                identity: identity(&target),
+                build_scenes_sha256: build_scene_list_sha256(&entries),
+            });
+            Self {
+                source,
+                target,
+                entries,
+                case,
+            }
+        }
+
+        fn forward(&mut self) {
+            let frame = ActionFrame([("forward".into(), ActionValue::Axis1d { value: 1. })].into());
+            self.case.frames.fill(frame);
+        }
+
+        fn run(&self) -> Report {
+            let clips = Default::default();
+            run_component_with_scene_load(
+                &self.source,
+                &self.case,
+                self.case.identity.clone(),
+                &clips,
+                Default::default(),
+                SceneLoadTarget {
+                    source_file: SOURCE.into(),
+                    file: DESTINATION.into(),
+                    entries: self.entries.clone(),
+                    identity: CheckIdentity::for_saved_scene(
+                        hash(self.target.id.as_bytes()),
+                        &self.target.actions,
+                        RESOURCE_HASH.into(),
+                        TICK,
+                    )
+                    .unwrap(),
+                    scene: &self.target,
+                    clips: &clips,
+                    resources: Default::default(),
+                },
+                Arc::default(),
+            )
+        }
+    }
+
+    fn equal_to(select: Selection, expected: StateValue) -> Expectation {
+        Expectation {
+            select,
+            comparison: Comparison::Equals {
+                expected,
+                tolerance: None,
+            },
+        }
+    }
+
+    #[test]
+    fn routed_check_crosses_on_final_forward_frame_and_examines_destination() {
+        let mut fixture = RoutedFixture::new(CROSS_ON_FORWARD, ARRIVE);
+        fixture.forward();
+        fixture.case.expectations.push(equal_to(
+            Selection::Translation {
+                object_id: "driver".into(),
+            },
+            StateValue::Vec3([5., 0., 0.]),
+        ));
+        fixture
+            .case
+            .expectations
+            .push(equal_to(Selection::Tick, StateValue::Number(21.)));
+        let report = fixture.run();
+        assert_eq!(report.status, Status::Passed, "{report:?}");
+        assert_eq!(report.completed_tick, 21);
+        let load = report.scene_load.unwrap();
+        assert_eq!(load.transition_frame, Some(21));
+        assert_eq!(load.actual.file, DESTINATION);
+        assert_eq!(load.actual.scene_id, "atrium");
+        assert_eq!(load.actual, load.expected);
+
+        for expectation in &mut fixture.case.expectations {
+            match expectation.select {
+                Selection::Translation { .. } => {
+                    expectation.comparison = Comparison::Equals {
+                        expected: StateValue::Vec3([6., 0., 0.]),
+                        tolerance: None,
+                    };
+                }
+                Selection::Tick => {
+                    expectation.comparison = Comparison::Equals {
+                        expected: StateValue::Number(22.),
+                        tolerance: None,
+                    };
+                }
+                _ => unreachable!(),
+            }
+        }
+        fixture.case.frames.push(ActionFrame::default());
+        let continued = fixture.run();
+        assert_eq!(continued.status, Status::Passed, "{continued:?}");
+        assert_eq!(continued.completed_tick, 22);
+        assert_eq!(continued.scene_load.unwrap().transition_frame, Some(21));
+    }
+
+    #[test]
+    fn neutral_routed_check_finishes_source_and_fails_only_room_assertion() {
+        let mut fixture = RoutedFixture::new(CROSS_ON_FORWARD, ARRIVE);
+        let route_only = fixture.case.encode().unwrap();
+        assert!(PlayCheck::decode(&route_only)
+            .unwrap()
+            .expectations
+            .is_empty());
+        fixture.case.expectations = vec![equal_to(Selection::Tick, StateValue::Number(21.))];
+        let report = fixture.run();
+        assert_eq!(report.status, Status::AssertionFailed, "{report:?}");
+        assert_eq!(report.completed_tick, 21);
+        assert!(report.results[0].passed);
+        let load = report.scene_load.unwrap();
+        assert_eq!(load.transition_frame, None);
+        assert_eq!(load.actual.file, SOURCE);
+        assert_eq!(load.actual.scene_id, "first-room");
+        assert_eq!(load.expected.file, DESTINATION);
+        assert!(!load.passed);
+
+        fixture.case.expectations =
+            vec![equal_to(Selection::Tick, StateValue::Number(21.)); MAX_EXPECTATIONS];
+        assert!(fixture.case.encode().unwrap_err().contains("expectations"));
+    }
+
+    #[test]
+    fn source_startup_load_admits_a_frame_without_stepping_either_scene() {
+        let mut fixture = RoutedFixture::new(
+            r#"return {
+                on_start = function(_, _, host) host.load_scene("atrium") end,
+                on_update = function() error("starting room stepped") end,
+            }"#,
+            r#"return {on_update = function() error("destination stepped") end}"#,
+        );
+        fixture.case.frames.truncate(1);
+        let report = fixture.run();
+        assert_eq!(report.status, Status::Passed, "{report:?}");
+        assert_eq!(report.completed_tick, 1);
+        assert_eq!(report.scene_load.unwrap().transition_frame, Some(1));
+    }
+
+    #[test]
+    fn routed_check_refuses_wrong_load_quit_and_nested_requests() {
+        let valid = r#"return {on_update = function(_, _, _, host) host.load_scene("atrium") end}"#;
+        let wrong = r#"return {on_update = function(_, _, _, host) host.load_scene("other") end}"#;
+        let quit = r#"return {on_update = function(_, _, _, host) host.quit() end}"#;
+        let reload = r#"return {on_update = function(_, _, _, host) host.reload_scene() end}"#;
+        let nested = r#"return {on_start = function(_, _, host) host.reload_scene() end}"#;
+        for (source, target, message, actual, crossing, tick) in [
+            (wrong, "return {}", OTHER, SOURCE, None, 1),
+            (quit, "return {}", "Quit", SOURCE, None, 1),
+            (valid, reload, "second scene load", DESTINATION, Some(1), 2),
+            (valid, nested, "during startup", SOURCE, None, 1),
+        ] {
+            let mut fixture = RoutedFixture::new(source, target);
+            fixture.case.frames.truncate(tick as usize);
+            let report = fixture.run();
+            assert_eq!(report.status, Status::AssertionFailed, "{report:?}");
+            assert_eq!(report.completed_tick, tick);
+            assert!(report.diagnostic.as_deref().unwrap().contains(message));
+            let load = report.scene_load.unwrap();
+            assert_eq!(load.actual.file, actual);
+            assert_eq!(load.transition_frame, crossing);
+            assert!(!load.passed);
+        }
+    }
+
+    #[test]
+    fn failed_destination_reset_stays_in_source_and_cites_destination_script() {
+        let mut fixture = RoutedFixture::new(
+            CROSS_ON_FORWARD,
+            r#"return {on_start = function() error("destination rejected startup") end}"#,
+        );
+        fixture.forward();
+        let report = fixture.run();
+        assert_eq!(report.status, Status::ScriptError, "{report:?}");
+        assert_eq!(report.completed_tick, 21);
+        assert!(report
+            .diagnostic
+            .unwrap()
+            .contains("destination rejected startup"));
+        let script = report.script.unwrap();
+        assert_eq!(script.source_id, "atrium");
+        assert_eq!(script.scene_file.as_deref(), Some(DESTINATION));
+        let load = report.scene_load.unwrap();
+        assert_eq!(load.actual.file, SOURCE);
+        assert_eq!(load.transition_frame, None);
+    }
+
+    #[test]
+    fn failed_source_reset_cites_source_script_without_an_actual_room() {
+        let fixture = RoutedFixture::new(
+            r#"return {on_start = function() error("source rejected startup") end}"#,
+            ARRIVE,
+        );
+        let report = fixture.run();
+        assert_eq!(report.status, Status::ScriptError, "{report:?}");
+        assert_eq!(report.completed_tick, 0);
+        assert!(report.scene_load.is_none());
+        let script = report.script.unwrap();
+        assert_eq!(script.source_id, "first-room");
+        assert_eq!(script.scene_file.as_deref(), Some(SOURCE));
+    }
+
+    #[test]
+    fn routed_check_refuses_order_changes_stale_pins_and_missing_preparation() {
+        let mut fixture = RoutedFixture::new(CROSS_ON_FORWARD, ARRIVE);
+        let old_hash = build_scene_list_sha256(&fixture.entries);
+        fixture.entries.swap(0, 2);
+        assert_ne!(old_hash, build_scene_list_sha256(&fixture.entries));
+        let order = fixture.run();
+        assert_eq!(order.status, Status::Stale);
+        assert!(order.diagnostic.unwrap().contains("Scenes in Build"));
+
+        fixture.entries.swap(0, 2);
+        let target = fixture.case.scene_load.as_mut().unwrap();
+        target.identity.scene_sha256 = "2".repeat(64);
+        let source_edit = fixture.run();
+        assert_eq!(source_edit.status, Status::Stale);
+        assert!(source_edit
+            .diagnostic
+            .unwrap()
+            .contains("destination scene/source"));
+        assert_eq!(source_edit.completed_tick, 0);
+
+        let missing = run_component(
+            &fixture.source,
+            &fixture.case,
+            fixture.case.identity.clone(),
+            &Default::default(),
+            Arc::default(),
+        );
+        assert_eq!(missing.status, Status::InvalidCase);
+        assert!(missing
+            .diagnostic
+            .unwrap()
+            .contains("prepared project destination"));
+    }
+
+    #[test]
+    fn ordinary_v1_case_and_report_keep_their_wire_bytes() {
+        let session = Session::new(Scene::empty("v1-wire")).unwrap();
+        let case = fixture(&session, vec![ActionFrame::default(); 2]);
+        let identity = serde_json::to_string(&case.identity).unwrap();
+        let old = format!(
+            concat!(
+                r#"{{"format":"rot-play-check","version":1,"name":"Move twice","identity":{},"frames":[{{}},{{}}],"expectations":[{{"#,
+                r#""select":{{"type":"tick"}},"comparison":{{"type":"equals","expected":{{"type":"number","value":2.0}}}}}}]}}"#,
+            ),
+            identity,
+        );
+        let bytes = PlayCheck::decode(old.as_bytes()).unwrap().encode().unwrap();
+        assert_eq!(bytes, old.as_bytes());
+
+        let report = run(
+            &session,
+            &case,
+            RESOURCE_HASH,
+            TICK,
+            &Default::default(),
+            Arc::default(),
+        );
+        let old_report = format!(
+            concat!(
+                r#"{{"status":"passed","name":"Move twice","identity":{},"case_sha256":"{}","completed_tick":2,"results":[{{"index":0,"expectation":{{"#,
+                r#""select":{{"type":"tick"}},"comparison":{{"type":"equals","expected":{{"type":"number","value":2.0}}}}}},"actual":{{"type":"number","value":2.0}},"actual_truncated":false,"passed":true}}],"diagnostic":null}}"#,
+            ),
+            identity,
+            hash(&bytes),
+        );
+        assert_eq!(serde_json::to_string(&report).unwrap(), old_report);
     }
 
     #[test]

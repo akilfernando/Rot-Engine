@@ -273,7 +273,7 @@ fn a_scene_part_with_its_own_assets_plays_checks_and_builds() {
         .unwrap();
     assert!(files.contains_key("b-room"), "the room's Lua is pinned");
     let checked = super::super::play_checks::component_check_runtime(
-        session.saved_pin().unwrap(),
+        &session.saved_pin().unwrap(),
         files,
         &resources.prefabs,
     )

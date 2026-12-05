@@ -908,6 +908,37 @@ impl Observation {
             .collect())
     }
 
+    /// Read one already selected project scene without creating a scene lock.
+    pub(super) fn read_scene_pin(
+        &self,
+        filename: &str,
+        scene_id: &str,
+    ) -> Result<rot_scene::component_scene::SavedComponentPin, String> {
+        validate_filename(filename)?;
+        let saved = Startup {
+            file: filename.into(),
+            scene_id: scene_id.into(),
+        };
+        let expected = self.child_stamp(filename)?;
+        let session = self.load_saved(&saved, &expected)?;
+        self.verify_settings()?;
+        session
+            .saved_pin()
+            .ok_or_else(|| format!("Couldn't read saved scene {filename}."))
+    }
+
+    pub(super) fn read_scene_bytes(&self, filename: &str) -> Result<Option<Vec<u8>>, String> {
+        validate_filename(filename)?;
+        let scene = self.read_sibling(
+            filename,
+            rot_scene::MAX_FILE_BYTES,
+            CHANGED,
+            "Saved scene exceeds the size limit.",
+        )?;
+        self.verify_settings()?;
+        Ok(scene.map(|file| file.bytes))
+    }
+
     pub(super) fn read(root: &Path) -> Result<Self, String> {
         Self::read_expected(root, None)
     }

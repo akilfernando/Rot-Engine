@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use rot_assets::{AssetStore, PrefabFile};
 use rot_scene::component_scene::{
@@ -15,6 +15,7 @@ use rot_scene::PropertyValue;
 #[derive(Default)]
 pub(super) struct ScriptPrefabs {
     root: Option<PathBuf>,
+    read_only: bool,
     sources: BTreeMap<String, (PrefabFile, PrefabSource)>,
     inner: BTreeMap<String, PrefabFile>,
     /// Scene parts by file name: the content hash and the saved scene.
@@ -27,6 +28,21 @@ impl ScriptPrefabs {
     pub(super) fn capture(
         scene: &ComponentScene,
         assets: Option<&AssetStore>,
+    ) -> Result<Self, String> {
+        Self::capture_with(scene, assets, false)
+    }
+
+    pub(super) fn capture_for_scene_load(
+        scene: &ComponentScene,
+        assets: Option<&AssetStore>,
+    ) -> Result<Self, String> {
+        Self::capture_with(scene, assets, true)
+    }
+
+    fn capture_with(
+        scene: &ComponentScene,
+        assets: Option<&AssetStore>,
+        read_only: bool,
     ) -> Result<Self, String> {
         if references(scene, |_| None).is_empty() {
             return Ok(Self::default());
@@ -48,12 +64,19 @@ impl ScriptPrefabs {
         let mut warnings = Vec::new();
         let mut project = None;
         loop {
+            if read_only && !pending_scenes.is_empty() {
+                return Err("A scene-load check does not yet support additive scene parts.".into());
+            }
             if let Some(id) = pending.pop_first() {
                 if sources.contains_key(&id) {
                     continue;
                 }
                 let files = files.get_or_insert_with(|| {
-                    let (files, _) = store.read_project_prefabs();
+                    let (files, _) = if read_only {
+                        store.read_existing_project_prefabs()
+                    } else {
+                        store.read_project_prefabs()
+                    };
                     let files: BTreeMap<_, _> = files
                         .into_iter()
                         .map(|file| (file.id.clone(), file))
@@ -106,6 +129,7 @@ impl ScriptPrefabs {
         }
         Ok(Self {
             root: Some(store.root().into()),
+            read_only,
             sources,
             inner,
             scenes,
@@ -121,8 +145,14 @@ impl ScriptPrefabs {
         let Some(root) = self.root.as_deref() else {
             return Ok(());
         };
+        let verify = if self.read_only {
+            rot_assets::verify_project_prefab_read_only
+        } else {
+            rot_assets::verify_project_prefab
+        };
         for file in self.files() {
-            verify(root, file)?;
+            verify(root, &file.source, &file.id, &file.bytes)
+                .map_err(|error| format!("Prefab {}: {error}", file.source))?;
         }
         if !self.scenes.is_empty() {
             let project = super::project_startup::ProjectDirectory::capture(root)?;
@@ -346,17 +376,13 @@ fn references(
     refs
 }
 
-fn verify(root: &Path, file: &PrefabFile) -> Result<(), String> {
-    rot_assets::verify_project_prefab(root, &file.source, &file.id, &file.bytes)
-        .map_err(|error| format!("Prefab {}: {error}", file.source))
-}
-
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
     use rot_scene::component_scene::{ComponentSession, ObjectNode, PrefabLibrary, ScriptMovement};
     use rot_scene::{BehaviorBinding, BindingTarget, Scene, Session, Transform};
     use std::fs;
+    use std::path::Path;
 
     pub(in crate::scene_editor) fn object(id: &str, parent: Option<&str>) -> ObjectNode {
         ObjectNode {

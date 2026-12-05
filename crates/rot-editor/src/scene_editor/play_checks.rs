@@ -27,6 +27,7 @@ use std::{
     thread,
 };
 
+mod scene_load;
 pub(crate) mod suite;
 
 const RETAINED: usize = 8;
@@ -60,6 +61,7 @@ pub(super) struct Host {
     active: Option<Job>,
     receipts: VecDeque<Value>,
     draft: Option<PlayCheck>,
+    destination_file: String,
     frame_page: usize,
     baseline: Option<Vec<u8>>,
     draft_path: Option<PathBuf>,
@@ -102,6 +104,7 @@ struct Job {
 }
 enum Completion {
     Captured(CheckIdentity),
+    CapturedSceneLoad(CheckIdentity, check::ExpectedSceneLoad),
     Loaded(PlayCheck, Vec<u8>),
     Saved(PlayCheck, Vec<u8>),
     Ran(Report),
@@ -112,6 +115,10 @@ enum Completion {
 }
 enum Work {
     Capture,
+    CaptureSceneLoad {
+        file: String,
+        previous_scene_id: Option<String>,
+    },
     Load,
     Save(Box<PlayCheck>, Option<Vec<u8>>),
     Run,
@@ -121,8 +128,14 @@ use super::script_prefab_assets::ScriptPrefabs;
 struct Snapshot {
     saved: SavedComponentPin,
     path: PathBuf,
-    resources: Result<CheckResources, String>,
+    assets: Option<Arc<rot_assets::PlayAssetSnapshot>>,
     project: Result<ProjectDirectory, String>,
+}
+
+impl Snapshot {
+    fn store(&self) -> Option<&rot_assets::AssetStore> {
+        self.assets.as_deref().map(AsRef::as_ref)
+    }
 }
 
 #[derive(Default)]
@@ -133,11 +146,89 @@ pub(super) struct CheckResources {
     sound_durations: rot_behavior::SoundDurations,
 }
 
+type ScriptSources = BTreeMap<String, rot_scene::component_scene::ScriptFile>;
+
+impl CheckResources {
+    fn identity(
+        &self,
+        saved: &SavedComponentPin,
+        physics: &rot_scene::physics_settings::PhysicsSettings,
+    ) -> Result<(CheckIdentity, ScriptSources), String> {
+        self.prefabs.verify()?;
+        let mut scripts = BTreeMap::new();
+        let hash = match self.assets.as_ref() {
+            Some(assets) => assets
+                .resource_identity_with_scripts(|id, text| {
+                    let path = assets.script_path(id).expect("verified script path");
+                    scripts.insert(id.to_owned(), super::script_assets::source(id, path, text));
+                })
+                .map_err(|error| error.to_string())?,
+            None => rot_assets::empty_resource_identity(),
+        };
+        let hash = if self.prefabs.is_empty() {
+            hash
+        } else {
+            use sha2::{Digest, Sha256};
+            let identities: Vec<_> = self.prefabs.identities().collect();
+            let input =
+                serde_json::to_vec(&(hash, identities)).map_err(|error| error.to_string())?;
+            format!("{:x}", Sha256::digest(input))
+        };
+        let identity = CheckIdentity::for_saved_scene(
+            saved.sha256(),
+            &saved.scene().actions,
+            check::component_resource_identity(hash, physics)?,
+            rot_behavior::DEFAULT_FIXED_TICK.as_nanos() as u64,
+        )?;
+        Ok((identity, scripts))
+    }
+
+    fn clips(&self, runtime: &RuntimeScene) -> Result<rot_behavior::Clips, String> {
+        if runtime
+            .active_animation_clip_ids()
+            .map_err(|error| error.to_string())?
+            .is_empty()
+        {
+            return Ok(Default::default());
+        }
+        self.assets
+            .as_ref()
+            .map(|assets| rot_behavior::decode_clips(assets.clips()))
+            .unwrap_or_else(|| Ok(Default::default()))
+    }
+
+    fn for_run(
+        &self,
+        physics: &Arc<rot_scene::physics_settings::PhysicsSettings>,
+    ) -> check::ComponentResources {
+        check::ComponentResources {
+            meshes: Arc::clone(&self.meshes),
+            sound_durations: self.sound_durations.clone(),
+            physics: Arc::clone(physics),
+        }
+    }
+}
+
 pub(super) fn component_check_assets(
     scene: &rot_scene::component_scene::ComponentScene,
     store: Option<&rot_assets::AssetStore>,
 ) -> Result<CheckResources, String> {
-    let prefabs = ScriptPrefabs::capture(scene, store)?;
+    collect_check_assets(scene, store, ScriptPrefabs::capture(scene, store)?)
+}
+
+fn scene_load_assets(
+    scene: &rot_scene::component_scene::ComponentScene,
+    store: Option<&rot_assets::AssetStore>,
+) -> Result<CheckResources, String> {
+    let prefabs = ScriptPrefabs::capture_for_scene_load(scene, store)?;
+    collect_check_assets(scene, store, prefabs)
+}
+
+fn collect_check_assets(
+    scene: &rot_scene::component_scene::ComponentScene,
+    store: Option<&rot_assets::AssetStore>,
+    prefabs: ScriptPrefabs,
+) -> Result<CheckResources, String> {
     let scene = prefabs.authored(scene)?;
     let scene = &scene;
     let mut dependencies = rot_app::creation::DrawDependencies::from_components(scene)?;
@@ -292,7 +383,7 @@ impl Host {
             .checked_add(1)
             .ok_or("Play-check operation IDs exhausted")?;
         let kind = match &work {
-            Work::Capture => "capture",
+            Work::Capture | Work::CaptureSceneLoad { .. } => "capture",
             Work::Load => "load",
             Work::Save(..) => "save",
             Work::Run => "run",
@@ -358,13 +449,27 @@ impl Host {
                 if self.draft_path.as_ref() == Some(&job.path) {
                     if let Some(draft) = &mut self.draft {
                         draft.identity = identity;
+                        draft.scene_load = None;
                     }
                 }
                 self.message = Text::PlayChecksCapturedTheSavedScene.plain().into();
             }
+            Ok(Completion::CapturedSceneLoad(identity, expected)) => {
+                if self.draft_path.as_ref() == Some(&job.path) {
+                    if let Some(draft) = &mut self.draft {
+                        draft.identity = identity;
+                        draft.scene_load = Some(expected);
+                    }
+                }
+                self.message = Text::PlayChecksCapturedSceneLoad.plain().into();
+            }
             Ok(Completion::Loaded(case, bytes)) | Ok(Completion::Saved(case, bytes)) => {
                 receipt["case_name"] = json!(case.name);
                 if self.draft_path.as_ref() == Some(&job.path) {
+                    self.destination_file = case
+                        .scene_load
+                        .as_ref()
+                        .map_or_else(String::new, |load| load.file.clone());
                     self.draft = Some(case);
                     if job.kind == "load" {
                         self.frame_page = 0;
@@ -427,7 +532,10 @@ fn strip_details(value: &mut Value) {
             if let Some(results) = map.remove("results") {
                 map.insert(
                     "assertion_count".into(),
-                    json!(results.as_array().map_or(0, Vec::len)),
+                    json!(
+                        results.as_array().map_or(0, Vec::len)
+                            + usize::from(map.contains_key("scene_load"))
+                    ),
                 );
             }
             for value in map.values_mut() {
@@ -458,62 +566,86 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
         let case = PlayCheck::decode(&bytes)?;
         return Ok(Completion::Loaded(case, bytes));
     }
-    if snapshot.saved.with_verified_saved(|| ()).is_err() {
-        return Ok(Completion::Refused {
-            status: "stale",
-            diagnostic: "The saved scene changed outside the editor. Reopen it.".into(),
-        });
+    let loaded = if matches!(work, Work::Run) {
+        match PlayCheck::decode(&read_case(&sidecar)?) {
+            Ok(case) => Some(case),
+            Err(diagnostic) => {
+                return Ok(Completion::Refused {
+                    status: "invalid_case",
+                    diagnostic,
+                });
+            }
+        }
+    } else {
+        None
+    };
+    let saved_load = match &work {
+        Work::Save(case, _) => case.scene_load.as_ref(),
+        _ => loaded.as_ref().and_then(|case| case.scene_load.as_ref()),
+    };
+    let target = match &work {
+        Work::CaptureSceneLoad {
+            file,
+            previous_scene_id,
+        } => Some((file.as_str(), previous_scene_id.as_deref())),
+        _ => saved_load.map(|load| (load.file.as_str(), Some(load.scene_id.as_str()))),
+    };
+    let stale = |diagnostic| Completion::Refused {
+        status: "stale",
+        diagnostic,
+    };
+    if target.is_none() && snapshot.saved.with_verified_saved(|| ()).is_err() {
+        return Ok(stale(
+            "The saved scene changed outside the editor. Reopen it.".into(),
+        ));
     }
-    let mut script_sources = BTreeMap::new();
-    let resources = (|| {
-        let CheckResources {
-            assets, prefabs, ..
-        } = snapshot.resources.as_ref().map_err(Clone::clone)?;
+    let prepare = || {
         let project = snapshot.project.as_ref().map_err(Clone::clone)?;
         let physics = Arc::new(project.read_physics_settings()?);
-        prefabs.verify()?;
-        let resource_hash = match assets {
-            Some(assets) => assets
-                .resource_identity_with_scripts(|id, text| {
-                    let path = assets.script_path(id).expect("verified script path");
-                    script_sources
-                        .insert(id.to_owned(), super::script_assets::source(id, path, text));
-                })
-                .map_err(|error| error.to_string())?,
-            None => rot_assets::empty_resource_identity(),
-        };
-        let resource_hash = if prefabs.is_empty() {
-            resource_hash
+        let resources = if target.is_some() {
+            scene_load_assets(snapshot.saved.scene(), snapshot.store())
         } else {
-            use sha2::{Digest, Sha256};
-            let identities: Vec<_> = prefabs.identities().collect();
-            let input = serde_json::to_vec(&(resource_hash, identities))
-                .map_err(|error| error.to_string())?;
-            format!("{:x}", Sha256::digest(input))
-        };
-        Ok((
-            check::component_resource_identity(resource_hash, &physics)?,
-            physics,
-            project,
-        ))
-    })();
-    let (resources, physics, project) = match resources {
-        Ok(resources) => resources,
+            component_check_assets(snapshot.saved.scene(), snapshot.store())
+        }?;
+        let (identity, scripts) = resources.identity(&snapshot.saved, &physics)?;
+        Ok((project, physics, resources, identity, scripts))
+    };
+    let (project, physics, resources, identity, scripts) = match prepare() {
+        Ok(prepared) => prepared,
         Err(error) if matches!(work, Work::Run) => {
-            return Ok(Completion::Refused {
-                status: "stale",
-                diagnostic: format!("Check resources changed or are unavailable. {error}"),
-            });
+            return Ok(stale(format!(
+                "Check resources changed or are unavailable. {error}"
+            )));
         }
         Err(error) => return Err(error),
     };
-    let tick = rot_behavior::DEFAULT_FIXED_TICK.as_nanos() as u64;
-    let identity = CheckIdentity::for_saved_scene(
-        snapshot.saved.sha256(),
-        &snapshot.saved.scene().actions,
-        resources,
-        tick,
-    )?;
+    if let Some(case) = &loaded {
+        let fields = case.identity.stale_fields(&identity);
+        if !fields.is_empty() {
+            return Ok(stale(format!(
+                "Changed {}; re-pin the case explicitly without replacing its expectations.",
+                fields.join(", ")
+            )));
+        }
+    }
+    let prepare_load = |(file, previous_scene_id)| {
+        let target = scene_load::PreparedLoad::capture(
+            &snapshot,
+            file,
+            previous_scene_id,
+            &identity,
+            &physics,
+        )?;
+        if let Some(saved) = saved_load {
+            target.check_expected(saved)?;
+        }
+        Ok(target)
+    };
+    let load = match target.map(prepare_load).transpose() {
+        Ok(load) => load,
+        Err(error) if matches!(work, Work::Run) => return Ok(stale(error)),
+        Err(error) => return Err(error),
+    };
     if cancel.load(Ordering::Acquire) {
         return Ok(Completion::Refused {
             status: "cancelled",
@@ -522,63 +654,75 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
     }
     match work {
         Work::Capture => Ok(Completion::Captured(identity)),
+        Work::CaptureSceneLoad { .. } => {
+            let load = load.expect("captured scene load");
+            load.verify(&snapshot.saved, &resources, &identity, &physics)?;
+            Ok(Completion::CapturedSceneLoad(identity, load.expected))
+        }
         Work::Run => {
-            let bytes = read_case(&sidecar)?;
-            let case = match PlayCheck::decode(&bytes) {
-                Ok(case) => case,
-                Err(diagnostic) => {
-                    return Ok(Completion::Refused {
-                        status: "invalid_case",
-                        diagnostic,
-                    });
+            let case = loaded.expect("read saved case");
+            let runtime = component_check_runtime(&snapshot.saved, scripts, &resources.prefabs)?;
+            let clips = resources.clips(&runtime)?;
+            let report = if let Some(mut load) = load {
+                let target = component_check_runtime(
+                    &load.target,
+                    std::mem::take(&mut load.scripts),
+                    &load.resources.prefabs,
+                )?;
+                let target_clips = load.resources.clips(&target)?;
+                let mut report = check::run_component_with_scene_load(
+                    runtime.scene(),
+                    &case,
+                    identity.clone(),
+                    &clips,
+                    resources.for_run(&physics),
+                    check::SceneLoadTarget {
+                        source_file: load.source_file.clone(),
+                        file: load.expected.file.clone(),
+                        entries: load.scenes.clone(),
+                        identity: load.expected.identity.clone(),
+                        scene: target.scene(),
+                        clips: &target_clips,
+                        resources: load.resources.for_run(&physics),
+                    },
+                    cancel,
+                );
+                if report
+                    .script
+                    .as_ref()
+                    .and_then(|script| script.scene_file.as_deref())
+                    == Some(load.expected.file.as_str())
+                {
+                    name_script_file(&mut report, target.scene());
+                } else {
+                    name_script_file(&mut report, runtime.scene());
                 }
-            };
-            let stale = case.identity.stale_fields(&identity);
-            if !stale.is_empty() {
-                return Ok(Completion::Refused {
-                    status: "stale",
-                    diagnostic: format!("Changed {}; re-pin the case explicitly without replacing its expectations.", stale.join(", ")),
-                });
-            }
-            let CheckResources {
-                assets,
-                prefabs,
-                meshes,
-                sound_durations,
-            } = snapshot.resources.expect("verified resources");
-            let runtime = component_check_runtime(snapshot.saved, script_sources, &prefabs)?;
-            let clips = if runtime
-                .active_animation_clip_ids()
-                .map_err(|error| error.to_string())?
-                .is_empty()
-            {
-                Default::default()
+                if report.status != check::Status::Cancelled {
+                    if let Err(error) =
+                        load.verify(&snapshot.saved, &resources, &identity, &physics)
+                    {
+                        return Ok(stale(error));
+                    }
+                }
+                report
             } else {
-                match assets {
-                    Some(assets) => rot_behavior::decode_clips(assets.clips())?,
-                    None => Default::default(),
-                }
+                let mut report = check::run_component_with_resources(
+                    runtime.scene(),
+                    &case,
+                    identity,
+                    &clips,
+                    resources.for_run(&physics),
+                    cancel,
+                );
+                name_script_file(&mut report, runtime.scene());
+                report
             };
-            let mut report = check::run_component_with_resources(
-                runtime.scene(),
-                &case,
-                identity,
-                &clips,
-                check::ComponentResources {
-                    meshes,
-                    sound_durations,
-                    physics: Arc::clone(&physics),
-                },
-                cancel,
-            );
-            name_script_file(&mut report, runtime.scene());
             if report.status != check::Status::Cancelled
                 && project.read_physics_settings().as_ref() != Ok(physics.as_ref())
             {
-                return Ok(Completion::Refused {
-                    status: "stale",
-                    diagnostic: "Project collision settings changed during the check.".into(),
-                });
+                return Ok(stale(
+                    "Project collision settings changed during the check.".into(),
+                ));
             }
             Ok(Completion::Ran(report))
         }
@@ -587,12 +731,12 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
                 return Err("The check is out of date. Capture the scene again, then save.".into());
             }
             let bytes = case.encode()?;
-            let current = match std::fs::symlink_metadata(&sidecar) {
-                Ok(_) => Some(read_case(&sidecar)?),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                Err(error) => return Err(error.to_string()),
+            let read_existing = || match std::fs::symlink_metadata(&sidecar) {
+                Ok(_) => read_case(&sidecar).map(Some),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(error) => Err(error.to_string()),
             };
-            if current != baseline {
+            if read_existing()? != baseline {
                 return Err(
                     "Saved check changed externally. Reopen the check before replacing it.".into(),
                 );
@@ -605,19 +749,6 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
             if cancel.load(Ordering::Acquire) {
                 return Err("Check save cancelled.".into());
             }
-            // Recheck after fsync, immediately before publication. This detects
-            // cooperating/editor and observed external changes; it is not an
-            // OS-level compare-and-swap against a non-cooperating process.
-            let latest = match std::fs::symlink_metadata(&sidecar) {
-                Ok(_) => Some(read_case(&sidecar)?),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                Err(error) => return Err(error.to_string()),
-            };
-            if latest != baseline {
-                return Err(
-                    "Saved check changed during preparation. Reopen before replacing it.".into(),
-                );
-            }
             snapshot
                 .saved
                 .with_verified_saved(|| {
@@ -628,6 +759,18 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
                         return Err(
                             "Project collision settings changed. Capture the scene again.".into(),
                         );
+                    }
+                    if let Some(load) = &load {
+                        load.verify(&snapshot.saved, &resources, &identity, &physics)?;
+                    }
+                    if read_existing()? != baseline {
+                        return Err(
+                            "Saved check changed during preparation. Reopen before replacing it."
+                                .into(),
+                        );
+                    }
+                    if cancel.load(Ordering::Acquire) {
+                        return Err("Check save cancelled.".into());
                     }
                     if baseline.is_none() {
                         temporary
@@ -669,8 +812,8 @@ fn name_script_file(report: &mut Report, scene: &rot_scene::component_scene::Com
 }
 
 pub(super) fn component_check_runtime(
-    pin: SavedComponentPin,
-    scripts: BTreeMap<String, rot_scene::component_scene::ScriptFile>,
+    pin: &SavedComponentPin,
+    scripts: ScriptSources,
     prefabs: &ScriptPrefabs,
 ) -> Result<RuntimeScene, String> {
     let mut scene = pin.scene().clone();
@@ -815,11 +958,12 @@ impl ComponentWorkspace {
         let path = session
             .path()
             .ok_or("Save the scene before creating a play check.")?;
-        let resources = component_check_assets(pin.scene(), store);
         Ok(Snapshot {
             saved: pin,
             path: path.to_owned(),
-            resources,
+            assets: store
+                .filter(|_| needs_assets)
+                .map(|store| Arc::new(store.play_snapshot())),
             project: self.play_check_project(),
         })
     }
@@ -875,6 +1019,7 @@ impl Host {
         self.page = Page::Results;
         if self.draft_path != path {
             self.draft = None;
+            self.destination_file.clear();
             self.frame_page = 0;
             self.baseline = None;
             self.edit_message.clear();
@@ -893,6 +1038,7 @@ impl Host {
             version: check::VERSION,
             name: "Movement check".into(),
             identity,
+            scene_load: None,
             frames: vec![ActionFrame::default(); 2],
             expectations: vec![Expectation {
                 select: Selection::Tick,
@@ -902,6 +1048,7 @@ impl Host {
                 },
             }],
         });
+        self.destination_file.clear();
         self.baseline = None;
         self.frame_page = 0;
         self.draft_path = path.map(std::path::Path::to_owned);
@@ -1011,6 +1158,32 @@ impl Host {
                                             .labelled_by(label);
                                         },
                                     );
+                                    kit::property_row_with_label(
+                                        ui,
+                                        Text::PlayChecksSceneLoadDestination.plain(),
+                                        |ui, label| {
+                                            let response = ui
+                                                .add(
+                                                    egui::TextEdit::singleline(
+                                                        &mut self.destination_file,
+                                                    )
+                                                    .desired_width(f32::INFINITY)
+                                                    .char_limit(255)
+                                                    .hint_text(
+                                                        Text::PlayChecksSceneLoadOptional.plain(),
+                                                    ),
+                                                )
+                                                .labelled_by(label);
+                                            if response.changed() {
+                                                case.scene_load = None;
+                                            }
+                                        },
+                                    );
+                                    if !self.destination_file.is_empty()
+                                        && case.scene_load.is_none()
+                                    {
+                                        ui.label(Text::PlayChecksSceneLoadNeedsCapture.plain());
+                                    }
                                     ui.label(
                                         egui::RichText::new(
                                             if case.identity.scene_sha256.is_empty() {
@@ -1038,7 +1211,12 @@ impl Host {
                                     edit_frames(ui, &mut case.frames, actions, &mut self.frame_page)
                                 });
                                 ui.add_space(SPACE_M);
-                                edit_expectations(ui, &mut case.expectations);
+                                edit_expectations(
+                                    ui,
+                                    &mut case.expectations,
+                                    check::MAX_EXPECTATIONS
+                                        - usize::from(!self.destination_file.is_empty()),
+                                );
                             } else {
                                 ui.label(Text::PlayChecksNoDraft.plain());
                             }
@@ -1050,7 +1228,10 @@ impl Host {
                     Page::Edit => (
                         Text::SaveCheck,
                         DialogAction::Save,
-                        !busy && self.draft.is_some(),
+                        !busy
+                            && self.draft.as_ref().is_some_and(|case| {
+                                self.destination_file.is_empty() || case.scene_load.is_some()
+                            }),
                     ),
                 };
                 let mut buttons =
@@ -1140,6 +1321,16 @@ impl Host {
             self.draft_path = Some(snapshot.path.clone());
             let work = match action {
                 DialogAction::Reopen => Work::Load,
+                DialogAction::Capture if !self.destination_file.is_empty() => {
+                    Work::CaptureSceneLoad {
+                        file: self.destination_file.clone(),
+                        previous_scene_id: self
+                            .draft
+                            .as_ref()
+                            .and_then(|case| case.scene_load.as_ref())
+                            .map(|load| load.scene_id.clone()),
+                    }
+                }
                 DialogAction::Capture => Work::Capture,
                 DialogAction::Run => Work::Run,
                 DialogAction::Save => Work::Save(
@@ -1219,6 +1410,7 @@ impl Host {
             .unwrap_or(Text::PlayChecksSavedCheck.plain());
         let status = status_label(&report["status"]);
         let rows = report["results"].as_array();
+        let scene_load = report.get("scene_load").and_then(Value::as_object);
         kit::section_card(ui)
             .fill(kit::colors(ui).background)
             .show(ui, |ui| {
@@ -1249,13 +1441,40 @@ impl Host {
                     }
                 });
                 kit::section_title(ui, name);
-                if let Some(rows) = rows.filter(|rows| !rows.is_empty()) {
-                    let passed = rows.iter().filter(|row| row["passed"] == true).count();
+                let total = rows.map_or(0, Vec::len) + usize::from(scene_load.is_some());
+                if total > 0 {
+                    let passed = rows
+                        .into_iter()
+                        .flatten()
+                        .filter(|row| row["passed"] == true)
+                        .count()
+                        + usize::from(scene_load.is_some_and(|load| {
+                            load.get("passed").and_then(Value::as_bool) == Some(true)
+                        }));
                     let counts = Text::PlayChecksAssertCount
                         .plain()
                         .replace("{passed}", &passed.to_string())
-                        .replace("{total}", &rows.len().to_string());
+                        .replace("{total}", &total.to_string());
                     ui.label(egui::RichText::new(counts).small().weak());
+                }
+                if let Some(load) = scene_load {
+                    ui.separator();
+                    kit::section_title(ui, Text::PlayChecksSceneLoad.plain());
+                    for (field, heading) in [
+                        ("expected", Text::Expected),
+                        ("actual", Text::PlayCheckActual),
+                    ] {
+                        if let Some(file) = load.get(field).and_then(|room| room["file"].as_str()) {
+                            ui.label(format!("{}  {file}", heading.plain()));
+                        }
+                    }
+                    if let Some(frame) = load.get("transition_frame").and_then(Value::as_u64) {
+                        ui.label(
+                            Text::PlayChecksSceneLoadFrame
+                                .plain()
+                                .replace("{frame}", &frame.to_string()),
+                        );
+                    }
                 }
                 if let Some(text) = report["diagnostic"].as_str() {
                     ui.label(text);
@@ -1519,7 +1738,7 @@ fn edit_frame_action(
     })
 }
 
-fn edit_expectations(ui: &mut egui::Ui, expectations: &mut Vec<Expectation>) {
+fn edit_expectations(ui: &mut egui::Ui, expectations: &mut Vec<Expectation>, limit: usize) {
     kit::section_title(ui, Text::FinalExpectations.plain());
     let mut remove = None;
     for (index, expectation) in expectations.iter_mut().enumerate() {
@@ -1757,7 +1976,7 @@ fn edit_expectations(ui: &mut egui::Ui, expectations: &mut Vec<Expectation>) {
     }
     if ui
         .add_enabled(
-            expectations.len() < 8,
+            expectations.len() < limit,
             egui::Button::new(Text::AddAssertion.plain()),
         )
         .clicked()
@@ -1908,7 +2127,7 @@ mod tests {
                 Snapshot {
                     saved: session.saved_pin().unwrap(),
                     path: path.clone(),
-                    resources: component_check_assets(session.scene(), Some(&assets)),
+                    assets: Some(Arc::new(assets.play_snapshot())),
                     project: ProjectDirectory::capture(&project),
                 },
                 work,
@@ -1941,6 +2160,49 @@ mod tests {
         // by tick 120. The checked-in case is pinned to today's Rot Yard
         // content, so it runs as saved.
         saved_sample_check_passes("rot-yard", "Rot Yard", "lift.scene.json");
+    }
+
+    #[test]
+    fn result_shows_the_starting_room_when_the_replay_did_not_cross() {
+        let mut host = Host::default();
+        host.receipts.push_back(json!({"operation_id":"1","report":{
+            "name":"Doorway crossing",
+            "status":"assertion_failed",
+            "completed_tick":21,
+            "results":[],
+            "scene_load":{
+                "expected":{"file":"Atrium.scene.json"},
+                "actual":{"file":"scene.json"},
+                "passed":false
+            }
+        }}));
+        host.latest_run = Some(Ok(1));
+        let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
+            host.show_results(ui);
+        });
+        output.textures_delta.clear();
+        let labels: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.job.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        for expected in [
+            "Assertion failed",
+            "0 of 1 assertions passed",
+            "Expected  Atrium.scene.json",
+            "Actual  scene.json",
+        ] {
+            assert!(
+                labels.contains(&expected),
+                "missing {expected:?}: {labels:?}"
+            );
+        }
+        assert!(!labels
+            .iter()
+            .any(|label| label.starts_with("Crossed at frame")));
     }
 
     #[test]
@@ -1996,7 +2258,9 @@ mod tests {
             pressed,
             modifiers: egui::Modifiers::NONE,
         };
-        let mut shapes = frame(&ctx, vec![], |ui| edit_expectations(ui, &mut expectations));
+        let mut shapes = frame(&ctx, vec![], |ui| {
+            edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS)
+        });
         for (current, choice) in [
             ("Completed Tick", "Creator State"),
             ("Equals", "Numeric Range"),
@@ -2007,23 +2271,27 @@ mod tests {
             frame(
                 &ctx,
                 vec![egui::Event::PointerMoved(point), click(point, true)],
-                |ui| edit_expectations(ui, &mut expectations),
+                |ui| edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS),
             );
             frame(&ctx, vec![click(point, false)], |ui| {
-                edit_expectations(ui, &mut expectations)
+                edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS)
             });
-            shapes = frame(&ctx, vec![], |ui| edit_expectations(ui, &mut expectations));
+            shapes = frame(&ctx, vec![], |ui| {
+                edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS)
+            });
             assert!(egui::Popup::is_any_open(&ctx));
             let point = text_rect(&shapes, choice).center();
             frame(
                 &ctx,
                 vec![egui::Event::PointerMoved(point), click(point, true)],
-                |ui| edit_expectations(ui, &mut expectations),
+                |ui| edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS),
             );
             frame(&ctx, vec![click(point, false)], |ui| {
-                edit_expectations(ui, &mut expectations)
+                edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS)
             });
-            shapes = frame(&ctx, vec![], |ui| edit_expectations(ui, &mut expectations));
+            shapes = frame(&ctx, vec![], |ui| {
+                edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS)
+            });
             assert!(
                 !egui::Popup::is_any_open(&ctx),
                 "selection {choice} must close its popup"
@@ -2040,20 +2308,22 @@ mod tests {
         frame(
             &ctx,
             vec![egui::Event::PointerMoved(selector), click(selector, true)],
-            |ui| edit_expectations(ui, &mut expectations),
+            |ui| edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS),
         );
         frame(&ctx, vec![click(selector, false)], |ui| {
-            edit_expectations(ui, &mut expectations)
+            edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS)
         });
-        let shapes = frame(&ctx, vec![], |ui| edit_expectations(ui, &mut expectations));
+        let shapes = frame(&ctx, vec![], |ui| {
+            edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS)
+        });
         let choice = text_rect(&shapes, "Object Enabled").center();
         frame(
             &ctx,
             vec![egui::Event::PointerMoved(choice), click(choice, true)],
-            |ui| edit_expectations(ui, &mut expectations),
+            |ui| edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS),
         );
         frame(&ctx, vec![click(choice, false)], |ui| {
-            edit_expectations(ui, &mut expectations)
+            edit_expectations(ui, &mut expectations, check::MAX_EXPECTATIONS)
         });
         assert!(matches!(
             expectations[0].select,
@@ -2325,7 +2595,7 @@ mod tests {
                 Snapshot {
                     saved: session.saved_pin().unwrap(),
                     path: path.clone(),
-                    resources: Ok(CheckResources::default()),
+                    assets: None,
                     project: ProjectDirectory::capture(path.parent().unwrap()),
                 },
                 work,
@@ -2337,6 +2607,7 @@ mod tests {
             panic!("expected capture")
         };
         let case = PlayCheck {
+            scene_load: None,
             format: check::FORMAT.into(),
             version: check::VERSION,
             name: "Flat storage".into(),
@@ -2452,6 +2723,7 @@ mod tests {
         let mut baseline = None;
         for (label, expected) in [("Idle", 0.0), ("Opened", 1.0)] {
             let case = PlayCheck {
+                scene_load: None,
                 format: check::FORMAT.into(),
                 version: check::VERSION,
                 name: label.into(),
@@ -2599,6 +2871,7 @@ mod tests {
         let identity = capture();
         assert_eq!(default_identity.stale_fields(&identity), vec!["resources"]);
         let mut case = PlayCheck {
+            scene_load: None,
             format: check::FORMAT.into(),
             version: check::VERSION,
             name: "Find Ground on tick 180".into(),
@@ -2708,7 +2981,7 @@ mod tests {
         let snapshot = |session: &ComponentSession, store: &rot_assets::AssetStore| Snapshot {
             saved: session.saved_pin().unwrap(),
             path: path.clone(),
-            resources: component_check_assets(session.scene(), Some(store)),
+            assets: Some(Arc::new(store.play_snapshot())),
             project: ProjectDirectory::capture(path.parent().unwrap()),
         };
         let run = |session: &ComponentSession, store: &rot_assets::AssetStore, work| {
@@ -2726,6 +2999,7 @@ mod tests {
             identity
         };
         let mut case = PlayCheck {
+            scene_load: None,
             format: check::FORMAT.into(),
             version: check::VERSION,
             name: "Drive 30 ticks".into(),
@@ -2803,7 +3077,7 @@ mod tests {
                 Snapshot {
                     saved: session.saved_pin().unwrap(),
                     path: path.clone(),
-                    resources: component_check_assets(session.scene(), Some(&store)),
+                    assets: Some(Arc::new(store.play_snapshot())),
                     project: ProjectDirectory::capture(path.parent().unwrap()),
                 },
                 Work::Run,
