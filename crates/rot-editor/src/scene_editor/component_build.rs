@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 
 mod cook;
 mod notice;
+mod play_check;
 mod project_request;
 #[cfg(target_os = "linux")]
 mod requested;
@@ -121,9 +122,20 @@ enum BuildArtifact {
     Archive(ArchiveArtifact),
 }
 
+impl BuildArtifact {
+    fn take_check_warning(&mut self) -> Option<String> {
+        match self {
+            Self::Folder(artifact) => artifact.check_warning.take(),
+            #[cfg(target_os = "linux")]
+            Self::Archive(artifact) => artifact.check_warning.take(),
+        }
+    }
+}
+
 struct FolderArtifact {
     path: PathBuf,
     directory: fs::File,
+    check_warning: Option<String>,
 }
 
 impl FolderArtifact {
@@ -142,6 +154,7 @@ struct ArchiveArtifact {
     bytes: u64,
     /// The archive's entries, read on the build thread after publishing.
     report: Option<crate::build_size::SizeReport>,
+    check_warning: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -284,6 +297,7 @@ struct BuildRequest {
     /// A Development Build. Only the root descriptor carries it; the cook
     /// identity does not, so both kinds share cooked scenes.
     development: bool,
+    play_check: Option<play_check::BuildPlayCheck>,
     /// The project's `strings.csv`: the bytes to copy and their parse.
     strings: Option<(Arc<[u8]>, Arc<rot_scene::localization::StringTable>)>,
 }
@@ -392,6 +406,7 @@ impl BuildRequest {
             catalog: None,
             run_lifecycle: true,
             development: false,
+            play_check: None,
         })
     }
 
@@ -507,13 +522,14 @@ impl BuildRequest {
         let game_name = self.game_name.take();
         let strings = self.strings.clone();
         report(BuildStage::CookingScenes);
-        self.stage_scene(stage, game_name.as_deref(), icon, cancel, cancelled)?;
+        let check_warning =
+            self.stage_scene(stage, game_name.as_deref(), icon, cancel, cancelled)?;
         if let Some((route, mut target)) = transition {
             cancelled()?;
             let child = stage.join(STARTUP_TARGET_DIRECTORY);
             fs::create_dir(&child).map_err(|error| error.to_string())?;
             target.player.clone_from(&profile);
-            target
+            let _ = target
                 .stage_scene(&child, game_name.as_deref(), icon, cancel, cancelled)
                 .map_err(|error| match error {
                     PublishError::Failed(failure) => {
@@ -532,7 +548,8 @@ impl BuildRequest {
                 let child = stage.join(directory);
                 fs::create_dir_all(&child).map_err(|error| error.to_string())?;
                 request.player.clone_from(&profile);
-                request.stage_scene(&child, game_name.as_deref(), icon, cancel, cancelled)?;
+                let _ =
+                    request.stage_scene(&child, game_name.as_deref(), icon, cancel, cancelled)?;
             }
             fs::write(
                 stage.join(SCENE_CATALOG_NAME),
@@ -616,6 +633,7 @@ impl BuildRequest {
                 path: destination,
                 bytes,
                 report: None,
+                check_warning,
             }));
         }
         cancelled()?;
@@ -634,6 +652,7 @@ impl BuildRequest {
         Ok(BuildArtifact::Folder(FolderArtifact {
             path: destination,
             directory,
+            check_warning,
         }))
     }
     fn stage_scene(
@@ -643,7 +662,7 @@ impl BuildRequest {
         icon: Option<&[u8]>,
         cancel: &AtomicBool,
         cancelled: impl Fn() -> Result<(), PublishError>,
-    ) -> Result<(), PublishError> {
+    ) -> Result<Option<String>, PublishError> {
         self.source
             .with_verified_saved(|| ())
             .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
@@ -911,7 +930,10 @@ impl BuildRequest {
                 .into());
         }
         fs::write(stage.join(DESCRIPTOR_NAME), descriptor).map_err(|error| error.to_string())?;
-        Ok(())
+        match self.play_check {
+            Some(check) => check.stage(stage, &self.source, &manifest, cancel),
+            None => Ok(None),
+        }
     }
 }
 
@@ -1306,7 +1328,7 @@ impl BuildUi {
             }
         }
         let Some(worker) = &self.worker else { return };
-        let result = match worker.result.try_recv() {
+        let mut result = match worker.result.try_recv() {
             Ok(result) => result,
             Err(mpsc::TryRecvError::Empty) => return,
             Err(mpsc::TryRecvError::Disconnected) => Err(BuildFailureKind::BuildFailed
@@ -1316,7 +1338,10 @@ impl BuildUi {
         let run = worker.run && !worker.cancel.load(Ordering::Relaxed);
         #[cfg(target_os = "linux")]
         let request_id = worker.request_id;
-        let warnings = worker.warnings.clone();
+        let mut warnings = worker.warnings.clone();
+        if let Ok(artifact) = &mut result {
+            warnings.extend(artifact.take_check_warning());
+        }
         let log_path = worker.log_path.clone();
         self.ended = Some(BuildEnd {
             elapsed: worker.started.elapsed(),
@@ -1363,7 +1388,11 @@ impl BuildUi {
         self.finished_line.clear();
         let delivered = matches!(outcome, BuildOutcome::Built | BuildOutcome::Launched);
         self.log_path = log_path.filter(|_| delivered);
-        self.warnings = if delivered { warnings } else { Vec::new() };
+        self.warnings = if matches!(outcome, BuildOutcome::Cancelled | BuildOutcome::Failed(_)) {
+            Vec::new()
+        } else {
+            warnings
+        };
         if let (BuildOutcome::Built, Some(destination), Some(ended)) =
             (&outcome, self.destination(), &self.ended)
         {
@@ -1379,6 +1408,16 @@ impl BuildUi {
         #[cfg(target_os = "linux")]
         if let Some(id) = request_id {
             self.record_requested_build(id);
+        }
+    }
+
+    fn show_warnings(&self, ui: &mut egui::Ui) {
+        for warning in &self.warnings {
+            ui.label(
+                egui::RichText::new(warning)
+                    .size(ui_kit::tokens::TEXT_SMALL)
+                    .color(editor_theme::colors(ui).warning),
+            );
         }
     }
 
@@ -1481,6 +1520,7 @@ impl BuildUi {
                     self.outcome.as_ref().filter(|_| self.show_failure)
                 {
                     Self::show_failure(ui, failure, &mut self.details_open);
+                    self.show_warnings(ui);
                     if let Some(error) = self.show_folder(ui) {
                         self.folder_open_error = Some(error);
                     }
@@ -1915,7 +1955,7 @@ impl BuildUi {
         #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] draft_dirty: bool,
     ) -> Result<BuildWorker, PublishError> {
         let mut request = self.capture_project_request(session, assets)?;
-        request.development = self.development;
+        request.prepare_development(self.development, assets);
         let warnings = self.warnings(session, &request);
         let log_path = request.log_path();
         let player = project_request::player_beside_editor()?;
@@ -2446,6 +2486,7 @@ mod tests {
                 path: "/tmp/Build.tar.gz".into(),
                 bytes: 241,
                 report: None,
+                check_warning: None,
             })))
             .is_ok());
         ui.poll();
@@ -3836,6 +3877,7 @@ f 1 2 3
             Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
                 directory: host_build::open_directory(&output).unwrap(),
+                check_warning: Some("Play Check was left out.".into()),
             })),
             false,
         );
@@ -3857,6 +3899,7 @@ f 1 2 3
             json!({"state":"launch_failed", "published":true, "output_format":"folder", "archive_bytes":null,
                 "development":false, "files":1, "bytes":"33",
                 "largest":[{"path":APPLICATION, "bytes":"33"}],
+                "warnings":["Play Check was left out."],
                 "player_window": super::super::project_startup::player_context(&PlayerWindow::default(), "scene"),
                 "failure":{
                 "code":"launch_failed",

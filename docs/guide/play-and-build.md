@@ -304,6 +304,25 @@ game keeps its saves in the current user's application data directory
 under the game's save directory name, so the game can be moved without
 losing progress. See the [Lua save API](../LUA-API.md#save-data).
 
+## Run a saved check in a Development Build
+
+Save a single-scene Play Check on the startup scene, then select
+**Development Build** in **Build**. The command-line equivalent is
+`rot-editor --build PROJECT --out DESTINATION --development`.
+
+Move the build folder if needed. From the new location, run
+`./application --play-check` on Linux or `.\application.exe --play-check`
+on Windows. The player prints one JSON result with the completed tick
+and assertion values. A pass exits with code 0. A failure, missing case
+or changed package exits with code 2. The check uses the cooked startup
+scene and its assets with an isolated game session.
+
+Build reports when it leaves out a stale or unsupported saved check.
+Refresh the saved case in **Play Checks** and build again if the saved
+scene or resources changed. This route supports single-scene checks in
+Development Builds. Room-load checks still run through Play Checks in
+the editor.
+
 ## Package the game on Linux or Windows
 
 1. Save each scene. Open **Edit → Project Settings… → Build** and add

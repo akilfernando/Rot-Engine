@@ -318,6 +318,16 @@ window. Existing Codex setups can pass the desktop session through
 Connect an AI App.
 [Start a project from an external app](https://github.com/akilfernando/Rot-Engine/pull/123)
 
+In Rot Yard, docked Codex requested a build and the creator chose
+Development Build and the destination. The relocated player's
+`--play-check` reported the saved gate position at tick 120, matching
+the editor. An intentionally wrong assertion failed at tick 120. A
+valid replacement for the packaged sound made the check stale before
+replay. Stale authored cases were omitted with a Build warning. The
+Linux trial used app-scoped input and moved the source project away
+before running the build. This slice checks the saved startup scene.
+[Check a relocated Development Build](https://github.com/akilfernando/Rot-Engine/pull/124)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the

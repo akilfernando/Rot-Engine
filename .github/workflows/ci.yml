@@ -178,6 +178,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:ROT_SCRIPT_REPLAY_PLAYER = $env:ROT_CANOPY_PLAYER
           cargo test -p rot-editor --locked relocated_build_preserves_seeded_script_replay -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p rot-player --locked --test packaged_play_check
           exit $LASTEXITCODE
 
       - name: Run private local MCP transport on Windows

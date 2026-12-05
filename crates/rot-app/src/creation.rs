@@ -20,6 +20,7 @@ use std::{
 
 mod catalog;
 mod clips;
+pub mod component_play_check;
 pub use catalog::{BuildScene, SceneCatalog, SCENE_CATALOG_NAME};
 pub use clips::{ClipCost, LoadedClips};
 
@@ -1251,13 +1252,16 @@ impl CreationManifest {
         self.runtime_scene(self.load_snapshot(root)?)
     }
 
-    fn load_snapshot(&self, root: &ResourceRoot) -> Result<SceneSnapshot, String> {
-        use rot_scene::cooked_scene;
-        if Path::new(&self.scene)
+    pub fn uses_cooked_scene(&self) -> bool {
+        Path::new(&self.scene)
             .extension()
             .and_then(|ext| ext.to_str())
-            == Some(cooked_scene::EXTENSION)
-        {
+            == Some(rot_scene::cooked_scene::EXTENSION)
+    }
+
+    fn load_snapshot(&self, root: &ResourceRoot) -> Result<SceneSnapshot, String> {
+        use rot_scene::cooked_scene;
+        if self.uses_cooked_scene() {
             let bytes = root.read(&self.scene, cooked_scene::MAX_BYTES)?;
             return cooked_scene::decode(&bytes)
                 .map(SceneSnapshot::Components)

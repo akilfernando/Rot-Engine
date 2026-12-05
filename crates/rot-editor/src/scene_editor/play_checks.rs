@@ -156,7 +156,7 @@ pub(super) struct CheckResources {
 type ScriptSources = BTreeMap<String, rot_scene::component_scene::ScriptFile>;
 
 impl CheckResources {
-    fn identity(
+    pub(super) fn identity(
         &self,
         saved: &SavedComponentPin,
         physics: &rot_scene::physics_settings::PhysicsSettings,
@@ -567,7 +567,7 @@ fn strip_details(value: &mut Value) {
         _ => {}
     }
 }
-fn read_case(path: &std::path::Path) -> Result<Vec<u8>, String> {
+pub(super) fn read_case(path: &std::path::Path) -> Result<Vec<u8>, String> {
     rot_assets::read_regular_file(path, check::MAX_CASE_BYTES).map_err(|e| e.to_string())
 }
 fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Completion, String> {

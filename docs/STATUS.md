@@ -45,7 +45,7 @@ Inspector cards group components. Fields commit on Enter, Tab, blur or drag rele
 Edit Canvas HUDs in Game. Canvas controls take mouse, keys and gamepad. Sculpt terrain, paint textures, stamp foliage, add water. Paint tilemaps from a Tile Palette. Link walkable banks across gaps. Author guard patrols and pursuit without Lua. Dock Timeline to scrub Game shots. Key poses, activation, sounds, cuts and Animator states in a dope sheet.
 The Visual Script editor gives behaviour without Lua. Sprites animate from sheets with a sorting order. `Editor/*.lua` adds Tools commands with an arguments dialog, Inspector buttons, shortcuts and a docked Script Panels pane. Drag to sculpt or paint terrain. `host.net` hosts, joins and sends messages between games; Net Sync copies transforms and `host.net.spawn` creates a prefab in every game, with shared values such as a score. Games find hosts on the local network. Project Settings and MCP edit translations. Build shows its progress and where it went. `rot-editor --build` builds with no window. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
-Play Checks explain stale results, record Play input and replay one room load.
+Play Checks explain stale results, record Play input, replay one room load and verify Development Builds.
 Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses and cook FLAC. Preview and script particles.
 Wire animated surface colors and texture samples in Material Graph or write WGSL with its own textures. Performance AA preserves grading and effects.
 Preview assets. Profile frames and Lua.

@@ -250,6 +250,7 @@ mod tests {
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: destination.clone(),
                 directory: fs::File::open(&destination).unwrap(),
+                check_warning: None,
             })))
             .is_ok());
         ui.cancel_requested_worker();
@@ -306,6 +307,7 @@ mod tests {
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 directory: fs::File::open(&destination).unwrap(),
                 path: destination,
+                check_warning: None,
             })))
             .is_ok());
         host.editor.component_recovery_close = Some(u64::MAX);
