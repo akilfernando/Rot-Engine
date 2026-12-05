@@ -6,15 +6,23 @@ pub(super) struct NewProjectRequest {
     // Only this form can produce a creation event for the request.
     form: Option<ProjectForm>,
     output: Box<dyn Write>,
+    #[cfg(target_os = "linux")]
+    lock: Option<rustix::fd::OwnedFd>,
 }
 
 #[derive(serde::Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 enum Event {
     AwaitingCreator,
-    Created { scene: PathBuf },
+    Created {
+        scene: PathBuf,
+    },
     Cancelled,
     ConnectionsDisabled,
+    #[cfg(target_os = "linux")]
+    Busy,
+    #[cfg(target_os = "linux")]
+    LockFailed,
     Unconfirmed,
 }
 
@@ -33,14 +41,32 @@ pub(in crate::scene_editor) fn refuse_new_project_startup() {
 }
 
 impl ProjectPicker {
-    pub(in crate::scene_editor) fn startup(request_new_project: bool) -> Self {
-        Self {
-            request: request_new_project.then(|| NewProjectRequest {
+    pub(in crate::scene_editor) fn startup(request_new_project: bool) -> Option<Self> {
+        if !request_new_project {
+            return Some(Self::default());
+        }
+        #[cfg(target_os = "linux")]
+        let lock = match super::request_lock::acquire(&rot_support::discovery::directory()) {
+            Ok(Some(lock)) => lock,
+            Ok(None) => {
+                Event::Busy.report(&mut std::io::stdout());
+                return None;
+            }
+            Err(error) => {
+                eprintln!("Could not prepare the New Project request lock. {error}");
+                Event::LockFailed.report(&mut std::io::stdout());
+                return None;
+            }
+        };
+        Some(Self {
+            request: Some(NewProjectRequest {
                 form: None,
                 output: Box::new(std::io::stdout()),
+                #[cfg(target_os = "linux")]
+                lock: Some(lock),
             }),
             ..Self::default()
-        }
+        })
     }
 
     pub(in crate::scene_editor) fn show_startup(
@@ -87,8 +113,17 @@ impl ProjectPicker {
     }
 
     fn finish_request(&mut self, event: Event) {
-        if let Some(mut request) = self.request.take() {
-            event.report(&mut request.output);
+        if let Some(NewProjectRequest {
+            form,
+            mut output,
+            #[cfg(target_os = "linux")]
+            lock,
+        }) = self.request.take()
+        {
+            drop(form);
+            #[cfg(target_os = "linux")]
+            drop(lock);
+            event.report(&mut output);
         }
     }
 }
@@ -107,6 +142,8 @@ mod tests {
                 request: Some(NewProjectRequest {
                     form: None,
                     output: Box::new(self.clone()),
+                    #[cfg(target_os = "linux")]
+                    lock: None,
                 }),
                 ..ProjectPicker::default()
             }
@@ -169,6 +206,75 @@ mod tests {
         .textures_delta
         .clear();
         document
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn request_claim_survives_waits_and_releases_before_its_terminal_event() {
+        use super::super::request_lock::acquire;
+        use std::io;
+
+        struct ClosedAdapter {
+            directory: PathBuf,
+            events: Rc<RefCell<Vec<(String, bool)>>>,
+        }
+
+        impl Write for ClosedAdapter {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                let event: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+                let state = event["state"].as_str().unwrap().to_owned();
+                let held = acquire(&self.directory).unwrap().is_none();
+                self.events.borrow_mut().push((state, held));
+                Err(io::Error::from(io::ErrorKind::BrokenPipe))
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let mut workspace = Workspace::detached();
+        workspace.first_launch = true;
+        let parent = tempfile::tempdir().unwrap();
+        let directory = parent.path().join("rot");
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let mut picker = ProjectPicker {
+            request: Some(NewProjectRequest {
+                form: None,
+                output: Box::new(ClosedAdapter {
+                    directory: directory.clone(),
+                    events: events.clone(),
+                }),
+                lock: acquire(&directory).unwrap(),
+            }),
+            ..ProjectPicker::default()
+        };
+        let _ = frame(&ctx, &mut picker, &workspace, false, None);
+        workspace.prefs.style = Some(crate::editor_theme::Style::Rot);
+        let _ = frame(&ctx, &mut picker, &workspace, true, None);
+        assert!(events.borrow().is_empty());
+        assert!(acquire(&directory).unwrap().is_none());
+
+        let _ = frame(&ctx, &mut picker, &workspace, false, None);
+        assert!(picker.request.is_some());
+        let _ = frame(
+            &ctx,
+            &mut picker,
+            &workspace,
+            false,
+            Some(egui::Key::Escape),
+        );
+        assert!(picker.request.is_none());
+        assert_eq!(
+            *events.borrow(),
+            [
+                ("awaiting_creator".to_owned(), true),
+                ("cancelled".to_owned(), false)
+            ]
+        );
+        assert!(acquire(&directory).unwrap().is_some());
     }
 
     #[test]

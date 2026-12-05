@@ -35,6 +35,8 @@ mod native {
         Created(PathBuf),
         Cancelled,
         ConnectionsDisabled,
+        Busy,
+        LockFailed,
         Unconfirmed,
     }
 
@@ -47,7 +49,11 @@ mod native {
             if matches!(self, Self::Requested)
                 && matches!(
                     event,
-                    Self::AwaitingCreator | Self::Cancelled | Self::ConnectionsDisabled
+                    Self::AwaitingCreator
+                        | Self::Cancelled
+                        | Self::ConnectionsDisabled
+                        | Self::Busy
+                        | Self::LockFailed
                 )
                 || matches!(self, Self::AwaitingCreator)
                     && matches!(
@@ -77,6 +83,18 @@ mod native {
                         "The creator has disabled AI connections in Rot Engine Preferences.",
                     );
                 }
+                Self::Busy => {
+                    return domain_error(
+                        "project_request_busy",
+                        "Another AI-requested New Project form is pending. Retry after the creator finishes or cancels it.",
+                    );
+                }
+                Self::LockFailed => {
+                    return domain_error(
+                        "project_request_lock_failed",
+                        "Rot could not prepare private local storage for the New Project request. Check the editor's runtime directory and retry.",
+                    );
+                }
                 Self::Unconfirmed => {
                     return domain_error(
                         "project_request_unconfirmed",
@@ -95,6 +113,8 @@ mod native {
             "awaiting_creator" if fields.len() == 1 => Some(State::AwaitingCreator),
             "cancelled" if fields.len() == 1 => Some(State::Cancelled),
             "connections_disabled" if fields.len() == 1 => Some(State::ConnectionsDisabled),
+            "busy" if fields.len() == 1 => Some(State::Busy),
+            "lock_failed" if fields.len() == 1 => Some(State::LockFailed),
             "created" if fields.len() == 2 => {
                 let scene = Path::new(value["scene"].as_str()?);
                 scene
@@ -113,7 +133,11 @@ mod native {
         };
         let shown = first == State::AwaitingCreator;
         let first = match first {
-            State::AwaitingCreator | State::Cancelled | State::ConnectionsDisabled => first,
+            State::AwaitingCreator
+            | State::Cancelled
+            | State::ConnectionsDisabled
+            | State::Busy
+            | State::LockFailed => first,
             _ => State::Unconfirmed,
         };
         if updates.send(first).is_err() || !shown {
@@ -249,6 +273,48 @@ mod native {
             assert_eq!(
                 start.call(&json!({"action":"status"}))["result"]["state"],
                 "cancelled"
+            );
+        }
+
+        #[test]
+        fn busy_and_lock_failure_are_private_terminal_startup_results() {
+            for (state, code) in [
+                ("busy", "project_request_busy"),
+                ("lock_failed", "project_request_lock_failed"),
+            ] {
+                let (events, updates) = mpsc::channel();
+                let wire = format!("{{\"state\":\"{state}\"}}\n{{\"state\":\"created\",\"scene\":\"/unrelated/scene.json\"}}\n");
+                read_events(&mut wire.as_bytes(), events);
+                let mut start = ProjectStart(Some(Ok(Request {
+                    editor_id: 144,
+                    updates,
+                    state: State::Requested,
+                })));
+                let status = start.call(&json!({"action":"status"}));
+                assert_eq!(status["error"]["code"], code);
+                assert!(status.get("result").is_none());
+                assert!(!status.to_string().contains("144"));
+                assert!(!status.to_string().contains("/unrelated"));
+                let (_events, updates) = mpsc::channel();
+                let retried = start.update(true, || {
+                    Ok(Request {
+                        editor_id: 145,
+                        updates,
+                        state: State::Requested,
+                    })
+                });
+                assert_eq!(retried["result"]["state"], "requested");
+            }
+
+            assert!(event(br#"{"state":"busy","other_request":144}"#).is_none());
+            let (events, updates) = mpsc::channel();
+            read_events(
+                &mut &b"{\"state\":\"awaiting_creator\"}\n{\"state\":\"busy\"}\n"[..],
+                events,
+            );
+            assert_eq!(
+                updates.try_iter().collect::<Vec<_>>(),
+                [State::AwaitingCreator, State::Unconfirmed]
             );
         }
 
