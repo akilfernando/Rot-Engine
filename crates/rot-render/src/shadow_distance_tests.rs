@@ -1,4 +1,5 @@
-//! Shadow Distance: cascades fitted to the authored reach, and the fade.
+//! Shadow Distance: cascades fitted to the authored reach, and the fade;
+//! Softness: the filter inputs the shaders read.
 use super::*;
 use crate::shadow_gpu::fade_start;
 
@@ -25,6 +26,7 @@ fn fit(reach: Option<f32>, far: f32) -> (Vec<CascadeFit>, f32) {
         proj,
         2048,
         reach,
+        0.0,
     )
     .unwrap()
 }
@@ -80,4 +82,50 @@ fn shadows_fade_over_the_last_tenth_of_an_authored_distance_only() {
     assert_eq!(fade_start(None, 87.0), 0.0, "automatic keeps its cut");
     assert!((fade_start(Some(10.0), 10.0) - 9.0).abs() < 1e-6);
     assert!((fade_start(Some(500.0), 120.0) - 108.0).abs() < 1e-4);
+}
+
+#[test]
+fn softness_reaches_the_shader_inputs_and_zero_keeps_them_off() {
+    use crate::lighting_gpu::LocalShadowCaster;
+    use crate::shadow_gpu::local_soft;
+    let caster = |softness: f32| LocalShadowCaster {
+        light_index: 0,
+        is_spot: true,
+        position: Vec3::ZERO,
+        incoming_axis: Vec3::NEG_Y,
+        range: 10.0,
+        outer_degrees: 45.0,
+        depth_bias_texels: 1.0,
+        normal_bias_texels: 0.0,
+        softness,
+    };
+    // Zero is today's 3x3 filter: the shader's branch reads a zero radius.
+    assert_eq!(
+        local_soft(&caster(0.0), std::f32::consts::FRAC_PI_2),
+        [0.0; 4]
+    );
+    let [radius, per_metre, ..] = local_soft(&caster(1.0), std::f32::consts::FRAC_PI_2);
+    assert_eq!(radius, rot_scene::MAX_SOFTNESS_TEXELS);
+    // A 90 degree tile 512 texels wide: 2 / 512 metres per texel per metre.
+    assert!((per_metre - 2.0 / 512.0).abs() < 1e-6);
+    assert_eq!(local_soft(&caster(0.5), 1.0)[0], 2.0);
+    // A wider filter keeps a wider border inside each cascade; zero keeps
+    // the fit unchanged.
+    let view = Mat4::look_at_rh(Vec3::new(0.0, 4.0, 15.0), Vec3::ZERO, Vec3::Y);
+    let proj = Mat4::perspective_rh(1.0, 16.0 / 9.0, 0.1, 200.0);
+    let wide = |filter| {
+        fit_cascaded_directional_shadows_within(
+            &corners(),
+            Vec3::new(0.4, 0.8, 0.2),
+            view,
+            proj,
+            2048,
+            None,
+            filter,
+        )
+        .unwrap()
+        .0[0]
+            .world_units_per_texel
+    };
+    assert!(wide(4.0) > wide(0.0));
 }

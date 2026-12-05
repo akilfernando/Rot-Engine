@@ -1611,6 +1611,7 @@ mod tests {
             quality: ShadowQuality::High,
             depth_bias_texels: 0.2,
             normal_bias_texels: 1.4,
+            softness: 0.0,
         };
         scene.objects[1].components.push(ComponentInstance {
             id: "child-sun".into(),

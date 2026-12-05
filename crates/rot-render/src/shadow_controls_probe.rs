@@ -370,3 +370,87 @@ fn shadow_distance_gpu_probe() {
         "10 m still shades the near floor: {ten_near}"
     );
 }
+
+/// Screen pixels across the shadow edge where the floor is between 10% and
+/// 90% of the way from shadowed to lit, along a line crossing the edge.
+fn edge_width(shot: &Shot, from: Vec3, to: Vec3) -> f32 {
+    let samples: Vec<_> = (0..=400)
+        .map(|step| {
+            let point = from.lerp(to, step as f32 / 400.0);
+            let pixel = shot.view.pixel_of(point).expect("edge in view");
+            (pixel, shot.rgb_at(pixel).iter().sum::<i32>())
+        })
+        .collect();
+    let lit = samples.first().unwrap().1;
+    let dark = samples.last().unwrap().1;
+    let range = (lit - dark) as f32;
+    let inside: Vec<_> = samples
+        .iter()
+        .filter(|(_, value)| (0.1..=0.9).contains(&((*value - dark) as f32 / range)))
+        .map(|(pixel, _)| *pixel)
+        .collect();
+    let (Some(first), Some(last)) = (inside.first(), inside.last()) else {
+        return 0.0;
+    };
+    let dx = first.0 as f32 - last.0 as f32;
+    let dy = first.1 as f32 - last.1 as f32;
+    (dx * dx + dy * dy).sqrt() + 1.0
+}
+
+#[ignore = "requires GPU Vulkan adapter"]
+#[test]
+fn shadow_softness_gpu_probe() {
+    let harness = harness();
+    let view = View {
+        eye: Vec3::new(0.0, 0.5 + 7.0 * 0.35_f32.sin(), 7.0 * 0.35_f32.cos()),
+        target: Vec3::new(0.0, 0.5, 0.0),
+    };
+    // Close to the edge, so a shadow texel spans several pixels.
+    let close = View {
+        eye: Vec3::new(-1.0, 1.5, 0.5),
+        target: Vec3::new(-1.0, 0.0, -1.0),
+    };
+    let shot = |softness: f32, view: View| {
+        let cube = node(
+            "cube",
+            at([0.0, 0.5, 0.0], [1.0; 3]),
+            vec![renderer(
+                "cube-mesh",
+                Geometry::Cube,
+                [0.9, 0.9, 0.9, 1.0],
+                CastShadows::On,
+            )],
+        );
+        let shadow = SunShadow {
+            enabled: true,
+            softness,
+            ..SunShadow::default()
+        };
+        shoot(
+            &harness,
+            &scene(vec![sun(shadow), floor([40.0, 40.0], [0.0, 0.0]), cube]),
+            view,
+        )
+    };
+    // Across the shadow's left edge, which runs along Z at x = -1 behind
+    // the cube: lit floor at the start, shadow at the end.
+    let from = Vec3::new(-1.5, 0.0, -1.0);
+    let to = Vec3::new(-0.6, 0.0, -1.0);
+    let [sharp_width, soft_width] =
+        [0.0, 1.0].map(|softness| edge_width(&shot(softness, close), from, to));
+    let beside = Vec3::new(-0.62, 0.0, 0.0);
+    let [sharp_base, soft_base] =
+        [0.0, 1.0].map(|softness| shot(softness, view).brightness(beside));
+    eprintln!(
+        "GPU probe: Softness edge width in pixels: 0 -> {sharp_width:.1}, 1 -> {soft_width:.1}; \
+         floor at the cube's base: 0 -> {sharp_base}, 1 -> {soft_base}"
+    );
+    assert!(
+        soft_width >= sharp_width * 2.0,
+        "Softness 1 must widen the edge: {sharp_width} vs {soft_width}"
+    );
+    assert!(
+        (soft_base - sharp_base).abs() <= 12,
+        "no light leaks at the cube's base: {sharp_base} vs {soft_base}"
+    );
+}

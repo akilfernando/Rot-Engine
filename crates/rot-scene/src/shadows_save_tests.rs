@@ -99,3 +99,36 @@ fn shadow_distance_is_one_undoable_edit_within_its_range() {
     bad.shadow_distance = Some(5000.0);
     assert!(bad.validate().is_err());
 }
+
+#[test]
+fn softness_is_written_only_when_set_and_stays_in_range() {
+    use crate::{LocalShadow, SunShadow};
+    let sun = serde_json::to_string(&SunShadow::default()).unwrap();
+    let local = serde_json::to_string(&LocalShadow::default()).unwrap();
+    assert!(!sun.contains("softness") && !local.contains("softness"));
+    let soft = SunShadow {
+        softness: 0.5,
+        ..SunShadow::default()
+    };
+    let text = serde_json::to_string(&soft).unwrap();
+    assert!(text.contains("\"softness\":0.5"), "{text}");
+    assert_eq!(serde_json::from_str::<SunShadow>(&text).unwrap(), soft);
+    for bad in [-0.1, 1.5] {
+        let text = text.replace("\"softness\":0.5", &format!("\"softness\":{bad}"));
+        assert!(serde_json::from_str::<SunShadow>(&text).is_err(), "{bad}");
+        let mut value = soft;
+        value.softness = bad;
+        assert!(value.validate().is_err());
+        let local = LocalShadow {
+            softness: bad,
+            ..LocalShadow::default()
+        };
+        assert!(local.validate().is_err());
+    }
+    assert!(SunShadow {
+        softness: f32::NAN,
+        ..SunShadow::default()
+    }
+    .validate()
+    .is_err());
+}

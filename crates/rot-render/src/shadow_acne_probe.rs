@@ -276,6 +276,7 @@ fn sun_shadow_default_bias_gpu_probe() {
         quality: ShadowQuality::Standard,
         depth_bias_texels: 0.15,
         normal_bias_texels: 0.0,
+        softness: 0.0,
     });
     assert!(
         old_worst > 40,
@@ -317,6 +318,60 @@ fn local_shadow_default_bias_gpu_probe() {
         );
         eprintln!(
             "GPU probe: {name} shadow stock bias: lit change {worst}, base darkening {attached}"
+        );
+    }
+}
+
+/// Softness 1 keeps the stock biases: no acne on lit ground, and the shadow
+/// still meets the cube's base without light leaking in.
+#[ignore = "requires GPU Vulkan adapter"]
+#[test]
+fn soft_shadow_contact_gpu_probe() {
+    let (device, queue) = devices();
+    let mut r = Resources::new(&device, &queue, COLOR, 1);
+    r.enable_hdr(&device, 1);
+    let mut resources = egui_wgpu::CallbackResources::default();
+    resources.insert(r);
+    let context = egui::Context::default();
+    for quality in [ShadowQuality::Standard, ShadowQuality::High] {
+        let soft = SunShadow {
+            enabled: true,
+            quality,
+            softness: 1.0,
+            ..SunShadow::default()
+        };
+        let (worst, attached) = measure(&device, &queue, &mut resources, &context, &sun_case(soft));
+        eprintln!("GPU probe: soft sun shadow {quality:?}: sunlit change {worst}, base darkening {attached}");
+        assert!(
+            worst <= 6,
+            "{quality:?}: Softness 1 changed sunlit ground by {worst}"
+        );
+        assert!(
+            attached >= 40,
+            "{quality:?}: Softness 1 leaks light at the base: {attached}"
+        );
+    }
+    for (spot, name) in [(true, "Spot"), (false, "Point")] {
+        let soft = LocalShadow {
+            enabled: true,
+            softness: 1.0,
+            ..LocalShadow::default()
+        };
+        let (worst, attached) = measure(
+            &device,
+            &queue,
+            &mut resources,
+            &context,
+            &local_case(spot, soft),
+        );
+        eprintln!("GPU probe: soft {name} shadow: lit change {worst}, base darkening {attached}");
+        assert!(
+            worst <= 6,
+            "{name}: Softness 1 changed lit ground by {worst}"
+        );
+        assert!(
+            attached >= 40,
+            "{name}: Softness 1 leaks light at the base: {attached}"
         );
     }
 }

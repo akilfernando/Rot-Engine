@@ -873,6 +873,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                     quality: ShadowQuality::Standard,
                     depth_bias_texels: 1.0,
                     normal_bias_texels: 0.5,
+                    softness: 0.0,
                 }),
                 direction,
                 builtin: true,

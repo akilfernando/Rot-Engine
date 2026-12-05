@@ -7318,6 +7318,7 @@ mod tests {
             quality: ShadowQuality::High,
             depth_bias_texels: 0.35,
             normal_bias_texels: 1.25,
+            softness: 0.0,
         };
         configured.kind = Component::Light {
             color: [0.98, 0.96, 0.75],

@@ -64,6 +64,9 @@ pub(super) struct LocalShadowEntry {
     atlas_rect: [f32; 4],
     /// x: depth bias, y: world normal bias, z: inv atlas size, w: kind (1 spot, 0 point).
     bias_params: [f32; 4],
+    /// x: filter radius in atlas texels (0 keeps the 3x3 filter), y: one
+    /// texel's width per metre from the light.
+    soft: [f32; 4],
 }
 
 impl Default for LocalShadowEntry {
@@ -72,6 +75,7 @@ impl Default for LocalShadowEntry {
             view_projection: Mat4::IDENTITY.to_cols_array(),
             atlas_rect: [0.0; 4],
             bias_params: [0.0, 0.0, 1.0 / ATLAS_SIZE as f32, 0.0],
+            soft: [0.0; 4],
         }
     }
 }
@@ -335,6 +339,21 @@ pub(super) fn fade_start(reach: Option<f32>, max_dist: f32) -> f32 {
         Some(_) => max_dist * (1.0 - rot_scene::SHADOW_FADE_FRACTION),
         None => 0.0,
     }
+}
+
+/// Softness for a Spot or Point Light tile whose view spans `fov` radians:
+/// the filter radius in texels and one texel's width per metre.
+pub(super) fn local_soft(caster: &LocalShadowCaster, fov: f32) -> [f32; 4] {
+    if caster.softness <= 0.0 {
+        return [0.0; 4];
+    }
+    let fov = fov.clamp(0.05, std::f32::consts::PI - 0.02);
+    [
+        caster.softness * rot_scene::MAX_SOFTNESS_TEXELS,
+        2.0 * (0.5 * fov).tan() / ATLAS_TILE_SIZE as f32,
+        0.0,
+        0.0,
+    ]
 }
 
 /// A Sun map size no larger than the quality level's cap.
@@ -1128,6 +1147,7 @@ impl ShadowGpu {
                         request.camera_projection,
                         size,
                         request.reach,
+                        settings.softness * rot_scene::MAX_SOFTNESS_TEXELS,
                     ) {
                         Ok((cascades, max_dist)) => {
                             if self.csm_active.is_none() && self.csm_retiring.is_none() {
@@ -1146,7 +1166,12 @@ impl ShadowGpu {
                                 frame.units_per_texel = Some(first.world_units_per_texel);
                                 csm_uniform.csm_flags =
                                     [1.0, cascades.len() as f32, max_dist, 0.15];
-                                csm_uniform.soft[1] = fade_start(request.reach, max_dist);
+                                csm_uniform.soft = [
+                                    settings.softness * rot_scene::MAX_SOFTNESS_TEXELS,
+                                    fade_start(request.reach, max_dist),
+                                    0.0,
+                                    0.0,
+                                ];
                                 for (i, cascade) in cascades.iter().enumerate() {
                                     csm_uniform.matrices[i] =
                                         cascade.view_projection.to_cols_array();
@@ -1234,6 +1259,7 @@ impl ShadowGpu {
                                 view_projection: vp.to_cols_array(),
                                 atlas_rect: [tx, ty, du, du],
                                 bias_params: [depth_bias, normal_bias, inv_atlas, 1.0],
+                                soft: local_soft(caster, (2.0 * caster.outer_degrees).to_radians()),
                             });
                             tile_vps.push((base_tile, vp));
                             self.write_slot(queue, MAX_CSM_CASCADES + base_tile, vp);
@@ -1254,6 +1280,7 @@ impl ShadowGpu {
                                     view_projection: vp.to_cols_array(),
                                     atlas_rect: [tx, ty, du, du],
                                     bias_params: [depth_bias, normal_bias, inv_atlas, 0.0],
+                                    soft: local_soft(caster, std::f32::consts::FRAC_PI_2),
                                 });
                                 tile_vps.push((tile_idx, vp));
                                 self.write_slot(queue, MAX_CSM_CASCADES + tile_idx, vp);
@@ -1816,6 +1843,7 @@ mod tests {
             quality: ShadowQuality::Standard,
             depth_bias_texels: 1.0,
             normal_bias_texels: 1.0,
+            softness: 0.0,
         };
         let (img_csm, frame_csm) = render_once(
             &mut resources,
@@ -1862,6 +1890,7 @@ mod tests {
                 enabled: true,
                 depth_bias_texels: 0.25,
                 normal_bias_texels: 0.0,
+                softness: 0.0,
             },
         };
         let make_spot_packed = |shadow_enabled: bool| {
@@ -1956,6 +1985,7 @@ mod tests {
                 enabled: true,
                 depth_bias_texels: 0.25,
                 normal_bias_texels: 0.0,
+                softness: 0.0,
             },
         };
         let mut pt_lights = BTreeMap::new();

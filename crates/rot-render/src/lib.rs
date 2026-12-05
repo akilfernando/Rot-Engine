@@ -7252,7 +7252,7 @@ mod tests {
             size_of::<shadow_gpu::LocalShadowEntry>(),
             shadow_gpu::LOCAL_SHADOW_ENTRY_BYTES as usize
         );
-        assert_eq!(size_of::<shadow_gpu::LocalShadowEntry>(), 96);
+        assert_eq!(size_of::<shadow_gpu::LocalShadowEntry>(), 112);
 
         // Additive camera/instance ABI protects old custom shaders and verifies
         // that opt-in fragment view data, storage instance layout, and tangents validate.

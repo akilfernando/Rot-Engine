@@ -2668,28 +2668,30 @@ fn shadow_fields(ui: &mut egui::Ui, shadow: &mut SunShadow) -> bool {
             .labelled_by(label)
             .on_hover_text(Text::LightingUiHigherQualityShowsFiner.plain());
     });
-    egui::CollapsingHeader::new(Text::ComponentAdvancedShadows.plain())
-        .show(ui, |ui| {
-            let depth = number_field(
-                ui,
-                Text::ComponentShadowDepthBias,
-                &mut shadow.depth_bias_texels,
-                0.01,
-                0.0..=4.0,
-                Text::ComponentShadowTexels,
-            );
-            let normal = number_field(
-                ui,
-                Text::ComponentShadowNormalOffset,
-                &mut shadow.normal_bias_texels,
-                0.01,
-                0.0..=4.0,
-                Text::ComponentShadowTexels,
-            );
-            depth || normal
-        })
-        .body_returned
-        .unwrap_or(false)
+    let softness = super::component_shadows::softness_field(ui, &mut shadow.softness);
+    softness
+        | egui::CollapsingHeader::new(Text::ComponentAdvancedShadows.plain())
+            .show(ui, |ui| {
+                let depth = number_field(
+                    ui,
+                    Text::ComponentShadowDepthBias,
+                    &mut shadow.depth_bias_texels,
+                    0.01,
+                    0.0..=4.0,
+                    Text::ComponentShadowTexels,
+                );
+                let normal = number_field(
+                    ui,
+                    Text::ComponentShadowNormalOffset,
+                    &mut shadow.normal_bias_texels,
+                    0.01,
+                    0.0..=4.0,
+                    Text::ComponentShadowTexels,
+                );
+                depth || normal
+            })
+            .body_returned
+            .unwrap_or(false)
 }
 
 fn local_shadow_fields(ui: &mut egui::Ui, shadow: &mut LocalShadow) -> bool {
@@ -2697,6 +2699,7 @@ fn local_shadow_fields(ui: &mut egui::Ui, shadow: &mut LocalShadow) -> bool {
         .checkbox(&mut shadow.enabled, Text::Shadows.plain())
         .on_hover_text(Text::LightingUiLocalLightCastsShadows.plain())
         .changed();
+    let softness = super::component_shadows::softness_field(ui, &mut shadow.softness);
     let advanced = egui::CollapsingHeader::new(Text::ComponentAdvancedShadows.plain())
         .id_salt("local_advanced_shadows")
         .show(ui, |ui| {
@@ -2720,7 +2723,7 @@ fn local_shadow_fields(ui: &mut egui::Ui, shadow: &mut LocalShadow) -> bool {
         })
         .body_returned
         .unwrap_or(false);
-    toggle || advanced
+    toggle || softness || advanced
 }
 
 pub(super) fn camera_priority_field(ui: &mut egui::Ui, priority: &mut i32) -> bool {
@@ -3988,6 +3991,7 @@ mod tests {
         frame(vec![]);
         frame(key(egui::Key::Tab).into()); // Shadows
         frame(key(egui::Key::Tab).into()); // Quality
+        frame(key(egui::Key::Tab).into()); // Softness
         frame(key(egui::Key::Tab).into()); // Advanced Shadows
         frame(key(egui::Key::Enter).into());
         frame(vec![]);
@@ -4005,6 +4009,7 @@ mod tests {
                 quality: ShadowQuality::High,
                 depth_bias_texels: 1.25,
                 normal_bias_texels: 2.5,
+                softness: 0.0,
             }
         );
     }
@@ -4098,6 +4103,7 @@ mod tests {
                     enabled: true,
                     depth_bias_texels: 0.25,
                     normal_bias_texels: 0.0,
+                    softness: 0.0,
                 },
             }
         );

@@ -47,6 +47,17 @@ pub(super) fn cast_shadows_field(ui: &mut egui::Ui, mode: &mut CastShadows) -> b
     before != *mode
 }
 
+/// A light's shadow **Softness**, from 0 (sharp) to 1.
+pub(super) fn softness_field(ui: &mut egui::Ui, softness: &mut f32) -> bool {
+    let before = *softness;
+    ui_kit::property_row_with_label(ui, Text::ShadowSoftness.plain(), |ui, label| {
+        component_field::number(ui, softness, Text::ShadowSoftness, 0.01, 0.0..=1.0)
+            .labelled_by(label)
+            .on_hover_text(Text::ShadowSoftnessHint.plain());
+    });
+    before != *softness
+}
+
 /// The Shadow Distance a cleared Automatic box starts from, in metres.
 const FIRST_SHADOW_DISTANCE: f32 = 60.0;
 
