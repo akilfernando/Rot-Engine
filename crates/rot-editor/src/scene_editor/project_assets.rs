@@ -557,7 +557,10 @@ fn run(
                 );
                 let move_source = match &job.action {
                     FileAction::Move { id, source, .. } => {
-                        let hash = store.asset_info(id).and_then(|info| info.hash.clone());
+                        let hash = store
+                            .asset_info(id)
+                            .and_then(|info| info.hash.clone())
+                            .or_else(|| store.model(id).map(|model| model.hash.clone()));
                         Some((id.clone(), source.clone(), hash))
                     }
                     _ => None,
@@ -750,11 +753,20 @@ fn run(
         #[cfg(target_os = "linux")]
         if let Some((result, mut failures)) = import {
             if let Some((id, path, hash)) = moved {
-                if !store.asset_info(&id).is_some_and(|info| {
-                    Path::new(&info.source) == path
-                        && info.status == AssetStatus::Ready
-                        && info.hash == hash
-                }) {
+                // A model is confirmed by its accepted source and hash; a
+                // material or prefab, read by sidecar ID, by its new file.
+                let confirmed = if store.asset_info(&id).is_some() {
+                    store.asset_info(&id).is_some_and(|info| {
+                        Path::new(&info.source) == path
+                            && info.status == AssetStatus::Ready
+                            && info.hash == hash
+                    })
+                } else if let Some(model) = store.model(&id) {
+                    Path::new(&model.source) == path && Some(&model.hash) == hash.as_ref()
+                } else {
+                    store.root().join(&path).is_file()
+                };
+                if !confirmed {
                     failures.push(format!(
                         "Files moved to {}, but the catalog could not confirm asset {id}. Check Assets.",
                         path.display()
@@ -1096,10 +1108,7 @@ fn file_action(
             Ok(destination)
         }
         FileAction::Move { id, source, folder } => {
-            let info = store.asset_info(&id).filter(|info| Path::new(&info.source) == source
-                && info.status == AssetStatus::Ready
-                && matches!(info.kind, AssetKind::Mesh | AssetKind::Script | AssetKind::Sound))
-                .ok_or("Choose a ready, registered OBJ, Lua or WAV in Assets. The asset may have changed.")?;
+            let expected = movable_identity(store, &id, &source)?;
             if !folder.starts_with("Assets") || source.parent() == Some(folder.as_path())
                 || folder.components().any(|part| !matches!(part, std::path::Component::Normal(name) if !name.to_string_lossy().starts_with('.')))
             {
@@ -1155,7 +1164,9 @@ fn file_action(
                     let bytes = io::copy(&mut input.take(limit as u64 + 1), &mut hash)
                         .map_err(|error| failure(error.to_string()))?;
                     if bytes != original.st_size as u64
-                        || info.hash.as_deref() != Some(format!("{:x}", hash.finalize()).as_str())
+                        || expected
+                            .as_deref()
+                            .is_some_and(|expected| expected != format!("{:x}", hash.finalize()))
                     {
                         return Err(source_changed());
                     }
@@ -1174,7 +1185,22 @@ fn file_action(
                             .map_err(|_| source_changed())
                     };
                     let original_sidecar = stat(&sidecar)?;
-                    store.validate_movable_sidecar(&info.source)?;
+                    let relative = source.to_str().unwrap_or_default();
+                    store.validate_movable_sidecar(relative)?;
+                    // Anything that names this file by its path would break.
+                    let named =
+                        super::component_workspace::component_project_uses::scan::path_references(
+                            root, relative,
+                        )
+                        .map_err(failure)?;
+                    if !named.is_empty() {
+                        return Err(failure(format!(
+                            "Not moved: {} name{} this file by its path. Change {} first.",
+                            named.join(", "),
+                            if named.len() == 1 { "s" } else { "" },
+                            if named.len() == 1 { "it" } else { "them" },
+                        )));
+                    }
                     if stat(leaf)? != identity(original) || stat(&sidecar)? != original_sidecar {
                         return Err(source_changed());
                     }
@@ -1920,6 +1946,32 @@ fn move_asset_pair(
     Ok(())
 }
 
+/// What a Move checks the source against: the catalog hash of a ready
+/// imported asset or model, or `None` for a material or prefab, which the
+/// project reads by its sidecar ID wherever it is. Scenes stay at the
+/// project root and are not offered.
+#[cfg(target_os = "linux")]
+fn movable_identity(store: &AssetStore, id: &str, source: &Path) -> Result<Option<String>, String> {
+    let changed = "The asset changed or is not ready. Refresh it and try again.";
+    let relative = source.to_str().ok_or("Asset path must be Unicode.")?;
+    if let Some(info) = store.asset_info(id) {
+        return (Path::new(&info.source) == source && info.status == AssetStatus::Ready)
+            .then(|| info.hash.clone())
+            .flatten()
+            .map(Some)
+            .ok_or_else(|| changed.into());
+    }
+    if let Some(model) = store.model(id) {
+        return (Path::new(&model.source) == source)
+            .then(|| Some(model.hash.clone()))
+            .ok_or_else(|| changed.into());
+    }
+    if relative.ends_with(MATERIAL_EXTENSION) || relative.ends_with(".prefab") {
+        return Ok(None);
+    }
+    Err(changed.into())
+}
+
 #[cfg(target_os = "linux")]
 fn copy_source(
     root: &Path,
@@ -2601,6 +2653,191 @@ mod tests {
         assert!(!root.join(&sidecar).exists());
         let stale = run(Path::new("Assets"));
         assert!(stale[0].contains("catalog changed"));
+    }
+
+    /// Move to Folder… moves a texture, a model, an OBJ, a material, a
+    /// material instance and a prefab. Each keeps its sidecar ID, so the
+    /// saved scene, the instance's parent and the material's texture still
+    /// resolve and no other file changes. A Lua module another script
+    /// requires by path, and a file the project settings name, are refused
+    /// by name and left in place.
+    #[test]
+    fn move_to_folder_keeps_every_kind_and_refuses_path_references() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        let materials = examples.join("content/material-instances/Assets/Materials");
+        fs::create_dir_all(root.join("Assets/Archive")).unwrap();
+        let mut png = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png, 4, 4);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&[200; 48])
+                .unwrap();
+        }
+        let files: Vec<(&str, Vec<u8>)> = vec![
+            ("Assets/wall.png", png),
+            ("Assets/wall.png.rotmeta", br#"{"id":"wall"}"#.to_vec()),
+            (
+                "Assets/arm.glb",
+                include_bytes!("../../../rot-assets/tests/fixtures/fbx/skinned_arm.glb").to_vec(),
+            ),
+            ("Assets/arm.glb.rotmeta", br#"{"id":"arm"}"#.to_vec()),
+            ("Assets/tri.obj", b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n".to_vec()),
+            ("Assets/tri.obj.rotmeta", br#"{"id":"tri"}"#.to_vec()),
+            (
+                "Assets/Painted Metal.material.json",
+                fs::read(materials.join("Painted Metal.material.json")).unwrap(),
+            ),
+            (
+                "Assets/Painted Metal.material.json.rotmeta",
+                fs::read(materials.join("Painted Metal.material.json.rotmeta")).unwrap(),
+            ),
+            (
+                "Assets/Blue Paint.material.json",
+                fs::read(materials.join("Blue Paint.material.json")).unwrap(),
+            ),
+            (
+                "Assets/Blue Paint.material.json.rotmeta",
+                fs::read(materials.join("Blue Paint.material.json.rotmeta")).unwrap(),
+            ),
+            (
+                "Assets/Coin.prefab",
+                fs::read(examples.join("rot-platformer/Assets/Coin.prefab")).unwrap(),
+            ),
+            ("Assets/Coin.prefab.rotmeta", br#"{"id":"coin-prefab"}"#.to_vec()),
+            ("Assets/enemy.lua", b"return {}\n".to_vec()),
+            ("Assets/enemy.lua.rotmeta", br#"{"id":"enemy"}"#.to_vec()),
+            ("Assets/player.lua", b"local enemy = require(\"enemy\")\nreturn {}\n".to_vec()),
+            ("Assets/player.lua.rotmeta", br#"{"id":"player"}"#.to_vec()),
+            ("Assets/Title.ttf", b"not read".to_vec()),
+            (
+                ".rot-project.json",
+                br#"{"player":{"localization":{"fonts":["Assets/Title.ttf"]}}}"#.to_vec(),
+            ),
+            (
+                "level.scene.json",
+                br#"{"objects":[{"mesh":"tri","material":"material-blue-paint","texture":"wall","prefab":"coin-prefab"}]}"#
+                    .to_vec(),
+            ),
+        ];
+        for (path, bytes) in &files {
+            fs::write(root.join(path), bytes).unwrap();
+        }
+        let ctx = Context::default();
+        let worker = ProjectAssets::start(root.to_owned(), &ctx).unwrap();
+        let next = || {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                if let Some(update) = worker.take_update() {
+                    break update.unwrap();
+                }
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let mut snapshot = next();
+        let blue = snapshot
+            .store
+            .read_project_materials()
+            .0
+            .into_iter()
+            .find(|material| material.source == "Assets/Blue Paint.material.json")
+            .unwrap()
+            .id;
+        let scene = fs::read(root.join("level.scene.json")).unwrap();
+        let settings = fs::read(root.join(".rot-project.json")).unwrap();
+        for (id, leaf) in [
+            ("wall", "wall.png"),
+            ("arm", "arm.glb"),
+            ("tri", "tri.obj"),
+            ("material-painted-metal", "Painted Metal.material.json"),
+            (blue.as_str(), "Blue Paint.material.json"),
+            ("coin-prefab", "Coin.prefab"),
+        ] {
+            let source = PathBuf::from("Assets").join(leaf);
+            let errors = worker
+                .file_action(
+                    FileAction::Move {
+                        id: id.into(),
+                        source: source.clone(),
+                        folder: "Assets/Archive".into(),
+                    },
+                    snapshot.store.state_identity(),
+                )
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+                .errors;
+            assert!(errors.is_empty(), "{leaf}: {errors:?}");
+            snapshot = next();
+            let moved = format!("Assets/Archive/{leaf}");
+            assert!(root.join(&moved).is_file() && root.join(format!("{moved}.rotmeta")).is_file());
+            assert!(!root.join(&source).exists(), "{leaf}");
+            let store = &snapshot.store;
+            let found = store
+                .asset_info(id)
+                .map(|info| info.source.clone())
+                .or_else(|| store.model(id).map(|model| model.source.clone()))
+                .or_else(|| {
+                    store
+                        .read_project_materials()
+                        .0
+                        .into_iter()
+                        .find(|material| material.id == id)
+                        .map(|material| material.source)
+                })
+                .or_else(|| {
+                    store
+                        .read_project_prefabs()
+                        .0
+                        .into_iter()
+                        .find(|prefab| prefab.id == id)
+                        .map(|prefab| prefab.source)
+                });
+            assert_eq!(found.as_deref(), Some(moved.as_str()), "{leaf}");
+        }
+        // The instance still names its parent by ID and both still load.
+        let (loaded, issues) = snapshot.store.read_project_materials();
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(fs::read(root.join("level.scene.json")).unwrap(), scene);
+        assert_eq!(fs::read(root.join(".rot-project.json")).unwrap(), settings);
+        assert!(snapshot.store.model("arm").is_some());
+
+        // Path references are refused by name, and nothing moves.
+        for (id, leaf, named) in [
+            ("enemy", "enemy.lua", "Assets/player.lua"),
+            ("", "Title.ttf", ".rot-project.json"),
+        ] {
+            let result = worker
+                .file_action(
+                    FileAction::Move {
+                        id: id.into(),
+                        source: PathBuf::from("Assets").join(leaf),
+                        folder: "Assets/Archive".into(),
+                    },
+                    snapshot.store.state_identity(),
+                )
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap()
+                .errors;
+            if leaf.ends_with(".lua") {
+                assert!(result[0].contains(named), "{result:?}");
+                assert!(result[0].contains("by its path"), "{result:?}");
+            } else {
+                // A font is not an imported asset and is not offered.
+                assert!(!result.is_empty());
+            }
+            assert!(root.join("Assets").join(leaf).is_file());
+            assert!(!root.join("Assets/Archive").join(leaf).exists());
+        }
+        assert_eq!(fs::read(root.join(".rot-project.json")).unwrap(), settings);
     }
 
     #[test]

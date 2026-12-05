@@ -1026,6 +1026,7 @@ fn verify_asset_submission_backpressure(
             "v -{extent} -1 0.5\nv {extent} -1 0.5\nv 0 1 0.5\nvt 0 0\nvt 1 0\nvt 0.5 1\nf 1/1 2/2 3/3\n"
         ).as_bytes()).unwrap());
         let texture = Arc::new(rot_assets::Texture {
+            sampling: Default::default(),
             role: rot_assets::TextureRole::BaseColor,
             format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
             width: 1,

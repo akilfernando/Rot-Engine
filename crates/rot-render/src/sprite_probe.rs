@@ -30,6 +30,7 @@ fn sheet() -> Arc<rot_assets::Texture> {
         .collect();
     // The smaller levels are never sampled while the sheet is magnified.
     let texture = rot_assets::Texture {
+        sampling: Default::default(),
         role: rot_assets::TextureRole::BaseColor,
         format: rot_assets::TextureFormat::for_role(rot_assets::TextureRole::BaseColor),
         width: 4,

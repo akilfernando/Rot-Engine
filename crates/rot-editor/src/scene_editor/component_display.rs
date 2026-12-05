@@ -2656,6 +2656,7 @@ mod tests {
             _ => rot_assets::TextureFormat::Rgba8Srgb,
         };
         Arc::new(rot_assets::Texture {
+            sampling: Default::default(),
             role,
             format,
             width,

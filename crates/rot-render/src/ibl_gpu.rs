@@ -1675,6 +1675,7 @@ mod tests {
         };
         let black = [0.0; 3];
         std::sync::Arc::new(rot_assets::Texture {
+            sampling: Default::default(),
             role: rot_assets::TextureRole::BaseColor,
             format: rot_assets::TextureFormat::Rgba16Float,
             width: 4,
@@ -1746,6 +1747,7 @@ mod tests {
 
         // A uniform image integrates to its own radiance in every direction.
         let white = rot_assets::Texture {
+            sampling: Default::default(),
             role: rot_assets::TextureRole::BaseColor,
             format: rot_assets::TextureFormat::Rgba16Float,
             width: 1,

@@ -51,6 +51,8 @@ mod render_views_probe;
 #[cfg(test)]
 mod sprite_probe;
 #[cfg(test)]
+mod texture_settings_probe;
+#[cfg(test)]
 mod tilemap_probe;
 #[cfg(test)]
 mod water_probe;

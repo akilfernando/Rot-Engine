@@ -29,7 +29,10 @@ enum Phase {
 
 #[cfg(target_os = "linux")]
 pub(in crate::scene_editor) fn supported(op: &str) -> bool {
-    matches!(op, "asset_import" | "asset_refresh")
+    matches!(
+        op,
+        "asset_import" | "asset_refresh" | "asset_texture_settings"
+    )
 }
 
 /// A `terrain_create` request waiting for the asset worker to write and
@@ -465,6 +468,22 @@ impl ComponentWorkspace {
         commit.complete(self.ai_response(&token, reply));
     }
 
+    pub(super) fn queue_texture_settings(
+        &mut self,
+        id: String,
+        settings: rot_assets::TextureImportSettings,
+    ) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        match self.prepare_asset_write(AssetMutation::SetTextureSettings { id, settings }, deadline)
+        {
+            Ok(pending) => {
+                self.ai_asset_write = Some(pending);
+                self.asset_import_error = None;
+            }
+            Err((_, message)) => self.asset_import_error = Some(message),
+        }
+    }
+
     pub(super) fn queue_sound_settings(&mut self, id: String, settings: SoundImportSettings) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         match self.prepare_asset_write(AssetMutation::SetSoundSettings { id, settings }, deadline) {
@@ -517,6 +536,19 @@ impl ComponentWorkspace {
                     .map_err(|error| failed("asset_error", &error.to_string()))?
             } else {
                 // Catalog-only imports have no project sidecar history.
+                None
+            }
+        } else if let AssetMutation::SetTextureSettings { id, settings } = &mutation {
+            if !self.input_action_editable() {
+                return Err(failed("play_active", Text::TextureStopPlay.plain()));
+            }
+            let before = store
+                .asset_info(id)
+                .ok_or_else(|| failed("asset_error", "Texture asset is unavailable."))?;
+            if before.source.starts_with("Assets/") {
+                super::component_texture_settings::TextureSettingsHistory::edit(before, *settings)
+                    .map_err(|error| failed("asset_error", &error.to_string()))?
+            } else {
                 None
             }
         } else {

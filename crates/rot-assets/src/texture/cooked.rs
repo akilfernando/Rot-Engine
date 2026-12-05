@@ -344,6 +344,7 @@ pub fn decode(bytes: &[u8], role: TextureRole) -> Result<Texture, AssetError> {
         check_wrapper_end(&mut decoder, layout.chain_bytes)?;
     }
     Ok(Texture {
+        sampling: Default::default(),
         role,
         format,
         width,

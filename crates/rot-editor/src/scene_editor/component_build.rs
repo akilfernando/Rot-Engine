@@ -700,6 +700,7 @@ impl BuildRequest {
             tick_nanos: Some(rot_behavior::DEFAULT_FIXED_TICK.as_nanos() as u64),
             initial_camera: None,
             development: self.development,
+            texture_settings: BTreeMap::new(),
         };
         if let Some(bytes) = icon {
             let name = rot_app::creation::PACKAGED_PLAYER_ICON;
@@ -738,6 +739,12 @@ impl BuildRequest {
                         return Err(rot_assets::AssetError(format!(
                             "Texture {id} has the wrong import role."
                         )));
+                    }
+                    if let Some(settings) = assets
+                        .texture_settings(id)
+                        .filter(|settings| !settings.is_default())
+                    {
+                        manifest.texture_settings.insert(id.into(), settings);
                     }
                     let extension = if payload.is_cooked_texture() {
                         rot_assets::cooked_texture::EXTENSION
