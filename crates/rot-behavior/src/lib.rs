@@ -70,7 +70,7 @@ pub use animator::{AnimatorRuntimeSnapshot, LiveAnimatorParamPatch, RuntimeParam
 mod component_runtime;
 mod debug_draw;
 mod scene_flow;
-pub use scene_flow::{SceneRequest, SceneSession};
+pub use scene_flow::{saved_window, SceneRequest, SceneSession};
 mod runtime_camera;
 mod runtime_chase_camera;
 mod runtime_look_at;
@@ -95,6 +95,7 @@ mod lua_net;
 mod lua_post;
 mod lua_quality;
 mod lua_save;
+mod lua_window;
 pub mod net;
 mod save_settings;
 pub mod script_profile;

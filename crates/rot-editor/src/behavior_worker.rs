@@ -79,6 +79,9 @@ pub(super) struct Frame {
     pub net_row: Option<String>,
     /// The quality the game draws with, after any `host.quality` change.
     pub quality: Option<rot_scene::quality::ResolvedQuality>,
+    /// What scripts asked of the window in this Play, merged. Editor Play
+    /// records it for the Game view and never changes a window.
+    pub window_request: Option<rot_scene::window_settings::WindowRequest>,
     pub resolved_transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
     pub state: Arc<rot_behavior::RuntimeState>,
     pub input: Option<Arc<LastConsumedInput>>,
@@ -1419,6 +1422,8 @@ struct Execution {
     teardown_logs: Vec<rot_behavior::ScriptLog>,
     // A cancelled engine result is never published later by the Stop path.
     saves_cancelled: bool,
+    /// The window requests recorded in a run, for the Game view.
+    window_request: Option<(RunKey, rot_scene::window_settings::WindowRequest)>,
     net: rot_app::NetDriver,
 }
 impl Execution {
@@ -1509,6 +1514,23 @@ impl Execution {
                 log::warn!(target: "Save", "{warning}");
             }
         }
+    }
+
+    /// Editor Play keeps what scripts asked of the window and does nothing
+    /// with it: the editor's own window is never resized, moved or made
+    /// fullscreen, and the game keeps reading the fixed headless window.
+    fn record_window_request(&mut self, key: RunKey) {
+        let Some(request) = self.runtime.as_mut().and_then(|r| r.take_window_request()) else {
+            return;
+        };
+        let earlier = self
+            .window_request
+            .filter(|(run, _)| *run == key)
+            .map(|(_, request)| request);
+        self.window_request = Some((
+            key,
+            earlier.map_or(request, |earlier| earlier.then(request)),
+        ));
     }
 
     fn publish_net(&mut self) {
@@ -1665,6 +1687,7 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
     execution.publish_script_logs(shared, info.key);
     execution.flush_saves();
     execution.publish_net();
+    execution.record_window_request(info.key);
     let runtime = execution
         .runtime
         .as_ref()
@@ -1730,6 +1753,10 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             net_owners: runtime.net_owners().map(Arc::new),
             net_row: runtime.net_stats().row(),
             quality: Some(runtime.quality()),
+            window_request: execution
+                .window_request
+                .filter(|(key, _)| *key == info.key)
+                .map(|(_, request)| request),
             resolved_transform_camera: runtime.transform_camera(),
             input: execution.last_input.clone(),
             recording: execution.recording.as_ref().map(InputRecording::progress),
@@ -3148,6 +3175,7 @@ fn run(
         audio_last_batch: None,
         teardown_logs: Vec::new(),
         saves_cancelled: false,
+        window_request: None,
         net: Default::default(),
     };
     let mut pending: Option<Event> = None;

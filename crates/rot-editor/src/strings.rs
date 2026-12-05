@@ -3438,6 +3438,12 @@ editor_text! {
     ProjectUsesOpenPrefabHover => "Open this prefab in Prefab Mode and select it.",
     ProjectUsesSelectAll => "Select All Instances",
     ProjectUsesSelectAllHover => "Select every instance of this prefab in the open scene.",
+    // Window requests from host.window in editor Play (P5B-148)
+    GameWindowRequest => "Window: {request}",
+    GameWindowRequestHint => "A script asked for this window. A built game applies it; Play does not.",
+    GameWindowProjectSettings => "Project settings",
+    GameWindowVsyncOn => "Vertical Sync On",
+    GameWindowVsyncOff => "Vertical Sync Off",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

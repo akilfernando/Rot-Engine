@@ -699,7 +699,7 @@
             ],
             "offset_min": [
               -560.0,
-              -250.0
+              -400.0
             ],
             "offset_max": [
               560.0,
@@ -1327,6 +1327,482 @@
             "align_x": "center",
             "align_y": "center",
             "wrap": true
+          }
+        ]
+      },
+      {
+        "id": "smaller",
+        "name": "Smaller",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "smaller-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              -430.0,
+              -320.0
+            ],
+            "offset_max": [
+              -230.0,
+              -270.0
+            ]
+          },
+          {
+            "id": "smaller-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.2,
+              0.36,
+              0.62,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "smaller-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Smaller",
+            "key": "",
+            "font_size": 24.0,
+            "color": [
+              0.95,
+              0.96,
+              0.98,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          },
+          {
+            "id": "smaller-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "smaller",
+              "source_id": "asset-graphics-settings-window",
+              "enabled": true,
+              "properties": {
+                "action": {
+                  "type": "text",
+                  "value": "smaller"
+                }
+              }
+            }
+          },
+          {
+            "id": "smaller-button",
+            "enabled": true,
+            "type": "ui_button",
+            "interactable": true
+          }
+        ]
+      },
+      {
+        "id": "larger",
+        "name": "Larger",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "larger-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              -210.0,
+              -320.0
+            ],
+            "offset_max": [
+              -10.0,
+              -270.0
+            ]
+          },
+          {
+            "id": "larger-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.2,
+              0.36,
+              0.62,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "larger-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Larger",
+            "key": "",
+            "font_size": 24.0,
+            "color": [
+              0.95,
+              0.96,
+              0.98,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          },
+          {
+            "id": "larger-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "larger",
+              "source_id": "asset-graphics-settings-window",
+              "enabled": true,
+              "properties": {
+                "action": {
+                  "type": "text",
+                  "value": "larger"
+                }
+              }
+            }
+          },
+          {
+            "id": "larger-button",
+            "enabled": true,
+            "type": "ui_button",
+            "interactable": true
+          }
+        ]
+      },
+      {
+        "id": "window-mode",
+        "name": "Window Mode",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "window-mode-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              10.0,
+              -320.0
+            ],
+            "offset_max": [
+              210.0,
+              -270.0
+            ]
+          },
+          {
+            "id": "window-mode-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.2,
+              0.36,
+              0.62,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "window-mode-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Windowed",
+            "key": "",
+            "font_size": 24.0,
+            "color": [
+              0.95,
+              0.96,
+              0.98,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          },
+          {
+            "id": "window-mode-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "window-mode",
+              "source_id": "asset-graphics-settings-window",
+              "enabled": true,
+              "properties": {
+                "action": {
+                  "type": "text",
+                  "value": "mode"
+                }
+              }
+            }
+          },
+          {
+            "id": "window-mode-button",
+            "enabled": true,
+            "type": "ui_button",
+            "interactable": true
+          }
+        ]
+      },
+      {
+        "id": "vsync",
+        "name": "Vertical Sync",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "vsync-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              230.0,
+              -320.0
+            ],
+            "offset_max": [
+              430.0,
+              -270.0
+            ]
+          },
+          {
+            "id": "vsync-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.2,
+              0.36,
+              0.62,
+              1.0
+            ],
+            "fill": 1.0,
+            "fill_direction": "right"
+          },
+          {
+            "id": "vsync-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Vertical Sync On",
+            "key": "",
+            "font_size": 24.0,
+            "color": [
+              0.95,
+              0.96,
+              0.98,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          },
+          {
+            "id": "vsync-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "vsync",
+              "source_id": "asset-graphics-settings-window",
+              "enabled": true,
+              "properties": {
+                "action": {
+                  "type": "text",
+                  "value": "vsync"
+                }
+              }
+            }
+          },
+          {
+            "id": "vsync-button",
+            "enabled": true,
+            "type": "ui_button",
+            "interactable": true
+          }
+        ]
+      },
+      {
+        "id": "window-status",
+        "name": "Window Status",
+        "enabled": true,
+        "parent": "menu",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "window-status-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              -520.0,
+              -385.0
+            ],
+            "offset_max": [
+              520.0,
+              -340.0
+            ]
+          },
+          {
+            "id": "window-status-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "",
+            "key": "",
+            "font_size": 22.0,
+            "color": [
+              0.95,
+              0.96,
+              0.98,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center",
+            "wrap": true
+          },
+          {
+            "id": "window-status-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "window-status",
+              "source_id": "asset-graphics-settings-window",
+              "enabled": true,
+              "properties": {
+                "action": {
+                  "type": "text",
+                  "value": ""
+                }
+              }
+            }
           }
         ]
       }
