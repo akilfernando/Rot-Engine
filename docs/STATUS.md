@@ -30,9 +30,9 @@ Export for Windows and Linux.
 On Linux, [Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs
 Codex or Claude Code with per-turn approval and a conversation for each saved scene.
 Scene identifies the active AI app. Undo History attributes edits.
-Approved apps can capture stopped or paused Game and Canvas-only menus
-while Scene stays active.
-Play started by an AI app keeps the current pane and dock layout.
+Approved apps can start Play without changing the dock. Capture stopped or
+paused Game and Canvas-only menus while Scene stays active. Docked replies
+show the captured frame.
 On Linux, apps can create Lua starters and propose Lua or Visual Script
 changes for review in AI Connection.
 Approved apps list saved scenes and Build order and find assets by ID.

@@ -422,6 +422,16 @@ held click on a replacement offer did not select it. The scene and
 graph bytes stayed unchanged in the docked Linux trial.
 [Take over an asset edit](https://github.com/akilfernando/Rot-Engine/pull/129)
 
+In Lift and Door, docked Codex saved a Sun ramp from 0.2 to 1.0 over two
+seconds. The title fade and the Sun's saved 0.85 Inspector value remained
+intact. The Game frame at tick 61 matched the image in the reply and its
+larger view. The thumbnail and caption fit at 1280×800. Escape left Scene
+active, and Save and Undo shortcuts left the scene revision and save
+receipt intact while the image was open. A separate approved external
+capture stayed out of Agent, and returning to Lift and Door restored its
+attachment. The Linux trial used app-scoped input and one-time approvals.
+[Game images in Agent](https://github.com/akilfernando/Rot-Engine/pull/130)
+
 **Pilot exercise.** In Cart Course, select the follow camera and ask
 the agent to keep the player visible by a wall while preserving the field
 of view. Play the corner and try Undo and Redo on the agent's edit.
