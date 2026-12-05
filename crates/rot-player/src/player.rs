@@ -25,6 +25,8 @@ use rot_support::save_data::SaveStore;
 #[cfg(test)]
 mod additive_sample_tests;
 #[cfg(test)]
+mod button_counter_sample_tests;
+#[cfg(test)]
 mod camera_tools_sample_tests;
 mod commands;
 #[cfg(test)]
