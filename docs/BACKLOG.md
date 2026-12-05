@@ -80,6 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-RECORD-PLAY-CHECK](briefs/P5B-AI-RECORD-PLAY-CHECK.md) | Record a live playtest into a Play Check draft | open |
 
 ### Authoring guidance rollout
 
