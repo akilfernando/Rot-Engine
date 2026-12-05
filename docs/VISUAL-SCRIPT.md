@@ -17,7 +17,7 @@ Unknown keys are refused with the path to the key, and the asset is Invalid unti
 
 ## Values and conditions
 
-A value is a JSON number, Boolean, string or `[x, y, z]` (each item a number value); `{ "var": name }`; or `{ "get": "dt" | "time" | "axis" | "button", "name" }` (`axis` and `button` need an Input action `name`; `button` is true while held). A condition is `{ "left", "op": "==" | "!=" | "<" | "<=" | ">" | ">=", "right" }` or a Boolean value.
+A value is a JSON number, Boolean, string or `[x, y, z]` (each item a number value); `{ "var": name }`; or `{ "get": "dt" | "time" | "axis" | "button", "name" }` (`axis` and `button` need an Input action `name`; `button` is true while held), or `{ "get": "index" }` inside a `repeat`: the innermost Repeat's run, counting from 1. A condition is `{ "left", "op": "==" | "!=" | "<" | "<=" | ">" | ">=", "right" }` or a Boolean value.
 
 ## Events
 
@@ -63,7 +63,11 @@ Each action is `{ "do", ... }`.
 | `do: emit` | Sends a named event to every script listening for it. | `event`: Event name.<br>`payload` (optional): Any value. | `{ "do": "emit", "event": "open", "payload": 1 }` |
 | `do: if` | Runs `then` when the condition holds, otherwise `else`. | `condition`: A condition.<br>`then`: Actions.<br>`else` (optional): Actions. | `{ "do": "if", "condition": { "left": { "var": "count" }, "op": ">=", "right": 3 }, "then": [{ "do": "log", "message": "Three" }], "else": [] }` |
 | `do: for_each_tagged` | Runs the actions once for each object with the tag, in scene order. | `tag`: Text value matched exactly.<br>`actions`: Actions for each match. | `{ "do": "for_each_tagged", "tag": "gate", "actions": [{ "do": "move", "target": "$current", "by": [0, 2, 0], "per_second": false }] }` |
+| `do: repeat` | Runs the actions a number of times. Index counts from 1. | `times`: Number of times. A fraction is rounded down; 0 or less runs nothing.<br>`actions`: Actions to repeat. | `{ "do": "repeat", "times": 3, "actions": [{ "do": "log", "message": { "get": "index" } }] }` |
+| `do: while` | Runs the actions again and again while the condition holds. | `condition`: Checked before each run.<br>`actions`: Actions to repeat. | `{ "do": "while", "condition": { "left": { "var": "count" }, "op": "<", "right": 3 }, "actions": [{ "do": "add", "var": "count", "value": 1 }] }` |
 
 `for_each_tagged` takes one snapshot of matching objects when the loop begins. Its body runs in scene order and skips an empty result. Use `"$current"` as a `target` within that body. A nested loop uses its own Current Object until it ends. Waits pause the event's sequence and keep the original membership. Actions targeting a removed Current Object are skipped.
+
+`repeat` and `while` share one limit: their actions run at most 10000 times in all each time an event runs, in one tick. At the limit the loop stops, the event goes on after it, and the Console shows one warning for that loop, such as `On Update › While (events[0].actions[1]): stopped after 10000 loop steps in one tick`. A `wait` inside starts the count again. Loops can be inside one another at most 8 deep; a file with more is refused with the path to the ninth.
 
 The generated Lua starts with a `-- Generated from` comment and marks each action with `-- events[E].actions[N]`, so a Console error line can be traced back to the file.

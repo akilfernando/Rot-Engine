@@ -640,3 +640,36 @@ fn a_saved_visual_script_is_written_reimported_and_runs() {
     let moved = runtime.component_transforms().unwrap()[0].translation[0] - start;
     assert!((moved - 0.2).abs() < 1e-4, "{moved}");
 }
+
+#[test]
+fn index_is_offered_only_inside_a_repeat() {
+    let ctx = egui::Context::default();
+    let source = r#"{ "events": [{ "on": "start", "actions": [
+        { "do": "repeat", "times": 3, "actions": [{ "do": "log", "message": "x" }] }
+    ] }] }"#;
+    let mut editor = Editor::open(
+        "door".into(),
+        "Assets/Door.vscript".into(),
+        Ok(source.into()),
+    );
+    frame(&ctx, &mut editor, Vec::new());
+    let message = "events[0].actions[0].actions[0].message";
+    click(&ctx, &mut editor, &format!("{message}~"));
+    click(&ctx, &mut editor, &format!("{message}~Index"));
+    // The Repeat's own Times is outside it, so its menu has no Index.
+    click(&ctx, &mut editor, "events[0].actions[0].times~");
+    let offered = ctx.data(|data| {
+        data.get_temp::<egui::Id>(
+            egui::Id::unique("visual-script-test").with("events[0].actions[0].times~Index"),
+        )
+    });
+    assert_eq!(offered, None);
+    click(&ctx, &mut editor, "events[0].actions[0].times~");
+    let Some(Outcome::Save(text)) = click(&ctx, &mut editor, "save") else {
+        panic!("a Repeat logging its Index compiles");
+    };
+    assert!(
+        text.contains(r#"{ "do": "log", "message": { "get": "index" } }"#),
+        "{text}"
+    );
+}

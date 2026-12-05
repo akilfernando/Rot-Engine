@@ -159,3 +159,85 @@ fn an_unknown_button_action_is_a_named_error() {
         error.message
     );
 }
+
+fn take_logs(runtime: &mut crate::Runtime, into: &mut Vec<String>) {
+    into.extend(
+        runtime
+            .take_script_logs()
+            .into_iter()
+            .map(|log| format!("{:?} {}", log.level, log.message)),
+    );
+}
+
+fn run_logged(scene: &ComponentScene, ticks: usize) -> ([f32; 3], Vec<String>) {
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(scene, 0).unwrap();
+    let mut logs = Vec::new();
+    take_logs(&mut runtime, &mut logs);
+    for _ in 0..ticks {
+        engine
+            .step_with_input(&mut runtime, &ActionFrame::default())
+            .unwrap();
+        take_logs(&mut runtime, &mut logs);
+    }
+    (runtime.object_translation("subject").unwrap(), logs)
+}
+
+fn subject_with(json: &str) -> ComponentScene {
+    let mut scene = empty_component_scene("loops");
+    scene.objects.push(simple_object("subject", None));
+    attach_visual(&mut scene, "subject", json);
+    scene
+}
+
+#[test]
+fn repeat_runs_its_count_with_index_from_one() {
+    // 1 + 2 + 3, then 1 + 2 for 2.5 times, then nothing for 0 and -1 times.
+    let scene = subject_with(
+        r#"{ "events": [{ "on": "start", "actions": [
+            { "do": "repeat", "times": 3, "actions": [{ "do": "move", "by": [{ "get": "index" }, 0, 0], "per_second": false }] },
+            { "do": "repeat", "times": 2.5, "actions": [{ "do": "move", "by": [0, { "get": "index" }, 0], "per_second": false }] },
+            { "do": "repeat", "times": 0, "actions": [{ "do": "move", "by": [0, 0, 1], "per_second": false }] },
+            { "do": "repeat", "times": -1, "actions": [{ "do": "move", "by": [0, 0, 1], "per_second": false }] }
+        ] }] }"#,
+    );
+    let (position, logs) = run_logged(&scene, 1);
+    assert_eq!(position, [6.0, 3.0, 0.0]);
+    assert!(logs.is_empty(), "{logs:?}");
+}
+
+#[test]
+fn a_loop_that_never_ends_stops_at_the_step_limit_with_one_warning() {
+    let scene = subject_with(
+        r#"{ "variables": [{ "name": "count", "value": 0 }], "events": [{ "on": "update", "actions": [
+            { "do": "set", "var": "count", "value": 0 },
+            { "do": "while", "condition": true, "actions": [{ "do": "add", "var": "count", "value": 1 }] },
+            { "do": "set_position", "value": [{ "var": "count" }, 0, 0] }
+        ] }] }"#,
+    );
+    let (position, logs) = run_logged(&scene, 3);
+    // The event goes on after the loop, every tick, and warns once.
+    assert_eq!(position, [10_000.0, 0.0, 0.0]);
+    assert_eq!(
+        logs,
+        ["Warning On Update › While (events[0].actions[1]): stopped after 10000 loop steps in one tick"]
+    );
+}
+
+#[test]
+fn a_wait_inside_a_loop_starts_the_step_count_again() {
+    // 3 × 6000 steps is over the limit in one go, but each Wait starts a new
+    // count. Each step adds 0.5, so the position stays inside the scene limits.
+    let scene = subject_with(
+        r#"{ "variables": [{ "name": "count", "value": 0 }], "events": [{ "on": "start", "actions": [
+            { "do": "repeat", "times": 3, "actions": [
+                { "do": "repeat", "times": 6000, "actions": [{ "do": "add", "var": "count", "value": 0.5 }] },
+                { "do": "wait", "seconds": 0 }
+            ] },
+            { "do": "set_position", "value": [{ "var": "count" }, 0, 0] }
+        ] }] }"#,
+    );
+    let (position, logs) = run_logged(&scene, 8);
+    assert_eq!(position, [9_000.0, 0.0, 0.0]);
+    assert!(logs.is_empty(), "{logs:?}");
+}

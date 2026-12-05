@@ -14,6 +14,11 @@ pub const EXTENSION: &str = ".vscript";
 /// A Target spelling that cannot be a declared variable name.
 pub const CURRENT_OBJECT_TARGET: &str = "$current";
 const MAX_DEPTH: usize = 32;
+/// Repeat and While run at most this many times in all, per event each
+/// time it runs and per tick; a Wait starts the count again.
+pub const MAX_LOOP_STEPS: usize = 10_000;
+/// At most this many Repeat and While actions inside one another.
+pub const MAX_LOOP_DEPTH: usize = 8;
 const MAX_NAME_BYTES: usize = 128;
 const HEADER: &str = "-- Generated from a .vscript file. Edit the .vscript file.\n";
 
@@ -499,6 +504,46 @@ pub const ACTIONS: &[Spec] = &[
         ],
         example: r#"{ "do": "for_each_tagged", "tag": "gate", "actions": [{ "do": "move", "target": "$current", "by": [0, 2, 0], "per_second": false }] }"#,
     },
+    Spec {
+        name: "repeat",
+        title: "Repeat",
+        about: "Runs the actions a number of times. Index counts from 1.",
+        fields: &[
+            req(
+                "times",
+                "Times",
+                FieldKind::Number,
+                "Number of times. A fraction is rounded down; 0 or less runs nothing.",
+            ),
+            req(
+                "actions",
+                "Actions",
+                FieldKind::Actions,
+                "Actions to repeat.",
+            ),
+        ],
+        example: r#"{ "do": "repeat", "times": 3, "actions": [{ "do": "log", "message": { "get": "index" } }] }"#,
+    },
+    Spec {
+        name: "while",
+        title: "While",
+        about: "Runs the actions again and again while the condition holds.",
+        fields: &[
+            req(
+                "condition",
+                "Condition",
+                FieldKind::Condition,
+                "Checked before each run.",
+            ),
+            req(
+                "actions",
+                "Actions",
+                FieldKind::Actions,
+                "Actions to repeat.",
+            ),
+        ],
+        example: r#"{ "do": "while", "condition": { "left": { "var": "count" }, "op": "<", "right": 3 }, "actions": [{ "do": "add", "var": "count", "value": 1 }] }"#,
+    },
 ];
 
 /// The variables the table examples use, so every example compiles.
@@ -523,7 +568,8 @@ pub fn reference_markdown() -> String {
          ## Values and conditions\n\n\
          A value is a JSON number, Boolean, string or `[x, y, z]` (each item a number value); \
          `{ \"var\": name }`; or `{ \"get\": \"dt\" | \"time\" | \"axis\" | \"button\", \"name\" }` \
-         (`axis` and `button` need an Input action `name`; `button` is true while held). \
+         (`axis` and `button` need an Input action `name`; `button` is true while held), \
+         or `{ \"get\": \"index\" }` inside a `repeat`: the innermost Repeat's run, counting from 1. \
          A condition is `{ \"left\", \"op\": \"==\" | \"!=\" | \"<\" | \"<=\" | \">\" | \">=\", \"right\" }` \
          or a Boolean value.\n\n\
          ## Events\n\nEach event is `{ \"on\", \"actions\": [...] }`. An event with a `wait` runs its actions \
@@ -566,6 +612,12 @@ pub fn reference_markdown() -> String {
          within that body. A nested loop uses its own Current Object until it ends. Waits pause \
          the event's sequence and keep the original membership. Actions targeting a removed \
          Current Object are skipped.\n\n\
+         `repeat` and `while` share one limit: their actions run at most 10000 times in all \
+         each time an event runs, in one tick. At the limit the loop stops, the event goes on \
+         after it, and the Console shows one warning for that loop, such as \
+         `On Update › While (events[0].actions[1]): stopped after 10000 loop steps in one tick`. \
+         A `wait` inside starts the count again. Loops can be inside one another at most 8 deep; \
+         a file with more is refused with the path to the ninth.\n\n\
          The generated Lua starts with a `-- Generated from` comment and marks each action with \
          `-- events[E].actions[N]`, so a Console error line can be traced back to the file.\n",
     );
@@ -662,6 +714,8 @@ pub enum Get {
     Axis(String),
     /// Whether an Input action's button is held.
     Button(String),
+    /// The innermost Repeat's run, counting from 1.
+    Index,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1002,6 +1056,10 @@ fn parse_expr(path: &str, value: &Value, depth: usize) -> Result<Expr> {
                     .ok_or_else(|| at(&format!("{path}.name"), "expected a name in quotes"))
             };
             Expr::Get(match map["get"].as_str().unwrap_or_default() {
+                "index" => {
+                    known_keys(path, map, &["get"])?;
+                    Get::Index
+                }
                 get @ ("dt" | "time") => {
                     known_keys(path, map, &["get"])?;
                     if get == "dt" {
@@ -1015,7 +1073,7 @@ fn parse_expr(path: &str, value: &Value, depth: usize) -> Result<Expr> {
                 _ => {
                     return Err(at(
                         &format!("{path}.get"),
-                        "expected \"dt\", \"time\", \"axis\" or \"button\"",
+                        "expected \"dt\", \"time\", \"axis\", \"button\" or \"index\"",
                     ))
                 }
             })
@@ -1182,6 +1240,7 @@ fn write_expr(out: &mut String, expr: &Expr) {
         Expr::Get(get) => match get {
             Get::TickLength => out.push_str("{ \"get\": \"dt\" }"),
             Get::Time => out.push_str("{ \"get\": \"time\" }"),
+            Get::Index => out.push_str("{ \"get\": \"index\" }"),
             Get::Axis(name) => {
                 let _ = write!(
                     out,
@@ -1341,10 +1400,32 @@ struct Scope {
     other: bool,
     current: bool,
     indent: usize,
+    /// Repeat and While actions this one is inside.
+    loops: usize,
+    /// Whether the event counts loop steps in `steps`.
+    counted: bool,
+}
+
+impl Scope {
+    fn new(other: bool, indent: usize) -> Self {
+        Self {
+            other,
+            current: false,
+            indent,
+            loops: 0,
+            counted: false,
+        }
+    }
 }
 
 struct Compiler {
     vars: Vec<(String, Ty)>,
+    /// Repeat actions the value being compiled is inside.
+    repeats: std::cell::Cell<usize>,
+    /// The event being compiled, in words: `On Update`.
+    event: String,
+    /// Whether the Lua needs `warn_once`.
+    warns: std::cell::Cell<bool>,
 }
 
 type Result<T> = std::result::Result<T, AssetError>;
@@ -1442,7 +1523,12 @@ impl VisualScript {
     /// The Lua for this script, or the first name or type mistake with the
     /// path to it.
     pub fn compile(&self) -> Result<String> {
-        let mut compiler = Compiler { vars: Vec::new() };
+        let mut compiler = Compiler {
+            vars: Vec::new(),
+            repeats: std::cell::Cell::new(0),
+            event: String::new(),
+            warns: std::cell::Cell::new(false),
+        };
         let mut properties = String::new();
         let mut state = String::new();
         for (index, variable) in self.variables.iter().enumerate() {
@@ -1519,15 +1605,7 @@ impl VisualScript {
                         "        host.on({}, function(payload, host)",
                         lua_string(event)
                     );
-                    (
-                        &mut listeners,
-                        3,
-                        Scope {
-                            other: false,
-                            current: false,
-                            indent: 3,
-                        },
-                    )
+                    (&mut listeners, 3, Scope::new(false, 3))
                 }
                 "button_pressed" | "button_released" => {
                     // Read from the tick's input in on_update, the same
@@ -1547,15 +1625,7 @@ impl VisualScript {
                         .iter()
                         .position(|(event, _, _)| *event == "update")
                         .expect("update callback");
-                    (
-                        &mut bodies[slot],
-                        3,
-                        Scope {
-                            other: false,
-                            current: false,
-                            indent: 3,
-                        },
-                    )
+                    (&mut bodies[slot], 3, Scope::new(false, 3))
                 }
                 _ => {
                     let slot = CALLBACKS
@@ -1567,25 +1637,9 @@ impl VisualScript {
                         let marker = name(&format!("{path}.name"), event.name("name"))?;
                         let _ =
                             writeln!(body, "        if event_name == {} then", lua_string(marker));
-                        (
-                            &mut bodies[slot],
-                            3,
-                            Scope {
-                                other,
-                                current: false,
-                                indent: 3,
-                            },
-                        )
+                        (&mut bodies[slot], 3, Scope::new(other, 3))
                     } else {
-                        (
-                            &mut bodies[slot],
-                            2,
-                            Scope {
-                                other,
-                                current: false,
-                                indent: 2,
-                            },
-                        )
+                        (&mut bodies[slot], 2, Scope::new(other, 2))
                     }
                 }
             };
@@ -1594,6 +1648,11 @@ impl VisualScript {
                 let _ = writeln!(body, "{}host.start_coroutine(function()", pad(indent));
                 scope.indent = indent + 1;
             }
+            if loops(actions) {
+                let _ = writeln!(body, "{}local steps = 0", pad(scope.indent));
+                scope.counted = true;
+            }
+            compiler.event = format!("On {}", event.spec.title);
             for (number, action) in actions.iter().enumerate() {
                 let action_path = format!("{path}.actions[{number}]");
                 let _ = writeln!(body, "{}-- {action_path}", pad(scope.indent));
@@ -1625,7 +1684,13 @@ impl VisualScript {
              if type(value) == \"table\" and value[3] ~= nil then\n        \
              return number_text(value[1]) .. \", \" .. number_text(value[2]) .. \", \" .. number_text(value[3])\n    end\n    \
              return tostring(value)\nend\n\
-             local function state(properties)\n    if vars == nil then\n        vars = {}\n",
+             ",
+        );
+        if compiler.warns.get() {
+            out.push_str(WARN_ONCE);
+        }
+        out.push_str(
+            "local function state(properties)\n    if vars == nil then\n        vars = {}\n",
         );
         out.push_str(&state);
         out.push_str("    end\n    return vars\nend\n\nreturn {\n    properties = {\n");
@@ -1687,6 +1752,29 @@ fn default(path: &str, value: &VariableValue) -> Result<(String, Ty)> {
         VariableValue::Object => ("\"object\"".into(), Ty::Object),
         VariableValue::Sound => ("\"sound\"".into(), Ty::Sound),
         VariableValue::Prefab => ("\"prefab\"".into(), Ty::Prefab),
+    })
+}
+
+/// Lua for a warning shown once per object and place.
+const WARN_ONCE: &str = "\
+local warned = {}
+local function warn_once(host, at, message)
+    if not warned[at] then
+        warned[at] = true
+        host.warn(message)
+    end
+end
+";
+
+/// Whether any action in the list, or inside one, is a loop.
+fn loops(actions: &[Node]) -> bool {
+    actions.iter().any(|action| {
+        matches!(action.spec.name, "repeat" | "while")
+            || action
+                .args
+                .iter()
+                .flatten()
+                .any(|arg| matches!(arg, Arg::Actions(children) if loops(children)))
     })
 }
 
@@ -1760,6 +1848,10 @@ impl Compiler {
                     Ty::Bool,
                 )
             }
+            Expr::Get(Get::Index) => match self.repeats.get() {
+                0 => return Err(at(path, "Index exists only inside Repeat actions")),
+                repeats => (format!("index{repeats}"), Ty::Number),
+            },
         })
     }
 
@@ -1961,6 +2053,9 @@ impl Compiler {
                 let seconds =
                     self.expect(&field("seconds"), value("seconds")?, Ty::Number, depth)?;
                 let _ = writeln!(out, "{i}host.wait({seconds})");
+                if scope.counted {
+                    let _ = writeln!(out, "{i}steps = 0");
+                }
             }
             "set" | "add" => {
                 let (name, ty) = self.var(&field("var"), node.name("var"))?;
@@ -2065,6 +2160,62 @@ impl Compiler {
                     let _ = writeln!(out, "{}-- {child}", pad(inner.indent));
                     self.action(out, &child, action, inner, depth + 1)?;
                 }
+                let _ = writeln!(out, "{i}end");
+            }
+            "repeat" | "while" => {
+                if scope.loops >= MAX_LOOP_DEPTH {
+                    return Err(at(
+                        path,
+                        format!("loops are inside one another more than {MAX_LOOP_DEPTH} deep"),
+                    ));
+                }
+                let repeats = self.repeats.get();
+                if what == "repeat" {
+                    let times = self.expect(&field("times"), value("times")?, Ty::Number, depth)?;
+                    let _ = writeln!(out, "{i}for index{} = 1, {times} do", repeats + 1);
+                } else {
+                    let condition = match node.arg("condition") {
+                        Some(Arg::Condition(condition)) => {
+                            self.condition(&field("condition"), condition)?
+                        }
+                        _ => return Err(at(&field("condition"), "expected a condition")),
+                    };
+                    let _ = writeln!(out, "{i}while {condition} do");
+                }
+                self.warns.set(true);
+                let place = format!("{} › {} ({path})", self.event, node.spec.title);
+                let message =
+                    format!("{place}: stopped after {MAX_LOOP_STEPS} loop steps in one tick");
+                let _ = writeln!(out, "{i}    if steps >= {MAX_LOOP_STEPS} then");
+                let _ = writeln!(
+                    out,
+                    "{i}        warn_once(host, {}, {})",
+                    lua_string(path),
+                    lua_string(&message)
+                );
+                let _ = writeln!(out, "{i}        break");
+                let _ = writeln!(out, "{i}    end");
+                let _ = writeln!(out, "{i}    steps = steps + 1");
+                let inner = Scope {
+                    indent: scope.indent + 1,
+                    loops: scope.loops + 1,
+                    ..scope
+                };
+                if what == "repeat" {
+                    self.repeats.set(repeats + 1);
+                }
+                let result = node
+                    .actions("actions")
+                    .unwrap_or_default()
+                    .iter()
+                    .enumerate()
+                    .try_for_each(|(index, action)| {
+                        let child = format!("{path}.actions[{index}]");
+                        let _ = writeln!(out, "{}-- {child}", pad(inner.indent));
+                        self.action(out, &child, action, inner, depth + 1)
+                    });
+                self.repeats.set(repeats);
+                result?;
                 let _ = writeln!(out, "{i}end");
             }
             _ => unreachable!("every action in ACTIONS is compiled"),

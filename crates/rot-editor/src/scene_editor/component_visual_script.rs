@@ -640,9 +640,12 @@ impl InputNames {
 }
 
 /// What the lists offer in their menus besides the field itself.
+#[derive(Clone, Copy)]
 struct Cx<'a> {
     variables: &'a [Variable],
     inputs: &'a InputNames,
+    /// Inside a Repeat's actions, where Index is a value.
+    repeat: bool,
 }
 
 fn script_ui(ui: &mut egui::Ui, draft: &mut VisualScript, first_frame: bool, inputs: &InputNames) {
@@ -650,7 +653,11 @@ fn script_ui(ui: &mut egui::Ui, draft: &mut VisualScript, first_frame: bool, inp
     ui_kit::section(ui, Text::VisualScriptVariables.plain(), true, |ui| {
         variables_ui(ui, variables, first_frame)
     });
-    let cx = Cx { variables, inputs };
+    let cx = Cx {
+        variables,
+        inputs,
+        repeat: false,
+    };
     ui_kit::section(ui, Text::VisualScriptEvents.plain(), true, |ui| {
         events_ui(ui, events, &cx)
     });
@@ -908,6 +915,11 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: Act
         }
     }
     let event = rot_assets::visual_script::event_spec(spec.name) == Some(spec);
+    let repeated = Cx {
+        repeat: cx.repeat || spec.name == "repeat",
+        ..*cx
+    };
+    let cx = &repeated;
     let inner = ActionScope {
         current: scope.current || spec.name == "for_each_tagged",
         ..scope
@@ -1259,6 +1271,9 @@ fn value_ui(
                 Expr::Get(Get::Time) => {
                     ui.label(Text::VisualScriptTime.plain());
                 }
+                Expr::Get(Get::Index) => {
+                    ui.label(Text::VisualScriptIndex.plain());
+                }
                 Expr::Get(Get::Axis(action)) => {
                     input_action_ui(ui, path, action, &cx.inputs.axes, label);
                 }
@@ -1266,7 +1281,7 @@ fn value_ui(
                     input_action_ui(ui, path, action, &cx.inputs.buttons, label);
                 }
             }
-            if let Some(next) = value_menu(ui, expr, kind, cx) {
+            if let Some(next) = value_menu(ui, path, expr, kind, cx) {
                 *expr = next;
             }
         });
@@ -1337,8 +1352,17 @@ fn input_action_ui(
     });
 }
 
-fn value_menu(ui: &mut egui::Ui, expr: &Expr, kind: FieldKind, cx: &Cx) -> Option<Expr> {
+fn value_menu(
+    ui: &mut egui::Ui,
+    path: &str,
+    expr: &Expr,
+    kind: FieldKind,
+    cx: &Cx,
+) -> Option<Expr> {
     let button = ui_kit::icon_button(ui, "", Text::VisualScriptChangeValue.plain(), None, false);
+    #[cfg(test)]
+    remember(ui, &format!("{path}~"), button.id);
+    let _ = path;
     let color = ui.style().interact(&button).fg_stroke.color;
     let center = button.rect.center();
     ui.painter().line(
@@ -1355,6 +1379,11 @@ fn value_menu(ui: &mut egui::Ui, expr: &Expr, kind: FieldKind, cx: &Cx) -> Optio
         (Text::VisualScriptTextType, Expr::Text(String::new())),
         (Text::VisualScriptVectorType, Expr::vector([0.0; 3])),
     ];
+    let index: &[(Text, Expr)] = if cx.repeat || matches!(expr, Expr::Get(Get::Index)) {
+        &[(Text::VisualScriptIndex, Expr::Get(Get::Index))]
+    } else {
+        &[]
+    };
     let gets: &[(Text, Expr)] = &[
         (Text::VisualScriptTime, Expr::Get(Get::Time)),
         (Text::VisualScriptTickLength, Expr::Get(Get::TickLength)),
@@ -1370,7 +1399,8 @@ fn value_menu(ui: &mut egui::Ui, expr: &Expr, kind: FieldKind, cx: &Cx) -> Optio
             (FieldKind::Value, _)
                 | (
                     FieldKind::Number,
-                    Expr::Number(_) | Expr::Get(Get::Time | Get::TickLength | Get::Axis(_)),
+                    Expr::Number(_)
+                        | Expr::Get(Get::Time | Get::TickLength | Get::Axis(_) | Get::Index),
                 )
                 | (FieldKind::Bool, Expr::Bool(_) | Expr::Get(Get::Button(_)))
                 | (FieldKind::Text, Expr::Text(_))
@@ -1388,6 +1418,7 @@ fn value_menu(ui: &mut egui::Ui, expr: &Expr, kind: FieldKind, cx: &Cx) -> Optio
         Expr::Get(Get::TickLength) => 6,
         Expr::Get(Get::Axis(_)) => 7,
         Expr::Get(Get::Button(_)) => 8,
+        Expr::Get(Get::Index) => 9,
     };
     let same = |candidate: &Expr| form(candidate) == form(expr);
     let types = value_types(kind);
@@ -1415,9 +1446,15 @@ fn value_menu(ui: &mut egui::Ui, expr: &Expr, kind: FieldKind, cx: &Cx) -> Optio
                     }
                 });
             });
-            for (text, candidate) in gets.iter().filter(|(_, candidate)| fits(candidate)) {
-                if ui.selectable_label(same(candidate), text.plain()).clicked() && !same(candidate)
-                {
+            for (text, candidate) in gets
+                .iter()
+                .chain(index)
+                .filter(|(_, candidate)| fits(candidate))
+            {
+                let item = ui.selectable_label(same(candidate), text.plain());
+                #[cfg(test)]
+                remember(ui, &format!("{path}~{}", text.plain()), item.id);
+                if item.clicked() && !same(candidate) {
                     chosen = Some(candidate.clone());
                 }
             }

@@ -571,3 +571,71 @@ fn button_events_run_in_on_update_from_the_ticks_input() {
         assert!(message.starts_with(expected), "{json}\n{message}");
     }
 }
+
+#[test]
+fn loops_count_index_share_a_step_limit_and_check_their_depth() {
+    let lua = compile(
+        r#"{ "events": [{ "on": "start", "actions": [
+            { "do": "repeat", "times": 3, "actions": [
+                { "do": "repeat", "times": 2, "actions": [{ "do": "log", "message": { "get": "index" } }] },
+                { "do": "log", "message": { "get": "index" } }
+            ] },
+            { "do": "while", "condition": false, "actions": [{ "do": "wait", "seconds": 1 }] }
+        ] }] }"#,
+    )
+    .unwrap();
+    for part in [
+        "local warned = {}\n",
+        "            local steps = 0\n",
+        "for index1 = 1, 3.0 do\n",
+        "for index2 = 1, 2.0 do\n",
+        "host.log(text(index2))\n",
+        "host.log(text(index1))\n",
+        "while false do\n",
+        "if steps >= 10000 then\n",
+        "warn_once(host, \"events[0].actions[1]\", \"On Start › While (events[0].actions[1]): stopped after 10000 loop steps in one tick\")\n",
+        "host.wait(1.0)\n                steps = 0\n",
+    ] {
+        assert!(lua.contains(part), "{part}\n{lua}");
+    }
+    let refused = |json: &str| compile(json).unwrap_err().to_string();
+    assert_eq!(
+        refused(
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "log", "message": { "get": "index" } }] }] }"#
+        ),
+        "events[0].actions[0].message: Index exists only inside Repeat actions"
+    );
+    assert_eq!(
+        refused(
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "while", "condition": true, "actions": [{ "do": "log", "message": { "get": "index" } }] }] }] }"#
+        ),
+        "events[0].actions[0].actions[0].message: Index exists only inside Repeat actions"
+    );
+    assert!(refused(r#"{ "events": [{ "on": "start", "actions": [{ "do": "repeat", "times": true, "actions": [] }] }] }"#)
+        .starts_with("events[0].actions[0].times: expected a number"));
+    // Eight loops inside one another compile; a ninth is refused by its path.
+    let nested = |depth: usize| {
+        let mut action = r#"{ "do": "log", "message": "deep" }"#.to_owned();
+        for _ in 0..depth {
+            action = format!(r#"{{ "do": "repeat", "times": 1, "actions": [{action}] }}"#);
+        }
+        format!(r#"{{ "events": [{{ "on": "start", "actions": [{action}] }}] }}"#)
+    };
+    assert!(compile(&nested(8)).is_ok());
+    assert_eq!(
+        refused(&nested(9)),
+        format!(
+            "events[0].actions[0]{}: loops are inside one another more than 8 deep",
+            ".actions[0]".repeat(8)
+        )
+    );
+    // A file without loops has no step counting.
+    let plain = compile(
+        r#"{ "events": [{ "on": "start", "actions": [{ "do": "wait", "seconds": 1 }] }] }"#,
+    )
+    .unwrap();
+    assert!(
+        !plain.contains("steps") && !plain.contains("warn_once"),
+        "{plain}"
+    );
+}

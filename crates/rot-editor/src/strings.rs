@@ -3303,6 +3303,7 @@ editor_text! {
     // Visual Scripts: button events, loops, calculations, Game Variables (P5B-144)
     VisualScriptChooseInputAction => "Choose Input Action",
     VisualScriptNoInputActions => "No matching Input actions in this scene",
+    VisualScriptIndex => "Index",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.
