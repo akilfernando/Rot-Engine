@@ -668,6 +668,25 @@ pub fn project_editor_with_world(
     unpickable: BTreeSet<String>,
     layers: &rot_scene::sorting_layers::SortingLayers,
 ) -> Result<(ComponentPreview, Vec<DMat4>), SceneError> {
+    project_editor_keeping_lights(
+        component_scene,
+        hidden,
+        &BTreeSet::new(),
+        unpickable,
+        layers,
+    )
+}
+
+/// As [`project_editor_with_world`], with objects in `lights_only` drawing
+/// nothing while their Light, Reflection Probe and Light Probe components
+/// still light the scene (the editor's isolation view).
+pub fn project_editor_keeping_lights(
+    component_scene: &ComponentScene,
+    hidden: &BTreeSet<String>,
+    lights_only: &BTreeSet<String>,
+    unpickable: BTreeSet<String>,
+    layers: &rot_scene::sorting_layers::SortingLayers,
+) -> Result<(ComponentPreview, Vec<DMat4>), SceneError> {
     let hierarchy = component_scene.validate()?;
     use rot_scene::component_scene::CameraView;
     let world = component_scene.world_matrices_in(&hierarchy)?;
@@ -751,7 +770,17 @@ pub fn project_editor_with_world(
                 });
                 Some(binding_index)
             });
-        for component in object.components.iter().filter(|item| item.enabled) {
+        let lights_only = !lights_only.is_empty() && lights_only.contains(&object.id);
+        for component in object.components.iter().filter(|item| {
+            item.enabled
+                && (!lights_only
+                    || matches!(
+                        item.kind,
+                        Component::Light { .. }
+                            | Component::ReflectionProbe(_)
+                            | Component::LightProbe(_)
+                    ))
+        }) {
             match &component.kind {
                 Component::Foliage(foliage) => {
                     if !foliage.placements.is_empty() {

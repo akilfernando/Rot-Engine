@@ -221,6 +221,13 @@ impl ComponentWorkspace {
                         }
                     }
                     self.view_menu(ui);
+                    ui.separator();
+                    ui.add_enabled_ui(self.isolate_refusal().is_none(), |ui| {
+                        self.menu_action(ui, Action::IsolateSelection);
+                    });
+                    ui.add_enabled_ui(self.isolating(), |ui| {
+                        self.menu_action(ui, Action::ExitIsolation);
+                    });
                 });
                 ui.add_enabled_ui(self.can_add_components(blocked), |ui| {
                     if let Some(kind) = self.draft.as_ref().and_then(|draft| {

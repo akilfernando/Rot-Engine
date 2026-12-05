@@ -1367,6 +1367,7 @@ impl ComponentWorkspace {
         let mut deleted = None;
         let mut child = None;
         let mut framed = None;
+        let mut isolate = None;
         let mut select_and_frame = None;
         let mut name_click = None;
         let mut grouped = None;
@@ -1460,7 +1461,7 @@ impl ComponentWorkspace {
                             .and_then(|parent| self.view_flags.get(parent).copied())
                             .unwrap_or_default();
                         let flag_states = [
-                            (Flag::Hidden, value.hidden, inherited.hidden),
+                            (Flag::Hidden, value.eye, inherited.eye),
                             (Flag::Locked, value.locked, inherited.locked),
                         ];
                         let reserved = flag_states
@@ -1679,6 +1680,22 @@ impl ComponentWorkspace {
                                     ui.close();
                                 }
                             }
+                            if action_menu_item(
+                                ui,
+                                &self.workspace,
+                                Action::IsolateSelection,
+                                true,
+                            ) {
+                                isolate = Some(Some(object.id.clone()));
+                            }
+                            if action_menu_item(
+                                ui,
+                                &self.workspace,
+                                Action::ExitIsolation,
+                                self.isolating(),
+                            ) {
+                                isolate = Some(None);
+                            }
                             ui.separator();
                             if action_menu_item(
                                 ui,
@@ -1804,6 +1821,8 @@ impl ComponentWorkspace {
             self.place_asset(&asset, parent);
         } else if let Some((flag, set, id)) = view_change {
             self.set_view_flag(flag, set, vec![id]);
+        } else if let Some(target) = isolate {
+            self.isolate_from_hierarchy(target);
         } else if let Some((id, destination)) = moved {
             self.move_in_hierarchy(Some(&id), destination);
         } else if let Some((action, parent)) = child {

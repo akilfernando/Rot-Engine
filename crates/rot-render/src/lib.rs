@@ -2033,6 +2033,8 @@ pub struct ViewportMenus<'a> {
     pub shortcut: &'a dyn Fn(ViewportShortcut) -> String,
     pub extra: &'a mut dyn FnMut(&mut egui::Ui),
     pub diagnostics: &'a mut dyn FnMut(&mut egui::Ui),
+    /// Commands at the end of View Presets, after Set Game Camera from View.
+    pub view_commands: &'a mut dyn FnMut(&mut egui::Ui),
     pub projection_label: &'a str,
     pub cycle_shading_label: &'a str,
 }
@@ -2273,6 +2275,9 @@ pub fn allocate_viewport_with_menus(
                         navigation.capture_camera_requested = true;
                         ui.close();
                     }
+                }
+                if let Some(menus) = menus.as_mut() {
+                    (menus.view_commands)(ui);
                 }
             });
             if ui

@@ -193,6 +193,8 @@ impl ComponentWorkspace {
             material_hashes: std::mem::take(&mut self.applied_material_hashes),
             exit: None,
         });
+        // Isolation belongs to the document it was made in.
+        self.isolation = None;
         self.navigation.camera = None;
         self.navigation.reset = true;
         self.navigation.frame_selected = false;
@@ -290,6 +292,7 @@ impl ComponentWorkspace {
         self.asset_browser.selected = stage.selected_asset;
         self.collapsed_objects = stage.collapsed_objects;
         self.scene_view = stage.scene_view;
+        self.isolation = None;
         self.navigation = stage.navigation;
         self.hierarchy_search = stage.search;
         self.ai_activity = stage.ai_activity;

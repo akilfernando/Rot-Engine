@@ -169,6 +169,8 @@ pub(super) enum Action {
     ShadingClusters,
     ShadingCascades,
     ShadingCycle,
+    IsolateSelection,
+    ExitIsolation,
 }
 /// Stored names of commands that no longer exist. A saved preferences file
 /// that still lists one loads, and the entry is dropped (U-02).
@@ -184,7 +186,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 128 + cfg!(target_os = "linux") as usize] = [
+    pub const ALL: [Self; 130 + cfg!(target_os = "linux") as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -315,6 +317,8 @@ impl Action {
         Self::ShadingClusters,
         Self::ShadingCascades,
         Self::ShadingCycle,
+        Self::IsolateSelection,
+        Self::ExitIsolation,
     ];
     /// Title Case menu label (UX-STANDARDS §8). `name` stays the stored id.
     pub fn label(self) -> &'static str {
@@ -449,6 +453,8 @@ impl Action {
             Self::ShadingClusters => Text::LabelShadingClusters.plain(),
             Self::ShadingCascades => Text::LabelShadingCascades.plain(),
             Self::ShadingCycle => Text::LabelShadingCycle.plain(),
+            Self::IsolateSelection => Text::IsolateSelection.plain(),
+            Self::ExitIsolation => Text::ExitIsolation.plain(),
         }
     }
     pub fn name(self) -> &'static str {
@@ -583,6 +589,8 @@ impl Action {
             Self::ShadingClusters => "Shading: Clusters",
             Self::ShadingCascades => "Shading: Cascades",
             Self::ShadingCycle => "Cycle shading mode",
+            Self::IsolateSelection => "Isolate selection",
+            Self::ExitIsolation => "Exit isolation",
         }
     }
 }
@@ -837,6 +845,7 @@ impl Default for Preferences {
             (Action::CommandPalette, Key::K, true, false),
             (Action::Preferences, Key::Comma, true, false),
             (Action::PreviousPanel, Key::F6, false, true),
+            (Action::IsolateSelection, Key::H, false, true),
         ];
         Self {
             hierarchy_width: 180.0,
@@ -975,6 +984,7 @@ impl Default for Preferences {
                         Action::ShadingDepth,
                         Action::ShadingClusters,
                         Action::ShadingCascades,
+                        Action::ExitIsolation,
                     ]
                     .into_iter()
                     .map(|action| Binding {

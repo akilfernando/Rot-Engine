@@ -3469,6 +3469,10 @@ editor_text! {
     ShadowDistanceAutoHint => "Automatic follows the scene's size, from 60 to 250 metres.",
     SceneIconsShowAll => "Show All",
     SceneIconsHideAll => "Hide All",
+    IsolateSelection => "Isolate Selection",
+    ExitIsolation => "Exit Isolation",
+    IsolationNotice => "Isolation View",
+    IsolateSelectNothing => "Select the objects to isolate first.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

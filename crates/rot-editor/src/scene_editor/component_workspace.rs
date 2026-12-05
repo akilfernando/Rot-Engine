@@ -134,6 +134,8 @@ mod component_hud;
 mod component_placement;
 #[path = "scene_drop.rs"]
 mod scene_drop;
+#[path = "scene_isolation.rs"]
+mod scene_isolation;
 #[path = "component_ragdoll.rs"]
 mod component_ragdoll;
 #[path = "component_two_d.rs"]
@@ -298,8 +300,12 @@ struct HierarchyDrag {
 
 #[derive(Clone, Copy, Default)]
 struct ViewFlags {
+    /// Not drawn or picked in the Scene view: Hide in Viewport on the object
+    /// or an ancestor, or left out by Isolate Selection.
     hidden: bool,
     locked: bool,
+    /// Hide in Viewport on the object or an ancestor (the Hierarchy's eye).
+    eye: bool,
 }
 
 struct HierarchyRename {
@@ -631,6 +637,7 @@ pub(super) struct ComponentWorkspace {
     parents: Vec<Option<usize>>,
     scene_view: SceneViewState,
     view_flags: Vec<ViewFlags>,
+    isolation: Option<scene_isolation::Isolation>,
     selection: HashSet<String>,
     selection_anchor: Option<String>,
     selected_index: Option<usize>,
@@ -891,6 +898,7 @@ impl ComponentWorkspace {
             parents,
             scene_view: SceneViewState::default(),
             view_flags: Vec::new(),
+            isolation: None,
             palette: None,
             editor_scripts: Default::default(),
             project_settings: None,
@@ -2085,21 +2093,33 @@ impl ComponentWorkspace {
         let scene = self.session.scene();
         self.view_flags.clear();
         self.component_markers = component_markers::guides(scene, &self.rows, &self.parents);
+        let isolated_out = self.isolated_out();
+        let scene = self.session.scene();
         let mut hidden = BTreeSet::new();
         let mut locked = BTreeSet::new();
-        if !self.scene_view.hidden.is_empty() || !self.scene_view.locked.is_empty() {
+        let mut lights_only = BTreeSet::new();
+        if !self.scene_view.hidden.is_empty()
+            || !self.scene_view.locked.is_empty()
+            || !isolated_out.is_empty()
+        {
             self.view_flags
                 .resize(scene.objects.len(), ViewFlags::default());
             for &(index, _) in &self.rows {
                 let id = &scene.objects[index].id;
                 let parent =
                     self.parents[index].map_or(ViewFlags::default(), |i| self.view_flags[i]);
+                // Hide in Viewport passes to children; isolation does not,
+                // so an isolated child of a left-out parent stays shown.
+                let eye = parent.eye || self.scene_view.hidden.contains(id);
                 let flags = ViewFlags {
-                    hidden: parent.hidden || self.scene_view.hidden.contains(id),
+                    hidden: eye || isolated_out.contains(id),
                     locked: parent.locked || self.scene_view.locked.contains(id),
+                    eye,
                 };
-                if flags.hidden {
+                if eye {
                     hidden.insert(id.clone());
+                } else if flags.hidden {
+                    lights_only.insert(id.clone());
                 }
                 if flags.locked {
                     locked.insert(id.clone());
@@ -2108,8 +2128,12 @@ impl ComponentWorkspace {
             }
         }
         let layers = self.physics_settings.sorting_layers();
-        match rot_render::component_preview::project_editor_with_world(
-            scene, &hidden, locked, layers,
+        match rot_render::component_preview::project_editor_keeping_lights(
+            scene,
+            &hidden,
+            &lights_only,
+            locked,
+            layers,
         ) {
             Ok((preview, world)) => {
                 self.preview = Ok(preview);
@@ -3542,6 +3566,14 @@ impl ComponentWorkspace {
                 self.error = self.frame_objects(None, None).err().map(str::to_owned);
                 return Handled::Done;
             }
+            Action::IsolateSelection => {
+                self.isolate_selection();
+                return Handled::Done;
+            }
+            Action::ExitIsolation => {
+                self.exit_isolation();
+                return Handled::Done;
+            }
             Action::ShadingLit => {
                 self.navigation.shading_mode = rot_render::ShadingMode::Lit;
                 return Handled::Done;
@@ -3767,6 +3799,31 @@ impl ComponentWorkspace {
         };
         if clicked {
             self.command_from_ui(ui.ctx(), action);
+        }
+    }
+}
+
+/// Commands at the end of View Presets, each disabled with its reason.
+fn view_command_items(
+    ui: &mut egui::Ui,
+    workspace: &Workspace,
+    items: &[(Action, Option<Option<Text>>)],
+    chosen: &mut Option<Action>,
+) {
+    for (index, &(action, refusal)) in items.iter().enumerate() {
+        if index == 0 {
+            ui.separator();
+        }
+        let response = ui.add_enabled(
+            refusal.is_none(),
+            egui::Button::new(action.label()).shortcut_text(workspace.shortcut_hint(action)),
+        );
+        if let Some(Some(reason)) = refusal {
+            response.clone().on_disabled_hover_text(reason.plain());
+        }
+        if response.clicked() {
+            *chosen = Some(action);
+            ui.close();
         }
     }
 }
@@ -4015,6 +4072,8 @@ impl ComponentWorkspace {
         #[cfg(not(target_os = "linux"))]
         let sculpt_tool_enabled = false;
         let tiles_tool_enabled = tools_enabled && self.can_paint_tiles();
+        let view_items = self.view_preset_commands();
+        let mut view_action = None;
         let mut surface = rot_render::allocate_viewport_with_menus(
             ui,
             scene,
@@ -4042,10 +4101,14 @@ impl ComponentWorkspace {
                     self.physics_debug
                         .menu(ui, &self.physics_settings, physics_frame, in_play);
                 },
+                view_commands: &mut |ui| {
+                    view_command_items(ui, &self.workspace, &view_items, &mut view_action);
+                },
                 projection_label: Action::Projection.label(),
                 cycle_shading_label: Action::ShadingCycle.label(),
             }),
         );
+        tool = tool.or(view_action);
         if animate_materials != self.animate_materials.is_some() {
             self.animate_materials = animate_materials.then(std::time::Instant::now);
         }
@@ -4323,6 +4386,7 @@ impl ComponentWorkspace {
             }
         }
         self.runtime.paint_play_border(ui, rect);
+        self.draw_isolation_notice(ui, rect);
         if let Some(action) = tool {
             self.command_from_ui(&ctx, action);
         }
@@ -5171,6 +5235,8 @@ impl ComponentWorkspace {
                             | Action::Delete
                             | Action::Frame
                             | Action::SetGameCameraFromView
+                            | Action::IsolateSelection
+                            | Action::ExitIsolation
                             | Action::FindObjects
                             | Action::FindContent
                             | Action::ToggleScene
@@ -5236,6 +5302,8 @@ impl ComponentWorkspace {
                         && (!matches!(action, Action::PaintTiles | Action::EraseTiles)
                             || self.can_paint_tiles())
                         && (action != Action::Rename || self.selected_index.is_some())
+                        && (action != Action::IsolateSelection || self.isolate_refusal().is_none())
+                        && (action != Action::ExitIsolation || self.isolating())
                         && (action != Action::CreateRagdoll || self.ragdoll_root().is_some())
                         && (action != Action::SaveAsPrefab
                             || self.can_save_as_prefab(false) && self.selected_index.is_some())
