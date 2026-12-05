@@ -2780,6 +2780,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::UiLayout(_) => "ui_layout",
         Component::NavAgent(_) => "nav_agent",
         Component::NavLink(_) => "nav_link",
+        Component::NavArea(_) => "nav_area",
         Component::AiController(_) => "ai_controller",
         Component::NetSync(_) => "net_sync",
         Component::Timeline(_) => "timeline",

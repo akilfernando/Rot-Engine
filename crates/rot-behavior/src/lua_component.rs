@@ -2900,6 +2900,7 @@ pub(super) struct CallbackWrites {
     pub(super) character_moves: Vec<CharacterMoveWrite>,
     pub(super) cc_staged_transforms: HashMap<usize, Transform>,
     pub(super) nav_commands: Vec<(String, NavCommand)>,
+    pub(super) nav_area_commands: Vec<(String, crate::navigation::AreaCommand)>,
     pub(super) timeline_commands: Vec<(String, TimelineCommand)>,
     pub(super) joint_motors: Vec<(String, f32)>,
     pub(super) animator_writes: Vec<AnimatorWrite>,
@@ -3416,6 +3417,7 @@ impl CurrentCallback {
             || !writes.rigid_bodies.is_empty()
             || !writes.character_moves.is_empty()
             || !writes.nav_commands.is_empty()
+            || !writes.nav_area_commands.is_empty()
             || !writes.timeline_commands.is_empty()
             || !writes.joint_motors.is_empty()
             || !writes.animator_writes.is_empty()
@@ -3922,6 +3924,7 @@ impl UserData for ObjectHandle {
                     b"ParticleSystem" => particles::component(lua, &snapshot, owner, id),
                     b"SpriteRenderer" => sprites::component(lua, &snapshot, owner, id),
                     b"Tilemap" => tilemap::component(lua, &snapshot, owner, id),
+                    b"NavArea" => nav_area::component(lua, &snapshot, owner, id),
                     b"Water" => water::component(lua, &snapshot, owner, id),
                     b"TwoBoneIk" => two_bone_ik::component(lua, &snapshot, owner, id),
                     b"Vehicle" => vehicle::component(lua, &snapshot, owner, id),
@@ -3949,6 +3952,9 @@ mod tilemap;
 
 #[path = "lua_water.rs"]
 mod water;
+
+#[path = "lua_nav_area.rs"]
+pub(super) mod nav_area;
 
 #[path = "lua_two_bone_ik.rs"]
 mod two_bone_ik;

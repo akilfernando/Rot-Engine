@@ -108,6 +108,8 @@ pub(crate) struct NavQueries {
     work: Counter<usize>,
     epoch: u64,
     pub(crate) warned: Rc<RefCell<BTreeSet<String>>>,
+    /// Scripts' committed changes to Navigation Areas, for the NavArea handle.
+    pub(crate) area_states: Arc<super::AreaStates>,
     bake: Option<Bake>,
 }
 
@@ -130,6 +132,7 @@ impl NavQueries {
             work: Counter::new(0),
             epoch: 0,
             warned: Rc::default(),
+            area_states: Arc::default(),
             bake: None,
         })
     }
@@ -142,6 +145,8 @@ impl NavQueries {
         let hierarchy = Arc::clone(&world.hierarchy);
         let overrides = Arc::clone(&world.visual_overrides);
         let agents = Arc::clone(&world.nav_agents);
+        let areas = world.nav.area_cache.slots(&world.scene);
+        let area_states = Arc::clone(&world.nav.area_states);
         let bake: Option<Bake> = physics.map(|physics| {
             Box::new(move |agent: &NavAgent| {
                 let physics = physics.borrow();
@@ -154,6 +159,14 @@ impl NavQueries {
                         .copied()
                         .unwrap_or(hierarchy.effectively_enabled[owner])
                 };
+                if !areas.is_empty() {
+                    grid.apply_areas(&super::areas::area_boxes(
+                        &areas,
+                        &area_states,
+                        &matrices,
+                        enabled,
+                    ));
+                }
                 grid.bind_links(&NavLinkSlot::collect(&scene, &matrices, enabled));
                 Some(grid)
             }) as Bake
@@ -165,6 +178,7 @@ impl NavQueries {
             work: Counter::new(0),
             epoch: world.nav.epoch,
             warned: Rc::clone(&world.nav.warned),
+            area_states: Arc::clone(&world.nav.area_states),
             bake,
         })
     }

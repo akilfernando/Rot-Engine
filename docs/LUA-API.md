@@ -493,7 +493,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -1097,6 +1097,30 @@ later calls that tick return `nil` and the first one shows a warning naming
 the script. Queries in `on_start` when Play starts return `nil` with the same
 warning: the ground is read from the first tick. Ground for at most 16 agent
 sizes is kept.
+
+### Navigation Areas
+
+Use `host.find("mud"):component("NavArea")` to change a Navigation Area
+during Play, like Unity's `NavMeshModifierVolume` area cost. Changes last for
+the Play session and apply at the end of the tick. The ground changes on the
+next tick, and Nav Agents that are walking find their route again, 16 each
+tick in scene order. An area also follows its object when a script moves it.
+Queries see the same areas.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `NavArea.cost` | What one unit of ground inside counts as when choosing a route: above 1 agents avoid it, below 1 they prefer it. Speed is unchanged. Reads include a change made earlier in the same tick. Read only; use `set_cost`. |
+| `NavArea.blocked` | Whether the area removes the ground inside it and within an agent's radius of it. Read only; use `set_blocked`. |
+| `NavArea.enabled` | Whether the area applies. Read only; use `set_enabled`. |
+| `NavArea:set_cost(cost)` | Sets the cost, a number from 0.1 to 100. Raises an error naming the range otherwise. |
+| `NavArea:set_blocked(blocked)` | Blocks or unblocks the area. |
+| `NavArea:set_enabled(enabled)` | Turns the area on or off. |
+
+Where areas overlap, Blocked wins, otherwise the highest cost applies. An
+agent standing on Blocked ground walks to the nearest ground within 2 units,
+and a destination on it takes the nearest ground within 2 units; with none,
+the agent reports `"unreachable"`. Every agent sees every area: there is no
+per-agent list of areas to ignore.
 
 ### AI Controller and Lua navigation
 

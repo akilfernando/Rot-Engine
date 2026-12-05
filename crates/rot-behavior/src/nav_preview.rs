@@ -10,7 +10,9 @@ use rot_scene::Transform;
 
 use super::component_runtime::validate_component_colliders;
 pub use super::navigation::NavLinkBindingStatus;
-use super::navigation::{skipped, GridKey, NavGrid, NavLinkSlot};
+use super::navigation::{
+    area_boxes, skipped, AreaStates, GridKey, NavAreaSlot, NavGrid, NavLinkSlot,
+};
 use super::physics::{CollisionLayers, PhysicsState};
 use super::spatial::collider_slots;
 use super::{CollisionMeshes, Limits, Phase};
@@ -118,11 +120,19 @@ pub fn walkable_outline(
     }
     let skip = skipped(owners, &hierarchy.parents);
     let links = NavLinkSlot::collect(scene, &world, |owner| hierarchy.effectively_enabled[owner]);
+    let areas = area_boxes(
+        &NavAreaSlot::collect(scene),
+        &AreaStates::new(),
+        &world,
+        |owner| hierarchy.effectively_enabled[owner],
+    );
     let mut preview = WalkablePreview::default();
     for (_, agent) in &agents {
-        let grid = physics
-            .as_ref()
-            .and_then(|physics| NavGrid::bake_from(physics, &skip, agent, Some(cancel)));
+        let grid = physics.as_ref().and_then(|physics| {
+            let mut grid = NavGrid::bake_from(physics, &skip, agent, Some(cancel))?;
+            grid.apply_areas(&areas);
+            Some(grid)
+        });
         stopped()?;
         preview
             .link_bindings
@@ -278,6 +288,61 @@ mod tests {
         .unwrap();
         assert_eq!(capped.segments.len(), 3);
         assert!(capped.truncated);
+    }
+
+    /// A Blocked area leaves a hole in the outline, the same as Play's.
+    #[test]
+    fn a_blocked_area_outlines_as_play_does() {
+        let mut scene = base_scene();
+        scene
+            .objects
+            .push(box_object("floor", [0.0, -0.5, 0.0], [4.0, 0.5, 4.0], None));
+        let plain = walkable_outline(
+            &scene,
+            &CollisionMeshes::default(),
+            4096,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let mut hole = box_object("hole", [0.0, 0.0, 0.0], [0.5; 3], None);
+        hole.components = vec![ComponentInstance {
+            id: "hole-area".into(),
+            enabled: true,
+            kind: Component::NavArea(rot_scene::navigation::NavArea {
+                blocked: true,
+                ..Default::default()
+            }),
+        }];
+        scene.objects.push(hole);
+        // A walker that asks for a path in on_start, so Play bakes ground.
+        let walker = crate::navigation_tests::agent(
+            &mut scene,
+            "walker",
+            [-3.0, 0.5, -3.0],
+            r#"return { on_start = function(_, _, host)
+                host.self:component("NavAgent"):set_destination({3, 0, 3})
+            end }"#,
+        );
+        scene.objects.push(walker);
+        let preview = walkable_outline(
+            &scene,
+            &CollisionMeshes::default(),
+            4096,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(preview.segments.len() > plain.segments.len());
+        assert!(preview
+            .segments
+            .iter()
+            .flatten()
+            .any(|end| end[0].abs() < 1.2 && end[2].abs() < 1.2));
+
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        runtime.configure_physics_debug(1);
+        engine.step(&mut runtime).unwrap();
+        assert_eq!(runtime.physics_debug().unwrap().walkable, preview.segments);
     }
 
     #[test]

@@ -261,6 +261,9 @@ mod component_lod_tests;
 #[cfg(test)]
 #[path = "component_recovery_tests.rs"]
 mod component_recovery_tests;
+#[cfg(test)]
+#[path = "nav_area_mcp_tests.rs"]
+mod nav_area_mcp_tests;
 
 const RUNTIME_GENERATION: u64 = 1;
 

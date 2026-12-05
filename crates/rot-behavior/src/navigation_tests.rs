@@ -835,3 +835,6 @@ mod link_tests;
 
 #[path = "navigation_query_tests.rs"]
 mod query_tests;
+
+#[path = "navigation_area_tests.rs"]
+mod area_tests;

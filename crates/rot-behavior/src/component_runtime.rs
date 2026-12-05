@@ -1857,6 +1857,7 @@ impl Engine {
                     }
                     Component::NavAgent(_)
                     | Component::NavLink(_)
+                    | Component::NavArea(_)
                     | Component::TwoBoneIk(_)
                     | Component::AiController(_)
                     | Component::NetSync(_)
@@ -3685,6 +3686,17 @@ impl Engine {
                         .as_ref()
                         .map(|writes| writes.nav_commands.clone())
                         .unwrap_or_default(),
+                    area_states: reset_writes
+                        .as_ref()
+                        .map(|writes| {
+                            let mut states = crate::navigation::AreaStates::new();
+                            crate::navigation::apply_area_commands(
+                                &mut states,
+                                &writes.nav_area_commands,
+                            );
+                            Arc::new(states)
+                        })
+                        .unwrap_or_default(),
                     ..NavRuntime::default()
                 },
                 ai,
@@ -4957,7 +4969,10 @@ impl Engine {
         };
         // Nav Agents move after scripts have written and before the commit.
         // Explicit script destinations follow controller destinations.
-        let staged_nav = if world.nav_agents.is_empty() || (modules.is_none() && !simulate) {
+        // Scenes with Navigation Areas keep them current for queries too.
+        let navigating =
+            !world.nav_agents.is_empty() || !world.nav.area_cache.slots(&world.scene).is_empty();
+        let staged_nav = if !navigating || (modules.is_none() && !simulate) {
             None
         } else {
             let physics = world.physics.as_ref().map(|physics| physics.borrow());
@@ -4976,6 +4991,9 @@ impl Engine {
                 writes
                     .as_ref()
                     .map_or(&[], |writes| writes.nav_commands.as_slice()),
+                writes
+                    .as_ref()
+                    .map_or(&[], |writes| writes.nav_area_commands.as_slice()),
                 &mut staged_transforms,
                 controller_enabled,
             )
