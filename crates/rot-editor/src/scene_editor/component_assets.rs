@@ -196,6 +196,20 @@ pub(in crate::scene_editor) struct AssetDrag {
 }
 
 impl AssetDrag {
+    #[cfg(test)]
+    pub(in crate::scene_editor) fn for_test(
+        id: &str,
+        store: &rot_assets::AssetStore,
+        prefab: bool,
+    ) -> Self {
+        Self {
+            id: id.to_owned(),
+            catalog: store.state_identity(),
+            prefab,
+            material: false,
+        }
+    }
+
     pub(in crate::scene_editor) fn released(
         ui: &egui::Ui,
         target: &egui::Response,

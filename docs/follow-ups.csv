@@ -259,7 +259,7 @@ AI workflow,left out,Game Canvas and HUD in captures while the Game pane is inac
 AI workflow,not verified,Physical keyboard and pointer walkthrough of a hosted turn,P5B-AGENT-PANEL,user,open
 Editor shell,flaw,"The UI driver cannot give its hidden window OS focus, so keyboard shortcuts and Inspector text fields (which need has_focus) cannot be driven; menus, number fields and dialogs can",P5B-122,small,open
 Inspector,flaw,At about 195 px wide the Inspector clips the follow camera's Examples list and its arrows at the panel edge and truncates labels (styling lane),P5B-122,small,open
-Scene view,left out,Edit → Frame Selected is refused during Play ('Stop Play to frame scene objects.'); Unity frames in Play,P5B-122,small,open
+Scene view,left out,Edit → Frame Selected is refused during Play ('Stop Play to frame scene objects.'); Unity frames in Play,P5B-122,small,done
 Lighting and shadows,flaw,In the Beacon Workshop sample a Light Probe's tint on the cart is too small to see by eye (red 204.6 against 198.4); only a pixel comparison shows it,P5B-122,small,open
 Audio,not verified,Play in the hidden test window logged 'Audio output disconnected: A buffer underrun or overrun occurred'; whether a focused window does the same is unknown,P5B-122,small,open
 2D,not verified,"Editing a sprite's Frame in Play Values when it has no animation may not change the cell drawn (read from SpriteRuntime::sync, not tested)",P5B-125,small,done
@@ -404,3 +404,6 @@ Audio,not verified,"Nobody has listened to clip variations, a fade, a crossfade 
 Audio,left out,"Variation picks are unweighted with no sequence mode and come from a per-source stream seeded by the component ID, so every Play session picks the same order; a zone sets reverb amount only",P5B-151,small,open
 Audio,flaw,"Harbor Bell gained a Walker, a Boathouse and two music loops for P5B-151; the lighting guide's two looks were not judged again with them in the scene",P5B-151,small,open
 Audio,not verified,"The Scene view outline of a zone was captured only from the default far camera; fades follow unscaled tick time and wait while the game is paused, checked in tests only",P5B-151,small,open
+Editor shell,flaw,"An older editor refuses a preferences file a newer one wrote (unknown action names in saved bindings, and P5B-153's mixed icon kinds) and starts with default preferences",P5B-153,small,open
+Scene view,left out,Move to View and Align with View have no default shortcut; Align ignores a parent's non-uniform scale in its rotation; framing a preset direction is still refused in Play; no MCP for isolate or icons,P5B-153,small,open
+Scene view,not verified,"Nobody has dragged an asset into the Scene view by hand or used Isolate Selection; one slope drop was injected, the ground, empty-space and snapping rules are tests only",P5B-153,user,open

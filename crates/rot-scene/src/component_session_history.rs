@@ -62,6 +62,24 @@ impl ComponentSession {
         label: impl Into<String>,
         origin: HistoryOrigin,
     ) -> bool {
+        self.squash_history(len, Some(label.into()), origin)
+    }
+
+    /// Join every entry pushed after the first `len` into one Undo step that
+    /// keeps the oldest entry's label and origin, so a command that adjusts
+    /// what it has just made shows the same step as the plain command.
+    pub fn join_history_since(&mut self, len: usize) -> bool {
+        let Some((label, origin)) = self
+            .undo
+            .get(len)
+            .map(|entry| (entry.label.clone(), entry.origin))
+        else {
+            return false;
+        };
+        self.squash_history(len, label, origin)
+    }
+
+    fn squash_history(&mut self, len: usize, label: Option<String>, origin: HistoryOrigin) -> bool {
         if self.undo.len() <= len
             || !self.redo.is_empty()
             || self.undo[len..]
@@ -81,7 +99,7 @@ impl ComponentSession {
             prefab_files.extend(entry.prefab_files);
         }
         self.undo.push(HistoryEntry {
-            label: Some(label.into()),
+            label,
             origin,
             creation_revision,
             changes,
