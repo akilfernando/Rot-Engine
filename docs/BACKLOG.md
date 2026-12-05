@@ -64,6 +64,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-144](briefs/P5B-144.md) | Visual Scripts: button events, counted loops, arithmetic and game variables | Play | in progress — Opus helper, 2026-12-05 |
+| [P5B-145](briefs/P5B-145.md) | Prefabs: instance and override marks in the Hierarchy, an Overrides list, every use of a prefab | Tools | in progress — Opus helper, 2026-12-05 |
 | [P5B-146](briefs/P5B-146.md) | Navigation: path queries from script, areas that cost more or block, a drawn path | World | in progress — Opus helper, 2026-12-05 |
 
 ### Phase 5B — Production tools
