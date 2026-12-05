@@ -1044,6 +1044,17 @@ fn scene_native_options() -> eframe::NativeOptions {
 }
 
 fn run_host(startup: Startup) -> Result<(), String> {
+    let workspace = Workspace::load();
+    if matches!(
+        startup,
+        Startup::Hub {
+            request_new_project: true
+        }
+    ) && !workspace.prefs.allow_ai_connections
+    {
+        project_picker::refuse_new_project_startup();
+        return Ok(());
+    }
     let options = scene_native_options();
     eframe::run_native(
         "Rot Engine Editor",
@@ -1054,7 +1065,6 @@ fn run_host(startup: Startup) -> Result<(), String> {
             if let Some(render) = cc.wgpu_render_state.as_ref() {
                 eprintln!("Scene editor adapter: {:?}", render.adapter.get_info());
             }
-            let workspace = Workspace::load();
             let mut editor = SceneEditor::shell(workspace, crate::recovery_ui::RecoveryUi::load());
             editor.metrics = metrics.clone();
             editor.render = cc.wgpu_render_state.clone();

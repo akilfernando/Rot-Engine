@@ -67,7 +67,7 @@ mod native {
                 Self::Created(scene) => {
                     return json!({"ok":true,"result":{
                         "state":"created","scene":scene,"editor_id":editor_id.to_string(),
-                        "next":"Wait for this editor ID and scene in project_list, then call project_connect with that ID for creator approval."
+                        "next":"Wait for this editor ID and scene in project_list, then call project_connect with that ID for creator approval. Verify the connected scene matches before editing."
                     }});
                 }
                 Self::Cancelled => "cancelled",

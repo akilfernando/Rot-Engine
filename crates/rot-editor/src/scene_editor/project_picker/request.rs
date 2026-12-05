@@ -1,6 +1,6 @@
 //! One startup request, owned by the Hub and reported on the launch pipe.
 use super::{egui, OpenedScene, ProjectForm, ProjectPicker, Workspace};
-use std::{io::Write, path::Path};
+use std::{io::Write, path::PathBuf};
 
 pub(super) struct NewProjectRequest {
     // Only this form can produce a creation event for the request.
@@ -10,24 +10,26 @@ pub(super) struct NewProjectRequest {
 
 #[derive(serde::Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
-enum Event<'a> {
+enum Event {
     AwaitingCreator,
-    Created { scene: &'a Path },
+    Created { scene: PathBuf },
     Cancelled,
     ConnectionsDisabled,
+    Unconfirmed,
 }
 
-impl NewProjectRequest {
-    fn report(&mut self, event: Event<'_>) {
-        if let Ok(mut line) = serde_json::to_vec(&event) {
-            line.push(b'\n');
-            // The creator can finish their work if the adapter has gone away.
-            let _ = self
-                .output
-                .write_all(&line)
-                .and_then(|()| self.output.flush());
-        }
+impl Event {
+    fn report(self, output: &mut dyn Write) {
+        let mut line =
+            serde_json::to_vec(&self).unwrap_or_else(|_| br#"{"state":"unconfirmed"}"#.to_vec());
+        line.push(b'\n');
+        // The creator can finish their work if the adapter has gone away.
+        let _ = output.write_all(&line).and_then(|()| output.flush());
     }
+}
+
+pub(in crate::scene_editor) fn refuse_new_project_startup() {
+    Event::ConnectionsDisabled.report(&mut std::io::stdout());
 }
 
 impl ProjectPicker {
@@ -65,11 +67,14 @@ impl ProjectPicker {
         let form = request.form.get_or_insert_with(ProjectForm::new_project);
         let (document, close) = form.show(ui.ctx());
         if first_frame {
-            request.report(Event::AwaitingCreator);
+            Event::AwaitingCreator.report(&mut request.output);
         }
         if close {
+            // Discovery advertises the canonical scene path for this editor.
             let event = match &document {
-                Some(OpenedScene::Components(path, _)) => Event::Created { scene: path },
+                Some(OpenedScene::Components(path, _)) => path
+                    .canonicalize()
+                    .map_or(Event::Unconfirmed, |scene| Event::Created { scene }),
                 _ => Event::Cancelled,
             };
             self.finish_request(event);
@@ -81,9 +86,9 @@ impl ProjectPicker {
         self.finish_request(Event::Cancelled);
     }
 
-    fn finish_request(&mut self, event: Event<'_>) {
+    fn finish_request(&mut self, event: Event) {
         if let Some(mut request) = self.request.take() {
-            request.report(event);
+            event.report(&mut request.output);
         }
     }
 }
@@ -191,6 +196,9 @@ mod tests {
         assert_eq!(reports.observed(), [json!({"state":"awaiting_creator"})]);
         let form = picker.request.as_mut().unwrap().form.as_mut().unwrap();
         assert!(!form.error.is_empty());
+        let spare = parent.path().join("Existing");
+        std::fs::create_dir(&spare).unwrap();
+        form.path = spare.join("..").to_str().unwrap().into();
         form.name = Some("Creator's Project 夜".into());
         form.template = super::super::Template::Basic3d;
         form.focus = true;
@@ -200,7 +208,13 @@ mod tests {
         else {
             panic!("native creation should open its new scene");
         };
-        assert_eq!(path, parent.path().join("Creator's Project 夜/scene.json"));
+        let exact = parent
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("Creator's Project 夜/scene.json");
+        assert_eq!(path.canonicalize().unwrap(), exact);
+        assert_ne!(path, exact);
         assert!(path.is_file());
         assert!(session.scene().designated_camera().is_some());
         assert!(picker.request.is_none());
@@ -208,7 +222,7 @@ mod tests {
             reports.observed(),
             [
                 json!({"state":"awaiting_creator"}),
-                json!({"state":"created", "scene":path})
+                json!({"state":"created", "scene":exact})
             ]
         );
     }

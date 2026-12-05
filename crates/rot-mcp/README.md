@@ -26,7 +26,8 @@ project folder contains its working directory, else the only one open.
   confirms in Rot. Use `{"action":"status"}` in the same connection to
   check the request. After `created`, wait for the returned `editor_id`
   and `scene` in `project_list`, then pass the editor ID as `project` to
-  `project_connect`. The usual editor approval applies to this connection.
+  `project_connect`. The usual editor approval applies. Confirm its
+  returned `editor.scene` still matches before editing.
 - The first time an app connects, the editor asks Allow Always, Allow Once
   or Deny. Allow Always remembers approval across restarts and rebuilds.
   The app is named by `rot-mcp --client NAME` or by its MCP
