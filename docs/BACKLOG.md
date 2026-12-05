@@ -80,6 +80,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-GAME-REPLY](briefs/P5B-AGENT-GAME-REPLY.md) | See Game captures in Agent replies | open |
 
 ### Authoring guidance rollout
 
