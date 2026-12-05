@@ -410,6 +410,7 @@ fn rule_hint(name: &str, arguments: &Value) -> Option<String> {
     match name {
         "scene_prefab" => prefab_hint(object),
         "scene_components_edit" => component_tools::hint(arguments),
+        "behavior_runtime_step" => runtime_tools::step_hint(object),
         _ => None,
     }
 }
@@ -4247,6 +4248,57 @@ mod refusal_tests {
             .as_str()
             .unwrap()
             .to_owned()
+    }
+
+    #[test]
+    fn step_refusals_explain_pins_and_the_observed_bad_frames() {
+        let pinned = json!({
+            "expected_session_token":"session", "expected_revision":"3", "expected_run_id":"1:2:3",
+            "expected_tick":"0", "expected_map_identity":"ab".repeat(32), "expected_input_epoch":"1"
+        });
+        let mut server = super::tests::ready();
+        let mut refusal = |args: Value| {
+            let refusal = server.call_tool("behavior_runtime_step", args, &mut |_, _| {
+                panic!("a refused Step must never reach the editor")
+            });
+            assert_eq!(refusal["error"]["code"], "invalid_arguments");
+            refusal["error"]["message"].as_str().unwrap().to_owned()
+        };
+        for malformed in [
+            json!({"step_right":{"type":"button","value":true}}),
+            json!({"step_right":{"type":"button","held":true}}),
+        ] {
+            let mut args = pinned.clone();
+            args["input_frame"] = malformed;
+            let hint = refusal(args);
+            assert!(
+                hint.contains(r#""held":true,"pressed":true,"released":false"#),
+                "{hint}"
+            );
+            assert!(hint.contains("behavior_inspect kind actions"), "{hint}");
+        }
+        for malformed in [json!({"$keys":["space"]}), json!({"$keys":{"space":true}})] {
+            let mut args = pinned.clone();
+            args["input_frame"] = malformed;
+            let hint = refusal(args);
+            assert!(
+                hint.contains(r#""$keys":{"type":"keys","pressed":["space"]}"#),
+                "{hint}"
+            );
+            assert!(hint.contains("action ID"), "{hint}");
+        }
+        let hint = refusal(json!({
+            "expected_session_token":"session", "expected_revision":"3", "expected_run_id":"1:2:3",
+            "input_frame":{"jump":{"type":"button","held":true,"pressed":true,"released":false}}
+        }));
+        for field in [
+            "expected_tick",
+            "expected_map_identity",
+            "expected_input_epoch",
+            "behavior_runtime_inspect",
+        ] {
+            assert!(hint.contains(field), "{hint}");
+        }
     }
 
     /// tools/list merges the edit operations' fields, so it shows both `name`

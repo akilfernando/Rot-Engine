@@ -86,7 +86,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("behavior_runtime_reset", "Reset the game to the scene's starting state. Call this first; Play and Step take its run_id."),
     ("behavior_runtime_play", "Play the game after Reset."),
     ("behavior_runtime_pause", "Pause the game."),
-    ("behavior_runtime_step", r#"Step once after Reset. Example input_frame: {"move":{"type":"axis1d","value":-1}}. Omit input for neutral."#),
+    ("behavior_runtime_step", "Step after Reset. Buttons use held, pressed, released. See rot_tools topic:editor_context. Omit input for neutral."),
     ("behavior_runtime_stop", "Stop the game and show the scene."),
     ("script_debugger_inspect", "Read saved breakpoints and the current Lua stop. Pass expected_run_id and expected_stop_id to page the stack and locals."),
     ("script_debugger_breakpoint", "Set or remove one saved breakpoint by Lua asset ID and line. Set supplies enabled and the accepted hash from asset_inspect."),
