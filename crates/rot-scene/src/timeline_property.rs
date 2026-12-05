@@ -299,6 +299,7 @@ pub fn component_type(component: &Component) -> &'static str {
         Component::Foliage(_) => "foliage",
         Component::TwoBoneIk(_) => "two_bone_ik",
         Component::Vehicle(_) => "vehicle",
+        Component::AudioReverbZone(_) => "audio_reverb_zone",
         Component::Camera { .. } => "camera",
         Component::Animator { .. } => "animator",
         Component::Script { .. } => "script",

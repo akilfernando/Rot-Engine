@@ -1,7 +1,7 @@
 //! What tools/list shows: one or two plain sentences per tool, in the
 //! creator vocabulary. The per-module texts are the detailed contracts.
 pub const DESCRIPTIONS: &[(&str, &str)] = &[
-    ("rot_tools", "topic:authoring_guides. Animation, timeline, input, translation/localization, build, Visual Script review."),
+    ("rot_tools", "topic:authoring_guides. Animation, timeline, input, translation/localization, build, Visual Script review. Describe scene_components_edit with arguments.operation, such as set_script_text."),
     ("project_list", "List open Rot editors with project folder and scene."),
     ("project_scene_list", "List saved project scenes with open, startup and start destination markers. build_position is the one-based position in Scenes in Build, null for an unlisted scene, or omitted when the catalog is unavailable. Continue with next_offset and listing. Start with empty arguments after listing_changed."),
     ("project_scene_open_request", "Ask the creator to open a saved sibling scene in the Linux editor. Use the exact file and listing from project_scene_list and the current scene guards. Returns awaiting_creator for review in AI Connection."),
@@ -29,7 +29,8 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("asset_texture_settings", "Set a texture's Max Size, Filter (smooth or pixel) and Edges (repeat or clamp)."),
     ("asset_import_scale", "Set an OBJ's or model's Import Scale; meshes, bones and clips scale together."),
     ("asset_find_uses", "List the saved scenes, prefabs, materials and settings that use an asset."),
-    ("scene_inspect", "Page or search scene objects. Read WGSL with screen_color:true."),
+    ("scene_inspect", "Page or search scene objects. Find the exact ID to offer Show in Hierarchy with scene_object_reveal_request in rot_tools. Read WGSL with screen_color:true."),
+    ("scene_object_reveal_request", "Offer Show in Hierarchy to the creator in the Linux editor's Agent pane or AI Connection. Use the stable object ID, session token and scene revision from scene_inspect. Returns awaiting_creator with the object's hierarchy path."),
     ("scene_create", "Create a primitive. Cylinder radius 0.5 and height 2 along +Y. parent_id makes transform parent-local."),
     ("scene_primitive", "Set geometry: sphere, capsule, triangular_prism, cylinder, plane or null (cube). Cylinder has radius 0.5 and height 2 along +Y. Plane is centered in XZ with a +Y front face."),
     ("scene_rename", "Rename an object. Its ID stays the same."),
@@ -47,6 +48,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("project_music_render_sound", "Render the saved score to Assets/<output_id>.wav and return its verified Sound asset ID. Pin the session, revision and score digest."),
     ("project_music_export_midi", "Export Music/<output_id>.mid from the saved score. Pin the session, revision and score digest."),
     ("project_sorting_layers_set", "Replace the project Sorting Layers in draw order, back first, in shared Undo. Read project_physics.sorting_layers from scene_inspect first."),
+    ("project_lua_completion_write", "Write .luarc.json and rot-lua-api.lua in the project folder for a Lua language server, as Assets > Create > Lua Completion Files does. Refuses with file_not_ours when either file exists and the editor did not write it. Not part of Undo."),
     ("project_player_edit", "Replace the project Player profile in shared Undo. Read project_player from scene_inspect first."),
     ("scene_components_edit", "Edit components, foliage and tilemaps. Use rot_tools describe."),
     ("scene_delete", "Delete an object and its descendants."),

@@ -81,6 +81,8 @@ pub(super) struct ComponentEngineCache {
     table_ro: Table,
     string_ro: Table,
     coroutine_ro: Table,
+    vec3_ro: Table,
+    euler_ro: Table,
     pairs: Function,
     ipairs: Function,
     next: Function,
@@ -94,6 +96,8 @@ pub(super) struct ComponentEngineCache {
     k_table: LuaString,
     k_string: LuaString,
     k_coroutine: LuaString,
+    k_vec3: LuaString,
+    k_euler: LuaString,
     k_pairs: LuaString,
     k_ipairs: LuaString,
     k_next: LuaString,
@@ -314,6 +318,7 @@ impl ComponentEngineCache {
             .call((co_create, co_resume))?;
         co_tpl.raw_set("wrap", co_wrap)?;
         let coroutine_ro = read_only_table(lua, &co_tpl)?;
+        let (vec3_ro, euler_ro) = crate::lua_vector::libraries(lua)?;
 
         let (wait_fn, wait_frames_fn, wait_unscaled_fn): (Function, Function, Function) = lua
             .load(
@@ -405,6 +410,8 @@ impl ComponentEngineCache {
             table_ro,
             string_ro,
             coroutine_ro,
+            vec3_ro,
+            euler_ro,
             pairs: globals.raw_get("pairs")?,
             ipairs: globals.raw_get("ipairs")?,
             next: globals.raw_get("next")?,
@@ -418,6 +425,8 @@ impl ComponentEngineCache {
             k_table: lua.create_string("table")?,
             k_string: lua.create_string("string")?,
             k_coroutine: lua.create_string("coroutine")?,
+            k_vec3: lua.create_string("vec3")?,
+            k_euler: lua.create_string("euler")?,
             k_pairs: lua.create_string("pairs")?,
             k_ipairs: lua.create_string("ipairs")?,
             k_next: lua.create_string("next")?,
@@ -439,7 +448,7 @@ impl ComponentEngineCache {
     }
 
     pub(super) fn new_environment(&self, lua: &Lua) -> mlua::Result<Table> {
-        let env = lua.create_table_with_capacity(0, 13)?;
+        let env = lua.create_table_with_capacity(0, 15)?;
         env.raw_set(&self.k_math, &self.math_ro)?;
         env.raw_set(&self.k_table, &self.table_ro)?;
         env.raw_set(&self.k_string, &self.string_ro)?;
@@ -453,6 +462,8 @@ impl ComponentEngineCache {
         env.raw_set(&self.k_type, &self.type_fn)?;
         env.raw_set(&self.k_assert, &self.assert_fn)?;
         env.raw_set(&self.k_error, &self.error_fn)?;
+        env.raw_set(&self.k_vec3, &self.vec3_ro)?;
+        env.raw_set(&self.k_euler, &self.euler_ro)?;
         Ok(env)
     }
 
@@ -971,6 +982,7 @@ fn build_host_table(
             Ok(())
         })?,
     )?;
+    source_audio::add_audio_fades(lua, &audio)?;
     host.raw_set("audio", read_only_table(lua, &audio)?)?;
     let locale = lua.create_table()?;
     locale.raw_set(
@@ -2488,6 +2500,7 @@ struct MeshSlot {
     owner: usize,
     authored_enabled: bool,
     authored_tint: [f32; 4],
+    authored_cast_shadows: rot_scene::CastShadows,
 }
 
 #[derive(Debug)]
@@ -2618,7 +2631,9 @@ impl ObjectLookup {
                             authored_color: *color,
                         });
                     }
-                    Component::MeshRenderer { tint, .. } => {
+                    Component::MeshRenderer {
+                        tint, cast_shadows, ..
+                    } => {
                         first_mesh_indices.entry(index).or_insert(meshes.len());
                         mesh_indices.insert(component.id.clone(), meshes.len());
                         meshes.push(MeshSlot {
@@ -2626,6 +2641,7 @@ impl ObjectLookup {
                             owner: index,
                             authored_enabled: component.enabled,
                             authored_tint: *tint,
+                            authored_cast_shadows: *cast_shadows,
                         });
                     }
                     Component::Camera {
@@ -2839,6 +2855,10 @@ impl ObjectLookup {
     pub(super) fn authored_mesh(&self, id: &str) -> ([f32; 4], bool) {
         let slot = &self.meshes[self.mesh_indices[id]];
         (slot.authored_tint, slot.authored_enabled)
+    }
+
+    pub(super) fn authored_cast_shadows(&self, id: &str) -> rot_scene::CastShadows {
+        self.meshes[self.mesh_indices[id]].authored_cast_shadows
     }
 }
 
@@ -3057,6 +3077,15 @@ impl CallbackSnapshot {
         let tint = ov.and_then(|o| o.tint).unwrap_or(mesh.authored_tint);
         let enabled = ov.and_then(|o| o.enabled).unwrap_or(mesh.authored_enabled);
         (tint, enabled)
+    }
+
+    /// A renderer's Cast Shadows after this Play session's committed writes.
+    fn mesh_cast_shadows(&self, mesh: &MeshSlot) -> rot_scene::CastShadows {
+        self.visual_overrides
+            .meshes
+            .get(&mesh.id)
+            .and_then(|o| o.cast_shadows)
+            .unwrap_or(mesh.authored_cast_shadows)
     }
 
     fn set_active_camera(&self, index: usize, seconds: f64) -> mlua::Result<()> {
@@ -4110,6 +4139,14 @@ impl UserData for MeshRendererHandle {
                 .index_in(&snapshot)
                 .map(|index| snapshot.mesh_state(&snapshot.lookup.meshes[index]).1))
         });
+        fields.add_field_method_get("cast_shadows", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            Ok(handle.index_in(&snapshot).map(|index| {
+                snapshot
+                    .mesh_cast_shadows(&snapshot.lookup.meshes[index])
+                    .name()
+            }))
+        });
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -4147,6 +4184,30 @@ impl UserData for MeshRendererHandle {
                 .entry(handle.id.clone())
                 .or_default()
                 .enabled = Some(enabled);
+            Ok(())
+        });
+        methods.add_method("set_cast_shadows", |lua, handle, mode: Value| {
+            let snapshot = current_callback(lua)?;
+            handle.index_in(&snapshot).ok_or_else(|| {
+                mlua::Error::runtime(
+                    "set_cast_shadows requires a MeshRenderer from the current Play session",
+                )
+            })?;
+            let mode = match &mode {
+                Value::String(text) => rot_scene::CastShadows::from_name(&text.to_string_lossy()),
+                _ => None,
+            }
+            .ok_or_else(|| {
+                mlua::Error::runtime("set_cast_shadows expects \"on\", \"off\" or \"shadows_only\"")
+            })?;
+            snapshot.writes_dirty.set(true);
+            snapshot
+                .writes
+                .borrow_mut()
+                .meshes
+                .entry(handle.id.clone())
+                .or_default()
+                .cast_shadows = Some(mode);
             Ok(())
         });
     }
@@ -6071,9 +6132,54 @@ pub(super) fn build_props_table(
                 })?)
             }
             PropertyValue::SoundRef(sound) if sound.asset_id.is_none() => Value::Nil,
+            PropertyValue::ObjectList(entries)
+            | PropertyValue::AssetList(entries)
+            | PropertyValue::PrefabList(entries)
+            | PropertyValue::SceneList(entries) => {
+                Value::Table(reference_list_table(lua, value, entries, session)?)
+            }
             _ => property_value(lua, value)?,
         };
         table.raw_set(name.as_str(), value)?;
+    }
+    Ok(table)
+}
+
+/// A list of references as Lua sees it: an array with an Object, prefab or
+/// scene handle, or an asset ID, per assigned entry and `false` per empty
+/// one, so the array keeps its length.
+fn reference_list_table(
+    lua: &Lua,
+    kind: &PropertyValue,
+    entries: &[Option<String>],
+    session: &Rc<ObjectSession>,
+) -> mlua::Result<Table> {
+    let table = lua.create_table_with_capacity(entries.len(), 0)?;
+    for (index, entry) in entries.iter().enumerate() {
+        let value = match (kind, entry) {
+            (_, None) => Value::Boolean(false),
+            (PropertyValue::ObjectList(_), Some(id)) => {
+                Value::UserData(lua.create_userdata(ObjectHandle {
+                    session: Rc::downgrade(session),
+                    id: id.clone(),
+                })?)
+            }
+            (PropertyValue::PrefabList(_), Some(asset)) => {
+                Value::UserData(lua.create_userdata(PrefabHandle {
+                    session: Rc::downgrade(session),
+                    asset: asset.clone(),
+                })?)
+            }
+            (PropertyValue::SceneList(_), Some(file)) => {
+                Value::UserData(lua.create_userdata(SceneHandle {
+                    session: Rc::downgrade(session),
+                    asset: rot_scene::component_scene::scene_part_key(file),
+                    file: file.clone(),
+                })?)
+            }
+            (_, Some(id)) => Value::String(lua.create_string(id)?),
+        };
+        table.raw_set(index + 1, value)?;
     }
     Ok(table)
 }

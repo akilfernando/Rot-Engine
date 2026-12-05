@@ -159,6 +159,54 @@
         "parent": null,
         "transform": {"translation": [3.2, 0.03, -2.2], "rotation": [0, 0, 0], "scale": [1.2, 0.46, 3.3]},
         "components": [{"id": "rowboat-component", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "primitive", "shape": "sphere"}, "tint": [1, 1, 1, 1], "material": "hull"}]
+      },
+      {
+        "id": "pier-music",
+        "name": "Pier Music",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "components": [{"id": "pier-music-source", "enabled": true, "type": "audio_source", "clip": "harbor-pier-music", "bus": "music", "volume": 0.5, "looping": true}]
+      },
+      {
+        "id": "boathouse-music",
+        "name": "Boathouse Music",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "components": [{"id": "boathouse-music-source", "enabled": true, "type": "audio_source", "clip": "harbor-boathouse-music", "bus": "music", "volume": 0.5, "looping": true, "play_on_start": false}]
+      },
+      {
+        "id": "walker",
+        "name": "Walker",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 0.6, 3.8], "rotation": [0, 0, 0], "scale": [0.4, 0.6, 0.4]},
+        "components": [{"id": "walker-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [0.95, 0.55, 0.15, 1]}, {"id": "walker-collider", "enabled": true, "type": "collider", "role": "blocker", "offset": [0, 0, 0], "shape": {"type": "box", "half_extents": [0.2, 0.3, 0.2]}}, {"id": "walker-body", "enabled": true, "type": "rigid_body", "body_type": "kinematic"}, {"id": "walker-listener", "enabled": true, "type": "audio_listener"}, {"id": "walker-steps", "enabled": true, "type": "audio_source", "clip": "harbor-step-1", "clips": ["harbor-step-2", "harbor-step-3"], "volume": 0.8, "play_on_start": false, "pitch_variation": 0.08, "volume_variation": 0.25}, {"id": "walker-script", "enabled": true, "type": "script", "source_kind": "asset", "binding": {"object_id": "walker", "source_id": "harbor-walk", "enabled": true, "properties": {}}}]
+      },
+      {
+        "id": "boathouse",
+        "name": "Boathouse",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0, 1.4, -2.4], "rotation": [0, 0, 0], "scale": [1, 1, 1]},
+        "components": [{"id": "boathouse-sensor", "enabled": true, "type": "collider", "role": "sensor", "offset": [0, 0, 0], "shape": {"type": "box", "half_extents": [1.5, 1.2, 1.5]}}, {"id": "boathouse-zone", "enabled": true, "type": "audio_reverb_zone", "size": [3, 2.4, 3], "reverb": 0.7, "blend_distance": 1}, {"id": "boathouse-script", "enabled": true, "type": "script", "source_kind": "asset", "binding": {"object_id": "boathouse", "source_id": "harbor-boathouse-door", "enabled": true, "properties": {}}}]
+      },
+      {
+        "id": "boathouse-roof",
+        "name": "Boathouse Roof",
+        "enabled": true,
+        "parent": "boathouse",
+        "transform": {"translation": [0, 1.2, 0], "rotation": [0, 0, 0], "scale": [3.2, 0.15, 3.2]},
+        "components": [{"id": "boathouse-roof-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "timber"}]
+      },
+      {
+        "id": "boathouse-back",
+        "name": "Boathouse Back Wall",
+        "enabled": true,
+        "parent": "boathouse",
+        "transform": {"translation": [0, 0, -1.5], "rotation": [0, 0, 0], "scale": [3.2, 2.4, 0.12]},
+        "components": [{"id": "boathouse-back-mesh", "enabled": true, "type": "mesh_renderer", "geometry": {"type": "cube"}, "tint": [1, 1, 1, 1], "material": "planks"}]
       }
     ],
     "materials": {

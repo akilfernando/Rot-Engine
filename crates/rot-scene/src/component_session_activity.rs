@@ -50,7 +50,8 @@ pub(super) fn affected_objects<'a>(
             | SceneChange::GameplayCamera(_)
             | SceneChange::Action { .. }
             | SceneChange::Material { .. }
-            | SceneChange::Source { .. } => {}
+            | SceneChange::Source { .. }
+            | SceneChange::ShadowDistance(_) => {}
         }
     }
     let additional = seen.len() - ids.len();

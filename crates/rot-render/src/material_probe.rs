@@ -397,6 +397,7 @@ fn verify_mesh_budget_swap(device: &wgpu::Device, queue: &wgpu::Queue) {
             instances: Vec::new(),
             range: 0..0,
             visible_range: 0..0,
+            casts_shadows: true,
         })
         .collect::<Vec<_>>();
     let mut assets = asset_gpu::AssetGpu::default();
@@ -926,6 +927,7 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
                 }],
                 range: 0..1,
                 visible_range: 0..1,
+                casts_shadows: true,
             }],
             camera: Mat4::IDENTITY.to_cols_array(),
             cluster_camera: ClusterCamera::default(),
@@ -943,6 +945,7 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
             prepared: std::sync::atomic::AtomicBool::new(false),
             debug_lines: None,
             quality: Default::default(),
+            shadow_distance: None,
         };
         let mut encoder = device.create_command_encoder(&Default::default());
         let extra = callback.prepare(device, queue, &screen, &mut encoder, &mut resources);
@@ -1420,6 +1423,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
                             base_color: [0.05, 0.05, 0.05, 0.],
                             response: [1., roughness, if mapped_case { 1. } else { 0. }, 0.],
                         }],
+                        casts_shadows: true,
                     })
                     .collect(),
                 camera: Mat4::IDENTITY.to_cols_array(),
@@ -1450,6 +1454,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
                 prepared: std::sync::atomic::AtomicBool::new(false),
                 debug_lines: None,
                 quality: Default::default(),
+                shadow_distance: None,
             };
             let mut encoder = device.create_command_encoder(&Default::default());
             let extra = callback.prepare(device, queue, &screen, &mut encoder, &mut resources);
@@ -1869,6 +1874,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
                     0.,
                 ],
             }],
+            casts_shadows: true,
         };
         let callback = SceneCallback {
             particles: None,
@@ -1908,6 +1914,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
             prepared: std::sync::atomic::AtomicBool::new(false),
             debug_lines: None,
             quality: Default::default(),
+            shadow_distance: None,
         };
         selection_probe::render(device, queue, &mut resources, &callback, COLOR)
     };
@@ -2190,6 +2197,7 @@ fn verify_sky_and_ibl(device: &wgpu::Device, queue: &wgpu::Queue) {
                             0.0,
                         ],
                     }],
+                    casts_shadows: true,
                 }]
             });
             let callback = SceneCallback {
@@ -2227,6 +2235,7 @@ fn verify_sky_and_ibl(device: &wgpu::Device, queue: &wgpu::Queue) {
                 prepared: std::sync::atomic::AtomicBool::new(false),
                 debug_lines: None,
                 quality: Default::default(),
+                shadow_distance: None,
             };
             selection_probe::render(device, queue, &mut resources, &callback, COLOR)
         };
@@ -2646,6 +2655,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
                         ],
                     },
                 }],
+                casts_shadows: true,
             }],
             camera: (projection * view).to_cols_array(),
             cluster_camera: ClusterCamera::from_matrices(view, projection),
@@ -2663,6 +2673,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
             prepared: std::sync::atomic::AtomicBool::new(false),
             debug_lines: None,
             quality: Default::default(),
+            shadow_distance: None,
         };
         selection_probe::render(device, queue, &mut resources, &callback, COLOR)
     };
@@ -2830,6 +2841,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
             prepared: std::sync::atomic::AtomicBool::new(false),
             debug_lines: None,
             quality: Default::default(),
+            shadow_distance: None,
         };
         selection_probe::render(device, queue, &mut resources, &callback, COLOR)
     };
@@ -2898,6 +2910,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     instances: vec![bg_instance([0., 0., 1.])],
                     range: 0..1,
                     visible_range: 0..1,
+                    casts_shadows: true,
                 },
                 DrawGroup {
                     alpha_mode: AlphaMode::Mask,
@@ -2918,6 +2931,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     instances: vec![front_instance(0., [1., 1., 1.], 1.0, 0.5)],
                     range: 1..2,
                     visible_range: 1..2,
+                    casts_shadows: true,
                 },
             ],
             display,
@@ -2955,6 +2969,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     instances: vec![bg_instance([0., 0., 1.])],
                     range: 0..1,
                     visible_range: 0..1,
+                    casts_shadows: true,
                 },
                 DrawGroup {
                     alpha_mode: AlphaMode::Blend,
@@ -2975,6 +2990,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     instances: vec![front_instance(0., [1., 0., 0.], 0.5, -2.0)],
                     range: 1..2,
                     visible_range: 1..2,
+                    casts_shadows: true,
                 },
             ],
             display,
@@ -3007,6 +3023,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     instances: vec![bg_instance([0., 0., 1.])],
                     range: 0..1,
                     visible_range: 0..1,
+                    casts_shadows: true,
                 },
                 DrawGroup {
                     alpha_mode: AlphaMode::Blend,
@@ -3030,6 +3047,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                     ],
                     range: 1..3,
                     visible_range: 1..3,
+                    casts_shadows: true,
                 },
             ],
             display,
@@ -3072,6 +3090,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                         instances: vec![bg_instance([0., 0., 1.])],
                         range: 0..1,
                         visible_range: 0..1,
+                        casts_shadows: true,
                     },
                     DrawGroup {
                         alpha_mode: mode,
@@ -3092,6 +3111,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
                         instances: vec![front_instance(0., [1.; 3], 0.8, cutoff)],
                         range: 1..2,
                         visible_range: 1..2,
+                        casts_shadows: true,
                     },
                 ],
                 display,
@@ -3227,6 +3247,7 @@ fn verify_frustum_and_dirty_instancing(device: &wgpu::Device, queue: &wgpu::Queu
             prepared: std::sync::atomic::AtomicBool::new(false),
             debug_lines: None,
             quality: Default::default(),
+            shadow_distance: None,
         };
         selection_probe::render(device, queue, &mut resources, &callback, COLOR)
     };
@@ -3250,6 +3271,7 @@ fn verify_frustum_and_dirty_instancing(device: &wgpu::Device, queue: &wgpu::Queu
         range: 0..instances.len() as u32,
         visible_range: 0..visible_len,
         instances,
+        casts_shadows: true,
     };
 
     let stride = size_of::<Instance>() as u64;
@@ -3351,6 +3373,7 @@ fn verify_frustum_and_dirty_instancing(device: &wgpu::Device, queue: &wgpu::Queu
             quality: ShadowQuality::Standard,
             depth_bias_texels: 1.0,
             normal_bias_texels: 0.5,
+            softness: 0.0,
         }),
     );
     assert!(

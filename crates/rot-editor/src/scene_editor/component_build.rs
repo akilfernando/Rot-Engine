@@ -2914,6 +2914,7 @@ mod tests {
                     tint: [1.; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cast_shadows: Default::default(),
                 },
             }],
         });
@@ -3329,6 +3330,7 @@ f 1 2 3
                 tint: [1.0; 4],
                 material: Some("hidden-material".into()),
                 lod_levels: Vec::new(),
+                cast_shadows: Default::default(),
             },
         };
         let light = |id: &str| ComponentInstance {
@@ -4094,6 +4096,10 @@ mod scene_part_test;
 #[cfg(test)]
 #[path = "component_build/editor_scripts_test.rs"]
 mod editor_scripts_test;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "component_build/lua_completion_test.rs"]
+mod lua_completion_test;
 
 #[cfg(test)]
 #[path = "component_build/script_replay_test.rs"]

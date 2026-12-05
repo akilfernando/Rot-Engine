@@ -13,6 +13,11 @@ through buses you set up for the project.
 3. **Spatial Blend** is 0, so the cue plays at the same volume wherever
    the listener is. **Min Distance** and **Max Distance** take effect as
    **Spatial Blend** rises toward 1.
+4. Press Play. **Walker** walks the pier with a footstep every half second,
+   into the boathouse and back. Its **Audio Source** picks from three
+   **Clips** and varies each step's pitch and volume. When it walks in,
+   the pier music crossfades into the boathouse music, and the
+   **Audio Reverb Zone** on **Boathouse** makes the footsteps ring.
 
 ## Import a sound
 
@@ -86,9 +91,57 @@ return {
 To play a sound at a set moment without a script, add an **Audio** entry
 to a [Timeline](timeline.md).
 
+## Vary a repeated sound
+
+A footstep or impact that plays the same clip each time soon sounds
+mechanical. On the **Audio Source**, choose **Add Clip** under **Clips** to
+add more sounds. Each play picks the **Audio Clip** or one of these, and
+never the same one twice in a row. **Pitch Variation** changes each play's
+pitch by up to that share, up or down, so 0.1 plays between 0.9 and 1.1
+times the pitch. **Volume Variation** lowers each play's volume by up to
+that share. The picks follow the same order every time you press Play, so
+a recorded run sounds the same when you play it again. A source without
+these fields saves exactly as before.
+
+## Fade and crossfade
+
+From a script, `fade_in(seconds)` starts a source from silence and raises
+it to its **Volume**, `fade_out(seconds)` lowers it to silence and then
+stops it, and `fade_to(volume, seconds)` moves it to a new volume. Each
+fade starts from the level the source has reached, so a fade that
+interrupts another does not jump. To swap music, use
+`host.audio.crossfade(from, to, seconds)`; both sources follow equal-power
+curves so the loudness stays level while they cross. Fade a whole bus with
+`host.audio.fade_bus("Music", 0.2, 2)`.
+
+`play`, `stop` and `set_volume` end a fade. Pausing a source pauses its
+fade, and playing it again carries on from there. Fades count real time
+and wait while the game is paused, except on the **UI** bus. See the
+[Lua Audio Source API](../LUA-API.md#audio-source).
+
+## Add reverb to an area
+
+Choose **Add Component → Audio Reverb Zone** on the object that marks the
+room, cave or tunnel. Pick a **Shape** of **Box** with a **Size**, or
+**Sphere** with a **Radius**, and the **Bus** it affects. While the
+listener is inside, the bus's **Reverb** becomes the zone's. Across
+**Blend Distance** outside, it moves back to the bus's own amount, so
+walking out of a hall lets the ring fade. Where zones overlap, the zone
+with the highest **Priority** wins, then the one whose centre is nearest.
+Select the object to see the zone's outline in the Scene view.
+
+The bus's own amount is the one in **Project Settings → Audio**, or the
+last one a script set with `host.audio.set_bus_reverb`. It applies outside
+every zone and is where a zone's blend ends. A zone cannot use **Master**,
+which has no reverb.
+
 ## Limits
 
 - **Reverb** and **Echo** have one amount each: no size, decay, delay or
-  feedback controls.
+  feedback controls. An **Audio Reverb Zone** sets only a bus's **Reverb**
+  amount.
+- **Clips** picks evenly at random; there are no weights and no set
+  sequence.
+- Fades last at most 600 seconds.
 - There is no equalizer, no effect on the **Master** bus, no mixer panel
   and no mixer snapshots.

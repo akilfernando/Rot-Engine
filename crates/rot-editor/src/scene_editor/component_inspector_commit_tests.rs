@@ -1449,6 +1449,7 @@ fn shared_spot_range_is_relative_saveable_and_atomic() {
                             enabled: true,
                             depth_bias_texels: 1.2,
                             normal_bias_texels: 1.5,
+                            softness: 0.0,
                         },
                     },
                 },

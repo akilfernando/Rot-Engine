@@ -233,8 +233,8 @@ mod build_review;
 mod scene_request;
 
 #[cfg(target_os = "linux")]
-#[path = "component_asset_handoff.rs"]
-mod asset_handoff;
+#[path = "component_handoff.rs"]
+mod handoff;
 
 #[cfg(any(unix, windows))]
 #[path = "component_scene_list.rs"]
@@ -251,6 +251,8 @@ mod probe_bake;
 #[path = "component_model_placement.rs"]
 mod model_placement;
 
+#[path = "lua_completion.rs"]
+pub(super) mod lua_completion;
 #[path = "prefab_marks.rs"]
 mod prefab_marks;
 #[path = "prefab_overrides.rs"]
@@ -260,6 +262,9 @@ mod prefab_stage;
 #[path = "component_prefabs.rs"]
 mod prefabs;
 
+#[cfg(test)]
+#[path = "audio_zone_mcp_tests.rs"]
+mod audio_zone_mcp_tests;
 #[cfg(test)]
 #[path = "component_inspector_commit_tests.rs"]
 mod component_inspector_commit_tests;
@@ -542,7 +547,7 @@ pub(super) struct ComponentWorkspace {
     #[cfg(target_os = "linux")]
     scene_request_review: scene_request::SceneRequestReview,
     #[cfg(target_os = "linux")]
-    asset_handoff: asset_handoff::AssetHandoff,
+    handoff: handoff::Handoff,
     #[cfg(any(unix, windows))]
     ai_scene_list: Option<scene_list::PendingSceneList>,
     #[cfg(target_os = "linux")]
@@ -725,6 +730,8 @@ pub(super) struct ComponentWorkspace {
     prefab_marks: prefab_marks::Marks,
     /// The Inspector's Overrides list and its Apply All question.
     prefab_overrides: prefab_overrides::State,
+    /// Assets > Create > Lua Completion Files: its question or result.
+    lua_completion: lua_completion::State,
 }
 
 pub(super) fn project_directory(scene_path: &std::path::Path) -> &std::path::Path {
@@ -973,7 +980,7 @@ impl ComponentWorkspace {
             #[cfg(target_os = "linux")]
             scene_request_review: Default::default(),
             #[cfg(target_os = "linux")]
-            asset_handoff: Default::default(),
+            handoff: Default::default(),
             #[cfg(any(unix, windows))]
             ai_scene_list: None,
             #[cfg(target_os = "linux")]
@@ -1089,6 +1096,7 @@ impl ComponentWorkspace {
             revoke_ai_connection: false,
             prefab_marks: Default::default(),
             prefab_overrides: Default::default(),
+            lua_completion: Default::default(),
         };
         if let Some(assets) = editor.assets.take() {
             let mut issues = Vec::new();
@@ -1179,10 +1187,7 @@ impl ComponentWorkspace {
             return;
         }
         let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
-        if ui
-            .add_enabled_ui(enabled, |ui| self.show_asset_handoff(ui))
-            .inner
-        {
+        if ui.add_enabled_ui(enabled, |ui| self.show_handoff(ui)).inner {
             return;
         }
         let scene = self
@@ -2577,6 +2582,7 @@ impl ComponentWorkspace {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cast_shadows: Default::default(),
                 },
             })
             .into_iter()
@@ -5288,6 +5294,7 @@ impl ComponentWorkspace {
         self.show_collider_fit(&ctx);
         self.show_unpack_prefab(&ctx);
         self.show_apply_all_overrides(&ctx);
+        self.show_lua_completion(&ctx);
         self.open_requested_prefab_stage(&ctx);
         self.show_prefab_stage_exit(&ctx);
         self.asset_use_reveal = None;
@@ -6424,6 +6431,7 @@ mod tests {
                         tint: [1.; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 }],
             ),
@@ -7375,6 +7383,7 @@ mod tests {
             quality: ShadowQuality::High,
             depth_bias_texels: 0.35,
             normal_bias_texels: 1.25,
+            softness: 0.0,
         };
         configured.kind = Component::Light {
             color: [0.98, 0.96, 0.75],
@@ -8437,6 +8446,7 @@ mod tests {
                         tint: [1.0; 4],
                         material: Some("m1".into()),
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 },
                 ComponentInstance {

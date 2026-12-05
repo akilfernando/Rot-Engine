@@ -1,5 +1,8 @@
 //! Committed source transport. Lua reads this snapshot and stages commands.
-use rot_scene::component_audio::{AudioCommand, AudioFrame, AudioSource, SourceAction};
+use rot_scene::audio_mixer::{AudioMixerState, UI_BUS};
+use rot_scene::component_audio::{
+    fade_level, AudioCommand, AudioFrame, AudioSource, SourceAction, SourceFade, Variation,
+};
 use std::{collections::BTreeMap, sync::Arc};
 
 pub type SoundDurations = BTreeMap<String, f64>;
@@ -19,10 +22,48 @@ pub(super) struct SourcePlayback {
     pub(super) looping: bool,
     transport: Transport,
     seconds: f64,
+    /// The clip and offsets of the current play.
+    playing: Variation,
+    /// This source's own random stream for its variations, seeded from its
+    /// ID, so scripts' `math.random` sequence never moves.
+    random: u64,
+    /// The clip of the last pick, which the next never repeats.
+    last_clip: Option<u16>,
+    /// A fade in progress. `volume` already holds where it ends, except
+    /// for a fade out, which keeps the volume to play at next time.
+    fade: Option<Fade>,
+}
+
+/// A fade as the runtime counts it: the mixer makes the same ramp sample by
+/// sample, and both count unscaled time that stops while the source or its
+/// bus is paused.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fade {
+    from: f32,
+    to: f32,
+    seconds: f64,
+    elapsed: f64,
+    equal_power: bool,
+    /// A fade out: stop and rewind at the end.
+    out: bool,
+}
+
+impl Fade {
+    fn level(&self) -> f32 {
+        if self.seconds <= 0.0 {
+            return self.to;
+        }
+        fade_level(
+            self.from,
+            self.to,
+            (self.elapsed / self.seconds) as f32,
+            self.equal_power,
+        )
+    }
 }
 
 impl SourcePlayback {
-    fn new(authored: &Arc<AudioSource>) -> Self {
+    fn new(id: &str, authored: &Arc<AudioSource>) -> Self {
         Self {
             volume: authored.volume,
             pitch: authored.pitch,
@@ -30,7 +71,173 @@ impl SourcePlayback {
             transport: Transport::Stopped,
             authored: Arc::clone(authored),
             seconds: 0.0,
+            playing: Variation::NONE,
+            random: variation_seed(id),
+            last_clip: None,
+            fade: None,
         }
+    }
+
+    /// The level now: the Volume, or how far a fade has brought it.
+    pub(super) fn level(&self) -> f32 {
+        self.fade.map_or(self.volume, |fade| fade.level())
+    }
+
+    /// End a fade early. A fade out gives the mixer back the Volume it had,
+    /// so the next play is heard at it.
+    fn end_fade(&mut self, id: &str, commands: &mut Vec<AudioCommand>) {
+        if let Some(fade) = self.fade.take() {
+            if fade.out {
+                commands.push(command(id, SourceAction::SetVolume(self.volume)));
+            }
+        }
+    }
+
+    fn start_fade(&mut self, to: f32, seconds: f32, equal_power: bool, out: bool) {
+        let from = self.level();
+        self.fade = (seconds > 0.0).then_some(Fade {
+            from,
+            to,
+            seconds: f64::from(seconds),
+            elapsed: 0.0,
+            equal_power,
+            out,
+        });
+    }
+
+    /// Turn one staged request into what the mixer is told, updating the
+    /// committed state. Rules for a fade in progress: `play` on a paused
+    /// source resumes it and the fade goes on; `play` on a playing source
+    /// restarts the clip at its Volume and ends the fade; `stop` stops at
+    /// once and ends it; `set_volume` ends it at the new Volume; `pause`
+    /// holds it where it is.
+    fn stage(&mut self, id: &str, action: SourceAction, commands: &mut Vec<AudioCommand>) {
+        match action {
+            SourceAction::FadeIn {
+                seconds,
+                equal_power,
+            } => {
+                if self.authored.clip.is_none() {
+                    return;
+                }
+                let to = self.volume;
+                if self.transport == Transport::Stopped {
+                    self.end_fade(id, commands);
+                    let start = match self.pick(SourceAction::Play) {
+                        SourceAction::PlayVariation(variation) => variation,
+                        _ => Variation::NONE,
+                    };
+                    self.apply(SourceAction::PlayVariation(start));
+                    self.fade = (seconds > 0.0).then_some(Fade {
+                        from: 0.0,
+                        to,
+                        seconds: f64::from(seconds),
+                        elapsed: 0.0,
+                        equal_power,
+                        out: false,
+                    });
+                    commands.push(fade(id, to, seconds, equal_power, Some(start)));
+                } else {
+                    if self.transport == Transport::Paused {
+                        self.apply(SourceAction::Play);
+                        commands.push(command(id, SourceAction::Play));
+                    }
+                    self.start_fade(to, seconds, equal_power, false);
+                    commands.push(fade(id, to, seconds, equal_power, None));
+                }
+            }
+            SourceAction::FadeOut {
+                seconds,
+                equal_power,
+            } => {
+                if self.transport == Transport::Stopped {
+                    return;
+                }
+                if seconds <= 0.0 {
+                    self.stage(id, SourceAction::Stop, commands);
+                    return;
+                }
+                self.start_fade(0.0, seconds, equal_power, true);
+                commands.push(fade(id, 0.0, seconds, equal_power, None));
+            }
+            SourceAction::FadeTo { volume, seconds } => {
+                if self.transport == Transport::Stopped {
+                    self.stage(id, SourceAction::SetVolume(volume), commands);
+                    return;
+                }
+                self.start_fade(volume, seconds, false, false);
+                self.volume = volume;
+                commands.push(fade(id, volume, seconds, false, None));
+            }
+            SourceAction::Stop => {
+                self.apply(SourceAction::Stop);
+                commands.push(command(id, SourceAction::Stop));
+                self.end_fade(id, commands);
+            }
+            SourceAction::SetVolume(volume) => {
+                self.fade = None;
+                self.apply(action);
+                commands.push(command(id, SourceAction::SetVolume(volume)));
+            }
+            SourceAction::Play if self.transport != Transport::Paused => {
+                self.end_fade(id, commands);
+                let action = self.pick(action);
+                self.apply(action);
+                commands.push(command(id, action));
+            }
+            _ => {
+                let action = self.pick(action);
+                self.apply(action);
+                commands.push(command(id, action));
+            }
+        }
+    }
+
+    /// Count a tick of a fade. A finished fade out stops the source.
+    fn advance_fade(&mut self, id: &str, dt: f64, commands: &mut Vec<AudioCommand>) {
+        let Some(fade) = &mut self.fade else {
+            return;
+        };
+        fade.elapsed += dt;
+        if fade.elapsed + 1e-9 < fade.seconds {
+            return;
+        }
+        if fade.out {
+            self.stage(id, SourceAction::Stop, commands);
+        } else {
+            self.fade = None;
+        }
+    }
+
+    /// A play or one shot with the source's variations picked, so the
+    /// mixer and a replay play the same. Play on a paused source resumes and
+    /// picks nothing.
+    fn pick(&mut self, action: SourceAction) -> SourceAction {
+        if !self.authored.has_variations() {
+            return action;
+        }
+        let fresh = match action {
+            SourceAction::Play if self.transport != Transport::Paused => true,
+            SourceAction::OneShot(_) => false,
+            _ => return action,
+        };
+        let random = &mut self.random;
+        let variation = self.authored.pick(self.last_clip, || next_random(random));
+        self.last_clip = Some(variation.clip);
+        if fresh {
+            self.playing = variation;
+            SourceAction::PlayVariation(variation)
+        } else if let SourceAction::OneShot(gain) = action {
+            SourceAction::OneShotVariation(gain, variation)
+        } else {
+            action
+        }
+    }
+
+    /// The clip playing now and its rate.
+    fn playing_clip(&self) -> (Option<&str>, f64) {
+        let pitch = (self.pitch * self.playing.pitch).clamp(0.1, 3.0);
+        (self.authored.clip_at(self.playing.clip), f64::from(pitch))
     }
 
     pub(super) fn is_playing(&self) -> bool {
@@ -39,12 +246,16 @@ impl SourcePlayback {
 
     fn apply(&mut self, action: SourceAction) {
         match action {
-            SourceAction::Play => {
+            SourceAction::Play | SourceAction::PlayVariation(_) => {
                 if self.authored.clip.is_none() {
                     return;
                 }
                 if self.transport != Transport::Paused {
                     self.seconds = 0.0;
+                    self.playing = match action {
+                        SourceAction::PlayVariation(variation) => variation,
+                        _ => Variation::NONE,
+                    };
                 }
                 self.transport = Transport::Playing;
             }
@@ -55,7 +266,13 @@ impl SourcePlayback {
             SourceAction::Pause if self.is_playing() => {
                 self.transport = Transport::Paused;
             }
-            SourceAction::Pause | SourceAction::OneShot(_) => {}
+            SourceAction::Pause
+            | SourceAction::OneShot(_)
+            | SourceAction::OneShotVariation(..)
+            | SourceAction::Fade(_)
+            | SourceAction::FadeIn { .. }
+            | SourceAction::FadeOut { .. }
+            | SourceAction::FadeTo { .. } => {}
             SourceAction::SetVolume(volume) => self.volume = volume,
             SourceAction::SetPitch(pitch) => self.pitch = pitch,
             SourceAction::SetLooping(looping) => self.looping = looping,
@@ -77,7 +294,7 @@ impl From<&SourcePlayback> for AudioSourceSnapshot {
     fn from(state: &SourcePlayback) -> Self {
         Self {
             playing: state.is_playing(),
-            volume: state.volume,
+            volume: state.level(),
             pitch: state.pitch,
             looping: state.looping,
         }
@@ -96,6 +313,8 @@ impl SourceRuntime {
         durations: &SoundDurations,
         dt: f64,
         staged: &[AudioCommand],
+        mixer: &AudioMixerState,
+        game_paused: bool,
     ) -> Vec<AudioCommand> {
         let mut commands = Vec::new();
         if frame.is_none() && self.states.is_empty() {
@@ -113,26 +332,28 @@ impl SourceRuntime {
         for (id, emitter) in emitters.into_iter().flatten() {
             let source = &emitter.source;
             let state = states.entry(id.clone()).or_insert_with(|| {
-                let mut playback = SourcePlayback::new(source);
+                let mut playback = SourcePlayback::new(id, source);
                 if source.play_on_start && source.clip.is_some() {
-                    playback.apply(SourceAction::Play);
-                    commands.push(command(id, SourceAction::Play));
+                    let play = playback.pick(SourceAction::Play);
+                    playback.apply(play);
+                    commands.push(command(id, play));
                 }
                 playback
             });
+            if state.is_playing() && !(game_paused && mixer.settings.route(&source.bus) != UI_BUS) {
+                state.advance_fade(id, dt, &mut commands);
+            }
             if state.is_playing() {
-                state.seconds += dt * f64::from(state.pitch);
-                if let Some(duration) = state
-                    .authored
-                    .clip
-                    .as_ref()
-                    .and_then(|id| durations.get(id))
-                {
+                let (clip, rate) = state.playing_clip();
+                let duration = clip.and_then(|id| durations.get(id)).copied();
+                state.seconds += dt * rate;
+                if let Some(duration) = duration.as_ref() {
                     if state.seconds >= *duration {
                         if state.looping {
                             state.seconds %= duration;
                         } else {
                             state.apply(SourceAction::Stop);
+                            state.end_fade(id, &mut commands);
                         }
                     }
                 }
@@ -141,10 +362,11 @@ impl SourceRuntime {
                 let previous = Arc::clone(&state.authored);
                 if previous.clip != source.clip {
                     commands.push(command(id, SourceAction::Stop));
-                    *state = SourcePlayback::new(source);
+                    *state = SourcePlayback::new(id, source);
                     if source.play_on_start && source.clip.is_some() {
-                        state.apply(SourceAction::Play);
-                        commands.push(command(id, SourceAction::Play));
+                        let play = state.pick(SourceAction::Play);
+                        state.apply(play);
+                        commands.push(command(id, play));
                     }
                 } else {
                     state.authored = Arc::clone(source);
@@ -172,12 +394,46 @@ impl SourceRuntime {
         }
         for change in staged {
             if let Some(state) = states.get_mut(&change.source_id) {
-                state.apply(change.action);
-                commands.push(change.clone());
+                state.stage(&change.source_id, change.action, &mut commands);
             }
         }
         commands
     }
+}
+
+/// The start of a source's variation stream: FNV-1a of its component ID.
+fn variation_seed(id: &str) -> u64 {
+    id.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The next number in `[0, 1)` of a SplitMix64 stream.
+fn next_random(state: &mut u64) -> f32 {
+    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^= z >> 31;
+    (z >> 40) as f32 * (1.0 / 16_777_216.0)
+}
+
+fn fade(
+    id: &str,
+    level: f32,
+    seconds: f32,
+    equal_power: bool,
+    start: Option<Variation>,
+) -> AudioCommand {
+    command(
+        id,
+        SourceAction::Fade(SourceFade {
+            level,
+            seconds,
+            equal_power,
+            start,
+        }),
+    )
 }
 
 fn command(id: &str, action: SourceAction) -> AudioCommand {

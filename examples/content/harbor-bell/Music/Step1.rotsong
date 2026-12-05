@@ -1,0 +1,21 @@
+{
+  "tempo_bpm": 480.0,
+  "instrument": "pulse",
+  "patterns": [
+    {
+      "id": "a",
+      "name": "A",
+      "notes": [
+        {
+          "pitch": 40,
+          "start": 0,
+          "duration": 2,
+          "velocity": 112
+        }
+      ]
+    }
+  ],
+  "arrangement": [
+    "a"
+  ]
+}

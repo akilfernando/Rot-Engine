@@ -113,6 +113,10 @@ pub struct ComponentScene {
     pub gameplay_camera: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gravity: Option<[f32; 3]>,
+    /// How far from the camera Sun shadows reach, in metres. None keeps the
+    /// automatic reach.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow_distance: Option<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -654,6 +658,7 @@ impl ComponentScene {
         }
         validate_action_map(&self.actions)?;
         self.hud.validate()?;
+        crate::shadows::validate_shadow_distance(self.shadow_distance)?;
         if let Some(gravity) = self.gravity {
             if !gravity
                 .iter()
@@ -715,6 +720,7 @@ impl ComponentScene {
                 match &component.kind {
                     Component::AudioSource(source) => source.validate(&component.id)?,
                     Component::AudioListener => {}
+                    Component::AudioReverbZone(zone) => zone.validate(&component.id)?,
                     Component::ParticleSystem(system) => system.validate(&component.id)?,
                     Component::SpriteRenderer(sprite) => sprite.validate(&component.id)?,
                     Component::NavLink(link) => link.validate(&component.id)?,
@@ -772,6 +778,7 @@ impl ComponentScene {
                         tint,
                         material,
                         lod_levels,
+                        cast_shadows: _,
                     } => {
                         if !tint.iter().all(|value| (0.0..=1.0).contains(value)) {
                             return Err(SceneError::Invalid(format!(
@@ -1191,6 +1198,7 @@ impl ComponentScene {
                     tint: object.color,
                     material: object.material.clone(),
                     lod_levels: Vec::new(),
+                    cast_shadows: Default::default(),
                 },
             }];
             if let Some(collider) = object.collider {
@@ -1363,6 +1371,7 @@ impl ComponentScene {
             hud: authoring.hud.clone(),
             gameplay_camera,
             gravity: None,
+            shadow_distance: None,
         };
         converted.validate()?;
         Ok(converted)
@@ -1397,7 +1406,7 @@ impl ComponentScene {
         for component in self.objects.iter().flat_map(|object| &object.components) {
             if let Component::AudioSource(source) = &component.kind {
                 refs.uses_sound |= source.clip.is_some();
-                refs.assets.extend(source.clip.iter().cloned());
+                refs.assets.extend(source.clip_ids().map(str::to_owned));
             }
             let Component::Script { binding, .. } = &component.kind else {
                 continue;
@@ -2329,6 +2338,7 @@ pub enum Component {
     Foliage(crate::foliage::Foliage),
     TwoBoneIk(crate::two_bone_ik::TwoBoneIk),
     Vehicle(crate::vehicle::Vehicle),
+    AudioReverbZone(crate::audio_zone::AudioReverbZone),
 
     Camera {
         view: CameraView,
@@ -2366,6 +2376,9 @@ pub enum Component {
         material: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         lod_levels: Vec<MeshLodLevel>,
+        /// Whether it casts a shadow and whether it is drawn.
+        #[serde(default, skip_serializing_if = "crate::CastShadows::is_on")]
+        cast_shadows: crate::CastShadows,
     },
     Light {
         color: [f32; 3],
@@ -4568,6 +4581,7 @@ mod tests {
                 tint: [0.25, 0.5, 1.0, 1.0],
                 material: None,
                 lod_levels: Vec::new(),
+                cast_shadows: Default::default(),
             },
         });
         cube.components.push(ComponentInstance {
@@ -4603,6 +4617,7 @@ mod tests {
             hud: Hud::default(),
             gameplay_camera: None,
             gravity: None,
+            shadow_distance: None,
         };
         let mut bytes = Vec::new();
         scene.write_json(&mut bytes).unwrap();
@@ -4675,6 +4690,7 @@ mod tests {
             hud: Hud::default(),
             gameplay_camera: None,
             gravity: None,
+            shadow_distance: None,
         };
         let mut bytes = Vec::new();
         scene.write_json(&mut bytes).unwrap();
@@ -5133,6 +5149,7 @@ mod tests {
                             tint: [1.0, 1.0, 1.0, 1.0],
                             material: None,
                             lod_levels: Vec::new(),
+                            cast_shadows: Default::default(),
                         },
                     },
                     ComponentInstance {

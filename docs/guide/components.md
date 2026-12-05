@@ -33,6 +33,20 @@ Hears the scene's spatial sound from this object instead of from the active Game
 
 It has no settings.
 
+## Audio Reverb Zone
+
+Sets a bus's reverb while the listener is inside a box or sphere on this object. Inspector header: **Audio Reverb Zone**. Catalog type: `audio_reverb_zone`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Shape, Box, Sphere | `shape` | enum | box or sphere, centred on the object and turning and scaling with it. | `"box"` |
+| Size (when Shape is Box) | `size` | number[3] | Box width, height and depth, each above 0 and at most 10000. | `[10.0,5.0,10.0]` |
+| Radius (when Shape is Sphere) | `radius` | number | Sphere radius, above 0 and at most 10000. | `5.0` |
+| Bus | `bus` | ID | Stable project audio bus ID whose reverb the zone sets. Not master; a bus the project does not have is refused. | `"sfx"` |
+| Reverb | `reverb` | number | 0..1. The bus's reverb while the listener is inside. | `0.5` |
+| Blend Distance | `blend_distance` | number | 0..1000 scene units outside the shape over which the amount blends back to the bus's own (Project Settings or set_bus_reverb). | `2.0` |
+| Priority | `priority` | integer | -1000..1000. Where zones overlap the highest wins, then the nearest centre. Scripts read the bus's own amount with host.audio.bus_reverb. | `0` |
+
 ## Audio Source
 
 Plays a sound asset from this object, in 2D or positioned in the scene. Inspector header: **Audio Source**. Catalog type: `audio_source`.
@@ -49,6 +63,9 @@ Plays a sound asset from this object, in 2D or positioned in the scene. Inspecto
 | Min Distance | `min_distance` | number | 0.001..1000000 scene units, full gain within this distance. | `1` |
 | Max Distance | `max_distance` | number | At least min_distance. Fully spatial sound is silent beyond this distance. | `50` |
 | Rolloff, Logarithmic, Linear | `rolloff` | enum | logarithmic or linear | `"logarithmic"` |
+| Clips | `clips` | array | More ready sound asset IDs, at most 256, no repeats; needs clip. Each play picks one of them or clip, never the same twice in a row. Use expected_asset_revision to assign. | `[]` |
+| Pitch Variation | `pitch_variation` | number | 0..1. Each play multiplies pitch by a random factor from 1 - this to 1 + this, kept within 0.1..3. | `0` |
+| Volume Variation | `volume_variation` | number | 0..1. Each play multiplies volume by a random factor from 1 - this to 1. | `0` |
 
 ## Button
 
@@ -222,7 +239,7 @@ Lights the scene from a point, a cone or one direction, with optional shadows. I
 | --- | --- | --- | --- | --- |
 | Color | `color` | RGB | Three numbers in 0..1 | Required |
 | Intensity | `intensity` | number | 0..16 | Required |
-| Shadows, Range, Inner Half-Angle, Outer Half-Angle, Quality | `kind` | object | {type:directional}, {type:point, range}, or {type:spot, range, inner_degrees, outer_degrees}; range 0.1..10000, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, quality:standard\|high for directional. | Required |
+| Shadows, Range, Inner Half-Angle, Outer Half-Angle, Quality | `kind` | object | {type:directional}, {type:point, range}, or {type:spot, range, inner_degrees, outer_degrees}; range 0.1..10000, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, optional softness in 0..1 (0 sharp, 1 widens the edge over 4 shadow texels), quality:standard\|high for directional. | Required |
 
 ## Light Probe
 
@@ -245,6 +262,7 @@ Draws a mesh with a material. Inspector header: **Mesh Renderer**. Catalog type:
 | Material | `material` | ID or null | Existing scene material | None |
 | Tint | `tint` | RGBA | Four numbers in 0..1 | Required |
 | Level of Detail | `lod_levels` | array | Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold. | `[]` |
+| Cast Shadows | `cast_shadows` | string | on, off or shadows_only. off draws without a shadow; shadows_only casts a shadow without drawing, and the editor's Scene view draws it while selected. | `"on"` |
 
 ## Nav Agent
 

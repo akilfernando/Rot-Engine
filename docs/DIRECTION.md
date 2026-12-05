@@ -255,9 +255,9 @@ requests in each run. Claude Code 2.1.335 used it on seven baseline
 requests and all ten with the added discovery hints. Three cold French
 translation attempts per adapter produced zero baseline edits and three
 verified edits with the hints. The full advertised response is 14,997
-bytes under the 15,000-byte cap. Follow-ups for direct animation command
-advertising, operation-specific component fields and tile arguments stay
-open. [Tool discovery trial and counts](https://github.com/akilfernando/Rot-Engine/pull/115)
+bytes under the 15,000-byte cap. That trial left follow-ups for direct
+animation command advertising, operation-specific component fields and tile
+arguments. [Tool discovery trial and counts](https://github.com/akilfernando/Rot-Engine/pull/115)
 
 Canopy's shared progression module was inspected and proposed for review
 by its project asset ID. In Two Rooms, docked Codex proposed one setting
@@ -362,6 +362,25 @@ Linux trial used app-scoped input and moved the source project away
 before running the build. This slice checks the saved startup scene.
 [Check a relocated Development Build](https://github.com/akilfernando/Rot-Engine/pull/124)
 
+The shared guide index lists Walk Controller, third-person framing and
+Harbor Bell in Help and `rot_tools`. With no project open, a fresh Codex
+turn read the index and the two relevant details in three calls and
+18,706 response bytes. The same movement and camera request on the previous
+adapter took four calls and 43,311 bytes, including a refused scene read.
+Both turns answered the request. Cart Course verified the compact Linux
+guide view, keyboard use and unchanged sample files with AI disabled.
+[Shared authoring guides](https://github.com/akilfernando/Rot-Engine/pull/131)
+
+The component edit catalog can describe one operation at a time. A
+read-only Claude Code turn read `set_script_text` in one 2,442-byte
+reply. The final docked Graphics Settings edit used the full description,
+saved only the Low button's existing text setting and left its label
+intact. Native Undo restored Low. In a private Play session, clicking
+Low applied Medium. A guarded Waypoints edit kept an empty reference
+slot in order and Undo restored the four original entries. The same
+34 advertised tools took 14,168 bytes, down from 14,997.
+[Component edit guidance](https://github.com/akilfernando/Rot-Engine/pull/132)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the
@@ -421,6 +440,15 @@ the selection. An offer waited through maximized Play, and releasing a
 held click on a replacement offer did not select it. The scene and
 graph bytes stayed unchanged in the docked Linux trial.
 [Take over an asset edit](https://github.com/akilfernando/Rot-Engine/pull/129)
+
+In Graphics Settings, docked Codex saved the Low button's setting as
+Medium and offered **Menu / Low**. The same-name root object stayed
+selected until the creator chose **Show in Hierarchy**. Rot expanded Menu,
+selected its Low child, and showed Medium in the Inspector. Ordinary Undo
+restored Low. The baseline saved the same scene and gave manual inspection
+steps. The Linux trials used app-scoped input. An external offer also
+worked by keyboard and expired after target deletion or disconnection.
+[Take over an object edit](https://github.com/akilfernando/Rot-Engine/pull/133)
 
 In Lift and Door, docked Codex saved a Sun ramp from 0.2 to 1.0 over two
 seconds. The title fade and the Sun's saved 0.85 Inspector value remained

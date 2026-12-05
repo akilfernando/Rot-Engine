@@ -171,6 +171,7 @@ impl ComponentWorkspace {
                         tint: [1.0; 4],
                         material,
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 });
             }

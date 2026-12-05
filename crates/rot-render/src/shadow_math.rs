@@ -163,12 +163,37 @@ pub(crate) struct CascadeFit {
     pub depth_span: f64,
 }
 
+#[cfg(test)]
 pub(crate) fn fit_cascaded_directional_shadows(
     corners: &[Vec3],
     direction_to_light: Vec3,
     camera_view: Mat4,
     camera_projection: Mat4,
     map_size: u32,
+) -> Result<(Vec<CascadeFit>, f32), ShadowFitError> {
+    fit_cascaded_directional_shadows_within(
+        corners,
+        direction_to_light,
+        camera_view,
+        camera_projection,
+        map_size,
+        None,
+        0.0,
+    )
+}
+
+/// Cascades over the camera's view out to `reach` metres, or out to the
+/// automatic reach from the scene's size when `reach` is None. Either way the
+/// reach stays inside the camera's clip range. `filter_texels` widens the
+/// border kept inside each map so a wider filter never reads past its edge.
+pub(crate) fn fit_cascaded_directional_shadows_within(
+    corners: &[Vec3],
+    direction_to_light: Vec3,
+    camera_view: Mat4,
+    camera_projection: Mat4,
+    map_size: u32,
+    reach: Option<f32>,
+    filter_texels: f32,
 ) -> Result<(Vec<CascadeFit>, f32), ShadowFitError> {
     if !(16..=2048).contains(&map_size) {
         return Err(ShadowFitError::InvalidMapSize);
@@ -245,10 +270,11 @@ pub(crate) fn fit_cascaded_directional_shadows(
     };
 
     let scene_radius = 0.5 * (world_max - world_min).length();
-    let shadow_distance = cam_far
-        .min((scene_radius * 3.0).max(60.0))
-        .min(250.0)
-        .max(cam_near + 1.0);
+    let shadow_distance = match reach {
+        Some(reach) => cam_far.min(f64::from(reach)),
+        None => cam_far.min((scene_radius * 3.0).max(60.0)).min(250.0),
+    }
+    .max(cam_near + 1.0);
 
     let inv_proj = camera_projection.as_dmat4().inverse();
     let inv_view = camera_view.as_dmat4().inverse();
@@ -307,8 +333,8 @@ pub(crate) fn fit_cascaded_directional_shadows(
             up.dot(sphere_center),
             backward.dot(sphere_center),
         );
-        let world_units_per_texel =
-            (2.0 * sphere_radius) / (f64::from(map_size) - 2.0 * FILTER_GUARD_TEXELS - 1.0);
+        let world_units_per_texel = (2.0 * sphere_radius)
+            / (f64::from(map_size) - 2.0 * (FILTER_GUARD_TEXELS + f64::from(filter_texels)) - 1.0);
         let half_width = world_units_per_texel * f64::from(map_size) * 0.5;
         let snapped_x = (light_center.x / world_units_per_texel).round() * world_units_per_texel;
         let snapped_y = (light_center.y / world_units_per_texel).round() * world_units_per_texel;
@@ -572,3 +598,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "shadow_distance_tests.rs"]
+mod distance_tests;

@@ -1,0 +1,39 @@
+{
+  "tempo_bpm": 120.0,
+  "instrument": "pulse",
+  "patterns": [
+    {
+      "id": "a",
+      "name": "A",
+      "notes": [
+        {
+          "pitch": 57,
+          "start": 0,
+          "duration": 4,
+          "velocity": 70
+        },
+        {
+          "pitch": 64,
+          "start": 4,
+          "duration": 4,
+          "velocity": 62
+        },
+        {
+          "pitch": 60,
+          "start": 8,
+          "duration": 4,
+          "velocity": 66
+        },
+        {
+          "pitch": 64,
+          "start": 12,
+          "duration": 4,
+          "velocity": 58
+        }
+      ]
+    }
+  ],
+  "arrangement": [
+    "a"
+  ]
+}

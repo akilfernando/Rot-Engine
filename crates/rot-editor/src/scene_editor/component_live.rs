@@ -26,6 +26,11 @@ struct LiveTransformScrub {
 }
 
 impl LiveInspectorState {
+    #[cfg(target_os = "linux")]
+    pub(super) fn has_pending_edit(&self, key: RunKey) -> bool {
+        self.run_key == Some(key) && (self.scrub.is_some() || self.text_draft.is_some())
+    }
+
     pub(super) fn reset(&mut self) {
         self.run_key = None;
         self.selection.clear();
@@ -272,6 +277,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::Vehicle(_), Component::Vehicle(_))
             | (Component::AudioSource(_), Component::AudioSource(_))
             | (Component::AudioListener, Component::AudioListener)
+            | (Component::AudioReverbZone(_), Component::AudioReverbZone(_))
             | (Component::UiCanvas(_), Component::UiCanvas(_))
             | (Component::UiRect(_), Component::UiRect(_))
             | (Component::UiText(_), Component::UiText(_))
@@ -486,7 +492,7 @@ pub(super) fn show(
                                 frame.component_scene.as_deref().map_or(&[], |scene| scene.objects.as_slice()),
                             ),
                             Component::AudioSource(source) => component_audio::values(ui, source),
-                            Component::AudioListener => {}
+                            Component::AudioListener | Component::AudioReverbZone(_) => {}
                             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
                             Component::UiRect(value) => component_game_ui::rect_fields(ui, value),
                             Component::UiText(value) => component_game_ui::text_fields(ui, value),

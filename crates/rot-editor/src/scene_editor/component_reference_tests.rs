@@ -118,6 +118,23 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("min_distance", &[T::AudioMinDistance]),
             f("max_distance", &[T::AudioMaxDistance]),
             f("rolloff", &[T::AudioRolloff, T::AudioLogarithmic, T::AudioLinear]),
+            f("clips", &[T::AudioClips]),
+            f("pitch_variation", &[T::AudioPitchVariation]),
+            f("volume_variation", &[T::AudioVolumeVariation]),
+        ],
+    },
+    Entry {
+        key: "audio_reverb_zone",
+        headers: &[],
+        purpose: "Sets a bus's reverb while the listener is inside a box or sphere on this object.",
+        fields: &[
+            f("shape", &[T::ComponentColliderShape, T::ComponentBox, T::ComponentSphere]),
+            w("size", &[T::ComponentSize], "Shape is Box"),
+            w("radius", &[T::ComponentRadius], "Shape is Sphere"),
+            f("bus", &[T::AudioBus]),
+            f("reverb", &[T::AudioReverb]),
+            f("blend_distance", &[T::ReflectionProbeBlend]),
+            f("priority", &[T::CameraPriority]),
         ],
     },
     Entry {
@@ -228,6 +245,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("material", &[T::ComponentMaterial]),
             f("tint", &[T::ComponentTint]),
             f("lod_levels", &[T::MeshLods]),
+            f("cast_shadows", &[T::CastShadows]),
         ],
     },
     Entry {
@@ -629,6 +647,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::DirectionalLight,
         A::ReflectionProbe,
         A::LightProbe,
+        A::AudioReverbZone,
     ]
     .into_iter()
     .map(|add| add.instance("sample".into()).kind)
@@ -907,6 +926,8 @@ const SAMPLE_OBJECTS: &[(&str, &str)] = &[
     ("Gate", "platformer-2d/platformer.scene.json"),
     ("Backdrop", "platformer-2d/platformer.scene.json"),
     ("Director", "timeline/lift-and-door.scene.json"),
+    ("Walker", "harbor-bell/harbor-bell.scene.json"),
+    ("Boathouse", "harbor-bell/harbor-bell.scene.json"),
 ];
 
 /// The sample scene that holds an object with this name, if the label is one.

@@ -2214,7 +2214,7 @@ impl ComponentWorkspace {
         let count = scene.materials.len();
         let next = offset + materials.len();
         let mut result = json!({
-            "scene_id":scene.id, "display":scene.display, "background":scene.background, "sky":scene.sky, "sky_image":scene.sky_image, "fog":scene.fog, "post_process":scene.post_process, "catalog_available":self.assets.is_some(),
+            "scene_id":scene.id, "display":scene.display, "background":scene.background, "sky":scene.sky, "sky_image":scene.sky_image, "fog":scene.fog, "shadow_distance":scene.shadow_distance, "post_process":scene.post_process, "catalog_available":self.assets.is_some(),
             "asset_revision":(!self.assets_loading()).then(||self.material_asset_revision().to_string()),
             "materials":materials, "material_count":count, "next_offset":(next<count).then(||next.to_string()),
             "dirty":self.session.is_dirty(), "drafts_pending":self.authored_edit_pending(),
@@ -2778,6 +2778,7 @@ mod tests {
                 tint: [0.2, 0.4, 0.6, 1.],
                 material: Some("varnish".into()),
                 lod_levels: Vec::new(),
+                cast_shadows: Default::default(),
             },
         });
         let path = root.join("studio.scene.json");
@@ -2888,6 +2889,7 @@ mod tests {
                 tint: [0.1, 0.2, 0.3, 1.0],
                 material: None,
                 lod_levels: Vec::new(),
+                cast_shadows: Default::default(),
             },
         });
         scene.save_new(&path).unwrap();

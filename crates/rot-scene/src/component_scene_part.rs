@@ -119,6 +119,7 @@ pub fn scene_part_document(
         hud: Default::default(),
         gameplay_camera: None,
         gravity: None,
+        shadow_distance: None,
     };
     PrefabSource::validate_document(&document)
         .map_err(|error| SceneError::Invalid(format!("Scene {file}: {error}")))?;

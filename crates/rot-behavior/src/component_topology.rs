@@ -86,11 +86,7 @@ impl ObjectSession {
                     ids.insert(component.id.clone());
                     if let Component::Script { binding, .. } = &component.kind {
                         for value in binding.properties.values() {
-                            if let PropertyValue::ObjectRef(Some(id))
-                            | PropertyValue::SensorRef(id) = value
-                            {
-                                ids.insert(id.clone());
-                            }
+                            ids.extend(value.object_ids().map(str::to_owned));
                         }
                     }
                 }
@@ -228,6 +224,7 @@ impl ObjectSession {
                     | Component::UiImage(_)
                     | Component::AudioSource(_)
                     | Component::AudioListener
+                    | Component::AudioReverbZone(_)
                     | Component::ParticleSystem(_)
                     | Component::SpriteRenderer(_)
                     | Component::ReflectionProbe(_)
@@ -583,6 +580,7 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::RigidBody { .. }
                 | Component::AudioSource(_)
                 | Component::AudioListener
+                | Component::AudioReverbZone(_)
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
                 | Component::ReflectionProbe(_)

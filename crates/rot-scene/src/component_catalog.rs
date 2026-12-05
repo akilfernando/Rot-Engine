@@ -7,6 +7,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "ai_controller",
     "animator",
     "audio_listener",
+    "audio_reverb_zone",
     "audio_source",
     "camera",
     "character_controller",
@@ -154,6 +155,21 @@ pub fn camera_framing_topic() -> Value {
     })
 }
 
+/// The Audio Reverb Zone. Kept apart so the catalog's other entries stay
+/// as they were.
+fn audio_reverb_zone_entry() -> Value {
+    let zone = crate::audio_zone::AudioReverbZone::default();
+    json!({
+        "shape": optional("enum", "box", "box or sphere, centred on the object and turning and scaling with it."),
+        "size": optional("number[3]", zone.size, "Box width, height and depth, each above 0 and at most 10000."),
+        "radius": optional("number", zone.radius, "Sphere radius, above 0 and at most 10000."),
+        "bus": optional("ID", zone.bus, "Stable project audio bus ID whose reverb the zone sets. Not master; a bus the project does not have is refused."),
+        "reverb": optional("number", zone.reverb, "0..1. The bus's reverb while the listener is inside."),
+        "blend_distance": optional("number", zone.blend_distance, "0..1000 scene units outside the shape over which the amount blends back to the bus's own (Project Settings or set_bus_reverb)."),
+        "priority": optional("integer", zone.priority, "-1000..1000. Where zones overlap the highest wins, then the nearest centre. Scripts read the bus's own amount with host.audio.bus_reverb.")
+    })
+}
+
 /// The Timeline's keyed component fields. Kept apart so the catalog's other
 /// entries stay as they were.
 fn property_tracks_entry() -> Value {
@@ -189,7 +205,10 @@ pub fn catalog() -> Value {
             "spatial_blend": optional("number", 0, "0 for 2D, 1 for fully spatial."),
             "min_distance": optional("number", 1, "0.001..1000000 scene units, full gain within this distance."),
             "max_distance": optional("number", 50, "At least min_distance. Fully spatial sound is silent beyond this distance."),
-            "rolloff": optional("enum", "logarithmic", "logarithmic or linear")
+            "rolloff": optional("enum", "logarithmic", "logarithmic or linear"),
+            "clips": optional("array", json!([]), "More ready sound asset IDs, at most 256, no repeats; needs clip. Each play picks one of them or clip, never the same twice in a row. Use expected_asset_revision to assign."),
+            "pitch_variation": optional("number", 0, "0..1. Each play multiplies pitch by a random factor from 1 - this to 1 + this, kept within 0.1..3."),
+            "volume_variation": optional("number", 0, "0..1. Each play multiplies volume by a random factor from 1 - this to 1.")
         },
         "ui_button": {
             "interactable": optional("boolean", true, "Requires a Rect Transform on the same object under a Canvas. Controls pointer and focus eligibility."),
@@ -349,7 +368,8 @@ pub fn catalog() -> Value {
             "geometry": required("object", "{type:cube}, {type:primitive, shape:sphere|capsule|triangular_prism|cylinder|plane}, or {type:imported, asset:mesh ID}"),
             "lod_levels": optional("array", json!([]), "Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold."),
             "tint": required("RGBA", "Four numbers in 0..1"),
-            "material": optional("ID or null", Value::Null, "Existing scene material")
+            "material": optional("ID or null", Value::Null, "Existing scene material"),
+            "cast_shadows": optional("string", json!("on"), "on, off or shadows_only. off draws without a shadow; shadows_only casts a shadow without drawing, and the editor's Scene view draws it while selected.")
         },
         "script": {
             "binding": required("object", "For a Lua asset use {object_id:owner ID, source_id:Lua asset ID, enabled:same as component, properties:{}}. Up to 64 saved overrides. For Lua modules with a properties table, values follow the declared type and defaults are omitted. Values use {type,value}, with types number, bool, text, vec3, object_ref, asset_ref, prefab_ref, scene_ref, sound_ref and sensor_ref. Reference values use stable object or asset IDs; a scene_ref uses a saved scene's file name, such as room.scene.json. Legacy bindings can use a tagged target in place of object_id, plus optional state_defaults and commands."),
@@ -379,7 +399,7 @@ pub fn catalog() -> Value {
         "light": {
             "color": required("RGB", "Three numbers in 0..1"),
             "intensity": required("number", "0..16"),
-            "kind": required("object", "{type:directional}, {type:point, range}, or {type:spot, range, inner_degrees, outer_degrees}; range 0.1..10000, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, quality:standard|high for directional.")
+            "kind": required("object", "{type:directional}, {type:point, range}, or {type:spot, range, inner_degrees, outer_degrees}; range 0.1..10000, 0 <= inner < outer <= 90. Optional shadow object defaults to disabled; enabled:boolean, depth_bias_texels and normal_bias_texels in 0..4, optional softness in 0..1 (0 sharp, 1 widens the edge over 4 shadow texels), quality:standard|high for directional.")
         },
         "rigid_body": {
             "body_type": optional("enum", "dynamic", "dynamic, kinematic or static; one body per object, mutually exclusive with character_controller"),
@@ -535,6 +555,7 @@ pub fn catalog() -> Value {
     catalog["timeline"]["property_tracks"] = property_tracks_entry();
     catalog["particle_system"]["shape"]["types"] = json!(PARTICLE_SHAPES);
     catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
+    catalog["audio_reverb_zone"] = audio_reverb_zone_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
         fields["id"] = required(
             "ID",
@@ -634,6 +655,7 @@ mod tests {
             Component::TwoBoneIk(_) => "two_bone_ik",
             Component::Vehicle(_) => "vehicle",
             Component::UiLayout(_) => "ui_layout",
+            Component::AudioReverbZone(_) => "audio_reverb_zone",
         };
         ComponentInstance {
             id: id.into(),
@@ -680,6 +702,9 @@ mod tests {
                 min_distance: 2.0,
                 max_distance: 25.0,
                 rolloff: crate::component_audio::Rolloff::Linear,
+                clips: vec!["step".into()],
+                pitch_variation: 0.1,
+                volume_variation: 0.2,
             }),
             Component::ParticleSystem(crate::particles::tests::non_default_system()),
             foliage,
@@ -783,6 +808,15 @@ mod tests {
                 }],
             }),
             Component::UiLayout(Default::default()),
+            Component::AudioReverbZone(crate::audio_zone::AudioReverbZone {
+                shape: crate::audio_zone::ZoneShape::Sphere,
+                size: [1.0, 2.0, 3.0],
+                radius: 4.0,
+                bus: "music".into(),
+                reverb: 0.25,
+                blend_distance: 3.0,
+                priority: 7,
+            }),
             Component::UiCanvas(Default::default()),
             Component::UiRect(crate::game_ui::UiRect {
                 opacity: 0.5,
@@ -918,6 +952,7 @@ mod tests {
                     screen_height: 0.5,
                     geometry: Geometry::Cube,
                 }],
+                cast_shadows: crate::CastShadows::ShadowsOnly,
             },
             Component::RigidBody {
                 body_type: RigidBodyType::Kinematic,

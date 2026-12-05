@@ -19,7 +19,7 @@ use rot_scene::component_scene::{
     Component, ComponentScene, HistoryOrigin, PrefabFields, PrefabInstance, PrefabProperty,
     PrefabSource,
 };
-use rot_scene::{PropertyValue, SceneError};
+use rot_scene::SceneError;
 use std::collections::HashMap;
 
 #[cfg(all(test, any(target_os = "linux", windows)))]
@@ -170,15 +170,9 @@ pub(super) fn rows(
                     _ => None,
                 });
             for name in values.keys() {
-                let reference =
-                    properties
-                        .and_then(|values| values.get(name))
-                        .is_some_and(|value| {
-                            matches!(
-                                value,
-                                PropertyValue::ObjectRef(Some(_)) | PropertyValue::SensorRef(_)
-                            )
-                        });
+                let reference = properties
+                    .and_then(|values| values.get(name))
+                    .is_some_and(|value| value.object_ids().next().is_some());
                 push(
                     PrefabProperty::Script(id.clone(), name.clone()),
                     reference.then(|| Text::PrefabOverrideReference.plain().to_owned()),

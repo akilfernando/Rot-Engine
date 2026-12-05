@@ -1,13 +1,13 @@
 # Hands-on checklist
 
-This covers all 52 open rows of size `user` in
+This covers all 55 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-05. They are of two kinds:
 
-- **Hands-on checks** (41 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (43 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to Q,
-  grouped so each project is opened once. About 130 minutes of checks plus
+  grouped so each project is opened once. About 135 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
-- **Decisions and supplies** (11 rows): a question only you can answer, or
+- **Decisions and supplies** (12 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
   section, [Decisions and things only you can supply](#decisions-and-things-only-you-can-supply).
 
@@ -62,6 +62,7 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Start a stopwatch as you click **Create Project**. If you are offered an AI app, choose **Not Now**. 2. Stop it when the lit cube with its shadow on the ground first appears.
 - Works: The scene appears within the 2 s "Open a small project" budget, and the cube's shadow is attached at its base with clean ground (no stripes).
 - Fault: The time is over 2 s, there are blank or black frames before the scene, or the ground shows shadow acne or stripes.
+- Also covers (P5B-149): "Nobody has judged soft shadows or a Shadows Only blocker by eye…". While here (2 min, needs an editor from main after P5B-149): 1. Select the cube and set **Cast Shadows** to **Off**, then **Shadows Only**. 2. Select the sun and set **Softness** to 1. 3. Choose **Edit → Scene Display**, clear **Automatic** beside **Shadow Distance** and type 5. Works: the shadow goes, then the cube goes and its shadow stays; the edge softens without swimming as you orbit; distant shadows fade out. Fault: any of those does not happen, or typing in the field resets it.
 
 ### A3. Scene view — Open time and idle frames of the new-scene look in a focused window (2 min)
 - Open: Continue in Hands-On. Leave the window focused.
@@ -156,6 +157,7 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Stopped, open **Edit → Project Settings… → Audio**. On **SFX** (the cue's bus), set **Reverb** to 0.6, press **Play** and listen, then **Stop**. 2. Repeat with Reverb 0 and **Echo** 0.6, then with **Low Pass** ticked, then with **High Pass** ticked. 3. Leave Echo at 0.6, **File → Save**, then **File → Build…** to `~/rot-hands-on/builds/harbor-bell`.
 - Works: Reverb rings on, Echo repeats about ⅓ s later and gets quieter, Low Pass muffles, and High Pass thins. There are no clicks or crackle.
 - Fault: No audible change, distortion, a loud pop at Play or Stop, or the sound continuing after Stop.
+- Also covers (P5B-151): "Nobody has listened to clip variations, a fade, a crossfade or an Audio Reverb Zone". While here (3 min, **plays sound**, needs an editor from main after P5B-151): press **Play** and listen as the Walker moves along the pier and into the Boathouse. Works: footsteps differ in pitch and loudness and no clip plays twice running; the music changes smoothly to the Boathouse track and back with no dip or click; steps ring inside the Boathouse and dry out as it leaves. Fault: identical steps, a gap or jump in the music, or no change in reverb.
 
 ### D2. Lighting and shadows — Have creators judge the two Harbor Bell looks against the intended moods and choose what to carry into their own scene (5 min)
 - Do: 1. Follow docs/guide/harbor-bell-lighting.md "In the editor": **Edit → Scene Display → Sky & IBL**, choose the **Procedural Sky** preset **Studio**, then **Done**. Then **Evening Sun** color `223, 236, 255`, **Intensity** 0.65, Rotation X/Y −50/−40. 2. Look at **Game**. 3. Repeat with **Sunset**, `255, 215, 166`, 3.2, and −20/35.
@@ -387,3 +389,4 @@ decided by you.
 - **Assets and import — "FBX written by Maya, 3ds Max or Mixamo: only Blender 5.3 exports were compared"** (P5B-117). Supply: one or more static-mesh FBX files exported from Maya, 3ds Max or Mixamo, ideally with a GLB of the same model. Now: only Blender 5.3 exports were compared with GLB twins. Closes when you put the files in a folder and tell an agent where.
 - **Assets and import — "The second FBX bind-matrix reading (Transform as the mesh's world matrix)"** (P5B-119). Supply: a skinned character FBX from Maya, 3ds Max or Mixamo (a Mixamo character download is one). Now: that reading is backed only by a file the tests write. Closes when such a file imports with its skin in place.
 - **Assets and import — "FBX curved keys: tangent slopes are read as value per second"** (P5B-123). Supply: an FBX animation with curved (not linear) keys, and one at a frame rate other than 30 fps, from a tool other than Blender, which writes linear keys. Now: the reading has no real file behind it. Closes when such files import and play as in their source tool.
+- **Scripting — "Lua Completion Files were never loaded in a Lua language server"** (P5B-150). Supply: your go-ahead for an agent to install `lua-language-server` (a download) and check the files, or try it yourself: in any project choose **Assets → Create → Lua Completion Files**, open a script in an editor with a Lua language server, and see whether `host.` and `vec3.` complete. Now: the files are written and are valid Lua; nothing has read them.

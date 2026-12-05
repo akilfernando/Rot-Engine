@@ -61,6 +61,7 @@ pub(super) enum AddComponent {
     ReflectionProbe,
     LightProbe,
     Script { source: String, owner: String },
+    AudioReverbZone,
 }
 
 impl AddComponent {
@@ -68,6 +69,7 @@ impl AddComponent {
         match self {
             Self::AudioSource => Text::AudioSource,
             Self::AudioListener => Text::AudioListener,
+            Self::AudioReverbZone => Text::AudioReverbZone,
             Self::ParticleSystem => Text::ParticleSystem,
             Self::SpriteRenderer => Text::SpriteRenderer,
             Self::Tilemap => Text::Tilemap,
@@ -114,6 +116,7 @@ impl AddComponent {
             kind: match self {
                 Self::AudioSource => Component::AudioSource(Default::default()),
                 Self::AudioListener => Component::AudioListener,
+                Self::AudioReverbZone => Component::AudioReverbZone(Default::default()),
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
                 Self::Tilemap => Component::Tilemap(Default::default()),
@@ -151,6 +154,7 @@ impl AddComponent {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cast_shadows: Default::default(),
                 },
                 Self::Collider => Component::Collider {
                     role: ColliderRole::Blocker,
@@ -393,6 +397,7 @@ pub(super) fn component_label(component: &Component) -> Text {
     match component {
         Component::AudioSource(_) => Text::AudioSource,
         Component::AudioListener => Text::AudioListener,
+        Component::AudioReverbZone(_) => Text::AudioReverbZone,
         Component::ParticleSystem(_) => Text::ParticleSystem,
         Component::SpriteRenderer(_) => Text::SpriteRenderer,
         Component::Tilemap(_) => Text::Tilemap,
@@ -606,6 +611,7 @@ pub(super) fn components(
                 | Component::Skin { .. }
                 | Component::AudioSource(_)
                 | Component::AudioListener
+                | Component::AudioReverbZone(_)
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
                 | Component::Tilemap(_)
@@ -714,6 +720,7 @@ pub(super) fn components(
                 tint,
                 material,
                 lod_levels,
+                cast_shadows,
             } => {
                 if let Some(id) = mesh_fields(
                     ui,
@@ -778,6 +785,7 @@ pub(super) fn components(
                         *tint = color;
                     }
                 });
+                super::component_shadows::cast_shadows_field(ui, cast_shadows);
                 super::component_lod::fields(
                     ui,
                     geometry,
@@ -1313,6 +1321,9 @@ pub(super) fn components(
                 }
             }
             Component::AudioListener => {}
+            Component::AudioReverbZone(zone) => {
+                component_audio::zone_fields(ui, zone, references.audio);
+            }
             Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
             Component::Tilemap(value) => super::component_workspace::component_tilemap::fields(
                 ui,
@@ -2705,28 +2716,30 @@ fn shadow_fields(ui: &mut egui::Ui, shadow: &mut SunShadow) -> bool {
             .labelled_by(label)
             .on_hover_text(Text::LightingUiHigherQualityShowsFiner.plain());
     });
-    egui::CollapsingHeader::new(Text::ComponentAdvancedShadows.plain())
-        .show(ui, |ui| {
-            let depth = number_field(
-                ui,
-                Text::ComponentShadowDepthBias,
-                &mut shadow.depth_bias_texels,
-                0.01,
-                0.0..=4.0,
-                Text::ComponentShadowTexels,
-            );
-            let normal = number_field(
-                ui,
-                Text::ComponentShadowNormalOffset,
-                &mut shadow.normal_bias_texels,
-                0.01,
-                0.0..=4.0,
-                Text::ComponentShadowTexels,
-            );
-            depth || normal
-        })
-        .body_returned
-        .unwrap_or(false)
+    let softness = super::component_shadows::softness_field(ui, &mut shadow.softness);
+    softness
+        | egui::CollapsingHeader::new(Text::ComponentAdvancedShadows.plain())
+            .show(ui, |ui| {
+                let depth = number_field(
+                    ui,
+                    Text::ComponentShadowDepthBias,
+                    &mut shadow.depth_bias_texels,
+                    0.01,
+                    0.0..=4.0,
+                    Text::ComponentShadowTexels,
+                );
+                let normal = number_field(
+                    ui,
+                    Text::ComponentShadowNormalOffset,
+                    &mut shadow.normal_bias_texels,
+                    0.01,
+                    0.0..=4.0,
+                    Text::ComponentShadowTexels,
+                );
+                depth || normal
+            })
+            .body_returned
+            .unwrap_or(false)
 }
 
 fn local_shadow_fields(ui: &mut egui::Ui, shadow: &mut LocalShadow) -> bool {
@@ -2734,6 +2747,7 @@ fn local_shadow_fields(ui: &mut egui::Ui, shadow: &mut LocalShadow) -> bool {
         .checkbox(&mut shadow.enabled, Text::Shadows.plain())
         .on_hover_text(Text::LightingUiLocalLightCastsShadows.plain())
         .changed();
+    let softness = super::component_shadows::softness_field(ui, &mut shadow.softness);
     let advanced = egui::CollapsingHeader::new(Text::ComponentAdvancedShadows.plain())
         .id_salt("local_advanced_shadows")
         .show(ui, |ui| {
@@ -2757,7 +2771,7 @@ fn local_shadow_fields(ui: &mut egui::Ui, shadow: &mut LocalShadow) -> bool {
         })
         .body_returned
         .unwrap_or(false);
-    toggle || advanced
+    toggle || softness || advanced
 }
 
 pub(super) fn camera_priority_field(ui: &mut egui::Ui, priority: &mut i32) -> bool {
@@ -3481,6 +3495,7 @@ impl ComponentPicker {
                 AddComponent::Foliage,
                 AddComponent::AudioSource,
                 AddComponent::AudioListener,
+                AddComponent::AudioReverbZone,
                 AddComponent::ParticleSystem,
                 AddComponent::SpriteRenderer,
                 AddComponent::Tilemap,
@@ -4029,6 +4044,7 @@ mod tests {
         frame(vec![]);
         frame(key(egui::Key::Tab).into()); // Shadows
         frame(key(egui::Key::Tab).into()); // Quality
+        frame(key(egui::Key::Tab).into()); // Softness
         frame(key(egui::Key::Tab).into()); // Advanced Shadows
         frame(key(egui::Key::Enter).into());
         frame(vec![]);
@@ -4046,6 +4062,7 @@ mod tests {
                 quality: ShadowQuality::High,
                 depth_bias_texels: 1.25,
                 normal_bias_texels: 2.5,
+                softness: 0.0,
             }
         );
     }
@@ -4139,6 +4156,7 @@ mod tests {
                     enabled: true,
                     depth_bias_texels: 0.25,
                     normal_bias_texels: 0.0,
+                    softness: 0.0,
                 },
             }
         );
