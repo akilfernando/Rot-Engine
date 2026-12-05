@@ -492,8 +492,8 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   a view revision. Polling uses the view pinned when the capture started.
   An explicit Game request can render the camera while Game is inactive
   if Play is stopped or paused. Results with `capture_source: "offscreen_game"`
-  show the game world and identify the run and tick when present. Draw the
-  Game pane to capture its Canvas and HUD.
+  show the game world, Canvas and HUD, and identify the run and tick when
+  present. Editor controls stay outside the image.
   Use `viewport_capture_pick` with the Scene capture ID and normalized
   coordinates to find the nearest pickable geometry in the authored scene.
   The query uses the captured viewport and its picking locks.

@@ -72,9 +72,9 @@ impl GameFonts {
         }
     }
 
-    /// Replace the game fonts in `definitions`: the list first, then the
-    /// built-in proportional fonts.
-    fn apply(&self, definitions: &mut FontDefinitions) {
+    /// Install the game family in an existing set of fonts. The project list
+    /// comes first, then the context's proportional fallbacks.
+    pub fn apply(&self, definitions: &mut FontDefinitions) {
         definitions
             .font_data
             .retain(|name, _| !name.starts_with(FONT_PREFIX));

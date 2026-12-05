@@ -7,6 +7,8 @@ use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_S, SPACE_XS};
 use crate::workspace::GameAspect;
 use rot_app::creation::{PlayerWindowSize, DEFAULT_WINDOW_SIZE};
 use rot_scene::{ComponentDrawPlan, Scene, SceneDrawFrame};
+#[cfg(any(unix, windows))]
+use std::sync::Arc;
 
 #[path = "component_canvas_design.rs"]
 mod canvas_design;
@@ -28,7 +30,8 @@ pub(super) struct GameView {
     pub(super) project_quality: Option<rot_scene::quality::ResolvedQuality>,
     /// The fonts for game text from Project Settings → Localization, loaded
     /// when first drawn and again after the settings change.
-    pub(super) project_fonts: Option<rot_app::game_fonts::LoadedFonts>,
+    project_fonts: Option<rot_app::game_fonts::LoadedFonts>,
+    pub(super) font_revision: u64,
     pub(super) was_in_play: bool,
     pub(super) before_play: Option<Pane>,
     pub(super) maximized: Option<egui_tiles::Tree<Pane>>,
@@ -73,6 +76,11 @@ impl GameView {
     pub(super) fn clear_ui_textures(&mut self) {
         self.ui_painter.clear();
     }
+
+    pub(super) fn clear_project_fonts(&mut self) {
+        self.project_fonts = None;
+        self.font_revision += 1;
+    }
 }
 
 impl Default for GameView {
@@ -95,6 +103,7 @@ impl Default for GameView {
             project_size: None,
             project_quality: None,
             project_fonts: None,
+            font_revision: 0,
             was_in_play: false,
             before_play: None,
             maximized: None,
@@ -186,6 +195,8 @@ fn game_camera(
 #[cfg(any(unix, windows))]
 pub(super) struct GameCaptureFrame {
     pub(super) draw: SceneDrawFrame,
+    pub(super) hud: Option<(rot_scene::hud::Hud, rot_scene::hud::ResolvedHud)>,
+    pub(super) fonts: Option<Arc<rot_app::game_fonts::GameFonts>>,
     pub(super) camera: Option<rot_scene::component_scene::TransformCameraPose>,
     pub(super) size: [u32; 2],
     pub(super) timeline_preview: bool,
@@ -306,14 +317,36 @@ impl ComponentWorkspace {
             return Err("game_camera_unavailable");
         }
         let runtime = frame.filter(|_| source == GameFrameSource::Runtime);
+        let runtime_frame = runtime.map(|frame| (frame.key, frame.tick, frame.commit_revision));
+        let runtime_run_id =
+            runtime.map(|frame| self.runtime.reported_run_id(frame.key, Some(frame)));
+        let hud = if let Some(frame) = runtime {
+            let hud = &frame.authoring.hud;
+            (hud.enabled && hud.elements().next().is_some()).then(|| {
+                let rows = rot_scene::hud::resolve_hud(hud, &frame.authoring, |binding, field| {
+                    frame.state.binding(binding)?.get(field)
+                });
+                (hud.clone(), rows)
+            })
+        } else {
+            self.preview
+                .as_ref()
+                .ok()
+                .and_then(|preview| preview.static_hud())
+                .map(|(hud, rows)| (hud.clone(), rows.clone()))
+        };
+        let camera = game_camera(draw, ctx);
+        let draw = draw.clone();
+        let fonts = draw.ui().map(|_| self.game_project_fonts().fonts.clone());
         Ok(GameCaptureFrame {
-            draw: draw.clone(),
-            camera: game_camera(draw, ctx),
+            draw,
+            hud,
+            fonts,
+            camera,
             size,
             timeline_preview: source == GameFrameSource::Timeline,
-            runtime_frame: runtime.map(|frame| (frame.key, frame.tick, frame.commit_revision)),
-            runtime_run_id: runtime
-                .map(|frame| self.runtime.reported_run_id(frame.key, Some(frame))),
+            runtime_frame,
+            runtime_run_id,
         })
     }
 
