@@ -173,6 +173,14 @@ impl ComponentWorkspace {
                                     }
                                     ui.close();
                                 }
+                                if ui
+                                    .button(Text::AssetLuaCompletionFiles.plain())
+                                    .on_hover_text(Text::AssetLuaCompletionHover.plain())
+                                    .clicked()
+                                {
+                                    self.create_lua_completion_files();
+                                    ui.close();
+                                }
                             });
                         },
                     );

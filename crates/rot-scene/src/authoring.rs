@@ -184,6 +184,16 @@ pub enum PropertyValue {
     SensorRef(String),
     /// A list of text, such as lines of dialogue.
     TextList(Vec<String>),
+    /// A list of finite numbers.
+    NumberList(Vec<f64>),
+    /// A list of object references; an empty entry is `None`.
+    ObjectList(Vec<Option<String>>),
+    /// A list of asset references; an empty entry is `None`.
+    AssetList(Vec<Option<String>>),
+    /// A list of prefab references; an empty entry is `None`.
+    PrefabList(Vec<Option<String>>),
+    /// A list of saved scene files; an empty entry is `None`.
+    SceneList(Vec<Option<String>>),
 }
 
 /// Check a `SceneRef` value: one saved scene file directly in the project
@@ -202,7 +212,7 @@ pub fn validate_scene_file(file: &str) -> Result<(), SceneError> {
     Ok(())
 }
 
-/// Most entries a text list property may hold.
+/// Most entries a list property (text, numbers or references) may hold.
 pub const MAX_PROPERTY_LIST_ENTRIES: usize = 64;
 
 impl PropertyValue {
@@ -214,6 +224,42 @@ impl PropertyValue {
             Self::SoundRef(sound) => sound.asset_id.as_deref(),
             _ => None,
         }
+    }
+
+    /// The entries of a list of references, if this is one.
+    pub fn reference_entries(&self) -> Option<&[Option<String>]> {
+        match self {
+            Self::ObjectList(entries)
+            | Self::AssetList(entries)
+            | Self::PrefabList(entries)
+            | Self::SceneList(entries) => Some(entries),
+            _ => None,
+        }
+    }
+
+    /// The object IDs this value names: an object or sensor reference, or
+    /// the assigned entries of a list of objects. Duplicate, paste and
+    /// prefabs remap exactly these.
+    pub fn object_ids(&self) -> impl Iterator<Item = &str> + '_ {
+        let (single, list): (Option<&String>, &[Option<String>]) = match self {
+            Self::ObjectRef(Some(id)) | Self::SensorRef(id) => (Some(id), &[]),
+            Self::ObjectList(entries) => (None, entries),
+            _ => (None, &[]),
+        };
+        single
+            .into_iter()
+            .chain(list.iter().flatten())
+            .map(String::as_str)
+    }
+
+    /// The object IDs of [`Self::object_ids`], to change in place.
+    pub fn object_ids_mut(&mut self) -> impl Iterator<Item = &mut String> + '_ {
+        let (single, list): (Option<&mut String>, &mut [Option<String>]) = match self {
+            Self::ObjectRef(Some(id)) | Self::SensorRef(id) => (Some(id), &mut []),
+            Self::ObjectList(entries) => (None, entries.as_mut_slice()),
+            _ => (None, &mut []),
+        };
+        single.into_iter().chain(list.iter_mut().flatten())
     }
 
     pub fn same_kind(&self, other: &Self) -> bool {
@@ -246,6 +292,36 @@ impl PropertyValue {
                 return Err(SceneError::Invalid(
                     "property list entry exceeds 1024 UTF-8 bytes".into(),
                 ))
+            }
+            Self::NumberList(entries) if entries.len() > MAX_PROPERTY_LIST_ENTRIES => {
+                return Err(SceneError::Invalid(format!(
+                    "property list exceeds {MAX_PROPERTY_LIST_ENTRIES} entries"
+                )))
+            }
+            Self::NumberList(entries) if !entries.iter().all(|n| n.is_finite()) => {
+                return Err(SceneError::Invalid(
+                    "property list numbers must be finite".into(),
+                ))
+            }
+            Self::ObjectList(entries)
+            | Self::AssetList(entries)
+            | Self::PrefabList(entries)
+            | Self::SceneList(entries)
+                if entries.len() > MAX_PROPERTY_LIST_ENTRIES =>
+            {
+                return Err(SceneError::Invalid(format!(
+                    "property list exceeds {MAX_PROPERTY_LIST_ENTRIES} entries"
+                )))
+            }
+            Self::SceneList(entries) => {
+                for file in entries.iter().flatten() {
+                    validate_scene_file(file)?;
+                }
+            }
+            Self::ObjectList(entries) | Self::AssetList(entries) | Self::PrefabList(entries) => {
+                for id in entries.iter().flatten() {
+                    validate_id(id)?;
+                }
             }
             Self::ObjectRef(Some(id))
             | Self::AssetRef(Some(id))
@@ -607,12 +683,7 @@ impl Authoring {
         self.bindings.values().flat_map(|b| {
             b.scene_owner_id()
                 .into_iter()
-                .chain(b.properties.values().filter_map(|v| match v {
-                    PropertyValue::ObjectRef(Some(id)) | PropertyValue::SensorRef(id) => {
-                        Some(id.as_str())
-                    }
-                    _ => None,
-                }))
+                .chain(b.properties.values().flat_map(PropertyValue::object_ids))
         })
     }
     pub(crate) fn has_asset_references(&self) -> bool {
@@ -626,6 +697,10 @@ impl Authoring {
                             asset_id: Some(_),
                             ..
                         })
+                ) || matches!(
+                    v,
+                    PropertyValue::AssetList(entries) | PropertyValue::PrefabList(entries)
+                        if entries.iter().any(Option::is_some)
                 )
             })
         })
@@ -721,6 +796,113 @@ mod tests {
     use super::*;
     use crate::Object;
     use serde_json::json;
+
+    #[test]
+    fn a_reference_list_property_round_trips_and_is_bounded() {
+        let list = PropertyValue::ObjectList(vec![Some("a".into()), None, Some("b".into())]);
+        list.validate().unwrap();
+        let stored = serde_json::to_value(&list).unwrap();
+        assert_eq!(
+            stored,
+            json!({"type":"object_list", "value":["a", null, "b"]})
+        );
+        assert_eq!(
+            serde_json::from_value::<PropertyValue>(stored).unwrap(),
+            list
+        );
+        for (kind, value) in [
+            (
+                "asset_list",
+                PropertyValue::AssetList(vec![Some("rock".into())]),
+            ),
+            ("prefab_list", PropertyValue::PrefabList(vec![None])),
+            (
+                "scene_list",
+                PropertyValue::SceneList(vec![Some("room.scene.json".into())]),
+            ),
+        ] {
+            value.validate().unwrap();
+            assert_eq!(serde_json::to_value(&value).unwrap()["type"], kind);
+        }
+        PropertyValue::ObjectList(vec![None; MAX_PROPERTY_LIST_ENTRIES])
+            .validate()
+            .unwrap();
+        assert!(
+            PropertyValue::ObjectList(vec![None; MAX_PROPERTY_LIST_ENTRIES + 1])
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("64 entries")
+        );
+        assert!(PropertyValue::ObjectList(vec![Some("not an id!".into())])
+            .validate()
+            .is_err());
+        assert!(
+            PropertyValue::SceneList(vec![Some("a/b.scene.json".into())])
+                .validate()
+                .is_err()
+        );
+        // Object IDs: a list's assigned entries, as a single reference's.
+        assert_eq!(list.object_ids().collect::<Vec<_>>(), ["a", "b"]);
+        let mut renamed = list.clone();
+        renamed.object_ids_mut().for_each(|id| id.push_str("-copy"));
+        assert_eq!(
+            renamed,
+            PropertyValue::ObjectList(vec![Some("a-copy".into()), None, Some("b-copy".into())])
+        );
+        assert_eq!(
+            PropertyValue::ObjectRef(Some("x".into()))
+                .object_ids()
+                .collect::<Vec<_>>(),
+            ["x"]
+        );
+        assert_eq!(
+            PropertyValue::AssetList(vec![Some("a".into())])
+                .object_ids()
+                .count(),
+            0
+        );
+        assert!(!list.same_kind(&PropertyValue::AssetList(Vec::new())));
+        assert!(!list.same_kind(&PropertyValue::ObjectRef(None)));
+    }
+
+    #[test]
+    fn a_number_list_property_round_trips_and_is_bounded() {
+        let list = PropertyValue::NumberList(vec![0.5, -2.0, 3.0]);
+        list.validate().unwrap();
+        let stored = serde_json::to_value(&list).unwrap();
+        assert_eq!(
+            stored,
+            json!({"type":"number_list", "value":[0.5, -2.0, 3.0]})
+        );
+        assert_eq!(
+            serde_json::from_value::<PropertyValue>(stored).unwrap(),
+            list
+        );
+        PropertyValue::NumberList(Vec::new()).validate().unwrap();
+        PropertyValue::NumberList(vec![1.0; MAX_PROPERTY_LIST_ENTRIES])
+            .validate()
+            .unwrap();
+        let too_many = PropertyValue::NumberList(vec![1.0; MAX_PROPERTY_LIST_ENTRIES + 1])
+            .validate()
+            .unwrap_err()
+            .to_string();
+        assert!(too_many.contains("64 entries"), "{too_many}");
+        for bad in [f64::NAN, f64::INFINITY] {
+            assert!(PropertyValue::NumberList(vec![1.0, bad])
+                .validate()
+                .is_err());
+        }
+        // Its own kind: not a vector, not a text list.
+        assert!(list.same_kind(&PropertyValue::NumberList(Vec::new())));
+        assert!(!list.same_kind(&PropertyValue::Vec3([0.0; 3])));
+        assert!(!list.same_kind(&PropertyValue::TextList(Vec::new())));
+        assert_eq!(list.reference_id(), None);
+        assert!(serde_json::from_value::<PropertyValue>(
+            json!({"type":"number_list", "value":["1"]})
+        )
+        .is_err());
+    }
 
     #[test]
     fn a_text_list_property_round_trips_and_is_bounded() {

@@ -66,7 +66,7 @@ Localization,flaw,"With no save store, Reset returns to the first language",R-LO
 Localization,not verified,The asynchronous scene load path keeps the string table,R-LOCALE,small,done
 Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,open
 Particles and effects,left out,Sub-emitters,"P5B-42, 43",package,open
-Scripting,left out,"Script list properties: lists of numbers, vectors and references (references need remapping)",P5B-41,package,open
+Scripting,left out,"Script list properties: lists of vectors and of sounds, nested fields; MCP replaces a whole list, not one entry",P5B-150,small,open
 Physics,left out,"Joint position and spring drives, Ball joints, breakable joints",P5B-20,package,open
 Physics,flaw,"Joint Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard",,small,done
 Physics,flaw,Scripts that set a motor velocity reversed in P5B-61; only files were converted,P5B-61,small,open
@@ -394,3 +394,9 @@ Lighting and shadows,left out,Foliage ignores Cast Shadows; Cast Shadows and Sof
 Lighting and shadows,flaw,In Scene Display a field cleared while typing resets the draft from the scene (Shadow Distance shares the dialog's pattern); an MCP call setting display fields and shadow_distance makes two Undo steps,P5B-149,small,open
 Lighting and shadows,not verified,Softness costs 64 shadow compares a pixel per soft light and was never timed on a quiet machine; no sample scene shows the three controls,P5B-149,small,open
 Lighting and shadows,not verified,"Nobody has judged soft shadows or a Shadows Only blocker by eye, and the Shadow Distance field was never typed into (the driver's text does not reach Scene Display; MCP set it)",P5B-149,user,open
+Scripting,not verified,Lua Completion Files were never loaded in a Lua language server (none is installed; installing one is a download). Whether completion and the RotScript type work in a real editor is unknown,P5B-150,user,open
+Scripting,flaw,"The written .luarc.json names Lua 5.4 while the engine runs Lua 5.5.1; New Project does not write the completion files; they are generated from LUA-API rows, not from a code registry",P5B-150,small,open
+Scripting,flaw,"A one-entry text list of exactly number, object, asset, prefab or scene now declares a typed list (no script in the repository used one); a deleted list target stays as a handle with nil name",P5B-150,small,open
+Scripting,not verified,vec3 and euler calls were timed in a debug build only (vec3.add 4.6 µs against 0.43 µs written out in Lua); reference-list rows cut long names at the default Inspector width,P5B-150,small,open
+AI workflow,flaw,list_property_guidance was missing from scene_components_inspect output in the P5B-150 smoke run; not looked into,P5B-150,small,open
+AI workflow,not verified,Whether plain docked editing requests discover scoped component edit fields consistently,P5B-AI-COMPONENT-EDIT-GUIDE,small,open
