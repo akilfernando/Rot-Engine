@@ -441,6 +441,15 @@ held click on a replacement offer did not select it. The scene and
 graph bytes stayed unchanged in the docked Linux trial.
 [Take over an asset edit](https://github.com/akilfernando/Rot-Engine/pull/129)
 
+In Graphics Settings, docked Codex saved the Low button's setting as
+Medium and offered **Menu / Low**. The same-name root object stayed
+selected until the creator chose **Show in Hierarchy**. Rot expanded Menu,
+selected its Low child, and showed Medium in the Inspector. Ordinary Undo
+restored Low. The baseline saved the same scene and gave manual inspection
+steps. The Linux trials used app-scoped input. An external offer also
+worked by keyboard and expired after target deletion or disconnection.
+[Take over an object edit](https://github.com/akilfernando/Rot-Engine/pull/133)
+
 In Lift and Door, docked Codex saved a Sun ramp from 0.2 to 1.0 over two
 seconds. The title fade and the Sun's saved 0.85 Inspector value remained
 intact. The Game frame at tick 61 matched the image in the reply and its
