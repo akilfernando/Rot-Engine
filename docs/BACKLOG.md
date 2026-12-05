@@ -65,6 +65,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-150](briefs/P5B-150.md) | Scripting: vector and rotation maths, lists of numbers and references, completion files | Play | in progress — Opus helper, 2026-12-05 |
 | [P5B-151](briefs/P5B-151.md) | Audio: random variations, fades and crossfades, reverb by area | Play | in progress — Opus helper, 2026-12-05 |
+| [P5B-152](briefs/P5B-152.md) | Game UI: sliced panels, a Dropdown, moving and fading from a script, a font per Text | UI | in progress — Opus helper, 2026-12-05 |
 
 ### Phase 5B — Production tools
 
