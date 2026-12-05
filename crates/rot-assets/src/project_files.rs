@@ -3,7 +3,7 @@ use super::{
     atomic_write, confined_path, digest, error, read_bounded, validate_id,
     validate_project_relative, validate_registry, AssetError, AssetKind, AssetMutation,
     AssetStatus, AssetStore, MeshNormalPolicy, SoundEncoding, SoundImportSettings, SoundLoadType,
-    TextureRole, REGISTRY,
+    TextureEdgeMode, TextureFilterMode, TextureImportSettings, TextureRole, REGISTRY,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,6 +64,16 @@ struct Metadata {
     sound_load_type: Option<SoundLoadType>,
     #[serde(default, skip_serializing_if = "SoundEncoding::is_preserve")]
     sound_encoding: SoundEncoding,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    texture_max_size: Option<u32>,
+    #[serde(default, skip_serializing_if = "is_default_value")]
+    texture_filter: TextureFilterMode,
+    #[serde(default, skip_serializing_if = "is_default_value")]
+    texture_edges: TextureEdgeMode,
+}
+
+fn is_default_value<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 impl Metadata {
@@ -72,6 +82,21 @@ impl Metadata {
             load_type: self.sound_load_type,
             encoding: self.sound_encoding,
         }
+    }
+
+    fn texture_settings(&self) -> TextureImportSettings {
+        TextureImportSettings {
+            max_size: self.texture_max_size,
+            filter: self.texture_filter,
+            edges: self.texture_edges,
+        }
+    }
+
+    fn set_texture_settings(&mut self, settings: TextureImportSettings) {
+        let settings = settings.normalized();
+        self.texture_max_size = settings.max_size;
+        self.texture_filter = settings.filter;
+        self.texture_edges = settings.edges;
     }
 }
 
@@ -119,6 +144,9 @@ impl Importer {
                 .then_some(TextureRole::BaseColor),
             sound_load_type: None,
             sound_encoding: SoundEncoding::PreserveSource,
+            texture_max_size: None,
+            texture_filter: TextureFilterMode::Smooth,
+            texture_edges: TextureEdgeMode::Repeat,
         }
     }
 }
@@ -231,6 +259,33 @@ impl AssetStore {
         })
     }
 
+    /// Apply a guarded texture sidecar edit (Undo, Redo or an outside
+    /// change). The project worker re-imports the texture on reconcile.
+    pub fn edit_texture_settings(
+        &self,
+        id: &str,
+        source: &str,
+        expected: TextureImportSettings,
+        replacement: TextureImportSettings,
+    ) -> Result<(), AssetError> {
+        self.with_current_catalog(|| {
+            let record = self
+                .registry
+                .assets
+                .get(id)
+                .ok_or_else(|| error("The texture asset no longer exists."))?;
+            if record.hash.as_ref().is_none_or(|hash| {
+                !super::source_hash(&self.root, source, AssetKind::Texture)
+                    .is_ok_and(|current| current == *hash)
+            }) {
+                return Err(error(
+                    "The texture source changed; reimport it before changing its settings.",
+                ));
+            }
+            self.write_texture_settings(id, source, expected, replacement)
+        })
+    }
+
     /// Caller owns the current catalog lock.
     pub(super) fn write_sound_settings(
         &self,
@@ -271,6 +326,44 @@ impl AssetStore {
             &entries,
             &BTreeMap::new(),
         )?;
+        write_metadata(&path, Some(&previous), &entries)
+    }
+
+    /// Write a texture's Max Size, Filter and Edges to its sidecar when the
+    /// sidecar still holds `expected`. Caller owns the current catalog lock.
+    pub(super) fn write_texture_settings(
+        &self,
+        id: &str,
+        source: &str,
+        expected: TextureImportSettings,
+        replacement: TextureImportSettings,
+    ) -> Result<(), AssetError> {
+        if self
+            .registry
+            .assets
+            .get(id)
+            .is_none_or(|record| record.kind != AssetKind::Texture || record.source != source)
+            || !source.starts_with("Assets/")
+        {
+            return Err(error("The texture asset moved or was removed."));
+        }
+        replacement.validate()?;
+        let path = sidecar_path(&confined_path(&self.root, source, false)?);
+        let previous = load_metadata(&path)?;
+        let mut entries = previous.clone();
+        let entry = entries
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| error("The texture sidecar no longer has the accepted ID."))?;
+        if entry.texture_settings() != expected.normalized() {
+            return Err(error(
+                "The texture import settings changed on disk; refresh and retry.",
+            ));
+        }
+        if expected.normalized() == replacement.normalized() {
+            return Ok(());
+        }
+        entry.set_texture_settings(replacement);
         write_metadata(&path, Some(&previous), &entries)
     }
 
@@ -740,6 +833,7 @@ impl AssetStore {
                 id,
                 source: source.into(),
                 role,
+                settings: TextureImportSettings::default(),
             },
         )?;
         self.publish_project_request(request.prepare(), active)
@@ -837,6 +931,9 @@ impl AssetStore {
                 texture_role: record.texture_role,
                 sound_load_type: record.sound_load_type,
                 sound_encoding: record.sound_encoding,
+                texture_max_size: record.texture_settings.max_size,
+                texture_filter: record.texture_settings.filter,
+                texture_edges: record.texture_settings.edges,
             })
             .chain(
                 self.registry
@@ -885,7 +982,8 @@ impl AssetStore {
                         }
                         if (record.mesh_normal_policy, record.texture_role) != (policy, role)
                             || record.source != source
-                                && record.sound_settings() != entry.sound_settings()
+                                && (record.sound_settings() != entry.sound_settings()
+                                    || record.texture_settings != entry.texture_settings())
                         {
                             return Err(error(
                                 "Sidecar import settings differ from the accepted catalog.",
@@ -901,6 +999,7 @@ impl AssetStore {
                         || entry.mesh_normal_policy.is_some()
                         || entry.texture_role.is_some()
                         || entry.sound_settings() != SoundImportSettings::default()
+                        || !entry.texture_settings().is_default()
                     {
                         return Err(error(
                             "GLB requires one ID without OBJ or texture settings.",
@@ -961,6 +1060,16 @@ impl AssetStore {
                             active,
                         );
                     }
+                    if record.texture_settings != metadata.texture_settings() {
+                        let settings = metadata.texture_settings();
+                        return self.publish_project_change(
+                            AssetMutation::SetTextureSettings {
+                                id: metadata.id,
+                                settings,
+                            },
+                            active,
+                        );
+                    }
                     if ready
                         && (mode == Reconcile::Discover
                             || record.hash.as_ref().is_some_and(|hash| {
@@ -980,6 +1089,7 @@ impl AssetStore {
                             normal_policy: policy.expect("mesh policy"),
                         },
                         AssetKind::Texture => AssetMutation::ImportTexture {
+                            settings: metadata.texture_settings(),
                             id: metadata.id,
                             source: source.into(),
                             role: role.expect("texture role"),
@@ -1124,8 +1234,9 @@ impl AssetStore {
                 _ => MeshNormalPolicy::Flat,
             });
         }
-        if let AssetMutation::ImportTexture { role, .. } = mutation {
+        if let AssetMutation::ImportTexture { role, settings, .. } = mutation {
             requested.texture_role = Some(*role);
+            requested.set_texture_settings(*settings);
         }
         if let AssetMutation::ImportSound { settings, .. } = mutation {
             requested.sound_load_type = settings.load_type;
@@ -1144,6 +1255,7 @@ impl AssetStore {
                 Importer::Asset(kind) => {
                     settings(kind, entry)? == settings(kind, &requested)?
                         && entry.sound_settings() == requested.sound_settings()
+                        && entry.texture_settings() == requested.texture_settings()
                 }
                 Importer::Model => entry == &requested,
             };
@@ -1285,11 +1397,13 @@ fn settings(
     if metadata.mesh_normal_policy.is_some() && !mesh
         || metadata.texture_role.is_some() && !texture
         || metadata.sound_settings() != SoundImportSettings::default() && kind != AssetKind::Sound
+        || !metadata.texture_settings().is_default() && !texture
     {
         return Err(error(
             "Sidecar import settings do not apply to this source type.",
         ));
     }
+    metadata.texture_settings().validate()?;
     Ok((
         mesh.then(|| {
             metadata
@@ -1340,6 +1454,19 @@ fn parse_metadata(bytes: &[u8]) -> Result<Vec<Metadata>, AssetError> {
         }
     }
     Ok(imports)
+}
+
+/// Parse a sidecar and serialize it the way the editor writes one.
+#[cfg(test)]
+pub(super) fn parse_sidecar_for_test(bytes: &[u8]) -> Result<Vec<u8>, AssetError> {
+    parse_metadata(bytes)?;
+    // Keep the file's own form (one import or a list) so only fields differ.
+    let mut bytes = match serde_json::from_slice::<Sidecar>(bytes)? {
+        Sidecar::Single(entry) => serde_json::to_vec_pretty(&entry)?,
+        Sidecar::Multiple(list) => serde_json::to_vec_pretty(&list)?,
+    };
+    bytes.push(b'\n');
+    Ok(bytes)
 }
 
 fn write_metadata(
@@ -1594,6 +1721,9 @@ mod tests {
             texture_role: None,
             sound_load_type: None,
             sound_encoding: SoundEncoding::PreserveSource,
+            texture_max_size: None,
+            texture_filter: TextureFilterMode::Smooth,
+            texture_edges: TextureEdgeMode::Repeat,
         };
         write_metadata(&duplicate, None, &[metadata]).unwrap();
         let before = fs::read(root.path().join(REGISTRY)).unwrap();
@@ -1648,6 +1778,9 @@ mod tests {
             texture_role: None,
             sound_load_type: None,
             sound_encoding: SoundEncoding::PreserveSource,
+            texture_max_size: None,
+            texture_filter: TextureFilterMode::Smooth,
+            texture_edges: TextureEdgeMode::Repeat,
         };
         write_metadata(&sidecar_path(&obj), None, std::slice::from_ref(&first)).unwrap();
         let before = fs::read(root.join(REGISTRY)).unwrap();

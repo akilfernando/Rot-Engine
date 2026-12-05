@@ -394,6 +394,7 @@ mod tests {
             }
         }
         Texture {
+            sampling: Default::default(),
             role: TextureRole::Data,
             format: TextureFormat::Rgba8Unorm,
             width,

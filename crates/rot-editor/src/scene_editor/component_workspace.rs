@@ -150,6 +150,8 @@ pub(super) mod component_sensor;
 
 #[path = "component_sound_audition.rs"]
 pub(super) mod component_sound_audition;
+#[path = "component_texture_settings.rs"]
+pub(super) mod component_texture_settings;
 #[path = "component_music_composer.rs"]
 pub(super) mod music_composer;
 #[cfg(any(target_os = "linux", windows))]

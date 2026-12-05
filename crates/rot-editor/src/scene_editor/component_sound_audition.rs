@@ -374,7 +374,7 @@ fn encoding_label(encoding: SoundEncoding) -> &'static str {
     .plain()
 }
 
-fn import_choice<'a, T: Copy + Eq>(
+pub(super) fn import_choice<'a, T: Copy + Eq>(
     ui: &mut egui::Ui,
     salt: &str,
     field: Text,

@@ -988,6 +988,10 @@ pub struct CreationManifest {
     /// refuses a development descriptor as an unknown field.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub development: bool,
+    /// A texture's own Max Size, Filter and Edges, for textures that set
+    /// them. Omitted when none does, so an existing descriptor is unchanged.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub texture_settings: BTreeMap<String, rot_assets::TextureImportSettings>,
 }
 
 // A present null is invalid, rather than becoming an omitted time unit.
@@ -1475,7 +1479,13 @@ impl CreationManifest {
                 .and_then(|roles| roles.get(id))
                 .copied()
                 .unwrap_or(rot_assets::TextureRole::BaseColor);
-            let texture = root.texture_with_role(path, role)?;
+            let mut texture = root.texture_with_role(path, role)?;
+            if let Some(settings) = self.texture_settings.get(id) {
+                settings
+                    .validate()
+                    .map_err(|error| format!("texture {id}: {error}"))?;
+                texture = Arc::new(settings.apply(Arc::unwrap_or_clone(texture)));
+            }
             bytes = super::checked_texture_bytes(
                 bytes,
                 texture.payload_bytes().max(texture.fallback_upload_bytes()),
@@ -2688,6 +2698,7 @@ mod tests {
             tick_nanos: Some(16_666_667),
             initial_camera: None,
             development: false,
+            texture_settings: BTreeMap::new(),
         };
         std::fs::write(
             directory.path().join(DESCRIPTOR_NAME),

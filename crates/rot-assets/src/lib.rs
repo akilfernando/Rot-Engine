@@ -48,6 +48,8 @@ pub use probe_panorama::ProbePanoramaSource;
 pub mod fixtures;
 mod terrain;
 mod texture;
+#[cfg(test)]
+mod texture_settings_tests;
 pub mod visual_script;
 pub use mutations::{
     AssetAdoption, AssetCompletion, AssetMutation, AssetOutcome, AssetRequest, AssetStateIdentity,
@@ -67,6 +69,9 @@ pub use texture::{
     decode_png, decode_png_with_role, decode_texture_source, display_rgba8, validate_texture,
     Texture, TextureFormat, TextureMip, TextureRole, TextureSourceFormat, MAX_TEXTURE_BYTES,
     MAX_TEXTURE_EDGE, MAX_TEXTURE_RESOLVED_BYTES, MAX_TEXTURE_SOURCE_BYTES,
+};
+pub use texture::{
+    TextureEdgeMode, TextureFilterMode, TextureImportSettings, TextureSampling, TEXTURE_MAX_SIZES,
 };
 const MAX_CACHE_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_PACKAGED_MESH_BYTES: usize = MAX_CACHE_BYTES;
@@ -334,6 +339,8 @@ pub struct AssetInfo {
     pub sound_load_type: Option<SoundLoadType>,
     #[serde(default, skip_serializing_if = "SoundEncoding::is_preserve")]
     pub sound_encoding: SoundEncoding,
+    #[serde(default, skip_serializing_if = "TextureImportSettings::is_default")]
+    pub texture_settings: TextureImportSettings,
     pub id: String,
     pub source: String,
     pub hash: Option<String>,
@@ -383,6 +390,8 @@ struct Record {
     sound_load_type: Option<SoundLoadType>,
     #[serde(default, skip_serializing_if = "SoundEncoding::is_preserve")]
     sound_encoding: SoundEncoding,
+    #[serde(default, skip_serializing_if = "TextureImportSettings::is_default")]
+    texture_settings: TextureImportSettings,
     source: String,
     hash: Option<String>,
 }
@@ -541,6 +550,7 @@ fn parse_registry(bytes: &[u8]) -> Result<Registry, AssetError> {
                             texture_role: None,
                             sound_load_type: None,
                             sound_encoding: SoundEncoding::PreserveSource,
+                            texture_settings: TextureImportSettings::default(),
                             source: r.source,
                             hash: r.hash,
                         },
@@ -569,6 +579,7 @@ fn parse_registry(bytes: &[u8]) -> Result<Registry, AssetError> {
                             kind: r.kind,
                             sound_load_type: None,
                             sound_encoding: SoundEncoding::PreserveSource,
+                            texture_settings: TextureImportSettings::default(),
                             source: r.source,
                             hash: r.hash,
                         },
@@ -596,6 +607,7 @@ fn parse_registry(bytes: &[u8]) -> Result<Registry, AssetError> {
                                 .then_some(TextureRole::BaseColor),
                             sound_load_type: None,
                             sound_encoding: SoundEncoding::PreserveSource,
+                            texture_settings: TextureImportSettings::default(),
                             source: r.source,
                             hash: r.hash,
                         },
@@ -667,6 +679,7 @@ struct ExportSource {
     streamed_sound: bool,
     sound_metadata: Option<SoundMetadata>,
     sound_settings: SoundImportSettings,
+    texture_settings: TextureImportSettings,
 }
 
 /// Verified package input. Streamed sound bytes stay on disk during export.
@@ -859,6 +872,14 @@ impl ExportSnapshot {
     /// Frozen interpretation of an accepted texture; meshes/unknown IDs return None.
     pub fn texture_role(&self, id: &str) -> Option<TextureRole> {
         self.sources.get(id).and_then(|source| source.texture_role)
+    }
+
+    /// A texture's Max Size, Filter and Edges; `None` for other kinds.
+    pub fn texture_settings(&self, id: &str) -> Option<TextureImportSettings> {
+        self.sources
+            .get(id)
+            .filter(|source| source.texture_role.is_some())
+            .map(|source| source.texture_settings)
     }
 
     /// Verify the accepted closure before pinning payload and interpretation.
@@ -1213,6 +1234,7 @@ impl AssetStore {
                             hash,
                             record.texture_role.expect("validated texture role"),
                             &record.source,
+                            record.texture_settings,
                         )
                         .map(|texture| (Payload::Texture(texture), true)),
                     AssetKind::Sound => unreachable!("sound restored separately"),
@@ -1262,6 +1284,7 @@ impl AssetStore {
                                     record.kind,
                                     record.mesh_normal_policy,
                                     record.texture_role,
+                                    record.texture_settings,
                                     &bytes,
                                 ) {
                                     Ok(_) => "source changed; Refresh to accept new content".into(),
@@ -1275,6 +1298,7 @@ impl AssetStore {
                             record.kind,
                             record.mesh_normal_policy,
                             record.texture_role,
+                            record.texture_settings,
                             &bytes,
                         ) {
                             Ok(payload) => match store.check_payload_budget(&id, &payload) {
@@ -1282,6 +1306,7 @@ impl AssetStore {
                                     if let Err(e) = store.write_payload_cache(
                                         &hash,
                                         record.mesh_normal_policy,
+                                        record.texture_settings.max_size,
                                         &payload,
                                         &bytes,
                                     ) {
@@ -1421,6 +1446,7 @@ impl AssetStore {
                         streamed_sound: false,
                         sound_metadata: None,
                         sound_settings: SoundImportSettings::default(),
+                        texture_settings: TextureImportSettings::default(),
                     },
                 );
                 continue;
@@ -1463,6 +1489,7 @@ impl AssetStore {
                     model_id: None,
                     sound_metadata: self.sounds.get(id).map(|sound| sound.metadata()),
                     sound_settings: record.sound_settings(),
+                    texture_settings: record.texture_settings,
                     streamed_sound: self
                         .sounds
                         .get(id)
@@ -1516,6 +1543,7 @@ impl AssetStore {
             texture_role: record.texture_role,
             sound_load_type: record.sound_load_type,
             sound_encoding: record.sound_encoding,
+            texture_settings: record.texture_settings,
             id: id.into(),
             source: record.source.clone(),
             hash: record.hash.clone(),
@@ -1637,6 +1665,7 @@ impl AssetStore {
         &self,
         hash: &str,
         policy: Option<MeshNormalPolicy>,
+        max_size: Option<u32>,
         payload: &Payload,
         source: &[u8],
     ) -> Result<(), AssetError> {
@@ -1644,7 +1673,7 @@ impl AssetStore {
             Payload::Mesh(mesh) => {
                 self.write_cache(hash, mesh, policy.expect("validated mesh policy"))
             }
-            Payload::Texture(texture) => self.write_texture_cache(hash, texture),
+            Payload::Texture(texture) => self.write_texture_cache(hash, texture, max_size),
             Payload::Sound(_) | Payload::Script(_) => {
                 let kind = if matches!(payload, Payload::Script(_)) {
                     "scripts"
@@ -1832,12 +1861,17 @@ impl AssetStore {
         })
     }
 
-    fn write_texture_cache(&self, hash: &str, texture: &Texture) -> Result<(), AssetError> {
+    fn write_texture_cache(
+        &self,
+        hash: &str,
+        texture: &Texture,
+        max_size: Option<u32>,
+    ) -> Result<(), AssetError> {
         let directory = self.kind_cache_directory("textures", true)?;
         let version = texture.format.cache_version(texture.role)?;
         atomic_write_with(
             &directory,
-            &directory.join(format!("v{version}-{hash}.bin")),
+            &directory.join(texture_cache_name(version, hash, max_size)),
             |file| texture::write_cache(file, hash, texture),
         )
         .map(|_| ())
@@ -1847,15 +1881,20 @@ impl AssetStore {
         hash: &str,
         role: TextureRole,
         source: &str,
+        settings: TextureImportSettings,
     ) -> Result<Texture, AssetError> {
         let directory = self.kind_cache_directory("textures", false)?;
         let format = TextureSourceFormat::from_path(Path::new(source))
             .ok_or_else(|| error("unsupported texture source extension"))?
             .storage(role);
         let version = format.cache_version(role)?;
-        let file = open_regular_file(&directory.join(format!("v{version}-{hash}.bin")))?;
+        let file = open_regular_file(&directory.join(texture_cache_name(
+            version,
+            hash,
+            settings.max_size,
+        )))?;
         let length = file.metadata()?.len();
-        texture::read_cache(file, length, hash, role, format)
+        texture::read_cache(file, length, hash, role, format).map(|texture| settings.apply(texture))
     }
     fn cache_directory(&self, create: bool) -> Result<PathBuf, AssetError> {
         self.kind_cache_directory("meshes", create)
@@ -2249,11 +2288,20 @@ fn decode_binary_mesh(
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
+/// A texture with a Max Size caches its smaller chain under its own name, so
+/// the full-size cache of the same source stays valid.
+fn texture_cache_name(version: u32, hash: &str, max_size: Option<u32>) -> String {
+    match max_size {
+        Some(size) => format!("v{version}-{hash}-max{size}.bin"),
+        None => format!("v{version}-{hash}.bin"),
+    }
+}
 fn parse_source(
     source: &str,
     kind: AssetKind,
     policy: Option<MeshNormalPolicy>,
     role: Option<TextureRole>,
+    texture_settings: TextureImportSettings,
     bytes: &[u8],
 ) -> Result<Payload, AssetError> {
     match kind {
@@ -2263,7 +2311,7 @@ fn parse_source(
             let format = TextureSourceFormat::from_path(Path::new(source))
                 .ok_or_else(|| error("unsupported texture source extension"))?;
             decode_texture_source(format, bytes, role.expect("validated texture role"))
-                .map(Payload::Texture)
+                .map(|texture| Payload::Texture(texture_settings.apply(texture)))
         }
         AssetKind::Sound => unreachable!("sound resolved from a seekable source"),
         AssetKind::Script => visual_script::script_text(source, bytes).map(Payload::Script),
@@ -3711,6 +3759,7 @@ mod tests {
             });
         }
         let texture = Arc::new(Texture {
+            sampling: Default::default(),
             role: TextureRole::BaseColor,
             format: TextureFormat::Rgba8Srgb,
             width: 4096,

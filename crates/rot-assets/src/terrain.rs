@@ -1439,6 +1439,7 @@ mod tests {
     #[test]
     fn heights_come_from_an_image_with_its_top_row_first() {
         let image = |format, bytes: Vec<u8>| Texture {
+            sampling: Default::default(),
             role: TextureRole::BaseColor,
             format,
             width: 2,

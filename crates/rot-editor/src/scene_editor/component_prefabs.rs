@@ -347,6 +347,14 @@ impl ComponentWorkspace {
                                 .map_err(|error| SceneError::Invalid(error.to_string()))?;
                             return before.publish(&after, assets);
                         }
+                        if let Ok(before) = serde_json::from_slice::<
+                            super::component_texture_settings::TextureSettingsHistory,
+                        >(&edit.before)
+                        {
+                            let after = serde_json::from_slice(&edit.after)
+                                .map_err(|error| SceneError::Invalid(error.to_string()))?;
+                            return before.publish(&after, assets);
+                        }
                         project_change = super::component_player::publish_history(project, edit)?;
                         Ok(())
                     }

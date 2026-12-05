@@ -696,6 +696,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
     use rot_scene::{AlphaMode, ShadowQuality, SunShadow};
 
     let cutout = Arc::new(Texture {
+        sampling: Default::default(),
         role: TextureRole::BaseColor,
         format: rot_assets::TextureFormat::for_role(TextureRole::BaseColor),
         width: 2,

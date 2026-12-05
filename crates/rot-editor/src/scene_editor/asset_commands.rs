@@ -144,6 +144,7 @@ pub(super) fn asset_mutation(
                     id,
                     source: source.into(),
                     role,
+                    settings: Default::default(),
                 }
             } else if let Some(policy) = map.get("normal_policy") {
                 if !source.ends_with(".obj") {

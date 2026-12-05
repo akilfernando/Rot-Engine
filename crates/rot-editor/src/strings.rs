@@ -3279,6 +3279,15 @@ editor_text! {
     TimelineAddPropertyKeyHelp => "Add a key one second after the last, holding the field's present value.",
     TimelineUsePresentValue => "Use Present Value",
     TimelineUsePresentValueHelp => "Copy the field's present value into this key.",
+    TextureImportedSize => "Imported Size",
+    TextureMaxSize => "Max Size",
+    TextureFilter => "Filter",
+    TextureFilterSmooth => "Smooth",
+    TextureFilterPixel => "Pixel",
+    TextureEdges => "Edges",
+    TextureEdgesRepeat => "Repeat",
+    TextureEdgesClamp => "Clamp",
+    TextureStopPlay => "Stop Play to change texture import settings.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.
