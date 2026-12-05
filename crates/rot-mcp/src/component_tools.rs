@@ -1,6 +1,7 @@
 use super::{canonical_u64, exact_keys, object_schema};
 use rot_scene::component_catalog::COMPONENT_TYPES;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
 
 pub(super) fn supported(name: &str) -> bool {
     matches!(name, "scene_components_inspect" | "scene_components_edit")
@@ -222,6 +223,66 @@ pub(super) fn list() -> [Value; 2] {
                 vec!["expected_session_token","expected_revision","edits"]),
             "annotations":{"readOnlyHint":false,"openWorldHint":false}}),
     ]
+}
+
+fn edit_operations(items: &Value) -> impl Iterator<Item = (&Value, &Value)> {
+    items["oneOf"]
+        .as_array()
+        .expect("component edit variants")
+        .iter()
+        .flat_map(|variant| {
+            let token = &variant["properties"]["operation"];
+            let names = token["enum"]
+                .as_array()
+                .map_or_else(|| std::slice::from_ref(&token["const"]), Vec::as_slice);
+            names.iter().map(move |name| (name, variant))
+        })
+}
+
+pub(super) fn advertised_edit_items(items: &Value) -> Value {
+    let mut fields: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    let mut names = Vec::new();
+    for (operation, variant) in edit_operations(items) {
+        names.push(operation.clone());
+        for (name, field) in variant["properties"].as_object().expect("edit fields") {
+            let schema = match name.as_str() {
+                "operation" => continue,
+                "component" => json!({
+                    "type":"object","required":field["required"],"properties":{
+                        "id":field["properties"]["id"],"enabled":field["properties"]["enabled"],
+                        "type":{"type":"string"}
+                    }
+                }),
+                "brush" => json!({"type":"object"}),
+                _ => field.clone(),
+            };
+            let shapes = fields.entry(name.clone()).or_default();
+            if !shapes.contains(&schema) {
+                shapes.push(schema);
+            }
+        }
+    }
+    // A shared field can take a different shape for each operation.
+    let mut properties: Map<String, Value> = fields
+        .into_iter()
+        .map(|(name, mut shapes)| {
+            let schema = if shapes.len() == 1 {
+                shapes.pop().expect("one field schema")
+            } else {
+                json!({"anyOf":shapes})
+            };
+            (name, schema)
+        })
+        .collect();
+    properties.insert("operation".into(), json!({"enum":names}));
+    object_schema(Value::Object(properties), vec!["operation", "object_id"])
+}
+
+pub(super) fn describe_edit_items(items: &Value, operation: &str) -> Option<Value> {
+    let (_, variant) = edit_operations(items).find(|(name, _)| *name == operation)?;
+    let mut variant = variant.clone();
+    variant["properties"]["operation"] = json!({"const":operation});
+    Some(variant)
 }
 
 pub(super) fn valid(name: &str, args: &Value) -> bool {

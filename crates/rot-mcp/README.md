@@ -563,6 +563,13 @@ directly. Clients that only accept advertised tools can use `rot_tools` with
 Argument shapes and bounds are checked by `rot-mcp` before a call reaches
 the editor. The editor handles approval and shared Undo for either route.
 
+For a component edit, describe `scene_components_edit` through `rot_tools`
+and pass the edit name under `arguments.operation`. For example, use
+`set_script_text` to get the script component ID, property name, value
+and guard fields for a text setting. Use these fields to call
+`scene_components_edit` directly. Omit `operation` to read the full
+description. Both lookups work before project approval.
+
 ## Visual Script source
 
 Use `rot_tools` to describe `topic:visual_script` for the JSON format. Call
