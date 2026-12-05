@@ -826,6 +826,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 instances: vec![floor_instance],
                 range: 0..1,
                 visible_range: 0..1,
+                casts_shadows: true,
             },
             DrawGroup {
                 alpha_mode: caster_mode,
@@ -846,6 +847,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 instances: vec![caster_instance],
                 range: 1..2,
                 visible_range: 1..2,
+                casts_shadows: true,
             },
         ];
         let mut encoder = device.create_command_encoder(&Default::default());

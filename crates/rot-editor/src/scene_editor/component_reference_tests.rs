@@ -228,6 +228,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("material", &[T::ComponentMaterial]),
             f("tint", &[T::ComponentTint]),
             f("lod_levels", &[T::MeshLods]),
+            f("cast_shadows", &[T::CastShadows]),
         ],
     },
     Entry {

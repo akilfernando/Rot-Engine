@@ -202,9 +202,7 @@ impl Geometry<'_> {
     }
 
     fn shadow_groups(&self) -> impl Iterator<Item = &DrawGroup> + '_ {
-        self.groups
-            .iter()
-            .filter(|group| group.alpha_mode != rot_scene::AlphaMode::Blend)
+        self.groups.iter().filter(|group| casts(group))
     }
 
     fn instance_world_bounds(
@@ -300,6 +298,11 @@ impl Geometry<'_> {
         }
         smallest
     }
+}
+
+/// Blended surfaces and renderers with Cast Shadows Off leave the shadow passes.
+fn casts(group: &DrawGroup) -> bool {
+    group.casts_shadows && group.alpha_mode != rot_scene::AlphaMode::Blend
 }
 
 pub(super) struct Request<'a> {
@@ -938,7 +941,7 @@ impl ShadowGpu {
             .groups
             .iter()
             .enumerate()
-            .filter(|(_, group)| group.alpha_mode != rot_scene::AlphaMode::Blend)
+            .filter(|(_, group)| casts(group))
         {
             let mesh = geometry.mesh(group);
             if mesh.count == 0 || group.instances.is_empty() {
@@ -1638,6 +1641,7 @@ mod tests {
                 lod_bounds: None,
                 occluder_hint: Default::default(),
                 instances,
+                casts_shadows: true,
             }
         };
 
@@ -2068,6 +2072,7 @@ mod tests {
                     lod_bounds: None,
                     occluder_hint: Default::default(),
                     instances: vec![make_instance(Mat4::IDENTITY, [1., 1., 1., 0.], pbr_w)],
+                    casts_shadows: true,
                 },
             ]
         };
@@ -2302,6 +2307,7 @@ mod tests {
                 lod_bounds: None,
                 occluder_hint: Default::default(),
                 instances: vec![floor_inst],
+                casts_shadows: true,
             },
             DrawGroup {
                 alpha_mode: AlphaMode::Opaque,
@@ -2322,6 +2328,7 @@ mod tests {
                 lod_bounds: None,
                 occluder_hint: Default::default(),
                 instances: vec![skinned_inst],
+                casts_shadows: true,
             },
         ];
 

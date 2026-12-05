@@ -1417,6 +1417,7 @@ mod tests {
                 range: 0..count,
                 visible_range: 0..count,
                 instances,
+                casts_shadows: true,
             }
         };
         let render = |resources: &mut egui_wgpu::CallbackResources,
@@ -1863,6 +1864,7 @@ mod tests {
                     pbr_params: [0., 1., 1., 1.],
                     pbr_maps: [0., 0., 0., -1.0],
                 }],
+                casts_shadows: true,
             }]
         };
         let mut render = |eye: Vec3,

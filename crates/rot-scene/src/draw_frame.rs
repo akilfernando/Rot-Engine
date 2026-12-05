@@ -29,6 +29,7 @@ pub struct LightRuntimeOverride {
 pub struct MeshRuntimeOverride {
     pub tint: Option<[f32; 4]>,
     pub enabled: Option<bool>,
+    pub cast_shadows: Option<crate::CastShadows>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -598,6 +599,7 @@ pub struct HierarchyDraw {
     skin_ranges: Arc<Vec<(u32, u32)>>,
     lod_rows: MeshLodRows,
     foliage_rows: FoliageRows,
+    shadow_rows: crate::ShadowCastRows,
 }
 
 /// Immutable LODs aligned with projected renderer rows. No vector is allocated
@@ -655,6 +657,7 @@ impl HierarchyDraw {
             skin_ranges: Arc::new(Vec::new()),
             lod_rows: MeshLodRows::default(),
             foliage_rows: FoliageRows::default(),
+            shadow_rows: Default::default(),
         }
     }
 
@@ -702,6 +705,10 @@ impl HierarchyDraw {
         self.foliage_rows.as_slice()
     }
 
+    pub fn shadow_rows(&self) -> &crate::ShadowCastRows {
+        &self.shadow_rows
+    }
+
     /// Construct prepared draw rows, lighting and resolved player view directly for a component frame.
     pub fn from_component_frame(
         matrices: Vec<Mat4>,
@@ -719,6 +726,7 @@ impl HierarchyDraw {
             skin_ranges: Arc::new(Vec::new()),
             lod_rows: MeshLodRows::default(),
             foliage_rows: FoliageRows::default(),
+            shadow_rows: Default::default(),
         }
     }
 
@@ -743,7 +751,14 @@ impl HierarchyDraw {
             skin_ranges: Arc::new(skin_ranges),
             lod_rows,
             foliage_rows,
+            shadow_rows: Default::default(),
         }
+    }
+
+    /// Rows that do not cast, or cast without being drawn.
+    pub fn with_shadow_rows(mut self, rows: crate::ShadowCastRows) -> Self {
+        self.shadow_rows = rows;
+        self
     }
 
     /// Leaf commits update only the validated changed matrices and light poses.
@@ -886,6 +901,8 @@ pub struct ComponentDrawPlan {
     draw_skins: Vec<Option<usize>>,
     lod_rows: MeshLodRows,
     foliage_rows: FoliageRows,
+    /// Renderer rows that do not cast or are not drawn; empty at defaults.
+    shadow_rows: crate::ShadowCastRows,
     skin_bindings: Vec<SkinBinding>,
     light_owners: Vec<LightOwner>,
     probe_owners: Vec<(usize, usize, bool)>,
@@ -1033,6 +1050,7 @@ impl ComponentDrawPlan {
         let mut draw_component_ids = Vec::new();
         let mut draw_skins = Vec::new();
         let mut lod_rows = Vec::new();
+        let mut shadow_rows = Vec::new();
         let mut skin_bindings = Vec::new();
         let mut light_owners = Vec::new();
         let mut probe_owners = Vec::new();
@@ -1152,10 +1170,16 @@ impl ComponentDrawPlan {
                         tint,
                         material,
                         lod_levels,
+                        cast_shadows,
                     } => {
                         let mut draw = Object::cube(object.id.clone(), Some(object.name.clone()));
                         draw.transform = object.transform.clone();
                         draw.color = *tint;
+                        crate::ShadowCastRows::set_row(
+                            &mut shadow_rows,
+                            base.objects.len(),
+                            *cast_shadows,
+                        );
                         draw.material.clone_from(material);
                         match geometry {
                             Geometry::Cube => {}
@@ -1383,6 +1407,7 @@ impl ComponentDrawPlan {
             draw_skins,
             lod_rows: MeshLodRows::new(lod_rows),
             foliage_rows: FoliageRows::new(foliage_rows),
+            shadow_rows: crate::ShadowCastRows::new(shadow_rows),
             skin_bindings,
             light_owners,
             probe_owners,
@@ -1631,11 +1656,12 @@ impl ComponentDrawPlan {
         } else {
             Vec::new()
         };
-        let (draw_scene, matrices, lod_rows, foliage_rows) = if needs_mesh_scene {
+        let (draw_scene, matrices, lod_rows, foliage_rows, shadow_rows) = if needs_mesh_scene {
             let mut custom_scene = (*self.base_scene).clone();
             let mut kept_objects = Vec::with_capacity(self.draw_owners.len());
             let mut matrices = Vec::with_capacity(self.draw_owners.len());
             let mut lod_rows = Vec::new();
+            let mut shadow_rows = Vec::new();
             let mut foliage_rows = Vec::new();
             let base_foliage = self.foliage_rows.as_slice();
             let first_foliage = self.draw_owners.len() - base_foliage.len();
@@ -1666,6 +1692,13 @@ impl ComponentDrawPlan {
                 if let Some(levels) = self.lod_rows.row(slot) {
                     MeshLodRows::set_row(&mut lod_rows, kept_objects.len(), Arc::clone(levels));
                 }
+                crate::ShadowCastRows::set_row(
+                    &mut shadow_rows,
+                    kept_objects.len(),
+                    mesh_ov
+                        .and_then(|ov| ov.cast_shadows)
+                        .unwrap_or_else(|| self.shadow_rows.row(slot)),
+                );
                 if slot >= first_foliage {
                     foliage_rows.push(base_foliage[slot - first_foliage].clone());
                 }
@@ -1691,6 +1724,7 @@ impl ComponentDrawPlan {
                 matrices,
                 MeshLodRows::new(lod_rows),
                 FoliageRows::new(foliage_rows),
+                crate::ShadowCastRows::new(shadow_rows),
             )
         } else {
             let mut matrices = Vec::with_capacity(self.draw_owners.len());
@@ -1715,6 +1749,7 @@ impl ComponentDrawPlan {
                 matrices,
                 self.lod_rows.clone(),
                 self.foliage_rows.clone(),
+                self.shadow_rows.clone(),
             )
         };
 
@@ -1773,20 +1808,23 @@ impl ComponentDrawPlan {
         self.frame_camera_outputs(
             SceneDrawFrame::component_frame(
                 draw_scene,
-                Arc::new(self.attach_probes(
-                    HierarchyDraw::from_component_frame_with_skins(
-                        matrices,
-                        skin_matrices,
-                        skin_ranges,
-                        Arc::new(lighting),
-                        player_view,
-                        lod_rows,
-                        foliage_rows,
+                Arc::new(
+                    self.attach_probes(
+                        HierarchyDraw::from_component_frame_with_skins(
+                            matrices,
+                            skin_matrices,
+                            skin_ranges,
+                            Arc::new(lighting),
+                            player_view,
+                            lod_rows,
+                            foliage_rows,
+                        )
+                        .with_shadow_rows(shadow_rows),
+                        scene,
+                        world,
+                        Some(effective),
                     ),
-                    scene,
-                    world,
-                    Some(effective),
-                )),
+                ),
                 transform_camera,
             )
             .with_active_camera(self.active_camera.clone())
@@ -1865,20 +1903,23 @@ impl ComponentDrawPlan {
         self.frame_camera_outputs(
             SceneDrawFrame::component_frame(
                 Arc::clone(&self.base_scene),
-                Arc::new(self.attach_probes(
-                    HierarchyDraw::from_component_frame_with_skins(
-                        matrices,
-                        skin_matrices,
-                        skin_ranges,
-                        Arc::new(lighting),
-                        player_view,
-                        self.lod_rows.clone(),
-                        self.foliage_rows.clone(),
+                Arc::new(
+                    self.attach_probes(
+                        HierarchyDraw::from_component_frame_with_skins(
+                            matrices,
+                            skin_matrices,
+                            skin_ranges,
+                            Arc::new(lighting),
+                            player_view,
+                            self.lod_rows.clone(),
+                            self.foliage_rows.clone(),
+                        )
+                        .with_shadow_rows(self.shadow_rows.clone()),
+                        scene,
+                        world,
+                        None,
                     ),
-                    scene,
-                    world,
-                    None,
-                )),
+                ),
                 transform_camera,
             )
             .with_active_camera(self.active_camera.clone())
@@ -2001,6 +2042,7 @@ mod tests {
                 tint: [1.; 4],
                 material: None,
                 lod_levels: vec![lod.clone()],
+                cast_shadows: Default::default(),
             },
         });
         let old_profile = serde_json::to_value(&scene.objects[0].components[0]).unwrap();
@@ -2028,6 +2070,7 @@ mod tests {
             MeshRuntimeOverride {
                 enabled: Some(false),
                 tint: None,
+                cast_shadows: Default::default(),
             },
         );
         let frame = plan
@@ -2109,6 +2152,7 @@ mod tests {
                         tint: [1.0; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 }],
             ),
@@ -2424,6 +2468,7 @@ mod tests {
                             tint: [1.0; 4],
                             material: None,
                             lod_levels: Vec::new(),
+                            cast_shadows: Default::default(),
                         },
                     },
                 ],

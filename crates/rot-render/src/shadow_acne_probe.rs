@@ -69,6 +69,7 @@ fn measure(
                 instance(Vec3::new(20.0, 0.1, 20.0), Vec3::new(0.0, -0.05, 0.0)),
                 instance(Vec3::ONE, Vec3::new(0.0, 0.5, 0.0)),
             ],
+            casts_shadows: true,
         }]
     };
     let eye = case.eye;

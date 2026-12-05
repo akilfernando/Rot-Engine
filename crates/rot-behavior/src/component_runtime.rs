@@ -6839,6 +6839,7 @@ mod tests {
                 tint: [1.0; 4],
                 material: None,
                 lod_levels: Vec::new(),
+                cast_shadows: Default::default(),
             },
         };
         add_test_object(&mut scene, "visible-child", Some("template"), vec![mesh]);
@@ -7062,6 +7063,7 @@ mod tests {
                         tint: [1.0; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 },
             ],
@@ -7296,6 +7298,7 @@ mod tests {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cast_shadows: Default::default(),
                 },
             }],
         );
@@ -7657,6 +7660,7 @@ mod tests {
                         tint: [1.; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 },
                 ComponentInstance {
@@ -7698,6 +7702,7 @@ mod tests {
                         tint: [0.5, 0.5, 1., 1.],
                         material: None,
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 },
                 ComponentInstance {
@@ -7776,6 +7781,7 @@ mod tests {
                         tint: [1.; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 },
                 ComponentInstance {
@@ -7850,6 +7856,7 @@ mod tests {
                     tint: [1.; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cast_shadows: Default::default(),
                 },
             }],
         });
@@ -7890,6 +7897,7 @@ mod tests {
                         tint: [1.; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 },
                 ComponentInstance {
@@ -7900,6 +7908,7 @@ mod tests {
                         tint: [0.5, 0.5, 0.5, 1.],
                         material: None,
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 },
                 ComponentInstance {
@@ -8060,6 +8069,7 @@ mod tests {
                     tint: [1.; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cast_shadows: Default::default(),
                 },
             }],
         });
@@ -8081,6 +8091,7 @@ mod tests {
                         tint: [1.; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 },
                 ComponentInstance {
@@ -8119,6 +8130,7 @@ mod tests {
                         tint: [1.; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 }],
             });
@@ -8188,6 +8200,7 @@ mod tests {
                         tint: [1.; 4],
                         material: None,
                         lod_levels: Vec::new(),
+                        cast_shadows: Default::default(),
                     },
                 }],
             })

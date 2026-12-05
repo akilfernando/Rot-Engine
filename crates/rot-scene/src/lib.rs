@@ -86,6 +86,8 @@ pub mod net_sync;
 pub mod particles;
 pub mod post_effects;
 pub mod quality;
+pub mod shadows;
+pub use shadows::{CastShadows, ShadowCastRows};
 pub mod sprite;
 pub mod tilemap;
 pub mod timeline;

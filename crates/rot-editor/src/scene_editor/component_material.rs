@@ -2778,6 +2778,7 @@ mod tests {
                 tint: [0.2, 0.4, 0.6, 1.],
                 material: Some("varnish".into()),
                 lod_levels: Vec::new(),
+                cast_shadows: Default::default(),
             },
         });
         let path = root.join("studio.scene.json");
@@ -2888,6 +2889,7 @@ mod tests {
                 tint: [0.1, 0.2, 0.3, 1.0],
                 material: None,
                 lod_levels: Vec::new(),
+                cast_shadows: Default::default(),
             },
         });
         scene.save_new(&path).unwrap();

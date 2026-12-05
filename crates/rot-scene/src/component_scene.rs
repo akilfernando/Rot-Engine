@@ -770,6 +770,7 @@ impl ComponentScene {
                         tint,
                         material,
                         lod_levels,
+                        cast_shadows: _,
                     } => {
                         if !tint.iter().all(|value| (0.0..=1.0).contains(value)) {
                             return Err(SceneError::Invalid(format!(
@@ -1189,6 +1190,7 @@ impl ComponentScene {
                     tint: object.color,
                     material: object.material.clone(),
                     lod_levels: Vec::new(),
+                    cast_shadows: Default::default(),
                 },
             }];
             if let Some(collider) = object.collider {
@@ -2362,6 +2364,9 @@ pub enum Component {
         material: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         lod_levels: Vec<MeshLodLevel>,
+        /// Whether it casts a shadow and whether it is drawn.
+        #[serde(default, skip_serializing_if = "crate::CastShadows::is_on")]
+        cast_shadows: crate::CastShadows,
     },
     Light {
         color: [f32; 3],
@@ -4562,6 +4567,7 @@ mod tests {
                 tint: [0.25, 0.5, 1.0, 1.0],
                 material: None,
                 lod_levels: Vec::new(),
+                cast_shadows: Default::default(),
             },
         });
         cube.components.push(ComponentInstance {
@@ -5127,6 +5133,7 @@ mod tests {
                             tint: [1.0, 1.0, 1.0, 1.0],
                             material: None,
                             lod_levels: Vec::new(),
+                            cast_shadows: Default::default(),
                         },
                     },
                     ComponentInstance {

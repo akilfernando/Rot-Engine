@@ -3405,6 +3405,16 @@ editor_text! {
     ProjectUsesOpenPrefabHover => "Open this prefab in Prefab Mode and select it.",
     ProjectUsesSelectAll => "Select All Instances",
     ProjectUsesSelectAllHover => "Select every instance of this prefab in the open scene.",
+    CastShadows => "Cast Shadows",
+    CastShadowsOn => "On",
+    CastShadowsOff => "Off",
+    CastShadowsOnly => "Shadows Only",
+    CastShadowsHint => "Shadows Only casts a shadow without drawing; Scene shows it when selected.",
+    ShadowSoftness => "Softness",
+    ShadowSoftnessHint => "0 is a sharp edge; 1 widens the edge filter to 4 shadow texels.",
+    ShadowDistance => "Shadow Distance",
+    ShadowDistanceAuto => "Automatic",
+    ShadowDistanceHint => "Sun shadows reach this far from the camera, in metres, and fade at the end.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

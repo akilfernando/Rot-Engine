@@ -40,6 +40,8 @@ pub struct ComponentPreview {
     locals: Vec<Option<DMat4>>,
     lod_rows: rot_scene::MeshLodRows,
     foliage_rows: rot_scene::foliage::FoliageRows,
+    /// Cast Shadows other than On, as in the Play draw plan.
+    shadow_rows: rot_scene::ShadowCastRows,
     skin: Option<Box<PreviewSkin>>,
     /// Sorted owner indices parallel to the enabled, bound probe descriptors.
     probe_owners: Vec<usize>,
@@ -368,6 +370,7 @@ impl ComponentPreview {
             sprites: self.sprites.as_deref(),
             matrices: Some(&self.matrices),
             lod_rows: (!self.lod_rows.is_empty()).then_some(&self.lod_rows),
+            shadow_rows: (!self.shadow_rows.is_empty()).then_some(&self.shadow_rows),
             foliage: self.foliage_rows.as_slice(),
             generated: &self.generated,
             skin_matrices: self.skin.as_deref().map_or(&[][..], |s| &s.skin_matrices),
@@ -686,6 +689,7 @@ pub fn project_editor_with_world(
     let mut matrices = Vec::new();
     let mut locals = Vec::new();
     let mut lod_rows = Vec::new();
+    let mut shadow_rows = Vec::new();
     let mut draw_skins = Vec::new();
     let mut skin_bindings = Vec::new();
     let mut probe_owners = Vec::new();
@@ -753,9 +757,15 @@ pub fn project_editor_with_world(
                     tint,
                     material,
                     lod_levels,
+                    cast_shadows,
                 } => {
                     let mut draw = Object::cube(object.id.clone(), Some(object.name.clone()));
                     draw.transform = object.transform.clone();
+                    rot_scene::ShadowCastRows::set_row(
+                        &mut shadow_rows,
+                        scene.objects.len(),
+                        *cast_shadows,
+                    );
                     matrices.push(draw_matrix(world[index], &object.id)?);
                     locals.push(None);
                     draw_skins.push(object_skin);
@@ -976,6 +986,7 @@ pub fn project_editor_with_world(
             locals,
             lod_rows: rot_scene::MeshLodRows::new(lod_rows),
             foliage_rows: rot_scene::foliage::FoliageRows::new(foliage_rows),
+            shadow_rows: rot_scene::ShadowCastRows::new(shadow_rows),
             skin,
             probe_owners,
             light_probe_owners,
@@ -1375,6 +1386,7 @@ mod tests {
             skin_matrices: &[],
             skin_ranges: &[],
             lod_rows: None,
+            shadow_rows: None,
             foliage: &[],
             generated: &rot_scene::tilemap::GeneratedMeshes::NONE,
             unpickable: None,
@@ -1528,6 +1540,7 @@ mod tests {
                             tint: [1.0; 4],
                             material: None,
                             lod_levels: Vec::new(),
+                            cast_shadows: Default::default(),
                         },
                     },
                     ComponentInstance {
@@ -1580,3 +1593,7 @@ mod tests {
 #[cfg(test)]
 #[path = "foliage_draw_tests.rs"]
 mod foliage_draw_tests;
+
+#[cfg(test)]
+#[path = "shadow_casting_tests.rs"]
+mod shadow_casting_tests;

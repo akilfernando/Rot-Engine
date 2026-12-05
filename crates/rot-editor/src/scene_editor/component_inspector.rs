@@ -145,6 +145,7 @@ impl AddComponent {
                     tint: [1.0; 4],
                     material: None,
                     lod_levels: Vec::new(),
+                    cast_shadows: Default::default(),
                 },
                 Self::Collider => Component::Collider {
                     role: ColliderRole::Blocker,
@@ -704,6 +705,7 @@ pub(super) fn components(
                 tint,
                 material,
                 lod_levels,
+                cast_shadows,
             } => {
                 if let Some(id) = mesh_fields(
                     ui,
@@ -768,6 +770,7 @@ pub(super) fn components(
                         *tint = color;
                     }
                 });
+                super::component_shadows::cast_shadows_field(ui, cast_shadows);
                 super::component_lod::fields(
                     ui,
                     geometry,
