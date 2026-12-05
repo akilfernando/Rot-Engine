@@ -90,12 +90,21 @@ fn instance_label(instance: &InstanceUse) -> String {
     text
 }
 
-fn instance_row(ui: &mut egui::Ui, instance: &InstanceUse, hover: Text) -> bool {
+/// An indented instance row. Outside the Find Uses window (the Delete and
+/// Apply All dialogs) it is text to read, not a control.
+fn instance_row(ui: &mut egui::Ui, instance: &InstanceUse, hover: Option<Text>) -> bool {
     ui.horizontal(|ui| {
         ui.add_space(crate::ui_kit::tokens::SPACE_L);
-        ui.selectable_label(false, instance_label(instance))
-            .on_hover_text(hover.plain())
-            .clicked()
+        match hover {
+            Some(hover) => ui
+                .selectable_label(false, instance_label(instance))
+                .on_hover_text(hover.plain())
+                .clicked(),
+            None => {
+                ui.label(instance_label(instance));
+                false
+            }
+        }
     })
     .inner
 }
@@ -190,7 +199,11 @@ impl Search {
                 pick = Some(Pick::OpenSceneUses);
             }
             for instance in &result.open_instances {
-                if instance_row(ui, instance, Text::ProjectUsesSelectHover) {
+                if instance_row(
+                    ui,
+                    instance,
+                    self.window.then_some(Text::ProjectUsesSelectHover),
+                ) {
                     pick = Some(Pick::SelectObject(instance.object.clone()));
                 }
             }
@@ -238,7 +251,7 @@ impl Search {
                         _ => Text::ProjectUsesOpenPrefabHover,
                     };
                     for instance in &row.instances {
-                        if instance_row(ui, instance, hover) {
+                        if instance_row(ui, instance, self.window.then_some(hover)) {
                             let (file, object) = (row.file.clone(), instance.object.clone());
                             pick = Some(match row.kind {
                                 FileKind::Scene => Pick::OpenSceneObject(file, object),

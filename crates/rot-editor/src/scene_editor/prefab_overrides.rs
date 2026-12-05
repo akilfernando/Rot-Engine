@@ -413,8 +413,13 @@ impl ComponentWorkspace {
             .show(ctx, |ui| {
                 ui.set_width((ctx.content_rect().width() - 48.0).clamp(260.0, 520.0));
                 kit::dialog_heading(ui, Text::PrefabApplyAllTitle.plain());
-                ui.label(
+                let effect = if draft.count == 1 {
+                    Text::PrefabApplyAllEffectOne
+                } else {
                     Text::PrefabApplyAllEffect
+                };
+                ui.label(
+                    effect
                         .plain()
                         .replace("{count}", &draft.count.to_string())
                         .replace("{prefab}", &draft.prefab),

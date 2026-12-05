@@ -3390,6 +3390,7 @@ editor_text! {
     PrefabFieldScript => "Script {name}",
     PrefabApplyAllTitle => "Apply All Overrides",
     PrefabApplyAllEffect => "Apply {count} values to {prefab}. These files use it:",
+    PrefabApplyAllEffectOne => "Apply 1 value to {prefab}. These files use it:",
     PrefabRevertAllHistory => "Revert All Overrides",
     ProjectUsesInside => "inside {prefab}",
     ProjectUsesSelectHover => "Select it in the open scene.",
