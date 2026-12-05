@@ -27,6 +27,7 @@ use std::{
     thread,
 };
 
+mod recording;
 mod scene_load;
 pub(crate) mod suite;
 
@@ -76,6 +77,7 @@ pub(super) struct Host {
     run_all_project: Option<Result<PathBuf, String>>,
     /// The open scene has unsaved changes, which a run does not test.
     scene_dirty: bool,
+    recording: recording::Recording,
 }
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
@@ -93,6 +95,9 @@ enum DialogAction {
     RunAll,
     Save,
     Cancel,
+    ArmRecording,
+    UseRecording,
+    DiscardRecording,
 }
 
 struct Job {
@@ -107,6 +112,7 @@ enum Completion {
     CapturedSceneLoad(CheckIdentity, check::ExpectedSceneLoad),
     Loaded(PlayCheck, Vec<u8>),
     Saved(PlayCheck, Vec<u8>),
+    RecordingVerified(recording::Verified),
     Ran(Report),
     Refused {
         status: &'static str,
@@ -121,6 +127,7 @@ enum Work {
     },
     Load,
     Save(Box<PlayCheck>, Option<Vec<u8>>),
+    VerifyRecording(recording::Verify),
     Run,
 }
 use super::script_prefab_assets::ScriptPrefabs;
@@ -384,6 +391,7 @@ impl Host {
             .ok_or("Play-check operation IDs exhausted")?;
         let kind = match &work {
             Work::Capture | Work::CaptureSceneLoad { .. } => "capture",
+            Work::VerifyRecording(_) => "verify recording",
             Work::Load => "load",
             Work::Save(..) => "save",
             Work::Run => "run",
@@ -466,6 +474,7 @@ impl Host {
             Ok(Completion::Loaded(case, bytes)) | Ok(Completion::Saved(case, bytes)) => {
                 receipt["case_name"] = json!(case.name);
                 if self.draft_path.as_ref() == Some(&job.path) {
+                    self.recording.replace_draft();
                     self.destination_file = case
                         .scene_load
                         .as_ref()
@@ -477,6 +486,14 @@ impl Host {
                     self.baseline = Some(bytes);
                 }
                 self.message = format!("Play check {} complete.", job.kind);
+            }
+            Ok(Completion::RecordingVerified(verified)) => {
+                if job.cancel.load(Ordering::Acquire) {
+                    self.message = Text::PlayCheckRecordingVerificationCancelled.plain().into();
+                    receipt["report"] = json!({"status":"cancelled","diagnostic":self.message});
+                } else {
+                    self.recording.verified = Some(verified);
+                }
             }
             Err(error) => {
                 self.message = error.chars().take(1024).collect();
@@ -654,6 +671,22 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
     }
     match work {
         Work::Capture => Ok(Completion::Captured(identity)),
+        Work::VerifyRecording(verified) => {
+            if verified.identity() != &identity {
+                return Err(Text::PlayCheckRecordingSourceChanged.plain().into());
+            }
+            snapshot
+                .saved
+                .with_verified_saved(|| ())
+                .map_err(|error| error.to_string())?;
+            if project.read_physics_settings().as_ref() != Ok(physics.as_ref()) {
+                return Err(Text::PlayCheckRecordingSourceChanged.plain().into());
+            }
+            Ok(Completion::RecordingVerified(recording::Verified {
+                action: verified,
+                physics,
+            }))
+        }
         Work::CaptureSceneLoad { .. } => {
             let load = load.expect("captured scene load");
             load.verify(&snapshot.saved, &resources, &identity, &physics)?;
@@ -996,6 +1029,10 @@ impl ComponentWorkspace {
         let mut host = std::mem::take(&mut self.play_checks);
         let (session, _) = self.play_check_workspace();
         host.scene_dirty = session.is_dirty();
+        host.recording.revision = session.revision();
+        let (can_arm, can_cancel) = self.play_recording_controls();
+        host.recording.can_arm = can_arm && !session.is_dirty();
+        host.recording.can_cancel_arm = can_cancel;
         host.run_all_project = Some(if self.play_check_blocked() {
             Err("Wait for content, save, open or close operations before a play check.".into())
         } else {
@@ -1018,6 +1055,7 @@ impl Host {
         self.open = true;
         self.page = Page::Results;
         if self.draft_path != path {
+            self.recording.replace_draft();
             self.draft = None;
             self.destination_file.clear();
             self.frame_page = 0;
@@ -1027,6 +1065,7 @@ impl Host {
         self.draft_path = path;
     }
     fn new_play_check(&mut self, path: Option<&std::path::Path>) {
+        self.recording.replace_draft();
         let identity = CheckIdentity {
             scene_sha256: String::new(),
             action_map_sha256: String::new(),
@@ -1197,6 +1236,56 @@ impl Host {
                                     );
                                 });
                                 ui.add_space(SPACE_M);
+                                ui.horizontal_wrapped(|ui| {
+                                    let status = self.recording.ready_status();
+                                    let ready = status.is_some();
+                                    if let Some(status) = status {
+                                        ui.label(status);
+                                        if ui
+                                            .add_enabled(
+                                                !busy,
+                                                egui::Button::new(
+                                                    Text::PlayCheckUseRecording.plain(),
+                                                ),
+                                            )
+                                            .clicked()
+                                        {
+                                            action = Some(DialogAction::UseRecording);
+                                        }
+                                    } else if !self.recording.active() {
+                                        let can_record = self.recording.can_arm
+                                            && !busy
+                                            && self.destination_file.is_empty()
+                                            && case.scene_load.is_none()
+                                            && !case.identity.scene_sha256.is_empty();
+                                        if ui
+                                            .add_enabled(
+                                                can_record,
+                                                egui::Button::new(
+                                                    Text::PlayCheckRecordInput.plain(),
+                                                ),
+                                            )
+                                            .on_disabled_hover_text(
+                                                Text::PlayCheckRecordingPrepare.plain(),
+                                            )
+                                            .clicked()
+                                        {
+                                            action = Some(DialogAction::ArmRecording);
+                                        }
+                                    }
+                                    if (self.recording.can_cancel_arm || ready)
+                                        && ui
+                                            .add_enabled(
+                                                !busy,
+                                                egui::Button::new(
+                                                    Text::PlayCheckDiscardRecording.plain(),
+                                                ),
+                                            )
+                                            .clicked()
+                                    {
+                                        action = Some(DialogAction::DiscardRecording);
+                                    }
+                                });
                                 egui::CollapsingHeader::new(
                                     egui::RichText::new(format!(
                                         "{} ({})",
@@ -1302,6 +1391,11 @@ impl Host {
             self.suite.cancel();
             return;
         }
+        if action == DialogAction::DiscardRecording {
+            self.recording.discard();
+            self.edit_message.clear();
+            return;
+        }
         if action == DialogAction::RunAll {
             self.page = Page::Results;
             self.showing_suite = true;
@@ -1332,12 +1426,19 @@ impl Host {
                     }
                 }
                 DialogAction::Capture => Work::Capture,
+                DialogAction::ArmRecording => {
+                    Work::VerifyRecording(self.verify_recording_arm(&snapshot)?)
+                }
+                DialogAction::UseRecording => Work::VerifyRecording(self.verify_recording_use()?),
                 DialogAction::Run => Work::Run,
                 DialogAction::Save => Work::Save(
                     Box::new(self.draft.clone().ok_or("Create or reopen a check first")?),
                     self.baseline.clone(),
                 ),
-                DialogAction::New | DialogAction::Cancel | DialogAction::RunAll => {
+                DialogAction::New
+                | DialogAction::Cancel
+                | DialogAction::RunAll
+                | DialogAction::DiscardRecording => {
                     unreachable!()
                 }
             };

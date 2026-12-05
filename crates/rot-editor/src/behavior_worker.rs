@@ -1,5 +1,8 @@
 //! One owning VM thread. Commands/acks are bounded; rendered frames coalesce.
 //! UI calls never wait for engine setup, evaluation, queue space or thread join.
+mod input_recording;
+use input_recording::InputRecording;
+pub(crate) use input_recording::{RecordedPlay, RecordingOutcome, RecordingProgress};
 mod scene_flow;
 use scene_flow::{handle_scene_request, transition_on_press};
 pub(super) use scene_flow::{PlayScenes, SceneVisit};
@@ -79,6 +82,7 @@ pub(super) struct Frame {
     pub resolved_transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
     pub state: Arc<rot_behavior::RuntimeState>,
     pub input: Option<Arc<LastConsumedInput>>,
+    pub recording: Option<RecordingProgress>,
     pub cursor: CursorSettings,
     pub ui_session: rot_scene::game_ui::UiSession,
     pub capture_active: bool,
@@ -242,6 +246,11 @@ pub(super) enum Command {
     Play {
         key: RunKey,
     },
+    RecordPlay {
+        key: RunKey,
+        case_bytes: usize,
+        expected_physics: Arc<rot_scene::physics_settings::PhysicsSettings>,
+    },
     Pause {
         key: RunKey,
     },
@@ -280,6 +289,7 @@ pub(super) enum Command {
     },
     Stop {
         key: RunKey,
+        recorded_run: Option<RunKey>,
     },
 }
 impl Command {
@@ -290,6 +300,7 @@ impl Command {
             Self::ResetComponent { key, .. }
             | Self::ReloadScript { key, .. }
             | Self::Play { key }
+            | Self::RecordPlay { key, .. }
             | Self::Pause { key }
             | Self::Step { key }
             | Self::ProgramStep { key, .. }
@@ -297,7 +308,7 @@ impl Command {
             | Self::GameUi { key, .. }
             | Self::Dispatch { key, .. }
             | Self::Invalidate { key }
-            | Self::Stop { key } => *key,
+            | Self::Stop { key, .. } => *key,
         }
     }
     fn operation(&self) -> Operation {
@@ -305,7 +316,7 @@ impl Command {
             #[cfg(test)]
             Self::Reset { .. } => Operation::Reset,
             Self::ResetComponent { .. } => Operation::Reset,
-            Self::Play { .. } => Operation::Play,
+            Self::Play { .. } | Self::RecordPlay { .. } => Operation::Play,
             Self::Pause { .. } => Operation::Pause,
             Self::Step { .. } | Self::ProgramStep { .. } => Operation::Step,
             Self::Dispatch { .. }
@@ -352,7 +363,7 @@ pub(super) enum Event {
         key: RunKey,
         state: State,
         last_good: Option<RunInfo>,
-        stop_output: Option<(Vec<rot_behavior::ScriptLog>, Option<Diagnostic>)>,
+        stop_output: Option<StopOutput>,
     },
     Error {
         key: RunKey,
@@ -366,6 +377,13 @@ pub(super) enum Event {
         message: &'static str,
         last_good: Option<RunInfo>,
     },
+}
+
+#[derive(Debug)]
+pub(super) struct StopOutput {
+    pub(super) logs: Vec<rot_behavior::ScriptLog>,
+    pub(super) diagnostic: Option<Diagnostic>,
+    pub(super) recording: Option<RecordedPlay>,
 }
 impl Event {
     pub fn key(&self) -> RunKey {
@@ -532,6 +550,8 @@ struct Shared {
     #[cfg(test)]
     admission_gate: Mutex<Option<TestGate>>,
     #[cfg(test)]
+    tick_commit_gate: Mutex<Option<TestGate>>,
+    #[cfg(test)]
     input_gate: Mutex<Option<TestGate>>,
     #[cfg(test)]
     hud_gate: Mutex<Option<TestGate>>,
@@ -674,6 +694,8 @@ impl Worker {
             park_gate: Mutex::new(None),
             #[cfg(test)]
             admission_gate: Mutex::new(None),
+            #[cfg(test)]
+            tick_commit_gate: Mutex::new(None),
             #[cfg(test)]
             input_gate: Mutex::new(None),
             #[cfg(test)]
@@ -1270,6 +1292,7 @@ impl Worker {
         &mut self,
         generation: u64,
         authored_revision: u64,
+        recorded_run: Option<RunKey>,
     ) -> Result<RunKey, RequestError> {
         let advanced = self.advance(generation, authored_revision);
         // Even identity exhaustion cannot prevent cancellation or hide authored display.
@@ -1279,7 +1302,7 @@ impl Worker {
         }
         self.wake();
         let key = advanced?;
-        self.try_request(Command::Stop { key })?;
+        self.try_request(Command::Stop { key, recorded_run })?;
         Ok(key)
     }
     #[cfg(test)]
@@ -1380,6 +1403,7 @@ struct Execution {
     playing: bool,
     due: Option<Instant>,
     last_input: Option<Arc<LastConsumedInput>>,
+    recording: Option<InputRecording>,
     published_queries: Option<Arc<[rot_behavior::QueryObservation]>>,
     script_profile: Option<Arc<PlayProfile>>,
     start_transition: Option<StartTransition>,
@@ -1398,6 +1422,12 @@ struct Execution {
     net: rot_app::NetDriver,
 }
 impl Execution {
+    fn interrupt_recording(&mut self, reason: &'static str) {
+        if let Some(recording) = &mut self.recording {
+            recording.interrupt(reason);
+        }
+    }
+
     fn visit_number(&self) -> Option<u64> {
         self.scene_visit.as_ref().map(|visit| visit.number)
     }
@@ -1496,9 +1526,16 @@ impl Execution {
         &mut self,
         shared: &Shared,
         key: RunKey,
-    ) -> Option<(Vec<rot_behavior::ScriptLog>, Option<Diagnostic>)> {
+        recording: Option<RecordedPlay>,
+    ) -> Option<StopOutput> {
         let visit = self.visit_number();
-        let (engine, runtime) = self.engine.as_mut().zip(self.runtime.as_ref())?;
+        let Some((engine, runtime)) = self.engine.as_mut().zip(self.runtime.as_ref()) else {
+            return recording.map(|recording| StopOutput {
+                logs: Vec::new(),
+                diagnostic: None,
+                recording: Some(recording),
+            });
+        };
         let (output, captured) = script_profile::measure(shared, engine, |engine| {
             Ok::<_, std::convert::Infallible>(engine.stop_components(runtime))
         });
@@ -1526,7 +1563,11 @@ impl Execution {
             }
         }
         self.flush_saves();
-        Some(output)
+        Some(StopOutput {
+            logs: output.0,
+            diagnostic: output.1,
+            recording,
+        })
     }
 
     fn publish_script_logs(&mut self, shared: &Shared, key: RunKey) {
@@ -1579,6 +1620,7 @@ impl Execution {
         self.ui_start = false;
         self.key = None;
         self.last_input = None;
+        self.recording = None;
         self.published_queries = None;
         self.script_profile = None;
         *shared.input.lock().unwrap_or_else(|p| p.into_inner()) = None;
@@ -1690,6 +1732,7 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             quality: Some(runtime.quality()),
             resolved_transform_camera: runtime.transform_camera(),
             input: execution.last_input.clone(),
+            recording: execution.recording.as_ref().map(InputRecording::progress),
             cursor: if runtime.ui_session().paused
                 || runtime.draw_frame().ui().is_some_and(|ui| ui.has_buttons())
             {
@@ -1751,6 +1794,7 @@ fn prepare_reset_engine(
     use std::ops::ControlFlow::{Break, Continue};
     let _ = shared.revoke_input(true);
     execution.start_transition = None;
+    execution.recording = None;
     execution.play_scenes = None;
     execution.scene_visit = None;
     execution.script_profile = None;
@@ -2138,6 +2182,7 @@ fn process(
                     if binding_command.is_some() {
                         commit_input_bindings(shared, key, input_epoch, None, binding_command);
                     }
+                    execution.interrupt_recording("A running script changed during recording.");
                     execution.publish_audio(shared, key);
                     frame(shared, execution, repaint, false);
                 } else {
@@ -2281,6 +2326,7 @@ fn process(
                 return None;
             }
             if matches!(result, Ok(HudActivationOutcome::Command(_))) {
+                execution.interrupt_recording("A HUD command changed the game during recording.");
                 frame(shared, execution, repaint, true);
             }
             terminal(result)
@@ -2334,6 +2380,7 @@ fn process(
             );
             match result {
                 Ok(receipt) if active(shared, key) && !shared.cancel.load(Ordering::SeqCst) => {
+                    execution.interrupt_recording("A command changed the game during recording.");
                     frame(shared, execution, repaint, true);
                     Some(Event::Command { key, receipt })
                 }
@@ -2382,6 +2429,7 @@ fn process(
             dispatch_game_ui(execution, shared, repaint, input, devices)
         }
         Command::Invalidate { .. } => {
+            execution.recording = None;
             let _ = shared.revoke_input(true);
             execution.playing = false;
             execution.due = None;
@@ -2394,8 +2442,16 @@ fn process(
                 stop_output: None,
             })
         }
-        Command::Stop { .. } => {
-            let stop_output = execution.finish_accepted_play(shared, key);
+        Command::Stop { recorded_run, .. } => {
+            let recording = execution.recording.take().and_then(|recording| {
+                let origin = recording.key;
+                (recorded_run == Some(origin)
+                    && execution.key == Some(origin)
+                    && key.generation == origin.generation
+                    && origin.reset_epoch.checked_add(1) == Some(key.reset_epoch))
+                .then(|| recording.finish())
+            });
+            let stop_output = execution.finish_accepted_play(shared, key, recording);
             execution.stop(shared);
             Some(Event::State {
                 key,
@@ -2499,7 +2555,10 @@ fn process(
             };
             step_with_admitted(execution, shared, repaint, admitted)
         }
-        Command::Play { .. } | Command::Pause { .. } | Command::Step { .. } => {
+        Command::Play { .. }
+        | Command::RecordPlay { .. }
+        | Command::Pause { .. }
+        | Command::Step { .. } => {
             if execution.key != Some(key)
                 || execution.runtime.is_none()
                 || shared.cancel.load(Ordering::SeqCst)
@@ -2513,6 +2572,32 @@ fn process(
             }
             match operation {
                 Operation::Play => {
+                    if let Command::RecordPlay {
+                        case_bytes,
+                        expected_physics,
+                        ..
+                    } = command
+                    {
+                        let runtime = execution.runtime.as_ref()?;
+                        if execution.playing
+                            || execution.recording.is_some()
+                            || runtime.tick() != 0
+                            || runtime.commit_revision() != 0
+                            || case_bytes > rot_behavior::play_check::MAX_CASE_BYTES
+                        {
+                            return Some(reject(execution, key, operation,
+                                "Recording requires a fresh Play run and a draft that fits the case limit."));
+                        }
+                        if runtime.physics_settings() != expected_physics.as_ref() {
+                            return Some(reject(
+                                execution,
+                                key,
+                                operation,
+                                "The Play run started with different physics settings from the check draft.",
+                            ));
+                        }
+                        execution.recording = Some(InputRecording::new(key, case_bytes));
+                    }
                     execution.audio.pause(false);
                     execution.publish_audio(shared, key);
                     if !execution.playing {
@@ -2714,7 +2799,7 @@ fn dispatch_game_ui(
     let effect = runtime.take_ui_effect();
     if effect.quit {
         execution.publish_script_logs(shared, key);
-        let stop_output = execution.finish_accepted_play(shared, key);
+        let stop_output = execution.finish_accepted_play(shared, key, None);
         execution.stop(shared);
         return Some(Event::State {
             key,
@@ -2737,6 +2822,7 @@ fn dispatch_game_ui(
     if let Some(request) = runtime.take_scene_request() {
         return handle_scene_request(execution, shared, repaint, request, None);
     }
+    execution.interrupt_recording("A Game UI action changed the game during recording.");
     execution.publish_audio(shared, key);
     frame(shared, execution, repaint, false);
     if effect.start && execution.start_transition.is_some() {
@@ -2832,7 +2918,12 @@ fn step_with_admitted(
     }
     match result {
         Ok(()) => {
+            #[cfg(test)]
+            test_gate(&shared.tick_commit_gate);
             let binding_command = execution.runtime.as_mut()?.take_binding_command();
+            let binding_changed = execution.recording.is_some()
+                && (admitted.devices.binding_change.is_some()
+                    || matches!(binding_command, Some(BindingCommand::Reset)));
             commit_input_bindings(
                 shared,
                 key,
@@ -2860,6 +2951,14 @@ fn step_with_admitted(
                 input_epoch: admitted.epoch,
                 origin: admitted.origin,
             };
+            if let Some(recording) = &mut execution.recording {
+                // The accepted tick commits to both the recording and last_input.
+                if binding_changed {
+                    recording.interrupt("The input bindings changed during recording.");
+                } else {
+                    recording.push(&admitted.frame);
+                }
+            }
             execution.last_input = Some(Arc::new(LastConsumedInput {
                 receipt,
                 frame: admitted.frame,
@@ -2896,6 +2995,7 @@ fn step_with_admitted(
             })
         }
         Err(diagnostic) => {
+            execution.interrupt_recording("A fixed tick failed during recording.");
             let _ = shared.revoke_input(true);
             execution.playing = false;
             execution.due = None;
@@ -2930,8 +3030,11 @@ fn apply_pending_physics_settings(
     let Some(runtime) = &mut execution.runtime else {
         return;
     };
-    runtime.set_physics_settings(pending.settings);
+    let changed = runtime.set_physics_settings(pending.settings);
     execution.physics_revision = Some(pending.revision);
+    if changed {
+        execution.interrupt_recording("The physics settings changed during recording.");
+    }
     frame(shared, execution, repaint, true);
 }
 
@@ -2979,6 +3082,8 @@ fn apply_pending_live_patch(
     match engine.apply_live_patch(runtime, &patch) {
         Ok(true) => {
             if active(shared, key) && !shared.cancel.load(Ordering::SeqCst) {
+                execution
+                    .interrupt_recording("A live scene edit changed the game during recording.");
                 execution.publish_audio(shared, key);
                 frame(shared, execution, repaint, false);
             }
@@ -3028,6 +3133,7 @@ fn run(
         playing: false,
         due: None,
         last_input: None,
+        recording: None,
         published_queries: None,
         script_profile: None,
         start_transition: None,
@@ -3419,7 +3525,7 @@ mod tests {
             wait_event(&worker, &pulses),
             Event::HudActivation { result: Err(_), .. }
         ));
-        let stopped = worker.stop_immediate(1, 0).unwrap();
+        let stopped = worker.stop_immediate(1, 0, None).unwrap();
         assert!(
             matches!(wait_event(&worker,&pulses),Event::State {key,state:State::Stopped,..} if key==stopped)
         );
@@ -3509,6 +3615,273 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn recording_collects_coalesced_ticks_across_pause_and_resume() {
+        let (mut worker, pulses) = worker(Limits {
+            fixed_dt: 0.001,
+            ..Limits::default()
+        });
+        let (scene, authoring) = fixture(false);
+        let key = reset(&mut worker, &pulses, 1, scene, authoring);
+        worker
+            .try_request(Command::RecordPlay {
+                key,
+                case_bytes: 100,
+                expected_physics: Default::default(),
+            })
+            .unwrap();
+        assert!(matches!(
+            wait_event(&worker, &pulses),
+            Event::State {
+                state: State::Playing,
+                ..
+            }
+        ));
+        let pause_after = |minimum| {
+            let until = Instant::now() + Duration::from_secs(5);
+            while worker
+                .last_good_frame()
+                .is_none_or(|frame| frame.tick < minimum)
+            {
+                pulses
+                    .recv_timeout(until.saturating_duration_since(Instant::now()))
+                    .unwrap();
+            }
+            worker.try_request(Command::Pause { key }).unwrap();
+            let Event::State {
+                state: State::Paused,
+                last_good: Some(info),
+                ..
+            } = wait_event(&worker, &pulses)
+            else {
+                panic!("expected the acknowledged pause");
+            };
+            info.tick
+        };
+        let paused_at = pause_after(3);
+        worker.try_request(Command::Play { key }).unwrap();
+        assert!(matches!(
+            wait_event(&worker, &pulses),
+            Event::State {
+                state: State::Playing,
+                ..
+            }
+        ));
+        let final_tick = pause_after(paused_at + 3);
+        let frame = worker.take_latest().unwrap();
+        assert_eq!(frame.tick, final_tick);
+        assert!(worker.take_latest().is_none());
+        assert_eq!(
+            frame.recording,
+            Some(RecordingProgress::Recording {
+                frames: final_tick as usize
+            })
+        );
+
+        let stop_key = worker.stop_immediate(1, 0, Some(key)).unwrap();
+        let Event::State {
+            key: stopped,
+            state: State::Stopped,
+            stop_output: Some(output),
+            ..
+        } = wait_event(&worker, &pulses)
+        else {
+            panic!("expected the acknowledged stop");
+        };
+        assert_eq!(stopped, stop_key);
+        let recorded = output.recording.unwrap();
+        assert_eq!(recorded.key, key);
+        let RecordingOutcome::Captured {
+            frames,
+            limit_reached: false,
+        } = recorded.outcome
+        else {
+            panic!("expected the complete recording");
+        };
+        assert_eq!(frames, vec![ActionFrame::default(); final_tick as usize]);
+        close(&mut worker);
+    }
+
+    #[test]
+    fn recording_handoff_rejects_failed_ticks_and_another_runs_stop() {
+        let (mut worker, pulses) = worker(Limits::default());
+        let (scene, broken) = fixture(true);
+        let first = reset(&mut worker, &pulses, 1, scene.clone(), broken);
+        worker
+            .try_request(Command::RecordPlay {
+                key: first,
+                case_bytes: 100,
+                expected_physics: Default::default(),
+            })
+            .unwrap();
+        assert!(matches!(
+            wait_event(&worker, &pulses),
+            Event::State {
+                state: State::Playing,
+                ..
+            }
+        ));
+        assert!(matches!(
+            wait_event(&worker, &pulses),
+            Event::Error {
+                operation: Operation::Step,
+                ..
+            }
+        ));
+        worker.stop_immediate(1, 0, Some(first)).unwrap();
+        assert!(matches!(wait_event(&worker, &pulses), Event::State {
+            state: State::Stopped,
+            stop_output: Some(StopOutput { recording: Some(RecordedPlay {
+                key, outcome: RecordingOutcome::Interrupted("A fixed tick failed during recording.")
+            }), .. }), ..
+        } if key == first));
+
+        let (_, healthy) = fixture(false);
+        let second = reset(&mut worker, &pulses, 1, scene, healthy);
+        worker
+            .try_request(Command::RecordPlay {
+                key: second,
+                case_bytes: 100,
+                expected_physics: Default::default(),
+            })
+            .unwrap();
+        assert!(matches!(
+            wait_event(&worker, &pulses),
+            Event::State {
+                state: State::Playing,
+                ..
+            }
+        ));
+        worker.stop_immediate(1, 0, Some(first)).unwrap();
+        assert!(matches!(
+            wait_event(&worker, &pulses),
+            Event::State {
+                state: State::Stopped,
+                stop_output: Some(StopOutput {
+                    recording: None,
+                    ..
+                }),
+                ..
+            }
+        ));
+        close(&mut worker);
+    }
+
+    #[test]
+    fn recording_stop_wins_before_an_in_flight_tick_commits() {
+        let (mut worker, pulses) = worker(Limits::default());
+        let (scene, authoring) = fixture(false);
+        let key = reset(&mut worker, &pulses, 1, scene, authoring);
+        let (entered, release) = gate(&worker.shared.admission_gate);
+        worker
+            .try_request(Command::RecordPlay {
+                key,
+                case_bytes: 100,
+                expected_physics: Default::default(),
+            })
+            .unwrap();
+        entered.recv_timeout(Duration::from_secs(5)).unwrap();
+        let stop_key = worker.stop_immediate(1, 0, Some(key)).unwrap();
+        release.send(()).unwrap();
+        assert!(matches!(wait_event(&worker, &pulses), Event::State {
+            key: stopped, state: State::Stopped,
+            stop_output: Some(StopOutput { recording: Some(RecordedPlay {
+                outcome: RecordingOutcome::Interrupted("No input ticks were recorded."), ..
+            }), .. }), ..
+        } if stopped == stop_key));
+        close(&mut worker);
+    }
+
+    #[test]
+    fn recording_stop_includes_a_tick_accepted_before_stop() {
+        let (mut worker, pulses) = worker(Limits::default());
+        let (scene, authoring) = fixture(false);
+        let key = reset(&mut worker, &pulses, 1, scene, authoring);
+        let (entered, release) = gate(&worker.shared.tick_commit_gate);
+        worker
+            .try_request(Command::RecordPlay {
+                key,
+                case_bytes: 100,
+                expected_physics: Default::default(),
+            })
+            .unwrap();
+        entered.recv_timeout(Duration::from_secs(5)).unwrap();
+        let stop_key = worker.stop_immediate(1, 0, Some(key)).unwrap();
+        release.send(()).unwrap();
+        let Event::State {
+            key: stopped,
+            state: State::Stopped,
+            stop_output: Some(output),
+            ..
+        } = wait_event(&worker, &pulses)
+        else {
+            panic!("expected the acknowledged stop");
+        };
+        assert_eq!(stopped, stop_key);
+        let recorded = output.recording.unwrap();
+        assert_eq!(recorded.key, key);
+        let RecordingOutcome::Captured {
+            frames,
+            limit_reached: false,
+        } = recorded.outcome
+        else {
+            panic!("expected the recording to contain the accepted tick");
+        };
+        assert_eq!(frames, vec![ActionFrame::default()]);
+        close(&mut worker);
+    }
+
+    #[test]
+    fn recording_rejects_physics_superseded_at_reset() {
+        let (mut worker, pulses) = worker(Limits::default());
+        let session = rot_scene::Session::new(Scene::empty("recording-physics")).unwrap();
+        let scene = Arc::new(ComponentScene::from_legacy(&session).unwrap());
+        let key = worker.advance(1, 0).unwrap();
+        let expected = Arc::new(rot_scene::physics_settings::PhysicsSettings::default());
+        let mut queued = expected.as_ref().clone();
+        queued.set_layer_name(31, Some("Obstacle".into())).unwrap();
+        assert!(worker.submit_physics_settings(key, 1, queued));
+        worker
+            .try_request(Command::ResetComponent {
+                key,
+                scene,
+                physics: Arc::clone(&expected),
+                meshes: Default::default(),
+                sounds: Default::default(),
+                clips: Default::default(),
+            })
+            .unwrap();
+        assert!(matches!(wait_event(&worker, &pulses), Event::Reset { .. }));
+        assert_eq!(worker.last_good_frame().unwrap().physics_revision, Some(1));
+        worker
+            .try_request(Command::RecordPlay {
+                key,
+                case_bytes: 100,
+                expected_physics: expected,
+            })
+            .unwrap();
+        assert!(matches!(
+            wait_event(&worker, &pulses),
+            Event::Rejected {
+                operation: Operation::Play,
+                message:
+                    "The Play run started with different physics settings from the check draft.",
+                last_good: Some(RunInfo { tick: 0, .. }),
+                ..
+            }
+        ));
+        worker.try_request(Command::Play { key }).unwrap();
+        assert!(matches!(
+            wait_event(&worker, &pulses),
+            Event::State {
+                state: State::Playing,
+                ..
+            }
+        ));
+        close(&mut worker);
+    }
+
     #[test]
     fn script_profile_keeps_aborted_command_separate_from_accepted_frame() {
         let (mut worker, pulses) = worker(Limits::default());
@@ -4862,14 +5235,17 @@ mod tests {
                             .try_send(Command::Invalidate { key })
                             .is_ok());
                     }
-                    let result = worker.stop_immediate(4, 0);
+                    let result = worker.stop_immediate(4, 0, None);
                     let current = worker.current_key();
                     assert!(worker.shared.cancel.load(Ordering::SeqCst));
                     if let Err(error) = result {
                         assert_eq!(error.kind, RequestErrorKind::Busy);
                         let until = Instant::now() + Duration::from_secs(5);
                         loop {
-                            match worker.try_request(Command::Stop { key: current }) {
+                            match worker.try_request(Command::Stop {
+                                key: current,
+                                recorded_run: None,
+                            }) {
                                 Ok(()) => break,
                                 Err(error) if error.kind == RequestErrorKind::Busy => {
                                     assert!(Instant::now() < until);
@@ -4947,7 +5323,7 @@ mod tests {
                 .kind,
             RequestErrorKind::Busy
         );
-        let stopped = worker.stop_immediate(2, 0).unwrap();
+        let stopped = worker.stop_immediate(2, 0, None).unwrap();
         assert!(worker.shared.cancel.load(Ordering::SeqCst));
         release.send(()).unwrap();
         assert!(
@@ -4984,7 +5360,13 @@ mod tests {
         }
         let key = worker.advance(4, 0).unwrap();
         assert_eq!(
-            worker.try_request(Command::Stop { key }).unwrap_err().kind,
+            worker
+                .try_request(Command::Stop {
+                    key,
+                    recorded_run: None
+                })
+                .unwrap_err()
+                .kind,
             RequestErrorKind::Busy
         );
         worker.request_shutdown().unwrap();
@@ -5006,7 +5388,7 @@ mod tests {
         worker
             .try_request(Command::Invalidate { key: stale })
             .unwrap();
-        let current = worker.stop_immediate(2, 0).unwrap();
+        let current = worker.stop_immediate(2, 0, None).unwrap();
         release.send(()).unwrap();
         // No poll_event (which wakes on consumed output), queue retry or other UI
         // action occurs before this direct receive observes the current ack.
@@ -5086,7 +5468,7 @@ mod tests {
         );
         assert!(worker.take_latest().is_none());
         assert_eq!(worker.last_good_frame().unwrap().key, repaired);
-        let stopped = worker.stop_immediate(8, 0).unwrap();
+        let stopped = worker.stop_immediate(8, 0, None).unwrap();
         assert!(
             matches!(wait_event(&worker,&pulses),Event::State{key,state:State::Stopped,last_good:None,..} if key==stopped)
         );
