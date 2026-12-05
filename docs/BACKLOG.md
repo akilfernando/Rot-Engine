@@ -65,6 +65,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-154](briefs/P5B-154.md) | Networking: a scene for every player, synced animation, messages to an object | Play | in progress — Opus helper, 2026-12-05 |
 | [P5B-155](briefs/P5B-155.md) | Foliage: draw distance with a fade, density by quality level, wind | World | in progress — Opus helper, 2026-12-05 |
+| [P5B-156](briefs/P5B-156.md) | Materials: swap and change a material from a script, preview while editing | Shaders | in progress — Opus helper, 2026-12-05 |
 
 ### Phase 5B — Production tools
 
