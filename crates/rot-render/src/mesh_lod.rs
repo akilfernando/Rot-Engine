@@ -262,6 +262,144 @@ pub(super) fn verify_vulkan(device: &wgpu::Device, queue: &wgpu::Queue) {
     }
 }
 
+/// The `auto-lod` sample: its rock model generates two LOD meshes on import,
+/// and the far rock draws fewer triangles than the near one on Vulkan.
+#[cfg(test)]
+pub(super) fn verify_sample(device: &wgpu::Device, queue: &wgpu::Queue) {
+    use crate::*;
+    use std::{fs, path::Path};
+
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/auto-lod");
+    let project = tempfile::tempdir().unwrap();
+    fs::create_dir(project.path().join("Assets")).unwrap();
+    for name in ["Rock.glb", "Rock.glb.rotmeta"] {
+        fs::copy(
+            sample.join("Assets").join(name),
+            project.path().join("Assets").join(name),
+        )
+        .unwrap();
+    }
+    let (store, issues) = rot_assets::AssetStore::open_project(project.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let meshes = store.mesh_snapshots();
+    let scene = rot_scene::component_scene::ComponentScene::read_json(
+        fs::File::open(sample.join("auto-lod.scene.json")).unwrap(),
+    )
+    .unwrap();
+    let frame =
+        rot_scene::ComponentDrawPlan::build_initial_frame(&scene, 0, &Default::default()).unwrap();
+    let rock = store
+        .model("lod-rock")
+        .unwrap()
+        .nodes
+        .values()
+        .find(|node| node.name == "Rock")
+        .unwrap();
+    let base = rock.mesh_id.clone().unwrap();
+    let coarsest = rock.lod_mesh_ids.last().unwrap().clone();
+    let triangles = |id: &str| meshes[id].indices.len() / 3;
+    assert!(triangles(&coarsest) * 3 < triangles(&base));
+
+    let context = egui::Context::default();
+    let mut resources = egui_wgpu::CallbackResources::default();
+    resources.insert(Resources::new(device, queue, COLOR, 1));
+    context
+        .run_pass(egui::RawInput::default(), |_| {})
+        .drop_without_applying_deltas();
+    material_probe::complete_submitted_assets(device, queue, &context, &mut resources);
+    let eye = Vec3::new(0., 1., 6.);
+    let projection = Mat4::perspective_rh(std::f32::consts::FRAC_PI_4, 256. / 192., 0.1, 200.);
+    let view = Mat4::look_at_rh(eye, Vec3::new(0., 0., -20.), Vec3::Y);
+    let vp = projection * view;
+    let result = build_draw_groups::<false>(
+        &DrawScene::from_frame(&frame),
+        frame.scene(),
+        &meshes,
+        &BTreeMap::new(),
+        &[],
+        false,
+        vp,
+        eye.extend(1.).to_array(),
+        false,
+    );
+    let drawn = |id: &str| {
+        result
+            .groups
+            .iter()
+            .filter(|group| group.key.as_deref() == Some(id))
+            .map(|group| group.visible_range.len())
+            .sum::<usize>()
+    };
+    // The near rock keeps the full mesh; the far rock uses LOD 2.
+    assert_eq!(drawn(&base), 1, "near rock");
+    assert_eq!(drawn(&coarsest), 1, "far rock");
+    assert_eq!(
+        result.triangles as usize,
+        triangles(&base) + triangles(&coarsest) + 12,
+        "rocks and the ground"
+    );
+    let callback = SceneCallback {
+        particles: None,
+        background: None,
+        skin_matrices: Vec::new(),
+        sky: None,
+        sky_image: None,
+        reflection_probes: Default::default(),
+        light_probes: Default::default(),
+        fog: None,
+        post_process: None,
+        post_extras: Default::default(),
+        shading_mode: ShadingMode::Lit,
+        screen_color: None,
+        inv_camera: vp.inverse().to_cols_array(),
+        show_editor_grid: false,
+        groups: result.groups,
+        camera: vp.to_cols_array(),
+        cluster_camera: ClusterCamera::default(),
+        camera_view: view.to_cols_array(),
+        camera_projection: projection.to_cols_array(),
+        camera_eye_mode: eye.extend(1.).to_array(),
+        display: rot_scene::DisplayProfile::LegacySdr,
+        lighting: PackedLighting::legacy(),
+        size: egui::vec2(256., 192.),
+        cpu_us: 0.,
+        culled_objects: result.culled_objects,
+        shadow: None,
+        context: context.clone(),
+        receipt: FrameReceipt::default(),
+        prepared: std::sync::atomic::AtomicBool::new(false),
+        debug_lines: None,
+        quality: Default::default(),
+        fixed_size: None,
+        shadow_distance: None,
+        wind: [0.0; 4],
+    };
+    let pixels = selection_probe::render(device, queue, &mut resources, &callback, COLOR);
+    let sample = |point: Vec3| {
+        let ndc = vp.project_point3(point);
+        let x = ((ndc.x + 1.) * 128.) as usize;
+        let y = ((1. - ndc.y) * 96.) as usize;
+        let at = (y * 256 + x) * 4;
+        [pixels[at], pixels[at + 1], pixels[at + 2]]
+    };
+    let background = sample(Vec3::new(0., 30., -150.));
+    for (name, centre) in [
+        ("near", Vec3::new(-1.2, 0., 0.)),
+        ("far", Vec3::new(4., 0., -60.)),
+    ] {
+        let rock = sample(centre);
+        let difference: i32 = rock
+            .iter()
+            .zip(background)
+            .map(|(a, b)| (i32::from(*a) - i32::from(b)).abs())
+            .sum();
+        assert!(
+            difference > 30,
+            "{name} rock not drawn: {rock:?} on {background:?}"
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -178,6 +178,15 @@ pub fn punctual_glb(edit: impl FnOnce(&mut serde_json::Value)) -> Vec<u8> {
 /// `Ball`, a smooth UV sphere of `rings` by `segments` with a UV seam, and
 /// `Tag`, one triangle beside it. Neither is skinned.
 pub fn sphere_glb(rings: usize, segments: usize) -> Vec<u8> {
+    sphere_model(rings, segments, true)
+}
+
+/// `Ball` alone: the model of the `auto-lod` sample.
+pub fn smooth_sphere_glb(rings: usize, segments: usize) -> Vec<u8> {
+    sphere_model(rings, segments, false)
+}
+
+fn sphere_model(rings: usize, segments: usize, tag: bool) -> Vec<u8> {
     let mut positions: Vec<f32> = Vec::new();
     let mut uvs: Vec<f32> = Vec::new();
     let mut push = |p: [f32; 3], uv: [f32; 2]| {
@@ -235,7 +244,7 @@ pub fn sphere_glb(rings: usize, segments: usize) -> Vec<u8> {
         view(indices.iter().flat_map(|i| i.to_le_bytes()).collect()),
         view(floats(&[0., 0., 0., 0.2, 0., 0., 0., 0.2, 0.])),
     ];
-    let document = json!({
+    let mut document = json!({
         "asset":{"version":"2.0"},
         "scenes":[{"nodes":[0,1]}],
         "nodes":[
@@ -258,6 +267,15 @@ pub fn sphere_glb(rings: usize, segments: usize) -> Vec<u8> {
             {"bufferView":4,"componentType":5126,"count":3,"type":"VEC3"},
         ],
     });
+    if !tag {
+        document["scenes"][0]["nodes"] = json!([0]);
+        document["nodes"].as_array_mut().unwrap().pop();
+        document["meshes"].as_array_mut().unwrap().pop();
+        document["accessors"].as_array_mut().unwrap().pop();
+        document["bufferViews"].as_array_mut().unwrap().pop();
+        bin.truncate(bin.len() - 36);
+        document["buffers"][0]["byteLength"] = json!(bin.len());
+    }
     pack_glb(&document, &bin)
 }
 

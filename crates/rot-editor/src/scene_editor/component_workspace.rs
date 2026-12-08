@@ -164,6 +164,9 @@ pub(super) mod component_sensor;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_import_scale.rs"]
 pub(super) mod component_import_scale;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_model_lods.rs"]
+pub(super) mod component_model_lods;
 #[cfg(target_os = "linux")]
 #[path = "component_project_uses.rs"]
 pub(super) mod component_project_uses;

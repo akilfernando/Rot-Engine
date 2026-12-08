@@ -208,3 +208,54 @@ fn simplify_speed() {
         );
     }
 }
+
+#[test]
+fn the_auto_lod_sample_generates_the_levels_its_scene_uses() {
+    let sample =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/auto-lod");
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("Assets")).unwrap();
+    for name in ["Rock.glb", "Rock.glb.rotmeta"] {
+        fs::copy(
+            sample.join("Assets").join(name),
+            dir.path().join("Assets").join(name),
+        )
+        .unwrap();
+    }
+    let (store, issues) = AssetStore::open_project(dir.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let model = store.model("lod-rock").unwrap();
+    assert_eq!(model.lods, [LodRatio(0.5), LodRatio(0.25)]);
+    assert!(model.warnings.is_empty(), "{:?}", model.warnings);
+    let rock = node(model, "Rock");
+    let base = rock.mesh_id.as_ref().unwrap();
+    assert_eq!(rock.lod_mesh_ids.len(), 2);
+    let counts: Vec<usize> = std::iter::once(base)
+        .chain(&rock.lod_mesh_ids)
+        .map(|id| triangle_count(store.mesh(id).unwrap()))
+        .collect();
+    assert!(
+        counts.windows(2).all(|pair| pair[1] < pair[0]),
+        "{counts:?}"
+    );
+    let scene: serde_json::Value =
+        serde_json::from_slice(&fs::read(sample.join("auto-lod.scene.json")).unwrap()).unwrap();
+    let renderers: Vec<_> = scene["scene"]["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|object| object["components"].as_array().unwrap())
+        .filter(|component| component["geometry"]["asset"].is_string())
+        .collect();
+    assert_eq!(renderers.len(), 2, "a near and a far rock");
+    for renderer in renderers {
+        assert_eq!(renderer["geometry"]["asset"], base.as_str());
+        let levels: Vec<_> = renderer["lod_levels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|level| level["geometry"]["asset"].as_str().unwrap())
+            .collect();
+        assert_eq!(levels, rock.lod_mesh_ids);
+    }
+}
