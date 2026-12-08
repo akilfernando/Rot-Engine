@@ -482,3 +482,8 @@ Post-processing,not verified,"Auto exposure when a Post Process Volume turns it 
 Post-processing,not verified,"SSAO and bloom passes run at intensity 0 at the far edge of a volume fade; cost not measured",P5B-165,small,open
 Post-processing,left out,"Ticking a Post Process Volume Override starts from the default value, not the scene's current one",P5B-165,small,open
 Post-processing,not verified,"Editing a Post Process Volume during Play (Play Values shows no volume fields)",P5B-165,small,open
+Editor shell,flaw,"An editor built before P5B-168 that rewrites layout.json drops the saved named layouts (the custom list); it reads by key, so nothing else is lost",P5B-168,small,open
+Editor shell,not verified,"A layout.json naming the Linux-only Agent panel, read by a Windows or macOS build: the tree fails to parse and the default loads with a warning",P5B-168,small,open
+Editor shell,not verified,"Scroll position across maximize and restore: the copy keeps tile ids so it should hold; only keyboard focus is checked in a test",P5B-168,small,open
+Editor shell,not verified,"Maximize through the Shift+Space shortcut in the real window: ui_drive's window has no OS focus, so only the in-process rig sends the shortcut",P5B-168,small,open
+Editor shell,not verified,"Layout menu and Save Layout dialog screenshots only at 1280x800 in Rot dark; 960x1080, UI scale 1.5 and Plain were not captured",P5B-168,small,open

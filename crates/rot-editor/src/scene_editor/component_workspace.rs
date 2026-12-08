@@ -717,6 +717,8 @@ pub(super) struct ComponentWorkspace {
     dock_borrowed: bool,
     /// Dock changes a pane asked for while `dock_ui` held the tree.
     dock_requests: Vec<component_dock::DockRequest>,
+    /// The maximized pane and the saved named layouts.
+    dock_layouts: component_dock::DockLayouts,
     dock_dragging: bool,
     closing_tabs: Vec<egui_tiles::TileId>,
     pane_focus: Option<(Pane, Option<u64>)>,
@@ -1097,6 +1099,7 @@ impl ComponentWorkspace {
             dock_dirty: false,
             dock_borrowed: false,
             dock_requests: Vec::new(),
+            dock_layouts: Default::default(),
             dock_dragging: false,
             closing_tabs: Vec::new(),
             pane_focus: None,
@@ -3323,6 +3326,10 @@ impl ComponentWorkspace {
             self.cycle_panel(ctx, action == Action::NextPanel);
             return;
         }
+        if action == Action::MaximizePanel {
+            self.toggle_maximize(Some(ctx));
+            return;
+        }
         #[cfg(target_os = "linux")]
         if action == Action::ImportAsset {
             if self.asset_picker.is_none()
@@ -3591,6 +3598,14 @@ impl ComponentWorkspace {
             }
             Action::ResetLayout => {
                 self.reset_layout();
+                return Handled::Done;
+            }
+            Action::SaveLayoutAs => {
+                self.begin_save_layout();
+                return Handled::Done;
+            }
+            Action::MaximizePanel => {
+                self.toggle_maximize(None);
                 return Handled::Done;
             }
             Action::FindContent => {
@@ -5269,6 +5284,7 @@ impl ComponentWorkspace {
             || self.open_path.is_some()
             || self.scene_picker.is_some()
             || self.new_scene.is_some()
+            || self.save_layout_open()
             || build_open
             || publishing
             || self.surface_edit_pending()
@@ -5425,6 +5441,8 @@ impl ComponentWorkspace {
                             | Action::ToggleScene
                             | Action::ToggleGame
                             | Action::SplitSceneAndGame
+                            | Action::MaximizePanel
+                            | Action::SaveLayoutAs
                             | Action::ToggleAssets
                             | Action::ToggleConsole
                             | Action::ToggleProfiler
@@ -5598,6 +5616,7 @@ impl ComponentWorkspace {
         if let Some(document) = self.show_new_scene(&ctx) {
             return Some(document);
         }
+        self.show_save_layout(&ctx, escape_pressed);
         if let Some(mut picker) = self.scene_picker.take() {
             picker.version_control = self.version_control.status().cloned();
             let dirty = self.session.is_dirty();
@@ -5780,6 +5799,7 @@ impl ComponentWorkspace {
                         || self.close_pending
                         || self.scene_picker.is_some()
                         || self.new_scene.is_some()
+                        || self.save_layout_open()
                         || self.project_settings.is_some()
                         || self.palette.is_some()
                         || self.runtime.input_owned(),

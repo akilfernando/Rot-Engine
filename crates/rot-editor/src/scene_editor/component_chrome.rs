@@ -282,6 +282,9 @@ impl ComponentWorkspace {
                     ui.separator();
                     self.menu_action(ui, Action::NextPanel);
                     self.menu_action(ui, Action::PreviousPanel);
+                    if self.maximize_menu_item(ui) {
+                        self.command_from_ui(ui.ctx(), Action::MaximizePanel);
+                    }
                     self.menu_action(ui, Action::FocusRuntime);
                     ui.separator();
                     #[cfg(any(unix, windows))]

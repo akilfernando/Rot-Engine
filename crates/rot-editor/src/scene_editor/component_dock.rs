@@ -7,6 +7,11 @@ use super::*;
 use egui_tiles::{Container, Linear, LinearDir, SimplificationOptions, Tile, TileId, Tiles, Tree};
 use std::path::{Path, PathBuf};
 
+#[path = "dock_layouts.rs"]
+mod dock_layouts;
+pub(super) use dock_layouts::DockLayouts;
+use dock_layouts::{shown_pane, NamedLayout};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Pane {
     Hierarchy,
@@ -129,6 +134,9 @@ pub(super) enum DockRequest {
     Switch(LayoutKind),
     Reset,
     SplitSceneAndGame,
+    Maximize(Pane),
+    Restore,
+    ApplySaved(usize),
 }
 
 /// The two layouts. Each keeps its own arrangement.
@@ -197,6 +205,8 @@ pub(super) struct SavedLayouts {
     pub(super) active: LayoutKind,
     pub(super) default: Tree<Pane>,
     pub(super) side_by_side: Tree<Pane>,
+    /// Named layouts saved with Save Layout As.
+    pub(super) custom: Vec<NamedLayout>,
     /// The file existed and was read.
     pub(super) loaded: bool,
 }
@@ -224,6 +234,7 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
         active: LayoutKind::Default,
         default: default_tree(),
         side_by_side: side_by_side_tree(),
+        custom: Vec::new(),
         loaded,
     };
     let Some(path) = path else {
@@ -245,33 +256,30 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
         .ok()
         .filter(|value| value["format"] == "rot-editor-layout" && value["version"] == 1);
     let tree = |kind: LayoutKind| {
-        value.as_ref().and_then(|value| {
-            serde_json::from_value::<Tree<Pane>>(value["layouts"][kind.key()].clone())
-                .ok()
-                .map(|mut tree| {
-                    for pane in [
-                        Pane::ScriptDebugger,
-                        Pane::Profiler,
-                        Pane::FrameDebugger,
-                        Pane::UndoHistory,
-                        Pane::Timeline,
-                        Pane::ScriptPanels,
-                        #[cfg(target_os = "linux")]
-                        Pane::Agent,
-                    ] {
-                        if tile_of(&tree, pane).is_none() {
-                            insert_hidden_pane(&mut tree, pane);
-                        }
-                    }
-                    tree
-                })
-                .filter(complete)
-        })
+        value
+            .as_ref()
+            .and_then(|value| repair_tree(&value["layouts"][kind.key()]))
     };
+    let (custom, damaged) = value
+        .as_ref()
+        .map(|value| dock_layouts::read_saved(&value["custom"]))
+        .unwrap_or_default();
+    let custom_warning = (damaged > 0).then(|| {
+        Text::LayoutSavedDamaged
+            .plain()
+            .replace("{count}", &damaged.to_string())
+    });
     let Some(default) = tree(LayoutKind::Default) else {
+        let warning = "The saved panel layout is damaged; using the default layout.";
         return (
-            fresh(false),
-            Some("The saved panel layout is damaged; using the default layout.".into()),
+            SavedLayouts {
+                custom,
+                ..fresh(false)
+            },
+            Some(match custom_warning {
+                Some(custom) => format!("{warning} {custom}"),
+                None => warning.into(),
+            }),
         );
     };
     let active = match value.as_ref().map(|value| value["active"].clone()) {
@@ -283,10 +291,36 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
             active,
             default,
             side_by_side: tree(LayoutKind::SideBySide).unwrap_or_else(side_by_side_tree),
+            custom,
             loaded: true,
         },
-        None,
+        custom_warning,
     )
+}
+
+/// A saved tree with any optional panel it lacks inserted hidden, or
+/// `None` when it is unreadable or lacks a panel.
+fn repair_tree(value: &serde_json::Value) -> Option<Tree<Pane>> {
+    serde_json::from_value::<Tree<Pane>>(value.clone())
+        .ok()
+        .map(|mut tree| {
+            for pane in [
+                Pane::ScriptDebugger,
+                Pane::Profiler,
+                Pane::FrameDebugger,
+                Pane::UndoHistory,
+                Pane::Timeline,
+                Pane::ScriptPanels,
+                #[cfg(target_os = "linux")]
+                Pane::Agent,
+            ] {
+                if tile_of(&tree, pane).is_none() {
+                    insert_hidden_pane(&mut tree, pane);
+                }
+            }
+            tree
+        })
+        .filter(complete)
 }
 
 /// Write both layouts by temporary file and rename.
@@ -295,13 +329,21 @@ fn save_layouts(
     active: LayoutKind,
     default: &Tree<Pane>,
     side_by_side: &Tree<Pane>,
+    custom: &[NamedLayout],
 ) -> std::io::Result<()> {
-    let value = serde_json::json!({
+    let mut value = serde_json::json!({
         "format": "rot-editor-layout",
         "version": 1,
         "active": active.key(),
         "layouts": { "default": default, "side_by_side": side_by_side },
     });
+    // Older editors read by key and ignore this one.
+    if !custom.is_empty() {
+        value["custom"] = custom
+            .iter()
+            .map(|layout| serde_json::json!({ "name": layout.name, "tree": layout.tree }))
+            .collect();
+    }
     let bytes = serde_json::to_vec_pretty(&value)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -571,6 +613,16 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
                 _ => {}
             }
         }
+        if let Some(Tile::Pane(pane)) = tiles.get(tile_id) {
+            let pane = *pane;
+            let editor = &mut *self.editor;
+            // A chosen tab is the pane in use, also when chosen by keyboard
+            // or a screen reader.
+            if response.clicked() {
+                editor.dock_layouts.recent = Some(pane);
+            }
+            response.context_menu(|ui| editor.tab_menu(ui, pane));
+        }
         response
     }
 
@@ -745,9 +797,11 @@ impl ComponentWorkspace {
         self.hierarchy_clipboard_focus = None;
         self.scene_clipboard_anchor = None;
         self.draw_camera_preview = draw_viewport;
+        // A pane maximized by hand wins over Maximize on Play.
+        let manual = self.dock_layouts.maximized(&tree);
         let maximized = self.game_should_maximize(&tree);
-        let scene_visible = !maximized && view_visible(&tree, Pane::Scene);
-        let game_visible = maximized || view_visible(&tree, Pane::Game);
+        let scene_visible = shown_pane(&tree, manual, maximized, Pane::Scene);
+        let game_visible = shown_pane(&tree, manual, maximized, Pane::Game);
         let viewport_ai = ai.map(|ai| {
             let target = if scene_visible {
                 rot_render::ViewKey::Scene
@@ -779,8 +833,13 @@ impl ComponentWorkspace {
                 .take()
                 .unwrap_or_else(maximized_game_tree)
         });
+        let mut pane_tree = manual.map(|pane| self.dock_layouts.take_tree(&tree, pane));
         let palette = editor_theme::colors(ui);
-        let tree_to_draw = game_tree.as_mut().unwrap_or(&mut tree);
+        let tree_to_draw = match (&mut pane_tree, &mut game_tree) {
+            (Some(pane_tree), _) => pane_tree,
+            (None, Some(game_tree)) => game_tree,
+            (None, None) => &mut tree,
+        };
         let tree_id = tree_to_draw.id();
         egui::CentralPanel::default()
             .frame(
@@ -796,7 +855,7 @@ impl ComponentWorkspace {
                         tree_id,
                         env,
                         draw_viewport,
-                        maximized,
+                        maximized: maximized || manual.is_some(),
                         viewport_ai,
                     },
                     ui,
@@ -812,6 +871,9 @@ impl ComponentWorkspace {
             }
             self.game_view.maximized = Some(game_tree);
         }
+        if let Some(pane_tree) = pane_tree {
+            self.dock_layouts.put_tree(pane_tree);
+        }
         self.dock = Some(tree);
         self.dock_borrowed = false;
         // Changes panes asked for while drawing; egui_tiles has finished
@@ -821,16 +883,11 @@ impl ComponentWorkspace {
             ui.ctx().request_repaint();
         }
         if !ui.ctx().will_discard() {
+            let shown = |pane| shown_pane(self.dock.as_ref().unwrap(), manual, maximized, pane);
             self.live_views.retain(|key| match key {
-                rot_render::ViewKey::Scene => {
-                    !maximized && view_visible(self.dock.as_ref().unwrap(), Pane::Scene)
-                }
-                rot_render::ViewKey::Game => {
-                    maximized || view_visible(self.dock.as_ref().unwrap(), Pane::Game)
-                }
-                rot_render::ViewKey::CameraPreview => {
-                    !maximized && view_visible(self.dock.as_ref().unwrap(), Pane::Inspector)
-                }
+                rot_render::ViewKey::Scene => shown(Pane::Scene),
+                rot_render::ViewKey::Game => shown(Pane::Game),
+                rot_render::ViewKey::CameraPreview => shown(Pane::Inspector),
                 // Pushed only while the material editor draws it.
                 rot_render::ViewKey::MaterialPreview => true,
             });
@@ -870,6 +927,7 @@ impl ComponentWorkspace {
         if !self.closing_tabs.is_empty() {
             ui.ctx().request_repaint();
         }
+        self.dock_layouts_frame(ui.ctx());
         if !ui.input(|input| input.pointer.any_down()) {
             self.flush_layout();
         }
@@ -926,6 +984,9 @@ impl ComponentWorkspace {
                 DockRequest::Switch(kind) => self.switch_layout(kind),
                 DockRequest::Reset => self.reset_layout(),
                 DockRequest::SplitSceneAndGame => self.split_scene_and_game(),
+                DockRequest::Maximize(pane) => self.maximize_pane(pane),
+                DockRequest::Restore => self.restore_pane(),
+                DockRequest::ApplySaved(index) => self.apply_saved_layout(index),
             }
         }
     }
@@ -944,6 +1005,7 @@ impl ComponentWorkspace {
         }
         self.layout_loaded = saved.loaded;
         self.active_layout = saved.active;
+        self.dock_layouts.loaded(saved.custom);
         let (active, other) = match saved.active {
             LayoutKind::Default => (saved.default, saved.side_by_side),
             LayoutKind::SideBySide => (saved.side_by_side, saved.default),
@@ -961,6 +1023,7 @@ impl ComponentWorkspace {
         if kind == self.active_layout {
             return;
         }
+        self.dock_layouts.clear_maximized();
         let play_view = self
             .runtime
             .in_play_mode()
@@ -1004,6 +1067,7 @@ impl ComponentWorkspace {
             && self.runtime.native_play_view()
             && self.runtime.debug_snapshot().is_none()
             && self.workspace.prefs.maximize_on_play
+            && self.dock_layouts.maximized(tree).is_none()
             && focused_view(tree, self.focused_view) == Pane::Game
     }
 
@@ -1020,6 +1084,9 @@ impl ComponentWorkspace {
         let Some(tree) = &self.dock else {
             return false;
         };
+        if let Some(maximized) = self.dock_layouts.maximized(tree) {
+            return maximized == pane;
+        }
         tile_of(tree, pane)
             .filter(|id| tree.is_visible(*id))
             .is_some_and(|tile| tree.active_tiles().contains(&tile))
@@ -1035,15 +1102,19 @@ impl ComponentWorkspace {
 
     #[cfg(target_os = "linux")]
     pub(super) fn agent_dock_displayed(&self) -> bool {
-        self.dock
-            .as_ref()
-            .is_some_and(|tree| !self.game_should_maximize(tree) && view_visible(tree, Pane::Agent))
+        self.pane_drawn(Pane::Agent)
     }
 
     pub(super) fn game_view_active(&self) -> bool {
-        self.dock.as_ref().is_some_and(|tree| {
-            self.game_should_maximize(tree) || focused_view(tree, self.focused_view) == Pane::Game
-        })
+        self.dock
+            .as_ref()
+            .is_some_and(|tree| match self.dock_layouts.maximized(tree) {
+                Some(pane) => pane == Pane::Game,
+                None => {
+                    self.game_should_maximize(tree)
+                        || focused_view(tree, self.focused_view) == Pane::Game
+                }
+            })
     }
 
     #[cfg(target_os = "linux")]
@@ -1069,6 +1140,9 @@ impl ComponentWorkspace {
             return;
         }
         self.ensure_dock();
+        if self.dock_layouts.maximized_pane() != Some(pane) {
+            self.dock_layouts.clear_maximized();
+        }
         let tree = self.dock.as_mut().unwrap();
         if let Some(tile) = tile_of(tree, pane) {
             tree.set_visible(tile, true);
@@ -1091,6 +1165,7 @@ impl ComponentWorkspace {
             self.frame_debugger.release();
         }
         self.ensure_dock();
+        self.dock_layouts.clear_maximized();
         let tree = self.dock.as_mut().unwrap();
         if let Some(tile) = tile_of(tree, pane) {
             tree.set_visible(tile, false);
@@ -1116,15 +1191,21 @@ impl ComponentWorkspace {
             return;
         }
         self.ensure_dock();
+        self.dock_layouts.clear_maximized();
         self.dock = Some(self.active_layout.tree());
         self.dock_dirty = true;
     }
 
-    /// Write layout.json if the layout changed.
+    /// Write layout.json if the layout changed. A maximized pane is never
+    /// saved, and the file waits until it is restored.
     pub(super) fn flush_layout(&mut self) {
-        if !self.dock_dirty {
+        if !self.dock_dirty || self.dock_layouts.maximized_pane().is_some() {
             return;
         }
+        self.write_layout();
+    }
+
+    fn write_layout(&mut self) {
         self.dock_dirty = false;
         let (Some(active), Some(path)) = (&self.dock, layout_path(self.workspace.state_path()))
         else {
@@ -1148,7 +1229,13 @@ impl ComponentWorkspace {
             LayoutKind::Default => (active, &other),
             LayoutKind::SideBySide => (&other, active),
         };
-        if let Err(error) = save_layouts(&path, self.active_layout, default, side_by_side) {
+        if let Err(error) = save_layouts(
+            &path,
+            self.active_layout,
+            default,
+            side_by_side,
+            &self.dock_layouts.saved,
+        ) {
             self.console.push(
                 crate::console::Level::Warning,
                 "Layout",
@@ -1160,13 +1247,8 @@ impl ComponentWorkspace {
     /// F6 / Shift+F6: the next visible dock in reading order, focusing the
     /// first control of its active tab.
     pub(super) fn cycle_panel(&mut self, ctx: &egui::Context, forward: bool) {
-        let Some(tree) = &self.dock else {
+        let Some(tree) = self.drawn_tree() else {
             return;
-        };
-        let tree = if self.game_should_maximize(tree) {
-            self.game_view.maximized.as_ref().unwrap_or(tree)
-        } else {
-            tree
         };
         let mut docks: Vec<(egui::Rect, Pane)> = tree
             .tiles
@@ -1302,7 +1384,25 @@ impl ComponentWorkspace {
                 ui.close();
             }
         }
+        let mut apply = None;
+        for (index, layout) in self.dock_layouts.saved.iter().enumerate() {
+            if index == 0 {
+                ui.separator();
+            }
+            if ui.button(&layout.name).clicked() {
+                apply = Some(index);
+                ui.close();
+            }
+        }
+        if let Some(index) = apply {
+            self.apply_saved_layout(index);
+        }
         ui.separator();
+        self.menu_action(ui, Action::SaveLayoutAs);
+        let delete = self.delete_layout_menu(ui);
+        if let Some(index) = delete {
+            self.delete_saved_layout(index);
+        }
         self.menu_action(ui, Action::ResetLayout);
     }
 
@@ -2400,6 +2500,10 @@ impl ComponentWorkspace {
 }
 
 #[cfg(test)]
+#[path = "dock_layouts_tests.rs"]
+mod dock_layouts_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use rot_scene::component_scene::{
@@ -2407,14 +2511,14 @@ mod tests {
     };
     use rot_scene::{Scene, Session, Transform};
 
-    struct Rig {
-        dir: tempfile::TempDir,
-        ctx: egui::Context,
-        time: f64,
+    pub(super) struct Rig {
+        pub(super) dir: tempfile::TempDir,
+        pub(super) ctx: egui::Context,
+        pub(super) time: f64,
     }
 
     impl Rig {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let ctx = egui::Context::default();
             crate::editor_theme::configure(&ctx);
             Self {
@@ -2424,11 +2528,11 @@ mod tests {
             }
         }
 
-        fn state(&self) -> PathBuf {
+        pub(super) fn state(&self) -> PathBuf {
             self.dir.path().join("editor.json")
         }
 
-        fn editor_with(&self, scene: ComponentScene) -> ComponentWorkspace {
+        pub(super) fn editor_with(&self, scene: ComponentScene) -> ComponentWorkspace {
             let path = self.dir.path().join("scene.scene.json");
             let _ = std::fs::remove_file(&path);
             scene.save_new(&path).unwrap();
@@ -2438,7 +2542,7 @@ mod tests {
             editor
         }
 
-        fn editor(&self) -> ComponentWorkspace {
+        pub(super) fn editor(&self) -> ComponentWorkspace {
             self.editor_with(
                 ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap(),
             )
@@ -2467,12 +2571,12 @@ mod tests {
             output.textures_delta.clear();
         }
 
-        fn frame(&mut self, editor: &mut ComponentWorkspace, events: Vec<egui::Event>) {
+        pub(super) fn frame(&mut self, editor: &mut ComponentWorkspace, events: Vec<egui::Event>) {
             self.frame_at(editor, egui::vec2(1280.0, 800.0), true, events);
         }
     }
 
-    fn pane_rect(editor: &ComponentWorkspace, pane: Pane) -> egui::Rect {
+    pub(super) fn pane_rect(editor: &ComponentWorkspace, pane: Pane) -> egui::Rect {
         let tree = editor.dock.as_ref().unwrap();
         tree.tiles.rect(tile_of(tree, pane).unwrap()).unwrap()
     }
@@ -2482,7 +2586,7 @@ mod tests {
         tree.tiles.parent_of(tile_of(tree, pane).unwrap())
     }
 
-    fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    pub(super) fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
         egui::Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,
