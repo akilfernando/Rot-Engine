@@ -126,6 +126,12 @@ The editor's Play and the shipped player run the same runtime.
   (`rot-behavior/src/physics_net.rs`), it follows the staged pose and is
   not written back; `Sync` carries the controller's velocities, which a
   body keeps when control arrives.
+  Net Sync's Sync Animator is `rot-behavior/src/net_anim.rs`, a child of
+  `net_sync.rs` sharing its slots: before Animators step,
+  `follow_animators` merges `Anim` updates and, two send intervals after
+  one arrives, writes it into the followed Animator's state, which then
+  steps with `animator::step_following` (no transitions, no Root Motion);
+  after commit `animator_sends` stages the owner's `NetCommand::Anim`.
   `host.net.send_to` is `ObjectMsg`, relayed like `Msg`; each listening
   script's `on_net_message` runs from
   `rot-behavior/src/component_net_messages.rs` after `host.on` dispatch.

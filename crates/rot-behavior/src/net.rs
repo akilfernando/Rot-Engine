@@ -43,6 +43,11 @@ pub const MAX_SYNC_TRANSLATION: f32 = 10_000.0;
 /// A received velocity component, linear (units a second) or angular
 /// (radians a second).
 pub const MAX_SYNC_VELOCITY: f32 = 10_000.0;
+/// Animator states, parameters or triggers in one `Anim` entry: the most a
+/// state machine has.
+pub const MAX_ANIM_ITEMS: usize = 256;
+/// A received Animator clock, in normalized cycles or seconds.
+pub const MAX_ANIM_TIME: f64 = 1.0e9;
 /// Events other than `Sync` kept for later ticks while ticks fail. Past
 /// this the oldest are folded into the session state and dropped.
 const MAX_RETAINED_EVENTS: usize = 4 * MAX_EVENTS_PER_TICK;
@@ -137,6 +142,13 @@ pub enum NetCommand {
         object: String,
         peer: u32,
     },
+    /// Animators of Net Sync objects this game owns that have **Sync
+    /// Animator**. Staged by the engine, never by a script; at most
+    /// [`MAX_SYNC_OBJECTS`].
+    Anim {
+        tick: u64,
+        objects: Vec<AnimPose>,
+    },
     /// This game spawned a prefab with `host.net.spawn`.
     Spawn {
         object: String,
@@ -183,6 +195,36 @@ pub struct SyncPose {
     pub velocity: Option<([f32; 3], [f32; 3])>,
 }
 
+/// A parameter value in an `Anim` update. The receiving Animator reads a
+/// number as its own Float or Int parameter.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum AnimValue {
+    Bool(bool),
+    Number(f64),
+}
+
+/// One Net Sync object's Animator, from the game that owns it: its state
+/// machine's current state, clocks and any transition in progress, the
+/// parameters that changed since the last update (every one when `full`)
+/// and the triggers set since then. Indices are the Animator's own order
+/// of states and parameters, the same in every game built from the scene.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AnimPose {
+    pub object: String,
+    pub state: u16,
+    /// Unwrapped normalized time in the current state.
+    pub time: f64,
+    /// Seconds on the layers' shared clock.
+    pub layer_time: f64,
+    pub speed: f64,
+    /// From state, its normalized time, seconds elapsed and the length.
+    pub blend: Option<(u16, f64, f64, f64)>,
+    pub params: Vec<(u16, AnimValue)>,
+    pub triggers: Vec<u16>,
+    pub full: bool,
+}
+
 /// What happened on the network since the last tick.
 #[derive(Clone, Debug, PartialEq)]
 pub enum NetEvent {
@@ -218,6 +260,12 @@ pub enum NetEvent {
     Owner {
         object: String,
         peer: u32,
+    },
+    /// Animators from the peer that sent them. Never delivered to scripts.
+    Anim {
+        from: u32,
+        tick: u64,
+        objects: Vec<AnimPose>,
     },
     /// `from` spawned a prefab as `object`. Never delivered to scripts.
     Spawn {
@@ -291,7 +339,10 @@ pub enum NetEvent {
 impl NetEvent {
     /// Whether the event serves Net Sync rather than scripts.
     pub fn is_replication(&self) -> bool {
-        matches!(self, Self::Sync { .. } | Self::Owner { .. })
+        matches!(
+            self,
+            Self::Sync { .. } | Self::Owner { .. } | Self::Anim { .. }
+        )
     }
 
     /// Whether the event creates or removes a spawned object, or sets a
@@ -643,6 +694,7 @@ impl NetState {
             NetEvent::Message { .. }
             | NetEvent::ObjectMessage { .. }
             | NetEvent::Sync { .. }
+            | NetEvent::Anim { .. }
             | NetEvent::LoadScene { .. }
             | NetEvent::SceneReady { .. }
             | NetEvent::SceneFailed { .. }
@@ -1090,6 +1142,39 @@ pub fn check_spawn(from: u32, object: &str, asset: &str, pose: &Transform) -> Re
     }
     rot_scene::validate_id(asset).map_err(|_| "the prefab asset ID is malformed".to_owned())?;
     pose.validate().map_err(|error| error.to_string())
+}
+
+/// Checks an `Anim` from a peer: bounded counts, indices and finite clocks.
+pub fn check_anim(objects: &[AnimPose]) -> Result<(), String> {
+    if objects.is_empty() || objects.len() > MAX_SYNC_OBJECTS {
+        return Err(format!("an Anim carries 1 to {MAX_SYNC_OBJECTS} objects"));
+    }
+    let time = |value: f64| value.is_finite() && value.abs() <= MAX_ANIM_TIME;
+    for pose in objects {
+        check_object_id(&pose.object)?;
+        let index = |value: u16| usize::from(value) < MAX_ANIM_ITEMS;
+        if !index(pose.state)
+            || pose.params.len() > MAX_ANIM_ITEMS
+            || pose.triggers.len() > MAX_ANIM_ITEMS
+            || !pose.params.iter().all(|(param, value)| {
+                index(*param) && !matches!(value, AnimValue::Number(n) if !time(*n))
+            })
+            || !pose.triggers.iter().all(|param| index(*param))
+        {
+            return Err(format!(
+                "an Anim names states and parameters below {MAX_ANIM_ITEMS}, at most {MAX_ANIM_ITEMS} of each"
+            ));
+        }
+        let blend_ok = pose.blend.is_none_or(|(from, phase, elapsed, length)| {
+            index(from) && time(phase) && time(elapsed) && time(length) && length > 0.0
+        });
+        if !time(pose.time) || !time(pose.layer_time) || !time(pose.speed) || !blend_ok {
+            return Err(format!(
+                "an Anim clock must be finite within ±{MAX_ANIM_TIME}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Checks a `Sync` from a peer and makes each rotation a unit quaternion.

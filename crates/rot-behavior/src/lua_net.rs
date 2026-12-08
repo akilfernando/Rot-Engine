@@ -428,6 +428,7 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
             // Object messages go to the scripts on their object instead.
             NetEvent::ObjectMessage { .. }
             | NetEvent::Sync { .. }
+            | NetEvent::Anim { .. }
             | NetEvent::Owner { .. }
             | NetEvent::Spawn { .. }
             | NetEvent::Despawn { .. }

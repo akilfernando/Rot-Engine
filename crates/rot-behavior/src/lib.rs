@@ -2529,6 +2529,8 @@ mod lua_net_tests;
 #[cfg(test)]
 mod navigation_tests;
 #[cfg(test)]
+mod net_anim_tests;
+#[cfg(test)]
 mod net_message_tests;
 #[cfg(test)]
 mod net_scene_tests;

@@ -26,10 +26,11 @@
 //! dropping the driver with its scene, abandons it, and whatever it finds
 //! afterwards is closed unused.
 use rot_behavior::net::{
-    check_name, check_net_value, check_object_id, check_payload, check_spawn, check_sync,
-    check_value_key, parse_net_object_id, NetCommand, NetEvent, NetQuality, NetStatus, SyncPose,
-    MAX_EVENTS_PER_TICK, MAX_PEERS, MAX_SPAWNED, MAX_SPAWN_EVENTS_PER_TICK,
-    MAX_SYNC_EVENTS_PER_TICK, MAX_TRACKED_SPAWNED, MAX_VALUES_PER_OBJECT,
+    check_anim, check_name, check_net_value, check_object_id, check_payload, check_spawn,
+    check_sync, check_value_key, parse_net_object_id, AnimPose, AnimValue, NetCommand, NetEvent,
+    NetQuality, NetStatus, SyncPose, MAX_EVENTS_PER_TICK, MAX_PEERS, MAX_SPAWNED,
+    MAX_SPAWN_EVENTS_PER_TICK, MAX_SYNC_EVENTS_PER_TICK, MAX_TRACKED_SPAWNED,
+    MAX_VALUES_PER_OBJECT,
 };
 use rot_scene::Transform;
 use serde::{Deserialize, Serialize};
@@ -125,6 +126,16 @@ enum Wire {
         objects: Vec<(String, [f32; 3], [f32; 4])>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         velocities: SyncVelocities,
+    },
+    /// Sync Animator updates: per object its ID `o`, state `s`, clocks `t`
+    /// and `l`, speed `v`, any transition `b`, changed parameters `p`,
+    /// triggers `g`, and `f` when every parameter is there. A client leaves
+    /// `from` out; the host fills it in when it relays.
+    Anim {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u32>,
+        tick: u64,
+        objects: Vec<WireAnim>,
     },
     /// The host hands a Net Sync object to a peer. Only the host sends it.
     Owner {
@@ -223,6 +234,65 @@ struct Spawned {
     /// The peer in the object's ID.
     spawner: u32,
     controller: u32,
+}
+
+/// One Animator in an `Anim` frame.
+#[derive(Debug, Serialize, Deserialize)]
+struct WireAnim {
+    o: String,
+    s: u16,
+    t: f64,
+    l: f64,
+    v: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    b: Option<(u16, f64, f64, f64)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    p: Vec<(u16, AnimValue)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    g: Vec<u16>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    f: bool,
+}
+
+fn anim_wire(from: Option<u32>, tick: u64, objects: &[AnimPose]) -> Wire {
+    Wire::Anim {
+        from,
+        tick,
+        objects: objects
+            .iter()
+            .map(|pose| WireAnim {
+                o: pose.object.clone(),
+                s: pose.state,
+                t: pose.time,
+                l: pose.layer_time,
+                v: pose.speed,
+                b: pose.blend,
+                p: pose.params.clone(),
+                g: pose.triggers.clone(),
+                f: pose.full,
+            })
+            .collect(),
+    }
+}
+
+/// A peer's Animators, checked, or the peer is dropped.
+fn anim_poses(objects: Vec<WireAnim>) -> Result<Vec<AnimPose>, Closed> {
+    let poses: Vec<AnimPose> = objects
+        .into_iter()
+        .map(|anim| AnimPose {
+            object: anim.o,
+            state: anim.s,
+            time: anim.t,
+            layer_time: anim.l,
+            speed: anim.v,
+            blend: anim.b,
+            params: anim.p,
+            triggers: anim.g,
+            full: anim.f,
+        })
+        .collect();
+    check_anim(&poses).map_err(|_| Closed::Bad)?;
+    Ok(poses)
 }
 
 fn sync_wire(from: Option<u32>, tick: u64, objects: &[SyncPose]) -> Wire {
@@ -887,6 +957,7 @@ impl Wire {
             Self::Msg { .. }
                 | Self::ObjectMsg { .. }
                 | Self::Sync { .. }
+                | Self::Anim { .. }
                 | Self::Owner { .. }
                 | Self::Spawn { .. }
                 | Self::Despawn { .. }
@@ -961,6 +1032,7 @@ impl NetDriver {
                     payload,
                 } => self.send_to(object, to, name, payload),
                 NetCommand::Sync { tick, objects } => self.sync(tick, &objects),
+                NetCommand::Anim { tick, objects } => self.anim(tick, &objects),
                 NetCommand::Owner { object, peer } => self.owner(object, peer),
                 NetCommand::Spawn {
                     object,
@@ -1480,6 +1552,22 @@ impl NetDriver {
         }
     }
 
+    fn anim(&mut self, tick: u64, objects: &[AnimPose]) {
+        match &mut self.role {
+            Role::Offline | Role::Joining(_) => {}
+            Role::Client(_) => self.send_to_host(&anim_wire(None, tick, objects)),
+            Role::Host(_) if self.load.loading() => {}
+            Role::Host(host) => {
+                broadcast(
+                    host,
+                    &mut self.events,
+                    &anim_wire(Some(HOST_ID), tick, objects),
+                    None,
+                );
+            }
+        }
+    }
+
     /// Only a host hands out objects.
     fn owner(&mut self, object: String, peer: u32) {
         if self.load.loading() {
@@ -1836,6 +1924,24 @@ impl NetDriver {
                     broadcast(host, &mut self.events, &wire, Some((from, None)));
                     continue;
                 }
+                // A client's Animators of objects it controls reach the
+                // host and every other peer; the rest are ignored.
+                Wire::Anim { tick, objects, .. } => {
+                    let mut objects = anim_poses(objects)?;
+                    objects.retain(|pose| host.claim(from, &pose.object) == Claim::Controls);
+                    if objects.is_empty() {
+                        continue;
+                    }
+                    let wire = anim_wire(Some(from), tick, &objects);
+                    let event = NetEvent::Anim {
+                        from,
+                        tick,
+                        objects,
+                    };
+                    self.events.push_frame(event, size);
+                    broadcast(host, &mut self.events, &wire, Some((from, None)));
+                    continue;
+                }
                 Wire::Spawn {
                     object,
                     asset,
@@ -2076,6 +2182,21 @@ impl NetDriver {
                         objects,
                     }
                 }
+                (
+                    Some(own),
+                    Wire::Anim {
+                        from: Some(from),
+                        tick,
+                        objects,
+                    },
+                ) if from != own && from > 0 => {
+                    let objects = anim_poses(objects)?;
+                    NetEvent::Anim {
+                        from,
+                        tick,
+                        objects,
+                    }
+                }
                 (Some(_), Wire::Owner { object, peer }) if peer > 0 => {
                     check_object_id(&object).map_err(|_| Closed::Bad)?;
                     NetEvent::Owner { object, peer }
@@ -2222,3 +2343,7 @@ mod message_tests;
 #[cfg(test)]
 #[path = "net_scene_tests.rs"]
 mod scene_tests;
+
+#[cfg(test)]
+#[path = "net_anim_tests.rs"]
+mod anim_tests;

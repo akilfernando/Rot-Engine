@@ -261,12 +261,13 @@ Lets Nav Agents cross a gap between two points on an arc. Inspector header: **Na
 
 ## Net Sync
 
-Sends this object's position and rotation to the other games in a network session. Inspector header: **Net Sync**. Catalog type: `net_sync`.
+Sends this object's position and rotation, and optionally its Animator, to the other games in a network session. Inspector header: **Net Sync**. Catalog type: `net_sync`.
 
 | Inspector | Field | Type | Range | Default |
 | --- | --- | --- | --- | --- |
 | Send Rate | `send_rate` | integer | Pose updates per second while the object moves. 1..60. | `20` |
 | Interpolate | `interpolate` | boolean | Blend between received poses instead of jumping to each one. The game that owns the object sends its position and rotation; the host owns every synced scene object until a script calls host.net.set_owner, and the game that calls host.net.spawn owns what it spawns. One per object. Beside a Dynamic Rigid Body, the controlling game simulates it and the others move it to the received pose; things there still collide with it. Objects from host.spawn are not synced. | `true` |
+| Sync Animator | `sync_animator` | boolean | Also send the object's first state machine Animator: state, time, transition, speed, changed parameters and triggers. Other games follow it and take no transitions of their own; their scripts' Animator writes are ignored. Root Motion and IK targets are not sent. | `false` |
 
 ## Particle System
 

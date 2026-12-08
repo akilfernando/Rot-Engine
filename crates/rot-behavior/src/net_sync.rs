@@ -21,6 +21,9 @@ use rot_scene::Transform;
 use crate::net::{NetCommand, NetEvent, NetState, NetView, SyncPose, HOST_PEER, MAX_SYNC_OBJECTS};
 use crate::physics::{BodyVelocity, PhysicsState};
 
+#[path = "net_anim.rs"]
+mod anim;
+
 /// Received poses kept per object.
 const RING: usize = 8;
 /// JSON bytes one pose takes besides its ID, generously.
@@ -125,6 +128,7 @@ struct Slot {
     id: String,
     ring: Ring,
     sent: Option<Sent>,
+    anim: anim::AnimSlot,
 }
 
 /// The Net Sync objects in the population: the scene's, and those spawned
@@ -197,6 +201,7 @@ impl NetSyncRuntime {
                 id: object.id.clone(),
                 ring: Ring::default(),
                 sent: None,
+                anim: anim::AnimSlot::default(),
             })
             .collect();
         let index = slots
@@ -307,6 +312,7 @@ impl NetSyncRuntime {
                 | NetEvent::SceneFailed { .. }
                 | NetEvent::SceneLoaded { .. }
                 | NetEvent::Dropped(_)
+                | NetEvent::Anim { .. }
                 | NetEvent::Owner { .. }
                 | NetEvent::Spawn { .. }
                 | NetEvent::Despawn { .. }

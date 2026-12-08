@@ -1295,7 +1295,7 @@ A Timeline's Property Tracks write a keyed value each tick it plays, in the same
 
 ### Animator
 
-State and parameter methods require an active Animator with an authored state machine. Use exact state and parameter names. Reads can reflect staged writes in the same tick.
+State and parameter methods require an active Animator with an authored state machine. Use exact state and parameter names. Reads can reflect staged writes in the same tick. In a network session, an object whose **Net Sync** has **Sync Animator** follows the game that owns it: in every other game its Animator writes (parameters, triggers, `play`, `speed`) are ignored with one Console warning. Check `host.net.is_owner` first.
 
 | Signature | Behavior and limits |
 | --- | --- |

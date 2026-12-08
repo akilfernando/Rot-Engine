@@ -155,6 +155,8 @@ updates and about two updates behind.
   once a second.
 - **Interpolate** blends between received positions. Turn it off to jump
   to each one as it arrives.
+- **Sync Animator** also sends the object's state machine Animator, like
+  Unity's Network Animator. It is off unless you turn it on.
 
 The host owns every synced object until a script hands one to another
 game. The game that owns an object moves it however it likes, by script,
@@ -179,6 +181,31 @@ Net Sync replicates objects placed in the scene and objects spawned
 with `host.net.spawn`, which have the same ID in every game. Objects
 from `host.spawn` exist only in the game that spawned them. Net Sync
 moves position and rotation only, not scale or other components.
+
+### Animators
+
+With **Sync Animator** on, the game that owns the object sends its
+Animator's current state, the time in it, any transition in progress, the
+playback speed and the parameters that changed, at the **Send Rate**.
+Every other game shows the same state and pose, about two updates behind
+like the position, and takes no transition of its own. Layers and blend
+trees follow through the parameters.
+
+- A trigger set in the owning game reaches every other game once: there it
+  is set for the one tick its update arrives, and `on_animation_event`
+  markers still fire as the clips play.
+- Only changes are sent. While nothing changes, a running Animator sends
+  its time once a second; one that has not started sends nothing. A game
+  that joins receives every parameter. A typical update is about 110 bytes
+  per object; the largest possible, with every one of 256 parameters and
+  triggers, is under 8 KB.
+- In a game that does not own the object, `set_float`, `set_trigger`,
+  `play`, `speed` and the other Animator writes are ignored, with one
+  Console warning. Check `host.net.is_owner` first.
+- Root Motion moves the object only in the owning game; the others follow
+  its position through Net Sync. Two Bone IK targets and single-clip
+  Animators are not sent. Only the object's first state machine Animator
+  is synced.
 
 ### Physics objects
 

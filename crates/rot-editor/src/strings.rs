@@ -3476,6 +3476,8 @@ editor_text! {
     LuaCompletionReplaceDetail => "The editor did not write this file. Replacing it loses its contents.",
     LuaCompletionReplaceButton => "Replace",
     LuaCompletionClose => "Close",
+    NetSyncAnimator => "Sync Animator",
+    NetSyncAnimatorHelp => "Also send this object's Animator: its state, time and parameters.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

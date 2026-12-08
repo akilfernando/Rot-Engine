@@ -4222,6 +4222,37 @@ impl Engine {
         let mut pressed = Vec::new();
         let mut animation_events = Vec::new();
         let mut root_moves = Vec::new();
+        // Net Sync's Sync Animator: Animators another game owns take its
+        // updates and follow it, before every Animator steps.
+        let staged_anim_follow = staged_animator_states
+            .as_mut()
+            .filter(|_| advance && net_active)
+            .filter(|_| {
+                world
+                    .net_sync
+                    .syncs_animators(&world.scene, &world.object_indices)
+            })
+            .map(|states| {
+                let view = runtime.scene_flow.net.view();
+                world.net_sync.follow_animators(
+                    &NetSyncTick {
+                        view: &view,
+                        now: next,
+                        fixed_dt: unscaled_dt,
+                        scene: &world.scene,
+                        indices: &world.object_indices,
+                        committed: &world.local_transforms,
+                    },
+                    &world.animations,
+                    states,
+                    |owner| world.hierarchy.effectively_enabled[owner],
+                )
+            });
+        let follows = |index: usize| {
+            staged_anim_follow
+                .as_ref()
+                .is_some_and(|follow| follow.followers[index])
+        };
         if let Some(anim_states) = staged_animator_states.as_mut().filter(|_| simulate) {
             let mut scratch = world.pose_scratch.borrow_mut();
             for (index, animation) in world.animations.iter().enumerate() {
@@ -4275,6 +4306,42 @@ impl Engine {
                             let delta = root.between(clip, from, st.state_time * cycles, *looping);
                             root_moves.push((index, delta));
                         }
+                    }
+                    ResolvedAnimatorMode::StateMachine(sm) if follows(index) => {
+                        let st = &mut anim_states[index];
+                        if !st.started {
+                            continue;
+                        }
+                        animator::step_following(
+                            sm,
+                            &animation.object_id,
+                            st,
+                            dt,
+                            &mut animation_events,
+                        )
+                        .map_err(|error| {
+                            diag(
+                                DiagnosticCode::InvalidOutput,
+                                Phase::Update,
+                                &error.to_string(),
+                            )
+                        })?;
+                        let transforms = staged_transforms
+                            .get_or_insert_with(|| world.local_transforms.as_ref().clone());
+                        animator::sample_state_machine(
+                            sm,
+                            st,
+                            &world.authored_transforms,
+                            &mut scratch,
+                            transforms,
+                        )
+                        .map_err(|error| {
+                            diag(
+                                DiagnosticCode::InvalidOutput,
+                                Phase::Commit,
+                                &error.to_string(),
+                            )
+                        })?;
                     }
                     ResolvedAnimatorMode::StateMachine(sm) => {
                         let st = &mut anim_states[index];
@@ -5078,11 +5145,33 @@ impl Engine {
                 return Err(self.error(error, Phase::Commit, DiagnosticCode::InvalidOutput));
             }
         };
+        // Triggers scripts set on synced Animators this game owns, and
+        // warnings for writes to Animators that follow another game.
+        let mut anim_triggers = Vec::new();
+        let mut anim_warnings = Vec::new();
         if let Some(writes) = writes.as_ref().filter(|w| !w.animator_writes.is_empty()) {
             if let Some(anim_states) = staged_animator_states.as_mut() {
                 let mut dirty = vec![(false, false); world.animations.len()];
                 for write in &writes.animator_writes {
                     let idx = write.animator_index();
+                    if follows(idx) {
+                        anim_warnings.push(format!(
+                            "{}: Animator writes are ignored while another game controls it \
+                             with Sync Animator; check host.net.is_owner first",
+                            world.animations[idx].object_id
+                        ));
+                        continue;
+                    }
+                    if let animator::AnimatorWrite::SetTrigger {
+                        param_index,
+                        active: true,
+                        ..
+                    } = write
+                    {
+                        if staged_anim_follow.is_some() {
+                            anim_triggers.push((idx, *param_index));
+                        }
+                    }
                     let (p, played) = animator::apply_animator_write(
                         &world.animations[idx],
                         &mut anim_states[idx],
@@ -5197,7 +5286,7 @@ impl Engine {
                     .lifecycle_pending
                     .then(|| world.scene.as_ref().clone())
             });
-        let mut net_warnings = Vec::new();
+        let mut net_warnings = anim_warnings;
         let pre_commit: Result<_, Diagnostic> = (|| {
             let trial_overrides = trial_overrides_owned
                 .as_ref()
@@ -5673,6 +5762,22 @@ impl Engine {
             let joined = staged_net_sync.as_ref().is_some_and(|writes| writes.joined);
             if let Some(writes) = staged_net_sync {
                 world_mut.net_sync.commit(writes);
+            }
+            if let Some(follow) = staged_anim_follow {
+                world_mut.net_sync.commit_animators(follow);
+                let sends = world_mut.net_sync.animator_sends(
+                    runtime.scene_flow.net.state(),
+                    next,
+                    joined,
+                    unscaled_dt,
+                    &world_mut.scene,
+                    &world_mut.object_indices,
+                    &world_mut.animations,
+                    &world_mut.animator_states,
+                    &anim_triggers,
+                    |owner| world_mut.hierarchy.effectively_enabled[owner],
+                );
+                runtime.scene_flow.net.push(sends);
             }
             let physics = world_mut.physics.as_ref().map(|physics| physics.borrow());
             let sends = world_mut.net_sync.sends(
