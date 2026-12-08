@@ -41,6 +41,8 @@ pub(in crate::scene_editor::component_workspace) struct Tool {
     owner: Option<String>,
     erase: bool,
     tile: u16,
+    /// The rule tile Paint uses instead of `tile`, by name.
+    rule: Option<String>,
     shape: Shape,
     stroke: Option<Stroke>,
     palette: Option<(String, usize, egui::TextureHandle)>,
@@ -52,6 +54,7 @@ impl Default for Tool {
             owner: None,
             erase: false,
             tile: 1,
+            rule: None,
             shape: Shape::Brush,
             stroke: None,
             palette: None,
@@ -87,6 +90,16 @@ impl Tool {
     /// A stroke is held: the brush owns the pointer until release.
     pub(in crate::scene_editor::component_workspace) fn stroking(&self) -> bool {
         self.stroke.is_some()
+    }
+
+    /// What one stroke paints: the tile, or 0 with the eraser, and the
+    /// rule tile Paint is armed with.
+    fn brush(&self) -> (u16, Option<String>) {
+        if self.erase {
+            (0, None)
+        } else {
+            (self.tile, self.rule.clone())
+        }
     }
 
     fn mode(&self, owner: &str) -> Option<Action> {
@@ -246,6 +259,28 @@ impl ComponentWorkspace {
         let texture = tilemap.texture.clone();
         let available = !blocked && self.can_paint_tiles();
         self.tile_tool.tile = self.tile_tool.tile.clamp(1, tiles.min(65535) as u16);
+        // Each rule tile's name and the sheet rectangle of its block.
+        let rules: Vec<(String, egui::Rect)> = tilemap
+            .rule_tiles
+            .iter()
+            .filter_map(|rule| {
+                let (column, row) = tilemap.rule_block(rule.tile)?;
+                let min = egui::pos2(column as f32 / columns as f32, row as f32 / rows as f32);
+                let size = egui::vec2(
+                    Tilemap::RULE_BLOCK as f32 / columns as f32,
+                    Tilemap::RULE_BLOCK as f32 / rows as f32,
+                );
+                Some((rule.name.clone(), egui::Rect::from_min_size(min, size)))
+            })
+            .collect();
+        if self
+            .tile_tool
+            .rule
+            .as_ref()
+            .is_some_and(|armed| rules.iter().all(|(name, _)| name != armed))
+        {
+            self.tile_tool.rule = None;
+        }
         let image = texture.and_then(|id| self.palette_image(ui.ctx(), &id));
         let mut command = None;
         ui.push_id("tile_palette", |ui| {
@@ -292,6 +327,37 @@ impl ComponentWorkspace {
                         }
                     }
                 });
+                // One button per rule tile, showing its block; it arms Paint.
+                if !rules.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        for (name, uv) in &rules {
+                            let selected = self.tile_tool.rule.as_ref() == Some(name)
+                                && active == Some(Action::PaintTiles);
+                            let button = match image {
+                                Some(texture) => egui::Button::image_and_text(
+                                    egui::Image::new((texture, egui::Vec2::splat(PALETTE_TILE)))
+                                        .uv(*uv),
+                                    name.as_str(),
+                                ),
+                                None => egui::Button::new(name.as_str())
+                                    .min_size(egui::vec2(0.0, PALETTE_TILE)),
+                            };
+                            let response = ui.add(button.selected(selected));
+                            response.widget_info(|| {
+                                egui::WidgetInfo::selected(egui::Role::Button, true, selected, name)
+                            });
+                            if response
+                                .on_hover_text(Text::TilemapRuleTileHint.plain())
+                                .clicked()
+                            {
+                                self.tile_tool.rule = Some(name.clone());
+                                if active != Some(Action::PaintTiles) {
+                                    command = Some(Action::PaintTiles);
+                                }
+                            }
+                        }
+                    });
+                }
                 // Whole buttons only: the tile, its padding and the gap after it.
                 let spacing = ui.spacing();
                 let step = PALETTE_TILE + 2.0 * spacing.button_padding.x + spacing.item_spacing.x;
@@ -309,6 +375,7 @@ impl ComponentWorkspace {
                                     let name =
                                         Text::TilemapTile.plain().replace("{n}", &tile.to_string());
                                     let selected = self.tile_tool.tile == tile as u16
+                                        && self.tile_tool.rule.is_none()
                                         && active == Some(Action::PaintTiles);
                                     let size = egui::Vec2::splat(PALETTE_TILE);
                                     let button = match image {
@@ -339,6 +406,7 @@ impl ComponentWorkspace {
                                     });
                                     if response.on_hover_text(&name).clicked() {
                                         self.tile_tool.tile = tile as u16;
+                                        self.tile_tool.rule = None;
                                         if active != Some(Action::PaintTiles) {
                                             command = Some(Action::PaintTiles);
                                         }
@@ -528,26 +596,23 @@ impl ComponentWorkspace {
     /// Fill: the brush's tile, or empty with the eraser, over the joined
     /// cells holding the clicked cell's tile, as one edit.
     fn fill_tiles(&mut self, owner: &str, component: &str, cell: (u32, u32)) {
-        let tile = if self.tile_tool.erase {
-            0
-        } else {
-            self.tile_tool.tile
-        };
+        let (tile, rule) = self.tile_tool.brush();
         let revision = self.session.revision();
         self.error = self
-            .flood_tiles(owner, component, cell, tile, revision)
+            .flood_tiles(owner, component, cell, tile, rule.as_deref(), revision)
             .err()
             .map(|(_, message)| message);
     }
 
-    /// The region `Tilemap::region` finds from `cell`, set to `tile` as one
-    /// Undo entry, bounded by `FILL_LIMIT`.
+    /// The region `Tilemap::region` finds from `cell`, set to `tile` (or the
+    /// rule tile `rule`) as one Undo entry, bounded by `FILL_LIMIT`.
     pub(in crate::scene_editor::component_workspace) fn flood_tiles(
         &mut self,
         owner: &str,
         component: &str,
         (x, y): (u32, u32),
         tile: u16,
+        rule: Option<&str>,
         revision: u64,
     ) -> Result<(bool, usize), (&'static str, String)> {
         let region = self
@@ -569,7 +634,7 @@ impl ComponentWorkspace {
             })?
             .map_err(|message| ("invalid_arguments", message))?;
         let edits = region.into_iter().map(|(x, y)| (x, y, tile)).collect();
-        self.paint_tiles(owner, component, edits, revision)
+        self.paint_tiles(owner, component, edits, rule, revision)
     }
 
     /// Escape drops the stroke without an edit, or puts the brush away.
@@ -586,11 +651,7 @@ impl ComponentWorkspace {
         else {
             return;
         };
-        let tile = if self.tile_tool.erase {
-            0
-        } else {
-            self.tile_tool.tile
-        };
+        let (tile, rule) = self.tile_tool.brush();
         let edits = if self.tile_tool.shape == Shape::Box {
             let ((x0, y0), (x1, y1)) = stroke.corners();
             (y0..=y1)
@@ -604,18 +665,27 @@ impl ComponentWorkspace {
                 .collect()
         };
         self.error = self
-            .paint_tiles(&owner, &stroke.component, edits, stroke.revision)
+            .paint_tiles(
+                &owner,
+                &stroke.component,
+                edits,
+                rule.as_deref(),
+                stroke.revision,
+            )
             .err()
             .map(|(_, message)| message);
     }
 
-    /// Set cells on one Tilemap as one Undo entry. Returns whether anything
-    /// changed and how many cells are painted after.
+    /// Set cells on one Tilemap as one Undo entry, with the rule tile `rule`
+    /// for every non-zero tile when given; neighbouring rule-tile cells pick
+    /// again in the same entry. Returns whether anything changed and how
+    /// many cells are painted after.
     pub(in crate::scene_editor::component_workspace) fn paint_tiles(
         &mut self,
         owner: &str,
         component: &str,
         edits: Vec<(u32, u32, u16)>,
+        rule: Option<&str>,
         revision: u64,
     ) -> Result<(bool, usize), (&'static str, String)> {
         if self.session.revision() != revision {
@@ -645,7 +715,7 @@ impl ComponentWorkspace {
         };
         let erase = edits.iter().all(|&(_, _, tile)| tile == 0);
         let cells = tilemap
-            .painted(edits)
+            .painted_with_rules(edits, rule)
             .map_err(|message| ("invalid_arguments", message))?;
         if cells.as_slice() == tilemap.cells.as_slice()
             || cells.as_slice().iter().all(|&cell| cell == 0) && tilemap.cells.is_empty()
@@ -674,7 +744,8 @@ impl ComponentWorkspace {
 
     /// The `paint_tiles` edit: `cells` as `[x, y, tile]` triples (at most
     /// 4096) and/or `fill` as `[x0, y0, x1, y1, tile]`, or `flood` alone as
-    /// `[x, y, tile]`: the editor's Fill from that cell.
+    /// `[x, y, tile]`: the editor's Fill from that cell. With `rule_tile`,
+    /// any non-zero tile paints that rule tile; an unknown name is refused.
     pub(in crate::scene_editor::component_workspace) fn paint_tiles_from_mcp(
         &mut self,
         edit: &serde_json::Value,
@@ -690,15 +761,26 @@ impl ComponentWorkspace {
         if fields.keys().any(|key| {
             !matches!(
                 key.as_str(),
-                "operation" | "object_id" | "component_id" | "cells" | "fill" | "flood"
+                "operation"
+                    | "object_id"
+                    | "component_id"
+                    | "cells"
+                    | "fill"
+                    | "flood"
+                    | "rule_tile"
             )
         }) || ["cells", "fill", "flood"]
             .iter()
             .all(|key| !fields.contains_key(*key))
-            || fields.contains_key("flood") && fields.len() != 4
+            || fields.contains_key("flood")
+                && (fields.contains_key("cells") || fields.contains_key("fill"))
         {
             return Err(invalid("edit"));
         }
+        let rule = match fields.get("rule_tile") {
+            None => None,
+            Some(name) => Some(name.as_str().ok_or_else(|| invalid("rule_tile"))?),
+        };
         let id = |key: &'static str| {
             edit[key]
                 .as_str()
@@ -722,7 +804,8 @@ impl ComponentWorkspace {
                 .ok_or_else(|| invalid("flood"))?;
             let cell = (number(x, "flood")?, number(y, "flood")?);
             let value = tile(value, "flood")?;
-            let (changed, count) = self.flood_tiles(owner, component, cell, value, revision)?;
+            let (changed, count) =
+                self.flood_tiles(owner, component, cell, value, rule, revision)?;
             return Ok(serde_json::json!({
                 "object_id":owner, "component_id":component, "changed":changed,
                 "painted_count":count, "dirty":self.session.is_dirty(),
@@ -763,7 +846,7 @@ impl ComponentWorkspace {
             }
             edits.extend((y0..=y1).flat_map(|y| (x0..=x1).map(move |x| (x, y, value))));
         }
-        let (changed, count) = self.paint_tiles(owner, component, edits, revision)?;
+        let (changed, count) = self.paint_tiles(owner, component, edits, rule, revision)?;
         Ok(serde_json::json!({
             "object_id":owner, "component_id":component, "changed":changed,
             "painted_count":count, "dirty":self.session.is_dirty(),

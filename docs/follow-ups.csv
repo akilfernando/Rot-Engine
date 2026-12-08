@@ -451,3 +451,6 @@ Shaders,left out,"vertex_offset: colliders keep the rest shape; physics never se
 Shaders,left out,"vertex_offset: lighting uses the rest normal; no recomputed normals for moved vertices",P5B-159,package,open
 Shaders,flaw,"Until a moving material's shadow pipeline compiles on its worker, the shadow casts the rest shape",P5B-159,small,open
 Shaders,not verified,"vertex_offset occlusion padding has no unit test of its own; only the frustum pad is tested",P5B-159,small,open
+2D,left out,"Rule Tiles: no 47-tile layout with inner corners, no random or animated tiles, no rule editor",P5B-166,package,open
+2D,left out,"Lua set_cell does not re-pick rule-tile pieces; adding or moving a rule tile does not re-pick painted cells",P5B-166,small,open
+2D,flaw,"An Inspector Top-Left Tile that overlaps another block is refused on apply with a generic invalid rule_tiles message",P5B-166,small,open

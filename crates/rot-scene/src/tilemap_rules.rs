@@ -73,6 +73,46 @@ impl Tilemap {
         (row * columns + column + 1) as u16
     }
 
+    /// The first top-left tile, row by row, whose block lies on the sheet
+    /// and overlaps no rule tile's block.
+    pub fn free_rule_block(&self) -> Option<u16> {
+        let tiles = self.tiles().min(u32::from(u16::MAX));
+        (1..=tiles as u16).find(|&tile| {
+            self.rule_block(tile).is_some_and(|block| {
+                !self.rule_tiles.iter().any(|rule| {
+                    self.rule_block(rule.tile)
+                        .is_some_and(|other| Self::blocks_overlap(block, other))
+                })
+            })
+        })
+    }
+
+    /// Drop the rule tiles whose block no longer lies on the sheet, or
+    /// overlaps one kept before it, as after a smaller Columns or Rows.
+    pub fn keep_fitting_rule_tiles(&mut self) {
+        let mut kept: Vec<(u32, u32)> = Vec::new();
+        let blocks: Vec<_> = self
+            .rule_tiles
+            .iter()
+            .map(|rule| self.rule_block(rule.tile))
+            .collect();
+        let mut blocks = blocks.into_iter();
+        self.rule_tiles.retain(|_| {
+            let Some(block) = blocks.next().flatten() else {
+                return false;
+            };
+            if kept.iter().any(|&other| Self::blocks_overlap(block, other)) {
+                return false;
+            }
+            kept.push(block);
+            true
+        });
+    }
+
+    fn blocks_overlap(a: (u32, u32), b: (u32, u32)) -> bool {
+        a.0.abs_diff(b.0) < Self::RULE_BLOCK && a.1.abs_diff(b.1) < Self::RULE_BLOCK
+    }
+
     pub(super) fn rule_tiles_valid(&self) -> bool {
         if self.rule_tiles.len() > Self::MAX_RULE_TILES {
             return false;
@@ -87,10 +127,10 @@ impl Tilemap {
             let Some(block) = self.rule_block(rule.tile) else {
                 return false;
             };
-            let overlaps = |(c, r): (u32, u32)| {
-                c.abs_diff(block.0) < Self::RULE_BLOCK && r.abs_diff(block.1) < Self::RULE_BLOCK
-            };
-            if blocks.iter().copied().any(overlaps) {
+            if blocks
+                .iter()
+                .any(|&other| Self::blocks_overlap(block, other))
+            {
                 return false;
             }
             blocks.push(block);

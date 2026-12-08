@@ -239,3 +239,61 @@ fn a_region_treats_a_rule_tiles_cells_as_one_tile() {
     });
     assert_eq!(block.region(4, 2, 100).unwrap(), [(4, 2)]);
 }
+
+#[test]
+fn the_platformer_samples_rule_tiled_platform_is_as_painting_picks_it() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/platformer-2d/platformer.scene.json");
+    let scene =
+        crate::component_scene::ComponentScene::read_json(std::fs::File::open(path).unwrap())
+            .unwrap();
+    let level = scene
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .find_map(|part| match &part.kind {
+            crate::component_scene::Component::Tilemap(tilemap) if part.id == "level-tiles" => {
+                Some(tilemap)
+            }
+            _ => None,
+        })
+        .unwrap();
+    let platform: Vec<_> = (0..level.height)
+        .flat_map(|y| (0..level.width).map(move |x| (x, y)))
+        .filter(|&(x, y)| level.rule_tile_of(level.cell(x, y)).is_some())
+        .map(|(x, y)| (x, y, 1))
+        .collect();
+    assert_eq!(platform.len(), 12, "Platform 1 is 6 by 2");
+    let repainted = level
+        .painted_with_rules(platform, Some("Platform"))
+        .unwrap();
+    assert_eq!(repainted, level.cells);
+}
+
+#[test]
+fn a_smaller_sheet_drops_rule_tiles_that_no_longer_fit() {
+    let rule = |name: &str, tile| RuleTile {
+        name: name.into(),
+        tile,
+    };
+    let mut tilemap = Tilemap {
+        columns: 8,
+        rows: 4,
+        rule_tiles: vec![rule("a", 1), rule("b", 5)],
+        ..Tilemap::default()
+    };
+    tilemap.validate("level").unwrap();
+    // Both blocks fill the sheet: no free block is left.
+    assert_eq!(tilemap.free_rule_block(), None);
+    tilemap.rule_tiles.pop();
+    assert_eq!(tilemap.free_rule_block(), Some(5));
+    tilemap.rule_tiles.push(rule("b", 5));
+    // Six columns: "b" at tile 5 now starts in column 4 and runs off.
+    tilemap.columns = 6;
+    tilemap.keep_fitting_rule_tiles();
+    assert_eq!(tilemap.rule_tiles, [rule("a", 1)]);
+    tilemap.validate("level").unwrap();
+    tilemap.rows = 3;
+    tilemap.keep_fitting_rule_tiles();
+    assert!(tilemap.rule_tiles.is_empty());
+}
