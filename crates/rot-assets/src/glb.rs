@@ -65,6 +65,10 @@ pub struct ModelInfo {
     /// translation above was multiplied by. Not written at 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import_scale: Option<crate::ImportScale>,
+    /// The triangle ratios of the generated levels of detail, from the
+    /// sidecar. Not written when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lods: Vec<crate::LodRatio>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -164,6 +168,9 @@ pub struct ModelNode {
         deserialize_with = "present"
     )]
     pub skin: Option<usize>,
+    /// Generated lower-detail meshes of `mesh_id`, most detailed first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lod_mesh_ids: Vec<String>,
 }
 
 impl ModelNode {
@@ -328,7 +335,12 @@ impl ModelInfo {
     pub(super) fn resources(&self) -> impl Iterator<Item = (&str, AssetKind)> {
         self.nodes
             .values()
-            .filter_map(|node| node.mesh_id.as_deref().map(|id| (id, AssetKind::Mesh)))
+            .flat_map(|node| {
+                node.mesh_id
+                    .iter()
+                    .chain(&node.lod_mesh_ids)
+                    .map(|id| (id.as_str(), AssetKind::Mesh))
+            })
             .chain(self.materials.values().flat_map(|material| {
                 TextureRole::ALL
                     .into_iter()
@@ -344,6 +356,14 @@ pub(super) struct ModelResource {
 }
 
 impl ModelResource {
+    /// A resource made at import, with no source bytes of its own.
+    pub(super) fn generated(payload: Payload) -> Self {
+        Self {
+            bytes: None,
+            payload,
+        }
+    }
+
     pub(super) fn texture_source_pin(&self, texture: &Texture) -> Result<[u8; 32], AssetError> {
         use sha2::{Digest, Sha256};
         let hash = match &self.bytes {
@@ -1358,6 +1378,7 @@ impl Node<'_> {
             light: None,
             camera: None,
             skin: None,
+            lod_mesh_ids: Vec::new(),
         };
         if let Some(matrix) = matrix {
             if !matrix_close(matrix, PlacementPose::from_local(&definition).matrix()) {
@@ -2789,6 +2810,7 @@ impl Decoder<'_> {
                     light: None,
                     camera: None,
                     skin: None,
+                    lod_mesh_ids: Vec::new(),
                 };
                 let (mesh_id, has_skinning) =
                     self.attach_primitive(&mut child, &child_path, &primitive, material)?;
@@ -3429,6 +3451,7 @@ pub(super) fn decode_accepted(
                 clips: BTreeMap::new(),
                 skins: Vec::new(),
                 import_scale: None,
+                lods: Vec::new(),
             },
             resources: BTreeMap::new(),
             clips: BTreeMap::new(),

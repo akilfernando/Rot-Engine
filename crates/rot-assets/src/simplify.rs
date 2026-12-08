@@ -20,6 +20,7 @@ thread_local! {
 
 /// How many times this thread ran the simplifier. Tests use it to prove a
 /// reopened project read its levels from the cook cache.
+#[cfg(test)]
 pub(crate) fn calls() -> usize {
     CALLS.with(Cell::get)
 }

@@ -2,9 +2,9 @@
 use super::{
     atomic_write, confined_path, digest, error, read_bounded, validate_id,
     validate_project_relative, validate_registry, AssetError, AssetKind, AssetMutation,
-    AssetStatus, AssetStore, ImportScale, MeshNormalPolicy, SoundEncoding, SoundImportSettings,
-    SoundLoadType, TextureEdgeMode, TextureFilterMode, TextureImportSettings, TextureRole,
-    REGISTRY,
+    AssetStatus, AssetStore, ImportScale, LodRatio, MeshNormalPolicy, SoundEncoding,
+    SoundImportSettings, SoundLoadType, TextureEdgeMode, TextureFilterMode, TextureImportSettings,
+    TextureRole, REGISTRY,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -75,6 +75,9 @@ struct Metadata {
     texture_edges: TextureEdgeMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     import_scale: Option<ImportScale>,
+    /// A model's generated LOD triangle ratios.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lods: Vec<LodRatio>,
 }
 
 fn is_default_value<T: Default + PartialEq>(value: &T) -> bool {
@@ -153,6 +156,7 @@ impl Importer {
             texture_filter: TextureFilterMode::Smooth,
             texture_edges: TextureEdgeMode::Repeat,
             import_scale: None,
+            lods: Vec::new(),
         }
     }
 }
@@ -349,6 +353,58 @@ impl AssetStore {
         Ok(existing_metadata(&path)?
             .and_then(|entries| entries.into_iter().find(|entry| entry.id == id))
             .and_then(|entry| entry.import_scale))
+    }
+
+    /// The generated LOD ratios a model's sidecar sets for `id`. A source
+    /// with no sidecar has none.
+    pub(super) fn sidecar_lods(&self, id: &str, source: &str) -> Result<Vec<LodRatio>, AssetError> {
+        if !source.starts_with("Assets/") {
+            return Ok(Vec::new());
+        }
+        let path = sidecar_path(&confined_path(&self.root, source, false)?);
+        Ok(existing_metadata(&path)?
+            .and_then(|entries| entries.into_iter().find(|entry| entry.id == id))
+            .map(|entry| entry.lods)
+            .unwrap_or_default())
+    }
+
+    /// Write a model's generated LOD ratios to its sidecar when the sidecar
+    /// still holds `expected`. The watcher re-imports the model.
+    pub fn edit_model_lods(
+        &self,
+        id: &str,
+        source: &str,
+        expected: &[LodRatio],
+        replacement: &[LodRatio],
+    ) -> Result<(), AssetError> {
+        crate::validate_lods(replacement)?;
+        self.with_current_catalog(|| {
+            let known = self
+                .registry
+                .models
+                .get(id)
+                .is_some_and(|model| model.source == source);
+            if !known || !source.starts_with("Assets/") {
+                return Err(error("The model moved or was removed."));
+            }
+            let path = sidecar_path(&confined_path(&self.root, source, false)?);
+            let previous = load_metadata(&path)?;
+            let mut entries = previous.clone();
+            let entry = entries
+                .iter_mut()
+                .find(|entry| entry.id == id)
+                .ok_or_else(|| error("The model sidecar no longer has the accepted ID."))?;
+            if entry.lods != expected {
+                return Err(error(
+                    "The LOD settings changed on disk; refresh and retry.",
+                ));
+            }
+            if expected == replacement {
+                return Ok(());
+            }
+            entry.lods = replacement.to_vec();
+            write_metadata(&path, Some(&previous), &entries)
+        })
     }
 
     /// Write an OBJ's or a model's Import Scale to its sidecar when the
@@ -1003,6 +1059,7 @@ impl AssetStore {
                 texture_filter: record.texture_settings.filter,
                 texture_edges: record.texture_settings.edges,
                 import_scale: record.import_scale,
+                lods: Vec::new(),
             })
             .chain(
                 self.registry
@@ -1011,6 +1068,7 @@ impl AssetStore {
                     .filter(|record| record.source == source)
                     .map(|record| Metadata {
                         import_scale: record.import_scale,
+                        lods: record.lods.clone(),
                         ..Importer::Model.metadata(record.id.clone())
                     }),
             )
@@ -1193,6 +1251,7 @@ impl AssetStore {
                 if let Some(model) = self.registry.models.get(&metadata.id) {
                     if mode != Reconcile::Reimport
                         && model.import_scale == metadata.import_scale
+                        && model.lods == metadata.lods
                         && digest(&super::glb_catalog::read_candidate(&self.root, source)?)
                             == model.hash
                     {
@@ -1349,6 +1408,7 @@ impl AssetStore {
                 Importer::Model => {
                     Metadata {
                         import_scale: entry.import_scale,
+                        lods: entry.lods.clone(),
                         ..requested.clone()
                     } == *entry
                 }
@@ -1493,6 +1553,7 @@ fn settings(
         || metadata.sound_settings() != SoundImportSettings::default() && kind != AssetKind::Sound
         || !metadata.texture_settings().is_default() && !texture
         || metadata.import_scale.is_some() && !mesh
+        || !metadata.lods.is_empty()
     {
         return Err(error(
             "Sidecar import settings do not apply to this source type.",
@@ -1823,6 +1884,7 @@ mod tests {
             texture_filter: TextureFilterMode::Smooth,
             texture_edges: TextureEdgeMode::Repeat,
             import_scale: None,
+            lods: Vec::new(),
         };
         write_metadata(&duplicate, None, &[metadata]).unwrap();
         let before = fs::read(root.path().join(REGISTRY)).unwrap();
@@ -1881,6 +1943,7 @@ mod tests {
             texture_filter: TextureFilterMode::Smooth,
             texture_edges: TextureEdgeMode::Repeat,
             import_scale: None,
+            lods: Vec::new(),
         };
         write_metadata(&sidecar_path(&obj), None, std::slice::from_ref(&first)).unwrap();
         let before = fs::read(root.join(REGISTRY)).unwrap();
