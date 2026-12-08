@@ -1365,6 +1365,27 @@ fn value_ui(
     cx: &Cx,
     label: egui::Id,
 ) {
+    if matches!(expr, Expr::Game(..)) {
+        // A Game Variable's warning goes under its row.
+        ui.vertical(|ui| {
+            if let Some(warning) = value_row(ui, path, expr, kind, cx, label) {
+                ui_kit::status_warning(ui, &warning);
+            }
+        });
+    } else {
+        value_row(ui, path, expr, kind, cx, label);
+    }
+}
+
+/// `value_ui`'s row, and the warning for a Game Variable it reads.
+fn value_row(
+    ui: &mut egui::Ui,
+    path: &str,
+    expr: &mut Expr,
+    kind: FieldKind,
+    cx: &Cx,
+    label: egui::Id,
+) -> Option<String> {
     ui.push_id(path, |ui| {
         let mut warning = None;
         ui.horizontal(|ui| {
@@ -1443,10 +1464,9 @@ fn value_ui(
                 *expr = next;
             }
         });
-        if let Some(warning) = warning {
-            ui_kit::status_warning(ui, &warning);
-        }
-    });
+        warning
+    })
+    .inner
 }
 
 /// The `⌄` menu button's chevron.
