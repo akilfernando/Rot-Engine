@@ -1,0 +1,23 @@
+{
+  "startup_scene": {
+    "file": "counter.scene.json",
+    "scene_id": "button-counter"
+  },
+  "scenes_in_build": [
+    {
+      "file": "counter.scene.json",
+      "scene_id": "button-counter"
+    },
+    {
+      "file": "tally.scene.json",
+      "scene_id": "button-counter-tally"
+    }
+  ],
+  "variables": [
+    {
+      "name": "presses",
+      "type": "number",
+      "default": 0
+    }
+  ]
+}

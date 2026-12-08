@@ -1,0 +1,12 @@
+{
+  "events": [
+    {
+      "on": "start",
+      "actions": [
+        { "do": "log", "message": "Presses carried over" },
+        { "do": "log", "message": { "game": "presses", "type": "number" } },
+        { "do": "set_scale", "value": [{ "calc": "add", "args": [{ "calc": "multiply", "args": [{ "game": "presses", "type": "number" }, 0.25] }, 0.5] }, 0.5, 0.5] }
+      ]
+    }
+  ]
+}
