@@ -3059,6 +3059,27 @@ mod tests {
     }
 
     #[test]
+    fn scene_wind_is_in_the_full_schema_and_not_the_tool_list() {
+        let mut server = ready();
+        let listed = request(&mut server, "tools/list", json!({}));
+        // scene_display_set is found through rot_tools; nothing about wind
+        // is advertised.
+        let advertised = listed.to_string();
+        assert!(!advertised.contains("wind"));
+        let full = tool_definition("scene_display_set").unwrap();
+        assert!(full["inputSchema"]["properties"]["wind"].is_object());
+        let call = |wind: Value| json!({"expected_session_token":"scene", "expected_revision":"0", "wind":wind});
+        assert!(valid_arguments(
+            "scene_display_set",
+            &call(json!({"direction":90, "strength":0.3}))
+        ));
+        assert!(valid_arguments("scene_display_set", &call(Value::Null)));
+        for bad in [json!({"strength":2}), json!({"gust":1}), json!("calm")] {
+            assert!(!valid_arguments("scene_display_set", &call(bad)));
+        }
+    }
+
+    #[test]
     fn tool_list_is_small_and_every_tool_is_described() {
         let mut server = ready();
         let listed = request(&mut server, "tools/list", json!({}));

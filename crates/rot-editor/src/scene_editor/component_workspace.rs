@@ -66,6 +66,8 @@ pub(super) mod component_tilemap;
 pub(super) mod component_timeline;
 #[path = "component_water.rs"]
 pub(super) mod component_water;
+#[path = "component_wind.rs"]
+mod component_wind;
 
 #[path = "component_animation_preview.rs"]
 pub(super) mod component_animation_preview;
@@ -3977,8 +3979,22 @@ impl ComponentWorkspace {
             .post_process
             .as_ref()
             .is_some_and(|post| post.film_grain.strength > 0.0);
+        // Foliage sways with the same clock.
+        let swaying = scene.wind.is_some_and(|wind| !wind.is_calm())
+            && self
+                .session
+                .scene()
+                .objects
+                .iter()
+                .flat_map(|object| &object.components)
+                .any(|component| {
+                    matches!(&component.kind,
+                        rot_scene::component_scene::Component::Foliage(foliage)
+                            if foliage.wind_response > 0.0)
+                });
         if self.navigation.shader_time.is_some()
             && (grain
+                || swaying
                 || scene
                     .materials
                     .values()
