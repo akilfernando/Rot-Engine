@@ -116,6 +116,7 @@ fn measure(
             prepared: AtomicBool::new(false),
             debug_lines: None,
             quality: Default::default(),
+            fixed_size: None,
             shadow_distance: None,
         };
         selection_probe::render_sized(device, queue, resources, &callback, COLOR, SIZE)

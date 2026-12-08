@@ -1462,6 +1462,7 @@ mod tests {
                 prepared: std::sync::atomic::AtomicBool::new(false),
                 debug_lines: None,
                 quality: Default::default(),
+                fixed_size: None,
                 shadow_distance: None,
             };
             selection_probe::render_sized(device, queue, resources, &cb, COLOR, [width, height])
@@ -1884,6 +1885,7 @@ mod tests {
                 .run_pass(egui::RawInput::default(), |_| {})
                 .drop_without_applying_deltas();
             let cb = SceneCallback {
+                fixed_size: None,
                 particles: None,
                 background: Some(BackgroundColor::new([0.0, 0.0, 0.0]).unwrap()),
                 skin_matrices: Vec::new(),

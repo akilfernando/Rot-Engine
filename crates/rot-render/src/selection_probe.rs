@@ -149,6 +149,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
                 prepared: std::sync::atomic::AtomicBool::new(false),
                 debug_lines: None,
                 quality: Default::default(),
+                fixed_size: None,
                 shadow_distance: None,
             };
             let bytes = render(device, queue, &mut resources, &callback, output);

@@ -150,6 +150,7 @@ fn shading_debug_views_gpu_probe() {
             prepared: AtomicBool::new(false),
             debug_lines: None,
             quality: Default::default(),
+            fixed_size: None,
             shadow_distance: None,
         };
         selection_probe::render_sized(&device, &queue, resources, &cb, COLOR, size)
@@ -626,6 +627,7 @@ fn frame_debugger_gpu_probe() {
             });
             let draws = particles::draws(Some(&emitter), &BTreeMap::new(), &[], |_| 0.0);
             let callback = SceneCallback {
+                fixed_size: None,
                 receipt: FrameReceipt::scene_callback(
                     ViewKey::Scene,
                     None,

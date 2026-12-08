@@ -945,6 +945,7 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
             prepared: std::sync::atomic::AtomicBool::new(false),
             debug_lines: None,
             quality: Default::default(),
+            fixed_size: None,
             shadow_distance: None,
         };
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -1365,6 +1366,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
             };
             let before = metrics.lock().unwrap().clone();
             let callback = SceneCallback {
+                fixed_size: None,
                 particles: None,
                 background: None,
                 skin_matrices: Vec::new(),
@@ -1914,6 +1916,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
             prepared: std::sync::atomic::AtomicBool::new(false),
             debug_lines: None,
             quality: Default::default(),
+            fixed_size: None,
             shadow_distance: None,
         };
         selection_probe::render(device, queue, &mut resources, &callback, COLOR)
@@ -2235,6 +2238,7 @@ fn verify_sky_and_ibl(device: &wgpu::Device, queue: &wgpu::Queue) {
                 prepared: std::sync::atomic::AtomicBool::new(false),
                 debug_lines: None,
                 quality: Default::default(),
+                fixed_size: None,
                 shadow_distance: None,
             };
             selection_probe::render(device, queue, &mut resources, &callback, COLOR)
@@ -2673,6 +2677,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
             prepared: std::sync::atomic::AtomicBool::new(false),
             debug_lines: None,
             quality: Default::default(),
+            fixed_size: None,
             shadow_distance: None,
         };
         selection_probe::render(device, queue, &mut resources, &callback, COLOR)
@@ -2841,6 +2846,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
             prepared: std::sync::atomic::AtomicBool::new(false),
             debug_lines: None,
             quality: Default::default(),
+            fixed_size: None,
             shadow_distance: None,
         };
         selection_probe::render(device, queue, &mut resources, &callback, COLOR)
@@ -3247,6 +3253,7 @@ fn verify_frustum_and_dirty_instancing(device: &wgpu::Device, queue: &wgpu::Queu
             prepared: std::sync::atomic::AtomicBool::new(false),
             debug_lines: None,
             quality: Default::default(),
+            fixed_size: None,
             shadow_distance: None,
         };
         selection_probe::render(device, queue, &mut resources, &callback, COLOR)

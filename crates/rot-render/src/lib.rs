@@ -17,6 +17,8 @@ mod decal_shader_tests;
 #[cfg(test)]
 mod display_probe;
 mod editor_grid;
+#[cfg(test)]
+mod fixed_resolution_probe;
 pub mod frame_debugger;
 mod frustum;
 #[cfg(test)]
@@ -386,10 +388,13 @@ pub struct Metrics {
     pub target_bytes: u64,
     /// The scene target in pixels, after any render scale below 1.
     pub target_size: [u32; 2],
-    /// The view in physical pixels, before the size limits and render scale.
+    /// The view in physical pixels, or its fixed resolution, before the
+    /// size limits and render scale.
     pub target_requested_size: [u32; 2],
     pub target_requested_bytes: u64,
     pub target_resolution_limited: bool,
+    /// The size the limits allow, before render scale.
+    pub target_output_size: [u32; 2],
     pub target_retiring_bytes: u64,
     pub target_allocations: u64,
     pub display_status: DisplayStatus,
@@ -1250,6 +1255,10 @@ pub struct NavigationOptions {
     /// The player's graphics quality for a game view. The default draws
     /// as before; the editor's Scene view always keeps it.
     pub quality: rot_scene::quality::ResolvedQuality,
+    /// A Game view's fixed resolution: the whole view is drawn at this many
+    /// pixels, whatever its size on screen, and the image is scaled to fit.
+    /// Render scale applies on top, as in a built game.
+    pub fixed_resolution: Option<[u32; 2]>,
 }
 impl Default for NavigationOptions {
     fn default() -> Self {
@@ -1288,6 +1297,7 @@ impl Default for NavigationOptions {
             frame_debugger: None,
             focusable: false,
             quality: Default::default(),
+            fixed_resolution: None,
         }
     }
 }
@@ -3327,6 +3337,9 @@ fn render_draw_scene_to(
             prepared: std::sync::atomic::AtomicBool::new(false),
             debug_lines: debug_lines::with_pieces(draw.debug_shapes),
             quality: navigation.quality,
+            fixed_size: navigation
+                .fixed_resolution
+                .map(|size| fixed_draw_size(size, rect, draw_rect)),
             shadow_distance: scene.shadow_distance,
         });
         let callback = if let Some(producers) = producers {
@@ -4432,6 +4445,42 @@ fn format_target_size(
     let width = (width * scale).floor().max(1.0) as u32;
     let height = (height * scale).floor().max(1.0) as u32;
     [width.min((pixels / u64::from(height)) as u32), height]
+}
+
+/// The pixels a fixed Game resolution gives the scene image drawn into
+/// `draw` inside the view `rect`: the whole size when they are the same
+/// rect, otherwise the same pixels per point on each axis, as a camera's own
+/// aspect letterboxes the image inside a window of that size.
+fn fixed_draw_size(size: [u32; 2], rect: egui::Rect, draw: egui::Rect) -> [u32; 2] {
+    if draw == rect || !rect.is_positive() {
+        return size;
+    }
+    let scale = [
+        size[0] as f32 / rect.width(),
+        size[1] as f32 / rect.height(),
+    ];
+    [
+        (draw.width() * scale[0]).round().max(1.) as u32,
+        (draw.height() * scale[1]).round().max(1.) as u32,
+    ]
+}
+
+/// A fixed resolution through the same byte and edge limits as any other
+/// target: exactly as asked when it fits, otherwise the largest size that
+/// fits at the same ratio.
+fn fit_fixed_size(
+    size: [u32; 2],
+    max_edge: u32,
+    samples: u32,
+    format: wgpu::TextureFormat,
+) -> [u32; 2] {
+    format_target_size(
+        egui::vec2(size[0] as f32, size[1] as f32),
+        1.0,
+        max_edge,
+        samples,
+        format,
+    )
 }
 
 struct Target {
@@ -5560,6 +5609,9 @@ struct SceneCallback {
     // another viewport's pixels after its own prepare was skipped.
     prepared: std::sync::atomic::AtomicBool,
     quality: rot_scene::quality::ResolvedQuality,
+    /// The physical pixels a fixed Game resolution gives this scene image,
+    /// in place of its size on screen.
+    fixed_size: Option<[u32; 2]>,
     /// `host.debug` shapes with line pieces to draw over the scene.
     debug_lines: Option<Arc<rot_scene::debug_draw::DebugShapes>>,
     /// The scene's Shadow Distance in metres; None keeps the automatic reach.
@@ -5727,22 +5779,25 @@ impl SceneCallback {
         } else {
             DisplayStatus::LegacySdr
         };
-        let requested_size = exact_size.unwrap_or_else(|| {
-            [self.size.x, self.size.y].map(|dimension| {
-                (f64::from(dimension) * f64::from(screen.pixels_per_point))
-                    .round()
-                    .max(1.) as u32
-            })
-        });
-        let output_size = exact_size.unwrap_or_else(|| {
-            format_target_size(
-                self.size,
-                screen.pixels_per_point,
-                device.limits().max_texture_dimension_2d,
-                samples,
-                format,
-            )
-        });
+        let max_edge = device.limits().max_texture_dimension_2d;
+        let (requested_size, output_size) = match (exact_size, self.fixed_size) {
+            (Some(size), _) => (size, size),
+            (None, Some(fixed)) => (fixed, fit_fixed_size(fixed, max_edge, samples, format)),
+            (None, None) => (
+                [self.size.x, self.size.y].map(|dimension| {
+                    (f64::from(dimension) * f64::from(screen.pixels_per_point))
+                        .round()
+                        .max(1.) as u32
+                }),
+                format_target_size(
+                    self.size,
+                    screen.pixels_per_point,
+                    max_edge,
+                    samples,
+                    format,
+                ),
+            ),
+        };
         let size = self.scaled(output_size);
         {
             let mut metrics = view.metrics.lock().expect("metrics lock");
@@ -5753,6 +5808,7 @@ impl SceneCallback {
             metrics.target_requested_size = requested_size;
             metrics.target_requested_bytes = format_target_bytes(requested_size, samples, format);
             metrics.target_resolution_limited = requested_size != output_size;
+            metrics.target_output_size = output_size;
         }
         if assets_pending {
             self.prepared.store(
@@ -9017,6 +9073,56 @@ mod tests {
                 [1100, 760]
             );
         }
+    }
+
+    #[test]
+    fn a_fixed_resolution_is_exact_inside_the_limits_and_keeps_its_ratio_beyond_them() {
+        use super::*;
+        // Inside the limits the target is exactly the size asked for, with
+        // any sample count and either colour format.
+        for size in [
+            [1280, 720],
+            [1920, 1080],
+            [2560, 1440],
+            [3840, 2160],
+            [16, 16],
+        ] {
+            for samples in [1, 4] {
+                assert_eq!(fit_fixed_size(size, 16384, samples, COLOR), size);
+            }
+        }
+        assert_eq!(
+            fit_fixed_size([1920, 1080], 16384, 4, HDR_COLOR),
+            [1920, 1080]
+        );
+        // Over the byte limit (4096 x 4096 HDR at 4x is about 1 GiB) or the
+        // device's edge, the largest size that fits at the same ratio.
+        for (size, max_edge, samples, format) in [
+            ([4096, 4096], 16384, 4, HDR_COLOR),
+            ([4096, 2304], 16384, 4, HDR_COLOR),
+            ([3840, 2160], 2048, 1, COLOR),
+            ([1080, 4096], 2048, 4, HDR_COLOR),
+        ] {
+            let fitted = fit_fixed_size(size, max_edge, samples, format);
+            assert!(
+                fitted[0] < size[0] && fitted[1] < size[1],
+                "{size:?} {fitted:?}"
+            );
+            assert!(fitted.iter().all(|edge| *edge <= max_edge));
+            assert!(format_target_bytes(fitted, samples, format) <= MAX_TARGET_BYTES);
+            let ratio = f64::from(size[0]) / f64::from(size[1]);
+            assert!(
+                (f64::from(fitted[0]) - f64::from(fitted[1]) * ratio).abs() <= ratio.max(1.0),
+                "{size:?} became {fitted:?}"
+            );
+        }
+        assert_eq!(fit_fixed_size([3840, 2160], 2048, 1, COLOR), [2048, 1152]);
+        // The whole view takes the size; a camera that letterboxes its own
+        // aspect inside the view takes the same pixels per point.
+        let view = egui::Rect::from_min_size(egui::pos2(10., 20.), egui::vec2(640., 360.));
+        assert_eq!(fixed_draw_size([1920, 1080], view, view), [1920, 1080]);
+        let square = egui::Rect::from_center_size(view.center(), egui::vec2(360., 360.));
+        assert_eq!(fixed_draw_size([1920, 1080], view, square), [1080, 1080]);
     }
 
     /// GPU boundary evidence: run explicitly on a Vulkan-capable host.

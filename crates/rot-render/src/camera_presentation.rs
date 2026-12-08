@@ -261,6 +261,10 @@ pub(super) fn render_game_draw_frame_to(
             context: context.clone(),
             scene_id: draw.scene.id.as_str().into(),
             size: parent.size(),
+            pixels_per_point: navigation
+                .fixed_resolution
+                .filter(|_| rect.is_positive())
+                .map(|[width, _]| width as f32 / rect.width()),
             textures: camera_texture::TexturePackets::build(
                 draw,
                 meshes,
@@ -375,6 +379,7 @@ pub(super) fn scene_packet(
         context: context.clone(),
         prepared: std::sync::atomic::AtomicBool::new(false),
         quality: navigation.quality,
+        fixed_size: None,
         debug_lines: crate::debug_lines::with_pieces(draw.debug_shapes),
         shadow_distance: scene.shadow_distance,
     }
@@ -394,6 +399,9 @@ pub(super) struct Presentation {
     pub context: egui::Context,
     scene_id: Arc<str>,
     size: egui::Vec2,
+    /// A fixed Game resolution as pixels per point for the whole view, so
+    /// the split views and the composed image draw at that resolution.
+    pixels_per_point: Option<f32>,
     regions: Vec<Region>,
     textures: Option<camera_texture::TexturePackets>,
 }
@@ -564,6 +572,17 @@ impl Presentation {
         if resources.retired[index].is_some() {
             return;
         }
+        let fixed_screen;
+        let screen = match self.pixels_per_point {
+            Some(pixels_per_point) => {
+                fixed_screen = egui_wgpu::ScreenDescriptor {
+                    size_in_pixels: screen.size_in_pixels,
+                    pixels_per_point,
+                };
+                &fixed_screen
+            }
+            None => screen,
+        };
         // The scene path owns a different camera/target configuration for
         // this public slot. Release it when the presentation takes over.
         resources.views[index] = None;
@@ -816,6 +835,97 @@ mod tests {
                 kind,
             }],
         }
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan adapter for viewport readback"]
+    fn split_screen_fixed_resolution_gpu_probe() {
+        let harness = crate::particle_probe::Harness::new([193, 97], 1);
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("split")).unwrap()).unwrap();
+        for (id, x, rect, primary) in [
+            ("a-camera", -8., [0., 0., 0.5, 1.], true),
+            ("z-camera", 8., [0.5, 0., 0.5, 1.], false),
+        ] {
+            scene.objects.push(node(
+                id,
+                [x, 0., 5.],
+                [1.; 3],
+                Component::Camera {
+                    view: CameraView::Transform(TransformLens::Orthographic(
+                        TransformOrthographic::new(
+                            2.,
+                            None,
+                            OrthographicClip {
+                                near: 0.1,
+                                far: 100.,
+                            },
+                        ),
+                    )),
+                    priority: 0,
+                    output: Some(CameraOutput::Viewport {
+                        rect,
+                        primary,
+                        order: 0,
+                    }),
+                },
+            ));
+        }
+        scene.objects.push(node(
+            "cube",
+            [-8., 0., 0.],
+            [1.5, 1.5, 1.],
+            Component::MeshRenderer {
+                geometry: Geometry::Cube,
+                material: None,
+                lod_levels: Vec::new(),
+                tint: [1.; 4],
+                cast_shadows: Default::default(),
+            },
+        ));
+        let frame = ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
+        // The primary half's scene target with and without a fixed size of
+        // four times the view's pixels.
+        let draw = |fixed: Option<[u32; 2]>| {
+            for _ in 0..8 {
+                let mut receipt = FrameReceipt::default();
+                harness.composite(false, |ui| {
+                    egui::CentralPanel::no_frame().show(ui, |ui| {
+                        let mut navigation = NavigationOptions {
+                            view_key: ViewKey::Game,
+                            show_controls: false,
+                            fixed_resolution: fixed,
+                            ..Default::default()
+                        };
+                        let surface = allocate_viewport(ui, frame.scene(), &[], &mut navigation);
+                        receipt = render_game_draw_frame(
+                            ui,
+                            &frame,
+                            &[],
+                            &BTreeMap::new(),
+                            &BTreeMap::new(),
+                            &mut navigation,
+                            surface,
+                        )
+                        .receipt;
+                    });
+                });
+                if receipt.is_fresh_painted() {
+                    return view_metrics(&harness.render, ViewKey::Game)
+                        .unwrap()
+                        .lock()
+                        .unwrap()
+                        .target_size;
+                }
+            }
+            panic!("the split Game view never painted");
+        };
+        let free = draw(None);
+        let fixed = draw(Some([772, 388]));
+        let back = draw(None);
+        eprintln!("GPU probe: split screen fixed resolution: primary half {free:?} free, {fixed:?} at 772 x 388");
+        assert_eq!(fixed, free.map(|edge| edge * 4));
+        assert_eq!(back, free);
     }
 
     #[test]
