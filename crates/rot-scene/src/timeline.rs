@@ -333,6 +333,54 @@ impl Timeline {
         named.then_some(false)
     }
 
+    /// Every object ID the Timeline names: its tracks', activations' and
+    /// property tracks' targets.
+    pub fn object_ids(&self) -> impl Iterator<Item = &String> {
+        self.tracks
+            .iter()
+            .map(|track| &track.target)
+            .chain(self.activations.iter().map(|range| &range.target))
+            .chain(self.property_tracks.iter().map(|track| &track.target))
+    }
+
+    /// Every component ID the Timeline names: its audio sources, cameras,
+    /// animators and property tracks' components.
+    pub fn component_ids(&self) -> impl Iterator<Item = &String> {
+        self.audio
+            .iter()
+            .map(|cue| &cue.source)
+            .chain(self.camera_cuts.iter().map(|cut| &cut.camera))
+            .chain(self.animations.iter().map(|entry| &entry.animator))
+            .chain(self.property_tracks.iter().map(|track| &track.component))
+    }
+
+    /// The object IDs of [`Self::object_ids`], to rewrite.
+    pub fn object_ids_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        self.tracks
+            .iter_mut()
+            .map(|track| &mut track.target)
+            .chain(self.activations.iter_mut().map(|range| &mut range.target))
+            .chain(
+                self.property_tracks
+                    .iter_mut()
+                    .map(|track| &mut track.target),
+            )
+    }
+
+    /// The component IDs of [`Self::component_ids`], to rewrite.
+    pub fn component_ids_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        self.audio
+            .iter_mut()
+            .map(|cue| &mut cue.source)
+            .chain(self.camera_cuts.iter_mut().map(|cut| &mut cut.camera))
+            .chain(self.animations.iter_mut().map(|entry| &mut entry.animator))
+            .chain(
+                self.property_tracks
+                    .iter_mut()
+                    .map(|track| &mut track.component),
+            )
+    }
+
     /// Drop the tracks and entries that name a removed object or component.
     /// Returns whether anything was dropped.
     pub fn drop_references(
@@ -703,7 +751,7 @@ pub(crate) fn without_removed_components(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn key(time: f32, x: f32, ease: TimelineEase) -> TimelineKey {
@@ -823,7 +871,7 @@ mod tests {
     /// A scene with a stage holding a director (with the Timeline), a lamp,
     /// a bell with an Audio Source, a camera, a dancer with a state-machine
     /// Animator and a statue with a plain Animator.
-    fn stage(timeline: Timeline) -> ComponentScene {
+    pub(crate) fn stage(timeline: Timeline) -> ComponentScene {
         let session = crate::Session::new(crate::Scene::empty("timeline")).unwrap();
         let mut scene = ComponentScene::from_legacy(&session).unwrap();
         let object = |id: &str, parent: Option<&str>, components: serde_json::Value| {
@@ -881,7 +929,7 @@ mod tests {
         scene
     }
 
-    fn cues() -> Timeline {
+    pub(crate) fn cues() -> Timeline {
         Timeline {
             duration: 4.0,
             activations: vec![TimelineActivation {
