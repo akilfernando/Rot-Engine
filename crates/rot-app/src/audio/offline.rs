@@ -86,6 +86,10 @@ impl Sink {
         each!(self, device => device.set_mixer(mixer, hard_paused, game_paused))
     }
 
+    pub(super) fn set_muted(&mut self, muted: bool, immediately: bool) {
+        each!(self, device => device.set_muted(muted, immediately))
+    }
+
     pub(super) fn frame(&mut self, frame: Option<&Arc<AudioFrame>>, listener: Option<AudioPose>) {
         each!(self, device => device.frame(frame, listener))
     }
