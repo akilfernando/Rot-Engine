@@ -41,6 +41,8 @@ mod lens_sample_tests;
 #[cfg(test)]
 mod material_instance_sample_tests;
 #[cfg(test)]
+mod material_shader_sample_tests;
+#[cfg(test)]
 mod net_sample_tests;
 #[cfg(test)]
 mod net_scene_load_tests;

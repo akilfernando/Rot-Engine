@@ -32,6 +32,12 @@ most 8). Both are data read once per file text; no Lua runs to draw them.
 A changed file is reread, not run. Unjoinable runs are undone. Sandbox,
 operations, budgets and the AI rule are unchanged.
 
+**Amended 2026-12-08 (P5B-160, agent).** A `gizmos.draw` function runs
+unchosen, in the Edit-mode Scene view only. Safe because it only draws: no
+`editor` table, so no operation, selection or file; 1,000,000 instructions,
+16 MiB and 16 lines per file per pass, 1,024 shapes in all; an error turns
+it off until the file changes; View Presets → Script Gizmos turns it off.
+
 **Cost.** Opening a project from someone else and choosing one of its
 Tools commands runs that project's code with the right to change the open
 scene (which Undo and not saving reverse). It cannot touch files, processes

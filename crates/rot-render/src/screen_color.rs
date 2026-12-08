@@ -198,6 +198,9 @@ pub(super) struct Contract {
     /// Each accepted list of argument types.
     pub arguments: &'static [&'static [Argument]],
     pub result: Argument,
+    /// Whether the function may call the engine's functions. One that runs
+    /// on vertices may not: they read textures and the fragment's place.
+    pub engine_calls: bool,
 }
 
 /// The type of one argument a contract accepts.
@@ -231,6 +234,7 @@ const SCREEN_COLOR: Contract = Contract {
         Argument::Vector(VectorSize::Bi),
     ]],
     result: Argument::Vector(VectorSize::Tri),
+    engine_calls: true,
 };
 
 // Naga's IR omits directives such as enable and declarations such as
@@ -640,6 +644,25 @@ pub(super) fn validated_set_with(
         for (statement, span) in function.body.span_iter() {
             match statement {
                 Statement::Emit(_) if !has_return => {}
+                // Calls are recorded per function: one that may not call
+                // the engine is refused at the call, by both names.
+                Statement::Call {
+                    function: called_function,
+                    ..
+                } if !contract.engine_calls && is_builtin(*called_function) => {
+                    let name = builtin_handles
+                        .iter()
+                        .find(|&&(handle, _)| handle == *called_function)
+                        .map_or("an engine function", |(_, builtin)| builtin.name);
+                    return Err(diagnostic(
+                        source,
+                        *span,
+                        &format!(
+                            "{} cannot call {name}: it runs on vertices, where engine functions are not available",
+                            contract.name
+                        ),
+                    ));
+                }
                 // The engine's own function, and only that, may be called.
                 Statement::Call {
                     function,

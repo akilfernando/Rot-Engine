@@ -274,6 +274,7 @@ fn batched_delete_matches_single_removals_with_timeline_tracks() {
             events: vec![TimelineEvent {
                 time: 1.0,
                 name: "kept".into(),
+                value: None,
             }],
             ..Timeline::default()
         }),

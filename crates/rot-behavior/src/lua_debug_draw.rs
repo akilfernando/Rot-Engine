@@ -14,8 +14,10 @@ use crate::debug_draw::Staged;
 use crate::lua_component::{current_callback, push_script_log, read_only_table, script_location};
 use crate::ScriptLogLevel;
 
+/// One `host.debug` call. Editor script gizmos (`editor_gizmos.rs`) read
+/// their shapes with the same rules.
 #[derive(Clone, Copy)]
-enum Call {
+pub(super) enum Call {
     Line,
     Ray,
     Box,
@@ -24,7 +26,9 @@ enum Call {
 }
 
 impl Call {
-    fn name(self) -> &'static str {
+    pub(super) const ALL: [Self; 5] = [Self::Line, Self::Ray, Self::Box, Self::Sphere, Self::Text];
+
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::Line => "line",
             Self::Ray => "ray",
@@ -49,7 +53,7 @@ pub(super) fn log_path(lua: &Lua) -> mlua::Result<mlua::Function> {
 
 pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
     let debug = lua.create_table_with_capacity(0, 5)?;
-    for call in [Call::Line, Call::Ray, Call::Box, Call::Sphere, Call::Text] {
+    for call in Call::ALL {
         debug.raw_set(
             call.name(),
             lua.create_function(move |lua, (a, b, options): (Value, Value, Value)| {
@@ -117,7 +121,7 @@ fn warn(lua: &Lua, message: String) -> mlua::Result<()> {
 }
 
 /// The shape a call asks for, or what is wrong with its values.
-fn shape(call: Call, a: &Value, b: &Value, options: &Value) -> Result<Staged, String> {
+pub(super) fn shape(call: Call, a: &Value, b: &Value, options: &Value) -> Result<Staged, String> {
     let (color, seconds, depth_test) = read_options(options)?;
     let kind = match call {
         Call::Line => DebugShapeKind::Line {

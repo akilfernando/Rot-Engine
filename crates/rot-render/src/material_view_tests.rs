@@ -166,6 +166,7 @@ fn view_direction_and_fresnel_work_in_every_function() {
                     roughness: None,
                     metallic: None,
                     opacity: Some("rim".into()),
+                    vertex_offset: None,
                 },
             ),
         ],

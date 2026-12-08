@@ -437,3 +437,17 @@ Game view and Play,left out,"Game view options (aspect, fixed resolution, Mute A
 Game view and Play,flaw,"A fixed resolution larger than the pane is scaled down with a bilinear composite and no mips, so thin lines can shimmer",P5B-158,small,open
 Game view and Play,not verified,"Frame Debugger and visible-pane capture with a fixed Game resolution; split screen checked for one two-camera layout only and draws at about that size",P5B-158,small,open
 Game view and Play,not verified,"Mute Audio heard through a live audio device during Play; checked with the offline output and the Play worker flag only",P5B-158,small,open
+Profiling and debugging,not verified,"Frame-time budgets are checked only by GPU probes on the shared laptop; a quiet-machine release benchmark with a recorded baseline is missing",BACKLOG inbox,package,open
+Build and platforms,left out,Hosted CI: try Swatinem/rust-cache or a slimmer target cache,BACKLOG inbox,small,open
+Extensibility,left out,"MCP cannot list or read editor script gizmos, nor toggle Script Gizmos; an AI app sees them only in a viewport capture",P5B-160,small,open
+Extensibility,left out,"A gizmo function sees only its own object, so gate_gizmos.lua repeats Gate Beacon's local position; no way to read another object",P5B-160,package,open
+Extensibility,flaw,"Gizmo prints reach the Console on every pass (up to 16 lines each), so a printing gizmo repeats on each selection change",P5B-160,small,open
+Timeline and cinematics,not verified,"Record was tried in the window with injected clicks and typing only; gizmo drag, ground and paste were not driven there; no human walkthrough",P5B-161,small,open
+Timeline and cinematics,left out,The Scene view shows no recording indicator besides the filled Record button in the Timeline pane,P5B-161,small,open
+Timeline and cinematics,not verified,"The sample's event value is logged by signal.lua, but no test reads that log line; the fifth argument is proven by a rot-behavior test",P5B-161,small,open
+Timeline and cinematics,flaw,The Number value row under Event Value has an empty label column (the field sits under the Event Value menu),P5B-161,small,open
+Shaders,left out,"vertex_offset: the selection outline and click picking keep the rest shape, not the moved one",P5B-159,package,open
+Shaders,left out,"vertex_offset: colliders keep the rest shape; physics never sees the moved vertices",P5B-159,package,open
+Shaders,left out,"vertex_offset: lighting uses the rest normal; no recomputed normals for moved vertices",P5B-159,package,open
+Shaders,flaw,"Until a moving material's shadow pipeline compiles on its worker, the shadow casts the rest shape",P5B-159,small,open
+Shaders,not verified,"vertex_offset occlusion padding has no unit test of its own; only the frustum pad is tested",P5B-159,small,open

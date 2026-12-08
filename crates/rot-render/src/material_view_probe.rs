@@ -10,7 +10,7 @@ use rot_scene::component_scene::{
 use rot_scene::{ComponentDrawPlan, SceneDrawFrame};
 use std::time::Duration;
 
-const SIZE: [u32; 2] = [256, 192];
+pub(super) const SIZE: [u32; 2] = [256, 192];
 const FOV_DEGREES: f32 = 40.0;
 const ORTHO_SIZE: f32 = 3.0;
 
@@ -22,7 +22,7 @@ fn object(id: &str, translation: [f32; 3], rotation: [f32; 3], component: &str) 
     )
 }
 
-fn mesh(
+pub(super) fn mesh(
     id: &str,
     translation: [f32; 3],
     scale: [f32; 3],
@@ -39,7 +39,11 @@ fn mesh(
 
 /// A sun pointing down at `pitch` radians toward -Z, casting a shadow, and
 /// `objects` with `materials` (`(id, JSON)`), under a dim sky.
-fn frame(pitch: f32, objects: &[String], materials: &[(&str, String)]) -> SceneDrawFrame {
+pub(super) fn frame(
+    pitch: f32,
+    objects: &[String],
+    materials: &[(&str, String)],
+) -> SceneDrawFrame {
     let mut all = vec![object(
         "sun",
         [0.0; 3],
@@ -67,7 +71,7 @@ fn frame(pitch: f32, objects: &[String], materials: &[(&str, String)]) -> SceneD
     ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap()
 }
 
-fn material(tint: [f32; 3], extra: &str, shader: Option<&str>) -> String {
+pub(super) fn material(tint: [f32; 3], extra: &str, shader: Option<&str>) -> String {
     let shader = shader.map_or_else(String::new, |source| {
         // The probe sources hold no quote, backslash or line break.
         format!(r#","surface_shader":"{source}""#)
@@ -78,7 +82,12 @@ fn material(tint: [f32; 3], extra: &str, shader: Option<&str>) -> String {
     )
 }
 
-fn camera(eye: [f32; 3], forward: Vec3, up: Vec3, orthographic: bool) -> TransformCameraPose {
+pub(super) fn camera(
+    eye: [f32; 3],
+    forward: Vec3,
+    up: Vec3,
+    orthographic: bool,
+) -> TransformCameraPose {
     TransformCameraPose {
         eye,
         forward: forward.to_array(),
@@ -101,7 +110,7 @@ fn camera(eye: [f32; 3], forward: Vec3, up: Vec3, orthographic: bool) -> Transfo
 }
 
 /// Where `world` lands in the image, 0..1 across and down.
-fn project(pose: &TransformCameraPose, world: Vec3) -> (f32, f32) {
+pub(super) fn project(pose: &TransformCameraPose, world: Vec3) -> (f32, f32) {
     let aspect = SIZE[0] as f32 / SIZE[1] as f32;
     let view = Mat4::look_to_rh(
         Vec3::from(pose.eye),
@@ -119,19 +128,19 @@ fn project(pose: &TransformCameraPose, world: Vec3) -> (f32, f32) {
     (ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5)
 }
 
-fn pixel(image: &[u8], (x, y): (f32, f32)) -> [i32; 3] {
+pub(super) fn pixel(image: &[u8], (x, y): (f32, f32)) -> [i32; 3] {
     let column = ((x * SIZE[0] as f32) as usize).min(SIZE[0] as usize - 1);
     let row = ((y * SIZE[1] as f32) as usize).min(SIZE[1] as usize - 1);
     let index = (row * SIZE[0] as usize + column) * 4;
     std::array::from_fn(|channel| i32::from(image[index + channel]))
 }
 
-fn sum(rgb: [i32; 3]) -> i32 {
+pub(super) fn sum(rgb: [i32; 3]) -> i32 {
     rgb.iter().sum()
 }
 
 /// With `ROT_MATERIAL_VIEW_PROBE_DUMP` set to a folder, keep an image as a PPM.
-fn dump(name: &str, image: &[u8]) {
+pub(super) fn dump(name: &str, image: &[u8]) {
     let Some(folder) = std::env::var_os("ROT_MATERIAL_VIEW_PROBE_DUMP") else {
         return;
     };

@@ -77,12 +77,17 @@ mod runtime_look_at;
 mod runtime_shake;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene};
 mod component_topology;
+mod editor_gizmos;
 mod editor_script;
 mod editor_script_shortcut;
+pub use editor_gizmos::{
+    draw_editor_gizmos, EditorGizmoLimit, EditorGizmoObject, EditorGizmoPass, MAX_GIZMO_OBJECTS,
+    MAX_GIZMO_SHAPES,
+};
 pub use editor_script::{
     inspect_editor_script, run_editor_panel_script, run_editor_script, EditorScriptContext,
-    EditorScriptDeclaration, EditorScriptHost, EditorScriptInspector, EditorScriptPanel,
-    EditorScriptReportLine, EditorScriptShortcut, EDITOR_SCRIPT_OPERATIONS,
+    EditorScriptDeclaration, EditorScriptGizmos, EditorScriptHost, EditorScriptInspector,
+    EditorScriptPanel, EditorScriptReportLine, EditorScriptShortcut, EDITOR_SCRIPT_OPERATIONS,
     MAX_EDITOR_SCRIPT_ARGUMENTS, MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
 };
 mod lua_component;

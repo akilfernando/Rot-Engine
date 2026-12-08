@@ -422,7 +422,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("play_on_start", &[T::TimelinePlayOnStart]),
             f("looping", &[T::TimelineLoop]),
             f("tracks", &[T::TimelineAddTrack, T::TimelineTrackTarget, T::TimelineKeyTime, T::TimelineEase]),
-            f("events", &[T::TimelineEvents, T::TimelineAddEvent, T::TimelineEventName, T::TimelineEventTime]),
+            f("events", &[T::TimelineEvents, T::TimelineAddEvent, T::TimelineEventName, T::TimelineEventTime, T::TimelineEventValue]),
             f("activations", &[T::TimelineActivations, T::TimelineActivationTarget, T::TimelineActivationStart, T::TimelineActivationEnd]),
             f("audio", &[T::TimelineAudio, T::TimelineAudioSource, T::TimelineCueTime, T::TimelineAudioVolume]),
             f("camera_cuts", &[T::TimelineCameraCuts, T::TimelineCutCamera, T::TimelineCueTime, T::TimelineCutBlend]),

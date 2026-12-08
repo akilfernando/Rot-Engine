@@ -280,7 +280,11 @@ through `editor_script_files.rs`: path checks on the real folder, writes
 staged as hidden temporary files and renamed into place only when the run
 succeeds, and rolled back otherwise. Undo does not touch those text files.
 `editor_script_reload.rs` reloads scripts after the Assets watcher
-(`platform/watcher.rs`, which also watches `Editor/`) counts a save. See
+(`platform/watcher.rs`, which also watches `Editor/`) counts a save. A file's `gizmos.draw` runs through
+`rot-behavior/src/editor_gizmos.rs` (draw only, no `editor` table) from
+`editor_script_gizmos.rs`, which caches the shapes per scene, asset,
+selection and script change; `script_gizmos_paint.rs`, a child of
+`component_collider.rs`, paints them. See
 [the decision](decisions/2026-12-02-editor-scripts.md).
 
 ### 4.3b Run a hosted agent turn
