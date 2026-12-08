@@ -157,6 +157,10 @@ pub struct PlayerApp {
     script_logs_to_stderr: bool,
     /// Whether `host.debug` shapes are queued and drawn (`--debug-draw`).
     debug_draw: bool,
+    /// The Development Build's Profiler is on: ticks time their Lua.
+    script_timing: bool,
+    /// Lua time of the ticks since the host last took it.
+    script_time: std::time::Duration,
     /// The log file `host.log_path()` returns.
     log_path: Option<String>,
     pending_input: Option<ActionFrame>,
@@ -247,6 +251,8 @@ impl PlayerApp {
             physical_input_owned: false,
             script_logs_to_stderr: false,
             debug_draw: false,
+            script_timing: false,
+            script_time: std::time::Duration::ZERO,
             log_path: None,
             pending_input: None,
             last_input: None,
@@ -1157,6 +1163,16 @@ impl Application for PlayerApp {
         }
     }
 
+    fn set_script_timing(&mut self, on: bool) {
+        self.script_timing = on;
+        self.script_time = std::time::Duration::ZERO;
+    }
+
+    fn take_script_time(&mut self) -> Option<std::time::Duration> {
+        self.script_timing
+            .then(|| std::mem::take(&mut self.script_time))
+    }
+
     fn service_network(&mut self) -> bool {
         let Some(net) = self.net.as_mut().filter(|net| net.in_session()) else {
             return false;
@@ -1658,11 +1674,14 @@ impl Application for PlayerApp {
             runtime.set_net_inbox(net.poll());
             self.net_polled = true;
         }
-        let result = self
-            .engine
-            .as_mut()
-            .expect("Reset initialized engine")
-            .step_with_device_input(runtime, &input, mouse_position, &devices);
+        let engine = self.engine.as_mut().expect("Reset initialized engine");
+        if self.script_timing {
+            engine.begin_script_profile();
+        }
+        let result = engine.step_with_device_input(runtime, &input, mouse_position, &devices);
+        if self.script_timing {
+            self.script_time += engine.finish_script_profile().totals.time;
+        }
         if result.is_err() {
             self.cancel_action_input();
             self.audio.stop();
@@ -2258,6 +2277,46 @@ mod tests {
             "{line}"
         );
         assert!(line.contains("the door is stuck"), "{line}");
+    }
+
+    #[test]
+    fn development_profiler_times_lua_without_changing_the_tick() {
+        use rot_app::Application;
+        let run = |timing: bool| {
+            let temp = tempfile::tempdir().unwrap();
+            let mut runtime = menu_with_script(
+                temp.path(),
+                "return { on_update = function(t, _, _, _)
+                    local s = 0
+                    for i = 1, 20000 do s = s + (i % 7) end
+                    t.translation[1] = t.translation[1] + s / 1000000
+                end }",
+                false,
+            );
+            runtime.app_mut().set_script_timing(timing);
+            runtime.set_running(true);
+            let mut lua = Vec::new();
+            for _ in 0..5 {
+                runtime.step().unwrap();
+                lua.push(runtime.app_mut().take_script_time());
+            }
+            let game = runtime.app().runtime.as_ref().unwrap();
+            let scene = game.updated_component_scene().unwrap();
+            let moved = scene.objects[0].transform.translation;
+            (runtime.tick(), moved, lua)
+        };
+        let (off_tick, off_moved, off_lua) = run(false);
+        let (on_tick, on_moved, on_lua) = run(true);
+        assert!(off_lua.iter().all(Option::is_none), "off, nothing is timed");
+        assert!(
+            on_lua
+                .iter()
+                .all(|time| time.is_some_and(|time| !time.is_zero())),
+            "{on_lua:?}"
+        );
+        assert_eq!(off_tick, on_tick);
+        assert_eq!(off_moved, on_moved);
+        assert!(on_moved[0] > 0.0, "the script ran: {on_moved:?}");
     }
 
     fn debug_shape_count(runtime: &rot_app::Runtime<PlayerApp>) -> usize {

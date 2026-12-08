@@ -291,7 +291,7 @@ impl View {
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
-        frame: &super::Frame,
+        frame: &super::ScriptFrame,
         scene: Option<&ComponentScene>,
     ) -> Option<Action> {
         let displayed = frame.play.as_ref();
@@ -579,12 +579,8 @@ mod tests {
                 ..Report::default()
             },
         });
-        let frame = super::super::Frame {
+        let frame = super::super::ScriptFrame {
             id: 14,
-            cpu_ms: None,
-            present_ms: None,
-            render: Default::default(),
-            resident: None,
             play: None,
             extra: Some(Arc::new(Capture::new(profile, |_| None))),
             reused_play: false,
