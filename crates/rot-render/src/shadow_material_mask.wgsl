@@ -1,7 +1,9 @@
-// The shadow and depth pass of a Mask material whose shader declares an
-// `alpha` function: the same cutoff test as shadow_depth_mask.wgsl, on the
-// function's result. material_shader.rs appends the checked functions and
-// replaces the hook with the call. The pass's "camera" is the light: its
+// The shadow and depth pass of a material whose shader declares an `alpha`
+// or a `vertex_offset` function: the same cutoff test as
+// shadow_depth_mask.wgsl, on the alpha function's result when there is one,
+// and the vertices moved as in the main pass. material_shader.rs appends the
+// checked functions and replaces the hooks with the calls. Opaque casters
+// never discard: their cutoff lane is negative. The pass's "camera" is the light: its
 // view_direction points to the light, and fresnel uses the mesh's normal.
 struct SunShadow { view_projection: mat4x4<f32>, parameters: vec4<f32> };
 struct Instance {
@@ -104,6 +106,7 @@ fn foliage_sway(tag: vec4<f32>, model: mat4x4<f32>, local: vec3<f32>, wind: vec4
         world = (model * vec4<f32>(v.position, 1.0)).xyz + foliage_sway(inst.color, model, v.position, sun_shadow.parameters);
         normal = mat3x3<f32>(inst.normal0.xyz, inst.normal1.xyz, inst.normal2.xyz) * v.normal;
     }
+    // Material shadow vertex hook
     out.position = sun_shadow.view_projection * vec4<f32>(world, 1.0);
     out.uv = vec2<f32>(v.uv.x, 1.0 - v.uv.y) * inst.uv_transform.xy + inst.uv_transform.zw;
     out.alpha_params = vec2<f32>(inst.pbr_params.w, inst.pbr_maps.w);

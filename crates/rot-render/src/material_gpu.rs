@@ -402,10 +402,11 @@ impl MaterialGpu {
                 tex_entry(7),
                 tex_entry(8),
                 tex_entry(9),
-                // A surface function's named parameters.
+                // A surface function's named parameters; `vertex_offset`
+                // reads them per vertex.
                 wgpu::BindGroupLayoutEntry {
                     binding: 10,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,

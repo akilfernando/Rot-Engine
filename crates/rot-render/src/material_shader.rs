@@ -66,7 +66,7 @@ const SCALAR_ARGUMENTS: &[&[Argument]] = &[
 ];
 
 /// What a material's source may declare: any of these, at least one.
-const CONTRACTS: [Contract; 7] = [
+const CONTRACTS: [Contract; 8] = [
     // The base colour, from the texture colour times the tint.
     Contract {
         name: "surface",
@@ -76,6 +76,7 @@ const CONTRACTS: [Contract; 7] = [
             "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32>",
         arguments: ARGUMENTS,
         result: Argument::Vector(VectorSize::Tri),
+        engine_calls: true,
     },
     // The light given off, from the material's own emission.
     Contract {
@@ -86,6 +87,7 @@ const CONTRACTS: [Contract; 7] = [
             "fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32>",
         arguments: ARGUMENTS,
         result: Argument::Vector(VectorSize::Tri),
+        engine_calls: true,
     },
     // How rough the surface is, from the material's roughness and its texture.
     Contract {
@@ -96,6 +98,7 @@ const CONTRACTS: [Contract; 7] = [
             "fn roughness(base: f32, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> f32",
         arguments: SCALAR_ARGUMENTS,
         result: Argument::Scalar,
+        engine_calls: true,
     },
     // How metallic it is, from the material's metallic and its texture.
     Contract {
@@ -105,6 +108,7 @@ const CONTRACTS: [Contract; 7] = [
         signature: "fn metallic(base: f32, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> f32",
         arguments: SCALAR_ARGUMENTS,
         result: Argument::Scalar,
+        engine_calls: true,
     },
     // The direction the surface is lit as facing, from the shading normal
     // in world space after the normal map.
@@ -116,6 +120,7 @@ const CONTRACTS: [Contract; 7] = [
             "fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32>",
         arguments: ARGUMENTS,
         result: Argument::Vector(VectorSize::Tri),
+        engine_calls: true,
     },
     // How opaque a Blend material is, from its Opacity times the Base Color
     // texture's alpha. Other alpha modes ignore it.
@@ -126,6 +131,7 @@ const CONTRACTS: [Contract; 7] = [
         signature: "fn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> f32",
         arguments: SCALAR_ARGUMENTS,
         result: Argument::Scalar,
+        engine_calls: true,
     },
     // The world point the surface is lit at, from the drawn point. The
     // other functions receive the result as `world`; a decal returns the
@@ -138,8 +144,29 @@ const CONTRACTS: [Contract; 7] = [
             "fn position(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32>",
         arguments: ARGUMENTS,
         result: Argument::Vector(VectorSize::Tri),
+        engine_calls: true,
+    },
+    // How far each vertex moves, in metres in world space, from its place
+    // in the mesh's own space (`base`) and in the scene (`world`). It runs
+    // per vertex in the main and shadow passes, so it calls no engine
+    // function; each axis is held within [`MAX_VERTEX_OFFSET`].
+    Contract {
+        name: "vertex_offset",
+        emitted: "rot_material_vertex_offset",
+        label: LABEL,
+        signature:
+            "fn vertex_offset(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32>",
+        arguments: ARGUMENTS,
+        result: Argument::Vector(VectorSize::Tri),
+        engine_calls: false,
     },
 ];
+
+/// The index of the `vertex_offset` contract.
+const VERTEX_CONTRACT: usize = 7;
+/// The most a vertex moves along each world axis, in metres. Culling pads
+/// a moving draw's bounds by this much.
+pub const MAX_VERTEX_OFFSET: f32 = 1.0;
 
 /// The builtin that reads the opaque scene's depth.
 pub const SCENE_DEPTH: &str = "scene_depth";
@@ -371,6 +398,15 @@ pub fn surface_shader_moves_position(source: &str) -> bool {
 /// The index of the `position` contract.
 const POSITION_CONTRACT: usize = 6;
 
+/// Whether a shader declares a `vertex_offset` function, which moves the
+/// vertices of what it is drawn on. A source that fails its check does not.
+pub fn surface_shader_moves_vertices(source: &str) -> bool {
+    // Checking a source costs a parse; one that never names the function
+    // cannot declare it.
+    source.contains(CONTRACTS[VERTEX_CONTRACT].name)
+        && checked(source).is_ok_and(|checked| checked.forms[VERTEX_CONTRACT].is_some())
+}
+
 /// Which of the material's own textures, `texture_a` then `texture_b`, a
 /// shader reads. A source that fails its check reads none.
 pub fn surface_shader_texture_uses(source: Option<&str>) -> [bool; rot_scene::MAX_SHADER_TEXTURES] {
@@ -480,6 +516,19 @@ fn composed_with_surface(source: &str, surface: &str) -> Result<String, String> 
         )
     });
     let mut shader = surface.to_owned();
+    if let Some(call) = vertex_call(
+        &checked,
+        "v.position, vec2<f32>(v.uv.x, 1.0 - v.uv.y) * inst.uv_transform.xy + inst.uv_transform.zw, world_pos",
+        "lighting.ambient.w",
+    ) {
+        // After skinning and foliage wind, before the clip transform.
+        assert!(shader.contains(VERTEX_ANCHOR), "the surface shader has the anchor");
+        shader = shader.replacen(
+            VERTEX_ANCHOR,
+            &format!("    world_pos += {call};\n{VERTEX_ANCHOR}"),
+            1,
+        );
+    }
     for (index, (hook, value, keep)) in HOOKS.into_iter().enumerate() {
         let mut call = calls[index]
             .as_ref()
@@ -545,33 +594,51 @@ fn composed_with_surface(source: &str, surface: &str) -> Result<String, String> 
 /// Each contract's call with its arguments, or `None` where the source does
 /// not declare it; `time` is the expression for the seconds of Play.
 fn contract_calls(checked: &Checked, time: &str) -> Vec<Option<String>> {
-    let parameters = parameters_of(checked);
     HOOKS
         .iter()
         .enumerate()
         .map(|(index, &(_, value, _))| {
-            checked.forms[index].map(|form| {
-                let time = if form == 1 {
-                    format!(", {time}")
-                } else {
-                    String::new()
-                };
-                let lanes: String = checked.slots[index]
-                    .iter()
-                    .map(|&slot| {
-                        format!(
-                            ", material_parameters[{slot}]{}",
-                            parameters[slot].kind.swizzle()
-                        )
-                    })
-                    .collect();
-                format!(
-                    "{}({value}, v.uv, v.world_position{time}{lanes})",
-                    CONTRACTS[index].emitted
-                )
-            })
+            call(
+                checked,
+                index,
+                &format!("{value}, v.uv, v.world_position"),
+                time,
+            )
         })
         .collect()
+}
+
+/// One contract's call: `head` is its own first three arguments, then the
+/// seconds of Play if it takes them and its parameters' lanes.
+fn call(checked: &Checked, index: usize, head: &str, time: &str) -> Option<String> {
+    let parameters = parameters_of(checked);
+    checked.forms[index].map(|form| {
+        let time = if form == 1 {
+            format!(", {time}")
+        } else {
+            String::new()
+        };
+        let lanes: String = checked.slots[index]
+            .iter()
+            .map(|&slot| {
+                format!(
+                    ", material_parameters[{slot}]{}",
+                    parameters[slot].kind.swizzle()
+                )
+            })
+            .collect();
+        format!("{}({head}{time}{lanes})", CONTRACTS[index].emitted)
+    })
+}
+
+/// The offset a vertex moves by, held within [`MAX_VERTEX_OFFSET`] on each
+/// axis, or `None` for a source without `vertex_offset`.
+fn vertex_call(checked: &Checked, head: &str, time: &str) -> Option<String> {
+    call(checked, VERTEX_CONTRACT, head, time).map(|call| {
+        format!(
+            "clamp({call}, vec3<f32>(-{MAX_VERTEX_OFFSET:.1}), vec3<f32>({MAX_VERTEX_OFFSET:.1}))"
+        )
+    })
 }
 
 fn insert_after(shader: &mut String, anchor: &str, text: &str) {
@@ -591,6 +658,11 @@ const ALPHA_CONTRACT: usize = 5;
 const SHADING_ANCHOR: &str = "    material_normal_map = v.pbr_maps.y;\n";
 const MASK_ANCHOR: &str = "    if v.pbr_maps.w >= 0.0 && alpha < v.pbr_maps.w {\n";
 const MAPPED_NORMAL_START: &str = "    var n = safe_unit(normal);\n";
+/// The clip transform in `emit_vertex`: `vertex_offset` moves `world_pos`
+/// just before it. Code, not a hook, so a source without the function
+/// composes to the same text as before it existed.
+const VERTEX_ANCHOR: &str =
+    "    o.position = camera.view_projection * vec4<f32>(world_pos, 1.0);\n";
 
 /// `view_direction`, as the shader's own `view` is computed: `eye_mode.w`
 /// is 1 with the eye position in xyz, or 0 with the orthographic
@@ -611,33 +683,102 @@ fn rot_fresnel(world: vec3<f32>, power: f32) -> f32 {
 }
 ";
 
-/// The shadow pass of a Mask material whose shader declares `alpha`: the
-/// cutoff tests that function, as the surface does. `None` for a source
-/// without one, which casts with the built-in cutout, or that fails.
+/// The shadow pass of a material whose shader declares `alpha` or
+/// `vertex_offset`. For a Mask material the cutoff tests the alpha
+/// function, as the surface does, or the texture's alpha without one; an
+/// Opaque or Mask caster's vertices move as they do in the main pass.
+/// `None` for a source with neither, which casts with the stock pipelines,
+/// or that fails.
 pub(crate) fn shadow_mask_shader(source: &str) -> Option<String> {
     let checked = checked(source).ok()?;
-    let call = contract_calls(&checked, "shadow_time")[ALPHA_CONTRACT]
-        .take()?
-        .replace("(out_alpha,", "(alpha,");
-    let template = include_str!("shadow_material_mask.wgsl");
-    assert!(template.contains(SHADOW_ALPHA_HOOK));
-    let mut shader = template.replacen(
-        SHADOW_ALPHA_HOOK,
-        &format!(
-            "if v.alpha_params.y >= 0.0 && clamp({call}, 0.0, 1.0) < v.alpha_params.y {{\n        discard;\n    }}"
-        ),
-        1,
+    let alpha = contract_calls(&checked, "shadow_time")[ALPHA_CONTRACT]
+        .take()
+        .map(|call| call.replace("(out_alpha,", "(alpha,"));
+    let vertex = vertex_call(
+        &checked,
+        "v.position, vec2<f32>(v.uv.x, 1.0 - v.uv.y) * inst.uv_transform.xy + inst.uv_transform.zw, world",
+        "sun_shadow.parameters.w",
     );
+    if alpha.is_none() && vertex.is_none() {
+        return None;
+    }
+    let template = include_str!("shadow_material_mask.wgsl");
+    assert!(template.contains(SHADOW_ALPHA_HOOK) && template.contains(SHADOW_VERTEX_HOOK));
+    let cutoff = alpha.as_deref().map_or_else(
+        || "alpha".to_owned(),
+        |call| format!("clamp({call}, 0.0, 1.0)"),
+    );
+    let mut shader = template
+        .replacen(
+            SHADOW_ALPHA_HOOK,
+            &format!(
+                "if v.alpha_params.y >= 0.0 && {cutoff} < v.alpha_params.y {{\n        discard;\n    }}"
+            ),
+            1,
+        )
+        .replacen(
+            SHADOW_VERTEX_HOOK,
+            &vertex.map_or_else(String::new, |call| format!("world += {call};")),
+            1,
+        );
     shader.push('\n');
     shader.push_str(&checked.functions);
     Some(shader)
 }
 
 const SHADOW_ALPHA_HOOK: &str = "// Material shadow alpha hook";
+const SHADOW_VERTEX_HOOK: &str = "// Material shadow vertex hook";
 
-/// Sources whose declared parameters were looked up for a draw, so a frame
-/// checks each source once. A failed source declares none.
-static DECLARED: Mutex<BTreeMap<Arc<str>, Arc<[ShaderParameter]>>> = Mutex::new(BTreeMap::new());
+/// What a draw needs to know of a source, found once by checking it.
+#[derive(Clone)]
+struct Facts {
+    parameters: Arc<[ShaderParameter]>,
+    moves_vertices: bool,
+}
+
+/// Sources whose facts were looked up for a draw, so a frame checks each
+/// source once. A failed source declares nothing.
+static DECLARED: Mutex<BTreeMap<Arc<str>, Facts>> = Mutex::new(BTreeMap::new());
+
+fn facts(source: &Arc<str>) -> Facts {
+    let mut declared = DECLARED.lock().unwrap_or_else(|poison| poison.into_inner());
+    if let Some(known) = declared.get(source) {
+        return known.clone();
+    }
+    let checked = checked(source).ok();
+    let facts = Facts {
+        parameters: checked
+            .as_ref()
+            .map(parameters_of)
+            .unwrap_or_default()
+            .into(),
+        moves_vertices: checked
+            .as_ref()
+            .is_some_and(|checked| checked.forms[VERTEX_CONTRACT].is_some()),
+    };
+    if declared.len() >= MAX_BANKS {
+        declared.clear();
+    }
+    declared.insert(Arc::clone(source), facts.clone());
+    facts
+}
+
+/// Whether a draw's material source moves vertices, so its bounds need
+/// [`MAX_VERTEX_OFFSET`] of room and its shadow the material's pipeline.
+/// Cached per source; a source that never names the function is answered
+/// without the cache.
+pub(crate) fn moves_vertices(source: &str) -> bool {
+    if !source.contains(CONTRACTS[VERTEX_CONTRACT].name) {
+        return false;
+    }
+    {
+        let declared = DECLARED.lock().unwrap_or_else(|poison| poison.into_inner());
+        if let Some(known) = declared.get(source) {
+            return known.moves_vertices;
+        }
+    }
+    facts(&Arc::from(source)).moves_vertices
+}
 
 /// A material's parameter values as the uniform holds them, by bit pattern:
 /// lane `i` is the shader's `i`-th declared parameter. Missing values use
@@ -666,20 +807,7 @@ pub(crate) fn parameter_bits(material: &rot_scene::OpaqueMaterial) -> [u32; 16] 
     if material.shader_parameters.is_empty() {
         return bits;
     }
-    let declared = {
-        let mut declared = DECLARED.lock().unwrap_or_else(|poison| poison.into_inner());
-        if let Some(known) = declared.get(source) {
-            Arc::clone(known)
-        } else {
-            let parameters: Arc<[ShaderParameter]> =
-                surface_shader_parameters(source).unwrap_or_default().into();
-            if declared.len() >= MAX_BANKS {
-                declared.clear();
-            }
-            declared.insert(Arc::clone(source), Arc::clone(&parameters));
-            parameters
-        }
-    };
+    let declared = facts(source).parameters;
     for (slot, parameter) in declared.iter().enumerate() {
         if let Some(value) = material.shader_parameters.get(&parameter.name) {
             for lane in 0..parameter.kind.lanes() {
@@ -886,6 +1014,10 @@ impl SurfaceBanks {
 #[cfg(test)]
 #[path = "material_view_tests.rs"]
 mod view_tests;
+
+#[cfg(test)]
+#[path = "material_vertex_tests.rs"]
+mod vertex_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1129,8 +1261,8 @@ mod tests {
                 "expected fn metallic(base: f32,",
             ),
             (
-                format!("{rough}\n{metal}\n{SIGNATURE} {{ return base; }}\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 {{ return base; }}\nfn position(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn eighth() {{}}"),
-                "must declare only the surface, emission, roughness, metallic, normal, alpha, position functions",
+                format!("{rough}\n{metal}\n{SIGNATURE} {{ return base; }}\nfn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>) -> f32 {{ return base; }}\nfn position(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn vertex_offset(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> {{ return base; }}\nfn ninth() {{}}"),
+                "must declare only the surface, emission, roughness, metallic, normal, alpha, position, vertex_offset functions",
             ),
         ] {
             let error = validate_surface_shader(&source).expect_err(&source);
