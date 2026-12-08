@@ -722,7 +722,11 @@ mod tests {
             Component::NavAgent(Default::default()),
             Component::NavLink(Default::default()),
             Component::NavArea(Default::default()),
-            Component::NetSync(Default::default()),
+            // Sync Animator is written only when on.
+            Component::NetSync(crate::net_sync::NetSync {
+                sync_animator: true,
+                ..Default::default()
+            }),
             Component::Timeline(crate::timeline::Timeline {
                 property_tracks: vec![crate::timeline_property::TimelinePropertyTrack {
                     target: "lamp".into(),

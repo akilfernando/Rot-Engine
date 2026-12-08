@@ -455,7 +455,9 @@
                       "op": "is_true",
                       "parameter": "walking"
                     }
-                  ]
+                  ],
+                  "has_exit_time": false,
+                  "exit_time": 1.0
                 },
                 {
                   "from": "Walk",
@@ -466,7 +468,9 @@
                       "op": "is_false",
                       "parameter": "walking"
                     }
-                  ]
+                  ],
+                  "has_exit_time": false,
+                  "exit_time": 1.0
                 },
                 {
                   "from": "Idle",
@@ -477,7 +481,9 @@
                       "op": "triggered",
                       "parameter": "step_aside"
                     }
-                  ]
+                  ],
+                  "has_exit_time": false,
+                  "exit_time": 1.0
                 },
                 {
                   "from": "Walk",
@@ -488,7 +494,9 @@
                       "op": "triggered",
                       "parameter": "step_aside"
                     }
-                  ]
+                  ],
+                  "has_exit_time": false,
+                  "exit_time": 1.0
                 },
                 {
                   "from": "Step Aside",
