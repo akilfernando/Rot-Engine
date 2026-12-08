@@ -277,7 +277,7 @@ fn draw_distance_cells_agree_with_a_brute_force_check_from_several_cameras() {
         Vec3::new(200.0, 5.0, 0.0),
     ] {
         let (vp, eye_mode) = view_from(eye);
-        let view = crate::foliage_cull::FoliageView::new(vp, eye_mode, true);
+        let view = crate::foliage_cull::FoliageView::new(vp, eye_mode, true, 1.0);
         let chosen = draw.foliage_selections(&meshes, &view);
         let chosen = chosen[0].as_ref().unwrap();
         let mut drawn = vec![false; bases.len()];
@@ -434,7 +434,7 @@ fn groups_without_a_draw_distance_submit_every_plant_in_order() {
 /// The scale each plant is drawn at from `eye`, 0 when it is not drawn.
 fn scales_from(draw: DrawScene<'_>, eye: Vec3) -> Vec<f32> {
     let (vp, eye_mode) = view_from(eye);
-    let view = crate::foliage_cull::FoliageView::new(vp, eye_mode, true);
+    let view = crate::foliage_cull::FoliageView::new(vp, eye_mode, true, 1.0);
     let chosen = draw.foliage_selections(&BTreeMap::new(), &view);
     let mut scales = vec![0.0; draw.foliage[0].placements.len()];
     for &(index, scale) in chosen[0].as_ref().unwrap() {
@@ -500,4 +500,61 @@ fn fade_and_shrink_follow_the_stated_rule() {
     assert!(shrinking > 0.0 && shrinking < 1.0, "{shrinking}");
     assert_eq!(plant_scale(0.7, 0.5, 1.0), 0.0);
     assert_eq!(plant_scale(0.0, 0.0, 1.0), 0.0);
+}
+
+#[test]
+fn quality_levels_scale_distance_and_density_by_their_lod_bias() {
+    use rot_scene::quality::PlayerQuality;
+    let scene = field(60, |foliage| foliage.draw_distance = Some(30.0));
+    let preview = project(&scene).unwrap();
+    let draw = preview.draw_scene();
+    let eye = Vec3::new(0.0, 2.0, 0.0);
+    let (vp, eye_mode) = view_from(eye);
+    let drawn = |level: PlayerQuality| {
+        let bias = level.defaults().lod_bias.unwrap_or_default().get();
+        let view = crate::foliage_cull::FoliageView::new(vp, eye_mode, true, bias);
+        let chosen = draw.foliage_selections(&BTreeMap::new(), &view);
+        let mut set: Vec<u32> = chosen[0].as_ref().unwrap().iter().map(|c| c.0).collect();
+        set.sort_unstable();
+        set
+    };
+    let [default, low, medium, high] = PlayerQuality::ALL.map(drawn);
+    assert_eq!(default, high, "Default and High draw alike");
+    assert_eq!(
+        high,
+        scales_from(draw, eye)
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| **s > 0.0)
+            .map(|(i, _)| i as u32)
+            .collect::<Vec<_>>()
+    );
+    assert!(low.len() < medium.len() && medium.len() < high.len());
+    // Thinned by the same thresholds: each lower level draws a subset.
+    assert!(low.iter().all(|plant| medium.contains(plant)));
+    assert!(medium.iter().all(|plant| high.contains(plant)));
+    // Near the camera Low keeps about half the plants (LOD Bias 0.5).
+    let cells = draw.foliage[0].placements.cells();
+    let near: Vec<u32> = (0..cells.order.len())
+        .filter(|&at| {
+            let index = cells.order[at] as usize;
+            let [x, _, z] = draw.foliage[0].placements.as_slice()[index].position();
+            x.hypot(z) < 5.0
+        })
+        .map(|at| cells.order[at])
+        .collect();
+    let kept = near.iter().filter(|plant| low.contains(plant)).count();
+    assert!(
+        kept * 10 > near.len() * 3 && kept * 10 < near.len() * 7,
+        "{kept} of {}",
+        near.len()
+    );
+    // A group without a Draw Distance ignores the level.
+    let plain = field(20, |_| {});
+    let preview = project(&plain).unwrap();
+    let view = crate::foliage_cull::FoliageView::new(vp, eye_mode, true, 0.5);
+    assert!(preview
+        .draw_scene()
+        .foliage_selections(&BTreeMap::new(), &view)[0]
+        .is_none());
 }

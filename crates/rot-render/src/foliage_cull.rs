@@ -25,13 +25,25 @@ pub(crate) struct FoliageView {
     pub frustum: Option<Frustum>,
     /// Plants outside the view still cast shadows into it.
     pub casts_shadows: bool,
+    /// Multiplies every Draw Distance: the quality level's LOD Bias.
+    pub distance_scale: f32,
+    /// The most of a cell's plants drawn: the LOD Bias, at most 1. It
+    /// thins by the same thresholds as the fade.
+    pub density: f32,
 }
 
 impl FoliageView {
     /// `eye_mode` is the camera's `[x, y, z, perspective]`; an orthographic
     /// camera carries its direction instead, so its eye is the middle of the
     /// near plane.
-    pub(crate) fn new(view_projection: Mat4, eye_mode: [f32; 4], casts_shadows: bool) -> Self {
+    /// `lod_bias` is the view's quality level LOD Bias; 1 at Default and
+    /// High draws as without quality levels.
+    pub(crate) fn new(
+        view_projection: Mat4,
+        eye_mode: [f32; 4],
+        casts_shadows: bool,
+        lod_bias: f32,
+    ) -> Self {
         let eye = if eye_mode[3] > 0.5 {
             Vec3::from_slice(&eye_mode[..3])
         } else {
@@ -42,6 +54,8 @@ impl FoliageView {
             eye,
             frustum: Frustum::from_view_projection(view_projection),
             casts_shadows,
+            distance_scale: lod_bias,
+            density: lod_bias.min(1.0),
         }
     }
 }
@@ -78,8 +92,8 @@ pub(crate) fn select(
     local: (Vec3, Vec3),
     view: &FoliageView,
 ) -> Option<Vec<(u32, f32)>> {
-    let distance = row.draw_distance?;
-    let density = 1.0;
+    let distance = row.draw_distance? * view.distance_scale;
+    let density = view.density;
     let cells = row.placements.cells();
     // The farthest any vertex of the mesh reaches from a plant's base, before
     // the plant's own scale.

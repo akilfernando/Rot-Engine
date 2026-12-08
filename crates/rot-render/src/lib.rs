@@ -3539,7 +3539,12 @@ fn build_draw_groups<const CAPTURE: bool>(
     shadow_enabled: bool,
 ) -> PreparedDraws {
     if draw.foliage.iter().any(|row| row.draw_distance.is_some()) {
-        let view = foliage_cull::FoliageView::new(view_projection, camera_eye_mode, shadow_enabled);
+        let view = foliage_cull::FoliageView::new(
+            view_projection,
+            camera_eye_mode,
+            shadow_enabled,
+            draw.lod_bias,
+        );
         let selections = draw.foliage_selections(meshes, &view);
         build_draw_groups_for_rows::<CAPTURE>(
             draw,
