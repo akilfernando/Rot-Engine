@@ -33,6 +33,8 @@ use rot_scene::{Primitive, SceneError, Transform};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 
+#[path = "component_animation_player.rs"]
+pub(super) mod component_animation_player;
 #[path = "component_audio.rs"]
 pub(super) mod component_audio;
 #[path = "component_markers.rs"]
@@ -530,6 +532,8 @@ pub(super) struct ComponentWorkspace {
     scene_files: component_declared_properties::SceneFiles,
     prefab_refresh_pending: bool,
     material_files: BTreeMap<String, rot_assets::MaterialFile>,
+    /// Animation Clip files in Assets by sidecar ID.
+    animation_clip_files: BTreeMap<String, rot_assets::AnimationClipFile>,
     /// Each accepted material file resolved: instances flattened onto
     /// their parents, with effective hashes. Rebuilt with `material_files`.
     material_resolved: BTreeMap<String, rot_scene::ResolvedMaterial>,
@@ -895,6 +899,10 @@ impl ComponentWorkspace {
                 Default::default(),
             ),
         };
+        let animation_clip_files = prior
+            .as_deref_mut()
+            .map(|prior| std::mem::take(&mut prior.animation_clip_files))
+            .unwrap_or_default();
         asset_browser.selected = None;
         let fit = !session.scene().objects.is_empty();
         let (rows, parents) = hierarchy_rows(&session.scene().objects);
@@ -981,6 +989,7 @@ impl ComponentWorkspace {
             scene_files: Default::default(),
             prefab_refresh_pending: false,
             material_files,
+            animation_clip_files,
             material_resolved,
             broken_material_files,
             applied_material_hashes,

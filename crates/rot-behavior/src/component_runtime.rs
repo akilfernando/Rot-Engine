@@ -1978,6 +1978,7 @@ impl Engine {
                     | Component::AudioListener
                     | Component::AudioReverbZone(_)
                     | Component::PostProcessVolume(_)
+                    | Component::AnimationPlayer(_)
                     | Component::ParticleSystem(_)
                     | Component::LineRenderer(_)
                     | Component::TrailRenderer(_)
@@ -6233,6 +6234,7 @@ mod tests {
             sources: BTreeMap::new(),
             script_files: BTreeMap::new(),
             script_modules: BTreeMap::new(),
+            animation_clips: BTreeMap::new(),
             actions: BTreeMap::new(),
             hud: Default::default(),
             gameplay_camera: None,

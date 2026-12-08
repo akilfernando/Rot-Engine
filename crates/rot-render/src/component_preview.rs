@@ -1055,6 +1055,7 @@ pub fn project_editor_keeping_lights(
                 | Component::AiController(_)
                 | Component::NetSync(_)
                 | Component::Timeline(_)
+                | Component::AnimationPlayer(_)
                 | Component::UiLayout(_)
                 | Component::UiImage(_)
                 | Component::Script { .. } => {}

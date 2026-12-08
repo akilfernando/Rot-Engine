@@ -75,6 +75,7 @@ pub mod physics_settings;
 pub mod sorting_layers;
 pub use component_scene::{JointKind, RigidBodyType, MAX_SKIN_JOINTS};
 pub mod ai_controller;
+pub mod animation_clip;
 pub mod game_ui;
 pub mod hud;
 pub mod input;

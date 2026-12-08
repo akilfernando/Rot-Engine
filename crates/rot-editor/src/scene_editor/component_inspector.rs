@@ -65,6 +65,7 @@ pub(super) enum AddComponent {
     Script { source: String, owner: String },
     AudioReverbZone,
     PostProcessVolume,
+    AnimationPlayer,
 }
 
 impl AddComponent {
@@ -74,6 +75,7 @@ impl AddComponent {
             Self::AudioListener => Text::AudioListener,
             Self::AudioReverbZone => Text::AudioReverbZone,
             Self::PostProcessVolume => Text::PostVolume,
+            Self::AnimationPlayer => Text::AnimationPlayer,
             Self::ParticleSystem => Text::ParticleSystem,
             Self::SpriteRenderer => Text::SpriteRenderer,
             Self::Tilemap => Text::Tilemap,
@@ -124,6 +126,7 @@ impl AddComponent {
                 Self::AudioListener => Component::AudioListener,
                 Self::AudioReverbZone => Component::AudioReverbZone(Default::default()),
                 Self::PostProcessVolume => Component::PostProcessVolume(Default::default()),
+                Self::AnimationPlayer => Component::AnimationPlayer(Default::default()),
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
                 Self::Tilemap => Component::Tilemap(Default::default()),
@@ -408,6 +411,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::AudioListener => Text::AudioListener,
         Component::AudioReverbZone(_) => Text::AudioReverbZone,
         Component::PostProcessVolume(_) => Text::PostVolume,
+        Component::AnimationPlayer(_) => Text::AnimationPlayer,
         Component::ParticleSystem(_) => Text::ParticleSystem,
         Component::SpriteRenderer(_) => Text::SpriteRenderer,
         Component::Tilemap(_) => Text::Tilemap,
@@ -501,6 +505,8 @@ pub(super) struct ComponentControls<'a> {
     pub(super) sorting_layers: &'a rot_scene::sorting_layers::SortingLayers,
     pub(super) probe: component_reflection_probe::Controls,
     pub(super) editor_script_buttons: EditorScriptButtons<'a>,
+    /// Animation Clip files in Assets by asset ID.
+    pub(super) animation_clips: &'a BTreeMap<String, rot_assets::AnimationClipFile>,
 }
 use super::component_workspace::editor_scripts::buttons::{
     self as editor_script_buttons, Buttons as EditorScriptButtons, Click as EditorScriptClick,
@@ -561,6 +567,7 @@ pub(super) fn components(
         sorting_layers,
         probe,
         editor_script_buttons: script_buttons,
+        animation_clips,
     } = controls;
     use super::component_workspace::component_material::{Intent, Request};
     use super::component_workspace::component_sound::Request as SoundCueRequest;
@@ -625,6 +632,7 @@ pub(super) fn components(
                 | Component::AudioListener
                 | Component::AudioReverbZone(_)
                 | Component::PostProcessVolume(_)
+                | Component::AnimationPlayer(_)
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
                 | Component::Tilemap(_)
@@ -1342,6 +1350,14 @@ pub(super) fn components(
             }
             Component::PostProcessVolume(volume) => {
                 super::component_workspace::component_post_volume::fields(ui, volume);
+            }
+            Component::AnimationPlayer(player) => {
+                super::component_workspace::component_animation_player::settings(
+                    ui,
+                    &component.id,
+                    player,
+                    animation_clips,
+                );
             }
             Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
             Component::Tilemap(value) => super::component_workspace::component_tilemap::fields(
@@ -3547,6 +3563,7 @@ impl ComponentPicker {
                 AddComponent::AiController,
                 AddComponent::NetSync,
                 AddComponent::Timeline,
+                AddComponent::AnimationPlayer,
                 AddComponent::Camera,
                 AddComponent::Light,
                 AddComponent::DirectionalLight,

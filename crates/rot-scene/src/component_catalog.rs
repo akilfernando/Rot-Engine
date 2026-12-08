@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 pub const COMPONENT_TYPES: &[&str] = &[
     "ai_controller",
+    "animation_player",
     "animator",
     "audio_listener",
     "audio_reverb_zone",
@@ -190,6 +191,18 @@ fn post_process_volume_entry() -> Value {
         "weight": optional("number", volume.weight, "0..1. How much of the change applies inside."),
         "priority": optional("integer", volume.priority, "-1000..1000. Volumes apply lowest first, Global before local at equal priority, so the highest has the last word."),
         "overrides": optional("object", json!({}), &format!("Only the overridden values, shaped like the scene's post_process, for example {{\"grading\": {{\"saturation\": 0.2}}}}. Each keeps its post_process range. They apply over the scene's own values and over host.post.set. Numbers blend by weight; an effect turned on fades in from intensity 0; grading.tonemapper and auto_exposure.enabled switch at half weight. Names: {names}. Anti-aliasing and the lookup texture are set for the whole scene."))
+    })
+}
+
+/// The Animation Player. Kept apart so the catalog's other entries stay as
+/// they were.
+fn animation_player_entry() -> Value {
+    let player = crate::animation_clip::AnimationPlayer::default();
+    json!({
+        "clip": optional("string", "", "Asset ID of an Animation Clip file (Assets/<name>.anim.json; project_animation_clip_create makes one). Empty plays nothing. The clip moves this object from its saved pose: position and rotation added, scale multiplied; a number no key changes is never written, so a script may set it. Property tracks bind the first component of their kind on this object."),
+        "play_on_start": optional("boolean", player.play_on_start, "Start playing when Play starts."),
+        "looping": optional("boolean", player.looping, "Wrap to the start at the end instead of holding the last pose."),
+        "speed": optional("number", player.speed, "Seconds of clip per second of game time. 0..100. Scripts use the AnimationPlayer handle.")
     })
 }
 
@@ -604,6 +617,7 @@ pub fn catalog() -> Value {
     catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
     catalog["audio_reverb_zone"] = audio_reverb_zone_entry();
     catalog["post_process_volume"] = post_process_volume_entry();
+    catalog["animation_player"] = animation_player_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
         fields["id"] = required(
             "ID",
@@ -707,6 +721,7 @@ mod tests {
             Component::UiLayout(_) => "ui_layout",
             Component::AudioReverbZone(_) => "audio_reverb_zone",
             Component::PostProcessVolume(_) => "post_process_volume",
+            Component::AnimationPlayer(_) => "animation_player",
         };
         ComponentInstance {
             id: id.into(),
@@ -905,6 +920,12 @@ mod tests {
                 weight: 0.5,
                 priority: 7,
                 overrides: serde_json::from_value(json!({"grading": {"saturation": 0.2}})).unwrap(),
+            }),
+            Component::AnimationPlayer(crate::animation_clip::AnimationPlayer {
+                clip: "clip-spin".into(),
+                play_on_start: false,
+                looping: false,
+                speed: 2.0,
             }),
             Component::UiCanvas(Default::default()),
             Component::UiRect(crate::game_ui::UiRect {
