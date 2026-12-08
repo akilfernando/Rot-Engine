@@ -19,7 +19,8 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 /// `sway.wgsl` at the vertex `x` in the mesh's own space: how far it moves
-/// along Z at `time`. Mirrors the sample's WGSL, which the renderer runs.
+/// along Z at `time` (Y moves by 0.4 of that). Mirrors the sample's WGSL,
+/// which the renderer runs.
 fn sway(x: f32, time: f32, amount: f32) -> f32 {
     let along = x + 0.5;
     (time * 4.0 - along * 5.0).sin() * along * amount
