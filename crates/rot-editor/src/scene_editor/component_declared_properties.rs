@@ -11,8 +11,10 @@ use super::{asset_panel::AssetDrag, ComponentWorkspace, HierarchyDrag};
 use crate::scene_editor::{combo_focus, component_field, script_assets, toolbar_icons::Icon};
 use crate::{editor_theme, strings::Text, ui_kit};
 
-type Fields = Vec<(String, PropertyValue)>;
-pub(in crate::scene_editor) type Metadata = Arc<Result<Option<Fields>, rot_behavior::Diagnostic>>;
+use rot_behavior::{fitted_property, PropertyHint, ScriptProperties};
+
+pub(in crate::scene_editor) type Metadata =
+    Arc<Result<Option<ScriptProperties>, rot_behavior::Diagnostic>>;
 
 #[derive(Default)]
 pub(in crate::scene_editor) struct Cache {
@@ -347,7 +349,7 @@ pub(in crate::scene_editor) struct Edits {
 
 pub(in crate::scene_editor) fn controls(
     ui: &mut egui::Ui,
-    fields: Option<&Fields>,
+    declared: Option<&ScriptProperties>,
     properties: &mut BTreeMap<String, PropertyValue>,
     references: &References<'_>,
     allow_edits: bool,
@@ -358,15 +360,17 @@ pub(in crate::scene_editor) fn controls(
         sound: None,
     };
     ui.add_enabled_ui(allow_edits, |ui| {
-        if let Some(fields) = fields {
+        if let Some(declared) = declared {
+            let fields = &declared.fields;
             for (name, default) in fields {
-                let stored = properties
-                    .get(name)
-                    .filter(|value| value.same_kind(default));
-                let value = stored.unwrap_or(default).clone();
+                let hint = declared.hint(name);
+                // A saved number outside the range shows clamped; the
+                // file keeps it until the creator edits the field.
+                let value = fitted_property(properties.get(name), default, hint)
+                    .map_or_else(|| default.clone(), std::borrow::Cow::into_owned);
                 let mut edited = value.clone();
                 ui.push_id(("declared-property", name), |ui| {
-                    field(ui, name, &mut edited, references, &mut edits);
+                    field(ui, name, &mut edited, hint, references, &mut edits);
                 });
                 if edited != value {
                     if &edited == default {
@@ -381,9 +385,11 @@ pub(in crate::scene_editor) fn controls(
                 .iter()
                 .filter(|(name, value)| {
                     !matches!(value, PropertyValue::SensorRef(_))
-                        && !fields
-                            .iter()
-                            .any(|(field, default)| field == *name && value.same_kind(default))
+                        && !fields.iter().any(|(field, default)| {
+                            field == *name
+                                && fitted_property(Some(value), default, declared.hint(field))
+                                    .is_some()
+                        })
                 })
                 .map(|(name, value)| (name.clone(), unused_value(value)))
                 .collect();
@@ -416,7 +422,7 @@ pub(in crate::scene_editor) fn controls(
             }) {
                 let before = value.clone();
                 ui.push_id(("typed-property", name), |ui| {
-                    field(ui, name, value, references, &mut edits);
+                    field(ui, name, value, None, references, &mut edits);
                 });
                 edits.changed |= *value != before;
             }
@@ -459,7 +465,125 @@ fn unused_value(value: &PropertyValue) -> String {
     }
 }
 
+/// One declared field. A `hint` draws a range as a slider and a choice as a
+/// dropdown.
 pub(in crate::scene_editor) fn field(
+    ui: &mut egui::Ui,
+    name: &str,
+    value: &mut PropertyValue,
+    hint: Option<&PropertyHint>,
+    references: &References<'_>,
+    edits: &mut Edits,
+) {
+    match (value, hint) {
+        (PropertyValue::Number(number), Some(&PropertyHint::Range { min, max })) => {
+            ui_kit::property_row_with_label(ui, name, |ui, label| {
+                range_field(ui, name, number, min, max).labelled_by(label);
+            });
+        }
+        (PropertyValue::Text(text), Some(PropertyHint::Options(options))) => {
+            ui_kit::property_row_with_label(ui, name, |ui, label| {
+                choice_field(ui, name, text, options).labelled_by(label);
+            });
+        }
+        (value, _) => plain_field(ui, name, value, references, edits),
+    }
+}
+
+/// A number with a range: a slider with the number field beside it, both
+/// limited to the range. A drag is stored once, when it ends, and Escape
+/// during the drag puts the value back.
+fn range_field(
+    ui: &mut egui::Ui,
+    name: &str,
+    number: &mut f64,
+    min: f64,
+    max: f64,
+) -> egui::Response {
+    let id = ui.make_persistent_id(("script-range", name));
+    let stored = ui
+        .data_mut(|data| data.remove_temp::<(f64, f64, bool)>(id))
+        .filter(|(baseline, _, _)| *baseline == *number);
+    let dragging = stored.is_some();
+    let (baseline, mut shown, mut cancelled) = stored.unwrap_or((*number, *number, false));
+    let typed_width = 64.0;
+    ui.spacing_mut().slider_width =
+        (ui.available_width() - typed_width - ui.spacing().item_spacing.x).max(40.0);
+    let slider = ui.add(
+        egui::Slider::new(&mut shown, min..=max)
+            .show_value(false)
+            .text(""),
+    );
+    slider.widget_info(|| egui::WidgetInfo::slider(slider.enabled(), shown, name));
+    component_field::remember_input(&slider);
+    #[cfg(test)]
+    component_field::remember_test_field(ui, Text::ScriptRangeSlider, slider.id);
+    let pointer = slider.is_pointer_button_down_on();
+    // egui ends a drag on Escape before the slider sees it, so a drag that
+    // was under way last frame also counts.
+    if (pointer || dragging)
+        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
+        cancelled = true;
+    }
+    if pointer {
+        ui.data_mut(|data| {
+            data.insert_temp(
+                id,
+                (
+                    baseline,
+                    if cancelled { baseline } else { shown },
+                    cancelled,
+                ),
+            )
+        });
+    }
+    let mut typed = *number;
+    let speed = (max - min) / 200.0;
+    let response = component_field::number(ui, &mut typed, Text::Value, speed, min..=max);
+    if typed != *number {
+        *number = typed;
+    } else if !pointer && !cancelled && shown != *number {
+        *number = shown;
+    }
+    response.union(slider)
+}
+
+/// A text with a fixed set of options: a dropdown.
+fn choice_field(
+    ui: &mut egui::Ui,
+    name: &str,
+    text: &mut String,
+    options: &[String],
+) -> egui::Response {
+    let salt = format!("script-choice-{name}");
+    let focus = combo_focus::ComboFocus::capture(ui, &salt);
+    let mut selected = false;
+    let response = egui::ComboBox::from_id_salt(&salt)
+        .selected_text(text.as_str())
+        .width(ui.available_width())
+        .show_ui(ui, |ui| {
+            for option in options {
+                if ui
+                    .selectable_label(text == option, option.as_str())
+                    .clicked()
+                {
+                    if text != option {
+                        text.clone_from(option);
+                    }
+                    selected = true;
+                    ui.close();
+                }
+            }
+        })
+        .response;
+    #[cfg(test)]
+    component_field::remember_test_field(ui, Text::ScriptChoice, response.id);
+    focus.restore(ui, &response, selected);
+    response
+}
+
+fn plain_field(
     ui: &mut egui::Ui,
     name: &str,
     value: &mut PropertyValue,
@@ -1070,7 +1194,7 @@ mod tests {
                         materials: &BTreeMap::new(),
                         scenes: &[],
                     };
-                    field(ui, "steps", &mut value, &references, &mut edits);
+                    field(ui, "steps", &mut value, None, &references, &mut edits);
                     let PropertyValue::NumberList(edited) = value else {
                         panic!("a number list stays a number list");
                     };
@@ -1173,7 +1297,7 @@ mod tests {
                         reveal: None,
                         sound: None,
                     };
-                    field(ui, "stops", value, &references, &mut edits);
+                    field(ui, "stops", value, None, &references, &mut edits);
                 },
             );
             output.textures_delta.clear();
@@ -1291,7 +1415,7 @@ mod tests {
                         reveal: None,
                         sound: None,
                     };
-                    field(ui, "stops", &mut value, &references, &mut edits);
+                    field(ui, "stops", &mut value, None, &references, &mut edits);
                     assert!(!edits.changed);
                 },
             );

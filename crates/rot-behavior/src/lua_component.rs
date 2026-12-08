@@ -6123,16 +6123,16 @@ pub(super) fn build_props_table(
     defaults: Option<&super::script_properties::Defaults>,
     session: &Rc<ObjectSession>,
 ) -> mlua::Result<Table> {
-    let size = defaults.map_or(properties.len(), BTreeMap::len);
+    let size = defaults.map_or(properties.len(), |defaults| defaults.values.len());
     if size == 0 {
         return Ok(cache.empty_props.clone());
     }
     let table = lua.create_table_with_capacity(0, size)?;
-    for (name, default) in defaults.unwrap_or(properties) {
-        let value = properties
-            .get(name)
-            .filter(|value| value.same_kind(default))
-            .unwrap_or(default);
+    let hints = defaults.map(|defaults| &defaults.hints);
+    for (name, default) in defaults.map_or(properties, |defaults| &defaults.values) {
+        let hint = hints.and_then(|hints| hints.get(name));
+        let fitted = super::script_properties::fitted_property(properties.get(name), default, hint);
+        let value = fitted.as_deref().unwrap_or(default);
         let value = match value {
             PropertyValue::ObjectRef(Some(id)) => {
                 Value::UserData(lua.create_userdata(ObjectHandle {

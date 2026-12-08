@@ -109,7 +109,10 @@ pub mod net;
 mod save_settings;
 pub mod script_profile;
 mod script_properties;
-pub use script_properties::inspect_script_properties;
+pub use script_properties::{
+    fitted_property, inspect_script_properties, PropertyHint, PropertyHints, ScriptProperties,
+    MAX_PROPERTY_OPTIONS,
+};
 mod ai_controller;
 mod control_sets;
 pub mod nav_preview;

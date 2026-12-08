@@ -5,12 +5,15 @@ use super::super::component_declared_properties::{self, Edits, References};
 use super::{Arguments, ComponentWorkspace, EditorScriptContext};
 use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
+use rot_behavior::PropertyHints;
 use rot_scene::PropertyValue;
 
 pub(super) struct Draft {
     file: String,
     title: String,
     values: Arguments,
+    /// The range or options each argument declares.
+    hints: PropertyHints,
     /// Frames until focus moves to the first field. The dialog must first
     /// be the top modal layer, so no panel behind it takes the focus.
     focus: u8,
@@ -19,11 +22,17 @@ pub(super) struct Draft {
 }
 
 impl Draft {
-    pub(super) fn new(file: String, title: String, values: Arguments) -> Self {
+    pub(super) fn new(
+        file: String,
+        title: String,
+        values: Arguments,
+        hints: PropertyHints,
+    ) -> Self {
         Self {
             file,
             title,
             values,
+            hints,
             focus: 2,
             buttons: None,
         }
@@ -102,6 +111,7 @@ impl ComponentWorkspace {
                                     ui,
                                     name,
                                     value,
+                                    draft.hints.get(name),
                                     &references,
                                     &mut edits,
                                 );
