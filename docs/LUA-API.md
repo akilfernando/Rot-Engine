@@ -268,6 +268,9 @@ language server knows, and turns off the libraries a Script cannot use, such as
 
 ### Input, objects and audio
 
+The editor steps for actions, bindings and rebinding are on the
+[Set up input](guide/input.md) page.
+
 | Signature | Behavior and limits |
 | --- | --- |
 | `host.ui` | Read-only namespace for Canvas focus and menus. |
@@ -713,6 +716,9 @@ Unknown bus names and invalid values raise a Lua error. Mixer changes commit
 only when the callback pass succeeds.
 
 ### Localization
+
+The editor steps for the table, languages and fonts are on the
+[Translate the game](guide/localization.md) page.
 
 Keep the strings in `strings.csv` at the project root: a `key` column and
 one column per language, such as `key,en,fr`. Play and a built game load it

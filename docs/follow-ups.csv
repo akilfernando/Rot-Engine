@@ -495,3 +495,6 @@ Navigation and AI,flaw,"Each obstacle ground update relabels the whole grid (abo
 Navigation and AI,flaw,"Agents re-plan fully when a moving obstacle blocks their way, often every few ticks beside it; no cheaper local repair or extra clearance",P5B-169,package,open
 Navigation and AI,left out,"Obstacles show only as the hole in Walkable Ground; Navigation Paths does not outline them in Play",P5B-169,small,open
 Navigation and AI,not verified,"Navigation Obstacles were not run in a built game outside the player test; a real AI client was not used for this package",P5B-169,small,open
+Input,flaw,"A saved player rebinding is dropped when only the action's label or control set changes, not just its keys, interaction or processors: it compares the whole definition",P5B-173,small,open
+Documentation,left out,"The AI guide (ai.md) has no section on the localization commands or the Player profile localization settings; the localization page names them",P5B-173,small,open
+Documentation,not verified,"Steps on the input and localization pages were checked against editor source and strings, not driven in the editor",P5B-173,user,open
