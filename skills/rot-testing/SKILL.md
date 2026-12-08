@@ -13,7 +13,7 @@ Write the few tests that protect behavior a creator depends on, run
 `python3 scripts/check.py` before merging, and look at the editor with
 `scripts/ui_drive.py` for any UI change.
 
-For substantial visual verification, delegate to Terra when available.
+For independent visual verification, use the Terra role in the playbook.
 Provide the candidate screenshots or an isolated, app-scoped scenario and
 name the states to inspect. Use one representative appearance by default.
 Add a focused check in another appearance only when a concrete difference
