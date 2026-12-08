@@ -498,3 +498,6 @@ Navigation and AI,not verified,"Navigation Obstacles were not run in a built gam
 Input,flaw,"A saved player rebinding is dropped when only the action's label or control set changes, not just its keys, interaction or processors: it compares the whole definition",P5B-173,small,open
 Documentation,left out,"The AI guide (ai.md) has no section on the localization commands or the Player profile localization settings; the localization page names them",P5B-173,small,open
 Documentation,not verified,"Steps on the input and localization pages were checked against editor source and strings, not driven in the editor",P5B-173,user,open
+Assets and import,flaw,"asset_inspect computes each texture row's build_format on the editor thread, scanning Base Color alpha and normal maps each call; not measured on large textures",P5B-174,small,open
+Assets and import,left out,"With Compression None and a Max Size, a build ships the full-size source and the player drops mips at load; the file is not resized",P5B-174,small,open
+Assets and import,left out,"Build Format and Build Size are not shown for textures inside a model file, which always use the default settings",P5B-174,small,open
