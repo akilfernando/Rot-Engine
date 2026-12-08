@@ -1463,6 +1463,7 @@ mod tests {
                 debug_lines: None,
                 quality: Default::default(),
                 shadow_distance: None,
+                wind: [0.0; 4],
             };
             selection_probe::render_sized(device, queue, resources, &cb, COLOR, [width, height])
         };
@@ -1923,6 +1924,7 @@ mod tests {
                 debug_lines: None,
                 quality: Default::default(),
                 shadow_distance: None,
+                wind: [0.0; 4],
             };
             let bytes = selection_probe::render_sized(
                 device,

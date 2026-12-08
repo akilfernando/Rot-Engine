@@ -31,9 +31,9 @@ pub fn scene_part_name(file: &str) -> &str {
 /// afterwards by the caller, then [`RuntimePrefab::new`] accepts it.
 ///
 /// Refuses, naming the object, what a part cannot hold: an Application-target
-/// script, a Net Sync component, a UI Canvas (a canvas must be a top-level
-/// object, and a part's objects sit under its root) and a Timeline (spawned
-/// groups do not remap the objects its tracks name).
+/// script and a Net Sync component. A UI Canvas may sit under the part's
+/// root, and each loaded copy's Timeline names that copy's own objects and
+/// components.
 pub fn scene_part_document(
     file: &str,
     scene: ComponentScene,
@@ -54,10 +54,6 @@ pub fn scene_part_document(
                     return Err(refuse(object, "an Application script"));
                 }
                 Component::NetSync(_) => return Err(refuse(object, "a Net Sync component")),
-                Component::UiCanvas(_) => return Err(refuse(object, "a UI Canvas")),
-                // A spawned group keeps its Timeline's object IDs as authored,
-                // so its tracks would name objects that are not there.
-                Component::Timeline(_) => return Err(refuse(object, "a Timeline")),
                 _ => {}
             }
         }
@@ -120,6 +116,7 @@ pub fn scene_part_document(
         gameplay_camera: None,
         gravity: None,
         shadow_distance: None,
+        wind: None,
     };
     PrefabSource::validate_document(&document)
         .map_err(|error| SceneError::Invalid(format!("Scene {file}: {error}")))?;

@@ -2,8 +2,10 @@
 
 Open `hub.scene.json` as a project and press **Play**. The orange Courier
 walks along the street. When it reaches the green **Garden Door**, the
-garden scene appears behind the door: a lawn, a planter that turns and a
-ball that drops onto the lawn. When the Courier walks back to the teal
+garden scene appears behind the door: a lawn, a planter that turns, a
+ball that drops onto the lawn, a **Garden** label at the top of the screen
+from the garden's own canvas, and a butterfly its Timeline flies across the
+lawn. When the Courier walks back to the teal
 **Workshop Door**, the garden is removed and the workshop appears with its
 bench and a turning lantern.
 

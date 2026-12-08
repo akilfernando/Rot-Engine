@@ -127,8 +127,35 @@ or `erase`), `center` in terrain-local X/Z, `radius`, and optional
 Use `scene_components_inspect` with the component ID to read the
 placement count and first page, and `placements_offset` to continue.
 
+### Hide distant plants and sway them in the wind
+
+1. Select the Foliage group. Tick **Draw Distance** and enter the metres
+   from the camera beyond which plants are not drawn and cast no shadow.
+   Over the last quarter of that distance the plants thin out and shrink,
+   each at its own fixed point, so nothing pops or flickers as the camera
+   moves. Leave the box clear to draw every plant at any distance.
+2. In Project Settings → Player, **Quality** levels scale this with their
+   **LOD Bias**: Low draws to half the distance and about half the plants,
+   Medium to three quarters, High and Default as set. Groups without a
+   Draw Distance draw every plant at every level.
+3. Choose **Edit → Scene Display** and set **Wind Direction** (degrees the
+   wind blows toward: 0 is +X, 90 is +Z), **Wind Strength** (metres of lean
+   per metre of plant height at full response; 0 is calm) and **Wind
+   Speed** (sways per second).
+4. On each group that should move, set **Wind Response** from 0 (still)
+   to 1. Plants lean by their height above the mesh's lowest point, each
+   at its own phase, and their shadows lean with them.
+
+The sway runs on the game clock: it stops while the game is paused and
+repeats exactly in a replay. In the Scene view, tick **Animate Materials**
+to watch it while editing. A script can change the wind during Play with
+`host.wind.set`; see [the Lua API](../LUA-API.md#wind). An AI app sets
+`draw_distance` and `wind_response` through `scene_components_edit` and the
+wind through `scene_display_set` with `wind`.
+
 Open [Foxglove Ridge](../../examples/content/foliage/foxglove-ridge.scene.json)
-to try a painted grove using one Bayberry mesh and material.
+to try a painted grove using one Bayberry mesh and material, with a Draw
+Distance of 60 m and a light wind.
 
 ## Limits
 

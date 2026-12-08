@@ -538,6 +538,42 @@ Open the
 [material instances sample](../../examples/content/material-instances/instances.scene.json)
 for one painted-metal parent in red, blue and worn variants.
 
+## Preview a material
+
+**Edit Material…** shows the material on a sphere at the top of the
+editor, lit by a fixed sun. Choose **Sphere**, **Cube** or **Plane** under
+it. The preview changes as you edit any field, and in the graph editor it
+sits above the node settings. Shader and graph materials move in the
+preview only while **Animate Materials** is ticked in the Scene view's
+**View Presets** menu.
+
+## Change a material from a script
+
+A script can give one object another material, like Unity's
+`Renderer.material` or Unreal's **Set Material**. Declare an `"asset"`
+property, pick the material for it in the Inspector, and call
+`set_material`. The scene keeps a copy of every material a script property
+names, so the swap also works in a built game:
+
+```lua
+return {
+    properties = { damaged = "asset" },
+    on_update = function(_, props, _, host)
+        if host.key_pressed("Space") then
+            host.self:component("MeshRenderer"):set_material(props.damaged)
+        end
+    end,
+}
+```
+
+`set_material_value` changes the colour, glow, metallic, roughness,
+tiling, offset or a shader parameter of one object only, like a Unity
+`MaterialPropertyBlock` or an Unreal Dynamic Material Instance: other
+objects with the same material keep it. `reset_material_values()` goes
+back to the material. The sample above has a crate that flashes this way
+and one that swaps between two materials. Both return to the saved
+material when Play ends. [Lua API](../LUA-API.md#meshrenderer)
+
 ## Make a surface glow
 
 Open **Edit Material…** and pick an **Emission Color**. The surface adds

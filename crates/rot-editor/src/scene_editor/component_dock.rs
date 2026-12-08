@@ -831,6 +831,8 @@ impl ComponentWorkspace {
                 rot_render::ViewKey::CameraPreview => {
                     !maximized && view_visible(self.dock.as_ref().unwrap(), Pane::Inspector)
                 }
+                // Pushed only while the material editor draws it.
+                rot_render::ViewKey::MaterialPreview => true,
             });
         }
         if self.transform_tool.surface_armed && !self.pane_active(Pane::Scene) {

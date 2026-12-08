@@ -21,6 +21,9 @@ mod material_graph_texture_tests;
 mod material_instances;
 #[path = "material_parameters.rs"]
 mod material_parameters;
+#[path = "material_preview.rs"]
+mod material_preview;
+pub(super) use material_preview::Preview;
 #[path = "material_shader_textures.rs"]
 mod material_shader_textures;
 #[path = "material_terrain_layers.rs"]
@@ -394,14 +397,19 @@ impl ComponentWorkspace {
     ) -> Result<BTreeMap<String, OpaqueMaterial>, SceneError> {
         let mut imported = BTreeMap::new();
         for object in objects {
-            for component in &object.components {
-                if let Some((_, Some(id), _)) = component.kind.render_geometry() {
-                    if !self.session.scene().materials.contains_key(id)
-                        && !imported.contains_key(id)
-                    {
-                        if let Some(resolved) = self.material_resolved.get(id) {
-                            imported.insert(id.clone(), resolved.material.clone());
-                        }
+            // A material a script property names is kept like a drawn one,
+            // so a script can swap to it in Play and in a built game.
+            let drawn = object.components.iter().filter_map(|component| {
+                component
+                    .kind
+                    .render_geometry()
+                    .and_then(|(_, id, _)| id.as_ref())
+            });
+            let scripted = rot_scene::material_script::object_script_asset_references(object);
+            for id in drawn.chain(scripted) {
+                if !self.session.scene().materials.contains_key(id) && !imported.contains_key(id) {
+                    if let Some(resolved) = self.material_resolved.get(id) {
+                        imported.insert(id.clone(), resolved.material.clone());
                     }
                 }
             }
@@ -1009,6 +1017,7 @@ impl ComponentWorkspace {
                             }
                         });
                         draft.value.name = (!name.is_empty()).then_some(name);
+                        self.material_preview(ui, &draft.value);
                         if draft.instance.is_some() {
                             instance_action = material_instances::rows(ui, &mut draft);
                         } else {
@@ -1329,7 +1338,17 @@ impl ComponentWorkspace {
         let modal = egui::Modal::new(egui::Id::unique("component_material_graph"))
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
-                graph.show(ui, draft.value.alpha_mode != rot_scene::AlphaMode::Opaque)
+                // The preview shows the graph as it stands; one that does
+                // not compile yet keeps the last image.
+                let mut previewed = draft.value.clone();
+                let preview = previewed.set_material_graph(graph.graph.clone()).is_ok();
+                graph.show(
+                    ui,
+                    draft.value.alpha_mode != rot_scene::AlphaMode::Opaque,
+                    &mut |ui| {
+                        self.material_preview(ui, if preview { &previewed } else { &draft.value })
+                    },
+                )
             });
         let escape = modal.is_top_modal
             && !modal.any_popup_open
@@ -2214,7 +2233,7 @@ impl ComponentWorkspace {
         let count = scene.materials.len();
         let next = offset + materials.len();
         let mut result = json!({
-            "scene_id":scene.id, "display":scene.display, "background":scene.background, "sky":scene.sky, "sky_image":scene.sky_image, "fog":scene.fog, "shadow_distance":scene.shadow_distance, "post_process":scene.post_process, "catalog_available":self.assets.is_some(),
+            "scene_id":scene.id, "display":scene.display, "background":scene.background, "sky":scene.sky, "sky_image":scene.sky_image, "fog":scene.fog, "shadow_distance":scene.shadow_distance, "wind":scene.wind, "post_process":scene.post_process, "catalog_available":self.assets.is_some(),
             "asset_revision":(!self.assets_loading()).then(||self.material_asset_revision().to_string()),
             "materials":materials, "material_count":count, "next_offset":(next<count).then(||next.to_string()),
             "dirty":self.session.is_dirty(), "drafts_pending":self.authored_edit_pending(),
@@ -3446,5 +3465,86 @@ mod tests {
             inspected_mat["result"]["materials"][0]["asset_source"],
             source_rel
         );
+    }
+
+    #[test]
+    fn a_script_property_naming_a_material_keeps_its_copy_in_the_scene() {
+        use rot_scene::component_scene::{ScriptFile, ScriptMovement};
+        use rot_scene::PropertyValue;
+        use rot_scene::{BehaviorBinding, BindingTarget};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("Assets/Materials")).unwrap();
+        let source_rel = "Assets/Materials/Rust.material.json";
+        let rust = OpaqueMaterial {
+            name: Some("Rust".into()),
+            tint: [0.5, 0.2, 0.1],
+            response: MaterialResponse::Dielectric { roughness: 0.9 },
+            ..OpaqueMaterial::default()
+        };
+        let bytes = MaterialSource::new(rust.clone())
+            .unwrap()
+            .write_json()
+            .unwrap();
+        std::fs::write(root.join(source_rel), &bytes).unwrap();
+        let store = AssetStore::open(root).unwrap();
+        let (mut files, mut issues) = store.read_project_materials();
+        let asset_id = files[0].id.clone();
+
+        let mut scene = ComponentScene::from_legacy(
+            &rot_scene::Session::new(rot_scene::Scene::demo()).unwrap(),
+        )
+        .unwrap();
+        scene.materials.clear();
+        let owner = scene.objects[0].id.clone();
+        scene.script_files.insert(
+            "swap-src".into(),
+            ScriptFile {
+                asset_id: "asset-swap".into(),
+                path: "Assets/swap.lua".into(),
+                text: r#"return { properties = { damaged = "asset" } }"#.into(),
+            },
+        );
+        let script = |value: Option<String>| ComponentInstance {
+            id: "swap".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: BindingTarget::Object(owner.clone()),
+                    source_id: "swap-src".into(),
+                    enabled: true,
+                    properties: [("damaged".to_owned(), PropertyValue::AssetRef(value))].into(),
+                    state_defaults: Default::default(),
+                    commands: Default::default(),
+                },
+                source_kind: None,
+                movement: ScriptMovement::Ordinary,
+            },
+        };
+        scene.objects[0].components.push(script(None));
+        let mut editor = ComponentWorkspace::new(
+            root.join("studio.scene.json"),
+            ComponentSession::new(scene).unwrap(),
+        );
+        editor.assets = Some(store);
+        editor.adopt_material_files(&mut files, &mut issues);
+        assert!(issues.is_empty(), "{issues:?}");
+
+        // Choosing the material for the property keeps a copy, in one step.
+        let mut object = editor.session.scene().objects[0].clone();
+        *object.components.last_mut().unwrap() = script(Some(asset_id.clone()));
+        editor.commit_inspector_objects(vec![object]).unwrap();
+        assert_eq!(editor.session.scene().materials[&asset_id], rust);
+        assert!(
+            rot_scene::material_script::script_materials(editor.session.scene()).contains(&&rust)
+        );
+        let revision = editor.session.revision();
+        editor.session.undo(revision).unwrap();
+        assert!(editor.session.scene().materials.is_empty());
+        assert!(matches!(
+            &editor.session.scene().objects[0].components.last().unwrap().kind,
+            Component::Script { binding, .. }
+                if binding.properties["damaged"] == PropertyValue::AssetRef(None)
+        ));
     }
 }

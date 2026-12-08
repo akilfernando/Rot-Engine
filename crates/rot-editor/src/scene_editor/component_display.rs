@@ -1001,6 +1001,7 @@ pub(super) struct Draft {
     post_process: PostProcessDraft,
     shader: ShaderDraft,
     shadows: crate::scene_editor::component_shadows::ShadowDistanceDraft,
+    wind: super::component_wind::WindDraft,
     opened_frame: Option<u64>,
     error: Option<String>,
 }
@@ -1038,6 +1039,7 @@ impl ComponentWorkspace {
             shadows: crate::scene_editor::component_shadows::ShadowDistanceDraft::new(
                 self.session.scene().shadow_distance,
             ),
+            wind: super::component_wind::WindDraft::new(self.session.scene().wind),
             opened_frame: None,
             error: None,
         }
@@ -1371,6 +1373,7 @@ impl ComponentWorkspace {
                         ui,
                         &mut draft.shadows,
                     );
+                    super::component_wind::edit_wind(ui, &mut draft.wind);
                     edit_post_process(ui, &mut draft.post_process);
                     draft.shader.edit(ui)
                 })
@@ -1472,6 +1475,16 @@ impl ComponentWorkspace {
                 Err(invalid) => error = Some(invalid.plain().to_owned()),
             }
         }
+        let wind = draft.wind.value();
+        if error.is_none() && wind != self.session.scene().wind {
+            match self.commit_wind(draft.value.revision, wind) {
+                Ok(revision) => {
+                    draft.value.revision = revision;
+                    draft.error = None;
+                }
+                Err(err) => error = Some(err.to_string()),
+            }
+        }
         if let Some(error) = error {
             let shader = draft.shader;
             draft = self.display_values();
@@ -1516,9 +1529,11 @@ impl ComponentWorkspace {
                     "screen_color",
                     "sky_image",
                     "shadow_distance",
+                    "wind",
                 ],
             ) && (map.contains_key("display")
                 || map.contains_key("shadow_distance")
+                || map.contains_key("wind")
                 || map.contains_key("sky_image")
                 || map.contains_key("background")
                 || map.contains_key("sky")
@@ -1662,6 +1677,7 @@ impl ComponentWorkspace {
                 Some(metres)
             }
         };
+        let wind = super::component_wind::wind_argument(scene.wind, args.get("wind"))?;
         let next = self
             .commit_display(
                 revision,
@@ -1689,8 +1705,16 @@ impl ComponentWorkspace {
                 };
                 (code.into(), error.to_string())
             })?;
+        let next = self.commit_wind(next, wind).map_err(|error| {
+            let code = match error {
+                SceneError::RevisionOverflow => "revision_exhausted",
+                _ => "invalid_arguments",
+            };
+            (code.into(), error.to_string())
+        })?;
         Ok(json!({
             "shadow_distance":shadow_distance,
+            "wind":wind,
             "screen_color":self.session.scene().screen_color, "display":candidate, "background":background, "sky":sky, "sky_image":sky_image, "fog":fog, "post_process":post_process, "changed":next != revision, "dirty":self.session.is_dirty(),
         }))
     }

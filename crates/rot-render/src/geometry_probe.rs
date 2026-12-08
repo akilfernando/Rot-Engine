@@ -325,6 +325,7 @@ fn verify_case(
         debug_lines: None,
         quality: Default::default(),
         shadow_distance: None,
+        wind: [0.0; 4],
     };
     let screen = egui_wgpu::ScreenDescriptor {
         size_in_pixels: [width as u32, 192],

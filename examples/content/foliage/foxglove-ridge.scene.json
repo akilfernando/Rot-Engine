@@ -272,12 +272,19 @@
               [-14.71403, 0.22895, 12.13089, 1.15646, 0.8142],
               [-17.79005, 0.36616, 7.72398, 3.75133, 1.02691],
               [-13.50585, 0.25716, 11.13836, 4.33034, 0.816]
-            ]
+            ],
+            "draw_distance": 60,
+            "wind_response": 0.5
           }
         ]
       }
     ],
     "gameplay_camera": "camera-camera",
+    "wind": {
+      "direction": 30,
+      "strength": 0.25,
+      "speed": 0.4
+    },
     "display": {
       "type": "surface_hdr",
       "exposure_stops": 0.0

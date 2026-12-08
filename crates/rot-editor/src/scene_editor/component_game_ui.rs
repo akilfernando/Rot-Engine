@@ -69,19 +69,18 @@ impl ComponentWorkspace {
             };
             if let Some(kind) = kind {
                 let existing = &self.session.scene().objects;
+                // A canvas may sit under a plain parent, so the selection is
+                // inside a canvas when it or any parent holds one.
                 let canvas_root = |object: &ObjectNode| {
-                    object.parent.is_none()
-                        && object
-                            .components
-                            .iter()
-                            .any(|component| matches!(component.kind, Component::UiCanvas(_)))
+                    object
+                        .components
+                        .iter()
+                        .any(|component| matches!(component.kind, Component::UiCanvas(_)))
                 };
                 let preferred = self.selected_index.and_then(|selected| {
-                    let mut root = selected;
-                    while let Some(parent) = self.parents[root] {
-                        root = parent;
-                    }
-                    canvas_root(&existing[root]).then(|| existing[selected].id.clone())
+                    std::iter::successors(Some(selected), |&index| self.parents[index])
+                        .any(|index| canvas_root(&existing[index]))
+                        .then(|| existing[selected].id.clone())
                 });
                 let parent = preferred
                     .or_else(|| {

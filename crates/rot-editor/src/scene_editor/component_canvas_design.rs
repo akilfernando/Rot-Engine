@@ -493,12 +493,20 @@ impl ComponentWorkspace {
                 return None;
             }
             parent = self.parents[index];
-            if parent.is_none() {
+            // The canvas may sit under plain parents, which must be on too.
+            if object
+                .components
+                .iter()
+                .any(|part| matches!(part.kind, Component::UiCanvas(_)))
+            {
+                let shown = std::iter::successors(parent, |&index| self.parents[index])
+                    .all(|index| objects[index].enabled);
                 return nearest.filter(|&placer: &usize| {
-                    object
-                        .components
-                        .iter()
-                        .any(|part| part.enabled && matches!(part.kind, Component::UiCanvas(_)))
+                    shown
+                        && object
+                            .components
+                            .iter()
+                            .any(|part| part.enabled && matches!(part.kind, Component::UiCanvas(_)))
                         && objects[placer]
                             .components
                             .iter()

@@ -5,7 +5,7 @@ use crate::component_scene::{
     CameraView, ChaseLook, Component, ComponentScene, Geometry, MeshLodLevel, ObjectHierarchy,
     ThirdPersonFollowView, TransformCameraPose, TransformLens, TransformProjection,
 };
-use crate::foliage::{FoliageRows, Placements};
+use crate::foliage::FoliageRows;
 use crate::{
     Light, LightKind, Lighting, Object, PlayerView, ResolvedPlayerView, ResolvedPoses, Scene,
     SceneError, Transform, MAX_CLUSTERED_LOCAL_LIGHTS, MAX_DIRECTIONAL_LIGHTS,
@@ -30,7 +30,26 @@ pub struct MeshRuntimeOverride {
     pub tint: Option<[f32; 4]>,
     pub enabled: Option<bool>,
     pub cast_shadows: Option<crate::CastShadows>,
+    /// A material a script swapped in: the ID of a material in the scene.
+    pub material: Option<String>,
+    /// Values a script set on this renderer alone. The draw gets its own
+    /// copy of its material with these written over it; the shared
+    /// material and other renderers using it are unchanged.
+    pub material_values: Option<Arc<crate::MaterialOverrides>>,
 }
+
+impl MeshRuntimeOverride {
+    /// The material ID a renderer with per-object values draws: its own
+    /// copy, named after the component.
+    pub fn values_material_id(component: &str) -> String {
+        format!("script.{component}")
+    }
+}
+
+/// Renderers that may hold per-object material values at once. Each one
+/// draws its own material copy, so it no longer batches with renderers
+/// that share its material.
+pub const MAX_SCRIPT_MATERIAL_COPIES: usize = 4096;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RuntimeVisualOverrides {
@@ -73,6 +92,9 @@ pub struct SceneDrawFrame {
     /// Post-processing a script set while the game runs, drawn instead of
     /// the scene's own. Never saved.
     post_override: Option<Arc<crate::PostProcess>>,
+    /// Wind a script set while the game runs, drawn instead of the scene's
+    /// own. Never saved.
+    wind_override: Option<crate::wind::Wind>,
     /// Shake added to cameras' drawn views; poses above stay steady.
     camera_shakes: Option<Arc<[crate::camera_shake::CameraShakeSample]>>,
     /// Shapes scripts drew with `host.debug`, shown while the game runs.
@@ -102,6 +124,7 @@ impl SceneDrawFrame {
             meshes: Default::default(),
             shader_time: 0.0,
             post_override: None,
+            wind_override: None,
             camera_shakes: None,
             debug_shapes: None,
         }
@@ -130,6 +153,7 @@ impl SceneDrawFrame {
             meshes: Default::default(),
             shader_time: 0.0,
             post_override: None,
+            wind_override: None,
             camera_shakes: None,
             debug_shapes: None,
         }
@@ -190,6 +214,21 @@ impl SceneDrawFrame {
 
     pub fn set_post_override(&mut self, post: Option<Arc<crate::PostProcess>>) {
         self.post_override = post;
+    }
+
+    /// The wind to draw: a running game's, or the scene's own; calm when
+    /// neither is set.
+    pub fn wind(&self) -> crate::wind::Wind {
+        self.wind_override.or(self.scene.wind).unwrap_or_default()
+    }
+
+    /// What a running game set over the scene's Wind, if anything.
+    pub fn wind_override(&self) -> Option<crate::wind::Wind> {
+        self.wind_override
+    }
+
+    pub fn set_wind_override(&mut self, wind: Option<crate::wind::Wind>) {
+        self.wind_override = wind;
     }
 
     /// Shapes scripts drew with `host.debug`, if any are showing.
@@ -701,7 +740,7 @@ impl HierarchyDraw {
         &self.lod_rows
     }
 
-    pub fn foliage_rows(&self) -> &[Placements] {
+    pub fn foliage_rows(&self) -> &[crate::foliage::FoliageRow] {
         self.foliage_rows.as_slice()
     }
 
@@ -1040,6 +1079,7 @@ impl ComponentDrawPlan {
         base.sky_image.clone_from(&scene.sky_image);
         base.fog = scene.fog;
         base.shadow_distance = scene.shadow_distance;
+        base.wind = scene.wind;
         base.post_process.clone_from(&scene.post_process);
         base.screen_color = scene.screen_color.clone();
         let mut cameras = BTreeMap::new();
@@ -1351,7 +1391,7 @@ impl ComponentDrawPlan {
             draw_locals.push(None);
             draw_component_ids.push(component_id.clone());
             draw_skins.push(None);
-            foliage_rows.push(foliage.placements.clone());
+            foliage_rows.push(foliage.draw_row());
         }
         if authored_lighting {
             base.lighting = Lighting::Authored {
@@ -1692,6 +1732,22 @@ impl ComponentDrawPlan {
                         )));
                     }
                     obj.color = tint;
+                }
+                if let Some(material) = mesh_ov.and_then(|ov| ov.material.as_ref()) {
+                    obj.material = Some(material.clone());
+                }
+                if let Some(values) = mesh_ov.and_then(|ov| ov.material_values.as_deref()) {
+                    let shared = obj
+                        .material
+                        .as_ref()
+                        .and_then(|id| custom_scene.materials.get(id));
+                    if let Some(shared) = shared {
+                        let mut copy = shared.clone();
+                        values.apply(&mut copy);
+                        let id = MeshRuntimeOverride::values_material_id(comp_id);
+                        custom_scene.materials.insert(id.clone(), copy);
+                        obj.material = Some(id);
+                    }
                 }
                 if let Some(levels) = self.lod_rows.row(slot) {
                     MeshLodRows::set_row(&mut lod_rows, kept_objects.len(), Arc::clone(levels));
@@ -2073,8 +2129,7 @@ mod tests {
             first,
             MeshRuntimeOverride {
                 enabled: Some(false),
-                tint: None,
-                cast_shadows: Default::default(),
+                ..Default::default()
             },
         );
         let frame = plan

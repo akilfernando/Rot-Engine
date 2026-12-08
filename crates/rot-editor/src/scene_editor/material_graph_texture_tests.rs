@@ -280,8 +280,11 @@ fn material_graph_mode_shows_the_sampled_slot_and_picking_a_texture_is_one_undo_
     edit_lit(&mut editor);
     let name = editor.material_draft.as_ref().unwrap().base_colors["arrow"].clone();
     let mut ui = Driver::new();
-    ui.frame(&mut editor, Vec::new());
-    ui.frame(&mut editor, Vec::new());
+    // The modal grows to its full height over several frames; let it
+    // settle so a click lands where the text was drawn.
+    for _ in 0..40 {
+        ui.frame(&mut editor, Vec::new());
+    }
     ui.scroll_to(
         &mut editor,
         Text::ComponentName.plain(),

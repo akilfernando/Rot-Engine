@@ -1765,7 +1765,7 @@ editor_text! {
     SurfaceSnapArmed => "Drag to a surface · Esc to cancel",
     SceneIcons => "Scene Icons",
     AnimateMaterials => "Animate Materials",
-    AnimateMaterialsHelp => "Run material shader time while editing. Play uses the game clock.",
+    AnimateMaterialsHelp => "Run shader time and foliage wind while editing. Play uses the game clock.",
     LabelPlaceSelectionOnGround => "Place Selection on Ground",
     GroundUnlock => "Unlock the objects before placing them on the ground.",
     GroundCannotPlace => "Cannot preserve the world transform of this object." ,
@@ -3501,6 +3501,13 @@ editor_text! {
     ShadowSoftnessHint => "0 is a sharp edge; 1 widens the edge filter to 4 shadow texels.",
     ShadowDistance => "Shadow Distance",
     ShadowDistanceAuto => "Automatic",
+    SceneWind => "Wind",
+    WindDirection => "Wind Direction",
+    WindDirectionHint => "Degrees the wind blows toward: 0 is +X, 90 is +Z.",
+    WindStrength => "Wind Strength",
+    WindStrengthHint => "Lean per metre of plant height at a Wind Response of 1. 0 is calm.",
+    WindSpeed => "Wind Speed",
+    WindSpeedHint => "Sways per second.",
     ShadowDistanceHint => "Sun shadows reach this far from the camera, in metres, and fade at the end.",
     ShadowDistanceInvalid => "Enter a Shadow Distance from 1 to 1000 metres.",
     ShadowDistanceAutoHint => "Automatic follows the scene's size, from 60 to 250 metres.",
@@ -3550,6 +3557,11 @@ editor_text! {
     UiFontHint => "A Game Font from Project Settings > Localization to draw with first.",
     NetSyncAnimator => "Sync Animator",
     NetSyncAnimatorHelp => "Also send this object's Animator: its state, time and parameters.",
+    // Foliage distance and wind (P5B-155)
+    FoliageDrawDistance => "Draw Distance",
+    FoliageDrawDistanceHint => "Plants farther than this from the camera are not drawn and cast no shadow.",
+    FoliageWindResponse => "Wind Response",
+    FoliageWindResponseHint => "How far plants sway in the Wind, from 0 (still) to 1. Wind is in Scene Display.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

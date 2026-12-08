@@ -1314,6 +1314,7 @@ fn build_host_table(
     host.raw_set("quality", crate::lua_quality::namespace(lua)?)?;
     host.raw_set("window", crate::lua_window::namespace(lua)?)?;
     host.raw_set("post", crate::lua_post::namespace(lua)?)?;
+    host.raw_set("wind", crate::lua_wind::namespace(lua)?)?;
     host.raw_set("debug", crate::lua_debug_draw::namespace(lua)?)?;
     host.raw_set("nav", crate::lua_nav::namespace(lua)?)?;
     host.raw_set("log_path", crate::lua_debug_draw::log_path(lua)?)?;
@@ -2506,6 +2507,7 @@ struct MeshSlot {
     authored_enabled: bool,
     authored_tint: [f32; 4],
     authored_cast_shadows: rot_scene::CastShadows,
+    authored_material: Option<String>,
 }
 
 #[derive(Debug)]
@@ -2637,7 +2639,10 @@ impl ObjectLookup {
                         });
                     }
                     Component::MeshRenderer {
-                        tint, cast_shadows, ..
+                        tint,
+                        cast_shadows,
+                        material,
+                        ..
                     } => {
                         first_mesh_indices.entry(index).or_insert(meshes.len());
                         mesh_indices.insert(component.id.clone(), meshes.len());
@@ -2647,6 +2652,7 @@ impl ObjectLookup {
                             authored_enabled: component.enabled,
                             authored_tint: *tint,
                             authored_cast_shadows: *cast_shadows,
+                            authored_material: material.clone(),
                         });
                     }
                     Component::Camera {
@@ -2864,6 +2870,12 @@ impl ObjectLookup {
 
     pub(super) fn authored_cast_shadows(&self, id: &str) -> rot_scene::CastShadows {
         self.meshes[self.mesh_indices[id]].authored_cast_shadows
+    }
+
+    pub(super) fn authored_material(&self, id: &str) -> Option<&str> {
+        self.meshes[self.mesh_indices[id]]
+            .authored_material
+            .as_deref()
     }
 }
 
@@ -4001,6 +4013,9 @@ mod tilemap;
 #[path = "lua_water.rs"]
 mod water;
 
+#[path = "lua_material.rs"]
+mod material;
+
 #[path = "lua_nav_area.rs"]
 pub(super) mod nav_area;
 
@@ -4152,6 +4167,7 @@ impl UserData for MeshRendererHandle {
                     .name()
             }))
         });
+        material::add_fields(fields);
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -4215,6 +4231,7 @@ impl UserData for MeshRendererHandle {
                 .cast_shadows = Some(mode);
             Ok(())
         });
+        material::add_methods(methods);
     }
 }
 

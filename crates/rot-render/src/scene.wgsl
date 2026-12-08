@@ -1,4 +1,4 @@
-struct Camera { view_projection: mat4x4<f32> };
+struct Camera { view_projection: mat4x4<f32>, eye_mode: vec4<f32>, wind: vec4<f32> };
 struct Instance {
     model0: vec4<f32>,
     model1: vec4<f32>,
@@ -58,6 +58,30 @@ struct Output {
     @location(6) @interpolate(flat) emission_color: vec3<f32>,
     @location(7) @interpolate(flat) alpha_params: vec3<f32>,
 };
+// Foliage wind. A Foliage instance with a Wind Response carries -1 in
+// color.w, the response in color.x and its mesh's lowest Y in color.y; every
+// other instance is left alone. wind.xy is the lean per metre of height at
+// full response along world X and Z, wind.z the turns of the sway now. A
+// vertex moves by its world height above the mesh's lowest point; the phase
+// comes from the bits of the plant's world X and Z (rot_scene::wind).
+fn foliage_mix(value: u32) -> u32 {
+    var x = value;
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    return x ^ (x >> 16u);
+}
+fn foliage_sway(tag: vec4<f32>, model: mat4x4<f32>, local: vec3<f32>, wind: vec4<f32>) -> vec3<f32> {
+    if tag.w > -0.5 {
+        return vec3<f32>(0.0);
+    }
+    let height = max((model * vec4<f32>(0.0, local.y - tag.y, 0.0, 0.0)).y, 0.0);
+    let hash = foliage_mix(foliage_mix(bitcast<u32>(model[3].z) ^ 0x85ebca6bu) + bitcast<u32>(model[3].x));
+    let phase = f32(hash >> 8u) / 16777216.0 * 6.28318530718;
+    let sway = (1.0 + sin(6.28318530718 * wind.z + phase)) * 0.5;
+    return vec3<f32>(wind.x, 0.0, wind.y) * (tag.x * sway * height);
+}
 @vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32) -> Output {
     return emit_vertex(v, instance_index);
 }
@@ -88,7 +112,7 @@ fn emit_vertex(v: Vertex, instance_index: u32) -> Output {
     } else {
         let model = mat4x4<f32>(inst.model0, inst.model1, inst.model2, inst.model3);
         let normal = mat3x3<f32>(inst.normal0.xyz, inst.normal1.xyz, inst.normal2.xyz);
-        world_pos = (model * vec4<f32>(v.position, 1.0)).xyz;
+        world_pos = (model * vec4<f32>(v.position, 1.0)).xyz + foliage_sway(inst.color, model, v.position, camera.wind);
         world_normal = normal * v.normal;
     }
     o.position = camera.view_projection * vec4<f32>(world_pos, 1.0);

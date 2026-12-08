@@ -146,9 +146,9 @@ Materials,Share one material across objects and edit it once,Shared material,Mat
 Materials,Make variants that override a few values of a parent,Material Variant,Material Instance,common,done,"P5B-110; shader, alpha mode and shader textures always inherit"
 Materials,Put several materials on one model,Materials array (submeshes),Material slots,common,done,Each glTF primitive or FBX material slot gets its own renderer
 Materials,Tint a surface with painted vertex colors,Vertex color in shader,Vertex Color node,common,done,COLOR_0 multiplies tint; guide/assets.md
-Materials,Preview a material on a sample shape while editing it,Material Inspector preview,Material Editor viewport,common,partial,Asset thumbnails only; no live preview in the material editor
-Materials,Change a material's color or values from script at runtime,Material.SetColor,Dynamic Material Instance,common,partial,MeshRenderer:set_tint only; no other values (follow-up P5B-110)
-Materials,Swap an object's material from script,Renderer.material,Set Material,common,none,
+Materials,Preview a material on a sample shape while editing it,Material Inspector preview,Material Editor viewport,common,done,"Sphere, Cube or Plane preview in the material, instance and graph editors (P5B-156)"
+Materials,Change a material's color or values from script at runtime,Material.SetColor,Dynamic Material Instance,common,done,MeshRenderer:set_material_value per object; maps and shader not changeable (P5B-156)
+Materials,Swap an object's material from script,Renderer.material,Set Material,common,done,MeshRenderer:set_material with a material script property (P5B-156)
 Materials,Project a texture onto surfaces as a decal,Decal Projector,Decal Actor,common,partial,Base color only; no normal or roughness decals or decals on blended surfaces (P5B-105)
 Materials,"Use clear coat, sheen, transmission or subsurface",Lit shader features (HDRP),Shading Models,advanced,none,KHR_materials_clearcoat is refused on import
 Materials,Add height-map parallax to a surface,Height Map,Bump Offset,advanced,none,
@@ -381,7 +381,7 @@ Scenes and game flow,Pause the game while menus keep working,Time.timeScale = 0,
 Scenes and game flow,Slow down or speed up game time,Time.timeScale,Set Global Time Dilation,common,done,host.set_time_scale
 Scenes and game flow,Wait in real time while the game is paused,WaitForSecondsRealtime,Tick Even When Paused,common,done,Unscaled waits; host.unscaled_dt
 Scenes and game flow,Quit the game from a menu,Application.Quit,Quit Game,common,done,host.quit and host.ui.quit
-Scenes and game flow,Add another scene's objects to the running one,LoadSceneMode.Additive,Load Level Instance,common,partial,P5B-108; a part cannot hold a UI Canvas or Timeline
+Scenes and game flow,Add another scene's objects to the running one,LoadSceneMode.Additive,Load Level Instance,common,done,host.load_additive; a part may hold a UI Canvas and a Timeline (P5B-108 and 157)
 Scenes and game flow,Unload an added scene,SceneManager.UnloadSceneAsync,Unload Stream Level,common,done,host.destroy on the part's root
 Scenes and game flow,Load a scene in the background behind a loading screen,SceneManager.LoadSceneAsync,Load Stream Level (async),common,none,No progress value or background load; plan row lists loading progress missing
 Scenes and game flow,Open and edit several scenes together in the editor,Multi-Scene Editing,Levels window sublevels,advanced,none,
@@ -431,8 +431,8 @@ Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,
 "Terrain, foliage, water",Walk on and collide with the terrain,Terrain Collider,Landscape collision,common,done,Mesh collider; no height field collider
 "Terrain, foliage, water",Paint trees and rocks on the terrain,Paint Trees,Foliage Mode: Paint,common,done,P5B-74 Foxglove Ridge; plants do not follow later sculpting
 "Terrain, foliage, water",Erase placed plants with a brush,Paint Trees (erase),Foliage Mode: Erase,common,done,guide/physics.md Paint foliage on terrain
-"Terrain, foliage, water",Scatter grass that sways in the wind,Paint Details,Landscape Grass Type,common,partial,Grass meshes paint as foliage; no wind or density fade
-"Terrain, foliage, water",Hide distant plants to keep the frame rate,Detail and Tree Distance,Foliage Cull Distance,common,none,No foliage cull distance or LOD found in source
+"Terrain, foliage, water",Scatter grass that sways in the wind,Paint Details,Landscape Grass Type,common,done,Foliage Wind Response under a scene Wind; thinning toward the Draw Distance (P5B-155)
+"Terrain, foliage, water",Hide distant plants to keep the frame rate,Detail and Tree Distance,Foliage Cull Distance,common,done,Foliage Draw Distance with a fade; scaled by the quality level (P5B-155)
 "Terrain, foliage, water",Add a water surface to a lake or pond,HDRP Water Surface,Water Body Lake,common,done,guide/look.md Add water
 "Terrain, foliage, water","Set water colour by depth, with shore fade and foam",Water Surface settings,Water material,common,done,"Clarity, Shore Fade, Foam and Whitecaps (P5B-100)"
 "Terrain, foliage, water",Animate waves on the water,Water Surface simulation,Gerstner Water Waves,common,partial,Waves are shading only; the surface stays flat and reflects the sky only

@@ -235,6 +235,128 @@
             "material": "material-worn-red"
           }
         ]
+      },
+      {
+        "id": "flash-crate",
+        "name": "Flashing Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.2,
+            0.6,
+            -2.0
+          ],
+          "rotation": [
+            0.0,
+            0.5,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "flash-crate-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "material-red-paint"
+          },
+          {
+            "id": "flash-crate-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "flash-crate",
+              "source_id": "asset-4c1e8a7b2d9f06e3b5a8c217",
+              "enabled": true,
+              "properties": {
+                "period": {
+                  "type": "number",
+                  "value": 1.0
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "swap-crate",
+        "name": "Swapping Crate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.2,
+            0.6,
+            -2.0
+          ],
+          "rotation": [
+            0.0,
+            0.5,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "swap-crate-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "material-blue-paint"
+          },
+          {
+            "id": "swap-crate-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "swap-crate",
+              "source_id": "asset-7f3b9d0e6a2c48b1d5e9f630",
+              "enabled": true,
+              "properties": {
+                "first": {
+                  "type": "asset_ref",
+                  "value": "material-blue-paint"
+                },
+                "second": {
+                  "type": "asset_ref",
+                  "value": "material-painted-metal"
+                },
+                "period": {
+                  "type": "number",
+                  "value": 1.5
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ]
       }
     ],
     "materials": {
@@ -304,6 +426,30 @@
         "shader_parameters": {
           "wear": [
             0.35,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "material-painted-metal": {
+        "name": "Painted Metal",
+        "tint": [
+          0.6,
+          0.6,
+          0.62
+        ],
+        "metallic": 0.6,
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.45
+        },
+        "surface_shader": "fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, wear: f32) -> vec3<f32> {\n    let cell = floor(uv * 16.0);\n    let noise = fract(sin(dot(cell, vec2<f32>(12.9898, 78.233))) * 43758.547);\n    let scratch = step(1.0 - wear, noise);\n    return mix(base, vec3<f32>(0.62, 0.62, 0.64), scratch);\n}",
+        "shader_parameters": {
+          "wear": [
+            0.0,
             0.0,
             0.0,
             0.0
