@@ -47,11 +47,9 @@ pub struct ComponentPreview {
     probe_owners: Vec<usize>,
     /// Sorted owner indices parallel to the baked, enabled Light Probes.
     light_probe_owners: Vec<usize>,
-    /// Enabled Post Process Volumes where their objects are, resolved for
-    /// the Scene view's camera when it draws.
-    post_volumes: Vec<rot_scene::post_volume::VolumeFrame>,
-    /// Sorted owner indices parallel to `post_volumes`.
-    post_volume_owners: Vec<usize>,
+    /// Enabled Post Process Volumes, resolved for the Scene view's camera
+    /// when it draws; none in a scene without one.
+    post_volumes: Option<Box<PreviewVolumes>>,
     unpickable: BTreeSet<String>,
     light_budget_exceeded: bool,
     /// Sorting Orders other than 0, as in the Play draw plan.
@@ -60,6 +58,14 @@ pub struct ComponentPreview {
     generated: rot_scene::tilemap::GeneratedMeshes,
     cameras: Option<Arc<PreviewCameras>>,
     static_hud: Option<Arc<(rot_scene::hud::Hud, rot_scene::hud::ResolvedHud)>>,
+}
+
+#[derive(Clone, Debug)]
+struct PreviewVolumes {
+    /// Where their objects are now.
+    frames: Vec<rot_scene::post_volume::VolumeFrame>,
+    /// Sorted owner indices parallel to `frames`.
+    owners: Vec<usize>,
 }
 
 #[derive(Debug)]
@@ -276,7 +282,7 @@ impl ComponentPreview {
         self.skin.is_some()
             || !self.probe_owners.is_empty()
             || !self.light_probe_owners.is_empty()
-            || !self.post_volume_owners.is_empty()
+            || self.post_volumes.is_some()
     }
 
     fn move_owner_probes(&mut self, owner: usize, position: DVec3) -> Result<(), SceneError> {
@@ -310,15 +316,16 @@ impl ComponentPreview {
     }
 
     fn move_owner_volumes(&mut self, owner: usize, mut place: impl FnMut(&mut DMat4)) {
-        let first = self
-            .post_volume_owners
-            .partition_point(|&index| index < owner);
-        for (slot, _) in self.post_volume_owners[first..]
+        let Some(volumes) = self.post_volumes.as_deref_mut() else {
+            return;
+        };
+        let first = volumes.owners.partition_point(|&index| index < owner);
+        for (slot, _) in volumes.owners[first..]
             .iter()
             .enumerate()
             .take_while(|(_, &index)| index == owner)
         {
-            place(&mut self.post_volumes[first + slot].world);
+            place(&mut volumes.frames[first + slot].world);
         }
     }
 
@@ -419,7 +426,10 @@ impl ComponentPreview {
             lod_bias: 1.0,
             wind: self.scene.wind.unwrap_or_default(),
             post_process: self.scene.post_process.as_ref(),
-            post_volumes: &self.post_volumes,
+            post_volumes: self
+                .post_volumes
+                .as_deref()
+                .map_or(&[], |volumes| volumes.frames.as_slice()),
             debug_shapes: None,
         }
     }
@@ -687,7 +697,7 @@ pub fn directional_light_forward(world: DMat4) -> Option<Vec3> {
 
 pub enum LoadedPreview {
     Legacy(Box<Scene>),
-    Components(ComponentPreview),
+    Components(Box<ComponentPreview>),
 }
 
 impl LoadedPreview {
@@ -701,7 +711,7 @@ impl LoadedPreview {
 
 pub fn open(path: &Path) -> Result<LoadedPreview, SceneError> {
     match ComponentScene::open(path) {
-        Ok(scene) => project(&scene).map(LoadedPreview::Components),
+        Ok(scene) => project(&scene).map(|preview| LoadedPreview::Components(Box::new(preview))),
         Err(SceneError::UnsupportedVersion(version))
             if version < u64::from(component_scene::FORMAT_VERSION) =>
         {
@@ -1107,8 +1117,12 @@ pub fn project_editor_keeping_lights(
             skin,
             probe_owners,
             light_probe_owners,
-            post_volumes,
-            post_volume_owners,
+            post_volumes: (!post_volume_owners.is_empty()).then(|| {
+                Box::new(PreviewVolumes {
+                    frames: post_volumes,
+                    owners: post_volume_owners,
+                })
+            }),
             unpickable,
             light_budget_exceeded,
             sprites: rot_scene::sprite::SpriteFrame::with_material_orders(
