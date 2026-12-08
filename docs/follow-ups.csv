@@ -417,3 +417,6 @@ Inspector,flaw,Script reference rows at roughly 300 px still show short prefixes
 AI workflow,flaw,Flaky under load: conflict_never_reads_back_and_mismatched_readback_fails_closed (connection/worker.rs) failed once; likely ETXTBSY on a fresh script,BACKLOG inbox,small,open
 AI workflow,flaw,Flaky in hosted CI: connection prompt test revoke_from_elsewhere_ends_a_remembered_connection failed once on PR 67 and passed six local runs,P5B-57,small,open
 Documentation,flaw,Nothing reads examples/logistics.scenario.json or the hdri-sky sample,BACKLOG inbox,small,open
+Scenes and game flow,flaw,"A loaded scene's Timeline cut to its own camera keeps the view after the Timeline ends, until the scene is unloaded",P5B-157,small,open
+Scenes and game flow,not verified,The additive sample with a canvas and Timeline was not run in the built player binary; only PlayerApp in a test and editor Play,P5B-157,small,open
+Game UI,left out,Editor authoring for a canvas under another object: Create Canvas always makes a top-level canvas,P5B-157,small,open
