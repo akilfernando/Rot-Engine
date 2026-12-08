@@ -253,6 +253,8 @@ pub(super) struct SceneFlow {
     pub(super) net: crate::net::NetSession,
     /// Post-processing scripts set in this scene; a new scene starts without.
     post: Rc<crate::lua_post::PostState>,
+    /// The Wind scripts set in this scene; a new scene starts without.
+    wind: crate::lua_wind::WindState,
     /// Shapes `host.debug` drew in this scene; a new scene starts without.
     debug: crate::debug_draw::DebugDraw,
 }
@@ -275,6 +277,7 @@ impl SceneFlow {
             request: None,
             net: Default::default(),
             post: Rc::default(),
+            wind: Default::default(),
             debug: Default::default(),
         }
     }
@@ -290,6 +293,11 @@ impl SceneFlow {
         self.post = Rc::new(crate::lua_post::PostState::new(base));
     }
 
+    /// Start from the scene's own Wind.
+    pub(super) fn seed_wind(&mut self, scene: Option<rot_scene::wind::Wind>) {
+        self.wind = crate::lua_wind::WindState::new(scene);
+    }
+
     /// Follow Inspector changes to the scene's post-processing, and give
     /// the frame what scripts set over it at the current game time.
     pub(super) fn publish_post(&mut self, frame: &mut rot_scene::SceneDrawFrame) {
@@ -297,6 +305,7 @@ impl SceneFlow {
             Rc::make_mut(&mut self.post).follow_base(frame);
         }
         self.post.publish(frame, self.session.time);
+        self.wind.publish(frame);
         self.debug.publish(frame);
     }
 
@@ -403,6 +412,7 @@ impl SceneFlow {
             window: self.session.window,
             net: self.net.view(),
             post: Rc::clone(&self.post),
+            wind: self.wind.now(),
             debug: self.debug.view(time),
             writes: RefCell::default(),
         }
@@ -617,6 +627,9 @@ impl SceneFlow {
         if !writes.post.is_empty() {
             Rc::make_mut(&mut self.post).commit(writes.post);
         }
+        if let Some(wind) = writes.wind {
+            self.wind.commit(wind);
+        }
         if let Some(scale) = writes.shake_scale {
             self.save_shake_scale(scale);
             self.session.shake_scale = scale;
@@ -655,6 +668,8 @@ pub(super) struct SceneWrites {
     quality: Option<QualityChoice>,
     /// Post-processing values scripts set, by field.
     post: Vec<rot_scene::post_effects::PostOverride>,
+    /// The Wind a script set (`host.wind`).
+    wind: Option<rot_scene::wind::Wind>,
     /// A camera shake scale a script chose.
     shake_scale: Option<f64>,
     /// What scripts asked of the game window (`host.window`).
@@ -681,6 +696,8 @@ pub(super) struct SceneCallback {
     window: window::WindowSession,
     net: crate::net::NetView,
     post: Rc<crate::lua_post::PostState>,
+    /// The Wind when the callback began.
+    wind: rot_scene::wind::Wind,
     /// `None` while debug drawing is off.
     debug: Option<crate::debug_draw::DebugView>,
     writes: RefCell<SceneWrites>,
@@ -1337,6 +1354,16 @@ impl SceneCallback {
             render_scale: None,
         });
         Ok(())
+    }
+
+    /// The Wind now, counting a value set earlier in this callback.
+    pub(super) fn wind_now(&self) -> rot_scene::wind::Wind {
+        self.writes.borrow().wind.unwrap_or(self.wind)
+    }
+
+    /// Stage a checked Wind, drawn from the next frame.
+    pub(super) fn wind_stage(&self, wind: rot_scene::wind::Wind) {
+        self.writes.borrow_mut().wind = Some(wind);
     }
 
     /// The post-processing now, counting values set earlier in this callback.

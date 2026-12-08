@@ -3024,6 +3024,7 @@ impl Engine {
         }
         let mut scene_flow = super::scene_flow::SceneFlow::new(session);
         scene_flow.seed_post(scene.post_process.clone());
+        scene_flow.seed_wind(scene.wind);
         scene_flow.seed_debug(self.debug_draw, Rc::clone(&self.debug_warned));
         let globals = scene_flow.globals_transaction(&self.lua);
         let hierarchy = match prepared {
@@ -5963,6 +5964,7 @@ mod tests {
             gameplay_camera: None,
             gravity: None,
             shadow_distance: None,
+            wind: None,
         }
     }
 

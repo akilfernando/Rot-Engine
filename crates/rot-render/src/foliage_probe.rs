@@ -10,7 +10,8 @@ use rot_scene::{ComponentDrawPlan, SceneDrawFrame};
 const SIZE: [u32; 2] = [256, 192];
 
 /// A sun and one foliage group of white cubes, half a metre wide and two
-/// high, at `placements` (`[x, z]`). `extra` holds more Foliage fields and
+/// high, at `placements` (`[x, z]` in the group's space; its scale of 0.5
+/// across halves them in the world). `extra` holds more Foliage fields and
 /// `scene_extra` more scene fields.
 fn frame(placements: &[[f32; 2]], extra: &str, scene_extra: &str, seconds: f32) -> SceneDrawFrame {
     let placements: Vec<String> = placements
@@ -91,6 +92,21 @@ fn on_screen(x: f32, y: f32, z: f32) -> (f32, f32) {
     ((ndc.x + 1.0) * 0.5, (1.0 - ndc.y) * 0.5)
 }
 
+/// The mean column of the lit pixels in the image row at `y` (`[0, 1]`
+/// image coordinates), in pixels.
+fn lit_column(image: &[u8], y: f32) -> f32 {
+    let [width, height] = SIZE.map(|side| side as usize);
+    let row = ((y * height as f32) as usize).min(height - 1);
+    let lit: Vec<usize> = (0..width)
+        .filter(|column| {
+            let index = (row * width + column) * 4;
+            (0..3).map(|c| i32::from(image[index + c])).sum::<i32>() > 60
+        })
+        .collect();
+    assert!(!lit.is_empty(), "the plant crosses row {row}");
+    lit.iter().sum::<usize>() as f32 / lit.len() as f32
+}
+
 /// Five plants in a row: a group with no Draw Distance and no wind. The
 /// printed hash is the same as before those settings existed.
 #[test]
@@ -123,8 +139,9 @@ fn foliage_defaults_gpu_probe() {
     println!("foliage defaults: hash {:016x}", image_hash(&image));
 }
 
-/// A plant 6 m away is drawn and one 40 m away is not with a Draw Distance
-/// of 20 m; without one both are.
+/// A plant 3 m away is drawn and one 20 m away (placed at 6 and 40 before
+/// the group's scale) is not with a Draw Distance of 20 m; without one both
+/// are.
 #[test]
 #[ignore = "offscreen Vulkan foliage readback"]
 fn foliage_draw_distance_gpu_probe() {
@@ -153,4 +170,56 @@ fn foliage_draw_distance_gpu_probe() {
     assert!(values[0] > 60 && values[1] > 60, "both draw: {values:?}");
     assert_eq!(values[2], values[0], "the near plant is unchanged");
     assert!(values[3] < 10, "the far plant is gone: {values:?}");
+}
+
+/// One plant 6 m away in a wind blowing toward +X. With a Wind Response its
+/// top moves between quarter turns of the sway and its foot barely moves;
+/// without one, or in a calm scene, nothing moves.
+#[test]
+#[ignore = "offscreen Vulkan foliage readback"]
+fn foliage_wind_gpu_probe() {
+    let harness = Harness::new(SIZE, 1);
+    let textures = BTreeMap::new();
+    let wind = r#","wind":{"direction":0,"strength":0.5,"speed":0.25}"#;
+    // Quarter turns of a sway at 0.25 sways a second.
+    let times = [0.0, 1.0, 2.0, 3.0];
+    // The cube runs from y = -1 to 1: rows 1.85 m and 0.05 m above its foot.
+    let (_, top) = on_screen(0.0, 0.85, -6.0);
+    let (_, base) = on_screen(0.0, -0.95, -6.0);
+    let columns = |extra: &str, scene_extra: &str| {
+        times.map(|seconds| {
+            let image = harness.draw_from(
+                &frame(&[[0.0, -12.0]], extra, scene_extra, seconds),
+                &textures,
+                true,
+                ShadingMode::Lit,
+                camera(),
+            );
+            (lit_column(&image, top), lit_column(&image, base))
+        })
+    };
+    let spread = |values: [(f32, f32); 4], pick: fn((f32, f32)) -> f32| {
+        let values = values.map(pick);
+        values.iter().cloned().fold(f32::MIN, f32::max)
+            - values.iter().cloned().fold(f32::MAX, f32::min)
+    };
+    let swaying = columns(r#","wind_response":1"#, wind);
+    let still = columns("", wind);
+    let calm = columns(r#","wind_response":1"#, "");
+    println!("top and base columns, swaying: {swaying:?}");
+    println!("without a Wind Response: {still:?}; calm: {calm:?}");
+    assert!(
+        spread(swaying, |pair| pair.0) > 4.0,
+        "the top moves: {swaying:?}"
+    );
+    // The foot moves by its height over the top's: 0.05 / 1.85.
+    assert!(
+        spread(swaying, |pair| pair.1) <= (0.1 * spread(swaying, |pair| pair.0)).max(1.0),
+        "the foot barely moves: {swaying:?}"
+    );
+    // The top leans downwind (+X, to the right) of where it stands still.
+    assert!(swaying.iter().all(|pair| pair.0 >= still[0].0 - 0.5));
+    assert_eq!(spread(still, |pair| pair.0), 0.0, "{still:?}");
+    assert_eq!(spread(calm, |pair| pair.0), 0.0, "{calm:?}");
+    assert_eq!(still, calm);
 }

@@ -144,6 +144,10 @@ impl ComponentPreview {
         Arc::make_mut(&mut self.scene).shadow_distance = shadow_distance;
     }
 
+    pub fn set_wind(&mut self, wind: Option<rot_scene::wind::Wind>) {
+        Arc::make_mut(&mut self.scene).wind = wind;
+    }
+
     pub fn draw_matrices(&self) -> &[Mat4] {
         &self.matrices
     }
@@ -390,6 +394,7 @@ impl ComponentPreview {
             excluded_objects: &[],
             shader_time: 0.0,
             lod_bias: 1.0,
+            wind: self.scene.wind.unwrap_or_default(),
             post_process: self.scene.post_process.as_ref(),
             debug_shapes: None,
         }
@@ -1403,6 +1408,7 @@ mod tests {
             excluded_objects: &[],
             shader_time: 0.0,
             lod_bias: 1.0,
+            wind: Default::default(),
             post_process: None,
             debug_shapes: None,
         };

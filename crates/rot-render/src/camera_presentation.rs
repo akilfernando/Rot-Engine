@@ -377,6 +377,10 @@ pub(super) fn scene_packet(
         quality: navigation.quality,
         debug_lines: crate::debug_lines::with_pieces(draw.debug_shapes),
         shadow_distance: scene.shadow_distance,
+        wind: crate::foliage_wind::uniform(
+            draw.wind,
+            material_shader::view_time(navigation.shader_time, draw.shader_time),
+        ),
     }
 }
 

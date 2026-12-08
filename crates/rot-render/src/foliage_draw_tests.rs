@@ -15,6 +15,7 @@ fn sample(placements: Vec<Placement>, geometry: Geometry) -> ComponentScene {
         material: foliage.material.clone(),
         placements: Placements::new(placements).unwrap(),
         draw_distance: None,
+        wind_response: 0.0,
     };
     scene
 }
@@ -557,4 +558,62 @@ fn quality_levels_scale_distance_and_density_by_their_lod_bias() {
         .draw_scene()
         .foliage_selections(&BTreeMap::new(), &view)[0]
         .is_none());
+}
+
+#[test]
+fn wind_tags_only_swaying_groups_and_leaves_other_instances_alone() {
+    let instances = |response: f32, wind: Option<rot_scene::wind::Wind>| {
+        let mut scene = field(12, |foliage| foliage.wind_response = response);
+        scene.wind = wind;
+        let preview = project(&scene).unwrap();
+        let draw = preview.draw_scene();
+        let (vp, eye_mode) = view_from(Vec3::new(0.0, 20.0, 30.0));
+        build_draw_groups::<false>(
+            &draw,
+            draw.scene,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &[],
+            false,
+            vp,
+            eye_mode,
+            true,
+        )
+        .groups
+        .into_iter()
+        .flat_map(|group| group.instances)
+        .collect::<Vec<_>>()
+    };
+    let breeze = rot_scene::wind::Wind {
+        direction: 30.0,
+        strength: 0.4,
+        speed: 1.0,
+    };
+    let plain = instances(0.0, None);
+    assert_eq!(plain.len(), 144);
+    // A scene wind alone moves nothing: the instances are byte for byte the same.
+    assert!(
+        bytemuck::cast_slice::<_, u8>(&instances(0.0, Some(breeze)))
+            == bytemuck::cast_slice::<_, u8>(&plain)
+    );
+    let swaying = instances(0.5, Some(breeze));
+    assert_eq!(swaying.len(), plain.len());
+    for (before, after) in plain.iter().zip(&swaying) {
+        assert_ne!(before.color[3], crate::foliage_wind::TAG);
+        // The built-in cube's lowest point is at y = -0.5.
+        assert_eq!(after.color, crate::foliage_wind::tag(0.5, -0.5));
+        let mut untagged = *after;
+        untagged.color = before.color;
+        assert!(bytemuck::bytes_of(&untagged) == bytemuck::bytes_of(before));
+    }
+    // The tag does not change with the wind or the time, so a swaying field
+    // uploads nothing new from frame to frame.
+    let gusty = instances(
+        0.5,
+        Some(rot_scene::wind::Wind {
+            strength: 0.9,
+            ..breeze
+        }),
+    );
+    assert!(bytemuck::cast_slice::<_, u8>(&gusty) == bytemuck::cast_slice::<_, u8>(&swaying));
 }

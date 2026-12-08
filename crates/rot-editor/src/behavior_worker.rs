@@ -5656,6 +5656,7 @@ mod tests {
             gameplay_camera: None,
             gravity: None,
             shadow_distance: None,
+            wind: None,
         };
         let mut light_obj = ObjectNode {
             tags: Vec::new(),

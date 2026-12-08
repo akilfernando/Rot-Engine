@@ -150,6 +150,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue) {
                 debug_lines: None,
                 quality: Default::default(),
                 shadow_distance: None,
+                wind: [0.0; 4],
             };
             let bytes = render(device, queue, &mut resources, &callback, output);
             if initial_uploads.is_none() {

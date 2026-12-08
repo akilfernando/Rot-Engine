@@ -102,6 +102,7 @@ pub mod timeline_property;
 pub mod two_bone_ik;
 pub mod vehicle;
 pub mod water;
+pub mod wind;
 pub mod window_settings;
 pub use animation::{
     apply_blended_motion_poses, apply_blended_poses, apply_layered_motion_poses, AnimationBinding,
@@ -725,6 +726,9 @@ pub struct Scene {
     /// The authored Shadow Distance carried by a runtime projection.
     #[serde(skip)]
     pub shadow_distance: Option<f32>,
+    /// The authored Wind carried by a runtime projection.
+    #[serde(skip)]
+    pub wind: Option<wind::Wind>,
 }
 
 impl Scene {
@@ -748,6 +752,7 @@ impl Scene {
             player_view: None,
             animations: BTreeMap::new(),
             shadow_distance: None,
+            wind: None,
         }
     }
 
@@ -798,6 +803,7 @@ impl Scene {
             })
             .collect(),
             shadow_distance: None,
+            wind: None,
         }
     }
 
@@ -1724,6 +1730,7 @@ impl From<LegacyDocument> for Document {
                     })
                     .collect(),
                 shadow_distance: None,
+                wind: None,
             },
             authoring: Authoring::default(),
             undo: old
@@ -1825,6 +1832,7 @@ impl From<V2Document> for Document {
                     })
                     .collect(),
                 shadow_distance: None,
+                wind: None,
             },
             authoring: Authoring::default(),
             undo: old

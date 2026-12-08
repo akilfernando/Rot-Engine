@@ -30,6 +30,9 @@ pub(crate) struct FoliageView {
     /// The most of a cell's plants drawn: the LOD Bias, at most 1. It
     /// thins by the same thresholds as the fade.
     pub density: f32,
+    /// The scene's wind Strength: plants lean up to this times their
+    /// Wind Response per metre of height, so the view test widens by it.
+    pub wind_strength: f32,
 }
 
 impl FoliageView {
@@ -56,6 +59,7 @@ impl FoliageView {
             casts_shadows,
             distance_scale: lod_bias,
             density: lod_bias.min(1.0),
+            wind_strength: 0.0,
         }
     }
 }
@@ -109,8 +113,12 @@ pub(crate) fn select(
         }
         if !view.casts_shadows {
             if let Some(frustum) = &view.frustum {
-                let (_, pad) =
-                    frustum::world_aabb(world, Vec3::ZERO, Vec3::splat(reach * cell.max_scale));
+                let lean = 1.0 + view.wind_strength * row.wind_response;
+                let (_, pad) = frustum::world_aabb(
+                    world,
+                    Vec3::ZERO,
+                    Vec3::splat(reach * cell.max_scale * lean),
+                );
                 if !frustum.intersects_aabb(center, extents + pad) {
                     continue;
                 }

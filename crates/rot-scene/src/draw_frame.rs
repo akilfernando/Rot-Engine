@@ -73,6 +73,9 @@ pub struct SceneDrawFrame {
     /// Post-processing a script set while the game runs, drawn instead of
     /// the scene's own. Never saved.
     post_override: Option<Arc<crate::PostProcess>>,
+    /// Wind a script set while the game runs, drawn instead of the scene's
+    /// own. Never saved.
+    wind_override: Option<crate::wind::Wind>,
     /// Shake added to cameras' drawn views; poses above stay steady.
     camera_shakes: Option<Arc<[crate::camera_shake::CameraShakeSample]>>,
     /// Shapes scripts drew with `host.debug`, shown while the game runs.
@@ -102,6 +105,7 @@ impl SceneDrawFrame {
             meshes: Default::default(),
             shader_time: 0.0,
             post_override: None,
+            wind_override: None,
             camera_shakes: None,
             debug_shapes: None,
         }
@@ -130,6 +134,7 @@ impl SceneDrawFrame {
             meshes: Default::default(),
             shader_time: 0.0,
             post_override: None,
+            wind_override: None,
             camera_shakes: None,
             debug_shapes: None,
         }
@@ -190,6 +195,21 @@ impl SceneDrawFrame {
 
     pub fn set_post_override(&mut self, post: Option<Arc<crate::PostProcess>>) {
         self.post_override = post;
+    }
+
+    /// The wind to draw: a running game's, or the scene's own; calm when
+    /// neither is set.
+    pub fn wind(&self) -> crate::wind::Wind {
+        self.wind_override.or(self.scene.wind).unwrap_or_default()
+    }
+
+    /// What a running game set over the scene's Wind, if anything.
+    pub fn wind_override(&self) -> Option<crate::wind::Wind> {
+        self.wind_override
+    }
+
+    pub fn set_wind_override(&mut self, wind: Option<crate::wind::Wind>) {
+        self.wind_override = wind;
     }
 
     /// Shapes scripts drew with `host.debug`, if any are showing.
@@ -1040,6 +1060,7 @@ impl ComponentDrawPlan {
         base.sky_image.clone_from(&scene.sky_image);
         base.fog = scene.fog;
         base.shadow_distance = scene.shadow_distance;
+        base.wind = scene.wind;
         base.post_process.clone_from(&scene.post_process);
         base.screen_color = scene.screen_color.clone();
         let mut cameras = BTreeMap::new();

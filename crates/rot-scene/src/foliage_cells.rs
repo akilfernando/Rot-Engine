@@ -41,16 +41,8 @@ pub fn threshold(placement: Placement) -> f32 {
     (hash >> 8) as f32 / (1u32 << 24) as f32
 }
 
-/// A plant's sway phase in radians, from the same bits as its threshold but
-/// mixed differently, so the two are not correlated.
-pub fn phase(placement: Placement) -> f32 {
-    let [x, _, z] = placement.position();
-    let hash = mix(mix(z.to_bits() ^ 0x85eb_ca6b).wrapping_add(x.to_bits()));
-    (hash >> 8) as f32 / (1u32 << 24) as f32 * std::f32::consts::TAU
-}
-
 /// A 32-bit integer hash (the "lowbias32" finaliser).
-fn mix(mut x: u32) -> u32 {
+pub(crate) fn mix(mut x: u32) -> u32 {
     x ^= x >> 16;
     x = x.wrapping_mul(0x7feb_352d);
     x ^= x >> 15;

@@ -176,6 +176,13 @@ pub struct Foliage {
     /// shadow. None draws every plant at every distance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draw_distance: Option<f32>,
+    /// How far the plants sway in the scene's Wind, 0 to 1. 0 does not move.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub wind_response: f32,
+}
+
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
 }
 
 /// Plants thin out over this last fraction of the Draw Distance.
@@ -191,6 +198,7 @@ pub const DRAW_DISTANCE_RANGE: std::ops::RangeInclusive<f32> = 1.0..=100_000.0;
 pub struct FoliageRow {
     pub placements: Placements,
     pub draw_distance: Option<f32>,
+    pub wind_response: f32,
 }
 
 impl Foliage {
@@ -214,6 +222,7 @@ impl Foliage {
         FoliageRow {
             placements: self.placements.clone(),
             draw_distance: self.draw_distance,
+            wind_response: self.wind_response,
         }
     }
 
@@ -226,6 +235,13 @@ impl Foliage {
                     DRAW_DISTANCE_RANGE.end()
                 )));
             }
+        }
+        if !crate::wind::RESPONSE_RANGE.contains(&self.wind_response) {
+            return Err(SceneError::Invalid(format!(
+                "Foliage wind_response must be in {}..={}.",
+                crate::wind::RESPONSE_RANGE.start(),
+                crate::wind::RESPONSE_RANGE.end()
+            )));
         }
         Ok(())
     }
@@ -325,6 +341,7 @@ mod tests {
                     material: Some("leaves".into()),
                     placements,
                     draw_distance: None,
+                    wind_response: 0.0,
                 }),
             }],
         });
@@ -395,6 +412,40 @@ mod tests {
             foliage.draw_distance = Some(bad);
             assert!(scene.validate().is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn wind_and_wind_response_save_only_when_set_and_stay_in_range() {
+        let mut scene = grove();
+        let mut plain = Vec::new();
+        scene.write_json(&mut plain).unwrap();
+        let text = String::from_utf8_lossy(&plain);
+        assert!(!text.contains("wind"), "{text}");
+        let Component::Foliage(foliage) = &mut scene.objects[0].components[0].kind else {
+            panic!()
+        };
+        foliage.wind_response = 0.5;
+        scene.wind = Some(crate::wind::Wind {
+            direction: 45.0,
+            strength: 0.3,
+            speed: 2.0,
+        });
+        let mut saved = Vec::new();
+        scene.write_json(&mut saved).unwrap();
+        let text = String::from_utf8_lossy(&saved);
+        assert!(text.contains("\"wind_response\": 0.5"), "{text}");
+        assert!(text.contains("\"strength\": 0.3"), "{text}");
+        assert_eq!(ComponentScene::read_json(saved.as_slice()).unwrap(), scene);
+        for bad in [-0.1, 1.5, f32::NAN] {
+            let mut scene = scene.clone();
+            let Component::Foliage(foliage) = &mut scene.objects[0].components[0].kind else {
+                panic!()
+            };
+            foliage.wind_response = bad;
+            assert!(scene.validate().is_err(), "{bad}");
+        }
+        scene.wind.as_mut().unwrap().strength = 2.0;
+        assert!(scene.validate().is_err());
     }
 
     #[test]

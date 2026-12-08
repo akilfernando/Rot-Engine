@@ -330,6 +330,7 @@ fresh session.
 | `host.quality` | Read-only namespace for the player's graphics quality. See [Graphics quality](#graphics-quality). |
 | `host.window` | Read-only namespace for the game window's mode, size and vertical sync. See [Window and resolution](#window-and-resolution). |
 | `host.post` | Read-only namespace for the scene's post-processing while the game runs. See [Post-processing](#post-processing). |
+| `host.wind` | Read-only namespace for the scene's Wind while the game runs. See [Wind](#wind). |
 | `host.debug` | Read-only namespace for drawing lines, shapes and labels to see what a script is doing. See [Debug drawing](#debug-drawing). |
 | `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
 | `host.set_time_scale(scale)` | Stages a finite, nonnegative value. A value of 1 is normal. A value of 0 freezes updates, physics and animation while Canvas input and unscaled waits still run. |
@@ -857,6 +858,25 @@ scene file. If the Inspector changes post-processing during Play, the names
 a script set keep the script's values and every other name takes the
 Inspector's. Setting a value in a scene with post-processing off turns it on
 with the Inspector's defaults for the rest.
+
+### Wind
+
+A script can read and change the scene's Wind while the game runs, for
+example to raise a gust before a storm. Foliage with a **Wind Response**
+sways in it; see [Hide distant plants and sway them in the
+wind](guide/terrain.md#hide-distant-plants-and-sway-them-in-the-wind).
+The names and ranges are the scene file's, as in Scene Display and
+`scene_display_set`.
+
+| Signature | Behavior |
+| --- | --- |
+| `host.wind.get()` | A table: `direction` (degrees the wind blows toward: 0 is +X, 90 is +Z), `strength` (0 to 1; 0 is calm) and `speed` (sways per second, 0 to 10). It counts a value set earlier in the same callback. A scene without a Wind reads `0`, `0` and `1`. |
+| `host.wind.set(values)` | Stage any of `direction`, `strength` and `speed` from a table such as `{strength = 0.3}`; the others keep their current values. A wrong value refuses the whole call with a named error, such as `host.wind.set: wind.strength must be a number from 0 to 1` or `host.wind.set: unknown value "gust"; use direction, strength or speed`. |
+
+A change commits when the callback pass succeeds and is drawn from the next
+frame. It lasts until the scene is left, Reset, or Play stops, and is never
+written to the scene file. The sway follows game time, so it pauses with
+the game and repeats exactly in a replay.
 
 ### Audio Source
 

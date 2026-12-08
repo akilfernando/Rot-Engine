@@ -96,6 +96,7 @@ mod lua_post;
 mod lua_quality;
 mod lua_save;
 pub mod lua_vector;
+mod lua_wind;
 mod sandbox_names;
 pub use sandbox_names::sandbox_globals;
 mod lua_window;

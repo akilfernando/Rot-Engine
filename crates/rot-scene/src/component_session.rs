@@ -325,6 +325,7 @@ enum SceneChange {
         value: Option<PrefabInstance>,
     },
     ShadowDistance(Option<f32>),
+    Wind(Option<crate::wind::Wind>),
 }
 
 impl SceneChange {
@@ -419,6 +420,7 @@ impl SceneChange {
             Self::ShadowDistance(value) => {
                 Self::ShadowDistance(std::mem::replace(&mut scene.shadow_distance, value))
             }
+            Self::Wind(value) => Self::Wind(std::mem::replace(&mut scene.wind, value)),
             Self::Action { id, value } => {
                 let value = match value {
                     Some(action) => scene.actions.insert(id.clone(), action),
@@ -1040,6 +1042,23 @@ impl ComponentSession {
             return Ok(self.revision);
         }
         self.commit([SceneChange::ShadowDistance(shadow_distance)])
+    }
+
+    /// Set the scene's Wind, or None for calm, as one reversible authoring
+    /// edit.
+    pub fn set_wind(
+        &mut self,
+        expected: u64,
+        wind: Option<crate::wind::Wind>,
+    ) -> Result<u64, SceneError> {
+        self.check_revision(expected)?;
+        if let Some(wind) = &wind {
+            wind.validate()?;
+        }
+        if wind == self.scene.wind {
+            return Ok(self.revision);
+        }
+        self.commit([SceneChange::Wind(wind)])
     }
 
     /// Sync one already-referenced material in the scene with an updated asset
