@@ -72,7 +72,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Hierarchy | 2 | 15 of 18 done, 1 partial | Larger production hierarchies | 5A |
 | Inspector | 2 | 15 of 19 done, 2 partial | Broader multi-object component editing | 5B |
 | Scene view | 2 | 16 of 17 done, 0 partial | Vertex snapping; saved views and several viewports | 5A |
-| Game view and Play | 2 | 12 of 15 done, 0 partial | Tests written in Lua, more than one check per scene, expectations before the final tick | 5A |
+| Game view and Play | 2 | 14 of 15 done, 0 partial | Play from the Scene camera, tests written in Lua, more than one check per scene, expectations before the final tick | 5A |
 | Assets and import | 2 | 13 of 17 done, 3 partial | FBX blend shapes and text files, and FBX from Maya, 3ds Max or Mixamo (unverified); morph targets, a second UV set, a compression format choice, rescaling placed models | 5A, 5B |
 | Prefabs | 2 | 9 of 10 done, 0 partial | Prefab variants, added or removed components as overrides, scene overrides on an inner prefab | 5B |
 | Materials | 2 | 14 of 15 done, 1 partial | Decals beyond base colour, changing maps or the shader from a script, and the remaining glTF material extensions | 5B |
@@ -103,7 +103,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 13 of 17 done, 1 partial | A node canvas, variables shared across scripts, functions, drag to reorder, breakpoints | 5B, 6 |
 | Localization | 2 | 12 of 14 done, 1 partial | Edit-mode preview of a language, the system language on Windows, right-to-left text, number and date formats | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 404 done, 71 partial and 49 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 406 done, 71 partial and 47 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine
