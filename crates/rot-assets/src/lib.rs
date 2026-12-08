@@ -30,9 +30,15 @@ use audio::SOUND_CACHE_VERSION;
 mod fbx;
 mod glb;
 mod glb_catalog;
+mod glb_lod;
+#[cfg(test)]
+mod glb_lod_tests;
 mod mutations;
 mod probe_panorama;
 mod project_files;
+pub mod simplify;
+#[cfg(test)]
+mod simplify_tests;
 pub use audio::{
     decode_sound, decode_sound_source, decode_wav, inspect_sound, sound_extension, AudioClip,
     ResolvedSound, SoundDecoder, SoundEncoding, SoundImportSettings, SoundLoadType, SoundMetadata,
@@ -43,6 +49,7 @@ pub use glb::{
     ModelMaterial, ModelNode, ModelOrthographicCamera, ModelPerspectiveCamera, ModelSkin,
     MAX_CLIP_BYTES, MAX_GLB_SOURCE_BYTES, MAX_MODEL_CLIPS,
 };
+pub use glb_lod::{validate_lods, LodRatio, DEFAULT_LOD_RATIOS, MAX_MODEL_LODS};
 pub use probe_panorama::ProbePanoramaSource;
 #[doc(hidden)]
 pub mod fixtures;
@@ -1183,7 +1190,8 @@ impl ExportSnapshot {
             if pending.is_empty() {
                 continue;
             }
-            let decoded = glb_catalog::decode_generation(info, &bytes)?;
+            let lods = cook_cache::CookCache(&self.root);
+            let decoded = glb_catalog::decode_generation_cached(info, &bytes, Some(&lods))?;
             for (id, resource) in decoded.resources {
                 if let Some(key) = pending.remove(&id) {
                     let cooked = cook

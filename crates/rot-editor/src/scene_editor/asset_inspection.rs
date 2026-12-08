@@ -163,6 +163,18 @@ pub(super) fn model_summary(model: &rot_assets::ModelInfo) -> Value {
     if let Some(scale) = model.import_scale {
         result["import_scale"] = json!(scale.0);
     }
+    if !model.lods.is_empty() {
+        result["lods"] = json!(model.lods.iter().map(|ratio| ratio.0).collect::<Vec<_>>());
+        let meshes: Vec<_> = model
+            .nodes
+            .values()
+            .filter(|node| !node.lod_mesh_ids.is_empty())
+            .map(|node| json!({"mesh_id": node.mesh_id, "lod_mesh_ids": node.lod_mesh_ids}))
+            .collect();
+        result["mesh_lod_count"] = json!(meshes.len());
+        result["mesh_lods_truncated"] = json!(meshes.len() > PAGE_SIZE);
+        result["mesh_lods"] = json!(meshes.into_iter().take(PAGE_SIZE).collect::<Vec<_>>());
+    }
     let roughness_map_count = model
         .materials
         .values()

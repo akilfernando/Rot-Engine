@@ -9309,6 +9309,7 @@ mod tests {
         selection_probe::verify(&device, &queue);
         geometry_probe::verify(&device, &queue);
         mesh_lod::verify_vulkan(&device, &queue);
+        mesh_lod::verify_sample(&device, &queue);
         material_probe::verify_cube_material(&device, &queue);
         for samples in [1, 2, 4] {
             if supported_samples(&adapter, &device, samples) != samples {

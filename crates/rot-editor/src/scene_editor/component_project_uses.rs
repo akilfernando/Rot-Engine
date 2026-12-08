@@ -523,18 +523,19 @@ impl ComponentWorkspace {
             let map = args
                 .as_object()
                 .ok_or_else(|| failed("invalid_arguments", "Expected object arguments"))?;
-            let allowed: &[&str] = if op == "asset_find_uses" {
-                &["asset_id"]
+            let (required, optional): (&[&str], &[&str]) = if op == "asset_find_uses" {
+                (&["asset_id"], &[])
             } else {
-                &[
-                    "expected_session_token",
-                    "expected_revision",
-                    "asset_id",
-                    "import_scale",
-                ]
+                (
+                    &["expected_session_token", "expected_revision", "asset_id"],
+                    &["import_scale", "lods"],
+                )
             };
-            if map.keys().any(|key| !allowed.contains(&key.as_str()))
-                || allowed.iter().any(|key| !map.contains_key(*key))
+            if map
+                .keys()
+                .any(|key| !required.contains(&key.as_str()) && !optional.contains(&key.as_str()))
+                || required.iter().any(|key| !map.contains_key(*key))
+                || !optional.is_empty() && !optional.iter().any(|key| map.contains_key(*key))
             {
                 return Err(failed("invalid_arguments", "Unknown or missing argument"));
             }
@@ -565,7 +566,32 @@ impl ComponentWorkspace {
                 .asset_source(&id)
                 .ok_or_else(|| failed("unknown_asset", "No asset has this ID."))?;
             if op == "asset_import_scale" {
-                let scale = map["import_scale"]
+                let lods = map
+                    .get("lods")
+                    .map(|lods| {
+                        lods.as_array()
+                            .and_then(|lods| {
+                                lods.iter()
+                                    .map(|ratio| ratio.as_f64().map(|ratio| ratio as f32))
+                                    .collect::<Option<Vec<_>>>()
+                            })
+                            .ok_or_else(|| {
+                                failed("invalid_arguments", "lods must be a list of numbers")
+                            })
+                    })
+                    .transpose()?;
+                let Some(scale) = map.get("import_scale") else {
+                    let lods = lods.unwrap_or_default();
+                    self.set_model_lods(&id, &lods)
+                        .map_err(|message| failed("asset_error", &message))?;
+                    return Ok(json!({
+                        "asset_id": id,
+                        "source": source,
+                        "lods": lods,
+                        "reimport": "The Assets watcher re-imports the model from its sidecar.",
+                    }));
+                };
+                let scale = scale
                     .as_f64()
                     .map(|scale| rot_assets::ImportScale(scale as f32))
                     .ok_or_else(|| failed("invalid_arguments", "import_scale must be a number"))?;
@@ -590,10 +616,15 @@ impl ComponentWorkspace {
                         };
                         failed("asset_error", &detail)
                     })?;
+                if let Some(lods) = &lods {
+                    self.set_model_lods(&id, lods)
+                        .map_err(|message| failed("asset_error", &message))?;
+                }
                 return Ok(json!({
                     "asset_id": id,
                     "source": source,
                     "import_scale": scale.0,
+                    "lods": lods,
                     "reimport": "The Assets watcher re-imports the asset from its sidecar.",
                 }));
             }

@@ -451,3 +451,9 @@ Shaders,left out,"vertex_offset: colliders keep the rest shape; physics never se
 Shaders,left out,"vertex_offset: lighting uses the rest normal; no recomputed normals for moved vertices",P5B-159,package,open
 Shaders,flaw,"Until a moving material's shadow pipeline compiles on its worker, the shadow casts the rest shape",P5B-159,small,open
 Shaders,not verified,"vertex_offset occlusion padding has no unit test of its own; only the frustum pad is tested",P5B-159,small,open
+Rendering at scale,not verified,"Generated LOD quality is checked on made-up spheres, a sheet and the sample rock only; no look at a real art model or hard-edged asset",P5B-162,small,open
+Rendering at scale,flaw,"Simplifying is slow on big meshes (release: 1.3 s for three levels of 196k triangles) and shows no progress; it runs once per mesh and ratio on the assets thread",P5B-162,small,open
+Rendering at scale,flaw,"Hard-edged meshes (split normals at every corner) barely simplify: seams collapse only along themselves and box-like corners lock",P5B-162,package,open
+Rendering at scale,not verified,"Injected Ctrl+Z right after choosing LOD Count did not undo in ui_drive; Edit → Undo Model LODs did. Cause not found",P5B-162,small,open
+Rendering at scale,not verified,"The lods argument of asset_import_scale was not tried from a real AI client (claude -p); only editor and adapter tests",P5B-162,small,open
+Rendering at scale,left out,"Use Model LODs and placement fill at most the three generated levels and replace any hand-made list without asking",P5B-162,small,open

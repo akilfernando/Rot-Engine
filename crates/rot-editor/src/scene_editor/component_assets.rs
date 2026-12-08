@@ -837,8 +837,14 @@ impl Browser {
             row.warnings.clone_from(&model.warnings);
             for (path, node) in &model.nodes {
                 if let Some(id) = &node.mesh_id {
-                    self.model_mesh_labels
-                        .insert(id.clone(), model_mesh_label(&row.label, model, path, node));
+                    let label = model_mesh_label(&row.label, model, path, node);
+                    for (index, lod) in node.lod_mesh_ids.iter().enumerate() {
+                        self.model_mesh_labels.insert(
+                            lod.clone(),
+                            format!("{label} · {} {}", Text::MeshLodLevel.plain(), index + 1),
+                        );
+                    }
+                    self.model_mesh_labels.insert(id.clone(), label);
                 }
             }
             self.rows.push(row);

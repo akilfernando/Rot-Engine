@@ -196,7 +196,7 @@ pub(super) fn model_meshes(store: &AssetStore, id: &str) -> BTreeSet<String> {
             model
                 .nodes
                 .values()
-                .filter_map(|node| node.mesh_id.clone())
+                .flat_map(|node| node.mesh_id.iter().chain(&node.lod_mesh_ids).cloned())
                 .collect()
         })
         .unwrap_or_default()
