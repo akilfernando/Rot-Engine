@@ -457,6 +457,21 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "ui_dropdown",
+        headers: &[],
+        purpose: "Lets a player choose one of a list of options that opens over a Game UI.",
+        fields: &[
+            f("interactable", &[T::UiInteractable]),
+            f("options", &[T::UiAddOption, T::UiOptionNumber, T::UiOptionKey, T::UiRemoveOption]),
+            f("value", &[T::UiDropdownValue]),
+            f("font_size", &[T::UiFontSize]),
+            f("text_color", &[T::UiTextColor]),
+            f("list_color", &[T::UiListColor]),
+            f("highlight_color", &[T::UiHighlightColor]),
+            TINTS[0], TINTS[1], TINTS[2], TINTS[3],
+        ],
+    },
+    Entry {
         key: "ui_image",
         headers: &[],
         purpose: "Draws a texture or a solid rectangle in a Game UI, optionally partly filled like a bar.",
@@ -465,6 +480,9 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("color", &[T::UiColor]),
             f("fill", &[T::UiFill]),
             f("fill_direction", &[T::UiFillDirection, T::UiLeft, T::UiRight, T::UiUp, T::UiDown]),
+            f("draw_as", &[T::UiDrawAs, T::UiDrawSimple, T::UiDrawSliced]),
+            w("border", &[T::UiBorderLeft, T::UiBorderRight, T::UiBorderTop, T::UiBorderBottom], "Draw As is Sliced"),
+            w("fill_center", &[T::UiFillCenter], "Draw As is Sliced"),
         ],
     },
     Entry {
@@ -480,6 +498,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("text_color", &[T::UiTextColor]),
             f("placeholder_color", &[T::UiPlaceholderColor]),
             TINTS[0], TINTS[1], TINTS[2], TINTS[3],
+            f("font", &[T::UiFont, T::UiFontDefault]),
         ],
     },
     Entry {
@@ -505,6 +524,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("anchor_max", &[T::UiAnchors]),
             f("offset_min", &[T::UiPosX, T::UiPosY, T::UiWidth, T::UiHeight, T::UiLeft, T::UiBottom]),
             f("offset_max", &[T::UiPosX, T::UiPosY, T::UiWidth, T::UiHeight, T::UiRight, T::UiTop]),
+            f("opacity", &[T::UiOpacity]),
         ],
     },
     Entry {
@@ -535,6 +555,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("align_x", &[T::UiHorizontalAlignment, T::UiLeft, T::UiCenter, T::UiRight]),
             f("align_y", &[T::UiVerticalAlignment, T::UiTop, T::UiCenter, T::UiBottom]),
             f("wrap", &[T::UiWrap]),
+            f("font", &[T::UiFont, T::UiFontDefault]),
         ],
     },
     Entry {
@@ -605,6 +626,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::UiButton,
         A::UiSlider,
         A::UiToggle,
+        A::UiDropdown,
         A::UiInputField,
         A::UiLayout,
         A::NavAgent,

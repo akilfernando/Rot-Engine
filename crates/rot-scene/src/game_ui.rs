@@ -32,6 +32,15 @@ pub struct UiRect {
     pub anchor_max: [f32; 2],
     pub offset_min: [f32; 2],
     pub offset_max: [f32; 2],
+    /// How opaque the element and its children are, from 0 to 1. It
+    /// multiplies down the tree; at 0 they take no pointer input and focus
+    /// skips them.
+    #[serde(skip_serializing_if = "is_one")]
+    pub opacity: f32,
+}
+
+fn is_one(value: &f32) -> bool {
+    *value == 1.0
 }
 
 impl Default for UiRect {
@@ -41,6 +50,7 @@ impl Default for UiRect {
             anchor_max: [0.5; 2],
             offset_min: [-100.0, -30.0],
             offset_max: [100.0, 30.0],
+            opacity: 1.0,
         }
     }
 }
@@ -57,6 +67,31 @@ impl UiRect {
             anchor_max: max,
             offset_min,
             offset_max,
+            opacity: 1.0,
+        }
+    }
+
+    /// The centre's offset from the anchors, in reference units, as Unity's
+    /// anchored position with a centred pivot: on an axis whose anchors
+    /// meet, the Inspector's Pos X or Pos Y.
+    pub fn position(&self) -> [f32; 2] {
+        std::array::from_fn(|axis| (self.offset_min[axis] + self.offset_max[axis]) * 0.5)
+    }
+
+    /// The width and height beyond the anchors, in reference units, as
+    /// Unity's size delta: on an axis whose anchors meet, the Inspector's
+    /// Width or Height; on a stretched axis, how much larger than the
+    /// anchors it is (negative when inset).
+    pub fn size(&self) -> [f32; 2] {
+        std::array::from_fn(|axis| self.offset_max[axis] - self.offset_min[axis])
+    }
+
+    /// This rectangle with its centre and size replaced, anchors kept.
+    pub fn placed(&self, position: [f32; 2], size: [f32; 2]) -> Self {
+        Self {
+            offset_min: std::array::from_fn(|axis| position[axis] - size[axis] * 0.5),
+            offset_max: std::array::from_fn(|axis| position[axis] + size[axis] * 0.5),
+            ..self.clone()
         }
     }
 }
@@ -265,6 +300,11 @@ pub struct UiText {
     pub align_x: UiAlignX,
     pub align_y: UiAlignY,
     pub wrap: bool,
+    /// The project path of one of the Game Fonts to draw with first, or
+    /// empty for the list's own order. A character it lacks comes from the
+    /// rest of the list, then the built-in font.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub font: String,
 }
 
 impl Default for UiText {
@@ -277,8 +317,15 @@ impl Default for UiText {
             align_x: UiAlignX::Center,
             align_y: UiAlignY::Center,
             wrap: true,
+            font: String::new(),
         }
     }
+}
+
+/// A Text's or Input Field's Font: empty, or a project path a Game Font
+/// could have.
+pub fn valid_font(font: &str) -> bool {
+    font.is_empty() || crate::localization::validate_font_path(font).is_ok()
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -299,6 +346,17 @@ pub struct UiImage {
     pub color: [f32; 4],
     pub fill: f32,
     pub fill_direction: UiFillDirection,
+    /// How the texture covers the rectangle: stretched whole, or in nine
+    /// parts whose corners keep their size.
+    #[serde(skip_serializing_if = "UiImageDrawAs::is_simple")]
+    pub draw_as: UiImageDrawAs,
+    /// Left, right, top and bottom borders of a Sliced image, in texture
+    /// pixels. A texture pixel is one Canvas reference unit.
+    #[serde(skip_serializing_if = "no_border")]
+    pub border: [f32; 4],
+    /// Whether a Sliced image draws its middle part.
+    #[serde(skip_serializing_if = "is_true")]
+    pub fill_center: bool,
 }
 
 impl Default for UiImage {
@@ -308,7 +366,48 @@ impl Default for UiImage {
             color: [1.0; 4],
             fill: 1.0,
             fill_direction: UiFillDirection::Right,
+            draw_as: UiImageDrawAs::Simple,
+            border: [0.0; 4],
+            fill_center: true,
         }
+    }
+}
+
+/// How an Image draws its texture, like Unity's Image Type.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiImageDrawAs {
+    /// The whole texture stretched over the rectangle.
+    #[default]
+    Simple,
+    /// Corners at their own size, edges stretched along one axis and the
+    /// middle along both.
+    Sliced,
+}
+
+impl UiImageDrawAs {
+    pub fn is_simple(&self) -> bool {
+        *self == Self::Simple
+    }
+}
+
+fn no_border(border: &[f32; 4]) -> bool {
+    *border == [0.0; 4]
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+impl UiImage {
+    /// Largest border on any side, in texture pixels.
+    pub const MAX_BORDER: f32 = 16384.0;
+
+    /// Whether the borders fit a texture of this size: left and right
+    /// together within its width, top and bottom within its height.
+    pub fn border_fits(&self, width: u32, height: u32) -> bool {
+        let [left, right, top, bottom] = self.border;
+        left + right <= width as f32 && top + bottom <= height as f32
     }
 }
 
@@ -517,6 +616,9 @@ pub struct UiInputField {
     pub highlighted: [f32; 4],
     pub pressed: [f32; 4],
     pub disabled: [f32; 4],
+    /// As a Text's Font.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub font: String,
 }
 
 impl Default for UiInputField {
@@ -534,6 +636,7 @@ impl Default for UiInputField {
             highlighted: tints.highlighted,
             pressed: tints.pressed,
             disabled: tints.disabled,
+            font: String::new(),
         }
     }
 }
@@ -548,6 +651,7 @@ impl UiInputField {
             && self.placeholder.chars().count() <= Self::MAX_LENGTH as usize
             && !self.placeholder.chars().any(char::is_control)
             && (1.0..=1024.0).contains(&self.font_size)
+            && valid_font(&self.font)
             && [
                 self.text_color,
                 self.placeholder_color,
@@ -586,11 +690,165 @@ impl UiInputField {
     }
 }
 
+/// The longest a timed change may take, in seconds.
+pub const MAX_UI_TWEEN_SECONDS: f32 = 3600.0;
+/// The most timed changes that may run at once in a game.
+pub const MAX_UI_TWEENS: usize = 1024;
+
+/// A value moving over time on the fixed tick: from where it was when the
+/// change began to where it goes, shaped by one of the Timeline's eases.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UiTween {
+    pub from: [f32; 2],
+    pub to: [f32; 2],
+    pub seconds: f32,
+    pub elapsed: f32,
+    pub ease: crate::timeline::TimelineEase,
+}
+
+impl UiTween {
+    /// The value after `elapsed` seconds; `to` once the time is up.
+    pub fn sample(&self) -> [f32; 2] {
+        if self.elapsed >= self.seconds {
+            return self.to;
+        }
+        let shaped = self
+            .ease
+            .shape((self.elapsed / self.seconds).clamp(0.0, 1.0));
+        std::array::from_fn(|axis| self.from[axis] + (self.to[axis] - self.from[axis]) * shaped)
+    }
+}
+
+/// A Rect Transform's running timed changes: at most one per value.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct UiTweens {
+    pub position: Option<UiTween>,
+    pub size: Option<UiTween>,
+    pub opacity: Option<UiTween>,
+}
+
+impl UiTweens {
+    pub fn running(&self) -> usize {
+        [self.position, self.size, self.opacity]
+            .iter()
+            .filter(|tween| tween.is_some())
+            .count()
+    }
+}
+
+/// One choice of a Dropdown: its text, or the current language's string for
+/// its key when there is one.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiDropdownOption {
+    pub text: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub key: String,
+}
+
+impl UiDropdownOption {
+    /// Longest option text, in characters.
+    pub const MAX_CHARS: usize = 256;
+
+    pub fn is_valid(&self) -> bool {
+        self.text.chars().count() <= Self::MAX_CHARS
+            && !self.text.chars().any(char::is_control)
+            && self.key.len() <= MAX_UI_KEY_BYTES
+            && !self.key.chars().any(char::is_control)
+    }
+}
+
+/// A list of choices that opens over the Canvas, like Unity's Dropdown. The
+/// same-object Image is its box; it paints the chosen option's text and an
+/// arrow, and while open its list.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiDropdown {
+    pub interactable: bool,
+    pub options: Vec<UiDropdownOption>,
+    /// The chosen option, counted from 0.
+    pub value: u32,
+    pub font_size: f32,
+    pub text_color: [f32; 4],
+    /// The open list's background.
+    pub list_color: [f32; 4],
+    /// The row under the pointer or keyboard focus in the open list.
+    pub highlight_color: [f32; 4],
+    pub normal: [f32; 4],
+    pub highlighted: [f32; 4],
+    pub pressed: [f32; 4],
+    pub disabled: [f32; 4],
+}
+
+impl Default for UiDropdown {
+    fn default() -> Self {
+        let tints = UiButton::default();
+        let option = |text: &str| UiDropdownOption {
+            text: text.into(),
+            key: String::new(),
+        };
+        Self {
+            interactable: true,
+            options: vec![option("Option A"), option("Option B"), option("Option C")],
+            value: 0,
+            font_size: 20.0,
+            text_color: [0.1, 0.1, 0.1, 1.0],
+            list_color: [1.0; 4],
+            highlight_color: [0.78, 0.86, 1.0, 1.0],
+            normal: tints.normal,
+            highlighted: tints.highlighted,
+            pressed: tints.pressed,
+            disabled: tints.disabled,
+        }
+    }
+}
+
+impl UiDropdown {
+    /// Most options a Dropdown may hold.
+    pub const MAX_OPTIONS: usize = 64;
+    /// Rows the open list shows before it scrolls.
+    pub const VISIBLE_ROWS: usize = 6;
+
+    pub fn is_valid(&self) -> bool {
+        Self::valid_options(&self.options)
+            && (self.value as usize) < self.options.len().max(1)
+            && (1.0..=1024.0).contains(&self.font_size)
+            && [
+                self.text_color,
+                self.list_color,
+                self.highlight_color,
+                self.normal,
+                self.highlighted,
+                self.pressed,
+                self.disabled,
+            ]
+            .into_iter()
+            .all(valid_color)
+    }
+
+    pub fn valid_options(options: &[UiDropdownOption]) -> bool {
+        options.len() <= Self::MAX_OPTIONS && options.iter().all(UiDropdownOption::is_valid)
+    }
+
+    fn tints(&self) -> UiButton {
+        UiButton {
+            interactable: self.interactable,
+            normal: self.normal,
+            highlighted: self.highlighted,
+            pressed: self.pressed,
+            disabled: self.disabled,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UiSession {
     pub paused: bool,
     pub menu_enabled: bool,
     pub focus: Option<(u64, String)>,
+    /// A script's last request to open (true) or close a Dropdown's list:
+    /// the request's revision and the Dropdown's object.
+    pub dropdown: Option<(u64, String, bool)>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -629,7 +887,7 @@ pub(crate) fn validate_ui(
     components: &[crate::component_scene::ComponentInstance],
     root: bool,
 ) -> Result<(), SceneError> {
-    let mut kinds = [0usize; 9];
+    let mut kinds = [0usize; 10];
     for item in components {
         let (kind, valid) = match &item.kind {
             Component::UiCanvas(value) => {
@@ -637,14 +895,16 @@ pub(crate) fn validate_ui(
             }
             Component::UiRect(value) => (
                 1,
-                (0..2).all(|axis| {
-                    (0.0..=value.anchor_max[axis]).contains(&value.anchor_min[axis])
-                        && (0.0..=1.0).contains(&value.anchor_max[axis])
-                }) && value
-                    .offset_min
-                    .iter()
-                    .chain(&value.offset_max)
-                    .all(|v| (-1e6..=1e6).contains(v)),
+                (0.0..=1.0).contains(&value.opacity)
+                    && (0..2).all(|axis| {
+                        (0.0..=value.anchor_max[axis]).contains(&value.anchor_min[axis])
+                            && (0.0..=1.0).contains(&value.anchor_max[axis])
+                    })
+                    && value
+                        .offset_min
+                        .iter()
+                        .chain(&value.offset_max)
+                        .all(|v| (-1e6..=1e6).contains(v)),
             ),
             Component::UiText(value) => (
                 2,
@@ -652,7 +912,8 @@ pub(crate) fn validate_ui(
                     && value.key.len() <= MAX_UI_KEY_BYTES
                     && !value.key.contains('\0')
                     && valid_color(value.color)
-                    && (1.0..=1024.0).contains(&value.font_size),
+                    && (1.0..=1024.0).contains(&value.font_size)
+                    && valid_font(&value.font),
             ),
             Component::UiImage(value) => {
                 if let Some(id) = &value.texture {
@@ -660,7 +921,12 @@ pub(crate) fn validate_ui(
                 }
                 (
                     3,
-                    valid_color(value.color) && (0.0..=1.0).contains(&value.fill),
+                    valid_color(value.color)
+                        && (0.0..=1.0).contains(&value.fill)
+                        && value
+                            .border
+                            .iter()
+                            .all(|side| (0.0..=UiImage::MAX_BORDER).contains(side)),
                 )
             }
             Component::UiButton(value) => (
@@ -678,6 +944,7 @@ pub(crate) fn validate_ui(
             Component::UiLayout(value) => (6, value.is_valid()),
             Component::UiInputField(value) => (7, value.is_valid()),
             Component::UiToggle(value) => (8, value.is_valid()),
+            Component::UiDropdown(value) => (9, value.is_valid()),
             _ => continue,
         };
         if !valid {
@@ -710,6 +977,17 @@ pub(crate) fn validate_ui(
             "A Toggle requires a Rect Transform on the same object.".into(),
         ));
     }
+    if kinds[9] > 0 && kinds[1] == 0 {
+        return Err(SceneError::Invalid(
+            "A Dropdown requires a Rect Transform on the same object.".into(),
+        ));
+    }
+    if kinds[9] == 1 && kinds[4] + kinds[5] + kinds[7] + kinds[8] > 0 {
+        return Err(SceneError::Invalid(
+            "A Dropdown cannot share an object with a Button, a Slider, an Input Field or a Toggle."
+                .into(),
+        ));
+    }
     let interactive = [kinds[4], kinds[5], kinds[7], kinds[8]];
     if interactive.iter().sum::<usize>() > 1 && interactive.iter().all(|count| *count <= 1) {
         return Err(SceneError::Invalid(
@@ -739,6 +1017,17 @@ pub struct UiOverride {
     /// Where a script placed the centre of this Text's or Image's object, in
     /// physical pixels from the top left of the Game content.
     pub position: Option<[f32; 2]>,
+    /// A Dropdown's options from `set_options`.
+    pub options: Option<Arc<[UiDropdownOption]>>,
+    /// A Rect Transform's centre offset from its anchors, from a script.
+    pub anchored: Option<[f32; 2]>,
+    /// A Rect Transform's size beyond its anchors, from a script.
+    pub size: Option<[f32; 2]>,
+    /// A Rect Transform's opacity, from a script.
+    pub opacity: Option<f32>,
+    /// A Rect Transform's running timed changes. `Some` with none running
+    /// clears them when merged.
+    pub tweens: Option<UiTweens>,
 }
 
 #[derive(Clone, Debug)]
@@ -759,6 +1048,8 @@ pub struct ButtonEntry {
     pub input: Option<UiInputField>,
     /// Present when it is a toggle.
     pub toggle: Option<UiToggle>,
+    /// Present when it is a dropdown.
+    pub dropdown: Option<UiDropdown>,
 }
 
 /// A Layout Group row whose children scroll inside it.
@@ -788,6 +1079,8 @@ impl UiScroll {
 pub struct UiRow {
     /// Index into the scene that supplied this draw plan.
     pub owner_index: usize,
+    /// The Rect Transform component's ID: the key of its Play values.
+    pub rect_id: String,
     /// The parent row's Layout Group placed this row.
     pub layout_controlled: bool,
     pub parent: Option<usize>,
@@ -860,6 +1153,7 @@ impl UiDrawPlan {
                     continue;
                 }
                 let mut rect = None;
+                let mut rect_id = String::new();
                 let mut layout = None;
                 let mut layout_id = String::new();
                 let mut elements = Vec::new();
@@ -870,7 +1164,10 @@ impl UiDrawPlan {
                     .filter(|component| component.enabled)
                 {
                     match &component.kind {
-                        Component::UiRect(value) => rect = Some(value.clone()),
+                        Component::UiRect(value) => {
+                            rect = Some(value.clone());
+                            rect_id.clone_from(&component.id);
+                        }
                         Component::UiLayout(value) => {
                             layout = Some(value.clone());
                             layout_id.clone_from(&component.id);
@@ -891,6 +1188,7 @@ impl UiDrawPlan {
                                 slider: None,
                                 input: None,
                                 toggle: None,
+                                dropdown: None,
                             });
                         }
                         Component::UiSlider(slider) => {
@@ -901,6 +1199,7 @@ impl UiDrawPlan {
                                 slider: Some(slider.clone()),
                                 input: None,
                                 toggle: None,
+                                dropdown: None,
                             });
                         }
                         Component::UiInputField(field) => {
@@ -911,6 +1210,7 @@ impl UiDrawPlan {
                                 slider: None,
                                 input: Some(field.clone()),
                                 toggle: None,
+                                dropdown: None,
                             });
                         }
                         Component::UiToggle(toggle) => {
@@ -921,6 +1221,18 @@ impl UiDrawPlan {
                                 slider: None,
                                 input: None,
                                 toggle: Some(toggle.clone()),
+                                dropdown: None,
+                            });
+                        }
+                        Component::UiDropdown(dropdown) => {
+                            button = Some(ButtonEntry {
+                                id: component.id.clone(),
+                                owner: object.id.clone(),
+                                style: dropdown.tints(),
+                                slider: None,
+                                input: None,
+                                toggle: None,
+                                dropdown: Some(dropdown.clone()),
                             });
                         }
                         _ => {}
@@ -940,6 +1252,7 @@ impl UiDrawPlan {
                     let row = rows.len();
                     rows.push(UiRow {
                         owner_index: child,
+                        rect_id,
                         layout_controlled,
                         parent,
                         rect: Some(rect),
@@ -1032,6 +1345,32 @@ impl UiFrame {
         Cow::Borrowed(&value.text)
     }
 
+    /// A row's Rect Transform as it is now: a script's position and size
+    /// over the authored ones. A Layout Group places its children itself.
+    pub fn row_rect<'a>(&'a self, row: &'a UiRow) -> Option<std::borrow::Cow<'a, UiRect>> {
+        use std::borrow::Cow;
+        let rect = row.rect.as_ref()?;
+        let change = self.overrides.get(&row.rect_id).filter(|change| {
+            !row.layout_controlled && (change.anchored.is_some() || change.size.is_some())
+        });
+        Some(match change {
+            Some(change) => Cow::Owned(rect.placed(
+                change.anchored.unwrap_or_else(|| rect.position()),
+                change.size.unwrap_or_else(|| rect.size()),
+            )),
+            None => Cow::Borrowed(rect),
+        })
+    }
+
+    /// A row's own opacity now: a script's, else the authored one.
+    pub fn row_opacity(&self, row: &UiRow) -> f32 {
+        self.overrides
+            .get(&row.rect_id)
+            .and_then(|change| change.opacity)
+            .or_else(|| row.rect.as_ref().map(|rect| rect.opacity))
+            .unwrap_or(1.0)
+    }
+
     pub fn interactable(&self, button: &ButtonEntry) -> bool {
         self.overrides
             .get(&button.id)
@@ -1061,8 +1400,53 @@ impl UiFrame {
     /// toggles do not click.
     pub fn button(&self, owner: &str) -> Option<&ButtonEntry> {
         self.interactive(owner).filter(|entry| {
-            entry.slider.is_none() && entry.input.is_none() && entry.toggle.is_none()
+            entry.slider.is_none()
+                && entry.input.is_none()
+                && entry.toggle.is_none()
+                && entry.dropdown.is_none()
         })
+    }
+
+    /// An interactable Dropdown on this object, with its settings.
+    pub fn dropdown(&self, owner: &str) -> Option<(&ButtonEntry, &UiDropdown)> {
+        let entry = self.interactive(owner)?;
+        Some((entry, entry.dropdown.as_ref()?))
+    }
+
+    /// A Dropdown's options now: a script's, else the authored ones.
+    pub fn dropdown_options<'a>(&'a self, entry: &'a ButtonEntry) -> &'a [UiDropdownOption] {
+        self.overrides
+            .get(&entry.id)
+            .and_then(|change| change.options.as_deref())
+            .or_else(|| {
+                entry
+                    .dropdown
+                    .as_ref()
+                    .map(|dropdown| dropdown.options.as_slice())
+            })
+            .unwrap_or_default()
+    }
+
+    /// A Dropdown's chosen option now, from 0: the Play value, else the
+    /// authored one, kept within its options.
+    pub fn dropdown_value(&self, entry: &ButtonEntry) -> Option<u32> {
+        let dropdown = entry.dropdown.as_ref()?;
+        let value = self
+            .overrides
+            .get(&entry.id)
+            .and_then(|change| change.value)
+            .map_or(dropdown.value, |value| value.max(0.0) as u32);
+        let count = self.dropdown_options(entry).len() as u32;
+        Some(value.min(count.saturating_sub(1)))
+    }
+
+    /// What an option shows: the current language's string for its key,
+    /// else its text.
+    pub fn option_text<'a>(&'a self, option: &'a UiDropdownOption) -> &'a str {
+        (!option.key.is_empty())
+            .then(|| self.strings.get(&option.key))
+            .flatten()
+            .map_or(&option.text, String::as_str)
     }
 
     /// An interactable Toggle on this object, with its settings.
@@ -1145,3 +1529,7 @@ impl UiFrame {
             .find(|button| button.owner == owner && self.interactable(button))
     }
 }
+
+#[cfg(test)]
+#[path = "game_ui_tests.rs"]
+mod tests;

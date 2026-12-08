@@ -582,7 +582,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle` or `UiInputField`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -1101,6 +1101,80 @@ the simulation tick. A script's own change does not emit it.
 | `UiLayout.scroll` | How far the group has scrolled along its direction, from 0 at the start to 1 at the end, including a position set earlier in the same callback. Assign a finite number to move it; it is kept between 0 and 1. |
 
 The position lasts for the Play session; it is not saved with the scene.
+
+### Canvas dropdowns
+
+Put a Dropdown and Rect Transform on an object under a Canvas. Access it
+through `object:component("UiDropdown")`. A player opens its list with a
+click, or with Enter, Space or the gamepad's South button while it has
+focus. Up and Down on the arrows, the D-pad or the left stick move the
+marked option, the wheel scrolls a list longer than six rows, and a click,
+Enter, Space or South chooses. A click outside, Escape or East closes the
+list and keeps the value. Choosing another option stores it, runs the
+object's enabled scripts' `on_value_changed` callbacks and emits
+`ui_value_changed` with the Dropdown's Object, in one commit that does not
+advance the simulation tick. Choosing the option it shows does neither.
+
+| Signature | Behavior |
+| --- | --- |
+| `UiDropdown.value` | The chosen option counted from 1, so `options[value]` is its text, including a value set earlier in the same callback; 0 while it has no options. |
+| `UiDropdown.options` | A new list of the option texts. |
+| `UiDropdown.interactable` | Whether the Dropdown can be focused or opened. |
+| `UiDropdown:set_value(index)` | Stages the option from 1 to the number of options; another number is an error. It does not run `on_value_changed`. |
+| `UiDropdown:set_options(list)` | Stages at most 64 options, each a string or `{text = ..., key = ...}` whose Localization Key shows its string when there is one. The value stays, or moves to the last option when fewer are left. It does not run `on_value_changed`. |
+| `UiDropdown:set_interactable(enabled)` | Stages whether the Dropdown can be focused or opened. Disabling it closes its list and applies its Disabled Tint. |
+| `UiDropdown:show()` | Opens its list and gives it focus, as a player's click does. |
+| `UiDropdown:hide()` | Closes its list if it is open. |
+
+One list is open at a time. It also closes when focus moves away, when the
+Dropdown is disabled or removed, and when the scene changes or Play ends.
+When Play ends, the authored options and value return.
+
+### Canvas position, size and opacity
+
+Access an object's Rect Transform through `object:component("UiRect")`.
+Position and size are in the Canvas's reference units, as the Inspector
+shows them. On an axis whose anchors meet, `position` is **Pos X** or
+**Pos Y** and `size` is **Width** or **Height**. On a stretched axis,
+`position` moves the element from the middle of its anchors, and `size`
+is how far it reaches past them: 0 fills the anchors exactly and a
+negative size is inset. A child placed by a Layout Group keeps the place
+the group gives it. `host.ui`'s `set_screen_position` on a Text or Image
+still wins over `position` for that object.
+
+Opacity multiplies the alpha of the element and everything under it. At
+0 nothing in it draws, it takes no pointer input, and focus skips its
+controls.
+
+| Signature | Behavior |
+| --- | --- |
+| `UiRect.position` | A table `{x, y}`: the element's centre offset from its anchors, including a position set earlier in the same callback. |
+| `UiRect.size` | A table `{x, y}`: its width and height past its anchors. |
+| `UiRect.opacity` | Its own opacity from 0 to 1, not counting its parents'. |
+| `UiRect:set_position(x, y)` | Stages the centre offset; each number is finite and within -1000000 to 1000000. |
+| `UiRect:set_size(width, height)` | Stages the size past the anchors, with the same range. |
+| `UiRect:set_opacity(opacity)` | Stages an opacity from 0 to 1. It stops a running fade. |
+| `UiRect.moving` | Whether a `move_to` is running. |
+| `UiRect.resizing` | Whether a `resize_to` is running. |
+| `UiRect.fading` | Whether a `fade_to` is running. |
+| `UiRect:move_to(x, y, seconds [, ease])` | Moves the position from where it is now to `x, y` over `seconds` of game time. |
+| `UiRect:resize_to(width, height, seconds [, ease])` | Changes the size the same way. |
+| `UiRect:fade_to(opacity, seconds [, ease])` | Changes the opacity the same way. |
+
+`set_position` and `set_size` also stop a running change of that value.
+A timed change takes 0 to 3600 seconds; 0 sets the value at once. The
+ease is `"linear"` (the default), `"smooth"` or `"step"`, as on Timeline
+keys; `"step"` holds the start until the time is up. Each change advances
+with the fixed tick by game time, before scripts run, so it pauses with
+the game, follows the time scale, and a replay of the same ticks gives the
+same values. A newer call for the same value replaces the running one and
+starts from where the value is. At most 1024 changes run at once in a
+game; one more is an error.
+
+When Play ends, the authored values return. An authored move or resize
+of the Rect Transform during Play replaces the script's position and
+size and stops their changes; an authored opacity replaces the script's
+opacity and stops its fade.
 
 ### Camera
 

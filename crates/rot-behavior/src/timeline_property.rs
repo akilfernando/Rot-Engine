@@ -282,6 +282,10 @@ impl PropertyWrites {
             let entry = writes.ui.entry(id).or_default();
             entry.color = entry.color.or(ui.color);
             entry.fill = entry.fill.or(ui.fill);
+            entry.anchored = entry.anchored.or(ui.anchored);
+            entry.size = entry.size.or(ui.size);
+            entry.opacity = entry.opacity.or(ui.opacity);
+            entry.tweens = entry.tweens.or(ui.tweens);
         }
         writes.sprites.splice(0..0, self.sprites.drain(..));
         true

@@ -17,7 +17,9 @@ pub use native_actions::{
 pub mod game_fonts;
 mod game_ui;
 pub use game_ui::{CanvasGeometry, CanvasRowGeometry};
+mod game_ui_dropdown_paint;
 mod game_ui_navigation;
+mod game_ui_sliced;
 pub use game_ui_navigation::{GameUiInput, GameUiNavigation};
 mod host;
 pub mod hud;

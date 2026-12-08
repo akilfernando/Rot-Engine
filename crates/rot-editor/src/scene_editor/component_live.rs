@@ -169,6 +169,20 @@ pub(super) fn effective_live_object(frame: &Frame, index: usize) -> Option<Objec
                         value.interactable = interactable;
                     }
                 }
+                Component::UiDropdown(value) => {
+                    if let Some(change) = overrides.ui.get(&component.id) {
+                        if let Some(interactable) = change.interactable {
+                            value.interactable = interactable;
+                        }
+                        if let Some(options) = &change.options {
+                            value.options = options.to_vec();
+                        }
+                        if let Some(current) = change.value {
+                            let last = value.options.len().saturating_sub(1) as f32;
+                            value.value = current.clamp(0.0, last) as u32;
+                        }
+                    }
+                }
                 Component::UiToggle(value) => {
                     if let Some(change) = overrides.ui.get(&component.id) {
                         if let Some(interactable) = change.interactable {
@@ -272,6 +286,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::UiToggle(_), Component::UiToggle(_))
             | (Component::UiInputField(_), Component::UiInputField(_))
             | (Component::UiLayout(_), Component::UiLayout(_))
+            | (Component::UiDropdown(_), Component::UiDropdown(_))
             | (Component::NavAgent(_), Component::NavAgent(_))
             | (Component::NavLink(_), Component::NavLink(_))
             | (Component::NavArea(_), Component::NavArea(_))
@@ -418,7 +433,7 @@ pub(super) fn show(
                         | Component::Skin { .. }
                         | Component::ParticleSystem(_)
                         | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::TwoBoneIk(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener
-                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::AiController(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::AiController(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
                 );
                 if !collapsible_open {
                     return;
@@ -443,7 +458,7 @@ pub(super) fn show(
                                 | Component::Skin { .. }
                                 | Component::ParticleSystem(_)
                                 | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::TwoBoneIk(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener
-                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::AiController(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_)
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::AiController(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
                         );
                         if supports_toggle {
                             ui.checkbox(
@@ -487,6 +502,7 @@ pub(super) fn show(
                             Component::UiToggle(value) => component_game_ui::toggle_fields(ui, value),
                             Component::UiInputField(value) => component_game_ui::input_fields(ui, value),
                             Component::UiLayout(value) => component_game_ui::layout_fields(ui, value),
+                            Component::UiDropdown(value) => component_game_ui::dropdown_fields(ui, value),
                             Component::NavLink(value) => crate::scene_editor::component_workspace::component_navigation::link_fields(ui, value),
                             Component::NavArea(value) => crate::scene_editor::component_workspace::component_navigation::area_fields(ui, value),
                             Component::NavAgent(value) => crate::scene_editor::component_workspace::component_navigation::agent_fields(ui, value),

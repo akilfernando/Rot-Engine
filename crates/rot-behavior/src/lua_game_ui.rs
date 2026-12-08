@@ -1,6 +1,11 @@
 use super::*;
 use rot_scene::game_ui::UiOverride;
 
+#[path = "lua_game_ui_dropdown.rs"]
+mod dropdown;
+#[path = "lua_game_ui_rect.rs"]
+mod rect;
+
 struct UiHandle {
     session: Weak<ObjectSession>,
     owner: String,
@@ -111,6 +116,8 @@ pub(super) fn component(
                     | (b"UiToggle", Component::UiToggle(_))
                     | (b"UiInputField", Component::UiInputField(_))
                     | (b"UiLayout", Component::UiLayout(_))
+                    | (b"UiDropdown", Component::UiDropdown(_))
+                    | (b"UiRect", Component::UiRect(_))
             )
     });
     component
@@ -127,6 +134,8 @@ pub(super) fn component(
                 b"UiToggle" => lua.create_userdata(UiToggleHandle(handle)),
                 b"UiInputField" => lua.create_userdata(UiInputFieldHandle(handle)),
                 b"UiLayout" => lua.create_userdata(UiLayoutHandle(handle)),
+                b"UiDropdown" => lua.create_userdata(dropdown::UiDropdownHandle(handle)),
+                b"UiRect" => lua.create_userdata(rect::UiRectHandle(handle)),
                 _ => lua.create_userdata(UiButtonHandle(handle)),
             }
         })
@@ -597,6 +606,8 @@ pub(super) fn documentation_handle(lua: &Lua, kind: &str) -> mlua::Result<AnyUse
         "UiToggle" => lua.create_userdata(UiToggleHandle(handle)),
         "UiInputField" => lua.create_userdata(UiInputFieldHandle(handle)),
         "UiLayout" => lua.create_userdata(UiLayoutHandle(handle)),
+        "UiDropdown" => lua.create_userdata(dropdown::UiDropdownHandle(handle)),
+        "UiRect" => lua.create_userdata(rect::UiRectHandle(handle)),
         _ => unreachable!("unsupported UI documentation kind"),
     }
 }

@@ -138,6 +138,24 @@ Projects a texture down onto the opaque surfaces inside a box. Inspector header:
 | Sorting Layer | `sorting_layer` | integer | Sorting Layer ID, as sprite_renderer | `0` |
 | Sorting Order | `sorting_order` | integer | -32768..32767, as sprite_renderer: a higher order draws over a lower one where decals overlap | `0` |
 
+## Dropdown
+
+Lets a player choose one of a list of options that opens over a Game UI. Inspector header: **Dropdown**. Catalog type: `ui_dropdown`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Interactable | `interactable` | boolean | Requires a Rect Transform on the same object under a Canvas, and no Button, Slider, Input Field or Toggle there. The same-object Image is the box. | `true` |
+| Add Option, Option {n}, Option {n} Key, Remove Option | `options` | array | At most 64 of {text, key}. text is at most 256 characters; key, when set, is a Localization Key whose string shows instead. | Long; see `topic:components` |
+| Value | `value` | integer | The chosen option, counted from 0, below the number of options. Scripts read it from 1; on_value_changed runs when a player chooses another. | `0` |
+| Font Size | `font_size` | number | Canvas units. 1..1024. | `20` |
+| Text Color | `text_color` | RGBA | Option text and arrow. Channels 0..1. | Long; see `topic:components` |
+| List Color | `list_color` | RGBA | The open list's background. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
+| Highlight Color | `highlight_color` | RGBA | The marked row of the open list. Channels 0..1. | `[0.7799999713897705,0.8600000143051147,1.0,1.0]` |
+| Normal Tint | `normal` | RGBA | Multiplies the dropdown and its descendants. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
+| Highlighted Tint | `highlighted` | RGBA | Tint when hovered or focused. Channels 0..1. | Long; see `topic:components` |
+| Pressed Tint | `pressed` | RGBA | Tint while held. Channels 0..1. | Long; see `topic:components` |
+| Disabled Tint | `disabled` | RGBA | Tint when Interactable is off. Channels 0..1. | Long; see `topic:components` |
+
 ## Foliage
 
 Draws many copies of one mesh painted onto a terrain. Inspector header: **Foliage**. Catalog type: `foliage`.
@@ -158,6 +176,9 @@ Draws a texture or a solid rectangle in a Game UI, optionally partly filled like
 | Color | `color` | RGBA | Each channel 0..1 | `[1,1,1,1]` |
 | Fill | `fill` | number | Visible fraction in 0..1 | `1` |
 | Fill Direction, Left, Right, Up, Down | `fill_direction` | enum | left, right, up, down. Direction of growth. | `"right"` |
+| Draw As, Simple, Sliced | `draw_as` | enum | simple stretches the whole texture; sliced keeps the border corners at their size, stretches the edges along one axis and the middle along both. A fill shows part of a sliced image, cut like a simple one. | `"simple"` |
+| Border Left, Border Right, Border Top, Border Bottom (when Draw As is Sliced) | `border` | number[4] | [left, right, top, bottom] of a sliced image in texture pixels, 0..16384; one texture pixel is one reference unit. Left plus right fits the texture's width, top plus bottom its height. A smaller rectangle shrinks the borders in proportion. | `[0,0,0,0]` |
+| Fill Center (when Draw As is Sliced) | `fill_center` | boolean | Whether a sliced image draws its middle. | `true` |
 
 ## Input Field
 
@@ -176,6 +197,7 @@ Lets a player type one line of text into a Game UI. Inspector header: **Input Fi
 | Highlighted Tint | `highlighted` | RGBA | Tint when hovered or focused. Channels 0..1. | Long; see `topic:components` |
 | Pressed Tint | `pressed` | RGBA | Tint while held. Channels 0..1. | Long; see `topic:components` |
 | Disabled Tint | `disabled` | RGBA | Tint when Interactable is off. Channels 0..1. | Long; see `topic:components` |
+| Font, Default | `font` | string | As ui_text.font: a Game Font path to draw the text and placeholder with first, or empty. | `""` |
 
 ## Joint
 
@@ -330,6 +352,7 @@ Places a Game UI element inside its parent with anchors and offsets. Inspector h
 | Anchor Preset | `anchor_max` | vec2 | Upper-right corner normalized to the parent rectangle. Each axis lies in 0..1 and min <= max. | `[0.5,0.5]` |
 | Pos X, Pos Y, Width, Height, Left, Bottom | `offset_min` | vec2 | Lower-left offset in reference pixels, +X right and +Y up. | `[-100,-30]` |
 | Pos X, Pos Y, Width, Height, Right, Top | `offset_max` | vec2 | Upper-right offset in reference pixels, +X right and +Y up. | `[100,30]` |
+| Opacity | `opacity` | number | 0..1. Multiplies the alpha of this element and its descendants. At 0 they take no pointer input and focus skips them. | `1` |
 
 ## Reflection Probe
 
@@ -427,6 +450,7 @@ Draws text in a Game UI, optionally replaced by a translation in Play. Inspector
 | Horizontal, Left, Center, Right | `align_x` | enum | left, center, right | `"center"` |
 | Vertical, Top, Center, Bottom | `align_y` | enum | top, center, bottom | `"center"` |
 | Wrap | `wrap` | boolean | Wrap to the Rect Transform's width | `true` |
+| Font, Default | `font` | string | Project path of one of the Game Fonts in Project Settings > Localization to draw with first, such as Assets/Fonts/Title.ttf. Empty uses the list in order. A character it lacks comes from the rest of the list, then the built-in font. A path not in the list draws with the default and warns once. | `""` |
 
 ## Tilemap
 

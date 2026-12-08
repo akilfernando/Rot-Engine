@@ -34,7 +34,7 @@ Build and platforms,not verified,"Build and Run with the Development tick, and t
 Build and platforms,flaw,A player older than P5B-94 refuses a development build,P5B-94,small,dropped
 Build and platforms,left out,An in-game console for a built game (the log file landed in P5B-143),P5B-94,package,open
 Build and platforms,not verified,Physical Windows export and editor (P5A-04),,hardware,open
-Game UI,left out,Dropdown,,package,open
+Game UI,left out,Dropdown,,package,done
 Game UI,flaw,Toggle `set_on` ignores the toggle group,,small,done
 Game UI,left out,"Input Field: a movable caret, selection, copy and paste, IME, multi-line, masking",P5B-36,package,open
 Game UI,flaw,Gamepad buttons reach gameplay while an Input Field has focus,P5B-36,small,done
@@ -407,6 +407,10 @@ Audio,not verified,"The Scene view outline of a zone was captured only from the 
 Editor shell,flaw,"An older editor refuses a preferences file a newer one wrote (unknown action names in saved bindings, and P5B-153's mixed icon kinds) and starts with default preferences",P5B-153,small,open
 Scene view,left out,Move to View and Align with View have no default shortcut; Align ignores a parent's non-uniform scale in its rotation; framing a preset direction is still refused in Play; no MCP for isolate or icons,P5B-153,small,open
 Scene view,not verified,"Nobody has dragged an asset into the Scene view by hand or used Isolate Selection; one slope drop was injected, the ground, empty-space and snapping rules are tests only",P5B-153,user,open
+Game UI,not verified,"Nobody has opened a Dropdown or watched a panel slide in on screen: the editor routes Game UI input only to a focused window, so no capture shows the open list; tests click it in rot-player",P5B-152,user,open
+Game UI,left out,"Dropdown: one choice only, no search or images. Sliced Image: edges and middle stretch, not tile; no pixels-per-unit. Timed UI changes have no delay or sequence; scripts cannot read or set Font",P5B-152,small,open
+Game UI,not verified,"A Font per Text was tested with egui's built-in fonts only, since no font may be committed; no real font file was chosen on a Text, and no built game was run with the new UI",P5B-152,small,open
+Editor shell,flaw,"scripts/ui_drive.py's staged project copy leaves out the Assets folder of asset-based projects, so textures and scripts are missing unless a helper copies the project itself",P5B-152,small,open
 AI workflow,left out,Reuse an idle Project Hub for a local AI New Project request,P5B-AI-ONE-NEW-PROJECT,package,open
 Inspector,flaw,Waypoints Script reference rows truncate the four Post names in the roughly 400 px Inspector,P5B-AI-LUA-LIST-EDIT-GUIDANCE,small,done
 Inspector,flaw,Script reference rows at roughly 300 px still show short prefixes and need hover for the full target name,P5B-AI-REFERENCE-LIST-READABILITY,small,open
