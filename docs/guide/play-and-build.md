@@ -169,6 +169,29 @@ frame when eframe reports its CPU time on the next frame. It covers both
 Edit and Play and keeps the capture in memory for the open document. Vulkan queuing gives the present cadence, while physical display
 timing depends on the compositor and monitor.
 
+### Profile a built game
+
+A game's cost in the editor is not its cost once built. In a Development
+Build, click **Profiler** beside **Stats** in the toolbar. A Profiler panel
+opens over the game with the same chart for the built game's own frames,
+over the last 300 frames: **CPU Work**, **Renderer Prepare**, **GPU Scene**,
+**Process Resident** and **Tracked Assets** as above, plus:
+
+- **Frame Interval (ms)** is the time from the start of one frame to the
+  start of the next, read from the clock. It takes the place of Present
+  Interval, which only the editor measures.
+- **Lua (ms)** is the total time in Lua callbacks during the frame's ticks.
+  A frame without a tick shows 0.
+
+Click or drag on the chart to select a frame; **Left**, **Right** and **End**
+work as in the editor. Click **Profiler** again, or close the panel, to stop:
+the history is cleared and the game records nothing, times no Lua and asks
+for no extra frames. The panel is not in a normal build.
+
+The built game's Profiler has no **Scripts** view with per-callback rows,
+and it does not save a capture or send one to the editor. Process Resident
+reads Linux only; on Windows it shows **Unavailable**.
+
 ### Find a slow Lua callback
 
 Choose **Record** before starting Play, reproduce the slowdown, then pause
@@ -409,8 +432,10 @@ The exported game opens with its authored view across the window.
 
 A **Development Build** opens with the development toolbar instead: **Run**
 or **Pause** (Space), **Step**, **Reset**, the tick count, **Stats** for
-frame time, draw calls and triangles over the game view (on at start),
-input diagnostics, and " (Development)" after the window title. Start it
+frame time, FPS, draw calls and triangles over the game view (on at start),
+**Profiler** for a frame chart of the built game (off at start; see
+[Profile a built game](#profile-a-built-game)), input diagnostics, and
+" (Development)" after the window title. Start it
 from a terminal to read its script messages: `host.log` lines go to
 standard output and `host.warn` lines to standard error. The files are the same as
 a normal build's except `app.json`, so you can switch an existing normal

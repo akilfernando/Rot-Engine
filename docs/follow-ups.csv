@@ -482,3 +482,7 @@ Post-processing,not verified,"Auto exposure when a Post Process Volume turns it 
 Post-processing,not verified,"SSAO and bloom passes run at intensity 0 at the far edge of a volume fade; cost not measured",P5B-165,small,open
 Post-processing,left out,"Ticking a Post Process Volume Override starts from the default value, not the scene's current one",P5B-165,small,open
 Post-processing,not verified,"Editing a Post Process Volume during Play (Play Values shows no volume fields)",P5B-165,small,open
+Profiling and debugging,left out,"A built game's Profiler reads Process Resident on Linux only; a Windows Development Build shows Unavailable (the editor reads the working set)",P5B-171,small,open
+Profiling and debugging,not verified,The cost of recording and drawing the built game's Profiler panel while it is on was not measured in a release build,P5B-171,small,open
+Profiling and debugging,not verified,"The built game's Profiler panel was not reviewed at 960x1080 or UI scale 1.5, and its Tab order was not walked",P5B-171,small,open
+Profiling and debugging,flaw,"In a built game Stats shows dashes for GPU and Draw Calls: the host never sets navigation.metrics (seen in the P5B-171 Development Build capture)",P5B-171,small,open
