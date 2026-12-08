@@ -91,7 +91,7 @@ Timeline and cinematics,left out,"Curves, multi-select, Animator state previews,
 "Terrain, foliage, water",flaw,A terrain layer's pattern shifts when the material's UV offset is not zero,P5B-93,small,open
 "Terrain, foliage, water",flaw,The per-layer Tiling number has no label of its own,P5B-93,small,open
 Navigation and AI,left out,Ground under roofs and bridges (needs stacked ground; agent height waits on it),,package,open
-Navigation and AI,left out,Moving obstacles and crowd avoidance,,package,open
+Navigation and AI,left out,Moving obstacles and crowd avoidance,,package,done
 Navigation and AI,left out,MCP path queries,,small,done
 Navigation and AI,left out,Behavior trees,,package,open
 Lighting and shadows,not verified,First-frame time of a new shadowed Basic 3D project in a focused window,P5B-11,user,open
@@ -289,7 +289,7 @@ Editor shell,left out,"Assets or prefabs dropped into the view, paste and MCP cr
 Post-processing,not verified,"Auto exposure's settle rule counts repaint requests in a logic test, not a live view; its per-frame content hash is unmeasured; a change the hash misses would not restart adaptation",P5B-128,small,open
 Documentation,not verified,"Open Help and Help → Documentation were never clicked in a real window, and GitHub's rendering of the generated component anchors is only simulated in tests",P5B-131,user,open
 Documentation,flaw,"Ten links to headings that do not exist were found across docs by P5B-131's anchor check, in files it did not touch; the gate checks files, not anchors",P5B-131,small,open
-Documentation,left out,"No guide page for localization or for input actions; the new pages' sculpt drag, audio Preview and Inspector text steps were not driven",P5B-131,small,open
+Documentation,not verified,"The terrain sculpt drag, audio Preview and Inspector text steps on the P5B-131 guide pages were not driven in the editor",P5B-131,small,open
 Inspector,flaw,Animator and Skin cannot be added from Add Component; the Timeline's Speed and the Decal's size labels reuse other components' strings,P5B-131,small,open
 Shaders,not verified,"view_direction, fresnel and Mask alpha clipping were probed on the GPU for the Sun shadow and one offscreen view only: not a render texture, a second camera, skinned Mask meshes or local-light shadows",P5B-130,small,open
 Shaders,flaw,"In a shadow pass view_direction points at the light, so a Mask cut that uses fresnel casts a shadow shaped by the light's angle, not the camera's",P5B-130,small,open
