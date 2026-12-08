@@ -5898,6 +5898,7 @@ impl Engine {
         if advance {
             runtime.tick = next;
             runtime.scene_flow.advance(dt);
+            runtime.scene_flow.begin_game_var_tick();
             runtime.last_step_commit_revision = Some(commit_revision);
         }
         if let Some(mut view) = net_view {

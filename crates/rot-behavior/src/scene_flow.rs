@@ -92,6 +92,8 @@ pub struct SceneSession {
     entries: Arc<[(String, String)]>,
     current_file: Arc<str>,
     globals: Arc<GlobalGraph>,
+    /// The project's Game Variables and their committed values.
+    game_vars: Arc<crate::game_vars::GameVars>,
     saves: Arc<SaveSession>,
     previous_bindings: Option<Arc<SessionBindings>>,
     time_scale: f64,
@@ -140,6 +142,7 @@ impl SceneSession {
             entries: entries.into(),
             current_file: current_file.into(),
             globals: Arc::default(),
+            game_vars: Arc::default(),
             saves: Arc::default(),
             previous_bindings: None,
             time_scale: 1.0,
@@ -248,6 +251,21 @@ impl SceneSession {
         self
     }
 
+    /// Seed a fresh Play session with the project's Game Variables, each at
+    /// its default.
+    pub fn with_game_variables(
+        mut self,
+        variables: &[rot_scene::game_variables::GameVariable],
+    ) -> Self {
+        self.game_vars = Arc::new(crate::game_vars::GameVars::new(variables));
+        self
+    }
+
+    /// A Game Variable's committed value, by name.
+    pub fn game_variable(&self, name: &str) -> Option<&rot_scene::game_variables::GameValue> {
+        self.game_vars.value(name)
+    }
+
     /// Seed a fresh Play session from authored mixer settings.
     pub fn with_audio_settings(mut self, settings: AudioMixerSettings) -> Self {
         self.mixer = Arc::new(AudioMixerState {
@@ -336,6 +354,7 @@ impl SceneFlow {
             entries: Arc::clone(&self.session.entries),
             current_file: current_file.into(),
             globals: self.globals.committed.borrow().clone(),
+            game_vars: Arc::clone(&self.session.game_vars),
             saves: self.saves.borrow().clone(),
             previous_bindings: Some(previous_bindings),
             time_scale: self.session.time_scale,
@@ -419,6 +438,7 @@ impl SceneFlow {
             entries: Arc::clone(&self.session.entries),
             current_file: Arc::clone(&self.session.current_file),
             globals: Rc::clone(&self.globals),
+            game_vars: Arc::clone(&self.session.game_vars),
             saves: Rc::clone(&self.saves),
             unscaled_dt,
             time_scale: self.scale(),
@@ -434,6 +454,22 @@ impl SceneFlow {
             wind: self.wind.now(),
             debug: self.debug.view(time),
             writes: RefCell::default(),
+        }
+    }
+
+    /// A Game Variable's committed value, by name.
+    pub(super) fn game_variable(
+        &self,
+        name: &str,
+    ) -> Option<&rot_scene::game_variables::GameValue> {
+        self.session.game_variable(name)
+    }
+
+    /// A tick that advances the game began: changes committed before it
+    /// have been reported by `host.vars.changed`.
+    pub(super) fn begin_game_var_tick(&mut self) {
+        if self.session.game_vars.any_changed() {
+            Arc::make_mut(&mut self.session.game_vars).begin_tick();
         }
     }
 
@@ -554,6 +590,10 @@ impl SceneFlow {
     pub(super) fn commit(&mut self, mut writes: SceneWrites) {
         self.commit_preferences(std::mem::take(&mut writes.saves), &writes.bus_volume);
         self.net.commit(std::mem::take(&mut writes.net));
+        if !writes.game_vars.is_empty() {
+            Arc::make_mut(&mut self.session.game_vars)
+                .commit(std::mem::take(&mut writes.game_vars));
+        }
         if let Some(scale) = writes.scale {
             self.session.time_scale = scale;
         }
@@ -669,6 +709,8 @@ impl SceneFlow {
 #[derive(Debug, Default)]
 pub(super) struct SceneWrites {
     scale: Option<f64>,
+    /// Game Variables set in this pass.
+    game_vars: crate::game_vars::StagedVars,
     request: Option<SceneRequest>,
     bus_volume: HashMap<String, f32>,
     /// Seconds over which a bus moves to its `bus_volume`.
@@ -703,6 +745,7 @@ pub(super) struct SceneCallback {
     entries: Arc<[(String, String)]>,
     current_file: Arc<str>,
     globals: Rc<PlayGlobals>,
+    game_vars: Arc<crate::game_vars::GameVars>,
     saves: Rc<RefCell<Arc<SaveSession>>>,
     pub(super) unscaled_dt: f64,
     pub(super) time_scale: f64,
@@ -1346,6 +1389,29 @@ impl GlobalGraph {
 }
 
 impl SceneCallback {
+    /// A Game Variable now, counting a set earlier in this pass.
+    pub(super) fn game_var(
+        &self,
+        name: &str,
+    ) -> mlua::Result<rot_scene::game_variables::GameValue> {
+        self.game_vars.get(&self.writes.borrow().game_vars, name)
+    }
+
+    /// Stage a Game Variable checked against its type.
+    pub(super) fn set_game_var(
+        &self,
+        name: &str,
+        value: rot_scene::game_variables::GameValue,
+    ) -> mlua::Result<()> {
+        self.game_vars
+            .stage(&mut self.writes.borrow_mut().game_vars, name, value)
+    }
+
+    /// Whether a commit before this tick altered the variable.
+    pub(super) fn game_var_changed(&self, name: &str) -> mlua::Result<bool> {
+        self.game_vars.changed(name)
+    }
+
     /// The camera shake scale now, counting one set earlier in this callback.
     pub(super) fn shake_scale(&self) -> f64 {
         self.writes.borrow().shake_scale.unwrap_or(self.shake_scale)

@@ -1330,6 +1330,7 @@ fn build_host_table(
     host.raw_set("wind", crate::lua_wind::namespace(lua)?)?;
     host.raw_set("debug", crate::lua_debug_draw::namespace(lua)?)?;
     host.raw_set("nav", crate::lua_nav::namespace(lua)?)?;
+    host.raw_set("vars", crate::game_vars::namespace(lua)?)?;
     host.raw_set("log_path", crate::lua_debug_draw::log_path(lua)?)?;
 
     let get_self = lua.create_function(|lua, ()| {

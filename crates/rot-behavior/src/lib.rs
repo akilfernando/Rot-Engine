@@ -90,6 +90,9 @@ pub use editor_script::{
     EditorScriptPanel, EditorScriptReportLine, EditorScriptShortcut, EDITOR_SCRIPT_OPERATIONS,
     MAX_EDITOR_SCRIPT_ARGUMENTS, MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
 };
+mod game_vars;
+#[cfg(test)]
+mod game_vars_tests;
 mod lua_component;
 mod lua_debug_draw;
 mod lua_json;
@@ -481,6 +484,11 @@ impl Runtime {
     /// The player's camera shake setting, 0 to 1.
     pub fn shake_scale(&self) -> f64 {
         self.scene_flow.shake_scale()
+    }
+
+    /// A Game Variable's committed value, by name.
+    pub fn game_variable(&self, name: &str) -> Option<&rot_scene::game_variables::GameValue> {
+        self.scene_flow.game_variable(name)
     }
 
     pub fn adopt_input_bindings(&mut self, keys: &rot_scene::input::KeyEventAccumulator) {

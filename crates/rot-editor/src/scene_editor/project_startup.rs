@@ -3,6 +3,7 @@ use crate::platform::file_identity::{self, Identity};
 use rot_app::creation::PlayerWindow;
 use rot_scene::audio_mixer::AudioMixerSettings;
 use rot_scene::component_scene::{ComponentScene, ComponentSession, ProjectStringsEdit};
+use rot_scene::game_variables::GameVariable;
 use rot_scene::input::InputSettings;
 use rot_scene::localization::{StringTable, MAX_FILE_BYTES, STRINGS_FILE};
 use rot_scene::physics_settings::{PhysicsSettings, LAYER_COUNT};
@@ -51,6 +52,13 @@ struct Settings {
     physics_generation_high_water: [u32; LAYER_COUNT],
     #[serde(default, skip_serializing_if = "BuildPreferences::is_default")]
     build: BuildPreferences,
+    /// Game Variables, absent when there are none.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "rot_scene::game_variables::deserialize_checked"
+    )]
+    variables: Vec<GameVariable>,
 }
 
 /// What the Build dialog remembers for the project: the output format and
@@ -1614,6 +1622,7 @@ impl Observation {
             physics: self.settings_value()?.physics,
             physics_generation_high_water: self.settings_value()?.physics_generation_high_water,
             build: self.settings_value()?.build,
+            variables: self.settings_value()?.variables,
         })
         .map_err(error)?;
         self.with_lock(|| {
@@ -1700,6 +1709,7 @@ impl Observation {
                             .settings_value()?
                             .physics_generation_high_water,
                         build: self.settings_value()?.build,
+                        variables: self.settings_value()?.variables,
                     })
                     .map_err(error)?;
                     self.publish(&bytes, || {
@@ -1863,6 +1873,34 @@ impl Observation {
                 return Ok(());
             }
             settings.audio = audio;
+            self.publish_settings(&settings)
+        })
+    }
+
+    /// The project's Game Variables, checked.
+    pub(crate) fn game_variables(&self) -> Result<Vec<GameVariable>, String> {
+        let variables = self.settings_value()?.variables;
+        rot_scene::game_variables::validate(&variables)?;
+        Ok(variables)
+    }
+
+    /// Replace the whole Game Variables list if it is still `expected`.
+    pub(super) fn replace_game_variables(
+        &self,
+        expected: &[GameVariable],
+        variables: Vec<GameVariable>,
+    ) -> Result<(), String> {
+        rot_scene::game_variables::validate(&variables)?;
+        self.with_lock(|| {
+            self.verify_settings()?;
+            let mut settings = self.settings_value()?;
+            if settings.variables != expected {
+                return Err(CHANGED.into());
+            }
+            if settings.variables == variables {
+                return Ok(());
+            }
+            settings.variables = variables;
             self.publish_settings(&settings)
         })
     }
@@ -2121,6 +2159,7 @@ impl Observation {
             || !settings.physics.is_default()
             || !no_physics_generations(&settings.physics_generation_high_water)
             || !settings.build.is_default()
+            || !settings.variables.is_empty()
         {
             let bytes = serde_json::to_vec(settings).map_err(error)?;
             self.publish(&bytes, || self.verify_settings())
@@ -2141,6 +2180,7 @@ impl Observation {
                 physics,
                 physics_generation_high_water,
                 build,
+                variables,
                 ..
             } = self.settings_value().unwrap_or_default();
             self.publish_settings(&Settings {
@@ -2150,6 +2190,7 @@ impl Observation {
                 physics,
                 physics_generation_high_water,
                 build,
+                variables,
                 ..Default::default()
             })
         })
