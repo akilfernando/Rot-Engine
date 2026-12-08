@@ -28,6 +28,8 @@ pub(super) const fn type_key(component: &Component) -> &'static str {
         Component::Joint { .. } => "joint",
         Component::Light { .. } => "light",
         Component::LightProbe(_) => "light_probe",
+        Component::LineRenderer(_) => "line_renderer",
+        Component::TrailRenderer(_) => "trail_renderer",
         Component::MeshRenderer { .. } => "mesh_renderer",
         Component::NavAgent(_) => "nav_agent",
         Component::NavLink(_) => "nav_link",

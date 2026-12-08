@@ -2,6 +2,7 @@
 //! are switched on, and the ribbon points drawn from it.
 use glam::{Mat4, Vec3};
 use rot_scene::particles::{DrawTrailPoint, ParticleTrail};
+use rot_scene::ribbon::{push_ribbon, RibbonPoint};
 
 const POINTS: usize = ParticleTrail::POINTS;
 /// A particle without a trail.
@@ -164,44 +165,18 @@ impl Trails {
         if count < 2 {
             return;
         }
-        let kept = &kept[..count];
-        let mut last = Vec3::ZERO;
-        for (index, &(position, offset)) in kept.iter().enumerate() {
-            let along = if index == 0 {
-                kept[0].0 - kept[1].0
-            } else if index == count - 1 {
-                kept[index - 1].0 - kept[index].0
-            } else {
-                kept[index - 1].0 - kept[index + 1].0
-            };
-            // Where the path doubles back, the neighbours meet: use the
-            // step towards the particle instead.
-            let mut tangent = along
-                .try_normalize()
-                .or_else(|| {
-                    let before = kept[index.checked_sub(1)?].0;
-                    (before - position).try_normalize()
-                })
-                .unwrap_or(last);
-            // Keep the direction on the same side as the point before, so
-            // the ribbon folds over where the particle turned back rather
-            // than swapping its edges and twisting.
-            if tangent.dot(last) < 0.0 {
-                tangent = -tangent;
+        let mut ribbon = [RibbonPoint {
+            position: Vec3::ZERO,
+            half_width,
+            fade: 1.0,
+            color,
+        }; POINTS + 1];
+        for (point, &(position, offset)) in ribbon.iter_mut().zip(&kept[..count]) {
+            point.position = position;
+            if self.settings.fade {
+                point.fade = (1.0 - offset / time).clamp(0.0, 1.0) as f32;
             }
-            last = tangent;
-            let fade = if self.settings.fade {
-                (1.0 - offset / time).clamp(0.0, 1.0) as f32
-            } else {
-                1.0
-            };
-            out.push(DrawTrailPoint {
-                position: position.to_array(),
-                half_width: if index == 0 { -half_width } else { half_width },
-                tangent: tangent.to_array(),
-                fade,
-                color,
-            });
         }
+        push_ribbon(&ribbon[..count], out);
     }
 }

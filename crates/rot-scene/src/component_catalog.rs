@@ -17,6 +17,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "joint",
     "light",
     "light_probe",
+    "line_renderer",
     "mesh_renderer",
     "nav_agent",
     "nav_area",
@@ -30,6 +31,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "sprite_renderer",
     "tilemap",
     "timeline",
+    "trail_renderer",
     "two_bone_ik",
     "ui_button",
     "ui_canvas",
@@ -481,6 +483,26 @@ pub fn catalog() -> Value {
         "sorting_order": optional("integer", decal.sorting_order, "-32768..32767, as sprite_renderer: a higher order draws over a lower one where decals overlap"),
         "sorting_layer": optional("integer", decal.sorting_layer, "Sorting Layer ID, as sprite_renderer")
     });
+    let line = crate::ribbon::LineRenderer::default();
+    catalog["line_renderer"] = json!({
+        "points": optional("number[3] array", &line.points, "2..256 points [x,y,z], each axis -1000000..1000000. A camera-facing ribbon runs through them in order, in the object's space unless use_world_space. Lua LineRenderer:set_points and set_point replace them in Play only."),
+        "use_world_space": optional("boolean", line.use_world_space, "The points are world positions and stay put when the object moves."),
+        "start_width": optional("number", line.start_width, "0..1000 scene units at the first point; the width follows the distance along the line to end_width."),
+        "end_width": optional("number", line.end_width, "0..1000 scene units at the last point."),
+        "start_color": optional("RGBA", line.start_color, "Colour at the first point, alpha included; channels 0..1. It follows the distance along the line to end_color."),
+        "end_color": optional("RGBA", line.end_color, "Colour at the last point; channels 0..1."),
+        "blend": optional("enum", line.blend, "alpha or additive, as particle_system. Untextured; drawn with blended surfaces, at most 256 lines and trails a scene.")
+    });
+    let trail = crate::ribbon::TrailRenderer::default();
+    catalog["trail_renderer"] = json!({
+        "time": optional("number", trail.time, "0.05..30 seconds a point stays on the trail. In Play the object leaves a camera-facing ribbon through where it was over that time; when it stops, the trail shortens to nothing. Not drawn while editing."),
+        "start_width": optional("number", trail.start_width, "0..1000 scene units at the object; the width follows the point's age to end_width."),
+        "end_width": optional("number", trail.end_width, "0..1000 scene units at the tail."),
+        "start_color": optional("RGBA", trail.start_color, "Colour at the object, alpha included; channels 0..1."),
+        "end_color": optional("RGBA", trail.end_color, "Colour at the tail; channels 0..1. Alpha 0 fades the trail out."),
+        "blend": optional("enum", trail.blend, "alpha or additive, as particle_system."),
+        "emitting": optional("boolean", trail.emitting, "Add new points while the object moves. Lua TrailRenderer:set_emitting changes it in Play and clear() empties the trail.")
+    });
     catalog["two_bone_ik"] = json!({
         "target": optional("ID or null", Value::Null, "Object the end bone reaches for: this object (a hand or foot) is the end, its parent the middle bone (forearm, shin) and its grandparent the upper bone. Solved in Play after animation, root motion, scripts and Nav Agents. Not one of the three bones; null does nothing. Scripts cannot move the three bones while it is on."),
         "pole": optional("ID or null", Value::Null, "Object the middle joint (elbow, knee) bends toward; null keeps the bend of the animated pose. Not one of the three bones."),
@@ -626,6 +648,8 @@ mod tests {
             Component::Tilemap(_) => "tilemap",
             Component::Water(_) => "water",
             Component::Decal(_) => "decal",
+            Component::LineRenderer(_) => "line_renderer",
+            Component::TrailRenderer(_) => "trail_renderer",
             Component::ReflectionProbe(_) => "reflection_probe",
             Component::LightProbe(_) => "light_probe",
             Component::AudioListener => "audio_listener",
@@ -764,6 +788,24 @@ mod tests {
                 fade: 0.1,
                 sorting_order: 2,
                 sorting_layer: 1,
+            }),
+            Component::LineRenderer(crate::ribbon::LineRenderer {
+                points: vec![[0.0; 3], [1.0, 2.0, 3.0], [4.0, 0.0, 0.0]],
+                use_world_space: true,
+                start_width: 0.25,
+                end_width: 1.5,
+                start_color: [1.0, 0.0, 0.0, 1.0],
+                end_color: [0.0, 0.0, 1.0, 0.5],
+                blend: crate::particles::ParticleBlend::Additive,
+            }),
+            Component::TrailRenderer(crate::ribbon::TrailRenderer {
+                time: 2.0,
+                start_width: 1.0,
+                end_width: 0.1,
+                start_color: [1.0, 0.5, 0.0, 1.0],
+                end_color: [1.0, 0.0, 0.0, 0.25],
+                blend: crate::particles::ParticleBlend::Additive,
+                emitting: false,
             }),
             Component::UiButton(Default::default()),
             Component::UiSlider(Default::default()),

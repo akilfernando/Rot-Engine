@@ -30,6 +30,8 @@ pub(super) enum AddComponent {
     Tilemap,
     Water,
     Decal,
+    LineRenderer,
+    TrailRenderer,
     TwoBoneIk,
     Vehicle,
     UiCanvas,
@@ -75,6 +77,8 @@ impl AddComponent {
             Self::Tilemap => Text::Tilemap,
             Self::Water => Text::Water,
             Self::Decal => Text::Decal,
+            Self::LineRenderer => Text::LineRenderer,
+            Self::TrailRenderer => Text::TrailRenderer,
             Self::TwoBoneIk => Text::TwoBoneIk,
             Self::Vehicle => Text::Vehicle,
             Self::UiCanvas => Text::UiCanvas,
@@ -128,6 +132,8 @@ impl AddComponent {
                     ..Default::default()
                 }),
                 Self::Decal => Component::Decal(Default::default()),
+                Self::LineRenderer => Component::LineRenderer(Default::default()),
+                Self::TrailRenderer => Component::TrailRenderer(Default::default()),
                 Self::TwoBoneIk => Component::TwoBoneIk(Default::default()),
                 Self::Vehicle => Component::Vehicle(Default::default()),
                 Self::UiCanvas => Component::UiCanvas(Default::default()),
@@ -403,6 +409,8 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::Tilemap(_) => Text::Tilemap,
         Component::Water(_) => Text::Water,
         Component::Decal(_) => Text::Decal,
+        Component::LineRenderer(_) => Text::LineRenderer,
+        Component::TrailRenderer(_) => Text::TrailRenderer,
         Component::TwoBoneIk(_) => Text::TwoBoneIk,
         Component::Vehicle(_) => Text::Vehicle,
         Component::UiCanvas(_) => Text::UiCanvas,
@@ -617,6 +625,8 @@ pub(super) fn components(
                 | Component::Tilemap(_)
                 | Component::Water(_)
                 | Component::Decal(_)
+                | Component::LineRenderer(_)
+                | Component::TrailRenderer(_)
                 | Component::TwoBoneIk(_)
                 | Component::Vehicle(_)
                 | Component::UiCanvas(_)
@@ -1345,6 +1355,10 @@ pub(super) fn components(
                 legacy_display,
                 sorting_layers,
             ),
+            Component::LineRenderer(line) => {
+                super::component_workspace::component_ribbons::line_fields(ui, line);
+            }
+            Component::TrailRenderer(_) => {}
             Component::TwoBoneIk(ik) => super::component_two_bone_ik::fields(
                 ui,
                 ik,
@@ -3502,6 +3516,7 @@ impl ComponentPicker {
                 AddComponent::Tilemap,
                 AddComponent::Water,
                 AddComponent::Decal,
+                AddComponent::LineRenderer,
                 AddComponent::TwoBoneIk,
                 AddComponent::Vehicle,
                 AddComponent::UiButton,

@@ -154,6 +154,8 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
         | Component::NetSync(_)
         | Component::Water(_)
         | Component::Decal(_)
+        | Component::LineRenderer(_)
+        | Component::TrailRenderer(_)
         | Component::Timeline(_)
         | Component::LightProbe(_)
         | Component::UiLayout(_)

@@ -55,6 +55,8 @@ pub(super) mod component_game_ui;
 pub(super) mod component_navigation;
 #[path = "component_net_sync.rs"]
 pub(super) mod component_net_sync;
+#[path = "component_ribbons.rs"]
+pub(super) mod component_ribbons;
 #[path = "component_sequencer.rs"]
 pub(super) mod component_sequencer;
 #[cfg(target_os = "linux")]

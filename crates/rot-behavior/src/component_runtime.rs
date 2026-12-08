@@ -1968,6 +1968,8 @@ impl Engine {
                     | Component::AudioListener
                     | Component::AudioReverbZone(_)
                     | Component::ParticleSystem(_)
+                    | Component::LineRenderer(_)
+                    | Component::TrailRenderer(_)
                     | Component::SpriteRenderer(_)
                     | Component::ReflectionProbe(_)
                     | Component::LightProbe(_)

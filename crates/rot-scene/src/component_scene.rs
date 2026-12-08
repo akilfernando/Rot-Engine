@@ -737,6 +737,8 @@ impl ComponentScene {
                     Component::NavLink(link) => link.validate(&component.id)?,
                     Component::NavArea(area) => area.validate(&component.id)?,
                     Component::Tilemap(tilemap) => tilemap.validate(&component.id)?,
+                    Component::LineRenderer(line) => line.validate(&component.id)?,
+                    Component::TrailRenderer(trail) => trail.validate(&component.id)?,
                     Component::UiCanvas(_)
                     | Component::UiRect(_)
                     | Component::UiText(_)
@@ -2330,6 +2332,8 @@ pub enum Component {
     Tilemap(crate::tilemap::Tilemap),
     Water(crate::water::Water),
     Decal(crate::decal::Decal),
+    LineRenderer(crate::ribbon::LineRenderer),
+    TrailRenderer(crate::ribbon::TrailRenderer),
     ReflectionProbe(crate::ReflectionProbe),
     LightProbe(crate::LightProbe),
     UiCanvas(crate::game_ui::UiCanvas),

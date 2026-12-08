@@ -2889,6 +2889,8 @@ fn component_type(component: &Component) -> &'static str {
         Component::Tilemap(_) => "tilemap",
         Component::Water(_) => "water",
         Component::Decal(_) => "decal",
+        Component::LineRenderer(_) => "line_renderer",
+        Component::TrailRenderer(_) => "trail_renderer",
         Component::TwoBoneIk(_) => "two_bone_ik",
         Component::Vehicle(_) => "vehicle",
         Component::UiCanvas(_) => "ui_canvas",

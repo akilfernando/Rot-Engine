@@ -1,0 +1,141 @@
+//! Line Renderer and Trail Renderer Inspector fields.
+use super::component_field;
+use super::component_particles::{choice, color, number};
+use crate::{strings::Text, ui_kit};
+use eframe::egui;
+use rot_scene::particles::ParticleBlend;
+use rot_scene::ribbon::{LineRenderer, MAX_COORDINATE, WIDTH};
+
+const BLENDS: [(ParticleBlend, Text); 2] = [
+    (ParticleBlend::Alpha, Text::ParticleAlpha),
+    (ParticleBlend::Additive, Text::ParticleAdditive),
+];
+
+/// Points, Use World Space, the widths and colours at each end, and Blend.
+pub(in crate::scene_editor) fn line_fields(ui: &mut egui::Ui, line: &mut LineRenderer) {
+    ui_kit::section(ui, Text::LinePoints.plain(), true, |ui| {
+        points(ui, &mut line.points);
+    });
+    let world = ui
+        .checkbox(&mut line.use_world_space, Text::LineUseWorldSpace.plain())
+        .on_hover_text(Text::LineUseWorldSpaceTip.plain());
+    if world.changed() {
+        component_field::note(ui, Text::LineUseWorldSpace);
+    }
+    style(
+        ui,
+        [&mut line.start_width, &mut line.end_width],
+        [&mut line.start_color, &mut line.end_color],
+        &mut line.blend,
+    );
+}
+
+/// Start and end width and colour, and Blend, shared by both components.
+fn style(
+    ui: &mut egui::Ui,
+    [start_width, end_width]: [&mut f32; 2],
+    [start_color, end_color]: [&mut [f32; 4]; 2],
+    blend: &mut ParticleBlend,
+) {
+    for (label, value) in [
+        (Text::RibbonStartWidth, start_width),
+        (Text::RibbonEndWidth, end_width),
+    ] {
+        number(ui, label, value, 0.01, WIDTH, false, "");
+    }
+    for (label, value) in [
+        (Text::RibbonStartColor, start_color),
+        (Text::RibbonEndColor, end_color),
+    ] {
+        if color(ui, label, value) {
+            *value = value.map(|channel| channel.clamp(0.0, 1.0));
+        }
+    }
+    choice(ui, Text::ParticleBlend, blend, false, &BLENDS);
+}
+
+/// One vector row a point, then Add Point and Remove Point, as Unity's list
+/// adds after the last element and removes the last.
+fn points(ui: &mut egui::Ui, points: &mut Vec<[f32; 3]>) {
+    let range = -MAX_COORDINATE..=MAX_COORDINATE;
+    for (index, point) in points.iter_mut().enumerate() {
+        let title = Text::LinePointTitle
+            .plain()
+            .replace("{number}", &(index + 1).to_string());
+        ui.push_id(("line-point", index), |ui| {
+            let before = *point;
+            ui_kit::vector_row(ui, &title, |ui, axis, width| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(width, ui_kit::tokens::CONTROL_HEIGHT),
+                    egui::Layout::centered_and_justified(ui.layout().main_dir()),
+                    |ui| {
+                        component_field::number(
+                            ui,
+                            &mut point[axis],
+                            Text::LinePoints,
+                            0.05,
+                            range.clone(),
+                        );
+                    },
+                );
+            });
+            if *point != before {
+                component_field::note(ui, Text::LinePoints);
+            }
+        });
+    }
+    let count = points.len();
+    let (fewest, most) = LineRenderer::POINTS.into_inner();
+    ui.horizontal(|ui| {
+        let add = ui
+            .add_enabled(count < most, egui::Button::new(Text::LineAddPoint.plain()))
+            .on_hover_text(Text::LineAddPointTip.plain())
+            .on_disabled_hover_text(Text::LinePointLimit.plain());
+        crate::editor_theme::paint_focus_ring(ui, &add);
+        #[cfg(test)]
+        component_field::remember_test_field(ui, Text::LineAddPoint, add.id);
+        if add.clicked() {
+            points.push(next_point(points));
+            component_field::note(ui, Text::LineAddPoint);
+        }
+        let remove = ui
+            .add_enabled(
+                count > fewest,
+                egui::Button::new(Text::LineRemovePoint.plain()),
+            )
+            .on_hover_text(Text::LineRemovePointTip.plain())
+            .on_disabled_hover_text(Text::LineLastPoints.plain());
+        crate::editor_theme::paint_focus_ring(ui, &remove);
+        #[cfg(test)]
+        component_field::remember_test_field(ui, Text::LineRemovePoint, remove.id);
+        if remove.clicked() {
+            points.pop();
+            component_field::note(ui, Text::LineRemovePoint);
+        }
+    });
+}
+
+/// One unit past the last point, along the last step, or along +Z.
+fn next_point(points: &[[f32; 3]]) -> [f32; 3] {
+    let at = |index: usize| glam::Vec3::from_array(points[index]);
+    let Some(last) = points.len().checked_sub(1) else {
+        return [0.0; 3];
+    };
+    let step = last
+        .checked_sub(1)
+        .and_then(|before| (at(last) - at(before)).try_normalize())
+        .unwrap_or(glam::Vec3::Z);
+    let limit = glam::Vec3::splat(MAX_COORDINATE);
+    (at(last) + step).clamp(-limit, limit).to_array()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_point_continues_the_line() {
+        assert_eq!(next_point(&[[0.0; 3], [0.0, 2.0, 0.0]]), [0.0, 3.0, 0.0]);
+        assert_eq!(next_point(&[[1.0; 3], [1.0; 3]]), [1.0, 1.0, 2.0]);
+    }
+}
