@@ -60,7 +60,9 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-171](briefs/P5B-171.md) | Profiler in a Development Build | Tools | in progress — Opus helper, 2026-12-09 |
 | [P5B-172](briefs/P5B-172.md) | Animation Clip and Animation Player | Motion | in progress — Opus helper, 2026-12-09 |
-| [P5B-174](briefs/P5B-174.md) | A Compression choice on a texture | Assets | open |
+| [P5B-174](briefs/P5B-174.md) | A Compression choice on a texture | Assets | in progress — Opus helper, 2026-12-09 |
+| [P5B-175](briefs/P5B-175.md) | Hierarchy: filter by type or tag; expand a whole branch | Editor | open |
+| [P5B-176](briefs/P5B-176.md) | Keep chosen objects across a scene change | Play | open |
 
 ### Phase 5B — Production tools
 
