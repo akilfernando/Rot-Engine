@@ -64,6 +64,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-155](briefs/P5B-155.md) | Foliage: draw distance with a fade, density by quality level, wind | World | in progress — Opus helper, 2026-12-05 |
 | [P5B-156](briefs/P5B-156.md) | Materials: swap and change a material from a script, preview while editing | Shaders | in progress — Opus helper, 2026-12-05 |
 | [P5B-157](briefs/P5B-157.md) | Scenes: a UI Canvas and a Timeline inside a scene loaded additively | Play | in progress — Opus helper, 2026-12-08 |
+| [P5B-158](briefs/P5B-158.md) | Game view: a fixed resolution and Mute Audio | UX | open |
 
 ### Phase 5B — Production tools
 
