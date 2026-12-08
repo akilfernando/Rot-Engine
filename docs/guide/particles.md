@@ -80,7 +80,10 @@ Python standard library.
 A **Line Renderer** draws a ribbon through a list of points, such as a beam,
 a rope or a path. A **Trail Renderer** leaves a ribbon behind a moving
 object. Both always face the camera, are untextured, and draw with other
-blended surfaces in Alpha or Additive **Blend**.
+blended surfaces in Alpha or Additive **Blend**. The
+[ribbons sample](../../examples/content/ribbons/ribbons.scene.json) has a
+beam between two posts that a script retargets, and a runner on a script
+path with a trail.
 
 1. Select an object and choose **Add Component → Line Renderer**. Under
    **Points**, each row is one point in the object's space; **Add Point**
