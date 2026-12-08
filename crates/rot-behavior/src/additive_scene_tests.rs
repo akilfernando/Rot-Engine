@@ -647,6 +647,91 @@ fn a_spawned_prefab_s_timeline_moves_the_instance() {
     assert!(x > 0.5 && x < 4.0, "the spawned copy's mover moves: {x}");
 }
 
+/// P5B-157, stated in the guide: a loaded scene's Timeline that cuts to the
+/// scene's own camera takes the view from the running scene's gameplay
+/// camera, keeps it after the Timeline ends, and the view returns to the
+/// gameplay camera when the scene is unloaded. Loading alone does not take
+/// the view.
+#[test]
+fn a_loaded_scene_s_camera_cut_takes_the_view_until_it_is_unloaded() {
+    use rot_scene::timeline::{Timeline, TimelineCameraCut};
+    let camera = |id: &str| {
+        serde_json::from_value::<rot_scene::component_scene::ComponentInstance>(
+            serde_json::json!({"id": id, "enabled": true, "type": "camera",
+                "view": {"type": "transform_perspective", "vertical_fov_degrees": 40.0}}),
+        )
+        .unwrap()
+    };
+    let mut room = base_scene();
+    room.id = "shot-room".into();
+    let mut shot = simple_object("shot", None);
+    shot.components.push(camera("shot-camera"));
+    let mut director = simple_object("director", None);
+    director.components.push(part(
+        "director-timeline",
+        Component::Timeline(Timeline {
+            duration: 0.5,
+            camera_cuts: vec![TimelineCameraCut {
+                time: 0.25,
+                camera: "shot-camera".into(),
+                blend: 0.0,
+            }],
+            ..Timeline::default()
+        }),
+    ));
+    room.objects.extend([shot, director]);
+    let mut scene = hub(r#"
+        local root
+        return {
+            properties = { room = "scene" },
+            on_update = function(_, props, _, host)
+                local frame = host.frame()
+                if frame == 1 then
+                    root = host.load_additive(props.room)
+                elseif frame == 60 then
+                    host.destroy(root)
+                end
+            end,
+        }
+        "#);
+    let mut main = simple_object("main", None);
+    main.components.push(camera("main-camera"));
+    scene.objects.push(main);
+    scene.gameplay_camera = Some("main-camera".into());
+    scene.runtime_prefabs.insert(
+        scene_part_key("room.scene.json"),
+        scene_part("room.scene.json", room).unwrap(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut run = engine.reset_component(&scene, 0).unwrap();
+    let active = |run: &crate::Runtime| {
+        run.draw_frame()
+            .active_camera()
+            .unwrap()
+            .component_id
+            .to_string()
+    };
+    assert_eq!(active(&run), "main-camera");
+    for _ in 0..3 {
+        engine.step(&mut run).unwrap();
+    }
+    assert_eq!(find(&run, "shot").len(), 1);
+    assert_eq!(active(&run), "main-camera", "loading alone keeps the view");
+    while run.tick() < 30 {
+        engine.step(&mut run).unwrap();
+    }
+    let shot = active(&run);
+    assert_ne!(shot, "main-camera", "the cut takes the view");
+    assert_ne!(shot, "shot-camera", "to the loaded copy's own camera");
+    while run.tick() < 59 {
+        engine.step(&mut run).unwrap();
+    }
+    assert_eq!(active(&run), shot, "the view stays after the Timeline ends");
+    engine.step(&mut run).unwrap();
+    assert!(find(&run, "shot").is_empty());
+    assert_eq!(active(&run), "main-camera", "unloading gives it back");
+}
+
 #[test]
 #[ignore = "release timing; run on an idle machine with --release --ignored --nocapture"]
 fn measure_loading_a_1000_object_part_into_a_5000_object_scene() {
