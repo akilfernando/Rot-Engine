@@ -53,6 +53,8 @@ mod platformer_2d_tests;
 #[cfg(test)]
 mod reference_sample_tests;
 #[cfg(test)]
+mod ribbon_sample_tests;
+#[cfg(test)]
 mod sprite_sample_tests;
 #[cfg(test)]
 mod timeline_sample_tests;
@@ -3897,6 +3899,8 @@ mod tests {
             "start".into(),
             ActionDefinition {
                 set: None,
+                interaction: None,
+                processors: Default::default(),
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::Enter],

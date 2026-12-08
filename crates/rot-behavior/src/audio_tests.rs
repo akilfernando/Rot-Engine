@@ -13,6 +13,8 @@ fn fixture(late: &str) -> (Scene, Authoring) {
         "cue".into(),
         ActionDefinition {
             set: None,
+            interaction: None,
+            processors: Default::default(),
             label: None,
             kind: ActionKind::Button {
                 keys: vec![InputKey::A],

@@ -1,19 +1,21 @@
 # Hands-on checklist
 
-This covers all 57 open rows of size `user` in
-[follow-ups.csv](follow-ups.csv) on 2026-12-05. They are of two kinds:
+This covers all 61 open rows of size `user` in
+[follow-ups.csv](follow-ups.csv) on 2026-12-08. They are of two kinds:
 
-- **Hands-on checks** (45 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (49 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to Q,
-  grouped so each project is opened once. About 139 minutes of checks plus
+  grouped so each project is opened once. About 149 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Decisions and supplies** (12 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
   section, [Decisions and things only you can supply](#decisions-and-things-only-you-can-supply).
 
-An agent wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
-I to Q on 2026-12-05) from the guide, the editor's strings, the samples
-and the code. Nobody has walked them, and six steps are marked
+Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
+I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
+P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
+on 2026-12-08) from the guide, the editor's strings, the samples and the
+code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
 
@@ -32,7 +34,7 @@ a browser or starts another program.
   `mkdir -p ~/rot-hands-on/builds && cd ~/Projects/rot_engine && cp -r examples/rot-yard examples/content/{harbor-bell,platformer-2d,terrain,ui-scroll,ui-slider,ui-toggle,ui-input,chase-camera,vehicle,net-session,input-modes,graded-look,timeline,particle-collision,material-shader,belt-crossing} ~/rot-hands-on/`
 - To open a copy, use **Projects → Open Project… → Browse…** and pick the
   `.scene.json` named in the group (Browse… opens a scene file, per the code).
-- Have headphones or speakers ready (D1, K1). Plug in a gamepad if you have one
+- Have headphones or speakers ready (D1, D3, K1). Plug in a gamepad if you have one
   (G5, G6, I1). I2 needs a controller that can rumble.
 - For A7/A8, M1 and N1 you need an MCP app (for example Claude Code) with `rot-mcp`
   registered. G8 needs Claude Code or Codex installed and signed in.
@@ -163,6 +165,13 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Follow docs/guide/harbor-bell-lighting.md "In the editor": **Edit → Scene Display → Sky & IBL**, choose the **Procedural Sky** preset **Studio**, then **Done**. Then **Evening Sun** color `223, 236, 255`, **Intensity** 0.65, Rotation X/Y −50/−40. 2. Look at **Game**. 3. Repeat with **Sunset**, `255, 215, 166`, 3.2, and −20/35.
 - Works (your judgement): Cool reads as an overcast coast and warm reads as a low sun, with readable pedestal faces and bell highlight. Note which one you would carry into your own scene.
 - Fault: Either look is blown out or murky, the two barely differ, or they do not match their named mood.
+- Also covers (P5B-151): "Harbor Bell gained a Walker, a Boathouse and two music loops for P5B-151; the lighting guide's two looks were not judged again with them in the scene". While here (2 min): for each look, also orbit the Scene view to the **Walker** and the **Boathouse**. Works (your judgement): the new objects read clearly in both looks and the mood still holds. Fault: the Boathouse is lost in shadow, the Walker is blown out, or the new objects change your choice of look (note how).
+
+### D3. Game view and Play — Mute Audio heard through a live audio device during Play (2 min)
+- Open: Harbor Bell, after D1. Needs an editor installed from main after P5B-158.
+- Do: **This plays sound.** 1. Press **Play** and listen for 3 s. 2. Turn on **Mute Audio** on the **Game** view's bar, listen for 5 s, then turn it off. 3. Choose **Edit → Mute Game Audio**, **Stop**, then **Play** again. 4. **Stop**. Select **Harbor Cue** and choose **Preview** on its **Audio Source**. 5. Choose **Edit → Mute Game Audio** again to turn muting off.
+- Works: Sound stops at once when muted and comes back at the point the game has reached, since sounds keep playing silently. Muting is still on for the second Play. **Preview** is audible while muted. No click or pop at either switch.
+- Fault: Sound keeps playing while muted, it restarts from the beginning when unmuted, there is a click or pop, the second Play is loud, or **Preview** is silent.
 
 ## E. 2D platformer copy (`~/rot-hands-on/platformer-2d`, open `platformer.scene.json`)
 
@@ -238,6 +247,7 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. In a terminal, run `~/rot-hands-on/builds/net-session/application`. 2. In the editor, **Play**, click **Game** and press H to host. In the built window, press J. 3. Move with WASD in each, and press B. 4. In the editor, select each **Capsule** and read **Net Sync → Controlled By** in **Play Values**. Then close the built game.
 - Works: Both windows show both capsules and the balls. Controlled By reads **This game** for the host's capsule and **Peer** 2 for the joiner's (the orange one), and it returns to the host when the built game closes. **Stats** in Game shows a Network row.
 - Fault: The join fails, a capsule does not follow, Controlled By is missing or wrong, or the editor stutters.
+- Also covers (P5B-154): "Sync Animator: the checkbox was seen and toggled by injected click only; the room and walker were never played by hand, nor editor Play with a live peer". While here (3 min, needs an editor and a build from main after P5B-154): 1. After step 3, before closing the built game, press N in the editor's **Game** view. 2. Watch the **Walker** in both windows for one pace each way. 3. Press G in the built window, then in the editor's **Game** view. 4. **Stop**, open `room.scene.json`, select **Walker** and untick and tick **Sync Animator** on its **Net Sync**, then press Ctrl+Z twice. Works: both games move to the room; the Walker walks and rests at the same moments with the same steps in both windows; each G makes it step aside once in both windows; the checkbox responds to the mouse and Undo restores it. Fault: the built game stays in the first room, its Walker stands still or walks out of step, a G press is lost or plays twice, or the checkbox needs a second click.
 
 ### G8. AI workflow — Physical keyboard and pointer walkthrough of a hosted turn (5 min)
 - Open: Cart Course, as in G4. Choose **Window → AI Connection…**, tick **Allow AI Apps to Connect** and choose **Start Listening**.
@@ -297,6 +307,12 @@ menu, Space closes it.
 - Works: The typed value is kept. At 3 s in the preview the Scene is much darker, and **Exit Preview** restores the saved light. Ctrl+Z puts the key back to 0.3. In Play and in the build the title fades in over the first second, and the sun dims by 2.5 s while the lift is up and is bright again at 6 s.
 - Fault: The field ignores typing or changes another key, the preview does not darken, Undo misses the change, or the build shows no dimming or no title.
 
+### K2. Timeline and cinematics — Record in the Timeline pane with a real pointer: gizmo drag, ground and paste (3 min)
+- Open: Timeline copy, after K1 (close the build first). Needs an editor installed from main after P5B-161.
+- Do: 1. Select **Director** and choose **Open in Timeline** in its Inspector. In the **Timeline** pane, click **Playhead**, type `4` and press Enter, then choose **Record**. 2. Select **Lift** and drag the gizmo's up arrow a short way. Press Ctrl+Z, then drag again. 3. Select **Door** and choose **Object → Place Selection on Ground**. 4. Select **Lift**, open **Local Transform** under its Transform in the Inspector and choose **Copy Local Transform**. Select **Door** and choose **Local Transform → Paste Position**, then Ctrl+Z. 5. Select **Ball** (it has no track) and move it with the gizmo, then Ctrl+Z. 6. Press **Play**, then **Stop**.
+- Works: **Record** is filled red while on. Each move of Lift or Door adds a key at 4 s on its row, or updates the key there, and one Ctrl+Z removes both the move and the key. Ball moves without any new key. **Record** is off after **Play**.
+- Fault: A move of a tracked object adds no key or keys the wrong time, one Ctrl+Z leaves the key or the move, Ball gains a key, or **Record** stays on after **Play**.
+
 ## L. Particle copy (`~/rot-hands-on/particle-collision`, open `brazier.scene.json`)
 
 ### L1. Particles and effects — Sheet, spin and trail number fields were set through files and MCP, not typed (2 min)
@@ -335,7 +351,7 @@ None is strictly impossible here, with these limits:
 - **G5, G6** gamepad halves need a physical controller; without one, only the
   keyboard and mouse halves are covered.
 - **A7, A8** need an MCP-capable AI app installed and registered with `rot-mcp`.
-- **D1** needs working audio output.
+- **D1, D3** need working audio output.
 - **I2 (rumble)** needs a controller that rumbles. Without one the row stays open;
   I1 can be done with the keyboard alone.
 - **G8** needs Claude Code or Codex installed and signed in; **M1, N1** need an

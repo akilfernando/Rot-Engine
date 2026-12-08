@@ -61,7 +61,7 @@ pub(super) fn draws(
                 return None;
             }
             let end = system.start.checked_add(system.count)?;
-            if system.count == 0 || end > frame.particles.len() {
+            if end > frame.particles.len() {
                 return None;
             }
             let looks = match system.looks {
@@ -79,6 +79,11 @@ pub(super) fn draws(
                 .and_then(|trail| {
                     Some(u32::try_from(trail.start).ok()?..u32::try_from(trail.end).ok()?)
                 });
+            // A system with neither particles nor a ribbon draws nothing. A
+            // ribbon alone (a Line or Trail Renderer) is one draw.
+            if system.count == 0 && trail.is_none() {
+                return None;
+            }
             let range = u32::try_from(system.start).ok()?..u32::try_from(end).ok()?;
             let texture = system
                 .texture
@@ -158,9 +163,9 @@ impl Draw {
         2 * (u64::from(self.instances()) + u64::from(self.trail_segments()))
     }
 
-    /// One draw for the billboards, and one for the trails if there are any.
+    /// One draw for the billboards if there are any, and one for the trails.
     pub(super) fn calls(&self) -> usize {
-        1 + usize::from(self.trail.is_some())
+        usize::from(self.instances() > 0) + usize::from(self.trail.is_some())
     }
 }
 
@@ -276,18 +281,20 @@ impl ParticleGpuShared {
     ) {
         let (format, samples) = target;
         for draw in draws {
-            self.pipelines
-                .entry((format, samples, draw.variant()))
-                .or_insert_with(|| {
-                    pipeline(
-                        device,
-                        &self.layouts[usize::from(samples > 1)],
-                        &self.shader,
-                        draw.blend,
-                        (draw.kind(), draw.texture.is_some()),
-                        target,
-                    )
-                });
+            if draw.instances() > 0 {
+                self.pipelines
+                    .entry((format, samples, draw.variant()))
+                    .or_insert_with(|| {
+                        pipeline(
+                            device,
+                            &self.layouts[usize::from(samples > 1)],
+                            &self.shader,
+                            draw.blend,
+                            (draw.kind(), draw.texture.is_some()),
+                            target,
+                        )
+                    });
+            }
             if draw.trail.is_some() {
                 self.pipelines
                     .entry((format, samples, draw.trail_variant()))
@@ -429,6 +436,9 @@ impl ParticleGpu {
             pass.set_vertex_buffer(0, trails.slice(first..));
             pass.set_vertex_buffer(1, trails.slice(first + stride..));
             pass.draw(0..6, 0..draw.trail_segments());
+        }
+        if draw.instances() == 0 {
+            return;
         }
         pass.set_pipeline(&shared.pipelines[&(format, samples, draw.variant())]);
         match (draw.looks, &self.looks) {
@@ -619,6 +629,31 @@ mod tests {
         assert_eq!(drawn[1].triangles(), 4);
         assert_eq!(size_of::<TrailPoint>(), 48);
         assert!(drawn[0].trail_variant() >= 12);
+    }
+
+    #[test]
+    fn a_ribbon_without_particles_is_one_draw() {
+        let mut ribbons = frame(false);
+        ribbons.trail_points = vec![Default::default(); 3];
+        ribbons.systems.push(DrawParticleSystem {
+            start: 4,
+            count: 0,
+            trail: Some(0..3),
+            ..Default::default()
+        });
+        // Neither particles nor a ribbon: nothing to draw.
+        ribbons.systems.push(DrawParticleSystem {
+            start: 4,
+            count: 0,
+            ..Default::default()
+        });
+        let drawn = draws(Some(&ribbons), &BTreeMap::new(), &[], |_| 0.0);
+        assert_eq!(drawn.len(), 3);
+        let ribbon = drawn.iter().find(|draw| draw.trail.is_some()).unwrap();
+        assert_eq!(ribbon.instances(), 0);
+        assert_eq!(ribbon.calls(), 1);
+        assert_eq!(ribbon.trail_segments(), 2);
+        assert_eq!(ribbon.triangles(), 4);
     }
 
     #[test]

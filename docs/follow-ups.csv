@@ -402,7 +402,7 @@ AI workflow,flaw,list_property_guidance was missing from scene_components_inspec
 AI workflow,not verified,Whether plain docked editing requests discover scoped component edit fields consistently,P5B-AI-COMPONENT-EDIT-GUIDE,small,open
 Audio,not verified,"Nobody has listened to clip variations, a fade, a crossfade or an Audio Reverb Zone; tests measure rendered audio, and Play was not driven in the editor so no run could sound",P5B-151,user,open
 Audio,left out,"Variation picks are unweighted with no sequence mode and come from a per-source stream seeded by the component ID, so every Play session picks the same order; a zone sets reverb amount only",P5B-151,small,open
-Audio,flaw,"Harbor Bell gained a Walker, a Boathouse and two music loops for P5B-151; the lighting guide's two looks were not judged again with them in the scene",P5B-151,small,open
+Audio,flaw,"Harbor Bell gained a Walker, a Boathouse and two music loops for P5B-151; the lighting guide's two looks were not judged again with them in the scene",P5B-151,user,open
 Audio,not verified,"The Scene view outline of a zone was captured only from the default far camera; fades follow unscaled tick time and wait while the game is paused, checked in tests only",P5B-151,small,open
 Editor shell,flaw,"An older editor refuses a preferences file a newer one wrote (unknown action names in saved bindings, and P5B-153's mixed icon kinds) and starts with default preferences",P5B-153,small,open
 Scene view,left out,Move to View and Align with View have no default shortcut; Align ignores a parent's non-uniform scale in its rotation; framing a preset direction is still refused in Play; no MCP for isolate or icons,P5B-153,small,open
@@ -417,7 +417,7 @@ Inspector,flaw,Script reference rows at roughly 300 px still show short prefixes
 AI workflow,flaw,Flaky under load: conflict_never_reads_back_and_mismatched_readback_fails_closed (connection/worker.rs) failed once; likely ETXTBSY on a fresh script,BACKLOG inbox,small,open
 AI workflow,flaw,Flaky in hosted CI: connection prompt test revoke_from_elsewhere_ends_a_remembered_connection failed once on PR 67 and passed six local runs,P5B-57,small,open
 Documentation,flaw,Nothing reads examples/logistics.scenario.json or the hdri-sky sample,BACKLOG inbox,small,open
-Networking,not verified,"Sync Animator: the checkbox was seen and toggled by injected click only; the room and walker were never played by hand, nor editor Play with a live peer",P5B-154,small,open
+Networking,not verified,"Sync Animator: the checkbox was seen and toggled by injected click only; the room and walker were never played by hand, nor editor Play with a live peer",P5B-154,user,open
 Networking,left out,"Sync Animator sends one state machine Animator per object, no single-clip Animator, IK targets or Root Motion",P5B-154,package,open
 Networking,not verified,"No real AI client set Sync Animator through scene_components_edit; only the catalog row is checked",P5B-154,small,open
 Networking,flaw,"Any game may send_to any synced object; there is no owner-only or host-only option like Unity's RequireOwnership",P5B-154,small,open
@@ -436,13 +436,13 @@ Materials,flaw,"set_material_value reads a surface shader parameter's size from 
 Game view and Play,left out,"Game view options (aspect, fixed resolution, Mute Audio) from an AI app; the MCP tool list is at its size cap",P5B-158,package,open
 Game view and Play,flaw,"A fixed resolution larger than the pane is scaled down with a bilinear composite and no mips, so thin lines can shimmer",P5B-158,small,open
 Game view and Play,not verified,"Frame Debugger and visible-pane capture with a fixed Game resolution; split screen checked for one two-camera layout only and draws at about that size",P5B-158,small,open
-Game view and Play,not verified,"Mute Audio heard through a live audio device during Play; checked with the offline output and the Play worker flag only",P5B-158,small,open
+Game view and Play,not verified,"Mute Audio heard through a live audio device during Play; checked with the offline output and the Play worker flag only",P5B-158,user,open
 Profiling and debugging,not verified,"Frame-time budgets are checked only by GPU probes on the shared laptop; a quiet-machine release benchmark with a recorded baseline is missing",BACKLOG inbox,package,open
 Build and platforms,left out,Hosted CI: try Swatinem/rust-cache or a slimmer target cache,BACKLOG inbox,small,open
 Extensibility,left out,"MCP cannot list or read editor script gizmos, nor toggle Script Gizmos; an AI app sees them only in a viewport capture",P5B-160,small,open
 Extensibility,left out,"A gizmo function sees only its own object, so gate_gizmos.lua repeats Gate Beacon's local position; no way to read another object",P5B-160,package,open
 Extensibility,flaw,"Gizmo prints reach the Console on every pass (up to 16 lines each), so a printing gizmo repeats on each selection change",P5B-160,small,open
-Timeline and cinematics,not verified,"Record was tried in the window with injected clicks and typing only; gizmo drag, ground and paste were not driven there; no human walkthrough",P5B-161,small,open
+Timeline and cinematics,not verified,"Record was tried in the window with injected clicks and typing only; gizmo drag, ground and paste were not driven there; no human walkthrough",P5B-161,user,open
 Timeline and cinematics,left out,The Scene view shows no recording indicator besides the filled Record button in the Timeline pane,P5B-161,small,open
 Timeline and cinematics,not verified,"The sample's event value is logged by signal.lua, but no test reads that log line; the fifth argument is proven by a rot-behavior test",P5B-161,small,open
 Timeline and cinematics,flaw,The Number value row under Event Value has an empty label column (the field sits under the Event Value menu),P5B-161,small,open
@@ -451,3 +451,24 @@ Shaders,left out,"vertex_offset: colliders keep the rest shape; physics never se
 Shaders,left out,"vertex_offset: lighting uses the rest normal; no recomputed normals for moved vertices",P5B-159,package,open
 Shaders,flaw,"Until a moving material's shadow pipeline compiles on its worker, the shadow casts the rest shape",P5B-159,small,open
 Shaders,not verified,"vertex_offset occlusion padding has no unit test of its own; only the frustum pad is tested",P5B-159,small,open
+Rendering at scale,not verified,"Generated LOD quality is checked on made-up spheres, a sheet and the sample rock only; no look at a real art model or hard-edged asset",P5B-162,small,open
+Rendering at scale,flaw,"Simplifying is slow on big meshes (release: 1.3 s for three levels of 196k triangles) and shows no progress; it runs once per mesh and ratio on the assets thread",P5B-162,small,open
+Rendering at scale,flaw,"Hard-edged meshes (split normals at every corner) barely simplify: seams collapse only along themselves and box-like corners lock",P5B-162,package,open
+Rendering at scale,not verified,"Injected Ctrl+Z right after choosing LOD Count did not undo in ui_drive; Edit → Undo Model LODs did. Cause not found",P5B-162,small,open
+Rendering at scale,not verified,"The lods argument of asset_import_scale was not tried from a real AI client (claude -p); only editor and adapter tests",P5B-162,small,open
+Rendering at scale,left out,"Use Model LODs and placement fill at most the three generated levels and replace any hand-made list without asking",P5B-162,small,open
+Input,not verified,"Hold, Tap, Double Tap and processors were proved with supplied frames and the native accumulator in tests, not a real keyboard, stick or a human walkthrough",P5B-164,user,open
+Input,not verified,"The legacy flat step path (a runtime with no component world) gets neither processors nor interactions; whether a creator can still reach it was not checked",P5B-164,small,open
+Input,flaw,"At time scale 0 on_update stops, so a Hold that completes then is seen only by unscaled coroutines and Canvas events; its one-tick triggered is gone when updates resume",P5B-164,small,open
+Input,left out,"Project Settings action list shows no summary of an action's interaction or processors; Dead Zone Override starts at 0.15, not the project's current value",P5B-164,small,open
+Input,not verified,"behavior_action_set with interaction and processors was not tried from a real AI client (claude -p); only the editor command path and adapter validator were tested",P5B-164,small,open
+AI workflow,flaw,"stale_save_cannot_replace_a_later_publication_or_recreate_a_forgotten_record failed once on hosted Linux (PR 148) and passed on rerun; the cause was not found",P5B-159,small,open
+Editor shell,flaw,"Two component_recovery_tests hit a worker Timeout in a full gate at load average 13 and passed alone; the wait in recovery_ui.rs wait_idle has a fixed limit",P5B-162,small,open
+Particles and effects,left out,"Line and Trail Renderer textures, width curves, colour gradients, loops, end caps, corner vertices and HDR colours",P5B-163,package,open
+Particles and effects,left out,Scene view handles to drag Line Renderer points; points are edited as Inspector rows only,P5B-163,small,open
+Particles and effects,left out,Timeline keys and multi-object editing for Line and Trail Renderer fields,P5B-163,small,open
+Particles and effects,left out,Trail teleport detection: an object moved far in one tick draws one long trail segment,P5B-163,small,open
+Particles and effects,flaw,In Edit mode lines past the 256-ribbon limit are left out without a Console warning; only Play warns,P5B-163,small,open
+Particles and effects,flaw,"A trail samples its object once a fixed tick, so a fast curve shows straight segments between ticks",P5B-163,small,open
+Inspector,not verified,Particle System colour rows use the colour helper whose button rounded Line Renderer colours on draw (an Undo step on select); unchecked for particles,P5B-163,small,open
+Particles and effects,not verified,"The Inspector Camera Preview was not checked to draw lines; Scene and Game views were (ui_drive, injected events)",P5B-163,small,open

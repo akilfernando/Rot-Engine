@@ -278,6 +278,8 @@ pub fn component_type(component: &Component) -> &'static str {
         Component::Tilemap(_) => "tilemap",
         Component::Water(_) => "water",
         Component::Decal(_) => "decal",
+        Component::LineRenderer(_) => "line_renderer",
+        Component::TrailRenderer(_) => "trail_renderer",
         Component::ReflectionProbe(_) => "reflection_probe",
         Component::LightProbe(_) => "light_probe",
         Component::UiCanvas(_) => "ui_canvas",

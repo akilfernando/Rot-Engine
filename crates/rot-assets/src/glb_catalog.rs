@@ -179,7 +179,8 @@ fn old_single_sided_warning(info: &ModelInfo, name: &str) -> bool {
 }
 
 pub(super) fn read_accepted(root: &Path, info: &ModelInfo) -> Result<DecodedModel, AssetError> {
-    decode_generation(info, &verified_generation(root, info)?)
+    let cache = crate::cook_cache::CookCache(root);
+    decode_generation_cached(info, &verified_generation(root, info)?, Some(&cache))
 }
 
 pub(super) fn verified_generation(root: &Path, info: &ModelInfo) -> Result<Vec<u8>, AssetError> {
@@ -271,9 +272,20 @@ pub(super) fn apply_import_scale(
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) fn decode_generation(
     info: &ModelInfo,
     bytes: &[u8],
+) -> Result<DecodedModel, AssetError> {
+    decode_generation_cached(info, bytes, None)
+}
+
+/// Decode an accepted generation, reading generated LODs from `cache` when
+/// it holds them.
+pub(super) fn decode_generation_cached(
+    info: &ModelInfo,
+    bytes: &[u8],
+    cache: Option<&crate::cook_cache::CookCache<'_>>,
 ) -> Result<DecodedModel, AssetError> {
     // Old accepted catalogs recorded exact scalar-only warnings. Recreate
     // their original interpretation until a Refresh publishes the new one.
@@ -376,6 +388,7 @@ pub(super) fn decode_generation(
     )?;
     let mut decoded = decoded;
     apply_import_scale(&mut decoded, info.import_scale)?;
+    crate::glb_lod::apply_lods(&mut decoded, &info.lods, cache)?;
     if &decoded.info != info {
         return Err(error(format!(
             "model {:?} accepted GLB structure does not match its catalog",
@@ -472,6 +485,14 @@ impl Registry {
                     .all(|value| value.is_finite())
             }) {
                 return Err(error("invalid static model UV transform"));
+            }
+            crate::validate_lods(&model.lods)?;
+            if model.nodes.values().any(|node| {
+                node.lod_mesh_ids.len() > model.lods.len()
+                    || !node.lod_mesh_ids.is_empty()
+                        && (node.mesh_id.is_none() || node.skin.is_some())
+            }) {
+                return Err(error("invalid static model LOD catalog entry"));
             }
             for (resource, _) in model.resources() {
                 validate_id(resource)?;
@@ -649,6 +670,11 @@ impl AssetStore {
         let bytes = read_candidate(&self.root, source)?;
         let mut decoded = glb::decode(id, source, &bytes)?;
         apply_import_scale(&mut decoded, self.sidecar_import_scale(id, source)?)?;
+        crate::glb_lod::apply_lods(
+            &mut decoded,
+            &self.sidecar_lods(id, source)?,
+            Some(&crate::cook_cache::CookCache(&self.root)),
+        )?;
         if let Some(prior) = prior {
             // A new Import Scale moves every node by the same ratio.
             let ratio = ImportScale::factor(decoded.info.import_scale)
@@ -725,6 +751,18 @@ impl AssetStore {
             registry,
         } = candidate;
         let info = &decoded.info;
+        // Generated LODs a new setting leaves out are dropped with the old catalog.
+        let dropped: Vec<String> = self
+            .registry
+            .models
+            .get(&info.id)
+            .map(|old| {
+                old.resources()
+                    .filter(|(id, _)| !decoded.resources.contains_key(*id))
+                    .map(|(id, _)| id.to_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
         if digest(&read_candidate(&self.root, &info.source)?) != info.hash {
             return Err(error(
                 "GLB source changed during preparation; inspect and retry explicitly",
@@ -787,6 +825,10 @@ impl AssetStore {
                     let _ = fs::remove_file(generation_path(&directory, &old_hash));
                 }
             }
+        }
+        for id in dropped {
+            self.meshes.remove(&id);
+            self.textures.remove(&id);
         }
         Ok(self.install_model(decoded))
     }

@@ -653,6 +653,19 @@ fn build_host_table(
         })?,
     )?;
     host.raw_set(
+        "binding_names",
+        lua.create_function(|lua, action: LuaString| {
+            let snapshot = current_callback(lua)?;
+            let action = action.to_str()?;
+            let sources = snapshot
+                .input
+                .binding_view()
+                .and_then(|bindings| bindings.sources(action.as_ref()))
+                .ok_or_else(|| mlua::Error::runtime(format!("unknown input action '{action}'")))?;
+            lua.create_sequence_from(sources.into_iter().map(|source| source.name()))
+        })?,
+    )?;
+    host.raw_set(
         "capture_binding",
         lua.create_function(|lua, (action, slot): (LuaString, usize)| {
             let snapshot = current_callback(lua)?;
@@ -3009,6 +3022,7 @@ pub(super) struct CallbackSnapshot {
     audio: Option<CueContext>,
     audio_sources: Arc<crate::source_audio::SourceStates>,
     playing_particles: Option<Arc<BTreeSet<String>>>,
+    ribbon_states: Option<Arc<crate::particles::RibbonStates>>,
     sprite_states: Option<Arc<crate::sprite_animation::SpriteStates>>,
     two_bone_ik_weights: Arc<crate::two_bone_ik::Weights>,
     events: Option<Rc<RefCell<EventBus>>>,
@@ -3187,6 +3201,8 @@ pub(super) struct CallbackContext<'a> {
     pub(super) audio: Option<CueContext>,
     pub(super) audio_sources: Arc<crate::source_audio::SourceStates>,
     pub(super) playing_particles: Option<Arc<BTreeSet<String>>>,
+    /// Line points scripts set, as committed at the tick's start.
+    pub(super) ribbon_states: Option<Arc<crate::particles::RibbonStates>>,
     pub(super) sprite_states: Option<Arc<crate::sprite_animation::SpriteStates>>,
     /// Committed weights scripts gave Two Bone IK components.
     pub(super) two_bone_ik_weights: Arc<crate::two_bone_ik::Weights>,
@@ -3228,6 +3244,7 @@ impl CurrentCallback {
             audio: ctx.audio,
             audio_sources: ctx.audio_sources,
             playing_particles: ctx.playing_particles,
+            ribbon_states: ctx.ribbon_states,
             sprite_states: ctx.sprite_states,
             two_bone_ik_weights: ctx.two_bone_ik_weights,
             events: ctx.events,
@@ -3982,6 +3999,8 @@ impl UserData for ObjectHandle {
                             .transpose()
                     }
                     b"ParticleSystem" => particles::component(lua, &snapshot, owner, id),
+                    b"LineRenderer" => ribbons::line(lua, &snapshot, owner, id),
+                    b"TrailRenderer" => ribbons::trail(lua, &snapshot, owner, id),
                     b"SpriteRenderer" => sprites::component(lua, &snapshot, owner, id),
                     b"Tilemap" => tilemap::component(lua, &snapshot, owner, id),
                     b"NavArea" => nav_area::component(lua, &snapshot, owner, id),
@@ -4001,6 +4020,8 @@ impl UserData for ObjectHandle {
 
 #[path = "lua_particles.rs"]
 mod particles;
+#[path = "lua_ribbons.rs"]
+mod ribbons;
 
 #[path = "lua_camera_view.rs"]
 mod camera_view;

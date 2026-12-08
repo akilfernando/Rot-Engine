@@ -55,6 +55,8 @@ pub(super) mod component_game_ui;
 pub(super) mod component_navigation;
 #[path = "component_net_sync.rs"]
 pub(super) mod component_net_sync;
+#[path = "component_ribbons.rs"]
+pub(super) mod component_ribbons;
 #[path = "component_sequencer.rs"]
 pub(super) mod component_sequencer;
 #[cfg(target_os = "linux")]
@@ -164,6 +166,9 @@ pub(super) mod component_sensor;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_import_scale.rs"]
 pub(super) mod component_import_scale;
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_model_lods.rs"]
+pub(super) mod component_model_lods;
 #[cfg(target_os = "linux")]
 #[path = "component_project_uses.rs"]
 pub(super) mod component_project_uses;
@@ -617,6 +622,7 @@ pub(super) struct ComponentWorkspace {
     preview_world: Vec<DMat4>,
     component_markers: component_markers::Guides,
     particle_preview: component_particles::ScenePreview,
+    line_preview: component_ribbons::LinePreview,
     local_transform_copy: Option<Transform>,
     sequencer: component_sequencer::Sequencer,
     animation_preview: Option<component_animation_preview::AnimationPreview>,
@@ -890,6 +896,7 @@ impl ComponentWorkspace {
             preview_world,
             component_markers,
             particle_preview: Default::default(),
+            line_preview: Default::default(),
             local_transform_copy: None,
             sequencer: Default::default(),
             animation_preview: None,
@@ -4282,13 +4289,36 @@ impl ComponentWorkspace {
             }
             Some((object, *self.preview_world.get(index)?))
         });
-        self.particle_preview.draw(
+        let particles = self.particle_preview.draw(
             ui,
             &mut surface,
             particle_selection,
             authored.gravity,
             blocked,
         );
+        // Line Renderers show while editing, where a drag or a scrub puts them.
+        let lines = if editing {
+            let moved = self.transient_worlds(&self.preview_world);
+            let (parents, worlds) = (&self.parents, &self.preview_world);
+            self.line_preview.frame(
+                self.session.revision(),
+                authored,
+                |index| {
+                    std::iter::successors(Some(index), |&index| parents[index])
+                        .all(|index| authored.objects[index].enabled)
+                },
+                |index| {
+                    moved
+                        .get(&index)
+                        .or_else(|| worlds.get(index))
+                        .copied()
+                        .unwrap_or_default()
+                },
+            )
+        } else {
+            None
+        };
+        surface.set_preview_particles(component_ribbons::with_lines(particles, lines));
         let preview = if frame.is_some() {
             None
         } else {

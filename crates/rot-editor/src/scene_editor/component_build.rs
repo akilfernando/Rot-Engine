@@ -2687,6 +2687,8 @@ mod tests {
                 "start",
                 Some(ActionDefinition {
                     set: None,
+                    interaction: None,
+                    processors: Default::default(),
                     label: Some("Start".into()),
                     kind: ActionKind::Button {
                         keys: vec![InputKey::Enter],

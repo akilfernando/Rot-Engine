@@ -132,6 +132,32 @@ model again. If a scene or prefab cannot be read, the message is **Import
 Scale not changed:** with the file and the reason; fix or remove that file
 and try again. OBJ meshes have no offsets and update in place.
 
+## Generate LODs for a model
+
+Select a GLB, glTF or FBX model in **Assets** and set **LOD Count** below
+**Import Scale** to 1, 2 or 3. Rot makes that many lower-detail meshes for
+each mesh in the model. **LOD 1 Triangles** to **LOD 3 Triangles** set how
+much of the original each level keeps: 50%, 25% and 12.5% to start with.
+Each level keeps only vertices the model already has, so UVs, colours and
+seams stay where they were, and open edges and the bounding box do not
+move. A level that cannot get below 90% of the level before it is left
+out, with a warning under the model. Skinned meshes get no levels.
+
+The new meshes appear under the model as **LOD 1**, **LOD 2** and so on.
+Placing the model fills each **Mesh Renderer**'s **Level of Detail** list
+with them; for a renderer placed earlier, open **Level of Detail** and
+choose **Use Model LODs**. Both start the levels at Screen Heights of
+30%, 15% and 7%. These are starting values, not measured ones: adjust
+them while looking at the Scene view.
+
+A change re-imports only that model and is one step in **Edit → Undo**.
+Rot makes the meshes once and keeps them in the project's cache, so
+opening the project again does not make them again; a build includes
+the levels its scenes use. Setting **LOD Count** to 0 removes the
+meshes, and a renderer that still lists them uses the nearest level it
+has. `examples/content/auto-lod` places one rock near the camera and one
+far away.
+
 ## Move an asset to another folder
 
 Right-click an asset and choose **Move to Folder…**, then pick a folder.

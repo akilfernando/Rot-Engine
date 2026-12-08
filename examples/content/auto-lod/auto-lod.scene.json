@@ -1,0 +1,247 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "auto-lod",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            1.0,
+            6.0
+          ],
+          "rotation": [
+            -0.08,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.9,
+            -0.5,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.97,
+              0.9
+            ],
+            "intensity": 1.0,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "ground",
+        "name": "Ground",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -1.1,
+            -30.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            40.0,
+            0.2,
+            80.0
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.36,
+              0.4,
+              0.33,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "near-rock",
+        "name": "Near Rock",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.2,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.6,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "near-rock-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-d8e70782a23a7c3b2be1db4c82d809d49c47794ac69149cdb4df99bae486c3c7"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "lod_levels": [
+              {
+                "screen_height": 0.3,
+                "geometry": {
+                  "type": "imported",
+                  "asset": "glb-mesh-8dcbb9621d2985dd758ab3678bfbeea1c776bc5df497f41abbedbe042b551a64"
+                }
+              },
+              {
+                "screen_height": 0.15,
+                "geometry": {
+                  "type": "imported",
+                  "asset": "glb-mesh-feb080fa84b9b24fa11639c9b38380e53fb6d3c9550060c62f1a2dc3d37507d4"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "far-rock",
+        "name": "Far Rock",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.0,
+            0.0,
+            -60.0
+          ],
+          "rotation": [
+            0.0,
+            0.6,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "far-rock-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-d8e70782a23a7c3b2be1db4c82d809d49c47794ac69149cdb4df99bae486c3c7"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "lod_levels": [
+              {
+                "screen_height": 0.3,
+                "geometry": {
+                  "type": "imported",
+                  "asset": "glb-mesh-8dcbb9621d2985dd758ab3678bfbeea1c776bc5df497f41abbedbe042b551a64"
+                }
+              },
+              {
+                "screen_height": 0.15,
+                "geometry": {
+                  "type": "imported",
+                  "asset": "glb-mesh-feb080fa84b9b24fa11639c9b38380e53fb6d3c9550060c62f1a2dc3d37507d4"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.06,
+      0.08,
+      0.1
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.15
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

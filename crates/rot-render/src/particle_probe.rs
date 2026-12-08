@@ -726,3 +726,98 @@ fn bench_100k_particle_draw() {
         times[SAMPLES * 95 / 100] / 1000.0,
     );
 }
+
+#[test]
+#[ignore = "offscreen Vulkan Line Renderer and Trail Renderer ribbon readback"]
+fn ribbon_gpu_probe() {
+    use rot_scene::ribbon::{push_ribbon_system, LineRenderer, RibbonPoint, TrailRenderer};
+    let harness = Harness::new([256, 192], 1);
+    let background = [0, 137, 0];
+
+    // A three-point line, an upturned V, red and 0.2 wide, with no particles.
+    let line = LineRenderer {
+        points: vec![[-1.5, -0.8, 0.0], [0.0, 0.8, 0.0], [1.5, -0.8, 0.0]],
+        start_width: 0.2,
+        end_width: 0.2,
+        start_color: [1.0, 0.0, 0.0, 1.0],
+        end_color: [1.0, 0.0, 0.0, 1.0],
+        ..Default::default()
+    };
+    let mut points = Vec::new();
+    line.ribbon(&line.points, glam::Mat4::IDENTITY, &mut points);
+    let mut particles = ParticleFrame::default();
+    assert!(push_ribbon_system(
+        &mut particles,
+        None,
+        ParticleBlend::Alpha,
+        &points
+    ));
+    let mut scene = SceneDrawFrame::new(plain_scene(), None);
+    scene.set_particles(Some(Arc::new(particles)));
+    let image = harness.draw(&scene, &BTreeMap::new(), true);
+    assert_eq!(
+        harness.metrics.lock().unwrap().draw_calls,
+        1,
+        "a ribbon without particles is one draw"
+    );
+    let on = [
+        harness.pixel(&image, -0.75, 0.0),
+        harness.pixel(&image, 0.0, 0.75),
+        harness.pixel(&image, 0.75, 0.0),
+    ];
+    let off = [
+        harness.pixel(&image, 0.0, 0.0),
+        harness.pixel(&image, -0.75, 0.4),
+        harness.pixel(&image, 0.0, 1.1),
+        harness.pixel(&image, 1.8, 0.0),
+    ];
+    eprintln!("line: on {on:?} off {off:?}");
+    for pixel in on {
+        assert!(pixel[0] > 200 && pixel[1] < 40, "on the line: {pixel:?}");
+    }
+    for pixel in off {
+        assert_eq!(pixel, background, "beside the line");
+    }
+
+    // A trail two units long along +X, head at the right, styled by age as
+    // a Trail Renderer is: white, 0.4 wide at the head, clear and thin at
+    // the tail.
+    let trail = TrailRenderer {
+        time: 1.0,
+        start_width: 0.4,
+        end_width: 0.1,
+        ..Default::default()
+    };
+    let points: Vec<_> = (0..=8)
+        .map(|step| {
+            let age = f64::from(step) / 8.0;
+            let (width, color) = trail.style_at(age);
+            RibbonPoint {
+                position: glam::Vec3::new(1.0 - 2.0 * age as f32, 0.0, 0.0),
+                half_width: width * 0.5,
+                fade: 1.0,
+                color,
+            }
+        })
+        .collect();
+    let mut particles = ParticleFrame::default();
+    assert!(push_ribbon_system(
+        &mut particles,
+        None,
+        ParticleBlend::Alpha,
+        &points
+    ));
+    scene.set_particles(Some(Arc::new(particles)));
+    let image = harness.draw(&scene, &BTreeMap::new(), true);
+    let head = harness.pixel(&image, 0.85, 0.0);
+    let middle = harness.pixel(&image, 0.0, 0.0);
+    let tail = harness.pixel(&image, -0.85, 0.0);
+    let beside_head = harness.pixel(&image, 0.85, 0.35);
+    eprintln!("trail: head {head:?} middle {middle:?} tail {tail:?} beside {beside_head:?}");
+    assert!(head[0] > 200, "bright at the head: {head:?}");
+    assert!(
+        tail[0] + 60 < middle[0] && middle[0] + 30 < head[0],
+        "dimmer towards the tail: {head:?} {middle:?} {tail:?}"
+    );
+    assert_eq!(beside_head, background, "the ribbon is its width");
+}

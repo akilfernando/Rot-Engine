@@ -104,6 +104,7 @@ fn metadata(id: String) -> Metadata {
         texture_filter: Default::default(),
         texture_edges: Default::default(),
         import_scale: None,
+        lods: Vec::new(),
     }
 }
 
@@ -115,7 +116,8 @@ fn material_metadata(entries: &[Metadata]) -> Result<&Metadata, AssetError> {
                 && entry.sound_load_type.is_none()
                 && entry.sound_encoding.is_preserve()
                 && entry.texture_settings().is_default()
-                && entry.import_scale.is_none() =>
+                && entry.import_scale.is_none()
+                && entry.lods.is_empty() =>
         {
             Ok(entry)
         }

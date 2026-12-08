@@ -406,6 +406,7 @@ impl ComponentWorld {
     fn publish_particles(
         &mut self,
         frame: &mut rot_scene::SceneDrawFrame,
+        logs: &mut Vec<crate::ScriptLog>,
         dt: f64,
         commands: &[particles::Command],
         sprite_commands: &[sprite_animation::Command],
@@ -448,6 +449,15 @@ impl ComponentWorld {
             commands,
             physics.is_some().then_some(&collide),
         ));
+        if let Some(message) = self.particles.take_warning() {
+            logs.push(crate::ScriptLog {
+                binding_id: String::new(),
+                object_id: String::new(),
+                level: crate::ScriptLogLevel::Warning,
+                message,
+                location: None,
+            });
+        }
     }
 
     fn query_snapshot(&self) -> ComponentQueryInput {
@@ -1968,6 +1978,8 @@ impl Engine {
                     | Component::AudioListener
                     | Component::AudioReverbZone(_)
                     | Component::ParticleSystem(_)
+                    | Component::LineRenderer(_)
+                    | Component::TrailRenderer(_)
                     | Component::SpriteRenderer(_)
                     | Component::ReflectionProbe(_)
                     | Component::LightProbe(_)
@@ -2458,7 +2470,13 @@ impl Engine {
         }
         runtime.script_logs.clear();
         runtime.commit_revision = next_commit;
-        world_mut.publish_particles(&mut runtime.draw_frame, 0.0, &[], &[]);
+        world_mut.publish_particles(
+            &mut runtime.draw_frame,
+            &mut runtime.script_logs,
+            0.0,
+            &[],
+            &[],
+        );
         runtime
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
@@ -2685,6 +2703,7 @@ impl Engine {
                 queries: &queries,
                 audio_sources: Arc::clone(&runtime.source_audio.states),
                 playing_particles: world.particles.playing(),
+                ribbon_states: world.particles.ribbon_states(),
                 sprite_states: world.sprites.states(),
                 two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                 nav: Arc::clone(&world.nav.states),
@@ -2970,6 +2989,7 @@ impl Engine {
             .expect("component reload")
             .publish_particles(
                 &mut runtime.draw_frame,
+                &mut runtime.script_logs,
                 0.0,
                 particle_commands,
                 writes
@@ -3492,6 +3512,7 @@ impl Engine {
                             .expect("component callbacks can run queries"),
                         audio_sources: Arc::default(),
                         playing_particles: particles.playing(),
+                        ribbon_states: particles.ribbon_states(),
                         sprite_states: sprites.states(),
                         two_bone_ik_weights: Arc::default(),
                         nav: Arc::default(),
@@ -3764,6 +3785,7 @@ impl Engine {
             input_bindings,
             binding_command,
             control_sets: Default::default(),
+            interactions: Default::default(),
             rumble_command: None,
             gamepad_connected,
             component_world: Some(ComponentWorld {
@@ -3951,6 +3973,7 @@ impl Engine {
             );
             world.publish_particles(
                 &mut runtime.draw_frame,
+                &mut runtime.script_logs,
                 0.0,
                 reset_writes
                     .as_ref()
@@ -4026,24 +4049,29 @@ impl Engine {
             |change| Arc::clone(&change.bindings),
         );
         let mut control_sets = runtime.control_sets.clone();
-        let validated = Rc::new(
-            control_sets.filter(
-                input
-                    .validate_against(runtime.input_bindings.actions())
-                    .map_err(|error| {
-                        diag(
-                            DiagnosticCode::InvalidInput,
-                            Phase::Setup,
-                            &error.to_string(),
-                        )
-                    })?
-                    .with_mouse_position(mouse_position)
-                    .with_mouse_motion(devices.mouse_motion)
-                    .with_game_screen(devices.game_screen)
-                    .with_devices(Arc::clone(&binding_view), devices.gamepad_connected),
-                runtime.input_bindings.actions(),
-            ),
-        );
+        let mut interactions = runtime.interactions.clone();
+        let actions = runtime.input_bindings.actions();
+        let mut taken = input
+            .validate_against(actions)
+            .map_err(|error| {
+                diag(
+                    DiagnosticCode::InvalidInput,
+                    Phase::Setup,
+                    &error.to_string(),
+                )
+            })?
+            .with_mouse_position(mouse_position)
+            .with_mouse_motion(devices.mouse_motion)
+            .with_game_screen(devices.game_screen)
+            .with_devices(Arc::clone(&binding_view), devices.gamepad_connected);
+        // Processors shape the recorded values once, before control sets.
+        taken.apply_processors(actions);
+        let validated = Rc::new(interactions.step(
+            control_sets.filter(taken, actions),
+            actions,
+            unscaled_dt,
+            advance,
+        ));
         let next = runtime.tick.checked_add(1).ok_or_else(|| {
             diag(
                 DiagnosticCode::TickExhausted,
@@ -4083,7 +4111,13 @@ impl Engine {
             if let Some(presentation) = presentation {
                 presentation.commit(&mut runtime.draw_frame, world_mut, None);
             }
-            world_mut.publish_particles(&mut runtime.draw_frame, dt, &[], &[]);
+            world_mut.publish_particles(
+                &mut runtime.draw_frame,
+                &mut runtime.script_logs,
+                dt,
+                &[],
+                &[],
+            );
             world_mut.publish_shakes(
                 &mut runtime.draw_frame,
                 &[],
@@ -4203,7 +4237,13 @@ impl Engine {
             if let Some(presentation) = presentation {
                 presentation.commit(&mut runtime.draw_frame, world_mut, None);
             }
-            world_mut.publish_particles(&mut runtime.draw_frame, dt, &[], &[]);
+            world_mut.publish_particles(
+                &mut runtime.draw_frame,
+                &mut runtime.script_logs,
+                dt,
+                &[],
+                &[],
+            );
             world_mut.publish_shakes(
                 &mut runtime.draw_frame,
                 &[],
@@ -4555,6 +4595,7 @@ impl Engine {
                         .expect("component callbacks can run queries"),
                     audio_sources: Arc::clone(&runtime.source_audio.states),
                     playing_particles: world.particles.playing(),
+                    ribbon_states: world.particles.ribbon_states(),
                     sprite_states: world.sprites.states(),
                     two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                     nav: Arc::clone(&world.nav.states),
@@ -5802,6 +5843,7 @@ impl Engine {
         }
         world_mut.publish_particles(
             &mut runtime.draw_frame,
+            &mut runtime.script_logs,
             elapsed,
             writes
                 .as_ref()
@@ -5934,6 +5976,7 @@ impl Engine {
             control_sets.commit(stage, runtime.input_bindings.actions());
         }
         runtime.control_sets = control_sets;
+        runtime.interactions = interactions;
         if rumble.is_some() {
             runtime.rumble_command = rumble;
         }
@@ -6216,6 +6259,8 @@ mod tests {
             "slide".into(),
             ActionDefinition {
                 set: None,
+                interaction: None,
+                processors: Default::default(),
                 label: None,
                 kind: ActionKind::Button {
                     keys: Vec::new(),
@@ -8610,6 +8655,8 @@ mod tests {
             "step_right".into(),
             ActionDefinition {
                 set: None,
+                interaction: None,
+                processors: Default::default(),
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::ArrowRight],

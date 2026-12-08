@@ -175,6 +175,110 @@ pub fn punctual_glb(edit: impl FnOnce(&mut serde_json::Value)) -> Vec<u8> {
     pack_glb(&document, &template[28 + json_length..])
 }
 
+/// `Ball`, a smooth UV sphere of `rings` by `segments` with a UV seam, and
+/// `Tag`, one triangle beside it. Neither is skinned.
+pub fn sphere_glb(rings: usize, segments: usize) -> Vec<u8> {
+    sphere_model(rings, segments, true)
+}
+
+/// `Ball` alone: the model of the `auto-lod` sample.
+pub fn smooth_sphere_glb(rings: usize, segments: usize) -> Vec<u8> {
+    sphere_model(rings, segments, false)
+}
+
+fn sphere_model(rings: usize, segments: usize, tag: bool) -> Vec<u8> {
+    let mut positions: Vec<f32> = Vec::new();
+    let mut uvs: Vec<f32> = Vec::new();
+    let mut push = |p: [f32; 3], uv: [f32; 2]| {
+        positions.extend(p);
+        uvs.extend(uv);
+        (positions.len() / 3 - 1) as u32
+    };
+    let top = push([0.0, 1.0, 0.0], [0.5, 0.0]);
+    for ring in 1..rings {
+        let theta = std::f32::consts::PI * ring as f32 / rings as f32;
+        for column in 0..=segments {
+            let phi = std::f32::consts::TAU * (column % segments) as f32 / segments as f32;
+            push(
+                [
+                    theta.sin() * phi.cos(),
+                    theta.cos(),
+                    theta.sin() * phi.sin(),
+                ],
+                [column as f32 / segments as f32, ring as f32 / rings as f32],
+            );
+        }
+    }
+    let bottom = push([0.0, -1.0, 0.0], [0.5, 1.0]);
+    let at = |ring: usize, column: usize| (1 + ring * (segments + 1) + column) as u32;
+    let mut indices: Vec<u32> = Vec::new();
+    for column in 0..segments {
+        indices.extend([top, at(0, column + 1), at(0, column)]);
+        for ring in 0..rings - 2 {
+            let (a, b) = (at(ring, column), at(ring, column + 1));
+            let (c, d) = (at(ring + 1, column), at(ring + 1, column + 1));
+            indices.extend([a, b, d, a, d, c]);
+        }
+        indices.extend([bottom, at(rings - 2, column), at(rings - 2, column + 1)]);
+    }
+    let count = positions.len() / 3;
+    let normals: Vec<f32> = positions
+        .chunks(3)
+        .flat_map(|p| {
+            let length = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+            [p[0] / length, p[1] / length, p[2] / length]
+        })
+        .collect();
+    let mut bin: Vec<u8> = Vec::new();
+    let mut view = |bytes: Vec<u8>| {
+        let offset = bin.len();
+        let length = bytes.len();
+        bin.extend(bytes);
+        json!({"buffer":0,"byteOffset":offset,"byteLength":length})
+    };
+    let floats = |values: &[f32]| values.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let views = vec![
+        view(floats(&positions)),
+        view(floats(&normals)),
+        view(floats(&uvs)),
+        view(indices.iter().flat_map(|i| i.to_le_bytes()).collect()),
+        view(floats(&[0., 0., 0., 0.2, 0., 0., 0., 0.2, 0.])),
+    ];
+    let mut document = json!({
+        "asset":{"version":"2.0"},
+        "scenes":[{"nodes":[0,1]}],
+        "nodes":[
+            {"name":"Ball","mesh":0},
+            {"name":"Tag","mesh":1,"translation":[2,0,0]},
+        ],
+        "meshes":[
+            {"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]},
+            {"primitives":[{"attributes":{"POSITION":4},"material":0}]},
+        ],
+        "materials":[{"name":"Paint","pbrMetallicRoughness":{"metallicFactor":0,"roughnessFactor":0.6}}],
+        "buffers":[{"byteLength":bin.len()}],
+        "bufferViews":views,
+        "accessors":[
+            {"bufferView":0,"componentType":5126,"count":count,"type":"VEC3",
+             "min":[-1,-1,-1],"max":[1,1,1]},
+            {"bufferView":1,"componentType":5126,"count":count,"type":"VEC3"},
+            {"bufferView":2,"componentType":5126,"count":count,"type":"VEC2"},
+            {"bufferView":3,"componentType":5125,"count":indices.len(),"type":"SCALAR"},
+            {"bufferView":4,"componentType":5126,"count":3,"type":"VEC3"},
+        ],
+    });
+    if !tag {
+        document["scenes"][0]["nodes"] = json!([0]);
+        document["nodes"].as_array_mut().unwrap().pop();
+        document["meshes"].as_array_mut().unwrap().pop();
+        document["accessors"].as_array_mut().unwrap().pop();
+        document["bufferViews"].as_array_mut().unwrap().pop();
+        bin.truncate(bin.len() - 36);
+        document["buffers"][0]["byteLength"] = json!(bin.len());
+    }
+    pack_glb(&document, &bin)
+}
+
 pub(crate) fn pack_glb(document: &serde_json::Value, bin: &[u8]) -> Vec<u8> {
     let mut document = serde_json::to_vec(document).expect("fixture JSON");
     document.resize(document.len().next_multiple_of(4), b' ');

@@ -90,6 +90,7 @@ pub mod net_sync;
 pub mod particles;
 pub mod post_effects;
 pub mod quality;
+pub mod ribbon;
 pub mod shadows;
 pub use shadows::{
     validate_shadow_distance, CastShadows, ShadowCastRows, SHADOW_DISTANCE_RANGE,
@@ -6275,6 +6276,8 @@ mod tests {
         use input::{ActionDefinition, ActionKind, InputKey};
         let action = ActionDefinition {
             set: None,
+            interaction: None,
+            processors: Default::default(),
             label: Some("Traverse".into()),
             kind: ActionKind::Axis1d {
                 negative: vec![InputKey::ArrowLeft],
@@ -6390,6 +6393,8 @@ mod tests {
                     &format!("action-{n}"),
                     Some(input::ActionDefinition {
                         set: None,
+                        interaction: None,
+                        processors: Default::default(),
                         label: Some("a".repeat(128)),
                         ..input::ActionDefinition::default()
                     }),

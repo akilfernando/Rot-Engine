@@ -1361,6 +1361,8 @@ impl ComponentDrawPlan {
                     | Component::AudioSource(_)
                     | Component::AudioListener
                     | Component::ParticleSystem(_)
+                    | Component::LineRenderer(_)
+                    | Component::TrailRenderer(_)
                     | Component::UiCanvas(_)
                     | Component::UiRect(_)
                     | Component::UiText(_)

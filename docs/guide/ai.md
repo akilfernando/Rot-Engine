@@ -191,7 +191,10 @@ For Mesh Renderer LODs, inspect the component and use
 `scene_components_edit` to replace its ordered `lod_levels` array. Each
 entry contains `geometry` and a descending `screen_height` fraction in
 `(0, 1]`. Include the inspected asset revision when adding a new
-imported mesh reference.
+imported mesh reference. To generate LOD meshes for a model, send
+`asset_import_scale` with `lods`, for example `[0.5, 0.25]` (`[]` removes
+them); `asset_inspect` then lists each mesh's `lod_mesh_ids` under
+`mesh_lods`, ready for `lod_levels`.
 
 To edit shipping settings, read `project_player` from the first
 `scene_inspect` page. Discover `project_player_edit` through `rot_tools`.

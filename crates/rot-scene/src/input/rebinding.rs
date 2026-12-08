@@ -70,6 +70,36 @@ impl BindingSource {
             Self::MouseMotion => "mouse:motion".into(),
         }
     }
+
+    /// The name a game shows for this source, such as "Space", "Left Mouse"
+    /// or "Gamepad South". English only.
+    pub fn name(self) -> String {
+        match self {
+            Self::Key(key)
+            | Self::NegativeKey(key)
+            | Self::PositiveKey(key)
+            | Self::UpKey(key)
+            | Self::DownKey(key)
+            | Self::LeftKey(key)
+            | Self::RightKey(key) => key.logical_name().into(),
+            Self::MouseButton(button) => match button {
+                MouseButton::Left => "Left Mouse",
+                MouseButton::Right => "Right Mouse",
+                MouseButton::Middle => "Middle Mouse",
+            }
+            .into(),
+            Self::MouseAxis(axis) => match axis {
+                MouseAxis::X => "Mouse X",
+                MouseAxis::Y => "Mouse Y",
+                MouseAxis::Scroll => "Scroll Wheel",
+            }
+            .into(),
+            Self::GamepadButton(button) => format!("Gamepad {}", button.label()),
+            Self::GamepadAxis(axis) => axis.label().into(),
+            Self::GamepadStick(stick) => stick.label().into(),
+            Self::MouseMotion => "Mouse".into(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -247,9 +277,8 @@ impl SessionBindings {
         actions.insert(
             action.to_owned(),
             super::ActionDefinition {
-                set: saved.authored.set.clone(),
                 kind,
-                label: saved.authored.label,
+                ..saved.authored
             },
         );
         if super::validate_action_map(&actions).is_ok() {

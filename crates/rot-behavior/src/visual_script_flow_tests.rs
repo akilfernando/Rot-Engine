@@ -111,6 +111,43 @@ fn button_events_fire_once_per_press_and_release_from_every_device_and_replay() 
 }
 
 #[test]
+fn button_triggered_fires_once_when_a_hold_completes() {
+    let mut scene = empty_component_scene("hold");
+    scene.objects.push(simple_object("subject", None));
+    scene.actions = serde_json::from_value(json!({
+        "charge": {"kind":{"type":"button","keys":["space"]},
+                   "interaction":{"type":"hold","seconds":0.1}}
+    }))
+    .unwrap();
+    attach_visual(
+        &mut scene,
+        "subject",
+        r#"{ "events": [
+            { "on": "button_triggered", "action": "charge", "actions": [{ "do": "move", "by": [1, 0, 0], "per_second": false }] }
+        ] }"#,
+    );
+    let mut input = KeyEventAccumulator::new(scene.actions.clone()).unwrap();
+    let mut frames = Vec::new();
+    let mut positions = Vec::new();
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    for tick in 1..=20 {
+        if tick == 1 {
+            input.key_event(InputKey::Space, true);
+        }
+        let frame = input.take_snapshot().into_frame();
+        engine.step_with_input(&mut runtime, &frame).unwrap();
+        frames.push(frame);
+        positions.push(runtime.object_translation("subject").unwrap()[0]);
+    }
+    // Six ticks of 1/60 s after the press: once, at tick 7, while held.
+    assert_eq!(positions[5], 0.0);
+    assert_eq!(positions[6], 1.0);
+    assert_eq!(positions[19], 1.0);
+    assert_eq!(run(&scene, &frames), [1.0, 0.0, 0.0]);
+}
+
+#[test]
 fn button_events_respect_control_sets() {
     let mut scene = button_scene(json!({
         "jump": {"set":"walk","kind":{"type":"button","keys":["space"]}}

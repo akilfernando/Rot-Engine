@@ -637,7 +637,8 @@ Give each additional level a lower percentage than the one before it.
 Scene, Game and builds choose a level for each view. The renderer uses a
 nearby available level if an alternate is missing. Colliders keep using
 the original geometry. Renderers with an enabled **Skin** also keep the
-base geometry at every distance.
+base geometry at every distance. A model can make its own lower-detail
+meshes: see [Generate LODs for a model](assets.md#generate-lods-for-a-model).
 
 ## Compare occlusion culling
 

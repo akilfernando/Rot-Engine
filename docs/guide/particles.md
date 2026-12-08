@@ -75,6 +75,42 @@ Python standard library.
    game. Temporary changes made in **Play Values** can be applied to the
    scene from the Inspector.
 
+## Draw lines and trails
+
+A **Line Renderer** draws a ribbon through a list of points, such as a beam,
+a rope or a path. A **Trail Renderer** leaves a ribbon behind a moving
+object. Both always face the camera, are untextured, and draw with other
+blended surfaces in Alpha or Additive **Blend**. The
+[ribbons sample](../../examples/content/ribbons/ribbons.scene.json) has a
+beam between two posts that a script retargets, and a runner on a script
+path with a trail.
+
+1. Select an object and choose **Add Component → Line Renderer**. Under
+   **Points**, each row is one point in the object's space; **Add Point**
+   adds one past the last and **Remove Point** removes the last. A line
+   holds 2 to 256 points. With **Use World Space** on, the points are world
+   positions and stay put when the object moves.
+2. **Start Width** and **Start Color** apply at the first point and **End
+   Width** and **End Color** at the last. Between them the line blends by
+   distance along it. The Scene and Game views show the line while you
+   edit.
+3. For a trail, choose **Add Component → Trail Renderer** on the object
+   that moves. **Time** is how many seconds a point stays on the trail.
+   **Start Width** and **Start Color** apply at the object, and **End
+   Width** and **End Color** at the tail. The default fades to clear and
+   narrows to nothing. Trails draw only in Play. When the object stops,
+   its trail shortens to nothing; turn **Emitting** off to let it do so
+   while the object moves.
+
+A script can move a line's points in Play with the
+[Line Renderer API](../LUA-API.md#line-renderer):
+
+```lua
+local beam = host.self:component("LineRenderer")
+-- Move the second point; the change lasts until Play stops.
+beam:set_point(2, {0, 3, 4})
+```
+
 ## Emit from a script
 
 A [Script](scripting.md) can play, stop or emit particles through the
@@ -99,3 +135,7 @@ landing_dust:emit(14)
 - Up to 4,096 particles of one system carry a trail at once; particles
   emitted while all are in use draw without one.
 - **Color over Lifetime** holds two to four keys.
+- A scene draws at most 256 Line and Trail Renderers, the first in the
+  scene's object order; the Console says how many more were left out.
+- Lines and trails have no texture, width curve, colour gradient or end
+  caps.

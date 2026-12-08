@@ -527,6 +527,8 @@ fn add_look_actions(scene: &mut ComponentScene) {
     use rot_scene::input::{ActionDefinition, ActionKind};
     let axis = || ActionDefinition {
         set: None,
+        interaction: None,
+        processors: Default::default(),
         label: None,
         kind: ActionKind::Axis1d {
             negative: Vec::new(),
@@ -542,6 +544,8 @@ fn add_look_actions(scene: &mut ComponentScene) {
         "jump".into(),
         ActionDefinition {
             set: None,
+            interaction: None,
+            processors: Default::default(),
             label: None,
             kind: ActionKind::Button {
                 keys: Vec::new(),
@@ -2937,4 +2941,84 @@ fn animator_additive_layer_reference_time_commits_one_step_and_saves() {
         1,
         "{saved}"
     );
+}
+
+#[test]
+fn line_points_and_widths_commit_one_undo_step_per_edit() {
+    let mut rig = Rig::new(|scene| {
+        scene.objects[0]
+            .components
+            .push(AddComponent::LineRenderer.instance("beam".into()));
+    });
+    let line = |rig: &Rig| match &rig.editor.session.scene().objects[0].components[0].kind {
+        Component::LineRenderer(line) => line.clone(),
+        _ => unreachable!(),
+    };
+    let press = |rig: &mut Rig, field: Text| {
+        let id = component_field::test_field(&rig.ctx, field)
+            .unwrap_or_else(|| panic!("Missing {}", field.plain()));
+        rig.ctx.memory_mut(|memory| memory.request_focus(id));
+        rig.frame(vec![]);
+        rig.key(egui::Key::Enter);
+        rig.frame(vec![]);
+    };
+    let mut history = vec![rig.editor.session.scene().clone()];
+    press(&mut rig, Text::LineAddPoint);
+    assert_eq!(
+        line(&rig).points,
+        [[0.0; 3], [0.0, 0.0, 1.0], [0.0, 0.0, 2.0]]
+    );
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+    history.push(rig.editor.session.scene().clone());
+    press(&mut rig, Text::LineRemovePoint);
+    assert_eq!(line(&rig).points.len(), 2);
+    assert_eq!(rig.editor.session.history_position(), (2, 2));
+    history.push(rig.editor.session.scene().clone());
+    rig.type_in(Text::RibbonEndWidth, "0.1");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(line(&rig).end_width, 0.1);
+    assert_eq!(rig.editor.session.history_position(), (3, 3));
+    // Two points is the fewest: Remove Point does nothing.
+    press(&mut rig, Text::LineRemovePoint);
+    assert_eq!(line(&rig).points.len(), 2);
+    assert_eq!(rig.editor.session.history_position(), (3, 3));
+    while let Some(expected) = history.pop() {
+        rig.editor.command(Action::Undo);
+        assert_eq!(rig.editor.session.scene(), &expected);
+    }
+}
+
+#[test]
+fn showing_line_and_trail_cards_changes_nothing() {
+    let line = rot_scene::ribbon::LineRenderer {
+        points: vec![[-4.0, 2.0, -2.0], [4.0, 2.0, -2.0]],
+        use_world_space: true,
+        start_width: 0.15,
+        end_width: 0.05,
+        start_color: [0.3, 0.85, 1.0, 1.0],
+        end_color: [0.6, 0.4, 1.0, 1.0],
+        blend: rot_scene::particles::ParticleBlend::Additive,
+    };
+    let mut rig = Rig::new(|scene| {
+        scene.objects[0].components.push(ComponentInstance {
+            id: "beam".into(),
+            enabled: true,
+            kind: Component::LineRenderer(line.clone()),
+        });
+        scene.objects[0].components.push(ComponentInstance {
+            id: "trail".into(),
+            enabled: true,
+            kind: Component::TrailRenderer(rot_scene::ribbon::TrailRenderer {
+                start_color: [1.0, 0.75, 0.3, 1.0],
+                end_color: [1.0, 0.3, 0.1, 0.0],
+                ..Default::default()
+            }),
+        });
+    });
+    for _ in 0..5 {
+        rig.frame(vec![]);
+    }
+    assert_eq!(rig.editor.session.history_position(), (0, 0));
+    assert_eq!(rig.editor.session.revision(), 0);
 }

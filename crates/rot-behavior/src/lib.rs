@@ -112,6 +112,7 @@ mod script_properties;
 pub use script_properties::inspect_script_properties;
 mod ai_controller;
 mod control_sets;
+mod interactions;
 pub mod nav_preview;
 mod navigation;
 mod net_spawn;
@@ -370,6 +371,7 @@ pub struct Runtime {
     input_bindings: Arc<SessionBindings>,
     binding_command: Option<BindingCommand>,
     control_sets: control_sets::ControlSets,
+    interactions: interactions::Interactions,
     rumble_command: Option<rot_scene::input::RumbleCommand>,
     gamepad_connected: bool,
 }
@@ -1431,6 +1433,7 @@ impl Engine {
             input_bindings: Arc::new(SessionBindings::new(authoring.actions.clone())),
             binding_command: None,
             control_sets: Default::default(),
+            interactions: Default::default(),
             rumble_command: None,
             gamepad_connected: false,
             authoring: Arc::new(authoring.clone()),
@@ -2342,6 +2345,16 @@ fn action_button(
             copied.raw_set("held", state.held)?;
             copied.raw_set("pressed", state.pressed)?;
             copied.raw_set("released", state.released)?;
+            // A plain button triggers at its press.
+            let reading = frame.interaction(id.as_ref());
+            copied.raw_set(
+                "triggered",
+                reading.map_or(state.pressed, |reading| reading.triggered),
+            )?;
+            copied.raw_set(
+                "progress",
+                reading.map_or(0.0, |reading| f64::from(reading.progress)),
+            )?;
             Ok(copied)
         }
         Some(ActionValue::Axis1d { .. }) => Err(mlua::Error::runtime(format!(
@@ -2936,6 +2949,8 @@ mod input_tests {
             "move".into(),
             ActionDefinition {
                 set: None,
+                interaction: None,
+                processors: Default::default(),
                 label: None,
                 kind: ActionKind::Axis1d {
                     negative: Vec::new(),

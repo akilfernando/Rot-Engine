@@ -3,10 +3,14 @@
 //! This module has no UI, clock, thread or render-scene state. Hosts decide
 //! whether an event belongs to gameplay and when a tick admits a snapshot.
 
+mod action_options;
+pub use action_options::*;
 mod gamepad;
 pub use gamepad::*;
 mod rebinding;
 pub use rebinding::*;
+#[cfg(test)]
+mod action_options_tests;
 #[cfg(test)]
 mod axis2d_tests;
 #[cfg(test)]
@@ -38,6 +42,12 @@ pub struct ActionDefinition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub set: Option<String>,
     pub kind: ActionKind,
+    /// Button only: Hold, Tap or Double Tap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interaction: Option<ActionInteraction>,
+    /// Axis and 2D Axis only: invert, scale and a dead zone.
+    #[serde(default, skip_serializing_if = "ActionProcessors::is_default")]
+    pub processors: ActionProcessors,
 }
 
 /// Keep persisted identity hashes stable for a Left Mouse binding saved before
@@ -58,7 +68,11 @@ impl Serialize for ActionIdentity<'_> {
         else {
             return self.0.serialize(serializer);
         };
-        if mouse_buttons.as_slice() != [MouseButton::Left] || !gamepad_buttons.is_empty() {
+        if mouse_buttons.as_slice() != [MouseButton::Left]
+            || !gamepad_buttons.is_empty()
+            || self.0.interaction.is_some()
+            || !self.0.processors.is_default()
+        {
             return self.0.serialize(serializer);
         }
         #[derive(Serialize)]
@@ -448,6 +462,7 @@ pub fn validate_action_map(actions: &ActionMap) -> Result<(), SceneError> {
     for (id, action) in actions {
         validate_id(id)?;
         validate_name(action.label.as_deref())?;
+        validate_options(id, action)?;
         if let Some(set) = &action.set {
             validate_id(set).map_err(|_| {
                 SceneError::Invalid(format!(
@@ -773,6 +788,7 @@ impl ActionFrame {
             binding_view: None,
             gamepad_connected: false,
             game_screen: None,
+            interactions: BTreeMap::new(),
             values: actions
                 .iter()
                 .map(|(id, definition)| {
@@ -804,6 +820,9 @@ pub struct ValidatedActionFrame {
     gamepad_connected: bool,
     /// The Game view's size in physical pixels, when a window shows it.
     game_screen: Option<[u32; 2]>,
+    /// What each action with an interaction reports this tick. Derived by
+    /// the runtime from the button states, so never serialized.
+    interactions: BTreeMap<String, InteractionReading>,
 }
 
 impl Serialize for ValidatedActionFrame {
@@ -857,6 +876,37 @@ impl ValidatedActionFrame {
         }
     }
 
+    /// Invert and scale each axis action with processors. The runtime calls
+    /// this once when a tick takes its frame, after validation, so recorded
+    /// input keeps the values the devices gave.
+    pub fn apply_processors(&mut self, actions: &ActionMap) {
+        for (id, action) in actions {
+            if action.processors.is_default() {
+                continue;
+            }
+            let [fx, fy] = action.processors.factors();
+            match self.values.get_mut(id) {
+                Some(ActionValue::Axis1d { value }) => *value *= fx,
+                Some(ActionValue::Axis2d { x, y }) => {
+                    *x *= fx;
+                    *y *= fy;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Attach what each action's interaction reports this tick.
+    pub fn with_interactions(mut self, readings: BTreeMap<String, InteractionReading>) -> Self {
+        self.interactions = readings;
+        self
+    }
+
+    /// The interaction reading of an action that has an interaction.
+    pub fn interaction(&self, id: &str) -> Option<InteractionReading> {
+        self.interactions.get(id).copied()
+    }
+
     /// Raw keyboard state this tick; empty for frames that carry none.
     pub fn raw_keys(&self) -> KeyStates {
         self.raw_keys
@@ -898,15 +948,18 @@ impl ValidatedActionFrame {
     /// a distance this tick, where the rest is a rate. Zero when the action
     /// binds no mouse axis or the frame carries no movement.
     pub fn mouse_part(&self, id: &str) -> f64 {
-        let Some(ActionKind::Axis1d {
-            mouse: Some(axis),
-            sensitivity,
-            ..
-        }) = self
+        let Some((
+            ActionKind::Axis1d {
+                mouse: Some(axis),
+                sensitivity,
+                ..
+            },
+            processors,
+        )) = self
             .binding_view
             .as_ref()
             .and_then(|bindings| bindings.actions().get(id))
-            .map(|definition| &definition.kind)
+            .map(|definition| (&definition.kind, &definition.processors))
         else {
             return 0.0;
         };
@@ -915,7 +968,9 @@ impl ValidatedActionFrame {
             MouseAxis::Y => self.mouse_motion[1],
             MouseAxis::Scroll => self.mouse_motion[2],
         };
-        raw * f64::from(*sensitivity)
+        // The same factor as the whole value, so the rate and distance
+        // parts still add up to it.
+        raw * f64::from(*sensitivity) * processors.factors()[0]
     }
 
     pub fn with_devices(
@@ -1343,6 +1398,13 @@ impl KeyEventAccumulator {
             .actions()
             .iter()
             .map(|(id, action)| {
+                // A per-action dead zone replaces the project's.
+                let settings = action
+                    .processors
+                    .dead_zone
+                    .map_or(self.settings, |gamepad_dead_zone| InputSettings {
+                        gamepad_dead_zone,
+                    });
                 let value = match &action.kind {
                     ActionKind::Button {
                         keys,
@@ -1378,8 +1440,7 @@ impl KeyEventAccumulator {
                             f64::from(i8::from(held(positive)) - i8::from(held(negative)));
                         if let Some(axis) = gamepad {
                             if !self.axes_suppressed[*axis as usize] {
-                                let pad =
-                                    self.settings.normalize(self.gamepad_axes[*axis as usize]);
+                                let pad = settings.normalize(self.gamepad_axes[*axis as usize]);
                                 keyboard = (keyboard + f64::from(pad)).clamp(-1.0, 1.0);
                             }
                         }
@@ -1416,8 +1477,7 @@ impl KeyEventAccumulator {
                                 }
                             };
                             // A stick's Y reads positive downward; 2D y is up.
-                            self.settings
-                                .normalize_stick(read(horizontal), -read(vertical))
+                            settings.normalize_stick(read(horizontal), -read(vertical))
                         });
                         let [x, y] = axis2d_value(
                             [held(right) - held(left), held(up) - held(down)],
@@ -1443,6 +1503,7 @@ impl KeyEventAccumulator {
             binding_view: None,
             gamepad_connected: self.gamepad_connected,
             game_screen: None,
+            interactions: BTreeMap::new(),
         }
     }
 
@@ -1696,6 +1757,8 @@ mod tests {
                 id.to_owned(),
                 ActionDefinition {
                     set: None,
+                    interaction: None,
+                    processors: Default::default(),
                     label: None,
                     kind: ActionKind::Axis1d {
                         negative: vec![InputKey::A],
@@ -1852,6 +1915,8 @@ mod tests {
     fn button(keys: Vec<InputKey>) -> ActionDefinition {
         ActionDefinition {
             set: None,
+            interaction: None,
+            processors: Default::default(),
             label: None,
             kind: ActionKind::Button {
                 keys,
@@ -1869,6 +1934,8 @@ mod tests {
                 "move".into(),
                 ActionDefinition {
                     set: None,
+                    interaction: None,
+                    processors: Default::default(),
                     label: Some("Traverse".into()),
                     kind: ActionKind::Axis1d {
                         negative: vec![InputKey::ArrowLeft],
@@ -1927,6 +1994,8 @@ mod tests {
             ),
             ActionDefinition {
                 set: None,
+                interaction: None,
+                processors: Default::default(),
                 label: None,
                 kind: ActionKind::Axis1d {
                     negative: vec![InputKey::A],
@@ -1938,6 +2007,8 @@ mod tests {
             },
             ActionDefinition {
                 set: None,
+                interaction: None,
+                processors: Default::default(),
                 label: Some(" invalid ".into()),
                 ..ActionDefinition::default()
             },
@@ -2099,6 +2170,8 @@ mod tests {
             "a-axis".into(),
             ActionDefinition {
                 set: None,
+                interaction: None,
+                processors: Default::default(),
                 label: None,
                 kind: ActionKind::Axis1d {
                     negative: vec![InputKey::Z],

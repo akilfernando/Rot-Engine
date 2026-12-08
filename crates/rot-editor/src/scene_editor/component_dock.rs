@@ -1928,6 +1928,8 @@ impl ComponentWorkspace {
                     self.texture_import_controls(ui, blocked);
                     #[cfg(any(target_os = "linux", windows))]
                     self.import_scale_controls(ui, blocked);
+                    #[cfg(any(target_os = "linux", windows))]
+                    self.model_lod_controls(ui, blocked);
                 });
             return;
         }
@@ -2873,6 +2875,8 @@ mod tests {
             "jump".into(),
             ActionDefinition {
                 set: None,
+                interaction: None,
+                processors: Default::default(),
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::Space],

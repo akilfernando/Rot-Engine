@@ -258,9 +258,9 @@ language server knows, and turns off the libraries a Script cannot use, such as
 | --- | --- |
 | `host.ui` | Read-only namespace for Canvas focus and menus. |
 | `host.self` | The current script's owner as an Object handle. |
-| `host.button(id)` | Returns `{held, pressed, released}` booleans from the current input frame. Requires an existing Button action ID. |
-| `host.axis(id)` | Returns a number for an existing 1D Axis action. Keys contribute `-1`, `0` or `1`. The gamepad value after its dead zone adds to the keys and the sum is clamped to `[-1, 1]`. A mouse source then adds its accumulated movement or scroll times its sensitivity. Mouse deltas are consumed once per tick. |
-| `host.axis2d(id)` | Returns two numbers `x, y` for an existing 2D Axis action, with x to the right and y up. Held direction keys give a direction of length 1, so a diagonal is as long as a straight push. A stick has the project's dead zone applied as a circle. Keys and the stick together are never longer than 1. With Mouse Motion on, the mouse's movement this tick times the sensitivity is then added. |
+| `host.button(id)` | Returns `{held, pressed, released, triggered, progress}` from the current input frame. Requires an existing Button action ID. `triggered` is true for one tick: at the press for a plain button; for a Hold once it has been held for its time; for a Tap at a release within its time; for a Double Tap at a second press within its time of the first. `progress` runs from 0 to 1 while a Hold is held and is 0 otherwise. Interaction times count real ticks, so a Hold completes at time scale 0. A button whose hold is dropped without a release (Pause, focus loss, its control set turned off) never triggers. `held`, `pressed` and `released` are the same with or without an interaction. |
+| `host.axis(id)` | Returns a number for an existing 1D Axis action. Keys contribute `-1`, `0` or `1`. The gamepad value after its dead zone adds to the keys and the sum is clamped to `[-1, 1]`. A mouse source then adds its accumulated movement or scroll times its sensitivity. Mouse deltas are consumed once per tick. The action's Invert and Scale then apply to the whole value, and its own Dead Zone, when set, replaces the project's. |
+| `host.axis2d(id)` | Returns two numbers `x, y` for an existing 2D Axis action, with x to the right and y up. Held direction keys give a direction of length 1, so a diagonal is as long as a straight push. A stick has the project's dead zone applied as a circle. Keys and the stick together are never longer than 1. With Mouse Motion on, the mouse's movement this tick times the sensitivity is then added. Invert X, Invert Y and Scale then apply to the result, and the action's own Dead Zone, when set, replaces the project's. |
 | `host.disable_control_set(name)` | Turns off every action whose control set is `name` from the next tick: they read as at rest, with no release. Actions in no set are never affected. An unknown name raises an error that lists the scene's sets. Only during a tick. |
 | `host.enable_control_set(name)` | Turns the set back on from the next tick. A button already held stays at rest until it is released, so turning a set on never makes a press. |
 | `host.use_only_control_set(name)` | Turns this set on and every other set off, from the next tick. |
@@ -272,6 +272,7 @@ language server knows, and turns off the libraries a Script cannot use, such as
 | `host.key_released(name)` | Returns `true` in the tick the key went up. A key held across a scene change or a loss of window focus reports no release. |
 | `host.gamepad_connected()` | Returns whether a gamepad is connected. Play Checks and other device-free runs return false. |
 | `host.bindings(action)` | Returns the active source IDs in a 1-based array. Examples include `key:space`, `negative:a`, `mouse:x`, and `gamepad:south`. Authored Button slots start with keys, mouse buttons, then gamepad buttons. Axis slots start with negative keys, then positive keys, the mouse axis, and the gamepad axis. |
+| `host.binding_names(action)` | Returns a display name for each slot of `host.bindings(action)`, in the same order, such as `Space`, `Left Mouse`, `Mouse X` or `Gamepad South`. English only. An unknown action raises an error. |
 | `host.capture_binding(action, slot)` | Arms capture for a 1-based source slot. Use the next slot after the current array to add a source. Buttons accept a key, mouse button, or gamepad button. Axes accept a key, mouse motion or wheel, or gamepad axis. A new axis key uses the original slot's direction when replacing a key and otherwise contributes in the positive direction. Escape, Tab, and F11 are reserved. |
 | `host.reset_bindings()` | Restores the authored map and cancels any ongoing capture for the current Play session. |
 | `host.mouse_position()` | Returns four numbers `x, y, u, v` measured from the top left of the Game content. `x, y` are pixels and `u, v` are normalized to `0..1`. Returns `nil` when no in-view position is available, including neutral or supplied input. While locked, the last in-view position is held. |
@@ -590,7 +591,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -952,6 +953,37 @@ The system's Max Particles and the scene-wide safety ceiling of 1,000,000
 live particles apply to both scripted and automatic emission. Emission
 time and particle ages use scaled simulation time. Explicit calls can
 emit during a paused UI callback.
+
+### Line Renderer
+
+Use `host.self:component("LineRenderer")`, or pass its component ID as the
+second argument. A point is a table `{x, y, z}` in the object's space, or
+in world space when the line uses world space. Changes take effect when
+the callback commits, also from a UI callback while time is paused, and
+`point_count` reads the state at callback start. They last for the rest
+of Play; an edit to the component in the Inspector replaces them.
+
+| Signature | Behavior |
+| --- | --- |
+| `LineRenderer.point_count` | The number of points the line runs through. |
+| `LineRenderer:set_points(points)` | Replace the points with a list of 2 to 256 points, each coordinate within 1,000,000. |
+| `LineRenderer:set_point(index, point)` | Move one point; `index` counts from 1 to `point_count`. |
+
+### Trail Renderer
+
+Use `host.self:component("TrailRenderer")`, or pass its component ID as the
+second argument. Changes take effect when the callback commits, and
+`emitting` reads the state at callback start. A trail records its object
+on the scaled simulation clock and draws only in Play.
+
+| Signature | Behavior |
+| --- | --- |
+| `TrailRenderer.emitting` | Whether the trail adds points as the object moves. |
+| `TrailRenderer:set_emitting(on)` | Start or stop adding points for the rest of Play; a stopped trail shortens to nothing. An edit to the component in the Inspector resets it. |
+| `TrailRenderer:clear()` | Remove the trail drawn so far. While emitting, a new trail starts from where the object is. |
+
+Line and Trail Renderer commands share the Particle System limit of 4,096
+commands a tick.
 
 ### Sprite Renderer
 

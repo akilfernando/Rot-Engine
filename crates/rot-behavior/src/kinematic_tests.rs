@@ -68,6 +68,8 @@ end}}
         "move".into(),
         ActionDefinition {
             set: None,
+            interaction: None,
+            processors: Default::default(),
             label: Some("Move".into()),
             kind: ActionKind::Axis1d {
                 negative: vec![InputKey::A],

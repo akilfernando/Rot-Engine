@@ -8,6 +8,40 @@ use rot_scene::component_scene::{
     Component, Geometry, MeshLodLevel, ObjectNode, MAX_MESH_LOD_LEVELS,
 };
 
+/// The Screen Heights that Use Model LODs and model placement start from.
+pub(super) const MODEL_LOD_HEIGHTS: [f32; 3] = [0.30, 0.15, 0.07];
+
+/// One level per generated LOD mesh, at the starting Screen Heights.
+pub(super) fn model_lod_levels(lod_ids: &[String]) -> Vec<MeshLodLevel> {
+    lod_ids
+        .iter()
+        .zip(MODEL_LOD_HEIGHTS)
+        .map(|(id, screen_height)| MeshLodLevel {
+            screen_height,
+            geometry: Geometry::Imported { asset: id.clone() },
+        })
+        .collect()
+}
+
+/// The generated LOD meshes of the model mesh `base` uses, if any.
+pub(super) fn model_lods_for<'a>(
+    assets: Option<&'a rot_assets::AssetStore>,
+    base: &Geometry,
+) -> &'a [String] {
+    let Geometry::Imported { asset } = base else {
+        return &[];
+    };
+    assets
+        .and_then(|store| store.model_mesh_owner(asset))
+        .and_then(|model| {
+            model
+                .nodes
+                .values()
+                .find(|node| node.mesh_id.as_ref() == Some(asset))
+        })
+        .map_or(&[], |node| node.lod_mesh_ids.as_slice())
+}
+
 pub(super) fn fields(
     ui: &mut egui::Ui,
     base: &Geometry,
@@ -20,8 +54,9 @@ pub(super) fn fields(
     if has_active_skin && !levels.is_empty() {
         component_field::warn(ui, Text::MeshLodSkinned);
     }
+    let generated = model_lods_for(assets, base);
     egui::CollapsingHeader::new(Text::MeshLods.plain())
-        .default_open(!levels.is_empty())
+        .default_open(!levels.is_empty() || !generated.is_empty())
         .show(ui, |ui| {
             let mut remove = None;
             for index in 0..levels.len() {
@@ -136,6 +171,19 @@ pub(super) fn fields(
                     geometry,
                 });
                 component_field::note(ui, Text::MeshLodAdd);
+            }
+            if !generated.is_empty() {
+                let target = model_lod_levels(generated);
+                let used = ui
+                    .add_enabled_ui(*levels != target, |ui| {
+                        ui_kit::button(ui, Text::MeshLodUseModel.plain())
+                            .on_hover_text(Text::MeshLodUseModelHint.plain())
+                    })
+                    .inner;
+                if used.clicked() {
+                    *levels = target;
+                    component_field::note(ui, Text::MeshLodUseModel);
+                }
             }
         });
 }

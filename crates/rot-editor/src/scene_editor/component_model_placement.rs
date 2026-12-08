@@ -170,7 +170,9 @@ impl ComponentWorkspace {
                         },
                         tint: [1.0; 4],
                         material,
-                        lod_levels: Vec::new(),
+                        lod_levels: crate::scene_editor::component_lod::model_lod_levels(
+                            &node.lod_mesh_ids,
+                        ),
                         cast_shadows: Default::default(),
                     },
                 });

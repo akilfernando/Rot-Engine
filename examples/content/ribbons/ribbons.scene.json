@@ -1,0 +1,395 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "ribbons",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            7,
+            11
+          ],
+          "rotation": [
+            -0.55,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 50.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            -0.9,
+            -0.5,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "intensity": 1.0,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            -0.05,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            16,
+            0.1,
+            16
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.22,
+              0.24,
+              0.28,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "left-post",
+        "name": "Left Post",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -4,
+            1,
+            -2
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.3,
+            2,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "left-post-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.57,
+              0.62,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "right-post",
+        "name": "Right Post",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4,
+            1,
+            -2
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.3,
+            2,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "right-post-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.57,
+              0.62,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "far-post",
+        "name": "Far Post",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2,
+            1,
+            -6
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.3,
+            2,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "far-post-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.57,
+              0.62,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "beam",
+        "name": "Beam",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "beam-line",
+            "enabled": true,
+            "type": "line_renderer",
+            "points": [
+              [
+                -4,
+                2,
+                -2
+              ],
+              [
+                4,
+                2,
+                -2
+              ]
+            ],
+            "use_world_space": true,
+            "start_width": 0.15,
+            "end_width": 0.05,
+            "start_color": [
+              0.3,
+              0.85,
+              1.0,
+              1.0
+            ],
+            "end_color": [
+              0.6,
+              0.4,
+              1.0,
+              1.0
+            ],
+            "blend": "additive"
+          },
+          {
+            "id": "beam-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "beam",
+              "source_id": "asset-7c1e4b2a9d03f58e61a2b4c7",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "runner",
+        "name": "Runner",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.5,
+            0.5,
+            2
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.4,
+            0.4,
+            0.4
+          ]
+        },
+        "components": [
+          {
+            "id": "runner-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              0.75,
+              0.3,
+              1
+            ]
+          },
+          {
+            "id": "runner-trail",
+            "enabled": true,
+            "type": "trail_renderer",
+            "time": 1.0,
+            "start_width": 0.35,
+            "end_width": 0.0,
+            "start_color": [
+              1.0,
+              0.75,
+              0.3,
+              1.0
+            ],
+            "end_color": [
+              1.0,
+              0.3,
+              0.1,
+              0.0
+            ],
+            "blend": "additive"
+          },
+          {
+            "id": "runner-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "runner",
+              "source_id": "asset-3f8a0d6e2b91c47a5e0d8f13",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.05,
+      0.06,
+      0.08
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.2
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}
