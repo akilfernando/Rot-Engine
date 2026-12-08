@@ -119,7 +119,9 @@ pub(super) struct AudioReport {
     pub status: OutputStatus,
     pub last_batch: Option<Arc<rot_behavior::AudioBatch>>,
     pub committed_mix: Option<CommittedAudioMix>,
-    /// Mute Audio was applied to the output.
+    /// Mute Audio was applied to the output; tests compare it with the
+    /// worker's flag.
+    #[cfg(test)]
     pub muted: bool,
 }
 
@@ -1576,6 +1578,7 @@ impl Execution {
             status,
             last_batch: self.audio_last_batch.clone(),
             committed_mix,
+            #[cfg(test)]
             muted: self.audio.muted(),
         };
         *slot = Some((key, report));
