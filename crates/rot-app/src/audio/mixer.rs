@@ -638,6 +638,9 @@ pub(super) struct Device<B: Backend = OutputStream> {
     buses: BTreeMap<String, BusTrack>,
     /// Master's volume and fades, on the main track.
     master: BusVolume,
+    /// Mute Audio, its own gain after Master's on the main track.
+    mute: Arc<LevelControl>,
+    muted: bool,
     /// Whether Master has heard the mixer yet.
     master_heard: bool,
     /// The reverb Audio Reverb Zones give buses at the listener, for buses
@@ -678,8 +681,10 @@ impl<B: Backend> Device<B> {
         // Kira recycles resources on its audio callback. Spare backend slots
         // let a new voice start even when a stopped voice is still retiring.
         let master = BusVolume::new(1.0, 1.0, None);
+        let mute = LevelControl::new(1.0);
         let mut main_track_builder = MainTrackBuilder::new().sound_capacity(0);
         main_track_builder.add_effect(BusGainBuilder(Arc::clone(&master.gain)));
+        main_track_builder.add_effect(BusGainBuilder(Arc::clone(&mute)));
         let mut settings = AudioManagerSettings {
             backend_settings: settings,
             main_track_builder,
@@ -699,6 +704,8 @@ impl<B: Backend> Device<B> {
             voices: Vec::with_capacity(MAX_ACTIVE_VOICES),
             buses: BTreeMap::new(),
             master,
+            mute,
+            muted: false,
             master_heard: false,
             zones: BTreeMap::new(),
             mixer: Arc::default(),
@@ -754,6 +761,23 @@ impl<B: Backend> Device<B> {
                 zoned_effects(mixer, &self.zones, id),
                 bus_paused(hard_paused, game_paused, id),
             );
+        }
+    }
+
+    /// Mute Audio. A change ramps over the time a plain bus volume change
+    /// takes; `immediately` starts there instead, for a device that opens
+    /// muted and has played nothing yet.
+    pub(super) fn set_muted(&mut self, muted: bool, immediately: bool) {
+        if self.muted == muted && !immediately {
+            return;
+        }
+        self.muted = muted;
+        let level = if muted { 0.0 } else { 1.0 };
+        if immediately {
+            self.mute
+                .ramp_from(level, level, BUS_VOLUME_SECONDS, Curve::Linear);
+        } else {
+            self.mute.ramp(level, BUS_VOLUME_SECONDS, Curve::Linear);
         }
     }
 
@@ -1831,4 +1855,6 @@ mod tests {
     mod bus_fades;
 
     mod zones;
+
+    mod mute;
 }

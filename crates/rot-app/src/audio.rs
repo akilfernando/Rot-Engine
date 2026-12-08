@@ -93,6 +93,9 @@ pub struct Output {
     device: Option<Sink>,
     /// Renders into memory instead of the audio output.
     offline: bool,
+    /// Mute Audio: everything is silenced after Master. Bus volumes, fades
+    /// and what scripts read back are unchanged.
+    muted: bool,
     frame: Option<Arc<AudioFrame>>,
     listener: Option<AudioPose>,
     values: BTreeMap<String, Values>,
@@ -111,6 +114,7 @@ impl Output {
             sounds,
             guard,
             offline: self.offline,
+            muted: self.muted,
             ..Self::default()
         };
     }
@@ -118,8 +122,25 @@ impl Output {
     pub fn stop(&mut self) {
         *self = Self {
             offline: self.offline,
+            muted: self.muted,
             ..Self::default()
         };
+    }
+
+    /// Silence or restore everything this output plays, over the short ramp
+    /// a bus volume change takes. Voices keep playing while muted, so
+    /// unmuting in the middle of a sound is heard from where it is.
+    pub fn set_muted(&mut self, muted: bool) {
+        if self.muted != muted {
+            self.muted = muted;
+            if let Some(device) = &mut self.device {
+                device.set_muted(muted, false);
+            }
+        }
+    }
+
+    pub fn muted(&self) -> bool {
+        self.muted
     }
 
     /// An output that renders into memory at [`OFFLINE_SAMPLE_RATE`] and
@@ -427,6 +448,9 @@ impl Output {
                 }
             };
             device.set_mixer(&self.mixer, self.hard_paused, self.game_paused);
+            if self.muted {
+                device.set_muted(true, true);
+            }
             device.frame(self.frame.as_ref(), self.listener);
             self.device = Some(device);
         }

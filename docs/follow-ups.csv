@@ -433,3 +433,7 @@ Materials,not verified,"Script material swaps and values: no built game was run,
 Materials,not verified,"The material preview's motion with Animate Materials on was not looked at; only still screenshots of plain, instance and graph materials were taken",P5B-156,small,open
 Materials,left out,"Per-object material values are left out of updated_component_scene; the material preview cannot be captured through viewport_capture",P5B-156,small,open
 Materials,flaw,"set_material_value reads a surface shader parameter's size from the fn surface signature text; an unrecognised type falls back to four numbers",P5B-156,small,open
+Game view and Play,left out,"Game view options (aspect, fixed resolution, Mute Audio) from an AI app; the MCP tool list is at its size cap",P5B-158,package,open
+Game view and Play,flaw,"A fixed resolution larger than the pane is scaled down with a bilinear composite and no mips, so thin lines can shimmer",P5B-158,small,open
+Game view and Play,not verified,"Frame Debugger and visible-pane capture with a fixed Game resolution; split screen checked for one two-camera layout only and draws at about that size",P5B-158,small,open
+Game view and Play,not verified,"Mute Audio heard through a live audio device during Play; checked with the offline output and the Play worker flag only",P5B-158,small,open

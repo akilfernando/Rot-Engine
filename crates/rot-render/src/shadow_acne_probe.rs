@@ -116,6 +116,7 @@ fn measure(
             prepared: AtomicBool::new(false),
             debug_lines: None,
             quality: Default::default(),
+            fixed_size: None,
             shadow_distance: None,
             wind: [0.0; 4],
         };

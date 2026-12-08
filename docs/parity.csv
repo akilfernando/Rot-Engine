@@ -84,7 +84,7 @@ Game view and Play,Start and stop the game inside the editor,Play Mode,Play In E
 Game view and Play,Pause and advance one frame,Pause and Step,Pause and Frame Skip,common,done,guide play-and-build.md
 Game view and Play,Preview the game camera without playing,Game view,Camera preview,common,done,
 Game view and Play,Preview at a fixed aspect ratio,Game view aspect,,common,done,"Free, 16:9, 16:10, 4:3 and Project Size"
-Game view and Play,Preview at a fixed pixel resolution,Fixed Resolution,New Editor Window size,common,none,Aspect ratios only
+Game view and Play,Preview at a fixed pixel resolution,Fixed Resolution,New Editor Window size,common,done,"Game resolution menu: four presets and Custom, scaled to fit the pane (P5B-158)"
 Game view and Play,Fill the editor with the game while playing,Maximize On Play,Immersive mode,common,done,
 Game view and Play,Change values while playing,Inspector in Play Mode,Details during PIE,common,done,Play Values
 Game view and Play,Keep chosen changes made during Play,,Keep Simulation Changes,common,done,Apply to Scene
@@ -92,7 +92,7 @@ Game view and Play,Watch the running game in the Scene view,Scene view in Play M
 Game view and Play,Pause automatically on a script error,Error Pause,Break on exceptions,common,done,LUA-API.md: a runtime error pauses Play
 Game view and Play,See frame rate and stats over the game,Stats,stat fps,common,done,
 Game view and Play,Make Play mode obvious at a glance,Playmode tint,,common,done,Play border around the views
-Game view and Play,Mute the game's sound while testing,Mute Audio,,common,none,
+Game view and Play,Mute the game's sound while testing,Mute Audio,,common,done,Mute Audio in the Game toolbar and Edit menu; not heard on a live device (P5B-158)
 Game view and Play,Run the game in its own window from the editor,Build And Run,Standalone Game,common,done,File → Build and Run
 Game view and Play,Start play from where the editor camera is,,Play From Here,common,none,
 Game view and Play,Write automated tests that play the game,Test Framework Play Mode tests,Functional Tests,advanced,partial,"One recorded-input check per scene, checked at the last tick; not written in Lua"

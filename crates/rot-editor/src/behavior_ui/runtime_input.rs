@@ -137,6 +137,12 @@ impl RuntimeUi {
             (frame.device_changed || !frame.events.is_empty()).then_some(frame);
     }
 
+    /// Report the pointer in a fixed Game resolution's pixels: its pixels
+    /// per point on each axis, or `None` for the view's own pixels.
+    pub(crate) fn set_game_pixel_scale(&mut self, scale: Option<egui::Vec2>) {
+        self.input_control.native.set_game_scale(scale);
+    }
+
     /// Tell Play the Game view's pixel size for Lua's screen conversions.
     pub(crate) fn observe_game_screen(&mut self, size: Option<[u32; 2]>) {
         if let Some(worker) = &self.worker {

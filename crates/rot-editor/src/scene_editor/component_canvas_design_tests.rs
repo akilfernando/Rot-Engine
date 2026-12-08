@@ -30,7 +30,7 @@ impl Game {
         std::fs::write(&path, edited).unwrap();
         let mut editor =
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
-        editor.workspace.prefs.game_aspect = GameAspect::Ratio4x3;
+        editor.workspace.prefs.game_size = GameViewSize::aspect(GameAspect::Ratio4x3);
         editor.game_view.canvas_design.active = true;
         let mut game = Self {
             editor,
@@ -187,7 +187,7 @@ fn game_canvas_moves_parent_and_resizes_stretched_edge_in_one_edit_each() {
     );
     assert_eq!(game.history(), (3, 3));
 
-    game.editor.workspace.prefs.game_aspect = GameAspect::Ratio16x9;
+    game.editor.workspace.prefs.game_size = GameViewSize::aspect(GameAspect::Ratio16x9);
     game.editor.select(Some("action-bar".into()));
     game.frame(vec![]);
     let bar = game.row("action-bar").rect;
@@ -231,12 +231,12 @@ fn game_canvas_cancels_escape_aspect_focus_and_stale_drags_and_respects_clips() 
     assert_eq!(game.history(), (0, 0));
 
     game.button(start, true);
-    game.editor.workspace.prefs.game_aspect = GameAspect::Ratio16x9;
+    game.editor.workspace.prefs.game_size = GameViewSize::aspect(GameAspect::Ratio16x9);
     game.button(end, false);
     assert_eq!(game.rect("status-card"), original);
     assert_eq!(game.history(), (0, 0));
 
-    game.editor.workspace.prefs.game_aspect = GameAspect::Ratio4x3;
+    game.editor.workspace.prefs.game_size = GameViewSize::aspect(GameAspect::Ratio4x3);
     game.frame(vec![]);
     game.button(start, true);
     let mut camera = game.editor.session.scene().objects[0].clone();
