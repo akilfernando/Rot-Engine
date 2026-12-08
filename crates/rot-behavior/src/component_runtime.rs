@@ -4765,9 +4765,11 @@ impl Engine {
         for (owner, component, event) in timeline_events {
             let object = &world.scene.objects[owner];
             if let Component::Timeline(timeline) = &object.components[component].kind {
+                let event = &timeline.events[event];
                 animation_events.push(animator::AnimationEvent::named(
                     &object.id,
-                    &timeline.events[event].name,
+                    &event.name,
+                    event.value.as_ref(),
                 ));
             }
         }

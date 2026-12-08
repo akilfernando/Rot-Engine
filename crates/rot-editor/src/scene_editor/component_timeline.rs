@@ -7,9 +7,9 @@ use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::component_scene::ObjectNode;
 use rot_scene::timeline::{
-    Timeline, TimelineEase, TimelineEvent, TimelineKey, TimelineTrack, MAX_TIMELINE_DURATION,
-    MAX_TIMELINE_EVENTS, MAX_TIMELINE_EVENT_NAME, MAX_TIMELINE_KEYS, MAX_TIMELINE_SPEED,
-    MAX_TIMELINE_TRACKS,
+    Timeline, TimelineEase, TimelineEvent, TimelineEventValue, TimelineKey, TimelineTrack,
+    MAX_TIMELINE_DURATION, MAX_TIMELINE_EVENTS, MAX_TIMELINE_EVENT_NAME, MAX_TIMELINE_EVENT_TEXT,
+    MAX_TIMELINE_KEYS, MAX_TIMELINE_SPEED, MAX_TIMELINE_TRACKS,
 };
 
 #[path = "component_timeline_lists.rs"]
@@ -38,6 +38,79 @@ fn name_of<'a>(objects: &'a [ObjectNode], id: &'a str) -> &'a str {
         .iter()
         .find(|object| object.id == id)
         .map_or(id, |object| object.name.as_str())
+}
+
+/// The kind of value an event carries, as the Event Value menu shows it.
+fn value_kind(value: &Option<TimelineEventValue>) -> Text {
+    match value {
+        None => Text::TimelineEventValueNone,
+        Some(TimelineEventValue::Number(_)) => Text::TimelineEventValueNumber,
+        Some(TimelineEventValue::Text(_)) => Text::TimelineEventValueText,
+    }
+}
+
+/// Event Value: None, Number or Text, then the number or text itself.
+fn event_value(
+    ui: &mut egui::Ui,
+    component_id: &str,
+    index: usize,
+    value: &mut Option<TimelineEventValue>,
+) {
+    ui_kit::property_row_with_label(ui, Text::TimelineEventValue.plain(), |ui, label| {
+        let salt = format!("timeline_event_value_{component_id}_{index}");
+        let focus = ComboFocus::capture(ui, &salt);
+        let mut selected = false;
+        let response = egui::ComboBox::from_id_salt(&salt)
+            .width(ui.available_width())
+            .selected_text(value_kind(value).plain())
+            .show_ui(ui, |ui| {
+                for kind in [
+                    Text::TimelineEventValueNone,
+                    Text::TimelineEventValueNumber,
+                    Text::TimelineEventValueText,
+                ] {
+                    if ui
+                        .selectable_label(value_kind(value) == kind, kind.plain())
+                        .clicked()
+                    {
+                        if value_kind(value) != kind {
+                            *value = match kind {
+                                Text::TimelineEventValueNumber => {
+                                    Some(TimelineEventValue::Number(0.0))
+                                }
+                                Text::TimelineEventValueText => {
+                                    Some(TimelineEventValue::Text(String::new()))
+                                }
+                                _ => None,
+                            };
+                        }
+                        selected = true;
+                        ui.close();
+                    }
+                }
+            });
+        focus.restore(ui, &response.response, selected);
+        response.response.labelled_by(label);
+    });
+    match value {
+        None => {}
+        Some(TimelineEventValue::Number(number)) => {
+            ui_kit::property_row(ui, "", |ui| {
+                component_field::number(ui, number, Text::TimelineEventValue, 0.1, -1.0e9..=1.0e9)
+            });
+        }
+        Some(TimelineEventValue::Text(text)) => {
+            ui_kit::property_row(ui, "", |ui| {
+                let edit = ui.add(
+                    egui::TextEdit::singleline(text)
+                        .id_salt(format!("timeline_event_text_{component_id}_{index}"))
+                        .char_limit(MAX_TIMELINE_EVENT_TEXT)
+                        .desired_width(ui.available_width()),
+                );
+                component_field::remember_input(&edit);
+            });
+        }
+    }
 }
 
 /// A key at `time` holding the target's present transform.
@@ -324,6 +397,7 @@ pub(in crate::scene_editor) fn timeline_fields(
             )
             .labelled_by(label);
         });
+        event_value(ui, component_id, index, &mut event.value);
         if ui.button(Text::TimelineRemoveEvent.plain()).clicked() {
             remove_event = Some(index);
         }
@@ -343,6 +417,7 @@ pub(in crate::scene_editor) fn timeline_fields(
         value.events.push(TimelineEvent {
             time: 0.0,
             name: format!("event_{}", value.events.len() + 1),
+            value: None,
         });
     }
     lists::timeline_lists(ui, component_id, value, objects);

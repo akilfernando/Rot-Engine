@@ -919,6 +919,8 @@ const MAX_ANIMATION_EVENTS_PER_TICK: usize = 4_096;
 pub(super) struct AnimationEvent<'a> {
     pub(super) owner: &'a str,
     pub(super) name: &'a str,
+    /// A Timeline event's value; Animator markers carry none.
+    pub(super) value: Option<&'a rot_scene::timeline::TimelineEventValue>,
     phase: f64,
     marker_time: f32,
     marker_index: usize,
@@ -926,10 +928,15 @@ pub(super) struct AnimationEvent<'a> {
 
 impl<'a> AnimationEvent<'a> {
     /// An event from something other than an Animator, kept in the order given.
-    pub(super) fn named(owner: &'a str, name: &'a str) -> Self {
+    pub(super) fn named(
+        owner: &'a str,
+        name: &'a str,
+        value: Option<&'a rot_scene::timeline::TimelineEventValue>,
+    ) -> Self {
         Self {
             owner,
             name,
+            value,
             phase: 0.0,
             marker_time: 0.0,
             marker_index: 0,
@@ -985,6 +992,7 @@ fn gather_crossings<'a>(
         let crossing = |phase| AnimationEvent {
             owner,
             name: &marker.name,
+            value: None,
             phase,
             marker_time: marker.time,
             marker_index,

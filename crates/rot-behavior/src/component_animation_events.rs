@@ -50,7 +50,7 @@ pub(super) fn dispatch(
             let result = {
                 let snapshot = callback.snapshot();
                 let _slot_guard = lua_component::push_slot_override(&snapshot, index);
-                module.invoke_animation_event(engine, &before, event.name, attempt)
+                module.invoke_animation_event(engine, &before, event.name, event.value, attempt)
             };
             if let Some(session) = engine.debugger.borrow_mut().as_mut() {
                 session.clear();

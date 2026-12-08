@@ -323,6 +323,7 @@ fn event(time: f32, name: &str) -> rot_scene::timeline::TimelineEvent {
     rot_scene::timeline::TimelineEvent {
         time,
         name: name.into(),
+        value: None,
     }
 }
 
@@ -361,6 +362,44 @@ fn events_reach_scripts_once_when_their_time_is_shown() {
     let silent = level(|timeline| timeline.events = vec![event(0.5, "mid")]);
     let (_, _, seen) = play(&silent, 61);
     assert_eq!((seen[0], seen[60]), (0.0, 6.0));
+}
+
+#[test]
+fn an_events_value_is_the_fifth_argument_and_four_argument_scripts_still_run() {
+    use rot_scene::timeline::TimelineEventValue;
+    let valued = |time, name, value| rot_scene::timeline::TimelineEvent {
+        value: Some(value),
+        ..event(time, name)
+    };
+    let timeline = |timeline: &mut rot_scene::timeline::Timeline| {
+        timeline.events = vec![
+            event(0.0, "plain"),
+            valued(0.2, "number", TimelineEventValue::Number(2.5)),
+            valued(0.4, "text", TimelineEventValue::Text("gate a".into())),
+        ];
+    };
+    let mut scene = level(timeline);
+    script(
+        &mut scene,
+        "director",
+        r#"return {
+    on_animation_event = function(o, props, name, host, value)
+        host.log(name .. " " .. type(value) .. " " .. tostring(value))
+    end,
+    on_update = function() end,
+}"#,
+    );
+    let logged = heard(&scene, 40);
+    assert_eq!(
+        names(&logged),
+        ["plain nil nil", "number number 2.5", "text string gate a"],
+        "{logged:?}"
+    );
+
+    // A script written for four arguments hears the same events.
+    let mut scene = level(timeline);
+    script(&mut scene, "director", LISTENER);
+    assert_eq!(names(&heard(&scene, 40)), ["plain", "number", "text"]);
 }
 
 #[test]
@@ -998,6 +1037,7 @@ fn sequencer_preview_matches_committed_moving_cameras_and_interruptions() {
         timeline.events.push(TimelineEvent {
             time: 0.25,
             name: "opening".into(),
+            value: None,
         });
         timeline.audio.push(TimelineAudio {
             time: 0.25,

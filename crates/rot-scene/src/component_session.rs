@@ -3519,6 +3519,7 @@ mod tests {
                 events: vec![TimelineEvent {
                     time: 1.0,
                     name: "kept".into(),
+                    value: None,
                 }],
                 ..Timeline::default()
             }),

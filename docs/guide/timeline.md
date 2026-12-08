@@ -57,7 +57,19 @@ sheet hold the exact values.
 To make something happen at a moment, such as a sound or a line of
 dialogue, choose **Add Event** under **Events**, set its time and give it
 a name. Scripts on the Timeline's object then get `on_animation_event`
-with that name when playback reaches it.
+with that name when playback reaches it. Set **Event Value** to
+**Number** or **Text** to pass a value with it, such as a height or the
+line to show; the script receives it as the fifth argument:
+
+```lua
+on_animation_event = function(transform, properties, name, host, value)
+    host.log(name .. " " .. tostring(value))
+end,
+```
+
+`value` is `nil` for an event set to **None** and for Animator events. A
+script that takes four arguments still runs. Text holds at most 128
+bytes.
 
 Four more lists under **Events** cover the rest of a cutscene, with no
 script:
@@ -94,6 +106,34 @@ for a lift that carries a ball, a door that opens, a script that hears
 two events, a lamp switched on while the lift is up, a chime, a cut to
 a second camera and a walker the timeline switches from idling to
 walking and back.
+
+## Record keys by moving objects
+
+**Record** in the **Window → Timeline** pane keys objects as you pose
+them, like Unity's Record button or Unreal's Auto Key.
+
+1. Pin the Timeline in the pane and move the **Playhead** to the moment
+   to key.
+2. Choose **Record**. It is filled red while on, and pauses **Play
+   Preview**.
+3. Move, rotate or scale an object that has a track: with the gizmo, in
+   the Inspector, with **Move to View**, **Align with View**, the
+   Local Transform menu's pastes and **Reset Local Transform**, or
+   **Place Selection on Ground**. Its key
+   at the Playhead is updated, or a new key is added there. A new key
+   takes the ease of the key before it.
+4. **Undo** reverses the move and the key in one step.
+
+The Scene view keeps showing the objects as they are saved, not as they
+are keyed at the Playhead. Only the numbers you change are keyed: the
+rest of the key comes from the track at that moment. So nudging a door
+up keys only its height, and its keyed rotation and scale stay.
+
+Objects without a track move as usual and are not keyed; add a track
+first to key one. A track that already has 256 keys gets a warning in
+the Console and the move is kept. **Record** turns off when you press
+**Play**, close the pane or pin another Timeline, and is unavailable
+while the Timeline's object is locked. Edits from an AI app never record.
 
 ## Dim a light or fade a title
 
@@ -171,5 +211,7 @@ editing workflows share Undo and the ordinary scene build.
   Animator states.
 - An **Animations** entry needs an **Animator** with a state machine; a clip
   without a state cannot be placed.
-- Events carry only a name. A sequence lives in its scene's Timeline
-  component; it is not a reusable asset.
+- An event carries a name and at most one number or text. A sequence
+  lives in its scene's Timeline component; it is not a reusable asset.
+- **Record** keys object transforms only; it does not key property
+  tracks or make new tracks.

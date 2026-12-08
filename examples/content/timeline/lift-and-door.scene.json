@@ -769,7 +769,8 @@
             "events": [
               {
                 "time": 2.5,
-                "name": "lift_up"
+                "name": "lift_up",
+                "value": 3.0
               },
               {
                 "time": 6.0,
