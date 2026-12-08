@@ -60,6 +60,9 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-165](briefs/P5B-165.md) | Post-processing: a Post Process Volume by area | Look | in progress — Opus helper, 2026-12-08 |
 | [P5B-166](briefs/P5B-166.md) | 2D: Rule Tiles that connect to neighbours | UX | in progress — Opus helper, 2026-12-08 |
+| [P5B-168](briefs/P5B-168.md) | Editor: maximize a pane, saved layouts | UX | open |
+| [P5B-169](briefs/P5B-169.md) | Navigation: a moving Navigation Obstacle | Play | open |
+| [P5B-170](briefs/P5B-170.md) | Visual Script: shared Game Variables | Play | open |
 
 ### Phase 5B — Production tools
 
