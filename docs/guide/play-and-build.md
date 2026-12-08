@@ -7,14 +7,26 @@ to try these steps.
 
 1. Click the **Game** tab to preview the scene from its active camera.
    If the scene has none, click **Create Camera** in the Game view.
-2. Open the **Game Aspect Ratio** dropdown and try **16:9** for a
+2. Open the **Aspect Ratio or Resolution** dropdown and try **16:9** for a
    fixed frame. **Free** fits the view, while **Project Size** previews
    the player window's proportions.
-3. In **Edit → Preferences… → General**, turn on **Switch to Game on Play**
+3. To see the game at an exact size, choose **1920 × 1080** or another
+   resolution below the ratios, or **Custom…** to type a width and height
+   from 16 to 4096 (Enter applies, Escape cancels). The game draws at that
+   many pixels and the image is scaled to fit the view. Scripts read that
+   size as the screen and the pointer in its pixels, and Render Scale still
+   applies. A size the graphics device cannot hold draws at the largest
+   size that fits, with a line in the Console. With split-screen cameras
+   the views draw at about that resolution.
+4. In **Edit → Preferences… → General**, turn on **Switch to Game on Play**
    to open the Game view when you start Play from the toolbar or shortcut.
    In **Game**, turn on
    **Maximize on Play** to give it the dock area during Play. Click
    **Stop** to restore the previous editing view and layout.
+5. Turn on **Mute Audio** in **Game** (or **Edit → Mute Game Audio**) to
+   play without sound. Volumes and what scripts read are unchanged, sounds
+   keep playing silently, and the Inspector's sound preview stays audible.
+   The setting is kept between sessions.
 
 When an AI app starts a run, Rot keeps the current pane and layout. While
 the game is running, open Game and click inside the view to use its controls.

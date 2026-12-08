@@ -417,3 +417,7 @@ Inspector,flaw,Script reference rows at roughly 300 px still show short prefixes
 AI workflow,flaw,Flaky under load: conflict_never_reads_back_and_mismatched_readback_fails_closed (connection/worker.rs) failed once; likely ETXTBSY on a fresh script,BACKLOG inbox,small,open
 AI workflow,flaw,Flaky in hosted CI: connection prompt test revoke_from_elsewhere_ends_a_remembered_connection failed once on PR 67 and passed six local runs,P5B-57,small,open
 Documentation,flaw,Nothing reads examples/logistics.scenario.json or the hdri-sky sample,BACKLOG inbox,small,open
+Game view and Play,left out,"Game view options (aspect, fixed resolution, Mute Audio) from an AI app; the MCP tool list is at its size cap",P5B-158,package,open
+Game view and Play,flaw,"A fixed resolution larger than the pane is scaled down with a bilinear composite and no mips, so thin lines can shimmer",P5B-158,small,open
+Game view and Play,not verified,"Frame Debugger and visible-pane capture with a fixed Game resolution; split screen checked for one two-camera layout only and draws at about that size",P5B-158,small,open
+Game view and Play,not verified,"Mute Audio heard through a live audio device during Play; checked with the offline output and the Play worker flag only",P5B-158,small,open
