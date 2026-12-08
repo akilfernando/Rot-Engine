@@ -1450,6 +1450,8 @@ mod tests {
                     "fire".into(),
                     ActionDefinition {
                         set: None,
+                        interaction: None,
+                        processors: Default::default(),
                         label: None,
                         kind: ActionKind::Button {
                             keys: vec![InputKey::Space],
@@ -1462,6 +1464,8 @@ mod tests {
                     "traverse".into(),
                     ActionDefinition {
                         set: None,
+                        interaction: None,
+                        processors: Default::default(),
                         label: None,
                         kind: ActionKind::Axis1d {
                             negative: vec![InputKey::ArrowLeft],
@@ -1476,6 +1480,8 @@ mod tests {
                     "lift".into(),
                     ActionDefinition {
                         set: None,
+                        interaction: None,
+                        processors: Default::default(),
                         label: None,
                         kind: ActionKind::Axis1d {
                             negative: vec![InputKey::ArrowDown],

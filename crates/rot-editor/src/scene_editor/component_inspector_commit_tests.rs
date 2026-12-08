@@ -527,6 +527,8 @@ fn add_look_actions(scene: &mut ComponentScene) {
     use rot_scene::input::{ActionDefinition, ActionKind};
     let axis = || ActionDefinition {
         set: None,
+        interaction: None,
+        processors: Default::default(),
         label: None,
         kind: ActionKind::Axis1d {
             negative: Vec::new(),
@@ -542,6 +544,8 @@ fn add_look_actions(scene: &mut ComponentScene) {
         "jump".into(),
         ActionDefinition {
             set: None,
+            interaction: None,
+            processors: Default::default(),
             label: None,
             kind: ActionKind::Button {
                 keys: Vec::new(),

@@ -47,6 +47,8 @@ fn course() -> ComponentScene {
             id.into(),
             ActionDefinition {
                 set: None,
+                interaction: None,
+                processors: Default::default(),
                 label: None,
                 kind: ActionKind::Axis1d {
                     negative: vec![negative],

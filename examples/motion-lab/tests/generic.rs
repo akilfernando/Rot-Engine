@@ -869,6 +869,8 @@ fn authored_actions_cross_catchup_pause_supplied_step_and_remapped_reset() {
             "travel",
             Some(ActionDefinition {
                 set: None,
+                interaction: None,
+                processors: Default::default(),
                 label: None,
                 kind: ActionKind::Axis1d {
                     negative: vec![InputKey::ArrowLeft],
@@ -886,6 +888,8 @@ fn authored_actions_cross_catchup_pause_supplied_step_and_remapped_reset() {
             "home",
             Some(ActionDefinition {
                 set: None,
+                interaction: None,
+                processors: Default::default(),
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::H],

@@ -3,7 +3,7 @@ use crate::strings::Text;
 use eframe::egui;
 use rot_scene::component_scene::ComponentSession;
 use rot_scene::input::{
-    validate_action_map, ActionDefinition, ActionKind, ActionMap, GamepadAxis, GamepadButton,
+    validate_action_map, ActionDefinition, ActionInteraction, ActionProcessors, ActionKind, ActionMap, GamepadAxis, GamepadButton,
     GamepadEvent, GamepadFrame, InputKey, MouseAxis, MouseButton, AXIS_CAPTURE_THRESHOLD,
 };
 use rot_scene::{SceneError, Session};
@@ -150,6 +150,12 @@ pub(super) struct Draft {
     /// Control set; drafts saved before sets existed have none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     set: String,
+    /// Button only. Drafts saved before interactions existed have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    interaction: Option<ActionInteraction>,
+    /// Axis and 2D Axis only.
+    #[serde(default, skip_serializing_if = "ActionProcessors::is_default")]
+    processors: ActionProcessors,
 }
 
 impl Draft {
@@ -184,6 +190,8 @@ impl Draft {
             set: original
                 .and_then(|action| action.set.clone())
                 .unwrap_or_default(),
+            interaction: original.and_then(|action| action.interaction),
+            processors: original.map(|action| action.processors).unwrap_or_default(),
         })
     }
 
@@ -193,6 +201,8 @@ impl Draft {
                 "draft".into(),
                 ActionDefinition {
                     set: None,
+                    interaction: self.interaction,
+                    processors: self.processors,
                     label: None,
                     kind: self.kind.clone(),
                 },
@@ -282,6 +292,8 @@ impl Draft {
             set: (!self.set.is_empty()).then(|| self.set.clone()),
             label: (!self.label.is_empty()).then(|| self.label.clone()),
             kind: self.kind.clone(),
+            interaction: self.interaction,
+            processors: self.processors,
         };
         let mut candidate = session.action_map().clone();
         candidate.insert(self.id.clone(), definition.clone());
@@ -1913,6 +1925,8 @@ mod tests {
                         id,
                         Some(ActionDefinition {
                             set: None,
+                            interaction: None,
+                            processors: Default::default(),
                             label: Some(id.into()),
                             kind,
                         }),
