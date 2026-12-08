@@ -433,3 +433,8 @@ Materials,not verified,"Script material swaps and values: no built game was run,
 Materials,not verified,"The material preview's motion with Animate Materials on was not looked at; only still screenshots of plain, instance and graph materials were taken",P5B-156,small,open
 Materials,left out,"Per-object material values are left out of updated_component_scene; the material preview cannot be captured through viewport_capture",P5B-156,small,open
 Materials,flaw,"set_material_value reads a surface shader parameter's size from the fn surface signature text; an unrecognised type falls back to four numbers",P5B-156,small,open
+Shaders,left out,"vertex_offset: the selection outline and click picking keep the rest shape, not the moved one",P5B-159,package,open
+Shaders,left out,"vertex_offset: colliders keep the rest shape; physics never sees the moved vertices",P5B-159,package,open
+Shaders,left out,"vertex_offset: lighting uses the rest normal; no recomputed normals for moved vertices",P5B-159,package,open
+Shaders,flaw,"Until a moving material's shadow pipeline compiles on its worker, the shadow casts the rest shape",P5B-159,small,open
+Shaders,not verified,"vertex_offset occlusion padding has no unit test of its own; only the frustum pad is tested",P5B-159,small,open

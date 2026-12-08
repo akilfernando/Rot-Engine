@@ -282,7 +282,7 @@ parameters shows a picker and a **Linear data** tick for each slot the
 graph samples. An empty slot reads white. A material with terrain layers
 cannot sample a texture, because the layers use the same slots.
 
-**Output** has five inputs. **Color** is the base colour and must be
+**Output** has six inputs. **Color** is the base colour and must be
 connected. **Emission** takes a Color of light added on top of the lit
 surface; **Roughness**, **Metallic** and **Opacity** take Floats. An input
 left on **Material value** keeps what the material's own settings give.
@@ -293,7 +293,10 @@ can feed several inputs. On the Emission path, **Base Color** reads the
 material's own emission. The Eastbound belt in Belt Crossing connects a
 **Mix** of black and the arrow by its alpha to **Emission**, so its arrows
 glow over the lit belt. Emission, Roughness and Metallic have no effect on
-an **Unlit** material.
+an **Unlit** material. **Vertex Offset** takes a Color read as X, Y and Z:
+the metres each vertex moves in world space, each held within 1 m, with
+its shadow. Its nodes run for each vertex, so **Base Color**, **Sample
+Texture** and **Fresnel** cannot feed it; **Apply Graph** names the node.
 
 **Clear Graph** removes the shader effect. To switch to hand-written source,
 use **Replace with WGSL** and **Compile and Apply**. Applying a graph to a
@@ -405,6 +408,18 @@ stripes, checks, gradients or a grid in world space.
     fresnel(world, 3.0);` with a `rim: vec3<f32>` parameter. The
     [rim sample](../../examples/content/material-shader/rim.wgsl) is ready
     to paste.
+16. To move the vertices of what the material is drawn on, for a flag
+    that sways, a plant that bends or a surface that swells, add a function
+    named `vertex_offset` with the arguments of `surface`. Its `base` is the
+    vertex in the mesh's own space and `world` is its place in the scene
+    before it moves; it returns how far to move it, in metres in world
+    space. Each axis is held within 1 m either way. It may read `time` and
+    the shader's parameters but call no engine function, because it runs
+    for each vertex rather than each pixel. The moved shape casts the moved
+    shadow. The selection outline, click picking and colliders keep the
+    rest shape, and lighting uses the rest normal. The
+    [sway sample](../../examples/content/material-shader/sway.wgsl) is
+    ready to paste.
 
 In a shadow the light takes the camera's place: `view_direction` points
 to the light and `fresnel` uses the mesh's normal. A Mask `alpha` that
@@ -414,8 +429,8 @@ differ from the ones the camera sees.
 
 The rules are those of the screen color shader: one straight-line
 `surface` function of `let` statements and a `return`, at most 8 KiB.
-It may call the functions above and nothing else. It cannot change
-shape. It shows with the **Surface HDR** display; Legacy SDR draws
+It may call the functions above and nothing else; `vertex_offset`
+calls none. It shows with the **Surface HDR** display; Legacy SDR draws
 the plain material. A new function compiles in the background: for a
 moment the material shows without it, then switches.
 
@@ -433,7 +448,9 @@ and in its shadow on the floor. Stopped, `amount` sets how far it has
 burnt; in Play it burns and heals over time. The dark ball on the left
 glows blue at its edges with
 [rim.wgsl](../../examples/content/material-shader/rim.wgsl): raise its
-`sharpness` for a thinner rim.
+`sharpness` for a thinner rim. The flag on its pole at the back sways
+in Play with [sway.wgsl](../../examples/content/material-shader/sway.wgsl),
+and its shadow on the floor sways with it.
 
 ## Add water
 

@@ -291,6 +291,7 @@ fn graph_sample_cases(
         roughness: None,
         metallic: None,
         opacity: None,
+        vertex_offset: None,
     };
     // Green is light on the left and dark on the right, red the other way,
     // so reading the wrong channel fails.
@@ -374,6 +375,7 @@ fn graph_output_cases() -> [(
         roughness,
         metallic,
         opacity,
+        vertex_offset: None,
     };
     let mut glow = band();
     glow.extend([
@@ -462,6 +464,7 @@ fn graph_maths_cases() -> Vec<MathsCase> {
         roughness: None,
         metallic: None,
         opacity: None,
+        vertex_offset: None,
     };
     // `nodes` ending in Float node "w", mixing black to white by it.
     let grey = |mut nodes: Vec<(&'static str, K)>| {

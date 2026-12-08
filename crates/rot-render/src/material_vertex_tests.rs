@@ -157,3 +157,75 @@ fn an_engine_call_inside_vertex_offset_is_refused_by_name_and_line() {
         "{error}"
     );
 }
+
+#[test]
+fn a_graph_vertex_offset_passes_the_contract_and_moves_vertices() {
+    use rot_scene::{MaterialGraph, MaterialNode, MaterialNodeKind as K, MaterialPort};
+    let id = |id: &str| Some(id.to_owned());
+    let nodes = [
+        ("base", K::BaseColor),
+        ("height", K::WorldY),
+        ("time", K::Time),
+        ("wave", K::Sine { value: id("time") }),
+        (
+            "lean",
+            K::Multiply {
+                a: id("height"),
+                b: id("wave"),
+            },
+        ),
+        ("still", K::Color { value: [0.0; 3] }),
+        (
+            "along-x",
+            K::Color {
+                value: [0.2, 0.0, 0.0],
+            },
+        ),
+        (
+            "sway",
+            K::Mix {
+                a: id("still"),
+                b: id("along-x"),
+                weight: id("lean"),
+            },
+        ),
+        (
+            "out",
+            K::Output {
+                color: id("base"),
+                emission: None,
+                roughness: None,
+                metallic: None,
+                opacity: None,
+                vertex_offset: None,
+            },
+        ),
+    ];
+    let mut graph = MaterialGraph {
+        nodes: nodes
+            .into_iter()
+            .map(|(id, kind)| MaterialNode {
+                id: id.into(),
+                position: [0.0; 2],
+                kind,
+            })
+            .collect(),
+    };
+    let mut material = rot_scene::OpaqueMaterial::default();
+    material.set_material_graph(graph.clone()).unwrap();
+    assert!(!moves_vertices(material.surface_shader.as_deref().unwrap()));
+    let out = graph.nodes.last_mut().unwrap();
+    out.kind
+        .set_input(MaterialPort::VertexOffset, Some("sway".into()));
+    material.set_material_graph(graph).unwrap();
+    let source = material.surface_shader.clone().unwrap();
+    validate_surface_shader(&source).unwrap();
+    assert!(moves_vertices(&source));
+    let shader = composed(&source).unwrap();
+    assert!(
+        shader.contains("world_pos += clamp(rot_material_vertex_offset(v.position, "),
+        "{source}"
+    );
+    assert_valid_module(&shader);
+    assert_valid_module(&shadow_mask_shader(&source).unwrap());
+}

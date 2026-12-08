@@ -325,6 +325,86 @@
         ]
       },
       {
+        "id": "flag-pole",
+        "name": "Flag Pole",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.6,
+            1.0,
+            -1.4
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.06,
+            2.5,
+            0.06
+          ]
+        },
+        "components": [
+          {
+            "id": "flag-pole-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "plain-paint"
+          }
+        ]
+      },
+      {
+        "id": "flag",
+        "name": "Flag",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.15,
+            1.95,
+            -1.4
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.1,
+            0.6,
+            0.03
+          ]
+        },
+        "components": [
+          {
+            "id": "flag-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "flag-paint"
+          }
+        ]
+      },
+      {
         "id": "floor",
         "name": "Floor",
         "enabled": true,
@@ -527,6 +607,30 @@
         "response": {
           "type": "dielectric",
           "roughness": 0.9
+        }
+      },
+      "flag-paint": {
+        "name": "Flag Paint",
+        "tint": [
+          0.75,
+          0.12,
+          0.1
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.8
+        },
+        "double_sided": true,
+        "surface_shader": "// A flag waving from its pole. Each vertex moves along Z, more the farther\n// it is from the pole edge (the mesh's -X side), in a wave that travels\n// out along the cloth. `amount` is how far the free edge swings, in metres.\nfn vertex_offset(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, amount: f32) -> vec3<f32> {\n    let along = base.x + 0.5;\n    let wave = sin(time * 4.0 - along * 5.0);\n    return vec3<f32>(0.0, 0.0, wave * along * amount);\n}\n",
+        "shader_parameters": {
+          "amount": [
+            0.25,
+            0.0,
+            0.0,
+            0.0
+          ]
         }
       }
     },

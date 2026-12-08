@@ -1067,9 +1067,31 @@ mod tests {
             .values()
             .filter_map(|material| material.surface_shader.as_deref())
             .collect();
-        assert_eq!(sources.len(), 5, "four crates and the ball are shaded");
+        assert_eq!(
+            sources.len(),
+            6,
+            "four crates, the ball and the flag are shaded"
+        );
         for source in &sources {
             validate_surface_shader(source).unwrap();
+        }
+        // The flag moves its vertices; nothing else does.
+        let flag = &scene.materials["flag-paint"];
+        assert_eq!(
+            flag.surface_shader.as_deref(),
+            Some(include_str!(
+                "../../../examples/content/material-shader/sway.wgsl"
+            ))
+        );
+        for (id, material) in &scene.materials {
+            assert_eq!(
+                material
+                    .surface_shader
+                    .as_deref()
+                    .is_some_and(surface_shader_moves_vertices),
+                id == "flag-paint",
+                "{id}"
+            );
         }
         // The dissolving crate reads a noise texture of its own as data.
         let dissolve = &scene.materials["dissolve-paint"];
@@ -1569,6 +1591,7 @@ mod tests {
                     roughness: id("deep"),
                     metallic: id("u"),
                     opacity: None,
+                    vertex_offset: None,
                 },
             ),
         ];
@@ -1953,6 +1976,7 @@ fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, speed: f32, glow: 
             roughness: id("fade"),
             metallic: id("fade"),
             opacity: id("fade"),
+            vertex_offset: None,
         };
         material.set_material_graph(graph).unwrap();
         let source = material.surface_shader.clone().unwrap();
