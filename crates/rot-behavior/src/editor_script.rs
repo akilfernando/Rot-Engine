@@ -120,6 +120,12 @@ pub struct EditorScriptDeclaration {
     pub menu: bool,
     /// `shortcut = "Ctrl+Alt+G"`: the keys that run the command.
     pub shortcut: Option<EditorScriptShortcut>,
+    /// `gizmos = { script = "door.lua", draw = function(draw, object) ... end }`:
+    /// shapes in the Scene view for every object using that Script.
+    pub gizmos: Option<EditorScriptGizmos>,
+    /// Whether the file has a `run` function. A file with only `gizmos`
+    /// is not a command.
+    pub runs: bool,
     /// What the file declares that was ignored, for one Console warning
     /// each. The script still loads.
     pub warnings: Vec<String>,
@@ -129,8 +135,16 @@ impl EditorScriptDeclaration {
     /// Whether Tools and the command palette list the script. A panel
     /// script is listed only when it also sets `menu = true`.
     pub fn in_tools(&self) -> bool {
-        self.panel.is_none() || self.menu
+        self.runs && (self.panel.is_none() || self.menu)
     }
+}
+
+/// `gizmos = { script = "door.lua", selected_only = false, draw = ... }`.
+/// The `draw` function itself is read again at each pass.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditorScriptGizmos {
+    pub script: String,
+    pub selected_only: bool,
 }
 
 /// `panel = { buttons = { "Refresh" } }`: the buttons the pane shows.
@@ -170,10 +184,25 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
         )?;
         main.set_environment(environment)?;
         let value = main.call::<Value>(())?;
-        let (name, _) = declaration(value.clone())?;
+        let (name, run) = declaration(value.clone())?;
         let Value::Table(module) = value else {
             unreachable!("declaration accepts only a table");
         };
+        let gizmos = gizmos(module.raw_get::<Value>("gizmos")?)?;
+        if run.is_none() {
+            if gizmos.is_none() {
+                return Err(mlua::Error::runtime(
+                    "an editor script needs run = function(editor) ... end, or gizmos",
+                ));
+            }
+            for field in ["inspector", "panel", "shortcut"] {
+                if !module.raw_get::<Value>(field)?.is_nil() {
+                    return Err(mlua::Error::runtime(format!(
+                        "{field} needs run = function(editor) ... end in the same script"
+                    )));
+                }
+            }
+        }
         let arguments = match module.raw_get::<Value>("arguments")? {
             Value::Nil => Vec::new(),
             Value::Table(table) => {
@@ -216,6 +245,8 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
             panel: panel(module.raw_get::<Value>("panel")?)?,
             menu,
             shortcut,
+            gizmos,
+            runs: run.is_some(),
             warnings,
         })
     };
@@ -331,7 +362,11 @@ fn run(
             })?,
         )?;
         main.set_environment(environment)?;
-        let (_, run) = declaration(main.call::<Value>(())?)?;
+        let (_, Some(run)) = declaration(main.call::<Value>(())?)? else {
+            return Err(mlua::Error::runtime(
+                "this script only draws gizmos; it has no run function",
+            ));
+        };
 
         let editor = lua.create_table_with_capacity(0, 7)?;
         editor.raw_set(
@@ -510,7 +545,7 @@ fn check_arguments(arguments: &[(String, PropertyValue)]) -> Result<(), String> 
 }
 
 /// An argument as Lua sees it. A reference is its id, or "" when empty.
-fn argument_value(lua: &mlua::Lua, value: &PropertyValue) -> mlua::Result<Value> {
+pub(crate) fn argument_value(lua: &mlua::Lua, value: &PropertyValue) -> mlua::Result<Value> {
     Ok(match value {
         PropertyValue::Number(number) => Value::Number(*number),
         PropertyValue::Bool(value) => Value::Boolean(*value),
@@ -551,6 +586,13 @@ fn inspector(value: Value) -> mlua::Result<Option<EditorScriptInspector>> {
                 "inspector needs a table such as { script = \"door.lua\", buttons = { \"Open\" } }",
             )),
         };
+    let script = script_name(&table, "inspector.script")?;
+    let buttons = button_list(table.raw_get::<Value>("buttons")?, "inspector.buttons")?;
+    Ok(Some(EditorScriptInspector { script, buttons }))
+}
+
+/// The file name a `script` field gives, such as "door.lua".
+fn script_name(table: &mlua::Table, field: &str) -> mlua::Result<String> {
     let script = match table.raw_get::<Value>("script")? {
         Value::String(script) => script.to_str()?.trim().to_owned(),
         _ => String::new(),
@@ -559,12 +601,44 @@ fn inspector(value: Value) -> mlua::Result<Option<EditorScriptInspector>> {
         || script.len() > MAX_SCRIPT_MATCH_BYTES
         || script.chars().any(char::is_control)
     {
+        return Err(mlua::Error::runtime(format!(
+            "{field} needs the file name of a script, such as \"door.lua\""
+        )));
+    }
+    Ok(script)
+}
+
+/// The optional `gizmos` table: a script file name, `selected_only` and
+/// the `draw` function.
+fn gizmos(value: Value) -> mlua::Result<Option<EditorScriptGizmos>> {
+    let table = match value {
+        Value::Nil => return Ok(None),
+        Value::Table(table) => table,
+        _ => {
+            return Err(mlua::Error::runtime(
+                "gizmos needs a table such as { script = \"door.lua\", draw = function(draw, object) ... end }",
+            ))
+        }
+    };
+    let script = script_name(&table, "gizmos.script")?;
+    let selected_only = match table.raw_get::<Value>("selected_only")? {
+        Value::Nil => false,
+        Value::Boolean(value) => value,
+        _ => {
+            return Err(mlua::Error::runtime(
+                "gizmos.selected_only needs true or false",
+            ))
+        }
+    };
+    if !matches!(table.raw_get::<Value>("draw")?, Value::Function(_)) {
         return Err(mlua::Error::runtime(
-            "inspector.script needs the file name of a script, such as \"door.lua\"",
+            "gizmos.draw needs a function such as function(draw, object) ... end",
         ));
     }
-    let buttons = button_list(table.raw_get::<Value>("buttons")?, "inspector.buttons")?;
-    Ok(Some(EditorScriptInspector { script, buttons }))
+    Ok(Some(EditorScriptGizmos {
+        script,
+        selected_only,
+    }))
 }
 
 /// The optional `panel` table: 1 to 8 button labels.
@@ -618,8 +692,9 @@ fn button_list(value: Value, field: &str) -> mlua::Result<Vec<String>> {
     Ok(buttons)
 }
 
-/// The `{ name = ..., run = function(editor) ... end }` table a file returns.
-fn declaration(value: Value) -> mlua::Result<(String, Function)> {
+/// The `{ name = ..., run = function(editor) ... end }` table a file
+/// returns. `run` may be missing; the caller decides whether it may.
+pub(crate) fn declaration(value: Value) -> mlua::Result<(String, Option<Function>)> {
     let Value::Table(module) = value else {
         return Err(mlua::Error::runtime(
             "an editor script returns { name = \"...\", run = function(editor, args, context) ... end }",
@@ -637,12 +712,13 @@ fn declaration(value: Value) -> mlua::Result<(String, Function)> {
             "an editor script needs a name of 1 to {MAX_NAME_CHARS} characters"
         )));
     }
-    let Value::Function(run) = module.raw_get::<Value>("run")? else {
-        return Err(mlua::Error::runtime(
+    match module.raw_get::<Value>("run")? {
+        Value::Function(run) => Ok((name, Some(run))),
+        Value::Nil => Ok((name, None)),
+        _ => Err(mlua::Error::runtime(
             "an editor script needs run = function(editor) ... end",
-        ));
-    };
-    Ok((name, run))
+        )),
+    }
 }
 
 fn id_list(ids: Value) -> mlua::Result<Vec<String>> {
@@ -688,7 +764,7 @@ fn one_line(text: &str) -> String {
         .collect()
 }
 
-fn truncate(mut line: String, max: usize) -> String {
+pub(crate) fn truncate(mut line: String, max: usize) -> String {
     if line.len() > max {
         let mut end = max;
         while !line.is_char_boundary(end) {
@@ -701,7 +777,7 @@ fn truncate(mut line: String, max: usize) -> String {
 }
 
 /// The message without Lua's stack traceback, which names engine internals.
-fn short(message: &str) -> String {
+pub(crate) fn short(message: &str) -> String {
     let message = message
         .split("\nstack traceback:")
         .next()

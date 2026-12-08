@@ -29,6 +29,8 @@ pub(in crate::scene_editor) mod buttons;
 mod dialog;
 #[path = "editor_script_files.rs"]
 mod files;
+#[path = "editor_script_gizmos.rs"]
+mod gizmos;
 #[path = "editor_script_panel.rs"]
 mod panel;
 #[path = "editor_script_reload.rs"]
@@ -77,6 +79,8 @@ pub(in crate::scene_editor) struct EditorScripts {
     shortcuts: shortcuts::Shortcuts,
     /// Reload on save: what the Assets watcher saw change in `Editor/`.
     save_reload: reload::SaveReload,
+    /// Scene view gizmos from scripts that declare them.
+    gizmos: gizmos::Gizmos,
 }
 
 impl EditorScripts {
@@ -189,6 +193,7 @@ impl EditorScripts {
             self.entries.push(entry);
         }
         self.shortcuts.stale = true;
+        self.gizmos.refresh(&self.entries);
         messages
     }
 

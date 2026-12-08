@@ -439,3 +439,6 @@ Game view and Play,not verified,"Frame Debugger and visible-pane capture with a 
 Game view and Play,not verified,"Mute Audio heard through a live audio device during Play; checked with the offline output and the Play worker flag only",P5B-158,small,open
 Profiling and debugging,not verified,"Frame-time budgets are checked only by GPU probes on the shared laptop; a quiet-machine release benchmark with a recorded baseline is missing",BACKLOG inbox,package,open
 Build and platforms,left out,Hosted CI: try Swatinem/rust-cache or a slimmer target cache,BACKLOG inbox,small,open
+Extensibility,left out,"MCP cannot list or read editor script gizmos, nor toggle Script Gizmos; an AI app sees them only in a viewport capture",P5B-160,small,open
+Extensibility,left out,"A gizmo function sees only its own object, so gate_gizmos.lua repeats Gate Beacon's local position; no way to read another object",P5B-160,package,open
+Extensibility,flaw,"Gizmo prints reach the Console on every pass (up to 16 lines each), so a printing gizmo repeats on each selection change",P5B-160,small,open
