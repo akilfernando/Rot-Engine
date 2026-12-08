@@ -5,7 +5,7 @@ command to the **Tools** menu and the command palette. Running it edits the
 open scene, and one **Undo** reverses the whole run. Unity's `[MenuItem]`
 editor scripts and Unreal's Editor Utilities serve the same purpose.
 
-The Rot Yard sample has four:
+The Rot Yard sample has five:
 [`examples/rot-yard/Editor/scatter_copies.lua`](../../examples/rot-yard/Editor/scatter_copies.lua).
 Select an object and choose **Tools → Scatter Copies…**. A dialog asks for
 **count** and **radius**; press **Enter**. The copies appear in a ring
@@ -21,6 +21,9 @@ select a few objects, choose **Tools → Save Kit…**, enter a name and press
 **Enter**. The first object becomes `Assets/Kits/<name>.prefab`, and
 `Assets/Kits/<name>.csv` lists every selected object's position; see
 [Write files in Assets](#write-files-in-assets).
+[`gate_gizmos.lua`](../../examples/rot-yard/Editor/gate_gizmos.lua) draws a
+line from the gate to its beacon in the Scene view, with a label; see
+[Draw gizmos in the Scene view](#draw-gizmos-in-the-scene-view).
 
 ## Write a script
 
@@ -147,6 +150,48 @@ such as `"Doors/door.lua"`. From **Tools**, `context.object` and
 The editor reads these tables when it reads the file, and never runs the
 script to draw them. If the file changed since then, choosing the command
 reads it again and asks you to run it again.
+
+## Draw gizmos in the Scene view
+
+A `gizmos` table draws lines, boxes, spheres and labels in the Scene view
+for every object with a Script that uses the named file, like Unity's
+`OnDrawGizmos`:
+
+```lua
+return {
+    name = "Spawn Radius",
+    gizmos = {
+        script = "spawner.lua",
+        selected_only = false,
+        draw = function(draw, object)
+            draw.sphere(object.position, object.properties.radius, { color = { 0, 1, 0 } })
+            draw.text(object.position, object.name)
+        end,
+    },
+}
+```
+
+`draw` is called once for each such object, at most 256. `object` holds
+`id`, `name`, `selected`, the world `position`, `rotation` and `scale`,
+and `properties`, the Script's values over its declared defaults. A
+reference is its id. With `selected_only = true` only selected objects
+are drawn for. `draw.line`, `draw.ray`, `draw.box`, `draw.sphere` and
+`draw.text` take the same values and `color` option as
+[`host.debug`](../LUA-API.md#debug-drawing); a bad value skips that shape
+with one Console warning. Gizmos are drawn on top of the scene.
+
+A file with `gizmos` needs no `run`. Without `run` it is not a command and
+may not declare `inspector`, `panel` or `shortcut`. With both, it is a
+command that also draws.
+
+The gizmos are drawn while editing, never in Play. The editor draws them
+again when the scene, an asset, the selection or the script changes, and
+hides them during a drag. **View Presets → Script Gizmos** in the Scene
+view switches them off. The function has no `editor` table and cannot
+change anything. Each file gets 1 million instructions, 16 MiB and 16
+printed lines each time, and all files together 1,024 shapes; over a limit,
+the rest is not drawn and the Console says so once. An error turns that
+file's gizmos off, with one Console error, until you save it again.
 
 ## Keep a tool open in a panel
 
@@ -337,6 +382,8 @@ imports, builds, plays or undoes is refused by name.
   then, and their tooltip says why.
 - The editor lists up to 64 files of at most 64 KiB each.
 
-Scripts run only when you choose them. Treat a project's `Editor/` folder
+Commands run only when you choose them. A `gizmos` function runs whenever
+the Scene view needs its shapes, but it can only draw: it cannot edit the
+scene, select or write files. Treat a project's `Editor/` folder
 like any other code you run: read scripts from a project you did not write
 before you use them.

@@ -809,6 +809,8 @@ pub(super) struct Preferences {
     pub scene_2d: bool,
     /// Read an editor script again when it is saved outside Rot.
     pub reload_editor_scripts_on_save: bool,
+    /// View Presets → Script Gizmos: draw editor scripts' gizmos.
+    pub script_gizmos: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -878,6 +880,7 @@ impl Default for Preferences {
             show_version_control: true,
             scene_2d: false,
             reload_editor_scripts_on_save: true,
+            script_gizmos: true,
             scale: 1.0,
             movement_speed: 4.0,
             recent: Vec::new(),
@@ -1032,6 +1035,7 @@ impl Preferences {
         if let Some(hidden) = self.scene_icons.hidden_names() {
             value["hidden_scene_icons"] = json!(hidden);
         }
+        value["script_gizmos"] = json!(self.script_gizmos);
         value
     }
     fn json_without_icon_kinds(&self) -> Value {
@@ -1087,6 +1091,7 @@ impl Preferences {
             "show_version_control",
             "reload_editor_scripts_on_save",
             "hidden_scene_icons",
+            "script_gizmos",
         ];
         let map = v.as_object().ok_or("Preferences must be an object.")?;
         // content_visible, external_editor, theme, allow_ai_connections,
@@ -1095,7 +1100,7 @@ impl Preferences {
         // hidden_scene_icons are optional later fields. themed_wording
         // is accepted and ignored: files saved before wording became the
         // same in every style still carry it.
-        if !(keys.len() - 15..=keys.len()).contains(&map.len())
+        if !(keys.len() - 16..=keys.len()).contains(&map.len())
             || map.keys().any(|k| !keys.contains(&k.as_str()))
             || v["format"] != "rot-editor-preferences"
             || v["version"] != 1
@@ -1362,6 +1367,9 @@ impl Preferences {
                         .ok_or("Invalid Reload Editor Scripts When Saved preference.")
                 },
             )?,
+            script_gizmos: v.get("script_gizmos").map_or(Ok(true), |value| {
+                value.as_bool().ok_or("Invalid Script Gizmos preference.")
+            })?,
             scale: number("ui_scale", 0.75, 2.0)?,
             movement_speed: number("movement_speed", 0.05, 1000.0)?,
             recent,
@@ -2525,6 +2533,18 @@ mod tests {
         assert_eq!(disabled.scene_icons, SceneIcons::NONE);
         assert_eq!(disabled.json()["show_scene_icons"], json!(false));
         assert!(disabled.json().get("hidden_scene_icons").is_none());
+    }
+
+    #[test]
+    fn script_gizmos_preference_defaults_on_and_roundtrips_off() {
+        let mut old = Preferences::default().json();
+        old.as_object_mut().unwrap().remove("script_gizmos");
+        let parsed = Preferences::parse(&serde_json::to_vec(&old).unwrap()).unwrap();
+        assert!(parsed.script_gizmos, "files from before the key load");
+        let mut prefs = Preferences::default();
+        prefs.script_gizmos = false;
+        let saved = serde_json::to_vec(&prefs.json()).unwrap();
+        assert!(!Preferences::parse(&saved).unwrap().script_gizmos);
     }
 
     #[test]

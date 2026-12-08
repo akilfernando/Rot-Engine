@@ -5,6 +5,8 @@ pub(super) mod foliage;
 mod outlines;
 #[path = "physics_debug_overlay.rs"]
 pub(super) mod physics_debug_overlay;
+#[path = "script_gizmos_paint.rs"]
+pub(super) mod script_gizmos_paint;
 #[cfg(target_os = "linux")]
 #[path = "terrain_sculpt.rs"]
 pub(super) mod terrain_sculpt;

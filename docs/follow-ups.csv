@@ -433,3 +433,6 @@ Materials,not verified,"Script material swaps and values: no built game was run,
 Materials,not verified,"The material preview's motion with Animate Materials on was not looked at; only still screenshots of plain, instance and graph materials were taken",P5B-156,small,open
 Materials,left out,"Per-object material values are left out of updated_component_scene; the material preview cannot be captured through viewport_capture",P5B-156,small,open
 Materials,flaw,"set_material_value reads a surface shader parameter's size from the fn surface signature text; an unrecognised type falls back to four numbers",P5B-156,small,open
+Extensibility,left out,"MCP cannot list or read editor script gizmos, nor toggle Script Gizmos; an AI app sees them only in a viewport capture",P5B-160,small,open
+Extensibility,left out,"A gizmo function sees only its own object, so gate_gizmos.lua repeats Gate Beacon's local position; no way to read another object",P5B-160,package,open
+Extensibility,flaw,"Gizmo prints reach the Console on every pass (up to 16 lines each), so a printing gizmo repeats on each selection change",P5B-160,small,open

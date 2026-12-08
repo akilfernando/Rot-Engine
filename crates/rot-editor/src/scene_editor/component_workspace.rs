@@ -4144,6 +4144,7 @@ impl ComponentWorkspace {
         self.navigation.enabled = !blocked && !self.viewport_edit_active();
         let mut tool = None;
         let mut scene_icons = self.workspace.prefs.scene_icons;
+        let mut script_gizmos = self.workspace.prefs.script_gizmos;
         self.navigation.flat_view = self.workspace.prefs.scene_2d;
         let mut animate_materials = self.animate_materials.is_some();
         // Material shaders and film grain see this view's own clock while
@@ -4213,6 +4214,8 @@ impl ComponentWorkspace {
                 diagnostics: &mut |ui| {
                     if editing {
                         scene_icons_menu(ui, &mut scene_icons);
+                        ui.checkbox(&mut script_gizmos, Text::ScriptGizmos.plain())
+                            .on_hover_text(Text::ScriptGizmosHint.plain());
                         ui.checkbox(&mut animate_materials, Text::AnimateMaterials.plain())
                             .on_hover_text(Text::AnimateMaterialsHelp.plain());
                     }
@@ -4235,8 +4238,11 @@ impl ComponentWorkspace {
             self.workspace.changed();
             self.workspace.flush();
         }
-        if scene_icons != self.workspace.prefs.scene_icons {
+        if scene_icons != self.workspace.prefs.scene_icons
+            || script_gizmos != self.workspace.prefs.script_gizmos
+        {
             self.workspace.prefs.scene_icons = scene_icons;
+            self.workspace.prefs.script_gizmos = script_gizmos;
             self.workspace.changed();
             self.workspace.flush();
         }
@@ -4420,6 +4426,13 @@ impl ComponentWorkspace {
             &self.selection,
             &authored_areas,
         );
+        if self.script_gizmos_frame() {
+            component_collider::script_gizmos_paint::paint(
+                ui,
+                &interaction,
+                self.script_gizmo_shapes(),
+            );
+        }
         self.draw_collider_outlines(ui, &interaction, frame.as_ref());
         if frame.is_none() {
             self.draw_decal_outlines(ui, &interaction);
