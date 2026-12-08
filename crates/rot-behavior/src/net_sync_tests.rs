@@ -36,6 +36,7 @@ fn synced(id: &str, rate: u32, interpolate: bool) -> rot_scene::component_scene:
         Component::NetSync(NetSync {
             send_rate: rate,
             interpolate,
+            ..NetSync::default()
         }),
     ));
     object

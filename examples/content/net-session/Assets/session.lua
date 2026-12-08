@@ -17,6 +17,11 @@
 -- Catch your own ball before it is gone to score. The score is a shared
 -- value on your capsule: the game that controls the capsule sets it, and
 -- every game, including one that joins later, shows the same scores.
+--
+-- The host presses N to take every game to the next room together with
+-- host.net.load_scene. The session stays open: peers and IDs are kept, and
+-- the host hands each game its capsule again as that game's room is ready.
+-- Scores and balls belong to the room they were made in.
 local CAPSULES = 4
 local BALL_SPEED = 3.0
 local BALL_SECONDS = 6.0
@@ -117,6 +122,7 @@ return {
         speed = 4.0,
         start = "",
         ball = "prefab",
+        next_scene = "room.scene.json",
     },
 
     on_start = function(_, _, host)
@@ -124,18 +130,26 @@ return {
             capsules[number] = host.find("capsule-" .. number)
             shown[number] = number == 1
         end
-        host.on("net_peer_joined", function(event, h)
+        local function give(peer, h)
             if h.net.status() ~= "hosting" then
                 return
             end
             for number = 2, CAPSULES do
                 if not given[number] then
-                    given[number] = event.peer
-                    h.net.set_owner(capsules[number], event.peer)
+                    given[number] = peer
+                    h.net.set_owner(capsules[number], peer)
                     return
                 end
             end
-            h.warn("No capsule left for peer " .. event.peer .. ".")
+            h.warn("No capsule left for peer " .. peer .. ".")
+        end
+        host.on("net_peer_joined", function(event, h)
+            give(event.peer, h)
+        end)
+        -- After a room change the host owns every capsule again; each game
+        -- gets one back once it has loaded the room.
+        host.on("net_scene_ready", function(event, h)
+            give(event.peer, h)
         end)
         host.on("net_peer_left", function(event)
             -- Net Sync hands a leaving peer's capsule back to the host.
@@ -181,6 +195,10 @@ return {
             elseif host.button("join").pressed or start == "join" then
                 host.net.join("127.0.0.1", port)
             end
+        end
+
+        if status == "hosting" and host.button("next_room").pressed then
+            host.net.load_scene(props.next_scene)
         end
 
         local capsule = mine(host)

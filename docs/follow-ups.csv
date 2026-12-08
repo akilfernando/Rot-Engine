@@ -417,3 +417,7 @@ Inspector,flaw,Script reference rows at roughly 300 px still show short prefixes
 AI workflow,flaw,Flaky under load: conflict_never_reads_back_and_mismatched_readback_fails_closed (connection/worker.rs) failed once; likely ETXTBSY on a fresh script,BACKLOG inbox,small,open
 AI workflow,flaw,Flaky in hosted CI: connection prompt test revoke_from_elsewhere_ends_a_remembered_connection failed once on PR 67 and passed six local runs,P5B-57,small,open
 Documentation,flaw,Nothing reads examples/logistics.scenario.json or the hdri-sky sample,BACKLOG inbox,small,open
+Networking,not verified,"Sync Animator checkbox, the second room and the walker never seen on screen or played by hand; editor Play with a live peer untested",P5B-154,small,open
+Networking,left out,"Sync Animator sends one state machine Animator per object, no single-clip Animator, IK targets or Root Motion",P5B-154,package,open
+Networking,not verified,"No real AI client set Sync Animator through scene_components_edit; only the catalog row is checked",P5B-154,small,open
+Networking,flaw,"Any game may send_to any synced object; there is no owner-only or host-only option like Unity's RequireOwnership",P5B-154,small,open

@@ -19,6 +19,8 @@ pub(in crate::scene_editor) fn fields(ui: &mut egui::Ui, value: &mut NetSync) {
     });
     ui.checkbox(&mut value.interpolate, Text::NetInterpolate.plain())
         .on_hover_text(Text::NetInterpolateHelp.plain());
+    ui.checkbox(&mut value.sync_animator, Text::NetSyncAnimator.plain())
+        .on_hover_text(Text::NetSyncAnimatorHelp.plain());
 }
 
 /// Who sends this object's pose in the running game, shown in Play Values.

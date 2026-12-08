@@ -14,6 +14,14 @@ pub struct NetSync {
     pub send_rate: u32,
     /// Blend between received poses instead of jumping to each one.
     pub interpolate: bool,
+    /// Also send the object's Animator: its state, clocks, transition and
+    /// parameters. Off unless set, and not written when off.
+    #[serde(skip_serializing_if = "is_false")]
+    pub sync_animator: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 impl Default for NetSync {
@@ -21,6 +29,7 @@ impl Default for NetSync {
         Self {
             send_rate: 20,
             interpolate: true,
+            sync_animator: false,
         }
     }
 }
@@ -115,6 +124,7 @@ mod tests {
             sync(NetSync {
                 send_rate: 60,
                 interpolate: false,
+                ..NetSync::default()
             }),
             body(RigidBodyType::Kinematic),
         ]);
@@ -142,6 +152,7 @@ mod tests {
             let bad = scene_with(vec![sync(NetSync {
                 send_rate: rate,
                 interpolate: true,
+                ..NetSync::default()
             })]);
             assert!(bad.validate().is_err(), "{rate}");
         }
@@ -149,6 +160,7 @@ mod tests {
             let fine = scene_with(vec![sync(NetSync {
                 send_rate: rate,
                 interpolate: true,
+                ..NetSync::default()
             })]);
             fine.validate().unwrap();
         }
@@ -159,5 +171,30 @@ mod tests {
         assert!(two.validate().is_err());
         let falling = scene_with(vec![sync(NetSync::default()), body(RigidBodyType::Dynamic)]);
         falling.validate().unwrap();
+    }
+
+    #[test]
+    fn sync_animator_is_off_unless_set_and_written_only_when_on() {
+        let text = |value: NetSync| {
+            let mut bytes = Vec::new();
+            scene_with(vec![part("sync", Component::NetSync(value))])
+                .write_json(&mut bytes)
+                .unwrap();
+            String::from_utf8(bytes).unwrap()
+        };
+        assert!(!NetSync::default().sync_animator);
+        assert!(!text(NetSync::default()).contains("sync_animator"));
+        let on = NetSync {
+            sync_animator: true,
+            ..NetSync::default()
+        };
+        let written = text(on.clone());
+        assert!(written.contains(r#""sync_animator": true"#), "{written}");
+        let read = ComponentScene::read_json(written.as_bytes()).unwrap();
+        assert!(read
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .any(|component| component.kind == Component::NetSync(on.clone())));
     }
 }

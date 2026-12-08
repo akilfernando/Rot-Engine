@@ -1018,7 +1018,36 @@ pub(super) fn step_state_machine<'a>(
     if !state.started {
         return Ok(Planar::IDENTITY);
     }
-    let rooted = sm.root_node.is_some() && state.root_motion;
+    let root = advance_state_machine(sm, owner, state, dt, events, state.root_motion)?;
+    evaluate_transitions(sm, state);
+    Ok(root)
+}
+
+/// Like [`step_state_machine`] for an Animator that follows another game's
+/// (Net Sync's **Sync Animator**): its clocks run and its markers fire, but
+/// it takes no transition of its own and moves no Root Motion target.
+pub(super) fn step_following<'a>(
+    sm: &'a ResolvedStateMachine,
+    owner: &'a str,
+    state: &mut RuntimeAnimatorState,
+    dt: f64,
+    events: &mut Vec<AnimationEvent<'a>>,
+) -> Result<(), SceneError> {
+    if state.started {
+        advance_state_machine(sm, owner, state, dt, events, false)?;
+    }
+    Ok(())
+}
+
+fn advance_state_machine<'a>(
+    sm: &'a ResolvedStateMachine,
+    owner: &'a str,
+    state: &mut RuntimeAnimatorState,
+    dt: f64,
+    events: &mut Vec<AnimationEvent<'a>>,
+    root_motion: bool,
+) -> Result<Planar, SceneError> {
+    let rooted = sm.root_node.is_some() && root_motion;
     let target = &sm.states[state.current_state];
     let target_weights = target.motion.weights(&state.params);
     let delta = dt * state.playback_speed;
@@ -1063,7 +1092,6 @@ pub(super) fn step_state_machine<'a>(
             state.blend = None;
         }
     }
-    evaluate_transitions(sm, state);
     Ok(root)
 }
 
