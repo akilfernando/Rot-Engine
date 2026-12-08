@@ -207,6 +207,7 @@ fn run_host<A: Application>(
             last_buffered_frame: None,
             last_buffered_input_frame: None,
             navigation: initial_navigation(options.initial_camera, development, development_build),
+            profiler: None,
             runtime, metrics, defer_scene_renderer, screen_color: Default::default(), render: Some(render.clone()), options, last_frame: Instant::now(), error: None,
             ui_frames: 0, exit_error: host_error,
         }))
@@ -236,6 +237,8 @@ struct Host<A: Application> {
     ui_frames: u64,
     exit_error: Arc<Mutex<Option<String>>>,
     navigation: rot_render::NavigationOptions,
+    /// The Development Build's Profiler; `None` while it is off.
+    profiler: Option<rot_render::profiler::Recorder>,
     game_ui_needs_focus: bool,
     action_surface: Option<egui::Id>,
     action_surface_rect: Option<egui::Rect>,
@@ -495,6 +498,66 @@ impl<A: Application> Host<A> {
             });
         }
         self.game_view(root, &ctx, input_time);
+        if self.profiler.is_some() {
+            self.profiler_window(&ctx);
+        }
+    }
+
+    fn set_profiling(&mut self, on: bool) {
+        self.profiler = on.then(|| {
+            let mut recorder = rot_render::profiler::Recorder::default();
+            recorder.set_recording(true);
+            recorder
+        });
+        self.navigation.profiler = None;
+        self.runtime.app_mut().set_script_timing(on);
+    }
+
+    /// Before the frame's ticks: Stats' frame time, and the Profiler's frame.
+    fn begin_profile_frame(&mut self, id: u64, cpu_seconds: Option<f32>) {
+        self.navigation.frame_cpu_seconds = cpu_seconds;
+        self.navigation.profiler = self
+            .profiler
+            .as_mut()
+            .and_then(|recorder| recorder.begin_frame(id, cpu_seconds, Instant::now()));
+    }
+
+    /// After the frame's ticks and UI work.
+    fn end_profile_frame(&mut self, id: u64) {
+        let Some(recorder) = &mut self.profiler else {
+            return;
+        };
+        if let Some(time) = self.runtime.app_mut().take_script_time() {
+            recorder.add_lua(time);
+        }
+        recorder.arm(id, rot_render::profiler::resident_bytes);
+    }
+
+    fn profiler_window(&mut self, ctx: &egui::Context) {
+        let mut open = true;
+        let width = (ctx.content_rect().width() - 48.0).clamp(240.0, 640.0);
+        egui::Window::new("Profiler")
+            .id(egui::Id::unique("application-profiler"))
+            .open(&mut open)
+            .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(8.0, -8.0))
+            .resizable(false)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.set_width(width);
+                let Some(recorder) = &mut self.profiler else {
+                    return;
+                };
+                if recorder.frames.is_empty() {
+                    ui.label("Waiting for frames");
+                    return;
+                }
+                let id = recorder.frames[recorder.selection()].id;
+                ui.label(format!("Frame {id}"));
+                recorder.chart(ui, &rot_render::profiler::BUILD_TRACKS);
+            });
+        if !open {
+            self.set_profiling(false);
+        }
     }
 
     fn development_panels(&mut self, root: &mut egui::Ui, ctx: &egui::Context) {
@@ -542,6 +605,13 @@ impl<A: Application> Host<A> {
                     .clicked()
                 {
                     self.navigation.show_stats = !self.navigation.show_stats;
+                }
+                if ui
+                    .selectable_label(self.profiler.is_some(), "Profiler")
+                    .on_hover_text("Frame, renderer, GPU and Lua time over the last 300 frames")
+                    .clicked()
+                {
+                    self.set_profiling(self.profiler.is_none());
                 }
                 if self.runtime.app().keyboard_actions().is_some() {
                     let game_menu = self
@@ -1075,6 +1145,8 @@ impl<A: Application> eframe::App for Host<A> {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         self.ui_frames = self.ui_frames.saturating_add(1);
+        let frame_id = ctx.cumulative_frame_nr();
+        self.begin_profile_frame(frame_id, frame.info().cpu_usage);
         let now = Instant::now();
         let elapsed = now.saturating_duration_since(self.last_frame);
         self.last_frame = now;
@@ -1097,6 +1169,7 @@ impl<A: Application> eframe::App for Host<A> {
             self.gamepads.rumble(request);
         }
         self.gamepads.advance_rumble(elapsed);
+        self.end_profile_frame(frame_id);
         if !ctx.input(|input| input.focused) {
             self.gamepads.stop_rumble(crate::RumbleStop::FocusLost);
         }
@@ -1176,6 +1249,215 @@ mod tests {
         // Other development hosts keep their controls without the overlay.
         let tool = initial_navigation(None, true, false);
         assert!(tool.show_controls && !tool.show_stats);
+
+        // A built game's Stats shows the frame time eframe measured.
+        let mut host = test_host(ProfiledApp::new(), true);
+        host.navigation = development;
+        let ctx = egui::Context::default();
+        let texts = profiled_pass(&mut host, &ctx, Vec::new()).0;
+        assert!(
+            texts.iter().any(|(text, _)| text.contains("4.0 ms")),
+            "Stats shows the frame time: {texts:?}"
+        );
+    }
+
+    struct ProfiledApp {
+        content: Content,
+        timing: bool,
+    }
+
+    impl ProfiledApp {
+        fn new() -> Self {
+            Self {
+                content: Content::new(rot_scene::Scene::demo(), MeshMap::new()).unwrap(),
+                timing: false,
+            }
+        }
+    }
+
+    impl Application for ProfiledApp {
+        fn content(&self) -> &Content {
+            &self.content
+        }
+        fn tick(&mut self, _step: Step) -> Result<(), String> {
+            Ok(())
+        }
+        fn reset(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+        fn set_script_timing(&mut self, on: bool) {
+            self.timing = on;
+        }
+        fn take_script_time(&mut self) -> Option<Duration> {
+            self.timing.then_some(Duration::from_micros(500))
+        }
+    }
+
+    fn test_host<A: Application>(app: A, development: bool) -> Host<A> {
+        let options = HostOptions::default();
+        Host {
+            development,
+            window_mode: None,
+            window: Default::default(),
+            game_ui_needs_focus: true,
+            action_surface: None,
+            action_surface_rect: None,
+            action_content_rect: None,
+            native_action_input: Default::default(),
+            gamepads: Default::default(),
+            gamepad_frame: None,
+            last_gamepad_frame: None,
+            action_control_owned: false,
+            action_claim_frame: None,
+            last_control_frame: None,
+            last_action_frame: None,
+            last_buffered_frame: None,
+            last_buffered_input_frame: None,
+            navigation: rot_render::NavigationOptions::default(),
+            profiler: None,
+            runtime: Runtime::new(app, options.tick_duration).unwrap(),
+            options,
+            last_frame: Instant::now(),
+            metrics: Some(Arc::new(Mutex::new(rot_render::Metrics::default()))),
+            defer_scene_renderer: false,
+            screen_color: Default::default(),
+            render: None,
+            error: None,
+            ui_frames: 0,
+            exit_error: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// One host frame as `ui` runs it, with 4 ms of CPU time reported for the
+    /// previous frame. Returns the drawn text with positions, and the repaint
+    /// the frame asked for.
+    fn profiled_pass(
+        host: &mut Host<ProfiledApp>,
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+    ) -> (Vec<(String, egui::Pos2)>, Duration) {
+        let id = ctx.cumulative_frame_nr();
+        host.begin_profile_frame(id, Some(0.004));
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                events,
+                // A tenth of a second per frame lets window fades finish.
+                time: Some(id as f64 * 0.1),
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                ..Default::default()
+            },
+            |ui| host.scene_ui(ui),
+        );
+        host.end_profile_frame(id);
+        output.textures_delta.clear();
+        let texts = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some((
+                    text.galley.text().to_owned(),
+                    egui::Rect::from_min_size(text.pos, text.galley.size()).center(),
+                )),
+                _ => None,
+            })
+            .collect();
+        let repaint = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        (texts, repaint)
+    }
+
+    #[test]
+    fn development_profiler_toggle_charts_every_track_and_costs_nothing_off() {
+        let ctx = egui::Context::default();
+        let click = |position| {
+            vec![
+                egui::Event::PointerMoved(position),
+                egui::Event::PointerButton {
+                    pos: position,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos: position,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]
+        };
+
+        // A normal build has no toolbar, so no toggle.
+        let mut normal = test_host(ProfiledApp::new(), false);
+        for _ in 0..3 {
+            let (texts, _) = profiled_pass(&mut normal, &ctx, Vec::new());
+            assert!(!texts.iter().any(|(text, _)| text == "Profiler"));
+        }
+        assert!(normal.profiler.is_none() && normal.navigation.profiler.is_none());
+
+        let ctx = egui::Context::default();
+        let mut host = test_host(ProfiledApp::new(), true);
+        let mut toggle = None;
+        let mut repaints = Vec::new();
+        for _ in 0..6 {
+            let (texts, repaint) = profiled_pass(&mut host, &ctx, Vec::new());
+            toggle = texts
+                .iter()
+                .find_map(|(text, at)| (text == "Profiler").then_some(*at));
+            repaints.push(repaint);
+        }
+        // egui settles its first layout passes; then an idle paused game rests.
+        assert_eq!(repaints.last(), Some(&Duration::MAX), "{repaints:?}");
+        assert!(host.profiler.is_none(), "off at start");
+        assert!(host.navigation.profiler.is_none(), "off, no receipt");
+        assert!(!host.runtime.app().timing, "off, Lua is not timed");
+        // Stats still gets the frame time with the Profiler off.
+        assert_eq!(host.navigation.frame_cpu_seconds, Some(0.004));
+
+        let toggle = toggle.expect("a Profiler toggle beside Stats");
+        profiled_pass(&mut host, &ctx, click(toggle));
+        assert!(host.profiler.is_some() && host.runtime.app().timing);
+        let mut texts = Vec::new();
+        let mut repaint = Duration::ZERO;
+        for _ in 0..6 {
+            (texts, repaint) = profiled_pass(&mut host, &ctx, Vec::new());
+        }
+        assert!(
+            host.navigation.profiler.is_some(),
+            "on, the renderer reports"
+        );
+        let recorder = host.profiler.as_ref().unwrap();
+        assert!(recorder.frames.len() >= 5, "{}", recorder.frames.len());
+        let last = recorder.frames.back().unwrap();
+        assert_eq!(last.lua_ms, Some(0.5));
+        assert!((last.cpu_ms.unwrap() - 4.0).abs() < 1e-3);
+        assert!(last.present_ms.is_some(), "the clock measures the interval");
+        for (label, unit, _) in rot_render::profiler::BUILD_TRACKS {
+            assert!(
+                texts
+                    .iter()
+                    .any(|(text, _)| text.starts_with(&format!("{label} ({unit})"))),
+                "{label} is charted: {texts:?}"
+            );
+        }
+        assert!(texts.iter().any(|(text, _)| text == "Lua (ms)  0.50"));
+        assert!(texts.iter().any(|(text, _)| text == "CPU Work (ms)  4.00"));
+        assert_eq!(repaint, Duration::MAX, "on, the panel asks for no repaint");
+
+        profiled_pass(&mut host, &ctx, click(toggle));
+        assert!(host.profiler.is_none() && !host.runtime.app().timing);
+        let mut repaints = Vec::new();
+        for _ in 0..6 {
+            let (texts, repaint) = profiled_pass(&mut host, &ctx, Vec::new());
+            assert!(!texts.iter().any(|(text, _)| text.starts_with("Lua (ms)")));
+            repaints.push(repaint);
+        }
+        // Once the panel's close fade ends, nothing asks for frames.
+        assert_eq!(repaints.last(), Some(&Duration::MAX), "{repaints:?}");
+        assert!(host.profiler.is_none() && host.navigation.profiler.is_none());
     }
 
     // The overlay must observe the same post-advance scene used by the viewport.
@@ -1285,6 +1567,7 @@ mod tests {
                 last_buffered_frame: None,
                 last_buffered_input_frame: None,
                 navigation: rot_render::NavigationOptions::default(),
+                profiler: None,
                 runtime: Runtime::new(app, options.tick_duration).unwrap(),
                 options,
                 last_frame: Instant::now(),
@@ -1519,6 +1802,7 @@ mod tests {
             last_buffered_frame: None,
             last_buffered_input_frame: None,
             navigation: rot_render::NavigationOptions::default(),
+            profiler: None,
             runtime: Runtime::new(app, options.tick_duration).unwrap(),
             options,
             last_frame: Instant::now(),
@@ -1930,6 +2214,7 @@ mod tests {
             last_buffered_frame: None,
             last_buffered_input_frame: None,
             navigation: rot_render::NavigationOptions::default(),
+            profiler: None,
             runtime: Runtime::new(app, options.tick_duration).unwrap(),
             options,
             last_frame: Instant::now(),
@@ -2133,6 +2418,7 @@ mod tests {
             last_buffered_frame: None,
             last_buffered_input_frame: None,
             navigation: rot_render::NavigationOptions::default(),
+            profiler: None,
             runtime: Runtime::new(app, options.tick_duration).unwrap(),
             options,
             last_frame: Instant::now(),
