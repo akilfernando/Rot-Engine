@@ -75,12 +75,14 @@ pub use terrain::{
 };
 pub use texture::cooked as cooked_texture;
 pub use texture::{
+    cooked::{texture_build_cost, TextureBuildCost, Uncompressed},
+    TextureCompression, TextureEdgeMode, TextureFilterMode, TextureImportSettings, TextureSampling,
+    TEXTURE_MAX_SIZES,
+};
+pub use texture::{
     decode_png, decode_png_with_role, decode_texture_source, display_rgba8, validate_texture,
     Texture, TextureFormat, TextureMip, TextureRole, TextureSourceFormat, MAX_TEXTURE_BYTES,
     MAX_TEXTURE_EDGE, MAX_TEXTURE_RESOLVED_BYTES, MAX_TEXTURE_SOURCE_BYTES,
-};
-pub use texture::{
-    TextureEdgeMode, TextureFilterMode, TextureImportSettings, TextureSampling, TEXTURE_MAX_SIZES,
 };
 const MAX_CACHE_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_PACKAGED_MESH_BYTES: usize = MAX_CACHE_BYTES;
@@ -1121,7 +1123,12 @@ impl ExportSnapshot {
                         }
                     }
                 } else if let Some((cache, texture)) = cook.zip(source.texture.as_deref()) {
-                    if let Some(format) = cooked_texture::select_format(texture) {
+                    let compress =
+                        source.texture_settings.compression == TextureCompression::Automatic;
+                    if let Some(format) = compress
+                        .then(|| cooked_texture::select_format(texture))
+                        .flatten()
+                    {
                         let pin = Sha256::digest(&bytes).into();
                         let generation = source.hash.as_bytes();
                         match cooked_texture::cached(
