@@ -522,6 +522,7 @@ fn all_outputs() -> MaterialGraph {
         roughness: Some("wet".into()),
         metallic: Some("band".into()),
         opacity: Some("fade".into()),
+        vertex_offset: None,
     };
     graph
 }
@@ -659,6 +660,7 @@ fn material_graph_outputs_check_types_names_and_the_code_budget() {
             roughness: None,
             metallic: None,
             opacity: None,
+            vertex_offset: None,
         },
     ));
     assert!(graph
@@ -1260,4 +1262,116 @@ fn material_graph_fresnel_round_trips_and_opacity_feeds_alpha() {
     let reopened = MaterialSource::read_json(&bytes).unwrap();
     assert_eq!(reopened.material(), &material);
     assert_eq!(reopened.write_json().unwrap(), bytes);
+}
+
+/// The stripes graph with a Vertex Offset chain: 0.2 m along X times World
+/// Y times the Sine of Time, made a Color by mixing from black. `extra`
+/// replaces the Mix's `port` input with one more node, `"extra"`.
+fn swaying(extra: Option<(serde_json::Value, MaterialPort)>) -> MaterialGraph {
+    let mut graph = stripes();
+    let more: Vec<MaterialNode> = serde_json::from_value(json!([
+        {"id":"height","position":[0,400],"kind":{"type":"world_y"}},
+        {"id":"wave","position":[180,400],"kind":{"type":"sine","value":"time"}},
+        {"id":"lean","position":[360,400],"kind":{"type":"multiply","a":"height","b":"wave"}},
+        {"id":"still","position":[360,500],"kind":{"type":"color","value":[0.0,0.0,0.0]}},
+        {"id":"along-x","position":[360,600],"kind":{"type":"color","value":[0.2,0.0,0.0]}},
+        {"id":"sway","position":[540,400],"kind":{"type":"mix","a":"still","b":"along-x","weight":"lean"}}
+    ]))
+    .unwrap();
+    graph.nodes.extend(more);
+    if let Some((kind, port)) = extra {
+        graph
+            .nodes
+            .push(node("extra", serde_json::from_value(kind).unwrap()));
+        let sway = graph
+            .nodes
+            .iter_mut()
+            .find(|node| node.id == "sway")
+            .unwrap();
+        sway.kind.set_input(port, Some("extra".into()));
+    }
+    let out = graph
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == "out")
+        .unwrap();
+    out.kind
+        .set_input(MaterialPort::VertexOffset, Some("sway".into()));
+    graph
+}
+
+#[test]
+fn material_graph_vertex_offset_emits_its_function_and_old_graphs_resave_unchanged() {
+    let graph = swaying(None);
+    let source = graph.emit_wgsl().unwrap();
+    let vertex = function(&source, "vertex_offset");
+    assert!(
+        vertex.starts_with(
+            "fn vertex_offset(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, speed: f32) -> vec3<f32> {\n"
+        ),
+        "{vertex}"
+    );
+    assert!(vertex.contains("world.y"), "{vertex}");
+    assert!(vertex.contains("vec3<f32>(0.2, 0.0, 0.0)"), "{vertex}");
+    // The colour function is unchanged by the new chain.
+    let plain = stripes().emit_wgsl().unwrap();
+    assert_eq!(function(&source, "surface"), function(&plain, "surface"));
+    assert!(!plain.contains("fn vertex_offset("));
+    // It saves under its own key and reads back the same.
+    let saved = serde_json::to_value(&graph).unwrap();
+    let out = saved["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["id"] == "out")
+        .unwrap();
+    assert_eq!(
+        out["kind"],
+        json!({"type":"output","color":"paint","vertex_offset":"sway"})
+    );
+    let reread: MaterialGraph = serde_json::from_value(saved).unwrap();
+    assert_eq!(reread, graph);
+    // A graph without it writes no such key: an old graph resaves byte for byte.
+    let bytes = br#"{"nodes":[{"id":"base","position":[0.0,0.0],"kind":{"type":"base_color"}},{"id":"output","position":[250.0,0.0],"kind":{"type":"output","color":"base","opacity":"base"}}]}"#;
+    let old: MaterialGraph = serde_json::from_slice(bytes).unwrap();
+    assert_eq!(serde_json::to_vec(&old).unwrap(), bytes);
+    // A Float is the wrong type for it.
+    let mut wrong = stripes();
+    let out = wrong
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == "out")
+        .unwrap();
+    out.kind
+        .set_input(MaterialPort::VertexOffset, Some("cycle".into()));
+    let error = wrong.emit_wgsl().unwrap_err();
+    assert_eq!(error.port, Some(MaterialPort::VertexOffset));
+    assert!(
+        error
+            .to_string()
+            .contains("Vertex Offset: This input needs a Color"),
+        "{error}"
+    );
+}
+
+#[test]
+fn material_graph_vertex_offset_refuses_fragment_nodes_by_name() {
+    for (kind, port, name) in [
+        (json!({"type":"base_color"}), MaterialPort::A, "Base Color"),
+        (
+            json!({"type":"sample_texture","slot":"a","channel":"color"}),
+            MaterialPort::B,
+            "Sample Texture",
+        ),
+        (json!({"type":"fresnel"}), MaterialPort::Weight, "Fresnel"),
+    ] {
+        let error = swaying(Some((kind, port))).emit_wgsl().unwrap_err();
+        assert_eq!(error.node.as_deref(), Some("extra"), "{error}");
+        assert!(
+            error.to_string().starts_with(&format!(
+                "Node \"extra\": Vertex Offset cannot use a {name} node"
+            )),
+            "{error}"
+        );
+    }
 }

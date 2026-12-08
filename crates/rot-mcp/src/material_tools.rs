@@ -128,7 +128,7 @@ fn graph_schema() -> Value {
                 fielded("clamp", &[("min", "Lowest result; not above max."), ("max", "Highest result.")]),
                 fielded("smoothstep", &[("edge0", "Where the result is 0."), ("edge1", "Where the result is 1; differs from edge0, and below it fades out.")]),
                 kind("step", &["edge","value"]),kind("mix", &["a","b","weight"]),
-                kind("output", &["color","emission","roughness","metallic","opacity"]),
+                kind("output", &["color","emission","roughness","metallic","opacity","vertex_offset"]),
                 super::object_schema(json!({
                     "type":{"const":"fresnel"},"power":input.clone(),
                     "default_power":{"type":"number","exclusiveMinimum":0,
@@ -149,7 +149,7 @@ fn graph_schema() -> Value {
         vec!["nodes"],
     );
     graph["type"] = json!(["object", "null"]);
-    graph["description"] = json!("Node IDs in input fields connect that node's output. Add, Subtract, Multiply, Divide, One Minus and Clamp take two Floats or two Colors and output the same type; Divide by 0 gives 0. Fract, Sine (in turns: 1 is a full cycle, result -1..1), Power, Smoothstep, Step and Mix weight take Float. world_x/y/z output the world position in metres; time is seconds of Play. Mix A/B and Output color and emission take Color; Output roughness, metallic and opacity take Float. Output color is required; an omitted emission, roughness, metallic or opacity keeps the material's own value. opacity fades alpha_mode blend and, with alpha_mode mask, cuts holes where it is below alpha_cutoff, in the surface and its shadow; opaque ignores it. fresnel outputs a Float: 0 facing the camera, 1 edge-on, raised to its Float power input (default_power when unconnected). sample_texture reads shader_textures slot a (texture_a) or b; channel color is a Color, r/g/b/a a Float; unconnected u/v use the mesh UV. One connected Output is required. Omitted keeps the graph, null clears it. A graph replaces WGSL; to replace a graph with WGSL pass a null graph and surface_shader source together.");
+    graph["description"] = json!("Node IDs in input fields connect that node's output. Add, Subtract, Multiply, Divide, One Minus and Clamp take two Floats or two Colors and output the same type; Divide by 0 gives 0. Fract, Sine (in turns: 1 is a full cycle, result -1..1), Power, Smoothstep, Step and Mix weight take Float. world_x/y/z output the world position in metres; time is seconds of Play. Mix A/B and Output color and emission take Color; Output roughness, metallic and opacity take Float. Output color is required; an omitted emission, roughness, metallic or opacity keeps the material's own value. opacity fades alpha_mode blend and, with alpha_mode mask, cuts holes where it is below alpha_cutoff, in the surface and its shadow; opaque ignores it. Optional Output vertex_offset takes a Color read as X, Y, Z metres each vertex moves in world space (each axis held within 1 m; the shadow moves too); its chain cannot use base_color, sample_texture or fresnel. fresnel outputs a Float: 0 facing the camera, 1 edge-on, raised to its Float power input (default_power when unconnected). sample_texture reads shader_textures slot a (texture_a) or b; channel color is a Color, r/g/b/a a Float; unconnected u/v use the mesh UV. One connected Output is required. Omitted keeps the graph, null clears it. A graph replaces WGSL; to replace a graph with WGSL pass a null graph and surface_shader source together.");
     graph
 }
 
@@ -207,7 +207,7 @@ fn shape(tool: &str, field: &str) -> Value {
                 "filter":{"enum":["nearest","linear"]},
                 "address":{"enum":["repeat","clamp"]},
                 "response":response_schema(),
-                "surface_shader":{"type":["string","null"],"maxLength":8192,"description":"WGSL: fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> returns the base color; fn emission, same shape, the light given off (above 1 glows); fn roughness and fn metallic take base: f32 and return f32; fn normal, shaped like surface, takes the world-space shading normal and returns the one to light with; fn alpha(base: f32, ...) -> f32 returns coverage: blend fades, mask cuts holes below alpha_cutoff (shadows too), opaque ignores it. Any of these; time is seconds of Play. A function may read this material's maps at any UV with base_texture, roughness_texture, metallic_texture, emissive_texture, occlusion_texture, and its own shader_textures with texture_a and texture_b (uv: vec2<f32>) -> vec4<f32> (white when empty) and normal_texture(uv) -> vec3<f32> (decoded tangent-space, flat when empty); view_direction(world) -> vec3<f32> is the unit vector to the camera (the view's backward axis for orthographic; toward the light in shadows) and fresnel(world, power: f32) -> f32 is 0 facing the camera and 1 edge-on, using the shading normal; call nothing else. After world and time a function may declare up to four named parameters of f32, vec2<f32>, vec3<f32> or vec4<f32>, set per material in shader_parameters. Only lets and one return, f32 math. Omitted keeps it, null clears. Surface HDR only."},
+                "surface_shader":{"type":["string","null"],"maxLength":8192,"description":"WGSL: fn surface(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>[, time: f32]) -> vec3<f32> returns the base color; fn emission, same shape, the light given off (above 1 glows); fn roughness and fn metallic take base: f32 and return f32; fn normal, shaped like surface, takes the world-space shading normal and returns the one to light with; fn alpha(base: f32, ...) -> f32 returns coverage: blend fades, mask cuts holes below alpha_cutoff (shadows too), opaque ignores it. fn vertex_offset(base: vec3<f32>, uv, world[, time]) -> vec3<f32> gets the vertex in the mesh's own space and its world position and returns metres to move it in world space, each axis held within 1 m; its shadow moves too, but picking, colliders, the outline and normals keep the rest shape, and it may call no engine function. Any of these; time is seconds of Play. A function may read this material's maps at any UV with base_texture, roughness_texture, metallic_texture, emissive_texture, occlusion_texture, and its own shader_textures with texture_a and texture_b (uv: vec2<f32>) -> vec4<f32> (white when empty) and normal_texture(uv) -> vec3<f32> (decoded tangent-space, flat when empty); view_direction(world) -> vec3<f32> is the unit vector to the camera (the view's backward axis for orthographic; toward the light in shadows) and fresnel(world, power: f32) -> f32 is 0 facing the camera and 1 edge-on, using the shading normal; call nothing else. After world and time a function may declare up to four named parameters of f32, vec2<f32>, vec3<f32> or vec4<f32>, set per material in shader_parameters. Only lets and one return, f32 math. Omitted keeps it, null clears. Surface HDR only."},
                 "material_graph":graph_schema(),
                 "shader_parameters":{"type":["object","null"],"maxProperties":64,"additionalProperties":{"oneOf":[{"type":"number"},{"type":"array","minItems":1,"maxItems":4,"items":{"type":"number"}}]},"description":"Values for the surface shader's named parameters, e.g. {\"stripe\":[1,0.2,0.1],\"speed\":2}; a vec3 is a linear colour. material_inspect lists the declared names and types. A declared name without a value is 0; a value with no declaration is kept and ignored. Omitted keeps them, null or {} clears."}
             }),
@@ -637,6 +637,7 @@ mod tests {
             "view_direction(world) -> vec3<f32>",
             "fresnel(world, power: f32) -> f32",
             "mask cuts holes below alpha_cutoff",
+            "fn vertex_offset(base: vec3<f32>, uv, world[, time]) -> vec3<f32>",
         ] {
             assert!(wgsl.contains(needed), "{needed}: {wgsl}");
         }
@@ -733,7 +734,14 @@ mod tests {
             .iter()
             .find(|kind| kind["properties"]["type"]["const"] == "output")
             .unwrap();
-        for port in ["color", "emission", "roughness", "metallic", "opacity"] {
+        for port in [
+            "color",
+            "emission",
+            "roughness",
+            "metallic",
+            "opacity",
+            "vertex_offset",
+        ] {
             assert_eq!(
                 output["properties"][port]["type"],
                 json!(["string", "null"]),

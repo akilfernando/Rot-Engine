@@ -48,6 +48,7 @@ TEST_INPUTS = (
     "examples/content/material-shader/rim.wgsl",
     "examples/content/material-shader/ripples.wgsl",
     "examples/content/material-shader/stripes.wgsl",
+    "examples/content/material-shader/sway.wgsl",
     "examples/content/scene.json",
     "examples/content/shutter-puzzle/Assets/Shutters.vscript",
     "examples/content/shutter-puzzle/shutter-puzzle.scene.json",

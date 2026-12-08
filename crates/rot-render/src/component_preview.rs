@@ -1682,3 +1682,7 @@ mod foliage_draw_tests;
 #[cfg(test)]
 #[path = "shadow_casting_tests.rs"]
 mod shadow_casting_tests;
+
+#[cfg(test)]
+#[path = "vertex_offset_cull_tests.rs"]
+mod vertex_offset_cull_tests;

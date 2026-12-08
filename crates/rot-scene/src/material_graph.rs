@@ -42,6 +42,7 @@ impl Default for MaterialGraph {
                         roughness: None,
                         metallic: None,
                         opacity: None,
+                        vertex_offset: None,
                     },
                 },
             ],
@@ -203,6 +204,11 @@ pub enum MaterialNodeKind {
         /// Blend materials only; other alpha modes ignore it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         opacity: Option<String>,
+        /// How far each vertex moves, X, Y and Z in metres in world space,
+        /// each held within 1 m. Runs on vertices, so its chain may not use
+        /// Base Color, Sample Texture or Fresnel.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vertex_offset: Option<String>,
     },
 }
 
@@ -282,6 +288,7 @@ pub enum MaterialPort {
     Metallic,
     Opacity,
     Power,
+    VertexOffset,
 }
 
 impl MaterialPort {
@@ -300,6 +307,7 @@ impl MaterialPort {
             Self::Metallic => "Metallic",
             Self::Opacity => "Opacity",
             Self::Power => "Power",
+            Self::VertexOffset => "Vertex Offset",
         }
     }
 }
@@ -364,6 +372,7 @@ macro_rules! input_slot {
             (Self::Output { roughness, .. }, MaterialPort::Roughness) => roughness,
             (Self::Output { metallic, .. }, MaterialPort::Metallic) => metallic,
             (Self::Output { opacity, .. }, MaterialPort::Opacity) => opacity,
+            (Self::Output { vertex_offset, .. }, MaterialPort::VertexOffset) => vertex_offset,
             (Self::SampleTexture { u, .. }, MaterialPort::U) => u,
             (Self::SampleTexture { v, .. }, MaterialPort::V) => v,
             (Self::Fresnel { power, .. }, MaterialPort::Power) => power,
@@ -375,7 +384,8 @@ macro_rules! input_slot {
 impl MaterialNodeKind {
     pub fn ports(&self) -> &'static [(MaterialPort, MaterialValueType)] {
         use MaterialPort::{
-            Color, Edge, Emission, Metallic, Opacity, Power, Roughness, Value, Weight, A, B, U, V,
+            Color, Edge, Emission, Metallic, Opacity, Power, Roughness, Value, VertexOffset,
+            Weight, A, B, U, V,
         };
         use MaterialValueType::{Color as Rgb, Float};
         match self {
@@ -397,6 +407,7 @@ impl MaterialNodeKind {
                 (Roughness, Float),
                 (Metallic, Float),
                 (Opacity, Float),
+                (VertexOffset, Rgb),
             ],
             Self::SampleTexture { .. } => &[(U, Float), (V, Float)],
             Self::Fresnel { .. } => &[(Power, Float)],
@@ -476,6 +487,7 @@ impl MaterialNodeKind {
                         | MaterialPort::Roughness
                         | MaterialPort::Metallic
                         | MaterialPort::Opacity
+                        | MaterialPort::VertexOffset
                 )
         )
     }
@@ -675,6 +687,9 @@ impl MaterialGraph {
             let mut order = Vec::with_capacity(self.nodes.len());
             chain_marks[output] = Visit::Visiting;
             self.visit_input(output, port, links, &mut chain_marks, Some(&mut order))?;
+            if port == MaterialPort::VertexOffset {
+                vertex_chain_allowed(&self.nodes, &order)?;
+            }
             order.push(output);
             for &index in &order {
                 marks[index] = Visit::Finished;
@@ -1078,13 +1093,36 @@ impl MaterialGraph {
 }
 
 /// The Output node's inputs and the material function each one emits.
-const OUTPUT_FUNCTIONS: [(MaterialPort, &str); 5] = [
+const OUTPUT_FUNCTIONS: [(MaterialPort, &str); 6] = [
     (MaterialPort::Color, "surface"),
     (MaterialPort::Emission, "emission"),
     (MaterialPort::Roughness, "roughness"),
     (MaterialPort::Metallic, "metallic"),
     (MaterialPort::Opacity, "alpha"),
+    (MaterialPort::VertexOffset, "vertex_offset"),
 ];
+
+/// Refuse a node the Vertex Offset chain cannot run: it runs on vertices,
+/// where the material's colour, its textures and the view are not there.
+fn vertex_chain_allowed(nodes: &[MaterialNode], order: &[usize]) -> Result<(), MaterialGraphError> {
+    for &index in order {
+        let node = &nodes[index];
+        let name = match node.kind {
+            MaterialNodeKind::BaseColor => "Base Color",
+            MaterialNodeKind::SampleTexture { .. } => "Sample Texture",
+            MaterialNodeKind::Fresnel { .. } => "Fresnel",
+            _ => continue,
+        };
+        return Err(MaterialGraphError::new(
+            Some(&node.id),
+            None,
+            format!(
+                "Vertex Offset cannot use a {name} node: it runs on vertices. Use UV, World, Time, Float or Color nodes."
+            ),
+        ));
+    }
+    Ok(())
+}
 
 /// How a validated graph's inputs connect: node indexes by ID and each
 /// node's output type with generic nodes resolved.
@@ -1218,6 +1256,7 @@ fn valid_parameter(name: &str) -> bool {
                 | "metallic"
                 | "alpha"
                 | "normal"
+                | "vertex_offset"
                 | "fract"
                 | "step"
                 | "mix"

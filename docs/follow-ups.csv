@@ -446,3 +446,8 @@ Timeline and cinematics,not verified,"Record was tried in the window with inject
 Timeline and cinematics,left out,The Scene view shows no recording indicator besides the filled Record button in the Timeline pane,P5B-161,small,open
 Timeline and cinematics,not verified,"The sample's event value is logged by signal.lua, but no test reads that log line; the fifth argument is proven by a rot-behavior test",P5B-161,small,open
 Timeline and cinematics,flaw,The Number value row under Event Value has an empty label column (the field sits under the Event Value menu),P5B-161,small,open
+Shaders,left out,"vertex_offset: the selection outline and click picking keep the rest shape, not the moved one",P5B-159,package,open
+Shaders,left out,"vertex_offset: colliders keep the rest shape; physics never sees the moved vertices",P5B-159,package,open
+Shaders,left out,"vertex_offset: lighting uses the rest normal; no recomputed normals for moved vertices",P5B-159,package,open
+Shaders,flaw,"Until a moving material's shadow pipeline compiles on its worker, the shadow casts the rest shape",P5B-159,small,open
+Shaders,not verified,"vertex_offset occlusion padding has no unit test of its own; only the frustum pad is tested",P5B-159,small,open

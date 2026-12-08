@@ -484,9 +484,10 @@ impl LightingGpu {
         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("authored lighting, IBL, and clustered lights ABI"),
             entries: &[
+                // `vertex_offset` reads the seconds of Play in `ambient.w`.
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,

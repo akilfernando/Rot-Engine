@@ -618,6 +618,7 @@ editor_text! {
     MaterialGraphPortRoughness => "Roughness",
     MaterialGraphPortMetallic => "Metallic",
     MaterialGraphPortOpacity => "Opacity",
+    MaterialGraphPortVertexOffset => "Vertex Offset",
     MaterialGraphMaterialValue => "Material value",
     MaterialGraphBlendOrMaskOnly => "Blend or Mask only",
     MaterialGraphFresnel => "Fresnel",

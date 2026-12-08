@@ -74,6 +74,8 @@ mod material_probe;
 #[cfg(test)]
 mod material_script_probe;
 #[cfg(test)]
+mod material_vertex_probe;
+#[cfg(test)]
 mod material_view_probe;
 #[cfg(test)]
 mod phase3b_exit_probe;
@@ -87,9 +89,10 @@ use surface_pick::ray_triangle;
 pub use surface_pick::{SurfaceHit, SurfacePoint};
 mod material_shader;
 pub use material_shader::{
-    surface_shader_builtins, surface_shader_parameters, surface_shader_reads_depth,
-    surface_shader_texture_uses, surface_shaders_pending, validate_surface_shader, ShaderParameter,
-    ShaderParameterKind, MAX_SHADER_PARAMETERS, MAX_SURFACE_SHADER_BYTES,
+    surface_shader_builtins, surface_shader_moves_vertices, surface_shader_parameters,
+    surface_shader_reads_depth, surface_shader_texture_uses, surface_shaders_pending,
+    validate_surface_shader, ShaderParameter, ShaderParameterKind, MAX_SHADER_PARAMETERS,
+    MAX_SURFACE_SHADER_BYTES, MAX_VERTEX_OFFSET,
 };
 mod scene_pipeline;
 use scene_pipeline::{scene_pipeline_format_mode, ScenePipelines};
@@ -3950,9 +3953,19 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                     _ => primitives::CUBE_BOUNDS,
                 }
             });
+        // A material that moves vertices may take them up to
+        // MAX_VERTEX_OFFSET outside the rest shape on each axis.
+        let vertex_pad = if material
+            .and_then(|material| material.surface_shader.as_deref())
+            .is_some_and(material_shader::moves_vertices)
+        {
+            material_shader::MAX_VERTEX_OFFSET
+        } else {
+            0.0
+        };
         let visible = frustum.as_ref().is_none_or(|frustum| {
             let (world_center, world_extents) = match (skinned_aabb, local_bounds) {
-                (Some(skinned), _) => skinned,
+                (Some((center, extents)), _) => (center, extents + Vec3::splat(vertex_pad)),
                 (None, Some(local_bounds)) => {
                     let (center, mut extents) =
                         frustum::world_aabb(matrix, local_bounds.0, local_bounds.1);
@@ -3960,7 +3973,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                         let lean = foliage_wind::reach(draw.wind, response, 2.0 * extents.y);
                         extents += Vec3::new(lean, 0.0, lean);
                     }
-                    (center, extents)
+                    (center, extents + Vec3::splat(vertex_pad))
                 }
                 (None, None) => unreachable!("local bounds are found when culling"),
             };
@@ -3970,6 +3983,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                     && !imported
                     && primitive.is_none()
                     && alpha_mode == rot_scene::AlphaMode::Opaque
+                    && vertex_pad == 0.0
             }) {
                 let clip_w = depth.dot(world_center.extend(1.));
                 if clip_w > 0. {
@@ -5820,14 +5834,14 @@ impl SceneCallback {
             }
         }
         let mut pending = false;
-        // A Mask material's alpha function also cuts its shadow.
+        // A Mask material's alpha function also cuts its shadow, and a
+        // caster whose material moves vertices casts the moved shape.
         for group in &self.groups {
-            if let Some(source) = group
-                .binding
-                .surface
-                .as_deref()
-                .filter(|_| group.alpha_mode == rot_scene::AlphaMode::Mask)
-            {
+            if let Some(source) = group.binding.surface.as_deref().filter(|source| {
+                group.alpha_mode == rot_scene::AlphaMode::Mask
+                    || (group.alpha_mode == rot_scene::AlphaMode::Opaque
+                        && material_shader::moves_vertices(source))
+            }) {
                 pending |= r
                     .shadow_masks
                     .ensure(device, &r.shadows_shared, source, &self.context);

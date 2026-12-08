@@ -329,7 +329,7 @@ fn material_graph_mode_shows_the_sampled_slot_and_picking_a_texture_is_one_undo_
 }
 
 #[test]
-fn material_graph_output_lists_five_inputs_and_wiring_emission_is_one_undo_step() {
+fn material_graph_output_lists_six_inputs_and_wiring_emission_is_one_undo_step() {
     let directory = project();
     let mut editor = editor(directory.path());
     let before = editor.session.scene().materials["lit"].clone();
@@ -349,6 +349,7 @@ fn material_graph_output_lists_five_inputs_and_wiring_emission_is_one_undo_step(
         "Roughness · Float",
         "Metallic · Float",
         "Opacity · Blend or Mask only",
+        "Vertex Offset · Color",
     ] {
         assert_eq!(
             ui.texts.iter().filter(|(shown, _)| shown == text).count(),
@@ -363,7 +364,7 @@ fn material_graph_output_lists_five_inputs_and_wiring_emission_is_one_undo_step(
         .filter(|(shown, _)| shown == Text::MaterialGraphMaterialValue.plain())
         .map(|(_, rect)| *rect)
         .collect();
-    assert_eq!(unset.len(), 4, "{:?}", ui.texts);
+    assert_eq!(unset.len(), 5, "{:?}", ui.texts);
     assert!(!ui.shows(Text::MaterialGraphMeshUv.plain()));
     // Pick Base Color for Emission, the topmost unset input.
     let emission = unset
@@ -417,6 +418,7 @@ fn material_graph_output_lists_five_inputs_and_wiring_emission_is_one_undo_step(
             roughness: None,
             metallic: None,
             opacity: None,
+            vertex_offset: None,
         }
     );
     let source = applied.surface_shader.as_deref().unwrap();
