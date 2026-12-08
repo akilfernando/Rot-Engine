@@ -151,11 +151,22 @@ pub(super) struct CheckResources {
     pub(super) prefabs: ScriptPrefabs,
     pub(super) meshes: rot_behavior::CollisionMeshes,
     sound_durations: rot_behavior::SoundDurations,
+    /// The project's Game Variables, part of the identity; a run starts at
+    /// their defaults.
+    game_variables: Arc<[rot_scene::game_variables::GameVariable]>,
 }
 
 type ScriptSources = BTreeMap<String, rot_scene::component_scene::ScriptFile>;
 
 impl CheckResources {
+    pub(super) fn with_game_variables(
+        mut self,
+        variables: &[rot_scene::game_variables::GameVariable],
+    ) -> Self {
+        self.game_variables = variables.into();
+        self
+    }
+
     pub(super) fn identity(
         &self,
         saved: &SavedComponentPin,
@@ -184,7 +195,7 @@ impl CheckResources {
         let identity = CheckIdentity::for_saved_scene(
             saved.sha256(),
             &saved.scene().actions,
-            check::component_resource_identity(hash, physics)?,
+            check::component_resource_identity(hash, physics, &self.game_variables)?,
             rot_behavior::DEFAULT_FIXED_TICK.as_nanos() as u64,
         )?;
         Ok((identity, scripts))
@@ -212,6 +223,7 @@ impl CheckResources {
             meshes: Arc::clone(&self.meshes),
             sound_durations: self.sound_durations.clone(),
             physics: Arc::clone(physics),
+            game_variables: Arc::clone(&self.game_variables),
         }
     }
 }
@@ -364,6 +376,7 @@ fn collect_check_assets(
         prefabs,
         meshes: Arc::new(meshes),
         sound_durations,
+        game_variables: Arc::default(),
     })
 }
 impl Drop for Host {
@@ -620,11 +633,13 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
     let prepare = || {
         let project = snapshot.project.as_ref().map_err(Clone::clone)?;
         let physics = Arc::new(project.read_physics_settings()?);
+        let game_variables = project.observe()?.game_variables()?;
         let resources = if target.is_some() {
             scene_load_assets(snapshot.saved.scene(), snapshot.store())
         } else {
             component_check_assets(snapshot.saved.scene(), snapshot.store())
-        }?;
+        }?
+        .with_game_variables(&game_variables);
         let (identity, scripts) = resources.identity(&snapshot.saved, &physics)?;
         Ok((project, physics, resources, identity, scripts))
     };

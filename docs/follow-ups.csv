@@ -487,3 +487,7 @@ Editor shell,not verified,"A layout.json naming the Linux-only Agent panel, read
 Editor shell,not verified,"Scroll position across maximize and restore: the copy keeps tile ids so it should hold; only keyboard focus is checked in a test",P5B-168,small,open
 Editor shell,not verified,"Maximize through the Shift+Space shortcut in the real window: ui_drive's window has no OS focus, so only the in-process rig sends the shortcut",P5B-168,small,open
 Editor shell,not verified,"Layout menu and Save Layout dialog screenshots only at 1280x800 in Rot dark; 960x1080, UI scale 1.5 and Plain were not captured",P5B-168,small,open
+Visual scripting,not verified,"Game Variables page and Visual Script game menus not tried by a human or a real AI client; only tests and injected events",P5B-170,small,open
+Visual scripting,left out,"Renaming or removing a Game Variable does not update the scripts that name it; they show a row warning and stop in Play",P5B-170,small,open
+Visual scripting,left out,"Game Variables are not saved by host.save, copied over the network or chosen per Play Check case",P5B-170,package,open
+Visual scripting,left out,"Lua scripts that name a missing Game Variable or use the wrong type get no editor warning; the error shows only in Play",P5B-170,small,open

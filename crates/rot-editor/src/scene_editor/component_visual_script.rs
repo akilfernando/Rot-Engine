@@ -13,6 +13,7 @@ use rot_assets::visual_script::{
     Arg, Calc, CalcOp, Condition, Expr, FieldKind, Get, Node, Op, Shape, Spec, Variable,
     VariableType, VariableValue, VisualScript, ACTIONS, CURRENT_OBJECT_TARGET, EVENTS,
 };
+use rot_scene::game_variables::{GameVariable, GameVariableType};
 use std::collections::VecDeque;
 
 const MAX_DRAFT_UNDO: usize = 128;
@@ -105,6 +106,8 @@ pub(super) struct Editor {
     save_error: Option<String>,
     /// The open scene's Input actions, for the Input Action menus.
     pub(super) inputs: InputNames,
+    /// The project's Game Variables, for the Game Variable menus.
+    pub(super) games: Vec<GameVariable>,
 }
 
 impl Editor {
@@ -134,6 +137,7 @@ impl Editor {
             opened: false,
             save_error: None,
             inputs: InputNames::default(),
+            games: Vec::new(),
         }
     }
 
@@ -232,7 +236,7 @@ impl Editor {
                                 egui::ScrollArea::vertical()
                                     .max_height((screen.height() - 150.0).max(120.0))
                                     .auto_shrink([false, true]),
-                                |ui| script_ui(ui, draft, first_frame, &self.inputs),
+                                |ui| script_ui(ui, draft, first_frame, &self.inputs, &self.games),
                             );
                         });
                     }
@@ -388,6 +392,7 @@ impl ComponentWorkspace {
             editor.apply_history_shortcut(&self.workspace, ctx);
         }
         editor.inputs = InputNames::of(&self.session.scene().actions);
+        editor.games.clone_from(&self.game_variables.list);
         match editor.show(ctx) {
             None => self.visual_script = Some(editor),
             Some(Outcome::Close) => {}
@@ -578,7 +583,11 @@ fn about(spec_about: &str) -> String {
 }
 
 fn event_title(event: &Node) -> String {
-    let name = match event.arg("name").or_else(|| event.arg("action")) {
+    let name = match event
+        .arg("name")
+        .or_else(|| event.arg("action"))
+        .or_else(|| event.arg("game"))
+    {
         Some(Arg::Name(name)) if !name.is_empty() => Some(name.as_str()),
         _ => None,
     };
@@ -644,11 +653,102 @@ impl InputNames {
 struct Cx<'a> {
     variables: &'a [Variable],
     inputs: &'a InputNames,
+    /// The project's Game Variables.
+    games: &'a [GameVariable],
     /// Inside a Repeat's actions, where Index is a value.
     repeat: bool,
 }
 
-fn script_ui(ui: &mut egui::Ui, draft: &mut VisualScript, first_frame: bool, inputs: &InputNames) {
+/// The Visual Script type a Game Variable's values have.
+fn game_value_type(ty: GameVariableType) -> VariableType {
+    match ty {
+        GameVariableType::Number => VariableType::Number,
+        GameVariableType::Boolean => VariableType::Boolean,
+        GameVariableType::Text => VariableType::Text,
+    }
+}
+
+/// Why a script's use of the Game Variable `name` as `used` (any type when
+/// `None`) will stop when it runs, if it will.
+fn game_warning(name: &str, used: Option<VariableType>, games: &[GameVariable]) -> Option<String> {
+    let Some(game) = games.iter().find(|game| game.name == name) else {
+        return Some(
+            Text::VisualScriptGameMissing
+                .plain()
+                .replace("{name}", name),
+        );
+    };
+    let ty = game_value_type(game.ty);
+    let used = used.filter(|used| *used != ty)?;
+    let described = |ty: VariableType| match ty {
+        VariableType::Number => "a number",
+        VariableType::Boolean => "a Boolean",
+        _ => "text",
+    };
+    Some(
+        Text::VisualScriptGameType
+            .plain()
+            .replace("{name}", name)
+            .replace("{type}", described(ty))
+            .replace("{used}", described(used)),
+    )
+}
+
+const GAME_TYPES: &[VariableType] = &[
+    VariableType::Number,
+    VariableType::Boolean,
+    VariableType::Text,
+];
+
+/// The project's Game Variables of the given types, by name.
+fn game_combo(
+    ui: &mut egui::Ui,
+    path: &str,
+    name: &mut String,
+    types: &[VariableType],
+    games: &[GameVariable],
+    label: egui::Id,
+) {
+    let selected = if name.is_empty() {
+        Text::VisualScriptNone.plain()
+    } else {
+        name.as_str()
+    };
+    let mut chosen = name.clone();
+    let response = egui::ComboBox::from_id_salt("game")
+        .width((ui.available_width() - ui_kit::tokens::MIN_HIT - SPACE_XS).max(80.0))
+        .selected_text(selected)
+        .show_ui(ui, |ui| {
+            if games.is_empty() {
+                ui.weak(Text::VisualScriptNoGameVariables.plain());
+            }
+            for game in games
+                .iter()
+                .filter(|game| types.contains(&game_value_type(game.ty)))
+            {
+                let item = ui.selectable_value(&mut chosen, game.name.clone(), &game.name);
+                #[cfg(test)]
+                remember(ui, &format!("{path}={}", game.name), item.id);
+                let _ = item;
+            }
+        })
+        .response
+        .labelled_by(label);
+    #[cfg(test)]
+    remember(ui, path, response.id);
+    let _ = (response, path);
+    if chosen != *name {
+        *name = chosen;
+    }
+}
+
+fn script_ui(
+    ui: &mut egui::Ui,
+    draft: &mut VisualScript,
+    first_frame: bool,
+    inputs: &InputNames,
+    games: &[GameVariable],
+) {
     let VisualScript { variables, events } = draft;
     ui_kit::section(ui, Text::VisualScriptVariables.plain(), true, |ui| {
         variables_ui(ui, variables, first_frame)
@@ -656,6 +756,7 @@ fn script_ui(ui: &mut egui::Ui, draft: &mut VisualScript, first_frame: bool, inp
     let cx = Cx {
         variables,
         inputs,
+        games,
         repeat: false,
     };
     ui_kit::section(ui, Text::VisualScriptEvents.plain(), true, |ui| {
@@ -879,14 +980,20 @@ fn events_ui(ui: &mut egui::Ui, events: &mut Vec<Node>, cx: &Cx) {
 /// One control per key, then the key's action lists.
 fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: ActionScope) {
     let spec = node.spec;
-    let before = variable_type(node, cx.variables);
+    let before = variable_type(node, cx.variables, cx.games);
     for (index, field) in spec.fields.iter().enumerate() {
         if field.kind == FieldKind::Actions {
             continue;
         }
         let path = format!("{path}.{}", field.key);
         let arg = &mut node.args[index];
-        let value_type = before.filter(|_| field.kind == FieldKind::Value);
+        let value_type = match field.kind {
+            FieldKind::Value => before,
+            FieldKind::GameVariable => {
+                (spec.name == "add_game_variable").then_some(VariableType::Number)
+            }
+            _ => None,
+        };
         ui_kit::property_row_with_label(ui, field.label, |ui, label| {
             ui.push_id(&path, |ui| {
                 arg_ui(
@@ -904,7 +1011,7 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: Act
         });
     }
     // Choosing another variable gives the value its type.
-    let after = variable_type(node, cx.variables);
+    let after = variable_type(node, cx.variables, cx.games);
     if after != before {
         if let Some(expr) = after.and_then(VariableType::default_expr) {
             for (field, arg) in spec.fields.iter().zip(&mut node.args) {
@@ -949,7 +1056,11 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: Act
 }
 
 /// The type of the variable a node's Variable key names, if any.
-fn variable_type(node: &Node, variables: &[Variable]) -> Option<VariableType> {
+fn variable_type(
+    node: &Node,
+    variables: &[Variable],
+    games: &[GameVariable],
+) -> Option<VariableType> {
     node.spec
         .fields
         .iter()
@@ -959,6 +1070,10 @@ fn variable_type(node: &Node, variables: &[Variable]) -> Option<VariableType> {
                 .iter()
                 .find(|variable| variable.name == *name)
                 .map(|variable| variable.value.ty()),
+            (FieldKind::GameVariable, Some(Arg::Name(name))) => games
+                .iter()
+                .find(|game| game.name == *name)
+                .map(|game| game_value_type(game.ty)),
             _ => None,
         })
 }
@@ -1006,7 +1121,7 @@ fn actions_ui(ui: &mut egui::Ui, path: &str, list: &mut Vec<Node>, cx: &Cx, scop
             #[cfg(test)]
             remember(ui, &format!("{path}+{}", spec.name), item.id);
             if item.clicked() {
-                list.push(new_action(spec, cx.variables));
+                list.push(new_action(spec, cx.variables, cx.games));
                 ui.close();
             }
         }
@@ -1017,7 +1132,7 @@ fn actions_ui(ui: &mut egui::Ui, path: &str, list: &mut Vec<Node>, cx: &Cx, scop
 }
 
 /// A new action naming the first variable it can use.
-fn new_action(spec: &'static Spec, variables: &[Variable]) -> Node {
+fn new_action(spec: &'static Spec, variables: &[Variable], games: &[GameVariable]) -> Node {
     let mut node = Node::new(spec);
     for (field, arg) in spec.fields.iter().zip(&mut node.args) {
         if let (FieldKind::Variable(types), Some(Arg::Name(name))) = (field.kind, arg.as_mut()) {
@@ -1028,8 +1143,18 @@ fn new_action(spec: &'static Spec, variables: &[Variable]) -> Node {
                 name.clone_from(&variable.name);
             }
         }
+        if let (FieldKind::GameVariable, Some(Arg::Name(name))) = (field.kind, arg.as_mut()) {
+            let number = spec.name == "add_game_variable";
+            if let Some(game) = games
+                .iter()
+                .find(|game| !number || game.ty == GameVariableType::Number)
+            {
+                name.clone_from(&game.name);
+            }
+        }
     }
-    if let Some(expr) = variable_type(&node, variables).and_then(VariableType::default_expr) {
+    if let Some(expr) = variable_type(&node, variables, games).and_then(VariableType::default_expr)
+    {
         for (field, arg) in spec.fields.iter().zip(&mut node.args) {
             if field.kind == FieldKind::Value {
                 *arg = Some(Arg::Value(expr.clone()));
@@ -1138,6 +1263,22 @@ fn arg_ui(
             };
             variable_combo(ui, "variable", name, types, cx.variables, label);
         }
+        FieldKind::GameVariable => {
+            let Some(Arg::Name(name)) = arg else {
+                *arg = Some(kind.default_arg());
+                return;
+            };
+            ui.vertical(|ui| {
+                let types: &[VariableType] = match &value_type {
+                    Some(ty) => std::slice::from_ref(ty),
+                    None => GAME_TYPES,
+                };
+                game_combo(ui, path, name, types, cx.games, label);
+                if let Some(warning) = game_warning(name, value_type, cx.games) {
+                    ui_kit::status_warning(ui, &warning);
+                }
+            });
+        }
         FieldKind::Name if path.ends_with(".action") => {
             let Some(Arg::Name(name)) = arg else {
                 *arg = Some(kind.default_arg());
@@ -1224,11 +1365,48 @@ fn value_ui(
     cx: &Cx,
     label: egui::Id,
 ) {
+    if matches!(expr, Expr::Game(..)) {
+        // A Game Variable's warning goes under its row.
+        ui.vertical(|ui| {
+            if let Some(warning) = value_row(ui, path, expr, kind, cx, label) {
+                ui_kit::status_warning(ui, &warning);
+            }
+        });
+    } else {
+        value_row(ui, path, expr, kind, cx, label);
+    }
+}
+
+/// `value_ui`'s row, and the warning for a Game Variable it reads.
+fn value_row(
+    ui: &mut egui::Ui,
+    path: &str,
+    expr: &mut Expr,
+    kind: FieldKind,
+    cx: &Cx,
+    label: egui::Id,
+) -> Option<String> {
     ui.push_id(path, |ui| {
+        let mut warning = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SPACE_XS;
             let menu_width = ui_kit::tokens::MIN_HIT + SPACE_XS;
             match expr {
+                Expr::Game(name, ty) => {
+                    let types: Vec<VariableType> = GAME_TYPES
+                        .iter()
+                        .copied()
+                        .filter(|ty| value_types(kind).contains(ty))
+                        .collect();
+                    let before = name.clone();
+                    game_combo(ui, &format!("{path}.game"), name, &types, cx.games, label);
+                    if *name != before {
+                        if let Some(game) = cx.games.iter().find(|game| game.name == *name) {
+                            *ty = game_value_type(game.ty);
+                        }
+                    }
+                    warning = game_warning(name, Some(*ty), cx.games);
+                }
                 Expr::Number(number) => {
                     let field = number_field(ui, number, label);
                     #[cfg(test)]
@@ -1286,7 +1464,9 @@ fn value_ui(
                 *expr = next;
             }
         });
-    });
+        warning
+    })
+    .inner
 }
 
 /// The `⌄` menu button's chevron.
@@ -1415,6 +1595,7 @@ fn value_menu(
         Expr::Text(_) => 2,
         Expr::Vector(_) => 3,
         Expr::Var(_) => 4,
+        Expr::Game(..) => 11,
         Expr::Get(Get::Time) => 5,
         Expr::Get(Get::TickLength) => 6,
         Expr::Get(Get::Axis(_)) => 7,
@@ -1452,6 +1633,27 @@ fn value_menu(
                 });
                 #[cfg(test)]
                 remember(ui, &format!("{path}~Variable"), menu.response.id);
+                let _ = menu;
+            });
+            let games: Vec<&GameVariable> = cx
+                .games
+                .iter()
+                .filter(|game| types.contains(&game_value_type(game.ty)))
+                .collect();
+            ui.add_enabled_ui(!games.is_empty(), |ui| {
+                let menu = ui.menu_button(Text::VisualScriptGameVariable.plain(), |ui| {
+                    for game in &games {
+                        let selected = matches!(expr, Expr::Game(name, _) if *name == game.name);
+                        let item = ui.selectable_label(selected, &game.name);
+                        #[cfg(test)]
+                        remember(ui, &format!("{path}~game:{}", game.name), item.id);
+                        if item.clicked() && !selected {
+                            chosen = Some(Expr::Game(game.name.clone(), game_value_type(game.ty)));
+                        }
+                    }
+                });
+                #[cfg(test)]
+                remember(ui, &format!("{path}~Game Variable"), menu.response.id);
                 let _ = menu;
             });
             for (text, candidate) in gets
@@ -1557,7 +1759,8 @@ fn new_calc(op: CalcOp, expr: &Expr, kind: FieldKind, variables: &[Variable]) ->
     let keep = !matches!(
         expr,
         Expr::Bool(_) | Expr::Text(_) | Expr::Get(Get::Button(_))
-    ) && shape(expr, variables) == first;
+    ) && !matches!(expr, Expr::Game(_, ty) if *ty != VariableType::Number)
+        && shape(expr, variables) == first;
     let args = takes
         .iter()
         .enumerate()

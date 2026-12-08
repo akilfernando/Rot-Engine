@@ -319,7 +319,7 @@ fn phrase(expr: &Expr, outer: u8, right: bool) -> String {
             phrase(&items[1], 0, false),
             phrase(&items[2], 0, false)
         ),
-        Expr::Var(name) => name.clone(),
+        Expr::Var(name) | Expr::Game(name, _) => name.clone(),
         Expr::Get(get) => match get {
             Get::TickLength => "Tick Length".into(),
             Get::Time => "Time".into(),

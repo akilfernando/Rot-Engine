@@ -1,6 +1,5 @@
 {
   "variables": [
-    { "name": "presses", "value": 0 },
     { "name": "lift", "value": 2.5 },
     { "name": "door", "type": "object" }
   ],
@@ -9,12 +8,12 @@
       "on": "button_pressed",
       "action": "press",
       "actions": [
-        { "do": "add", "var": "presses", "value": 1 },
-        { "do": "log", "message": { "var": "presses" } },
-        { "do": "set_scale", "value": [{ "calc": "add", "args": [{ "calc": "multiply", "args": [{ "var": "presses" }, 0.25] }, 0.5] }, 0.5, 0.5] },
+        { "do": "add_game_variable", "game": "presses", "value": 1 },
+        { "do": "log", "message": { "game": "presses", "type": "number" } },
+        { "do": "set_scale", "value": [{ "calc": "add", "args": [{ "calc": "multiply", "args": [{ "game": "presses", "type": "number" }, 0.25] }, 0.5] }, 0.5, 0.5] },
         {
           "do": "if",
-          "condition": { "left": { "var": "presses" }, "op": "==", "right": 3 },
+          "condition": { "left": { "game": "presses", "type": "number" }, "op": "==", "right": 3 },
           "then": [
             { "do": "log", "message": "Door open" },
             {
@@ -24,7 +23,9 @@
                 { "do": "move", "by": [0, { "calc": "divide", "args": [{ "var": "lift" }, 10] }, 0], "per_second": false, "target": "door" },
                 { "do": "wait", "seconds": 0.05 }
               ]
-            }
+            },
+            { "do": "wait", "seconds": 1 },
+            { "do": "load_scene", "scene": "tally.scene.json" }
           ]
         }
       ]

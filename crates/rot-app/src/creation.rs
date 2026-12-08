@@ -929,6 +929,13 @@ pub struct CreationManifest {
         skip_serializing_if = "rot_scene::physics_settings::PhysicsSettings::is_default"
     )]
     pub physics: rot_scene::physics_settings::PhysicsSettings,
+    /// The project's Game Variables and their defaults.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "rot_scene::game_variables::deserialize_checked"
+    )]
+    pub game_variables: Vec<rot_scene::game_variables::GameVariable>,
     pub scene: String,
     #[serde(deserialize_with = "unique_meshes")]
     pub meshes: BTreeMap<String, String>,
@@ -2774,6 +2781,7 @@ mod tests {
             input: Default::default(),
             audio: Default::default(),
             physics: Default::default(),
+            game_variables: Vec::new(),
             player: PlayerWindow::default(),
             scene: "scene.json".into(),
             meshes: [("marker".into(), "marker.obj".into())].into(),

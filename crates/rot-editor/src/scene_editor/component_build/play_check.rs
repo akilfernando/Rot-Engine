@@ -56,7 +56,10 @@ impl BuildPlayCheck {
             if case.scene_load.is_some() {
                 return Err("This Play Check expects a room load. Run it in the editor.".into());
             }
-            let (identity, _) = self.resources?.identity(source, &manifest.physics)?;
+            let (identity, _) = self
+                .resources?
+                .with_game_variables(&manifest.game_variables)
+                .identity(source, &manifest.physics)?;
             let stale = case.identity.stale_fields(&identity);
             if !stale.is_empty() {
                 return Err(format!(

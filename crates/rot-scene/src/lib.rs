@@ -71,6 +71,7 @@ pub mod debug_draw;
 pub mod decal;
 pub mod foliage;
 pub mod foliage_cells;
+pub mod game_variables;
 pub mod physics_settings;
 pub mod sorting_layers;
 pub use component_scene::{JointKind, RigidBodyType, MAX_SKIN_JOINTS};

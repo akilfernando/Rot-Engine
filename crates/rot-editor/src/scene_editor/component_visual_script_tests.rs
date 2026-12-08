@@ -474,6 +474,69 @@ fn tab_reaches_every_kind_of_control() {
 }
 
 #[test]
+fn game_variables_come_from_the_project_list_and_warn_when_missing_or_mistyped() {
+    use rot_scene::game_variables::{GameValue, GameVariable, GameVariableType};
+    let ctx = egui::Context::default();
+    let mut editor = Editor::open(
+        "counter".into(),
+        "Assets/Counter.vscript".into(),
+        Ok(r#"{ "events": [] }"#.into()),
+    );
+    editor.games = vec![
+        GameVariable {
+            name: "label".into(),
+            ty: GameVariableType::Text,
+            default: GameValue::Text(String::new()),
+        },
+        GameVariable {
+            name: "presses".into(),
+            ty: GameVariableType::Number,
+            default: GameValue::Number(0.0),
+        },
+    ];
+    frame(&ctx, &mut editor, Vec::new());
+    click(&ctx, &mut editor, "add-event");
+    click(&ctx, &mut editor, "add-event:start");
+    // Add to Game Variable picks the first number variable.
+    click(&ctx, &mut editor, "events[0].actions+");
+    click(&ctx, &mut editor, "events[0].actions+add_game_variable");
+    click(&ctx, &mut editor, "events[0].actions+");
+    click(&ctx, &mut editor, "events[0].actions+log");
+    click(&ctx, &mut editor, "events[0].actions[1].message~");
+    click(
+        &ctx,
+        &mut editor,
+        "events[0].actions[1].message~Game Variable",
+    );
+    click(&ctx, &mut editor, "events[0].actions[1].message~game:label");
+    let Some(Outcome::Save(text)) = click(&ctx, &mut editor, "save") else {
+        panic!("the script compiles");
+    };
+    assert!(
+        text.contains(r#"{ "do": "add_game_variable", "game": "presses", "value": 1 }"#),
+        "{text}"
+    );
+    assert!(
+        text.contains(r#"{ "do": "log", "message": { "game": "label", "type": "text" } }"#),
+        "{text}"
+    );
+    let games = &editor.games;
+    assert_eq!(
+        game_warning("presses", Some(VariableType::Number), games),
+        None
+    );
+    assert_eq!(game_warning("label", None, games), None);
+    assert_eq!(
+        game_warning("score", None, games).as_deref(),
+        Some("No Game Variable named \u{201c}score\u{201d} in Project Settings.")
+    );
+    assert_eq!(
+        game_warning("label", Some(VariableType::Number), games).as_deref(),
+        Some("\u{201c}label\u{201d} is text in Project Settings, used here as a number.")
+    );
+}
+
+#[test]
 fn a_button_event_takes_its_input_action_from_the_scenes_menu() {
     let ctx = egui::Context::default();
     let mut editor = Editor::open(

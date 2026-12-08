@@ -15,9 +15,13 @@ Unknown keys are refused with the path to the key, and the asset is Invalid unti
 
 `{ "name", "value" }` declares a number, Boolean, text or `[x, y, z]` variable with a default. `{ "name", "type" }` with `object`, `sound` or `prefab` declares an empty reference. Names are letters, digits and `_`. Variables appear in the Script Inspector, where each object can override them. `set` and `add` change this object's copy during Play.
 
+## Game Variables
+
+Game Variables belong to the project (Project Settings › Game Variables, or `project_game_variables_set`), not to one script: every Visual Script and Lua script (`host.vars`) reads and sets the same values. Each has a name, a type (`number`, `boolean` or `text`) and a default. They keep their values across scene loads and return to their defaults when Play starts. Read one with `{ "game": name, "type": "number" | "boolean" | "text" }` wherever a value goes; set it with `set_game_variable` or `add_game_variable`; react with the `game_variable_changed` event. The file does not hold the project's list, so the name and type are checked when the script runs: an unknown name or a different type stops the script with an error naming the variable.
+
 ## Values and conditions
 
-A value is a JSON number, Boolean, string or `[x, y, z]` (each item a number value); `{ "var": name }`; or `{ "get": "dt" | "time" | "axis" | "button", "name" }` (`axis` and `button` need an Input action `name`; `button` is true while held), or `{ "get": "index" }` inside a `repeat`: the innermost Repeat's run, counting from 1. A condition is `{ "left", "op": "==" | "!=" | "<" | "<=" | ">" | ">=", "right" }` or a Boolean value.
+A value is a JSON number, Boolean, string or `[x, y, z]` (each item a number value); `{ "var": name }`; `{ "game": name, "type" }`; or `{ "get": "dt" | "time" | "axis" | "button", "name" }` (`axis` and `button` need an Input action `name`; `button` is true while held), or `{ "get": "index" }` inside a `repeat`: the innermost Repeat's run, counting from 1. A condition is `{ "left", "op": "==" | "!=" | "<" | "<=" | ">" | ">=", "right" }` or a Boolean value.
 
 ## Events
 
@@ -39,8 +43,11 @@ Each event is `{ "on", "actions": [...] }`. An event with a `wait` runs its acti
 | `on: button_pressed` | Once, on the tick an Input action's button goes down. Keyboard, mouse and gamepad alike. | `action`: Name of a button Input action, as in Project Settings › Input Actions.<br>`actions`: List of actions to run in order. | `{ "on": "button_pressed", "action": "jump", "actions": [{ "do": "add", "var": "count", "value": 1 }] }` |
 | `on: button_released` | Once, on the tick an Input action's button goes up. | `action`: Name of a button Input action, as in Project Settings › Input Actions.<br>`actions`: List of actions to run in order. | `{ "on": "button_released", "action": "jump", "actions": [{ "do": "log", "message": "Up" }] }` |
 | `on: button_triggered` | Once, on the tick an Input action's Hold, Tap or Double Tap completes; at the press for a plain button. | `action`: Name of a button Input action, as in Project Settings › Input Actions.<br>`actions`: List of actions to run in order. | `{ "on": "button_triggered", "action": "charge", "actions": [{ "do": "log", "message": "Charged" }] }` |
+| `on: game_variable_changed` | Once, on the tick after any script changed the Game Variable's value. | `game`: Name of a Game Variable, as in Project Settings › Game Variables.<br>`actions`: List of actions to run in order. | `{ "on": "game_variable_changed", "game": "presses", "actions": [{ "do": "log", "message": { "game": "presses", "type": "number" } }] }` |
 
 `button_pressed`, `button_released` and `button_triggered` read the same recorded input as Lua's `host.button(action).pressed`, `.released` and `.triggered`, so a replay or Play Check runs them the same way. A button in a control set that is off does not fire. `action` must name a button Input action; an unknown name stops the script with an error naming it.
+
+`game_variable_changed` runs once on the tick after a script's change to the value took effect. Several changes in one tick run it once; setting the value it already has does not run it.
 
 ## Calculations
 
@@ -88,6 +95,8 @@ Each action is `{ "do", ... }`.
 | `do: wait` | Pauses this event's remaining actions. Other events keep running. | `seconds`: Number of scaled seconds. | `{ "do": "wait", "seconds": 2 }` |
 | `do: set` | Sets a variable for this object. | `var`: Variable name.<br>`value`: Value of the variable's type. | `{ "do": "set", "var": "count", "value": 0 }` |
 | `do: add` | Adds to a number or vector variable for this object. | `var`: Variable name.<br>`value`: Number or vector. | `{ "do": "add", "var": "count", "value": 1 }` |
+| `do: set_game_variable` | Sets a Game Variable, shared by every script and kept across scene loads. | `game`: Name of a Game Variable, as in Project Settings › Game Variables.<br>`value`: Number, Boolean or text of the Game Variable's type. | `{ "do": "set_game_variable", "game": "door_open", "value": true }` |
+| `do: add_game_variable` | Adds to a number Game Variable. | `game`: Name of a Game Variable, as in Project Settings › Game Variables.<br>`value`: Number. | `{ "do": "add_game_variable", "game": "presses", "value": 1 }` |
 | `do: emit` | Sends a named event to every script listening for it. | `event`: Event name.<br>`payload` (optional): Any value. | `{ "do": "emit", "event": "open", "payload": 1 }` |
 | `do: if` | Runs `then` when the condition holds, otherwise `else`. | `condition`: A condition.<br>`then`: Actions.<br>`else` (optional): Actions. | `{ "do": "if", "condition": { "left": { "var": "count" }, "op": ">=", "right": 3 }, "then": [{ "do": "log", "message": "Three" }], "else": [] }` |
 | `do: for_each_tagged` | Runs the actions once for each object with the tag, in scene order. | `tag`: Text value matched exactly.<br>`actions`: Actions for each match. | `{ "do": "for_each_tagged", "tag": "gate", "actions": [{ "do": "move", "target": "$current", "by": [0, 2, 0], "per_second": false }] }` |

@@ -23,6 +23,7 @@ pub(super) fn explicit_scene_guards(name: &str) -> bool {
             | "project_player_edit"
             | "project_localization_edit"
             | super::sorting_layer_tools::SET
+            | super::game_variable_tools::SET
             | "visual_script_source_replace"
             | super::asset_reveal_tools::REQUEST
             | super::asset_reveal_tools::OBJECT_REQUEST
