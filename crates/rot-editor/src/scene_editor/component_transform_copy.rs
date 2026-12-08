@@ -113,7 +113,13 @@ impl ComponentWorkspace {
                     let ids = self.target_ids(None);
                     let ids = ids.iter().map(String::as_str).collect::<Vec<_>>();
                     self.error = self
-                        .paste_local_transform(self.session.revision(), &source, &ids, channel)
+                        .paste_local_transform(
+                            self.session.revision(),
+                            &source,
+                            &ids,
+                            channel,
+                            true,
+                        )
                         .err()
                         .map(|(_, message)| message);
                     ui.close();
@@ -142,14 +148,15 @@ impl ComponentWorkspace {
         source: &Transform,
         ids: &[&str],
         channels: Channels,
+        record: bool,
     ) -> Result<usize, PasteError> {
-        self.edit_local_transforms(revision, ids, Edit::Paste { source, channels })
+        self.edit_local_transforms(revision, ids, Edit::Paste { source, channels }, record)
     }
 
     fn reset_selected_local_transforms(&mut self) -> Result<usize, PasteError> {
         let ids = self.target_ids(None);
         let ids = ids.iter().map(String::as_str).collect::<Vec<_>>();
-        self.edit_local_transforms(self.session.revision(), &ids, Edit::Reset)
+        self.edit_local_transforms(self.session.revision(), &ids, Edit::Reset, true)
     }
 
     fn edit_local_transforms(
@@ -157,6 +164,7 @@ impl ComponentWorkspace {
         revision: u64,
         ids: &[&str],
         edit: Edit<'_>,
+        record: bool,
     ) -> Result<usize, PasteError> {
         let activity = edit.activity();
         if revision != self.session.revision() {
@@ -229,6 +237,9 @@ impl ComponentWorkspace {
         }
         self.validate_local_transform_edit(&changes, activity)?;
         let count = edits.len();
+        if record {
+            self.record_keys(&mut edits);
+        }
         self.session
             .put_objects(revision, edits)
             .map_err(|error| ("invalid_transform", error.to_string()))?;

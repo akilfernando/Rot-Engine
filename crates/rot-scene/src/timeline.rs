@@ -9,6 +9,7 @@ pub const MAX_TIMELINE_TRACKS: usize = 64;
 pub const MAX_TIMELINE_KEYS: usize = 256;
 pub const MAX_TIMELINE_EVENTS: usize = 64;
 pub const MAX_TIMELINE_EVENT_NAME: usize = 128;
+pub const MAX_TIMELINE_EVENT_TEXT: usize = 128;
 /// Most activations, audio entries, camera cuts or animations in each list.
 pub const MAX_TIMELINE_ENTRIES: usize = 64;
 
@@ -121,6 +122,18 @@ impl TimelineTrack {
 pub struct TimelineEvent {
     pub time: f32,
     pub name: String,
+    /// Passed to `on_animation_event` as its fifth argument. Not written when
+    /// there is none, so older scenes save as they did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<TimelineEventValue>,
+}
+
+/// A value an event carries: a number or a text.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum TimelineEventValue {
+    Number(f64),
+    Text(String),
 }
 
 /// A stretch of time an object is switched on: from `start`, up to but not
@@ -522,6 +535,20 @@ impl Timeline {
                     "event {number} name must be 1..={MAX_TIMELINE_EVENT_NAME} bytes without control characters"
                 )));
             }
+            match &event.value {
+                Some(TimelineEventValue::Number(value)) if !value.is_finite() => {
+                    return Err(invalid(format!("event {number} value must be finite")));
+                }
+                Some(TimelineEventValue::Text(text))
+                    if text.len() > MAX_TIMELINE_EVENT_TEXT
+                        || text.chars().any(char::is_control) =>
+                {
+                    return Err(invalid(format!(
+                        "event {number} value text must be at most {MAX_TIMELINE_EVENT_TEXT} bytes without control characters"
+                    )));
+                }
+                _ => {}
+            }
         }
         let within = |time: f32| (0.0..=self.duration).contains(&time);
         for (list, length) in [
@@ -836,6 +863,7 @@ pub(crate) mod tests {
         let event = |time: f32, name: &str| TimelineEvent {
             time,
             name: name.into(),
+            value: None,
         };
         let old: Timeline = serde_json::from_str(r#"{"duration":2.0}"#).unwrap();
         assert!(old.events.is_empty(), "an old file has no events");
@@ -866,6 +894,78 @@ pub(crate) mod tests {
             serde_json::from_str::<Timeline>(r#"{"events":[{"time":1,"name":"a","x":1}]}"#)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn event_values_round_trip_validate_and_old_files_resave_byte_for_byte() {
+        let event = |value: Option<TimelineEventValue>| TimelineEvent {
+            time: 1.0,
+            name: "open".into(),
+            value,
+        };
+        let timeline = Timeline {
+            events: vec![
+                event(None),
+                event(Some(TimelineEventValue::Number(2.5))),
+                event(Some(TimelineEventValue::Number(-3.0))),
+                event(Some(TimelineEventValue::Text("gate a".into()))),
+                event(Some(TimelineEventValue::Text(String::new()))),
+            ],
+            ..Timeline::default()
+        };
+        let text = serde_json::to_string(&timeline).unwrap();
+        assert!(text.contains(r#""value":2.5"#) && text.contains(r#""value":"gate a""#));
+        assert_eq!(text.matches(r#""value""#).count(), 4, "none is not written");
+        assert_eq!(serde_json::from_str::<Timeline>(&text).unwrap(), timeline);
+        timeline.validate("t", &|_: &str| true).unwrap();
+        let broken = |value| {
+            Timeline {
+                events: vec![event(Some(value))],
+                ..Timeline::default()
+            }
+            .validate("t", &|_: &str| true)
+            .unwrap_err()
+            .to_string()
+        };
+        assert!(broken(TimelineEventValue::Number(f64::NAN)).contains("event 1 value"));
+        assert!(broken(TimelineEventValue::Number(f64::INFINITY)).contains("event 1 value"));
+        assert!(broken(TimelineEventValue::Text("a\tb".into())).contains("event 1 value"));
+        assert!(broken(TimelineEventValue::Text("x".repeat(129))).contains("event 1 value"));
+        Timeline {
+            events: vec![event(Some(TimelineEventValue::Text("x".repeat(128))))],
+            ..Timeline::default()
+        }
+        .validate("t", &|_: &str| true)
+        .unwrap();
+        assert!(serde_json::from_str::<Timeline>(
+            r#"{"events":[{"time":1,"name":"a","value":[1]}]}"#
+        )
+        .is_err());
+
+        // The sample with its event values removed stands for a file from
+        // before values existed: it loads and saves byte for byte.
+        let mut scene = ComponentScene::read_json(
+            include_bytes!("../../../examples/content/timeline/lift-and-door.scene.json")
+                .as_slice(),
+        )
+        .unwrap();
+        for part in scene.objects.iter_mut().flat_map(|o| &mut o.components) {
+            if let Component::Timeline(timeline) = &mut part.kind {
+                for event in &mut timeline.events {
+                    event.value = None;
+                }
+                let events = serde_json::to_string(&timeline.events).unwrap();
+                assert!(!events.contains("value"), "{events}");
+            }
+        }
+        let mut old = Vec::new();
+        scene.write_json(&mut old).unwrap();
+        let mut saved = Vec::new();
+        ComponentScene::read_json(old.as_slice())
+            .unwrap()
+            .write_json(&mut saved)
+            .unwrap();
+        assert_eq!(saved, old);
     }
 
     /// A scene with a stage holding a director (with the Timeline), a lamp,

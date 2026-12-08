@@ -1150,7 +1150,7 @@ impl ComponentWorkspace {
                 .map(|id| hierarchy_id(id).ok_or_else(invalid))
                 .collect::<Result<Vec<_>, _>>()?;
             let channels = Channels::parse(&args["channels"]).ok_or_else(invalid)?;
-            let count = self.paste_local_transform(revision, &source, &ids, channels)?;
+            let count = self.paste_local_transform(revision, &source, &ids, channels, false)?;
             return Ok(json!({"source_object_id":source_id,"changed_count":count,
                 "changed":count != 0,"dirty":self.session.is_dirty()}));
         }
@@ -1165,7 +1165,7 @@ impl ComponentWorkspace {
                 .get("expected_asset_revision")
                 .map(|value| decimal(value).ok_or_else(invalid))
                 .transpose()?;
-            let placed = self.place_on_ground(revision, asset_revision, &ids)?;
+            let placed = self.place_on_ground(revision, asset_revision, &ids, false)?;
             return Ok(json!({
                 "object_ids":placed.object_ids, "minimum_world_y":placed.minimum_world_y,
                 "world_delta_y":placed.world_delta_y,

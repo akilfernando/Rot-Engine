@@ -19,6 +19,7 @@ fn sample() -> Timeline {
         events: vec![TimelineEvent {
             time: 3.0,
             name: "ring".into(),
+            value: None,
         }],
         activations: vec![TimelineActivation {
             target: "c".into(),

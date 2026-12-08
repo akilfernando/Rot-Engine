@@ -122,6 +122,7 @@ impl ComponentWorkspace {
             return;
         }
         let revision = self.session.revision();
+        self.record_keys(&mut edits);
         match self.session.put_objects(revision, edits) {
             Ok(_) => {
                 let label = if action == Action::AlignWithView {

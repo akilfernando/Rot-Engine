@@ -2274,9 +2274,10 @@ impl ComponentWorkspace {
             self.inspector_error = None;
             return true;
         }
-        let result = self
-            .draft_objects()
-            .and_then(|objects| self.commit_inspector_objects(objects));
+        let result = self.draft_objects().and_then(|mut objects| {
+            self.record_keys(&mut objects);
+            self.commit_inspector_objects(objects)
+        });
         match result {
             Ok(_) => {
                 self.refresh();
@@ -3168,7 +3169,10 @@ impl ComponentWorkspace {
             })
             .collect::<Result<Vec<_>, SceneError>>();
         let revision = self.session.revision();
-        let result = edit.and_then(|objects| self.commit_inspector_objects(objects));
+        let result = edit.and_then(|mut objects| {
+            self.record_keys(&mut objects);
+            self.commit_inspector_objects(objects)
+        });
         match result {
             Ok(next) if next != revision => {
                 self.session

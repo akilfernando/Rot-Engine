@@ -442,3 +442,7 @@ Build and platforms,left out,Hosted CI: try Swatinem/rust-cache or a slimmer tar
 Extensibility,left out,"MCP cannot list or read editor script gizmos, nor toggle Script Gizmos; an AI app sees them only in a viewport capture",P5B-160,small,open
 Extensibility,left out,"A gizmo function sees only its own object, so gate_gizmos.lua repeats Gate Beacon's local position; no way to read another object",P5B-160,package,open
 Extensibility,flaw,"Gizmo prints reach the Console on every pass (up to 16 lines each), so a printing gizmo repeats on each selection change",P5B-160,small,open
+Timeline and cinematics,not verified,"Record was tried in the window with injected clicks and typing only; gizmo drag, ground and paste were not driven there; no human walkthrough",P5B-161,small,open
+Timeline and cinematics,left out,The Scene view shows no recording indicator besides the filled Record button in the Timeline pane,P5B-161,small,open
+Timeline and cinematics,not verified,"The sample's event value is logged by signal.lua, but no test reads that log line; the fifth argument is proven by a rot-behavior test",P5B-161,small,open
+Timeline and cinematics,flaw,The Number value row under Event Value has an empty label column (the field sits under the Event Value menu),P5B-161,small,open

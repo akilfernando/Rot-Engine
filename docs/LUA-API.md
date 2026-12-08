@@ -71,7 +71,7 @@ Return a table with at least one callback. The runtime ignores callback return v
 | `on_click(transform, properties, host)` | Runs on scripts attached to a Canvas Button when a player activates it. |
 | `on_value_changed(transform, properties, host)` | Runs on scripts attached to a Canvas Slider when a player changes its value, and to an Input Field when a player changes its text. |
 | `on_submit(transform, properties, host)` | Runs on scripts attached to a Canvas Input Field when a player presses Enter in it. |
-| `on_animation_event(transform, properties, name, host)` | Runs on scripts on an Animator's object when playback crosses a named event marker, and on a Timeline's object when it reaches one of its Events. |
+| `on_animation_event(transform, properties, name, host, value)` | Runs on scripts on an Animator's object when playback crosses a named event marker, and on a Timeline's object when it reaches one of its Events. `value` is the Timeline event's number or text, or `nil` for an event without one and for Animator events; a function taking four arguments still runs. |
 | `on_net_message(transform, properties, message, host)` | Runs on scripts on an object when another game sends it a message with `host.net.send_to`. `message` is `{name, from, data, object}`: the message name, the sender's peer ID, the payload and this object. Runs after `host.on` network events, before `on_update`. |
 | `on_update(transform, properties, dt, host)` | Runs each tick with a positive time scale. `dt` is the fixed step in seconds multiplied by time scale. |
 | `on_collision_enter(transform, properties, other, host, contact)` | Runs when solid collider contact with `other` begins. |
@@ -1389,7 +1389,7 @@ command after a transition or when its target moves.
 
 A Timeline keys the position, rotation and scale of other objects and plays without a script. Each tick it poses its targets before scripts run, so a script that writes the same object in that tick wins. Requests from a script apply at the start of the next tick.
 
-A Timeline's Events call `on_animation_event` on scripts on its own object, with the event's name, in the tick that shows the event's time. Events a fast timeline passes in one tick arrive in time order; a loop delivers an event at its end before one at its start. `set_time` and `stop` do not deliver the events they jump over, and an event exactly at the new time is delivered when the timeline plays from it.
+A Timeline's Events call `on_animation_event` on scripts on its own object, with the event's name and its **Event Value** (a number, a string or `nil`), in the tick that shows the event's time. Events a fast timeline passes in one tick arrive in time order; a loop delivers an event at its end before one at its start. `set_time` and `stop` do not deliver the events they jump over, and an event exactly at the new time is delivered when the timeline plays from it.
 
 A Timeline's Activation ranges switch objects in the same tick that shows the time, before scripts run: scripts on a switched object get `on_enable` or `on_disable` in that tick, and an object first switched on also gets `on_start` in that tick, then `on_update` from the next. A script's `Object:set_enabled` in the same tick wins for that tick. Audio entries play their Audio Source as a one-shot, and Camera Cuts raise their Camera as `host.set_active_camera` does, when playback passes their time, under the same rules as events; a script's `set_active_camera` in the same tick wins. A disabled source or camera is skipped.
 

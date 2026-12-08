@@ -6448,8 +6448,10 @@ impl Module {
         engine: &Engine,
         transform: &Transform,
         name: &str,
+        value: Option<&rot_scene::timeline::TimelineEventValue>,
         attempt: u64,
     ) -> Result<Transform, Diagnostic> {
+        use rot_scene::timeline::TimelineEventValue;
         let callback = self
             .on_animation_event
             .as_ref()
@@ -6458,11 +6460,18 @@ impl Module {
         engine.debug_phase(Phase::Update);
         let invoke = || -> mlua::Result<Table> {
             let pose = transform_table(&engine.lua, transform)?;
+            let value = match value {
+                None => mlua::Value::Nil,
+                Some(TimelineEventValue::Number(number)) => mlua::Value::Number(*number),
+                Some(TimelineEventValue::Text(text)) => {
+                    mlua::Value::String(engine.lua.create_string(text)?)
+                }
+            };
             engine.profile_callback(
                 Profile::AnimationEvent,
                 callback,
                 Some(&self.source_hash),
-                || callback.call::<()>((&pose, &self.props, name, &self.host)),
+                || callback.call::<()>((&pose, &self.props, name, &self.host, value)),
             )?;
             Ok(pose)
         };
