@@ -605,7 +605,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -1422,6 +1422,31 @@ the agent reports `"unreachable"`. Every agent sees every area: there is no
 per-agent list of areas to ignore. The
 [slow ground sample](../examples/content/navigation/slow-ground.scene.json)
 uses `host.nav.reachable` and `host.nav.path` to pick the nearer goal.
+
+### Navigation Obstacles
+
+Use `host.find("gate"):component("NavObstacle")` to turn a Navigation
+Obstacle on or off during Play, like setting `enabled` on Unity's
+`NavMeshObstacle` with carving on. A change lasts for the Play session, and
+agents walk on the changed ground from the same tick. To move an obstacle,
+move its object: from the next tick the ground follows, once any part of it
+has moved further than its Move Threshold since the ground was last updated.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `NavObstacle.enabled` | Whether the obstacle removes ground. Reads include a change made earlier in the same tick. Read only; use `set_enabled`. |
+| `NavObstacle:set_enabled(enabled)` | Turns the obstacle on or off. |
+
+When obstacles change, a walking agent finds a new route only when its way
+ahead no longer passes, when it uses a Navigation Link, or when ground an
+obstacle left lies near its way ahead, so it can take the shorter way; other
+agents keep their path. An agent that reported `"unreachable"` and still has
+a destination tries again when an obstacle opens ground. At most 16 agents
+find a new route each tick, in scene order. Queries see the obstacles too.
+At most 32 obstacles apply at once; the rest are left out with one Console
+warning. In the
+[sliding gate sample](../examples/content/navigation/sliding-gate.scene.json)
+a Timeline slides the gate and the walker goes round it.
 
 ### AI Controller and Lua navigation
 
