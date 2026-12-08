@@ -1,7 +1,7 @@
 # Status
 
 Updated 2026-12-08. Plan reviewed against code on 2026-11-27.
-[Checks through 2026-12-01](archive/STATUS-2026-12-03.md),
+[Checks through 2026-12-03](archive/STATUS-2026-12-03.md),
 [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
 [2026-11-17](archive/STATUS-2026-11-17.md).
@@ -50,19 +50,12 @@ Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream 
 Wire animated surface colors and texture samples in Material Graph or write WGSL with its own textures and vertex movement. Performance AA preserves grading and effects.
 Preview assets. Profile frames and Lua.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces, pick component icons and orbit in Orthographic.
-Mesh Renderers have LODs and occlusion by opaque cube walls.
+Mesh Renderers have LODs, generated for models, and occlusion by opaque cube walls.
 Dock Scene, Game and Camera Preview. Split, mute or fix the size of Game, show camera feeds on materials or follow targets around walls.
-Set export name, version, icon, window and anti-aliasing. Games open into the authored canvas.
+Actions take Hold, Tap, Double Tap, Invert, Scale and a Dead Zone. Set export name, version, icon, window and anti-aliasing. Games open into the authored canvas.
 [Canopy Crossing](../examples/rot-platformer/README.md) has three courses, 30 coins and rebindable controls.
 
 [Parity scorecard](PARITY-PLAN.md#2-where-we-are).
-
-## Checked on 2026-12-02 and 03
-
-- [Runner Wave](../examples/content/runner-wave/README.md) matched raw glTF at six ticks in Play and a relocated build. Gestures added 0.092 ms p95 across 64 rigs.
-- Shutter Puzzle matched in Play and Build at four ticks after an MCP edit. Native Undo/Redo and reopen passed.
-
-- Linux editor and MCP painted foliage with shared Undo. The saved grove ran in Play and a relocated build. A 50,000-shrub stand used one draw.
 
 ## Not verified
 
