@@ -237,6 +237,250 @@
             "intensity": 2.0
           }
         ]
+      },
+      {
+        "id": "butterfly",
+        "name": "Butterfly",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2,
+            1.5,
+            1
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.3,
+            0.3,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "butterfly-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.95,
+              0.8,
+              0.2,
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "id": "garden-timeline",
+        "name": "Garden Timeline",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "garden-timeline-timeline",
+            "enabled": true,
+            "type": "timeline",
+            "duration": 4,
+            "play_on_start": true,
+            "looping": true,
+            "speed": 1,
+            "tracks": [
+              {
+                "target": "butterfly",
+                "keys": [
+                  {
+                    "time": 0,
+                    "translation": [
+                      -2,
+                      1.5,
+                      1
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      0.3,
+                      0.3,
+                      0.3
+                    ],
+                    "ease": "smooth"
+                  },
+                  {
+                    "time": 2,
+                    "translation": [
+                      2,
+                      1.5,
+                      1
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      0.3,
+                      0.3,
+                      0.3
+                    ],
+                    "ease": "smooth"
+                  },
+                  {
+                    "time": 4,
+                    "translation": [
+                      -2,
+                      1.5,
+                      1
+                    ],
+                    "rotation": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "scale": [
+                      0.3,
+                      0.3,
+                      0.3
+                    ]
+                  }
+                ]
+              }
+            ],
+            "events": [],
+            "activations": [],
+            "audio": [],
+            "camera_cuts": [],
+            "animations": []
+          }
+        ]
+      },
+      {
+        "id": "garden-sign",
+        "name": "Garden Sign",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "garden-sign-canvas",
+            "enabled": true,
+            "type": "ui_canvas",
+            "reference_height": 360.0
+          }
+        ]
+      },
+      {
+        "id": "garden-label",
+        "name": "Garden Label",
+        "enabled": true,
+        "parent": "garden-sign",
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "garden-label-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1.0
+            ],
+            "anchor_max": [
+              0.5,
+              1.0
+            ],
+            "offset_min": [
+              -90.0,
+              -52.0
+            ],
+            "offset_max": [
+              90.0,
+              -16.0
+            ]
+          },
+          {
+            "id": "garden-label-image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.12,
+              0.3,
+              0.14,
+              0.85
+            ]
+          },
+          {
+            "id": "garden-label-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Garden",
+            "font_size": 18,
+            "color": [
+              0.95,
+              0.98,
+              0.92,
+              1.0
+            ],
+            "align_x": "center",
+            "align_y": "center"
+          }
+        ]
       }
     ]
   }

@@ -396,9 +396,23 @@ room's cameras, lights, sounds, colliders and scripts work as in a prefab
 spawned with `host.spawn`. A room is read from its saved file when Play
 starts or the game is built, and its meshes, textures and scripts are packed
 with the scene that refers to it: this is not streaming. A room cannot hold
-an Application script, Net Sync, a UI Canvas or a Timeline; Play names the
-object that has one. A room that refers back to a scene that loads it is
-refused. `examples/content/additive-scenes` shows a hub with two rooms.
+an Application script or Net Sync; Play names the object that has one. A
+room that refers back to a scene that loads it is refused.
+
+A room's UI Canvas is drawn over the game and its Buttons take clicks while
+the room is loaded; it is sorted with the running scene's canvases by Sort
+Order. A room's Timeline plays on that copy's own objects, so two copies of
+one room play apart, and a prefab with a Timeline does the same when it is
+spawned. Removing the room removes its canvas and its Timeline.
+
+When a room's Timeline cuts to one of the room's own cameras, that camera
+takes the view from the running scene's gameplay camera, as any camera cut
+does, and keeps it after the Timeline ends. The view returns to the
+gameplay camera when the room is removed. Loading a room with a camera does
+not by itself take the view from the gameplay camera.
+
+`examples/content/additive-scenes` shows a hub with two rooms; the garden
+has a label and a Timeline that flies a butterfly across it.
 
 Sprites, sprite sheets and Tilemaps have their own page: [Make a 2D game](2d.md).
 

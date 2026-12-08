@@ -883,16 +883,51 @@ pub fn valid_text(text: &str) -> bool {
     text.len() <= MAX_UI_TEXT_BYTES && !text.contains('\0')
 }
 
+/// Whether the component is one of the screen-space UI kinds.
+pub fn is_ui_component(component: &Component) -> bool {
+    matches!(
+        component,
+        Component::UiCanvas(_)
+            | Component::UiRect(_)
+            | Component::UiText(_)
+            | Component::UiImage(_)
+            | Component::UiButton(_)
+            | Component::UiSlider(_)
+            | Component::UiInputField(_)
+            | Component::UiToggle(_)
+            | Component::UiLayout(_)
+            | Component::UiDropdown(_)
+    )
+}
+
+/// Whether a UI Canvas may sit on object `index`: none of its ancestors
+/// holds a UI component, so it is not inside another canvas's tree.
+pub(crate) fn canvas_allowed(
+    objects: &[crate::component_scene::ObjectNode],
+    parents: &[Option<usize>],
+    index: usize,
+) -> bool {
+    std::iter::successors(parents[index], |&parent| parents[parent]).all(|ancestor| {
+        !objects[ancestor]
+            .components
+            .iter()
+            .any(|component| is_ui_component(&component.kind))
+    })
+}
+
+/// `canvas_allowed` is whether a UI Canvas may sit on this object (see
+/// [`canvas_allowed`]).
 pub(crate) fn validate_ui(
     components: &[crate::component_scene::ComponentInstance],
-    root: bool,
+    canvas_allowed: bool,
 ) -> Result<(), SceneError> {
     let mut kinds = [0usize; 10];
     for item in components {
         let (kind, valid) = match &item.kind {
-            Component::UiCanvas(value) => {
-                (0, root && (1.0..=16384.0).contains(&value.reference_height))
-            }
+            Component::UiCanvas(value) => (
+                0,
+                canvas_allowed && (1.0..=16384.0).contains(&value.reference_height),
+            ),
             Component::UiRect(value) => (
                 1,
                 (0.0..=1.0).contains(&value.opacity)
@@ -1108,13 +1143,16 @@ pub struct UiDrawPlan {
 }
 
 impl UiDrawPlan {
+    /// One layer per enabled canvas at any depth whose whole chain of parents
+    /// is enabled, by sort order and then object index. A canvas fills the
+    /// screen; its parents' transforms do not move it.
     pub(crate) fn new(scene: &ComponentScene, hierarchy: &ObjectHierarchy) -> Option<Arc<Self>> {
         let mut roots: Vec<_> = scene
             .objects
             .iter()
             .enumerate()
             .filter_map(|(index, object)| {
-                if !object.enabled || object.parent.is_some() {
+                if !hierarchy.effectively_enabled[index] {
                     return None;
                 }
                 object
@@ -1533,3 +1571,7 @@ impl UiFrame {
 #[cfg(test)]
 #[path = "game_ui_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "game_ui_nesting_tests.rs"]
+mod nesting_tests;

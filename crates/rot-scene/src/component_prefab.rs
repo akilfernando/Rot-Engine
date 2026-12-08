@@ -249,6 +249,13 @@ impl PrefabInstance {
     }
 }
 
+/// A Timeline in a prefab names `id`, which the prefab does not hold.
+fn timeline_outside(object: &str, id: &str) -> SceneError {
+    invalid(format!(
+        "The Timeline on {object} names {id}, which is outside the prefab."
+    ))
+}
+
 fn invalid(message: impl Into<String>) -> SceneError {
     SceneError::Invalid(message.into())
 }
@@ -688,6 +695,24 @@ impl PrefabSource {
                 .entry(id.clone())
                 .or_insert_with(|| instance_id(root, "source", id));
         }
+        // A Timeline names components on other objects of the prefab, so it
+        // maps through every part's component IDs at once.
+        let component_ids: HashMap<&str, &str> = if self
+            .scene
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .any(|component| matches!(component.kind, Component::Timeline(_)))
+        {
+            instance
+                .parts
+                .values()
+                .flat_map(|part| &part.components)
+                .map(|(source, id)| (source.as_str(), id.as_str()))
+                .collect()
+        } else {
+            HashMap::new()
+        };
         let scene_id = |id: &str| {
             instance
                 .parts
@@ -844,6 +869,21 @@ impl PrefabSource {
                     Component::Vehicle(vehicle) => {
                         for id in crate::vehicle::wheel_objects_mut(vehicle) {
                             *id = scene_id(id)?;
+                        }
+                    }
+                    Component::Timeline(timeline) => {
+                        for id in timeline.object_ids_mut() {
+                            *id = instance
+                                .parts
+                                .get(id.as_str())
+                                .map(|part| part.object.clone())
+                                .ok_or_else(|| timeline_outside(&source.name, id))?;
+                        }
+                        for id in timeline.component_ids_mut() {
+                            *id = component_ids
+                                .get(id.as_str())
+                                .map(|&mapped| mapped.to_owned())
+                                .ok_or_else(|| timeline_outside(&source.name, id))?;
                         }
                     }
                     _ => {}
@@ -1257,6 +1297,30 @@ impl PrefabSource {
                 _ => {}
             }
         }
+        let components: HashSet<_> = scene
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .map(|component| component.id.as_str())
+            .collect();
+        for object in &scene.objects {
+            for component in &object.components {
+                let Component::Timeline(timeline) = &component.kind else {
+                    continue;
+                };
+                if let Some(id) = timeline
+                    .object_ids()
+                    .find(|id| !ids.contains(id.as_str()))
+                    .or_else(|| {
+                        timeline
+                            .component_ids()
+                            .find(|id| !components.contains(id.as_str()))
+                    })
+                {
+                    return Err(timeline_outside(&object.name, id));
+                }
+            }
+        }
         scene.validate()?;
         Ok(root)
     }
@@ -1299,6 +1363,10 @@ mod override_tests;
 #[cfg(test)]
 #[path = "component_script_list_tests.rs"]
 mod script_list_tests;
+
+#[cfg(test)]
+#[path = "component_prefab_timeline_tests.rs"]
+pub(crate) mod timeline_tests;
 
 #[cfg(test)]
 mod tests {

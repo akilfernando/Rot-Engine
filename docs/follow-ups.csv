@@ -426,3 +426,6 @@ Networking,flaw,"Any game may send_to any synced object; there is no owner-only 
 "Terrain, foliage, water",not verified,"Foliage draw preparation was not timed in release before and after the wind tag and quality scaling",P5B-155,small,open
 "Terrain, foliage, water",left out,"Picking and box selection ignore Draw Distance and wind: a hidden or leaning plant is picked at its rest place",P5B-155,small,open
 "Terrain, foliage, water",left out,"The Scene view sways plants only with Animate Materials ticked; Play always does",P5B-155,small,open
+Scenes and game flow,flaw,"A loaded scene's Timeline cut to its own camera keeps the view after the Timeline ends, until the scene is unloaded",P5B-157,small,open
+Scenes and game flow,not verified,The additive sample with a canvas and Timeline was not run in the built player binary; only PlayerApp in a test and editor Play,P5B-157,small,open
+Game UI,left out,Editor authoring for a canvas under another object: Create Canvas always makes a top-level canvas,P5B-157,small,open
