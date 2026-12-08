@@ -1,6 +1,6 @@
 # Set up input
 
-An **input action** is a name, such as `jump` or `move`, that a script reads
+An input action is a name, such as `jump` or `move`, that a script reads
 instead of a particular key. You choose which keys, mouse buttons, mouse
 movement and gamepad controls drive each action, and a player can change
 them while the game runs. The full list of script functions is in the

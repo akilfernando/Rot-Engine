@@ -482,3 +482,6 @@ Post-processing,not verified,"Auto exposure when a Post Process Volume turns it 
 Post-processing,not verified,"SSAO and bloom passes run at intensity 0 at the far edge of a volume fade; cost not measured",P5B-165,small,open
 Post-processing,left out,"Ticking a Post Process Volume Override starts from the default value, not the scene's current one",P5B-165,small,open
 Post-processing,not verified,"Editing a Post Process Volume during Play (Play Values shows no volume fields)",P5B-165,small,open
+Input,flaw,"A saved player rebinding is dropped when only the action's label or control set changes, not just its keys, interaction or processors: it compares the whole definition",P5B-173,small,open
+Documentation,left out,"The AI guide (ai.md) has no section on the localization commands or the Player profile localization settings; the localization page names them",P5B-173,small,open
+Documentation,not verified,"Steps on the input and localization pages were checked against editor source and strings, not driven in the editor",P5B-173,user,open

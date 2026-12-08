@@ -954,7 +954,16 @@ fn component_reference_open_help_reaches_every_heading() {
 }
 
 /// The guide pages whose bold labels must be the editor's own words.
-const GUIDE_PAGES: &[&str] = &["ui", "audio", "particles", "terrain", "2d", "timeline"];
+const GUIDE_PAGES: &[&str] = &[
+    "ui",
+    "audio",
+    "particles",
+    "terrain",
+    "2d",
+    "timeline",
+    "input",
+    "localization",
+];
 
 /// Bold words in those pages that are not editor strings, and why.
 const NOT_EDITOR_LABELS: &[(&str, &str)] = &[
@@ -963,6 +972,18 @@ const NOT_EDITOR_LABELS: &[(&str, &str)] = &[
     ("Master", "a bus every project has"),
     ("Music", "a bus every project has"),
     ("SFX", "a bus every project has"),
+    (
+        "On Button Pressed",
+        "a Visual Script event: \"On \" and the title in rot-assets visual_script.rs",
+    ),
+    (
+        "On Button Released",
+        "a Visual Script event: \"On \" and the title in rot-assets visual_script.rs",
+    ),
+    (
+        "On Button Triggered",
+        "a Visual Script event: \"On \" and the title in rot-assets visual_script.rs",
+    ),
 ];
 
 /// Bold object names, each checked against the sample scene the page opens.
