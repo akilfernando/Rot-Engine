@@ -55,7 +55,7 @@ Inspector,Type a maths expression into a number field,Math expressions in fields
 Inspector,Choose a colour with a picker,Color Picker,Color Picker,common,done,
 Inspector,Assign an object or asset by dragging it or by a picker,Object field,Asset picker,common,done,component_declared_properties.rs
 Inspector,Edit a script's exposed variables,SerializeField,Instance Editable variables,common,done,guide scripting.md
-Inspector,"Edit lists, ranges, dropdowns and nested data in script fields","Lists, Range and enums","Arrays, ClampMin and enums",common,partial,"Lists of text, numbers and references (P5B-150); no ranges, dropdowns or nested fields"
+Inspector,"Edit lists, ranges, dropdowns and nested data in script fields","Lists, Range and enums","Arrays, ClampMin and enums",common,partial,"Lists, ranges as sliders and choices as dropdowns (P5B-150, 167); no nested fields"
 Inspector,Edit one field on several selected objects at once,Multi-object editing,Multi-select Details,common,partial,"Mesh Renderer, Collider, Rigid Body, Light, Audio, Particles and Script only"
 Inspector,Edit a curve value in the Inspector,AnimationCurve field,Curve Float editor,common,none,
 Inspector,Lock the Inspector to one object or open a second one,Inspector lock,Details lock and Details 2,common,none,
