@@ -308,6 +308,13 @@ pub const EVENTS: &[Spec] = &[
         fields: &[INPUT_ACTION, ACTIONS_FIELD],
         example: r#"{ "on": "button_released", "action": "jump", "actions": [{ "do": "log", "message": "Up" }] }"#,
     },
+    Spec {
+        name: "button_triggered",
+        title: "Button Triggered",
+        about: "Once, on the tick an Input action's Hold, Tap or Double Tap completes; at the press for a plain button.",
+        fields: &[INPUT_ACTION, ACTIONS_FIELD],
+        example: r#"{ "on": "button_triggered", "action": "charge", "actions": [{ "do": "log", "message": "Charged" }] }"#,
+    },
 ];
 
 const INPUT_ACTION: Field = req(
@@ -663,9 +670,9 @@ pub fn reference_markdown() -> String {
     };
     table(&mut out, EVENTS, "on");
     out.push_str(
-        "\n`button_pressed` and `button_released` read the same recorded input as Lua's \
-         `host.button(action).pressed` and `.released`, so a replay or Play Check runs them \
-         the same way. A button in a control set that is off does not fire. `action` must name \
+        "\n`button_pressed`, `button_released` and `button_triggered` read the same recorded input \
+         as Lua's `host.button(action).pressed`, `.released` and `.triggered`, so a replay or \
+         Play Check runs them the same way. A button in a control set that is off does not fire. `action` must name \
          a button Input action; an unknown name stops the script with an error naming it.\n",
     );
     calc_reference(&mut out);
@@ -1731,15 +1738,11 @@ impl VisualScript {
                     );
                     (&mut listeners, 3, Scope::new(false, 3))
                 }
-                "button_pressed" | "button_released" => {
+                "button_pressed" | "button_released" | "button_triggered" => {
                     // Read from the tick's input in on_update, the same
                     // recorded input Lua's host.button sees.
                     let action = name(&format!("{path}.action"), event.name("action"))?;
-                    let part = if on == "button_pressed" {
-                        "pressed"
-                    } else {
-                        "released"
-                    };
+                    let part = on.trim_start_matches("button_");
                     let _ = writeln!(
                         body,
                         "        if host.button({}).{part} then",
