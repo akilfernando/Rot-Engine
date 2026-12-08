@@ -598,7 +598,7 @@ Networking,Simulate lag and packet loss while testing,Network Simulator,Network 
 2D,Fill areas of a tilemap with box or bucket tools,Tile Palette Box and Fill tools,Tile Map Fill tool,common,done,"Tile Palette Box and Fill, one Undo step each; MCP flood (P5B-133)"
 2D,Stack several tile layers in one map,Tilemap layers under a Grid,Tile Map layers,common,partial,Separate Tilemap objects only; follow-ups: tilemap layers left out
 2D,Set or clear tiles from script,Tilemap.SetTile,Set Tile,common,done,Tilemap:set_cell and set_cells; not saved with the game (P5B-133)
-2D,Use tiles that connect to their neighbours automatically,Rule Tile,,common,none,follow-ups: rule tiles left out
+2D,Use tiles that connect to their neighbours automatically,Rule Tile,,common,done,"Rule Tiles: a 4 × 4 block picked by four neighbours; no inner corners, random or animated tiles (P5B-166)"
 2D,Animate tiles,Animated Tile,,advanced,none,
 2D,Light sprites with 2D lights,Light 2D,,advanced,none,
 2D,Animate a bone-rigged 2D character,2D Animation (Sprite Skin),,advanced,none,
