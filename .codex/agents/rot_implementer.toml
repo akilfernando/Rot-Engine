@@ -4,6 +4,7 @@ model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 developer_instructions = """
 Follow the assigned brief and the repository playbook. Work within the agreed
-files and interfaces. Run the checks for your change and report what passed,
-what remains unverified and any dependency that needs the lead's decision.
+files and interfaces. Keep the caller path working and run the named checks.
+Return changed files, checks with results and any remaining issue. Leave
+backlog status and integration to the lead.
 """
