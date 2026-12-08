@@ -22,7 +22,9 @@ to try these steps.
    to open the Game view when you start Play from the toolbar or shortcut.
    In **Game**, turn on
    **Maximize on Play** to give it the dock area during Play. Click
-   **Stop** to restore the previous editing view and layout.
+   **Stop** to restore the previous editing view and layout. A panel you
+   maximized yourself with **Shift+Space** stays maximized through Play and
+   Stop.
 5. Turn on **Mute Audio** in **Game** (or **Edit → Mute Game Audio**) to
    play without sound. Volumes and what scripts read are unchanged, sounds
    keep playing silently, and the Inspector's sound preview stays audible.

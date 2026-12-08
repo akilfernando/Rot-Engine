@@ -44,8 +44,17 @@ before switching.
   selected object's properties and components.
 - **Scene** is where you edit the world. **Assets** shows the project files
   you can use, and **Console** shows messages from the editor and scripts.
-- Use **Layout** to choose the dock arrangement. The project and scene
-  names are at the top right. An asterisk marks unsaved scene changes.
+- Use **Layout** to choose the dock arrangement. **Layout → Save Layout
+  As…** keeps the current arrangement under a name; its name in the
+  **Layout** menu applies it again, and **Delete Layout** removes it. Up to
+  16 layouts are kept for your user account, not per project.
+- Press **Shift+Space** over a panel, or right-click its tab and choose
+  **Maximize**, to let it fill the editor. Press it again, or choose
+  **Restore**, to put the panels back. **Window → Maximize** does the same
+  for the panel you used last. Opening or closing a panel from **Window**
+  also restores.
+- The project and scene names are at the top right. An asterisk marks
+  unsaved scene changes.
 
 ## Save your work
 

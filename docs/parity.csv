@@ -9,9 +9,9 @@ Editor shell,Set personal editor preferences,Preferences,Editor Preferences,comm
 Editor shell,Set project-wide settings,Project Settings,Project Settings,common,done,Edit → Project Settings
 Editor shell,"Create, open and switch projects from a launcher with recent projects",Unity Hub,Project Browser,common,done,Projects hub; recent list in workspace.rs
 Editor shell,Pick a light or dark theme and scale the interface,Editor Theme and UI Scaling,Application Scale,common,done,"Dark, Light and OLED themes; UI Scale preference"
-Editor shell,Save named layouts and switch between them,Layout menu and Save Layout,Save Layout As,common,partial,Two built-in layouts keep their arrangement; no named custom layouts
+Editor shell,Save named layouts and switch between them,Layout menu and Save Layout,Save Layout As,common,done,"Save Layout As, saved names in the Layout menu and Delete Layout; saved per user, up to 16 (P5B-168)"
 Editor shell,Pop a panel out into its own window or another monitor,Floating windows,Detach tab to new window,common,none,
-Editor shell,Maximize one panel and restore it,Maximize (Shift+Space),Immersive mode (F11),common,partial,Only the Game view on Play
+Editor shell,Maximize one panel and restore it,Maximize (Shift+Space),Immersive mode (F11),common,done,Maximize Panel (Shift+Space) and a tab or Window menu item maximize any pane and restore it (P5B-168)
 Editor shell,Get unsaved work back after a crash,,Auto Save and package restore,common,done,Recovery copies; guide getting-started.md
 Editor shell,See which files are changed or new in source control,Version Control window,Revision Control status icons,common,done,Git status in Assets and scene list (P5B-112)
 Editor shell,"Use the editor on Windows, macOS and Linux",Windows macOS and Linux editor,Windows macOS and Linux editor,common,partial,Linux walkthrough done; Windows from a source build only; no macOS

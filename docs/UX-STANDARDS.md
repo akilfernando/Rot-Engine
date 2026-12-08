@@ -226,6 +226,7 @@ documentation when implementing; existing bindings that already match stay.
 | Select all | Ctrl+A | Command palette | Ctrl+K |
 | Find in panel | Ctrl+F | Preferences | Ctrl+, |
 | New empty object | Ctrl+Shift+N | Hold to snap while dragging | Ctrl |
+| Maximize panel (toggle) | Shift+Space | | |
 
 ## 8. Writing
 

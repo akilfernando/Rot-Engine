@@ -126,7 +126,9 @@ The setting applies to the Scene view across projects.
 
 Choose **Window → Scene and Game Side by Side** to edit the scene while
 watching the game camera. Drag either tab to rearrange the views. To reopen a
-closed tab, use **Window → Scene** or **Window → Game**.
+closed tab, use **Window → Scene** or **Window → Game**. Press
+**Shift+Space** over the Scene view to fill the editor with it, and again to
+restore the panels.
 
 Select an object with a **Camera** component to see its view in the
 **Inspector**. The preview follows the selected camera. The **Game** view

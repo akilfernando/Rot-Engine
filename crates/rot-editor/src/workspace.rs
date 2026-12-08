@@ -154,6 +154,8 @@ pub(super) enum Action {
     LayoutDefault,
     LayoutSideBySide,
     ResetLayout,
+    SaveLayoutAs,
+    MaximizePanel,
     Documentation,
     AuthoringGuides,
     KeyboardShortcuts,
@@ -190,7 +192,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 134 + cfg!(target_os = "linux") as usize] = [
+    pub const ALL: [Self; 136 + cfg!(target_os = "linux") as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -306,6 +308,8 @@ impl Action {
         Self::LayoutDefault,
         Self::LayoutSideBySide,
         Self::ResetLayout,
+        Self::SaveLayoutAs,
+        Self::MaximizePanel,
         Self::Documentation,
         Self::AuthoringGuides,
         Self::KeyboardShortcuts,
@@ -446,6 +450,8 @@ impl Action {
             Self::LayoutDefault => Text::LabelLayoutDefault.plain(),
             Self::LayoutSideBySide => Text::LabelLayoutSideBySide.plain(),
             Self::ResetLayout => Text::LabelResetLayout.plain(),
+            Self::SaveLayoutAs => Text::SaveLayoutAs.plain(),
+            Self::MaximizePanel => Text::MaximizePanel.plain(),
             Self::Documentation => Text::LabelDocumentation.plain(),
             Self::AuthoringGuides => Text::AuthoringGuidesCommand.plain(),
             Self::KeyboardShortcuts => Text::LabelKeyboardShortcuts.plain(),
@@ -586,6 +592,8 @@ impl Action {
             Self::LayoutDefault => "Default layout",
             Self::LayoutSideBySide => "Side by side layout",
             Self::ResetLayout => "Reset layout",
+            Self::SaveLayoutAs => "Save layout as",
+            Self::MaximizePanel => "Maximize panel",
             Self::Documentation => "Documentation",
             Self::AuthoringGuides => "Authoring guides",
             Self::KeyboardShortcuts => "Keyboard shortcuts",
@@ -894,6 +902,7 @@ impl Default for Preferences {
             (Action::Preferences, Key::Comma, true, false),
             (Action::PreviousPanel, Key::F6, false, true),
             (Action::IsolateSelection, Key::H, false, true),
+            (Action::MaximizePanel, Key::Space, false, true),
         ];
         Self {
             hierarchy_width: 180.0,
@@ -1024,6 +1033,7 @@ impl Default for Preferences {
                         Action::LayoutDefault,
                         Action::LayoutSideBySide,
                         Action::ResetLayout,
+                        Action::SaveLayoutAs,
                         Action::Documentation,
                         Action::AuthoringGuides,
                         Action::KeyboardShortcuts,
@@ -2157,6 +2167,7 @@ impl Workspace {
                         | Action::DebugStop
                         | Action::NextPanel
                         | Action::PreviousPanel
+                        | Action::MaximizePanel
                 )
             {
                 return None;
