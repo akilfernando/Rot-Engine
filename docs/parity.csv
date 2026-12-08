@@ -55,7 +55,7 @@ Inspector,Type a maths expression into a number field,Math expressions in fields
 Inspector,Choose a colour with a picker,Color Picker,Color Picker,common,done,
 Inspector,Assign an object or asset by dragging it or by a picker,Object field,Asset picker,common,done,component_declared_properties.rs
 Inspector,Edit a script's exposed variables,SerializeField,Instance Editable variables,common,done,guide scripting.md
-Inspector,"Edit lists, ranges, dropdowns and nested data in script fields","Lists, Range and enums","Arrays, ClampMin and enums",common,partial,"Lists of text, numbers and references (P5B-150); no ranges, dropdowns or nested fields"
+Inspector,"Edit lists, ranges, dropdowns and nested data in script fields","Lists, Range and enums","Arrays, ClampMin and enums",common,partial,"Lists, ranges as sliders and choices as dropdowns (P5B-150, 167); no nested fields"
 Inspector,Edit one field on several selected objects at once,Multi-object editing,Multi-select Details,common,partial,"Mesh Renderer, Collider, Rigid Body, Light, Audio, Particles and Script only"
 Inspector,Edit a curve value in the Inspector,AnimationCurve field,Curve Float editor,common,none,
 Inspector,Lock the Inspector to one object or open a second one,Inspector lock,Details lock and Details 2,common,none,
@@ -206,7 +206,7 @@ Post-processing,Use temporal anti-aliasing,TAA,TAA and TSR,common,none,
 Post-processing,Blur what is out of focus,Depth of Field,Depth of Field,common,done,No bokeh shapes or physical aperture (P5B-107)
 Post-processing,Blur fast motion,Motion Blur,Motion Blur,common,none,
 Post-processing,Add distance and height fog,Fog,Exponential Height Fog,common,done,Linear and exponential with height; guide/look.md
-Post-processing,Change post-processing by area of the level,Volume,Post Process Volume,common,none,Settings are per scene
+Post-processing,Change post-processing by area of the level,Volume,Post Process Volume,common,done,"A box or Global volume with Blend Distance, Weight and Priority; not anti-aliasing or the lookup (P5B-165)"
 Post-processing,Give one camera its own post-processing,Camera Volume Mask,Camera Post Process Settings,common,none,Per-camera lens settings are a P5B-107 follow-up
 Post-processing,Change post-processing from script,Volume weight and profile,Set Post Process Settings,common,done,"host.post.get and set, numbers blending over game time; not the table's texture (P5B-139)"
 Post-processing,Add chromatic aberration,Chromatic Aberration,Chromatic Aberration,common,done,"Chromatic Aberration 0 to 1, zero at the centre (P5B-139)"
@@ -598,7 +598,7 @@ Networking,Simulate lag and packet loss while testing,Network Simulator,Network 
 2D,Fill areas of a tilemap with box or bucket tools,Tile Palette Box and Fill tools,Tile Map Fill tool,common,done,"Tile Palette Box and Fill, one Undo step each; MCP flood (P5B-133)"
 2D,Stack several tile layers in one map,Tilemap layers under a Grid,Tile Map layers,common,partial,Separate Tilemap objects only; follow-ups: tilemap layers left out
 2D,Set or clear tiles from script,Tilemap.SetTile,Set Tile,common,done,Tilemap:set_cell and set_cells; not saved with the game (P5B-133)
-2D,Use tiles that connect to their neighbours automatically,Rule Tile,,common,none,follow-ups: rule tiles left out
+2D,Use tiles that connect to their neighbours automatically,Rule Tile,,common,done,"Rule Tiles: a 4 × 4 block picked by four neighbours; no inner corners, random or animated tiles (P5B-166)"
 2D,Animate tiles,Animated Tile,,advanced,none,
 2D,Light sprites with 2D lights,Light 2D,,advanced,none,
 2D,Animate a bone-rigged 2D character,2D Animation (Sprite Skin),,advanced,none,

@@ -312,8 +312,9 @@ impl<'a> Declarations<'a> {
                     rot_behavior::inspect_script_properties(&file, files.clone())
                         .ok()
                         .flatten()
-                        .map(|fields| {
-                            fields
+                        .map(|declared| {
+                            declared
+                                .fields
                                 .into_iter()
                                 .filter_map(|(name, value)| {
                                     matches!(

@@ -358,6 +358,19 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "post_process_volume",
+        headers: &[],
+        purpose: "Overrides chosen post-processing values while a camera is inside its box, or everywhere.",
+        fields: &[
+            f("global", &[T::PostVolumeGlobal]),
+            w("size", &[T::ComponentSize], "Global is off"),
+            w("blend_distance", &[T::ReflectionProbeBlend], "Global is off"),
+            f("weight", &[T::PostVolumeWeight]),
+            f("priority", &[T::CameraPriority]),
+            f("overrides", &[T::ScenePostSsao, T::PostVolumeOverride, T::ScenePostBloom, T::ScenePostTonemapper, T::ScenePostSaturation, T::ScenePostDepthOfField, T::ScenePostAutoExposure, T::ScenePostGrain, T::ScenePostAberration]),
+        ],
+    },
+    Entry {
         key: "reflection_probe",
         headers: &[],
         purpose: "Gives shiny surfaces inside its radius a reflection of a baked room or an HDR panorama.",
@@ -435,6 +448,14 @@ pub(crate) const ENTRIES: &[Entry] = &[
             e("cells", &[], "Painted with Paint Tiles and Erase Tiles from the Tile Palette."),
             f("collision", &[T::TilemapCollision]),
             w("one_way_tiles", &[T::TilemapOneWayTiles], "Collision is on"),
+            f(
+                "rule_tiles",
+                &[
+                    T::TilemapRuleTiles,
+                    T::TilemapRuleTileName,
+                    T::TilemapRuleTileTop,
+                ],
+            ),
             f("sorting_layer", &[T::SortingLayer]),
             f("sorting_order", &[T::SpriteSortingOrder]),
             f("color", &[T::UiColor]),
@@ -681,6 +702,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::ReflectionProbe,
         A::LightProbe,
         A::AudioReverbZone,
+        A::PostProcessVolume,
     ]
     .into_iter()
     .map(|add| add.instance("sample".into()).kind)

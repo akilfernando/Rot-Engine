@@ -630,6 +630,9 @@ impl SceneDrawFrame {
 pub struct HierarchyDraw {
     reflection_probes: Vec<crate::ResolvedReflectionProbe>,
     light_probes: Vec<crate::ResolvedLightProbe>,
+    /// Enabled Post Process Volumes where this frame places them; each view
+    /// resolves them for its own camera.
+    post_volumes: Vec<crate::post_volume::VolumeFrame>,
     matrices: Arc<Vec<Mat4>>,
     lighting: Arc<Lighting>,
     player_view: Option<ResolvedPlayerView>,
@@ -690,6 +693,7 @@ impl HierarchyDraw {
             lighting: Arc::new(lighting),
             player_view,
             reflection_probes: Vec::new(),
+            post_volumes: Vec::new(),
             light_probes: Vec::new(),
             has_attached_lights: false,
             skin_matrices: Arc::new(Vec::new()),
@@ -706,6 +710,10 @@ impl HierarchyDraw {
 
     pub fn light_probes(&self) -> &[crate::ResolvedLightProbe] {
         &self.light_probes
+    }
+
+    pub fn post_volumes(&self) -> &[crate::post_volume::VolumeFrame] {
+        &self.post_volumes
     }
 
     pub fn attached_lighting(&self) -> Option<&Lighting> {
@@ -759,6 +767,7 @@ impl HierarchyDraw {
             lighting,
             player_view,
             reflection_probes: Vec::new(),
+            post_volumes: Vec::new(),
             light_probes: Vec::new(),
             has_attached_lights: true,
             skin_matrices: Arc::new(Vec::new()),
@@ -784,6 +793,7 @@ impl HierarchyDraw {
             lighting,
             player_view,
             reflection_probes: Vec::new(),
+            post_volumes: Vec::new(),
             light_probes: Vec::new(),
             has_attached_lights: true,
             skin_matrices: Arc::new(skin_matrices),
@@ -1058,6 +1068,12 @@ impl ComponentDrawPlan {
                 Component::LightProbe(probe) => draw
                     .light_probes
                     .extend(probe.resolve(&part.id, world[owner])),
+                Component::PostProcessVolume(volume) => {
+                    draw.post_volumes.push(crate::post_volume::VolumeFrame {
+                        volume: volume.clone(),
+                        world: world[owner],
+                    })
+                }
                 _ => {}
             }
         }
@@ -1110,7 +1126,9 @@ impl ComponentDrawPlan {
                 if component.enabled
                     && matches!(
                         component.kind,
-                        Component::ReflectionProbe(_) | Component::LightProbe(_)
+                        Component::ReflectionProbe(_)
+                            | Component::LightProbe(_)
+                            | Component::PostProcessVolume(_)
                     )
                 {
                     probe_owners.push((index, slot, hierarchy.effectively_enabled[index]));
@@ -1382,6 +1400,7 @@ impl ComponentDrawPlan {
                     | Component::UiLayout(_)
                     | Component::UiImage(_)
                     | Component::AudioReverbZone(_)
+                    | Component::PostProcessVolume(_)
                     | Component::Script { .. } => {}
                 }
             }

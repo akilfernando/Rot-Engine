@@ -237,10 +237,11 @@ impl EditorScripts {
             .map(|(name, default)| {
                 let value = remembered
                     .and_then(|values| values.iter().find(|(field, _)| field == name))
-                    .map(|(_, value)| value)
-                    .filter(|value| value.same_kind(default))
-                    .unwrap_or(default);
-                (name.clone(), value.clone())
+                    .map(|(_, value)| value);
+                let hint = declaration.argument_hints.get(name);
+                let value = rot_behavior::fitted_property(value, default, hint)
+                    .map_or_else(|| default.clone(), std::borrow::Cow::into_owned);
+                (name.clone(), value)
             })
             .collect()
     }
@@ -347,7 +348,8 @@ impl ComponentWorkspace {
             self.queue_editor_script(file, arguments, EditorScriptContext::default(), ctx);
         } else {
             let title = declaration.name.clone();
-            self.editor_scripts.dialog = Some(dialog::Draft::new(file, title, arguments));
+            let hints = declaration.argument_hints.clone();
+            self.editor_scripts.dialog = Some(dialog::Draft::new(file, title, arguments, hints));
             ctx.request_repaint();
         }
     }
@@ -400,6 +402,8 @@ impl ComponentWorkspace {
         };
         let (text, name) = (entry.text.clone(), declaration.name.clone());
         let broken = entry.broken.clone();
+        // A value outside an argument's range or options does not run.
+        let checked = declaration.check_arguments(&run.arguments);
         if !self.editor_scripts_runnable() {
             let reason = self
                 .editor_script_block()
@@ -438,6 +442,7 @@ impl ComponentWorkspace {
             prefabs: Vec::new(),
         };
         let result = match (run.panel, &run.context.button) {
+            _ if checked.is_err() => checked,
             (true, Some(button)) => rot_behavior::run_editor_panel_script(
                 &chunk,
                 &text,

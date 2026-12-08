@@ -47,6 +47,9 @@ pub struct ComponentPreview {
     probe_owners: Vec<usize>,
     /// Sorted owner indices parallel to the baked, enabled Light Probes.
     light_probe_owners: Vec<usize>,
+    /// Enabled Post Process Volumes, resolved for the Scene view's camera
+    /// when it draws; none in a scene without one.
+    post_volumes: Option<Box<PreviewVolumes>>,
     unpickable: BTreeSet<String>,
     light_budget_exceeded: bool,
     /// Sorting Orders other than 0, as in the Play draw plan.
@@ -55,6 +58,14 @@ pub struct ComponentPreview {
     generated: rot_scene::tilemap::GeneratedMeshes,
     cameras: Option<Arc<PreviewCameras>>,
     static_hud: Option<Arc<(rot_scene::hud::Hud, rot_scene::hud::ResolvedHud)>>,
+}
+
+#[derive(Clone, Debug)]
+struct PreviewVolumes {
+    /// Where their objects are now.
+    frames: Vec<rot_scene::post_volume::VolumeFrame>,
+    /// Sorted owner indices parallel to `frames`.
+    owners: Vec<usize>,
 }
 
 #[derive(Debug)]
@@ -268,7 +279,10 @@ impl ComponentPreview {
     }
 
     pub fn tracks_world_transforms(&self) -> bool {
-        self.skin.is_some() || !self.probe_owners.is_empty() || !self.light_probe_owners.is_empty()
+        self.skin.is_some()
+            || !self.probe_owners.is_empty()
+            || !self.light_probe_owners.is_empty()
+            || self.post_volumes.is_some()
     }
 
     fn move_owner_probes(&mut self, owner: usize, position: DVec3) -> Result<(), SceneError> {
@@ -301,6 +315,20 @@ impl ComponentPreview {
         Ok(())
     }
 
+    fn move_owner_volumes(&mut self, owner: usize, mut place: impl FnMut(&mut DMat4)) {
+        let Some(volumes) = self.post_volumes.as_deref_mut() else {
+            return;
+        };
+        let first = volumes.owners.partition_point(|&index| index < owner);
+        for (slot, _) in volumes.owners[first..]
+            .iter()
+            .enumerate()
+            .take_while(|(_, &index)| index == owner)
+        {
+            place(&mut volumes.frames[first + slot].world);
+        }
+    }
+
     /// Recompute GPU skin matrices from updated world transforms for all scene objects.
     pub fn set_skin_poses(&mut self, world: &[DMat4]) -> Result<(), SceneError> {
         let Some(skin) = self.skin.as_deref_mut() else {
@@ -324,6 +352,7 @@ impl ComponentPreview {
     ) -> Result<(), SceneError> {
         for (object_index, world) in updates {
             self.move_owner_probes(object_index, world.w_axis.truncate())?;
+            self.move_owner_volumes(object_index, |placed| *placed = world);
             if let Some(skin) = self.skin.as_deref_mut() {
                 if let Some(slot) = skin.object_worlds.get_mut(object_index) {
                     *slot = world;
@@ -351,6 +380,7 @@ impl ComponentPreview {
         for &(object_index, original) in originals {
             let position = original + displacement;
             self.move_owner_probes(object_index, position)?;
+            self.move_owner_volumes(object_index, |placed| placed.w_axis = position.extend(1.0));
             if let Some(skin) = self.skin.as_deref_mut() {
                 if let Some(slot) = skin.object_worlds.get_mut(object_index) {
                     slot.w_axis = position.extend(1.0);
@@ -396,6 +426,10 @@ impl ComponentPreview {
             lod_bias: 1.0,
             wind: self.scene.wind.unwrap_or_default(),
             post_process: self.scene.post_process.as_ref(),
+            post_volumes: self
+                .post_volumes
+                .as_deref()
+                .map_or(&[], |volumes| volumes.frames.as_slice()),
             debug_shapes: None,
         }
     }
@@ -663,7 +697,7 @@ pub fn directional_light_forward(world: DMat4) -> Option<Vec3> {
 
 pub enum LoadedPreview {
     Legacy(Box<Scene>),
-    Components(ComponentPreview),
+    Components(Box<ComponentPreview>),
 }
 
 impl LoadedPreview {
@@ -677,7 +711,7 @@ impl LoadedPreview {
 
 pub fn open(path: &Path) -> Result<LoadedPreview, SceneError> {
     match ComponentScene::open(path) {
-        Ok(scene) => project(&scene).map(LoadedPreview::Components),
+        Ok(scene) => project(&scene).map(|preview| LoadedPreview::Components(Box::new(preview))),
         Err(SceneError::UnsupportedVersion(version))
             if version < u64::from(component_scene::FORMAT_VERSION) =>
         {
@@ -765,6 +799,8 @@ pub fn project_editor_keeping_lights(
     let mut skin_bindings = Vec::new();
     let mut probe_owners = Vec::new();
     let mut light_probe_owners = Vec::new();
+    let mut post_volumes = Vec::new();
+    let mut post_volume_owners = Vec::new();
     let object_indices: BTreeMap<&str, usize> = component_scene
         .objects
         .iter()
@@ -891,6 +927,13 @@ pub fn project_editor_keeping_lights(
                         probe_owners.push(index);
                         scene.reflection_probes.push(descriptor);
                     }
+                }
+                Component::PostProcessVolume(volume) => {
+                    post_volume_owners.push(index);
+                    post_volumes.push(rot_scene::post_volume::VolumeFrame {
+                        volume: volume.clone(),
+                        world: world[index],
+                    });
                 }
                 Component::LightProbe(probe) => {
                     if let Some(descriptor) = probe.resolve(&component.id, world[index]) {
@@ -1076,6 +1119,12 @@ pub fn project_editor_keeping_lights(
             skin,
             probe_owners,
             light_probe_owners,
+            post_volumes: (!post_volume_owners.is_empty()).then(|| {
+                Box::new(PreviewVolumes {
+                    frames: post_volumes,
+                    owners: post_volume_owners,
+                })
+            }),
             unpickable,
             light_budget_exceeded,
             sprites: rot_scene::sprite::SpriteFrame::with_material_orders(
@@ -1483,6 +1532,7 @@ mod tests {
             lod_bias: 1.0,
             wind: Default::default(),
             post_process: None,
+            post_volumes: &[],
             debug_shapes: None,
         };
         let meshes = BTreeMap::new();

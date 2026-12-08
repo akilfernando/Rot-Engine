@@ -1141,3 +1141,97 @@ fn a_failed_run_in_prefab_mode_is_rolled_back_in_the_prefab() {
     editor.leave_prefab_stage().unwrap();
     assert_eq!(scene_bytes(&editor), host, "the scene is untouched");
 }
+
+const RANGED: &str = r#"
+return {
+    name = "Ranged Copies",
+    arguments = {
+        count = { 2, min = 1, max = 5 },
+        mode = { "copy", options = { "copy", "move" } },
+    },
+    run = function(editor, args)
+        local id = editor.selection()[1]
+        for n = 1, args.count do
+            local copy = editor.call("scene_duplicate", { object_ids = { id } })
+            editor.call("scene_rename", { object_id = copy.root_ids[1], name = args.mode .. " " .. n })
+        end
+    end,
+}
+"#;
+
+#[test]
+fn an_argument_with_a_range_or_options_refuses_a_value_outside_it() {
+    use super::super::component_field::test_field;
+    use crate::strings::Text;
+    use rot_scene::PropertyValue;
+
+    let (_folder, mut editor) = project(&[("ranged.lua", RANGED)]);
+    let first = editor.session.scene().objects[0].id.clone();
+    editor.select(Some(first));
+    let before = scene_bytes(&editor);
+
+    // The dialog draws the range as a slider and the options as a dropdown.
+    let dialog = Frames::new();
+    choose(&mut editor, "Ranged Copies…");
+    dialog.settle(&mut editor);
+    assert!(test_field(&dialog.ctx, Text::ScriptRangeSlider).is_some());
+    assert!(test_field(&dialog.ctx, Text::ScriptChoice).is_some());
+    dialog.frame(&mut editor, key(egui::Key::Escape));
+    assert!(!editor.editor_script_dialog_open());
+
+    // A run with a value outside the range or options changes nothing and
+    // says what the argument needs.
+    for (arguments, needs) in [
+        (
+            vec![
+                ("count".to_owned(), PropertyValue::Number(9.0)),
+                ("mode".to_owned(), PropertyValue::Text("copy".into())),
+            ],
+            "argument count needs a number from 1 to 5",
+        ),
+        (
+            vec![
+                ("count".to_owned(), PropertyValue::Number(1.0)),
+                ("mode".to_owned(), PropertyValue::Text("swim".into())),
+            ],
+            r#"argument mode needs one of "copy", "move""#,
+        ),
+    ] {
+        editor.editor_scripts.queued = Some(super::Run {
+            file: "ranged.lua".into(),
+            arguments,
+            context: Default::default(),
+            panel: false,
+        });
+        editor.run_queued_editor_script();
+        assert_eq!(scene_bytes(&editor), before);
+        assert!(
+            errors(&editor).iter().any(|error| error.contains(needs)),
+            "{needs}: {:?}",
+            errors(&editor)
+        );
+    }
+
+    // Values remembered from before the range changed come back clamped,
+    // or as the default when they are no longer an option.
+    editor.editor_scripts.remembered.insert(
+        "ranged.lua".into(),
+        vec![
+            ("count".to_owned(), PropertyValue::Number(9.0)),
+            ("mode".to_owned(), PropertyValue::Text("swim".into())),
+        ],
+    );
+    choose(&mut editor, "Ranged Copies…");
+    dialog.settle(&mut editor);
+    assert_eq!(
+        editor.editor_script_dialog_values().unwrap(),
+        &vec![
+            ("count".to_owned(), PropertyValue::Number(5.0)),
+            ("mode".to_owned(), PropertyValue::Text("copy".into())),
+        ]
+    );
+    dialog.frame(&mut editor, key(egui::Key::Enter));
+    dialog.frame(&mut editor, vec![]);
+    assert_eq!(renamed(&editor, "copy "), 5);
+    assert_eq!(editor.session.history_label(true), Some("Ranged Copies"));
+}

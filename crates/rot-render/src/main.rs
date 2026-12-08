@@ -489,9 +489,9 @@ fn run() -> Result<(), String> {
         {
             let scene =
                 rot_render::benchmark::scene(options.objects.expect("checked workload size"))?;
-            LoadedPreview::Components(
+            LoadedPreview::Components(Box::new(
                 component_preview::project(&scene).map_err(|error| error.to_string())?,
-            )
+            ))
         }
         None => LoadedPreview::Legacy(Box::new(Scene::demo())),
     };

@@ -72,6 +72,31 @@ fn a_number_list_reaches_lua_as_an_array_and_an_override_replaces_it() {
     );
 }
 
+const HINTED: &str = r#"return {
+    properties = {
+        speed = { 5, min = 0, max = 10 },
+        mode = { "walk", options = { "walk", "run", "fly" } },
+    },
+    on_start = function(_, props, host)
+        host.log(tostring(props.speed) .. " " .. props.mode)
+    end,
+}"#;
+
+#[test]
+fn a_range_clamps_and_a_stale_choice_falls_back_in_what_lua_reads() {
+    let props = |speed: f64, mode: &str| {
+        BTreeMap::from([
+            ("speed".to_owned(), PropertyValue::Number(speed)),
+            ("mode".to_owned(), PropertyValue::Text(mode.into())),
+        ])
+    };
+    assert_eq!(run(HINTED, BTreeMap::new()), ["5.0 walk"]);
+    assert_eq!(run(HINTED, props(7.5, "fly")), ["7.5 fly"]);
+    // Saved before the range or options changed: clamped, or the default.
+    assert_eq!(run(HINTED, props(25.0, "swim")), ["10.0 walk"]);
+    assert_eq!(run(HINTED, props(-4.0, "run")), ["0.0 run"]);
+}
+
 const REFERENCES: &str = r#"return {
     properties = { stops = { "object" }, models = { "asset" } },
     on_start = function(_, props, host)

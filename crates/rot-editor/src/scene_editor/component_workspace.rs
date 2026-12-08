@@ -39,6 +39,8 @@ pub(super) mod component_audio;
 mod component_markers;
 #[path = "component_particles.rs"]
 pub(super) mod component_particles;
+#[path = "component_post_volume.rs"]
+pub(super) mod component_post_volume;
 
 #[path = "component_camera.rs"]
 pub(super) mod component_camera;
@@ -295,6 +297,12 @@ mod component_recovery_tests;
 #[cfg(test)]
 #[path = "nav_area_mcp_tests.rs"]
 mod nav_area_mcp_tests;
+#[cfg(test)]
+#[path = "post_volume_mcp_tests.rs"]
+mod post_volume_mcp_tests;
+#[cfg(test)]
+#[path = "script_hint_tests.rs"]
+mod script_hint_tests;
 
 const RUNTIME_GENERATION: u64 = 1;
 

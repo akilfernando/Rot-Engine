@@ -109,6 +109,8 @@ return {
         sprint = false,
         label = "Player",
         offset = {0, 1, 0},
+        volume = { 0.8, min = 0, max = 1 },
+        mode = { "walk", options = { "walk", "run", "fly" } },
         lines = { "Hello", "Mind the gap" },
         delays = { "number", 0.5, 1, 2 },
         stops = { "object" },
@@ -127,7 +129,19 @@ return {
 ```
 
 A number, Boolean, string, or three-number table declares the corresponding
-type and default. A table of one or more strings declares a list of text:
+type and default. A number followed by `min` and `max`, such as
+`{ 0.8, min = 0, max = 1 }`, is a number with a range: the Inspector shows
+a slider with the number field beside it, and neither goes outside the
+range. `min` must be less than `max` and the default must lie between
+them. A string followed by `options`, such as
+`{ "walk", options = { "walk", "run" } }`, is a text choice shown as a
+dropdown: 1 to 64 different, non-empty options, the default among them.
+Lua receives a plain number or string. A saved number outside the range
+reaches Lua clamped to it, and a saved text that is no longer an option
+is ignored: Lua gets the default and the Inspector lists the text under
+**Unused**. The scene file keeps the saved value until you edit the field.
+Ranges and options are not allowed inside lists.
+A table of one or more strings declares a list of text:
 the Inspector shows a row per entry with Add Entry, Remove Entry, Move Up
 and Move Down, and Lua receives an array of strings, up to 64 entries.
 A table whose first entry is the word `"number"` declares a list of the
@@ -875,7 +889,9 @@ until the scene is left, Reset, or Play stops; they are never written to the
 scene file. If the Inspector changes post-processing during Play, the names
 a script set keep the script's values and every other name takes the
 Inspector's. Setting a value in a scene with post-processing off turns it on
-with the Inspector's defaults for the rest.
+with the Inspector's defaults for the rest. `host.post.get` returns the
+values before [Post Process Volumes](guide/look.md#post-process-volumes),
+which each camera applies over them while it is inside a volume.
 
 ### Wind
 

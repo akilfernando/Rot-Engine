@@ -3245,6 +3245,7 @@ mod tests {
             assert_eq!(edit_fields[field]["type"], "array");
             assert_eq!(edit_fields[field]["items"]["type"], "integer");
         }
+        assert_eq!(edit_fields["rule_tile"]["type"], "string");
         assert_eq!(edit_fields["layer"]["type"], "string");
         for operation in [
             "aim_spot_at_object",

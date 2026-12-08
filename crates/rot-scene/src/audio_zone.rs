@@ -100,38 +100,52 @@ impl ZoneFrame {
 
     /// Distance from `point` to the shape in world units; 0 inside.
     pub fn distance(&self, point: DVec3) -> f64 {
-        let inverse = self.world.inverse();
-        let local = inverse.transform_point3(point);
-        let nearest = match self.zone.shape {
-            ZoneShape::Box => {
-                let half = DVec3::from_array(self.zone.size.map(f64::from)) * 0.5;
-                local.clamp(-half, half)
-            }
-            ZoneShape::Sphere => {
+        match self.zone.shape {
+            ZoneShape::Box => box_distance(self.world, self.zone.size, point),
+            ZoneShape::Sphere => shape_distance(self.world, point, |local| {
                 let radius = f64::from(self.zone.radius);
                 if local.length() <= radius {
                     local
                 } else {
                     local.normalize_or_zero() * radius
                 }
-            }
-        };
-        if nearest == local {
-            return 0.0;
+            }),
         }
-        self.world.transform_point3(nearest).distance(point)
     }
 
     /// 1 inside, falling to 0 at the blend distance outside.
     pub fn weight(&self, point: DVec3) -> f64 {
-        let distance = self.distance(point);
-        if distance <= 0.0 {
-            1.0
-        } else if self.zone.blend_distance <= 0.0 {
-            0.0
-        } else {
-            (1.0 - distance / f64::from(self.zone.blend_distance)).max(0.0)
-        }
+        blend_weight(self.distance(point), self.zone.blend_distance)
+    }
+}
+
+/// Distance in world units from `point` to a shape placed by `world`, given
+/// the shape's nearest point to a local position; 0 inside.
+fn shape_distance(world: DMat4, point: DVec3, nearest: impl FnOnce(DVec3) -> DVec3) -> f64 {
+    let local = world.inverse().transform_point3(point);
+    let nearest = nearest(local);
+    if nearest == local {
+        return 0.0;
+    }
+    world.transform_point3(nearest).distance(point)
+}
+
+/// Distance in world units from `point` to a box of full `size`, centred on
+/// and turning and scaling with `world`; 0 inside. Audio Reverb Zones and
+/// Post Process Volumes share it.
+pub fn box_distance(world: DMat4, size: [f32; 3], point: DVec3) -> f64 {
+    let half = DVec3::from_array(size.map(f64::from)) * 0.5;
+    shape_distance(world, point, |local| local.clamp(-half, half))
+}
+
+/// 1 at distance 0, falling linearly to 0 at `blend_distance`.
+pub fn blend_weight(distance: f64, blend_distance: f32) -> f64 {
+    if distance <= 0.0 {
+        1.0
+    } else if blend_distance <= 0.0 {
+        0.0
+    } else {
+        (1.0 - distance / f64::from(blend_distance)).max(0.0)
     }
 }
 

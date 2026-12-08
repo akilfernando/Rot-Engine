@@ -359,6 +359,19 @@ Emits and draws many small particles for smoke, sparks, dust and similar effects
 | Random Spin Direction (when the Main section is open) | `random_spin_direction` | boolean | Half of the particles, chosen at random, spin the other way | `false` |
 | Trails, Trail Time, Trail Width, Fade to Tail (when the Renderer section is open) | `trail` | object or null | {time:0.01..10 seconds default 0.25, width:0.01..10 default 0.5, fade:boolean default true}: each particle draws a camera-facing ribbon through where it was over the last time seconds, width times its size wide, in its colour and the system's blend, fading to the tail when fade is on. Up to 4096 particles of a system carry one at once. null or omitted is off. | None |
 
+## Post Process Volume
+
+Overrides chosen post-processing values while a camera is inside its box, or everywhere. Inspector header: **Post Process Volume**. Catalog type: `post_process_volume`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Global | `global` | boolean | true applies everywhere with no box; size and blend_distance are then unused. | `false` |
+| Size (when Global is off) | `size` | number[3] | Box width, height and depth, each above 0 and at most 10000, centred on the object and turning and scaling with it. | `[10.0,5.0,10.0]` |
+| Blend Distance (when Global is off) | `blend_distance` | number | 0..1000 scene units outside the box over which the change fades to none. | `2.0` |
+| Weight | `weight` | number | 0..1. How much of the change applies inside. | `1.0` |
+| Priority | `priority` | integer | -1000..1000. Volumes apply lowest first, Global before local at equal priority, so the highest has the last word. | `0` |
+| SSAO, Override, Bloom, Tonemapper, Saturation, Depth of Field, Auto Exposure, Film Grain, Chromatic Aberration | `overrides` | object | Only the overridden values, shaped like the scene's post_process, for example {"grading": {"saturation": 0.2}}. Each keeps its post_process range. They apply over the scene's own values and over host.post.set. Numbers blend by weight; an effect turned on fades in from intensity 0; grading.tonemapper and auto_exposure.enabled switch at half weight. Names: ssao.enabled, ssao.radius, ssao.intensity, ssao.bias, bloom.enabled, bloom.threshold, bloom.soft_knee, bloom.intensity, grading.tonemapper, grading.saturation, grading.contrast, grading.temperature, grading.tint, grading.vignette, depth_of_field.enabled, depth_of_field.focus_distance, depth_of_field.focus_range, depth_of_field.blur, auto_exposure.enabled, auto_exposure.min_stops, auto_exposure.max_stops, auto_exposure.speed, color_lookup.strength, film_grain.strength, film_grain.size, chromatic_aberration.strength. Anti-aliasing and the lookup texture are set for the whole scene. | `{}` |
+
 ## Rect Transform
 
 Places a Game UI element inside its parent with anchors and offsets. Inspector header: **Rect Transform**. Catalog type: `ui_rect`.
@@ -481,9 +494,10 @@ Draws a grid of tiles from a tile sheet, painted in the Scene view, with optiona
 | Cell Size | `cell_size` | number | 0.01..32 scene units per cell | `1.0` |
 | Width | `width` | integer | 1..256 cells across | `16` |
 | Height | `height` | integer | 1..256 cells up | `8` |
-| Not a row. Painted with Paint Tiles and Erase Tiles from the Tile Palette. | `cells` | string | Base64 of width*height little-endian u16, row 0 at the bottom; 0 empty, n is sheet tile n-1 (left to right, top to bottom). Empty is all empty. Paint with one scene_components_edit paint_tiles edit {object_id, component_id, cells:[[x,y,tile],...] (up to 4096), fill:[x0,y0,x1,y1,tile]}, or flood:[x,y,tile] alone to set the cells joined side by side to (x,y) holding its tile, as the Tile Palette's Fill; tile 0 erases. scene_components_inspect returns rows, bottom first; page with placements_offset. | `""` |
+| Not a row. Painted with Paint Tiles and Erase Tiles from the Tile Palette. | `cells` | string | Base64 of width*height little-endian u16, row 0 at the bottom; 0 empty, n is sheet tile n-1 (left to right, top to bottom). Empty is all empty. Paint with one scene_components_edit paint_tiles edit {object_id, component_id, cells:[[x,y,tile],...] (up to 4096), fill:[x0,y0,x1,y1,tile]}, or flood:[x,y,tile] alone to set the cells joined side by side to (x,y) holding its tile (any tile of one rule tile counts as one), as the Tile Palette's Fill; tile 0 erases. With rule_tile:<name>, any non-zero tile paints that rule tile and neighbours re-pick. scene_components_inspect returns rows, bottom first; page with placements_offset. | `""` |
 | Collision | `collision` | boolean | Painted cells block like Box Colliders 1 unit deep. | `false` |
 | One Way Tiles (when Collision is on) | `one_way_tiles` | array | Up to 64 distinct tile numbers, as in cells (1..columns*rows), whose cells are one-way platforms: bodies land on them from above and pass through from below and the sides. Needs collision. | `[]` |
+| Rule Tiles, Name, Top-Left Tile | `rule_tiles` | array | Up to 16 {name:1..64 bytes, unique, tile:the top-left tile number of a 4x4 block of the sheet}; blocks fit the sheet and do not overlap. A cell whose tile lies in a block belongs to that rule tile and shows the block piece its up/right/down/left neighbours of the same rule tile pick. Block rows top to bottom: a 3x3 patch of corners, edges and centre, a vertical strip in column 4, a horizontal strip in row 4, the single tile at the bottom right. Paint with paint_tiles rule_tile. | `[]` |
 | Sorting Layer | `sorting_layer` | integer | Sorting Layer ID, as sprite_renderer | `0` |
 | Sorting Order | `sorting_order` | integer | -32768..32767, as sprite_renderer | `0` |
 | Color | `color` | RGBA | Multiplies the texture. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
