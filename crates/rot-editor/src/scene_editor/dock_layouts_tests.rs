@@ -446,3 +446,42 @@ fn the_save_layout_dialog_saves_on_enter_refuses_empty_and_cancels_on_escape() {
     assert!(!editor.save_layout_open());
     assert_eq!(editor.dock_layouts.saved.len(), 1, "Escape cancels");
 }
+
+/// Window -> Maximize: the click is over the menu, so it acts on the pane
+/// last used, here the Inspector after a click on its tab.
+#[test]
+fn window_maximize_acts_on_the_pane_last_used() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    rig.ctx.enable_accesskit();
+    settle(&mut rig, &mut editor);
+    let click = |rig: &mut Rig, editor: &mut ComponentWorkspace, label: &str| {
+        let mut found = None;
+        for _ in 0..3 {
+            found = labelled_frame(rig, editor, vec![])
+                .into_iter()
+                .find(|(text, _)| text == label);
+            if found.is_some() {
+                break;
+            }
+        }
+        let at = found.unwrap_or_else(|| panic!("{label}")).1.center();
+        rig.frame(
+            editor,
+            vec![egui::Event::PointerMoved(at), button(at, true)],
+        );
+        rig.frame(editor, vec![button(at, false)]);
+    };
+    click(&mut rig, &mut editor, "Inspector");
+    settle(&mut rig, &mut editor);
+    assert_eq!(editor.dock_layouts.recent, Some(Pane::Inspector));
+    click(&mut rig, &mut editor, "Window");
+    assert_eq!(
+        editor.dock_layouts.recent,
+        Some(Pane::Inspector),
+        "menu open"
+    );
+    click(&mut rig, &mut editor, "Maximize Shift+Space");
+    settle(&mut rig, &mut editor);
+    assert_eq!(editor.dock_layouts.maximized_pane(), Some(Pane::Inspector));
+}

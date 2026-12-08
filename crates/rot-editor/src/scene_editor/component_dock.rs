@@ -616,6 +616,11 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
         if let Some(Tile::Pane(pane)) = tiles.get(tile_id) {
             let pane = *pane;
             let editor = &mut *self.editor;
+            // A chosen tab is the pane in use, also when chosen by keyboard
+            // or a screen reader.
+            if response.clicked() {
+                editor.dock_layouts.recent = Some(pane);
+            }
             response.context_menu(|ui| editor.tab_menu(ui, pane));
         }
         response

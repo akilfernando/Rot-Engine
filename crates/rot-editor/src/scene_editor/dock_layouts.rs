@@ -28,7 +28,7 @@ pub(in crate::scene_editor) struct DockLayouts {
     pub(super) tree: Option<Tree<Pane>>,
     /// The pane the pointer or keyboard focus was last in, for the Window
     /// menu's Maximize, whose click is over the menu.
-    recent: Option<Pane>,
+    pub(super) recent: Option<Pane>,
     /// In the order they were first saved.
     pub(super) saved: Vec<NamedLayout>,
     pub(super) dialog: Option<SaveLayoutDialog>,
