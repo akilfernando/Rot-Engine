@@ -50,10 +50,10 @@ fn the_piece_table_matches_the_block_picture() {
                 (3, _) => (false, false, column > 0, column < 2),
                 _ => (row > 0, row < 2, column > 0, column < 2),
             };
-            let mask = u8::from(up) * UP
-                | u8::from(right) * RIGHT
-                | u8::from(down) * DOWN
-                | u8::from(left) * LEFT;
+            let mask = [(up, UP), (right, RIGHT), (down, DOWN), (left, LEFT)]
+                .into_iter()
+                .filter(|&(joined, _)| joined)
+                .fold(0, |mask, (_, bit)| mask | bit);
             assert_eq!(PIECE[usize::from(mask)], row * 4 + column, "mask {mask}");
             assert!(!seen[usize::from(mask)], "mask {mask} twice");
             seen[usize::from(mask)] = true;
