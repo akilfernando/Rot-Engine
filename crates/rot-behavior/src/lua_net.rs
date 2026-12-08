@@ -98,33 +98,53 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
     table.raw_set(
         "send",
         lua.create_function(|lua, (name, payload, to): (Value, Value, Value)| {
-            let Value::String(name) = name else {
+            let (name, payload, to) = message_parts("host.net.send", name, payload, to)?;
+            stage(lua, NetCommand::Send { to, name, payload })
+        })?,
+    )?;
+    table.raw_set(
+        "send_to",
+        lua.create_function(
+            |lua, (object, name, payload, to): (Value, Value, Value, Value)| {
+                let object = live_object_id(lua, &object, "host.net.send_to")?;
+                let (name, payload, to) = message_parts("host.net.send_to", name, payload, to)?;
+                let state = Arc::clone(&current_callback(lua)?.scene.net().state);
+                // Outside a session nothing is sent, so any object will do.
+                if state.live() && !state.shared_object(&object) {
+                    return Err(mlua::Error::runtime(
+                        "host.net.send_to requires a scene object with Net Sync or one from host.net.spawn: other objects have different IDs in each game",
+                    ));
+                }
+                stage(
+                    lua,
+                    NetCommand::SendTo {
+                        object,
+                        to,
+                        name,
+                        payload,
+                    },
+                )
+            },
+        )?,
+    )?;
+    table.raw_set(
+        "load_scene",
+        lua.create_function(|lua, scene: Value| {
+            let Value::String(scene) = scene else {
                 return Err(mlua::Error::runtime(
-                    "host.net.send requires a message name string",
+                    "host.net.load_scene requires a scene name or filename from Scenes in Build",
                 ));
             };
-            let name = name.to_str()?.to_owned();
-            check_name(&name).map_err(mlua::Error::runtime)?;
-            let to = match to {
-                Value::Nil => None,
-                Value::Integer(peer) => Some(
-                    u32::try_from(peer)
-                        .ok()
-                        .filter(|peer| *peer > 0)
-                        .ok_or_else(|| {
-                            mlua::Error::runtime("host.net.send peer must be a peer id")
-                        })?,
-                ),
-                _ => return Err(mlua::Error::runtime("host.net.send peer must be a peer id")),
-            };
-            let payload = to_json(&payload, &PAYLOAD_LIMITS)?;
-            let bytes = serde_json::to_vec(&payload).map_err(mlua::Error::external)?;
-            if bytes.len() > MAX_PAYLOAD_BYTES {
+            let scene = scene.to_str()?.to_owned();
+            let callback = current_callback(lua)?;
+            if callback.scene.net().state.status != NetStatus::Hosting {
                 return Err(mlua::Error::runtime(
-                    "network payloads are at most 60 KiB as JSON",
+                    "only the host can call host.net.load_scene; use host.load_scene to leave the session and load a scene alone",
                 ));
             }
-            stage(lua, NetCommand::Send { to, name, payload })
+            let scene = callback.scene.scene_id(&scene)?;
+            drop(callback);
+            stage(lua, NetCommand::LoadScene { scene })
         })?,
     )?;
     table.raw_set(
@@ -165,12 +185,14 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
         "stats",
         lua.create_function(|lua, ()| {
             let stats = current_callback(lua)?.scene.net().state.stats();
-            let table = lua.create_table_with_capacity(0, 5)?;
+            let table = lua.create_table_with_capacity(0, 6)?;
             table.raw_set("role", stats.role())?;
             table.raw_set("peers", stats.peers)?;
             table.raw_set("ping_ms", stats.ping_ms)?;
             table.raw_set("sent_per_second", stats.sent_per_second)?;
             table.raw_set("received_per_second", stats.received_per_second)?;
+            let dropped = current_callback(lua)?.scene.net().state.dropped_messages;
+            table.raw_set("dropped", dropped)?;
             Ok(table)
         })?,
     )?;
@@ -214,6 +236,42 @@ pub(super) fn namespace(lua: &Lua) -> mlua::Result<Table> {
         })?,
     )?;
     read_only_table(lua, &table)
+}
+
+/// A message's name, payload and optional peer, checked as `send` checks
+/// them; `call` names the function in errors.
+fn message_parts(
+    call: &str,
+    name: Value,
+    payload: Value,
+    to: Value,
+) -> mlua::Result<(String, serde_json::Value, Option<u32>)> {
+    let Value::String(name) = name else {
+        return Err(mlua::Error::runtime(format!(
+            "{call} requires a message name string"
+        )));
+    };
+    let name = name.to_str()?.to_owned();
+    check_name(&name).map_err(mlua::Error::runtime)?;
+    let peer_error = || mlua::Error::runtime(format!("{call} peer must be a peer id"));
+    let to = match to {
+        Value::Nil => None,
+        Value::Integer(peer) => Some(
+            u32::try_from(peer)
+                .ok()
+                .filter(|peer| *peer > 0)
+                .ok_or_else(peer_error)?,
+        ),
+        _ => return Err(peer_error()),
+    };
+    let payload = to_json(&payload, &PAYLOAD_LIMITS)?;
+    let bytes = serde_json::to_vec(&payload).map_err(mlua::Error::external)?;
+    if bytes.len() > MAX_PAYLOAD_BYTES {
+        return Err(mlua::Error::runtime(
+            "network payloads are at most 60 KiB as JSON",
+        ));
+    }
+    Ok((name, payload, to))
 }
 
 fn stage(lua: &Lua, command: NetCommand) -> mlua::Result<()> {
@@ -342,13 +400,40 @@ pub(super) fn dispatch(lua: &Lua, mut attempt: impl FnMut(&str)) -> mlua::Result
                 "net_found".to_owned()
             }
             NetEvent::SearchDone => "net_search_done".to_owned(),
+            NetEvent::LoadScene { scene, .. } => {
+                table.raw_set("scene", scene.as_str())?;
+                "net_scene_loading".to_owned()
+            }
+            NetEvent::SceneReady { peer, scene } => {
+                table.raw_set("peer", *peer)?;
+                table.raw_set("scene", scene.as_str())?;
+                "net_scene_ready".to_owned()
+            }
+            NetEvent::SceneFailed { peer, scene, error } => {
+                table.raw_set("peer", *peer)?;
+                table.raw_set("scene", scene.as_str())?;
+                table.raw_set("error", error.as_str())?;
+                "net_scene_failed".to_owned()
+            }
+            NetEvent::SceneLoaded { scene, waiting } => {
+                table.raw_set("scene", scene.as_str())?;
+                table.raw_set(
+                    "waiting",
+                    lua.create_sequence_from(waiting.iter().copied())?,
+                )?;
+                "net_scene_loaded".to_owned()
+            }
             // Net Sync and spawning handle these, and warnings go to the
             // Console; they never reach Lua.
-            NetEvent::Sync { .. }
+            // Object messages go to the scripts on their object instead.
+            NetEvent::ObjectMessage { .. }
+            | NetEvent::Sync { .. }
+            | NetEvent::Anim { .. }
             | NetEvent::Owner { .. }
             | NetEvent::Spawn { .. }
             | NetEvent::Despawn { .. }
             | NetEvent::Quality(_)
+            | NetEvent::Dropped(_)
             | NetEvent::Warning(_) => continue,
         };
         attempt(&name);

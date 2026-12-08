@@ -43,6 +43,11 @@ pub const MAX_SYNC_TRANSLATION: f32 = 10_000.0;
 /// A received velocity component, linear (units a second) or angular
 /// (radians a second).
 pub const MAX_SYNC_VELOCITY: f32 = 10_000.0;
+/// Animator states, parameters or triggers in one `Anim` entry: the most a
+/// state machine has.
+pub const MAX_ANIM_ITEMS: usize = 256;
+/// A received Animator clock, in normalized cycles or seconds.
+pub const MAX_ANIM_TIME: f64 = 1.0e9;
 /// Events other than `Sync` kept for later ticks while ticks fail. Past
 /// this the oldest are folded into the session state and dropped.
 const MAX_RETAINED_EVENTS: usize = 4 * MAX_EVENTS_PER_TICK;
@@ -117,6 +122,15 @@ pub enum NetCommand {
         name: String,
         payload: Json,
     },
+    /// A message for the scripts on `object` in the other games: an object
+    /// whose ID is the same in every game. `to: None` reaches every other
+    /// peer.
+    SendTo {
+        object: String,
+        to: Option<u32>,
+        name: String,
+        payload: Json,
+    },
     /// Poses of Net Sync objects this game owns. Staged by the engine,
     /// never by a script; at most [`MAX_SYNC_OBJECTS`].
     Sync {
@@ -127,6 +141,13 @@ pub enum NetCommand {
     Owner {
         object: String,
         peer: u32,
+    },
+    /// Animators of Net Sync objects this game owns that have **Sync
+    /// Animator**. Staged by the engine, never by a script; at most
+    /// [`MAX_SYNC_OBJECTS`].
+    Anim {
+        tick: u64,
+        objects: Vec<AnimPose>,
     },
     /// This game spawned a prefab with `host.net.spawn`.
     Spawn {
@@ -144,6 +165,12 @@ pub enum NetCommand {
         object: String,
         key: String,
         value: Json,
+    },
+    /// The host takes every game in the session to the scene with this ID
+    /// in Scenes in Build (`host.net.load_scene`). Only a host's driver
+    /// acts on it.
+    LoadScene {
+        scene: String,
     },
     /// The prefab assets this scene can spawn. The engine stages it before a
     /// `Host`, so the host can check what clients spawn.
@@ -168,6 +195,36 @@ pub struct SyncPose {
     pub velocity: Option<([f32; 3], [f32; 3])>,
 }
 
+/// A parameter value in an `Anim` update. The receiving Animator reads a
+/// number as its own Float or Int parameter.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum AnimValue {
+    Bool(bool),
+    Number(f64),
+}
+
+/// One Net Sync object's Animator, from the game that owns it: its state
+/// machine's current state, clocks and any transition in progress, the
+/// parameters that changed since the last update (every one when `full`)
+/// and the triggers set since then. Indices are the Animator's own order
+/// of states and parameters, the same in every game built from the scene.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AnimPose {
+    pub object: String,
+    pub state: u16,
+    /// Unwrapped normalized time in the current state.
+    pub time: f64,
+    /// Seconds on the layers' shared clock.
+    pub layer_time: f64,
+    pub speed: f64,
+    /// From state, its normalized time, seconds elapsed and the length.
+    pub blend: Option<(u16, f64, f64, f64)>,
+    pub params: Vec<(u16, AnimValue)>,
+    pub triggers: Vec<u16>,
+    pub full: bool,
+}
+
 /// What happened on the network since the last tick.
 #[derive(Clone, Debug, PartialEq)]
 pub enum NetEvent {
@@ -184,6 +241,15 @@ pub enum NetEvent {
         name: String,
         payload: Json,
     },
+    /// A message for the scripts on `object`, which hear it as
+    /// `on_net_message`. Dropped and counted when this game has no such
+    /// object with Net Sync or from `host.net.spawn`.
+    ObjectMessage {
+        from: u32,
+        object: String,
+        name: String,
+        payload: Json,
+    },
     /// Poses from the peer that sent them. Never delivered to scripts.
     Sync {
         from: u32,
@@ -194,6 +260,12 @@ pub enum NetEvent {
     Owner {
         object: String,
         peer: u32,
+    },
+    /// Animators from the peer that sent them. Never delivered to scripts.
+    Anim {
+        from: u32,
+        tick: u64,
+        objects: Vec<AnimPose>,
     },
     /// `from` spawned a prefab as `object`. Never delivered to scripts.
     Spawn {
@@ -215,6 +287,35 @@ pub enum NetEvent {
         key: String,
         value: Json,
     },
+    /// The session's host chose a scene for every game: this game loads it
+    /// once the tick that hears this commits, keeping the session.
+    /// `generation` numbers the session's loads. Scripts hear it as
+    /// `net_scene_loading` in the scene they are leaving.
+    LoadScene {
+        generation: u32,
+        scene: String,
+    },
+    /// On the host: `peer` has loaded `scene`. Scripts hear `net_scene_ready`.
+    SceneReady {
+        peer: u32,
+        scene: String,
+    },
+    /// On the host: `peer` could not load `scene` and left the session.
+    /// Scripts hear `net_scene_failed`.
+    SceneFailed {
+        peer: u32,
+        scene: String,
+        error: String,
+    },
+    /// Every game has loaded `scene`, or the wait ended with `waiting` still
+    /// loading. Scripts hear `net_scene_loaded`.
+    SceneLoaded {
+        scene: String,
+        waiting: Vec<u32>,
+    },
+    /// Gameplay messages the driver dropped because they were sent for a
+    /// scene that was no longer loaded. Never delivered to scripts.
+    Dropped(u32),
     /// A search heard from an announcing host. `address` is where its
     /// answer came from, never text from the packet. Scripts hear it as
     /// `net_found`.
@@ -238,7 +339,10 @@ pub enum NetEvent {
 impl NetEvent {
     /// Whether the event serves Net Sync rather than scripts.
     pub fn is_replication(&self) -> bool {
-        matches!(self, Self::Sync { .. } | Self::Owner { .. })
+        matches!(
+            self,
+            Self::Sync { .. } | Self::Owner { .. } | Self::Anim { .. }
+        )
     }
 
     /// Whether the event creates or removes a spawned object, or sets a
@@ -356,6 +460,9 @@ pub(crate) struct NetState {
     pub(crate) values: Arc<BTreeMap<String, BTreeMap<String, Json>>>,
     /// The driver's last measure of the session's connections.
     pub(crate) quality: NetQuality,
+    /// Object messages dropped in this session because this game has no
+    /// such object.
+    pub(crate) dropped_messages: u64,
 }
 
 impl NetState {
@@ -384,6 +491,27 @@ impl NetState {
             ping_ms,
             sent_per_second: self.quality.sent_per_second,
             received_per_second: self.quality.received_per_second,
+        }
+    }
+
+    /// Whether `object` has the same ID in every game: it has Net Sync in
+    /// this scene or came from `host.net.spawn`.
+    pub(crate) fn shared_object(&self, object: &str) -> bool {
+        self.synced.contains(object) || self.spawned.contains_key(object)
+    }
+
+    /// The session as a scene the host chose starts: the peers, IDs, pings
+    /// and counts stay; owners, spawned objects and shared values end with
+    /// the old scene, so the host owns every Net Sync object again.
+    pub(crate) fn continued(&self) -> Self {
+        Self {
+            status: self.status,
+            id: self.id,
+            peers: self.peers.clone(),
+            next_spawn: self.next_spawn,
+            quality: self.quality.clone(),
+            dropped_messages: self.dropped_messages,
+            ..Self::default()
         }
     }
 
@@ -475,6 +603,7 @@ impl NetState {
                 // objects spawned in it and the values set in it.
                 self.owners.clear();
                 self.quality = NetQuality::default();
+                self.dropped_messages = 0;
                 if !self.values.is_empty() {
                     self.values = Arc::default();
                 }
@@ -559,8 +688,17 @@ impl NetState {
                 self.set_value(object, key, value);
             }
             NetEvent::Warning(warning) => warnings.push(warning.clone()),
+            NetEvent::Dropped(count) => {
+                self.dropped_messages += u64::from(*count);
+            }
             NetEvent::Message { .. }
+            | NetEvent::ObjectMessage { .. }
             | NetEvent::Sync { .. }
+            | NetEvent::Anim { .. }
+            | NetEvent::LoadScene { .. }
+            | NetEvent::SceneReady { .. }
+            | NetEvent::SceneFailed { .. }
+            | NetEvent::SceneLoaded { .. }
             | NetEvent::Found { .. }
             | NetEvent::SearchDone => {}
         }
@@ -667,9 +805,29 @@ pub(crate) struct NetSession {
     backlog: Vec<SpawnAction>,
     /// Warnings already written this run.
     warned: BTreeSet<String>,
+    /// The scene a committed tick heard the host choose, for the game to
+    /// load; see [`crate::Runtime::take_scene_request`].
+    load: Option<String>,
 }
 
 impl NetSession {
+    /// The session of a scene the host chose, continuing `state`'s.
+    pub(crate) fn continuing(state: &NetState) -> Self {
+        Self {
+            state: Arc::new(state.continued()),
+            ..Self::default()
+        }
+    }
+
+    /// The scene a committed tick heard the host choose, once.
+    pub(crate) fn take_load(&mut self) -> Option<String> {
+        self.load.take()
+    }
+
+    pub(crate) fn has_load(&self) -> bool {
+        self.load.is_some()
+    }
+
     /// Starts the scene's session with its Net Sync object IDs.
     pub(crate) fn set_synced(&mut self, synced: BTreeSet<String>) {
         Arc::make_mut(&mut self.state).synced = Arc::new(synced);
@@ -757,10 +915,17 @@ impl NetSession {
             };
         }
         let (mut scripts, mut replication, mut spawning) = (0, 0, 0);
+        // A tick that hears a scene load is the scene's last: what follows
+        // belongs to the next scene.
+        let mut loading = false;
         let consumed = self
             .inbox
             .iter()
             .position(|event| {
+                if loading {
+                    return true;
+                }
+                loading = matches!(event, NetEvent::LoadScene { .. });
                 let count = if event.is_replication() {
                     &mut replication
                 } else if event.is_spawning() {
@@ -803,6 +968,11 @@ impl NetSession {
         if view.consumed == 0 {
             return;
         }
+        for event in view.events.iter() {
+            if let NetEvent::LoadScene { scene, .. } = event {
+                self.load = Some(scene.clone());
+            }
+        }
         self.state = view.state;
         self.inbox = if view.consumed >= self.inbox.len() {
             Arc::default()
@@ -833,6 +1003,20 @@ impl NetSession {
     }
 
     pub(crate) fn commit(&mut self, mut writes: NetWrites) {
+        // The last scene a tick chose for the session wins.
+        let loads = writes
+            .commands
+            .iter()
+            .filter(|command| matches!(command, NetCommand::LoadScene { .. }))
+            .count();
+        if loads > 1 {
+            let mut skip = loads - 1;
+            writes.commands.retain(|command| {
+                let earlier = matches!(command, NetCommand::LoadScene { .. }) && skip > 0;
+                skip -= usize::from(earlier);
+                !earlier
+            });
+        }
         let mut hosts = false;
         let mut values = false;
         for command in &writes.commands {
@@ -958,6 +1142,39 @@ pub fn check_spawn(from: u32, object: &str, asset: &str, pose: &Transform) -> Re
     }
     rot_scene::validate_id(asset).map_err(|_| "the prefab asset ID is malformed".to_owned())?;
     pose.validate().map_err(|error| error.to_string())
+}
+
+/// Checks an `Anim` from a peer: bounded counts, indices and finite clocks.
+pub fn check_anim(objects: &[AnimPose]) -> Result<(), String> {
+    if objects.is_empty() || objects.len() > MAX_SYNC_OBJECTS {
+        return Err(format!("an Anim carries 1 to {MAX_SYNC_OBJECTS} objects"));
+    }
+    let time = |value: f64| value.is_finite() && value.abs() <= MAX_ANIM_TIME;
+    for pose in objects {
+        check_object_id(&pose.object)?;
+        let index = |value: u16| usize::from(value) < MAX_ANIM_ITEMS;
+        if !index(pose.state)
+            || pose.params.len() > MAX_ANIM_ITEMS
+            || pose.triggers.len() > MAX_ANIM_ITEMS
+            || !pose.params.iter().all(|(param, value)| {
+                index(*param) && !matches!(value, AnimValue::Number(n) if !time(*n))
+            })
+            || !pose.triggers.iter().all(|param| index(*param))
+        {
+            return Err(format!(
+                "an Anim names states and parameters below {MAX_ANIM_ITEMS}, at most {MAX_ANIM_ITEMS} of each"
+            ));
+        }
+        let blend_ok = pose.blend.is_none_or(|(from, phase, elapsed, length)| {
+            index(from) && time(phase) && time(elapsed) && time(length) && length > 0.0
+        });
+        if !time(pose.time) || !time(pose.layer_time) || !time(pose.speed) || !blend_ok {
+            return Err(format!(
+                "an Anim clock must be finite within ±{MAX_ANIM_TIME}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Checks a `Sync` from a peer and makes each rotation a unit quaternion.

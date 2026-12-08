@@ -285,10 +285,11 @@ pub(crate) const ENTRIES: &[Entry] = &[
     Entry {
         key: "net_sync",
         headers: &[],
-        purpose: "Sends this object's position and rotation to the other games in a network session.",
+        purpose: "Sends this object's position and rotation, and optionally its Animator, to the other games in a network session.",
         fields: &[
             f("send_rate", &[T::NetSendRate]),
             f("interpolate", &[T::NetInterpolate]),
+            f("sync_animator", &[T::NetSyncAnimator]),
         ],
     },
     Entry {

@@ -72,6 +72,7 @@ Return a table with at least one callback. The runtime ignores callback return v
 | `on_value_changed(transform, properties, host)` | Runs on scripts attached to a Canvas Slider when a player changes its value, and to an Input Field when a player changes its text. |
 | `on_submit(transform, properties, host)` | Runs on scripts attached to a Canvas Input Field when a player presses Enter in it. |
 | `on_animation_event(transform, properties, name, host)` | Runs on scripts on an Animator's object when playback crosses a named event marker, and on a Timeline's object when it reaches one of its Events. |
+| `on_net_message(transform, properties, message, host)` | Runs on scripts on an object when another game sends it a message with `host.net.send_to`. `message` is `{name, from, data, object}`: the message name, the sender's peer ID, the payload and this object. Runs after `host.on` network events, before `on_update`. |
 | `on_update(transform, properties, dt, host)` | Runs each tick with a positive time scale. `dt` is the fixed step in seconds multiplied by time scale. |
 | `on_collision_enter(transform, properties, other, host, contact)` | Runs when solid collider contact with `other` begins. |
 | `on_collision_exit(transform, properties, other, host)` | Runs when solid collider contact with `other` ends. |
@@ -384,11 +385,13 @@ the host, which passes them on to everyone else or to the one peer named.
 | `host.net.announce(name)` | While hosting, answers searches from copies of the same game on the local network with `name`, 1 to 48 bytes of text. `nil` stops. Call it after `host.net.host`, in the same tick or later; leaving or losing the session stops it. An error on a game that is joining or connected. |
 | `host.net.search([seconds])` | Stages a search of the local network for announcing hosts of the same game, for 0.5 to 10 seconds (default 2). Each host found raises `net_found` once, then `net_search_done` follows. A second call restarts the search. |
 | `host.net.send(name [, payload [, peer]])` | Stages a message to every other peer, or to one peer ID. Names are 1 to 64 bytes. |
+| `host.net.send_to(object, name [, payload [, peer]])` | Stages a message to the scripts on `object` in every other game, or in one peer's; they receive it as `on_net_message`. In a session the object must have **Net Sync** in the scene or come from `host.net.spawn`, so its ID is the same in every game; any other object is an error. Any game may message any such object. Names, payloads and limits are those of `host.net.send`, and the two share the 256 calls a tick. Outside a session it sends nothing. |
+| `host.net.load_scene(scene)` | Host only; elsewhere an error. Takes every game in the session to a scene from Scenes in Build, named as for `host.load_scene`, and keeps the session. Games name it to each other by its scene ID, so every game's Scenes in Build must list it. After the tick commits, each game hears `net_scene_loading` as the last event of a tick and loads the scene before its next one. Net-spawned objects, shared values and owners end with the old scene: the host owns every Net Sync object of the new one. The host hears `net_scene_ready` or `net_scene_failed` for each game, and every game hears `net_scene_loaded` when all have loaded or 30 seconds have passed. A game that cannot load the scene leaves the session with the reason and plays on alone. One load at a time: a call while one runs is ignored with a warning. `host.load_scene` still leaves the session. |
 | `host.net.status()` | Returns `"offline"`, `"hosting"`, `"joining"` or `"connected"`. |
 | `host.net.id()` | Returns this game's peer ID while hosting or connected, else `nil`. |
 | `host.net.peers()` | Returns the other peers' IDs as a sorted array. |
 | `host.net.ping([peer])` | Returns the round-trip time to a peer in milliseconds, the median of the last eight pings, or `nil` before the first answer. A host measures each client; a client measures only the host (peer 1), so another client's ping is `nil`. Without an argument: a client's ping to the host, or a host's mean over its clients. Updated about once a second. |
-| `host.net.stats()` | Returns `{role, peers, ping_ms, sent_per_second, received_per_second}`: `role` is `"host"`, `"client"` (joining or connected) or `"offline"`, `peers` counts the other games, `ping_ms` is `host.net.ping()`, and the rates are bytes a second over the last second. |
+| `host.net.stats()` | Returns `{role, peers, ping_ms, sent_per_second, received_per_second, dropped}`: `role` is `"host"`, `"client"` (joining or connected) or `"offline"`, `peers` counts the other games, `ping_ms` is `host.net.ping()`, the rates are bytes a second over the last second, and `dropped` counts the messages this game dropped in this session: object messages for an object it has not got with Net Sync or from `host.net.spawn`, and messages sent from a scene the session was leaving. |
 | `host.net.spawn(prefab, pose)` | Spawns a prefab from a Script property in every game and returns its Object, like `host.spawn` without a parent. In a session its ID is `rot-net-{peer}-{n}` in every game, and so are its children's and components' IDs. This game controls it: with **Net Sync** it sends its pose. Outside a session it is `host.spawn`. Up to 64 a tick, and 1,024 spawned objects alive in a session. |
 | `host.net.set_owner(object, peer)` | Host only. Stages handing a scene object with **Net Sync**, or an object from `host.net.spawn`, to a peer in the session, or back to the host with `1`. That game then sends its position and rotation. |
 | `host.net.owner(object)` | Returns the peer that owns a Net Sync object while hosting or connected, else `nil`. The host owns every one until it hands it out. |
@@ -407,6 +410,10 @@ Listen with `host.on`:
 | `net_value` | `{object, key, value, from}`. Another game set a shared value; `value` is `nil` when it was removed. A game that joins hears one for every value already set. |
 | `net_found` | `{address, port, name, peers, max_peers}`. A search heard from a host: pass `address` and `port` to `host.net.join`. `peers` counts the host. |
 | `net_search_done` | `{}`. The search ended. |
+| `net_scene_loading` | `{scene}`. The host chose this scene ID for every game: this game loads it once the tick ends. Messages and changes sent from the old scene after this are dropped. |
+| `net_scene_ready` | `{peer, scene}`. Host only: that game has loaded the scene. |
+| `net_scene_failed` | `{peer, scene, error}`. Host only: that game could not load the scene and left the session. |
+| `net_scene_loaded` | `{scene, waiting}`. Every game loaded the scene, or 30 seconds passed and the peers in `waiting` are still loading; they stay in the session. |
 
 Calls are staged and go out after the tick commits. A tick that fails sends
 nothing. Network events arrive before `on_update` on the next tick, up to
@@ -1376,7 +1383,7 @@ A Timeline's Property Tracks write a keyed value each tick it plays, in the same
 
 ### Animator
 
-State and parameter methods require an active Animator with an authored state machine. Use exact state and parameter names. Reads can reflect staged writes in the same tick.
+State and parameter methods require an active Animator with an authored state machine. Use exact state and parameter names. Reads can reflect staged writes in the same tick. In a network session, an object whose **Net Sync** has **Sync Animator** follows the game that owns it: in every other game its Animator writes (parameters, triggers, `play`, `speed`) are ignored with one Console warning. Check `host.net.is_owner` first.
 
 | Signature | Behavior and limits |
 | --- | --- |

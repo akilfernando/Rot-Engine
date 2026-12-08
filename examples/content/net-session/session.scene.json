@@ -590,6 +590,15 @@
           ],
           "gamepad": "left_y"
         }
+      },
+      "next_room": {
+        "label": "Next Room",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "n"
+          ]
+        }
       }
     },
     "background": [

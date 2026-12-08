@@ -3548,6 +3548,8 @@ editor_text! {
     UiFontDefault => "Default",
     UiFontNotListed => "{path} (not in Game Fonts)",
     UiFontHint => "A Game Font from Project Settings > Localization to draw with first.",
+    NetSyncAnimator => "Sync Animator",
+    NetSyncAnimatorHelp => "Also send this object's Animator: its state, time and parameters.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.

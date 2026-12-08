@@ -118,7 +118,42 @@ pub(super) fn handle_scene_request(
                 observation: None,
                 sources,
             };
-            install_scene(execution, shared, repaint, route, input)
+            install_scene(execution, shared, repaint, route, input, false)
+        }
+        // The session's host chose a scene: Play loads it from Scenes in
+        // Build like `host.load_scene`, keeping the session. The scene open
+        // for editing is never changed.
+        SceneRequest::NetLoad(scene) => {
+            let file = execution.play_scenes.as_ref().and_then(|scenes| {
+                scenes
+                    .entries
+                    .iter()
+                    .find(|(_, id)| *id == scene)
+                    .map(|(file, _)| file.clone())
+            });
+            let Some(file) = file else {
+                execution.net.scene_failed(&format!(
+                    "this game's Scenes in Build has no scene {scene:?}"
+                ));
+                return None;
+            };
+            let target = execution
+                .play_scenes
+                .as_ref()
+                .ok_or_else(|| "Open the project to load another scene.".to_owned())
+                .and_then(|scenes| scenes.prepare(&file));
+            let (target, sources) = match target {
+                Ok((target, sources)) => (Ok(target), Some(sources)),
+                Err(err) => (Err(err), None),
+            };
+            let route = StartTransition {
+                action_id: String::new(),
+                destination_file: file,
+                target,
+                observation: None,
+                sources,
+            };
+            install_scene(execution, shared, repaint, route, input, true)
         }
     }
 }
@@ -143,6 +178,7 @@ pub(super) fn transition_on_press(
         repaint,
         route,
         Some((admitted, submitted_frame_hash)),
+        false,
     )
 }
 
@@ -152,6 +188,7 @@ fn install_scene(
     repaint: &Option<Repaint>,
     route: StartTransition,
     input: ReceiptInput<'_>,
+    net_load: bool,
 ) -> Option<Event> {
     let key = execution.key?;
     let verify = || {
@@ -179,7 +216,11 @@ fn install_scene(
                         &scene,
                         0,
                         connected,
-                        source.scene_session_for(route.destination_file.clone()),
+                        if net_load {
+                            source.net_scene_session_for(route.destination_file.clone())
+                        } else {
+                            source.scene_session_for(route.destination_file.clone())
+                        },
                     ),
                     None => engine.reset_component_with_gamepad(&scene, 0, connected),
                 });
@@ -203,6 +244,9 @@ fn install_scene(
     let (engine, runtime, keys, sounds, next_route) = match staged {
         Ok(value) => value,
         Err(error) => {
+            if net_load {
+                execution.net.scene_failed(&error);
+            }
             if let Some((epoch, scene_id, report)) = captured {
                 shared.note_profile(
                     PlayProfile {
@@ -284,8 +328,13 @@ fn install_scene(
     execution.scene_visit = Some(Arc::new(SceneVisit { number, sources }));
     execution.engine = Some(engine);
     execution.runtime = Some(runtime);
-    // A scene change closes the network session.
-    execution.net = Default::default();
+    // A scene change closes the network session, unless the session's host
+    // chose the scene.
+    if net_load {
+        execution.net.scene_ready();
+    } else {
+        execution.net = Default::default();
+    }
     execution.script_profile = None;
     if let Some((epoch, _, report)) = captured {
         execution.profile_result(

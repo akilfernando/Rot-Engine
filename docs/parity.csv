@@ -568,13 +568,13 @@ Networking,Replicate an object's position and rotation,NetworkTransform,Replicat
 Networking,Spawn and remove networked objects in every game,NetworkObject.Spawn,Replicated actor spawning,common,done,host.net.spawn reaches late joiners (P5B-82)
 Networking,Give control of an object to a player,ChangeOwnership,SetOwner,common,done,host.net.set_owner; host only
 Networking,Sync variables such as a score to every player,NetworkVariable,Replicated properties,common,done,host.net.set_value on Net Sync objects (P5B-84)
-Networking,Call a function on other players' games,Rpc attributes,"RPCs (Server, Client, NetMulticast)",common,partial,Named messages to all or one peer; not bound to an object
+Networking,Call a function on other players' games,Rpc attributes,"RPCs (Server, Client, NetMulticast)",common,done,host.net.send and send_to an object's scripts (P5B-154)
 Networking,Replicate physics bodies,NetworkRigidbody,Replicated physics,common,done,Dynamic bodies follow kinematically elsewhere (P5B-91)
 Networking,Find games on the local network,,Online Subsystem Null LAN sessions,common,done,host.net.announce and search (P5B-90); one announcing game per computer
 Networking,See ping and bandwidth per connection,Network Profiler,stat net,common,done,host.net.stats and Stats overlay Network row (P5B-96)
 Networking,Test with several players from the editor,Multiplayer Play Mode,Play In Editor multiplayer options,common,partial,Editor Play joins built games; no multi-instance Play from the editor
-Networking,Load a new scene for every player together,NetworkSceneManager,ServerTravel,common,none,Loading a scene closes the session
-Networking,Replicate animation state,NetworkAnimator,,common,none,Net Sync moves position and rotation only
+Networking,Load a new scene for every player together,NetworkSceneManager,ServerTravel,common,done,host.net.load_scene keeps the session (P5B-154)
+Networking,Replicate animation state,NetworkAnimator,,common,done,Net Sync's Sync Animator; one state machine per object (P5B-154)
 Networking,Find games over the internet through lobbies,Lobby service,Online Subsystem sessions,common,none,
 Networking,Connect players behind home routers through a relay,Relay service,,common,none,No NAT traversal (networking.md)
 Networking,Run a headless dedicated server,Dedicated Server build target,Dedicated server target,advanced,none,

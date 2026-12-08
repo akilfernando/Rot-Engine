@@ -41,6 +41,10 @@ mod lens_sample_tests;
 #[cfg(test)]
 mod material_instance_sample_tests;
 #[cfg(test)]
+mod net_sample_tests;
+#[cfg(test)]
+mod net_scene_load_tests;
+#[cfg(test)]
 mod net_session_tests;
 #[cfg(test)]
 mod platformer_2d_tests;
@@ -181,6 +185,9 @@ pub struct PlayerApp {
     net: Option<rot_app::NetDriver>,
     /// A tick polled the driver since the host last asked for servicing.
     net_polled: bool,
+    /// The queued or prepared load is one the session's host chose
+    /// (`host.net.load_scene`): the destination keeps this driver.
+    net_load: bool,
 }
 
 impl PlayerApp {
@@ -263,6 +270,7 @@ impl PlayerApp {
             scene_switch_pending_presentation: false,
             net: None,
             net_polled: false,
+            net_load: false,
         })
     }
 
@@ -458,9 +466,18 @@ impl PlayerApp {
             }
         };
         self.pending_start = None;
-        result
-            .and_then(|target| self.commit_start_transition(target, host_tick))
-            .map_err(Self::start_error)
+        let result = match result {
+            Ok(target) => self.commit_start_transition(target, host_tick),
+            Err(error) => {
+                if std::mem::take(&mut self.net_load) {
+                    if let Some(net) = &mut self.net {
+                        net.scene_failed(&error);
+                    }
+                }
+                Err(error)
+            }
+        };
+        result.map_err(Self::start_error)
     }
 
     fn commit_start_transition(
@@ -476,7 +493,15 @@ impl PlayerApp {
             Self::with_content(target.title, target.prepared, target.content, self.fixed_dt)?;
         candidate.save_publication = SavePublication::Candidate;
         candidate.save_store.clone_from(&self.save_store);
-        candidate.net = self.net.as_ref().map(rot_app::NetDriver::restarted);
+        // A load the session's host chose keeps the session; any other
+        // closes it.
+        let net_load = std::mem::take(&mut self.net_load);
+        let carried = if net_load { self.net.take() } else { None };
+        candidate.net = if net_load {
+            None
+        } else {
+            self.net.as_ref().map(rot_app::NetDriver::restarted)
+        };
         candidate.catalog = self.catalog.clone();
         // A later Reset rebuilds the session from this table and the saved
         // language; without it every localized key would resolve to nothing.
@@ -490,7 +515,13 @@ impl PlayerApp {
             .file
             .or_else(|| candidate.current_file())
             .unwrap_or_else(|| candidate.prepared.scene().id.clone());
-        candidate.initial_session = self.runtime.as_ref().map(|r| r.scene_session_for(file));
+        candidate.initial_session = self.runtime.as_ref().map(|r| {
+            if carried.is_some() {
+                r.net_scene_session_for(file)
+            } else {
+                r.scene_session_for(file)
+            }
+        });
         candidate.script_logs_to_stderr = self.script_logs_to_stderr;
         candidate.debug_draw = self.debug_draw;
         candidate.log_path = self.log_path.clone();
@@ -500,8 +531,20 @@ impl PlayerApp {
         candidate.set_audio_settings(self.audio_settings.clone());
         candidate.set_physics_settings(self.physics_settings.clone());
         candidate.gamepad_connected = self.gamepad_connected;
-        candidate.reset()?;
-        candidate.content.validate()?;
+        let started = candidate
+            .reset()
+            .and_then(|()| candidate.content.validate());
+        if let Err(error) = started {
+            if let Some(mut net) = carried {
+                net.scene_failed(&error);
+                self.net = Some(net);
+            }
+            return Err(error);
+        }
+        if let Some(mut net) = carried {
+            net.scene_ready();
+            candidate.net = Some(net);
+        }
         candidate.physical_input_owned = self.physical_input_owned;
         let next_keys = std::mem::replace(
             &mut candidate.action_keys,
@@ -534,7 +577,29 @@ impl PlayerApp {
     fn collect_scene_request(&mut self) {
         match self.runtime.as_mut().and_then(Runtime::take_scene_request) {
             Some(SceneRequest::Quit) => self.quit = true,
-            Some(SceneRequest::Load(file)) => self.queued_load = Some(file),
+            Some(SceneRequest::Load(file)) => {
+                self.queued_load = Some(file);
+                self.net_load = false;
+            }
+            Some(SceneRequest::NetLoad(scene)) => {
+                let listed = self.catalog.as_ref().and_then(|(_, catalog)| {
+                    catalog.scenes.iter().find(|entry| entry.scene_id == scene)
+                });
+                match (listed, self.net.as_mut()) {
+                    (Some(entry), _) => {
+                        self.queued_load = Some(entry.file.clone());
+                        self.net_load = true;
+                    }
+                    // This game's build lacks the scene: it leaves the
+                    // session with the reason and keeps playing offline.
+                    (None, Some(net)) => {
+                        net.scene_failed(&format!(
+                            "this game's Scenes in Build has no scene {scene:?}"
+                        ));
+                    }
+                    (None, None) => {}
+                }
+            }
             None => {}
         }
     }
@@ -561,7 +626,16 @@ impl PlayerApp {
                     })
                     .ok_or_else(|| format!("Missing packaged scene {file:?}"))?;
                 self.live_step_committed();
-                self.prepare_destination(destination.0, destination.1, host_tick)?;
+                if let Err(error) =
+                    self.prepare_destination(destination.0, destination.1, host_tick)
+                {
+                    if std::mem::take(&mut self.net_load) {
+                        if let Some(net) = &mut self.net {
+                            net.scene_failed(&error);
+                        }
+                    }
+                    return Err(error);
+                }
                 Ok(true)
             }
         }
@@ -1084,6 +1158,7 @@ impl Application for PlayerApp {
         self.finish_play();
         self.net = self.net.as_ref().map(rot_app::NetDriver::restarted);
         self.queued_load = None;
+        self.net_load = false;
         self.quit = false;
         self.host_tick_origin = 0;
         self.scene_switch_pending_presentation = false;

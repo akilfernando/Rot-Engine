@@ -112,7 +112,7 @@ The editor's Play and the shipped player run the same runtime.
   objects. `rot-behavior/src/net_value.rs` is `host.net.set_value` and
   `value`; values live in `NetState` and the host driver keeps the
   session's table, who controls each object, and replays the values
-  after the spawns. The driver's `PROTOCOL` (6) changes with any frame.
+  after the spawns. The driver's `PROTOCOL` (7) changes with any frame.
   Each side pings each of its connections once a second (`Ping`/`Pong`),
   closes one silent for `IDLE_TIMEOUT` (5 s) as if its socket had closed,
   and once a second hands the engine a `NetEvent::Quality` with each
@@ -126,6 +126,27 @@ The editor's Play and the shipped player run the same runtime.
   (`rot-behavior/src/physics_net.rs`), it follows the staged pose and is
   not written back; `Sync` carries the controller's velocities, which a
   body keeps when control arrives.
+  Net Sync's Sync Animator is `rot-behavior/src/net_anim.rs`, a child of
+  `net_sync.rs` sharing its slots: before Animators step,
+  `follow_animators` merges `Anim` updates and, two send intervals after
+  one arrives, writes it into the followed Animator's state, which then
+  steps with `animator::step_following` (no transitions, no Root Motion);
+  after commit `animator_sends` stages the owner's `NetCommand::Anim`.
+  `host.net.send_to` is `ObjectMsg`, relayed like `Msg`; each listening
+  script's `on_net_message` runs from
+  `rot-behavior/src/component_net_messages.rs` after `host.on` dispatch.
+  `host.net.load_scene` is `Scene{g}` from the host, `Loaded{g, error?}`
+  from each client and `Ready{g, waiting}` from the host. `g` numbers the
+  session's loads; the host keeps each peer's last `Loaded` and ignores
+  its object, value and message frames until it matches, and a game
+  sends none between hearing a load and `NetDriver::scene_ready`. A poll
+  ends at `NetEvent::LoadScene`; the tick that hears it commits, then
+  `Runtime::take_scene_request` returns `SceneRequest::NetLoad`, and the
+  player or editor Play installs the scene from
+  `Runtime::net_scene_session_for`, keeping its driver.
+  `SCENE_LOAD_TIMEOUT` (30 s) bounds the wait and suspends the idle
+  timeout for a loading game. A game that joins after a load gets
+  `Scene` in its greeting and is announced at its `Loaded`.
   `rot-app/src/net_discovery.rs` finds games on the local network: UDP on
   port 47,777, a 32-byte request to the IPv4 broadcast address and
   `127.0.0.1`, and an answer of at most 78 bytes from an announcing host.

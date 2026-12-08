@@ -1,0 +1,1278 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "net-session-room",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            9.0,
+            10.0
+          ],
+          "rotation": [
+            -0.72,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.9,
+            -0.5,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "intensity": 0.9,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            10.0,
+            1.0,
+            10.0
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.5,
+              0.42,
+              0.34,
+              1.0
+            ]
+          },
+          {
+            "id": "floor-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "session",
+        "name": "Session",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "session-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "session",
+              "source_id": "asset-6e6574736573736e30303031",
+              "enabled": true,
+              "properties": {
+                "ball": {
+                  "type": "prefab_ref",
+                  "value": "net-ball-prefab"
+                },
+                "next_scene": {
+                  "type": "text",
+                  "value": "session.scene.json"
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "capsule-1",
+        "name": "Capsule 1",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -4.5,
+            1.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "capsule-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "capsule"
+            },
+            "tint": [
+              0.3,
+              0.8,
+              0.72,
+              1.0
+            ]
+          },
+          {
+            "id": "capsule-1-sync",
+            "enabled": true,
+            "type": "net_sync",
+            "send_rate": 20,
+            "interpolate": true
+          }
+        ]
+      },
+      {
+        "id": "capsule-2",
+        "name": "Capsule 2",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.5,
+            1.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "capsule-2-mesh",
+            "enabled": false,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "capsule"
+            },
+            "tint": [
+              0.95,
+              0.5,
+              0.2,
+              1.0
+            ]
+          },
+          {
+            "id": "capsule-2-sync",
+            "enabled": true,
+            "type": "net_sync",
+            "send_rate": 20,
+            "interpolate": true
+          }
+        ]
+      },
+      {
+        "id": "capsule-3",
+        "name": "Capsule 3",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.5,
+            1.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "capsule-3-mesh",
+            "enabled": false,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "capsule"
+            },
+            "tint": [
+              0.55,
+              0.45,
+              0.9,
+              1.0
+            ]
+          },
+          {
+            "id": "capsule-3-sync",
+            "enabled": true,
+            "type": "net_sync",
+            "send_rate": 20,
+            "interpolate": true
+          }
+        ]
+      },
+      {
+        "id": "capsule-4",
+        "name": "Capsule 4",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            4.5,
+            1.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "capsule-4-mesh",
+            "enabled": false,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "capsule"
+            },
+            "tint": [
+              0.9,
+              0.8,
+              0.3,
+              1.0
+            ]
+          },
+          {
+            "id": "capsule-4-sync",
+            "enabled": true,
+            "type": "net_sync",
+            "send_rate": 20,
+            "interpolate": true
+          }
+        ]
+      },
+      {
+        "id": "walker-rig",
+        "name": "Walker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.0,
+            0.0,
+            -2.5
+          ],
+          "rotation": [
+            0.0,
+            1.5707963267948966,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-animator",
+            "enabled": true,
+            "type": "animator",
+            "binding": {
+              "clip": "glb-clip-8f02aeb1048f34c46ccba68acb851a7c24a31d86ad3b6bce81fb00d0aa686371",
+              "looping": true,
+              "targets": {
+                "Walker": "walker-rig-walker",
+                "Walker/Root": "walker-rig-root",
+                "Walker/Root/Hips": "walker-rig-hips",
+                "Walker/Root/Hips/Torso": "walker-rig-torso",
+                "Walker/Root/Hips/Torso/Head": "walker-rig-head",
+                "Walker/Root/Hips/Torso/LeftArm": "walker-rig-leftarm",
+                "Walker/Root/Hips/Torso/RightArm": "walker-rig-rightarm",
+                "Walker/Root/Hips/LeftThigh": "walker-rig-leftthigh",
+                "Walker/Root/Hips/LeftThigh/LeftShin": "walker-rig-leftshin",
+                "Walker/Root/Hips/RightThigh": "walker-rig-rightthigh",
+                "Walker/Root/Hips/RightThigh/RightShin": "walker-rig-rightshin"
+              }
+            },
+            "state_machine": {
+              "entry_state": "Idle",
+              "parameters": {
+                "breathe": {
+                  "type": "float",
+                  "default": 1.0
+                },
+                "step_aside": {
+                  "type": "trigger"
+                },
+                "walking": {
+                  "type": "bool",
+                  "default": false
+                }
+              },
+              "states": [
+                {
+                  "name": "Idle",
+                  "clip": "glb-clip-8f02aeb1048f34c46ccba68acb851a7c24a31d86ad3b6bce81fb00d0aa686371",
+                  "looping": true
+                },
+                {
+                  "name": "Walk",
+                  "clip": "glb-clip-f5cfb887b86d056814adf51da7fa32e9fece5aec092713ba97ef4bdc735eabf7",
+                  "looping": true
+                },
+                {
+                  "name": "Step Aside",
+                  "clip": "glb-clip-1b52b31a5c5b483e90328feb9edf84e99b1c66e1bce1baa32163bdb9e66fdc8b",
+                  "looping": false
+                }
+              ],
+              "transitions": [
+                {
+                  "from": "Idle",
+                  "to": "Walk",
+                  "duration": 0.2,
+                  "conditions": [
+                    {
+                      "op": "is_true",
+                      "parameter": "walking"
+                    }
+                  ],
+                  "has_exit_time": false,
+                  "exit_time": 1.0
+                },
+                {
+                  "from": "Walk",
+                  "to": "Idle",
+                  "duration": 0.2,
+                  "conditions": [
+                    {
+                      "op": "is_false",
+                      "parameter": "walking"
+                    }
+                  ],
+                  "has_exit_time": false,
+                  "exit_time": 1.0
+                },
+                {
+                  "from": "Idle",
+                  "to": "Step Aside",
+                  "duration": 0.1,
+                  "conditions": [
+                    {
+                      "op": "triggered",
+                      "parameter": "step_aside"
+                    }
+                  ],
+                  "has_exit_time": false,
+                  "exit_time": 1.0
+                },
+                {
+                  "from": "Walk",
+                  "to": "Step Aside",
+                  "duration": 0.1,
+                  "conditions": [
+                    {
+                      "op": "triggered",
+                      "parameter": "step_aside"
+                    }
+                  ],
+                  "has_exit_time": false,
+                  "exit_time": 1.0
+                },
+                {
+                  "from": "Step Aside",
+                  "to": "Idle",
+                  "duration": 0.2,
+                  "has_exit_time": true,
+                  "exit_time": 1.0
+                }
+              ],
+              "layers": [
+                {
+                  "name": "Breathe",
+                  "clip": "glb-clip-e848b72e52e6f9d60281850548380c53768adf99a615bd886d9a2dc66d774437",
+                  "mask_root": "Walker/Root/Hips/Torso",
+                  "weight": 1.0,
+                  "weight_parameter": "breathe",
+                  "blending": "additive"
+                }
+              ]
+            }
+          },
+          {
+            "id": "walker-rig-sync",
+            "enabled": true,
+            "type": "net_sync",
+            "send_rate": 20,
+            "interpolate": true,
+            "sync_animator": true
+          },
+          {
+            "id": "walker-rig-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "walker-rig",
+              "source_id": "net-session-walker",
+              "enabled": true,
+              "properties": {}
+            }
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-walker",
+        "name": "Walker",
+        "enabled": true,
+        "parent": "walker-rig",
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "walker-rig-root",
+        "name": "Root",
+        "enabled": true,
+        "parent": "walker-rig-walker",
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": []
+      },
+      {
+        "id": "walker-rig-hips",
+        "name": "Hips",
+        "enabled": true,
+        "parent": "walker-rig-root",
+        "transform": {
+          "translation": [
+            0,
+            0.95,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-hips-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-f17cfcad2230349934cf7ecd27b56deaccd894e61cfa2267baadc22be4e255ed"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-cloth"
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-torso",
+        "name": "Torso",
+        "enabled": true,
+        "parent": "walker-rig-hips",
+        "transform": {
+          "translation": [
+            0,
+            0.1,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-torso-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-cac3598df3e156bb622ea2a054e65756fe154ad97e5823c2877a260cbac58b61"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-coat"
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-head",
+        "name": "Head",
+        "enabled": true,
+        "parent": "walker-rig-torso",
+        "transform": {
+          "translation": [
+            0,
+            0.55,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-head-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-05381cdb411749a973f5c4158273fac9a252e544b9577c3c881e7464e4ed4a27"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-skin"
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-leftarm",
+        "name": "LeftArm",
+        "enabled": true,
+        "parent": "walker-rig-torso",
+        "transform": {
+          "translation": [
+            0.24,
+            0.47,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-leftarm-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-abe00012409dd45c01f430b2f29c598197f3e82c6f2d96e2a8479ab2c8864a01"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-coat"
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-rightarm",
+        "name": "RightArm",
+        "enabled": true,
+        "parent": "walker-rig-torso",
+        "transform": {
+          "translation": [
+            -0.24,
+            0.47,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-rightarm-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-57030b2bd21b1ba2e367bd7c93abdefb2dcf6cbe18bbed83edbedfcc2f40587c"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-coat"
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-leftthigh",
+        "name": "LeftThigh",
+        "enabled": true,
+        "parent": "walker-rig-hips",
+        "transform": {
+          "translation": [
+            0.1,
+            -0.02,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-leftthigh-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-fda9ef747466c0988626984da5edb84fa61732aed45abb2621033dbe8bceec00"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-cloth"
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-leftshin",
+        "name": "LeftShin",
+        "enabled": true,
+        "parent": "walker-rig-leftthigh",
+        "transform": {
+          "translation": [
+            0,
+            -0.48,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-leftshin-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-5bd4678ef03ffbda1bcfad23a39eb9617d5b8a8b8dad07450286d1f93a8f98b8"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-boot"
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-rightthigh",
+        "name": "RightThigh",
+        "enabled": true,
+        "parent": "walker-rig-hips",
+        "transform": {
+          "translation": [
+            -0.1,
+            -0.02,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-rightthigh-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-0e4c9ec2582801b7d69930b76e30b538dd00b9dc67ee77e313a0556866ee6b60"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-cloth"
+          }
+        ]
+      },
+      {
+        "id": "walker-rig-rightshin",
+        "name": "RightShin",
+        "enabled": true,
+        "parent": "walker-rig-rightthigh",
+        "transform": {
+          "translation": [
+            0,
+            -0.48,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-rig-rightshin-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-f45da15d337ce301f4d81bcd0dfef288318d9a0577ec5dbb901c3cfda520b993"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "walker-rig-boot"
+          }
+        ]
+      },
+      {
+        "id": "hud",
+        "name": "HUD",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-canvas",
+            "enabled": true,
+            "type": "ui_canvas",
+            "sort_order": 0,
+            "reference_height": 1080.0
+          }
+        ]
+      },
+      {
+        "id": "status",
+        "name": "Status",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "status-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.0,
+              1.0
+            ],
+            "anchor_max": [
+              1.0,
+              1.0
+            ],
+            "offset_min": [
+              32.0,
+              -80.0
+            ],
+            "offset_max": [
+              -32.0,
+              -24.0
+            ]
+          },
+          {
+            "id": "status-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Offline. Press H to host, F to find a game or J to join on port 7777.",
+            "key": "",
+            "font_size": 34.0,
+            "color": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "align_x": "left",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "id": "scores",
+        "name": "Scores",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "scores-rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.0,
+              1.0
+            ],
+            "anchor_max": [
+              1.0,
+              1.0
+            ],
+            "offset_min": [
+              32.0,
+              -136.0
+            ],
+            "offset_max": [
+              -32.0,
+              -88.0
+            ]
+          },
+          {
+            "id": "scores-text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "",
+            "key": "",
+            "font_size": 30.0,
+            "color": [
+              0.95,
+              0.85,
+              0.3,
+              1.0
+            ],
+            "align_x": "left",
+            "align_y": "center",
+            "wrap": true
+          }
+        ]
+      }
+    ],
+    "actions": {
+      "ball": {
+        "label": "Roll Ball",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "b"
+          ]
+        }
+      },
+      "find": {
+        "label": "Find Game",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "f"
+          ]
+        }
+      },
+      "host": {
+        "label": "Host",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "h"
+          ]
+        }
+      },
+      "join": {
+        "label": "Join",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "j"
+          ]
+        }
+      },
+      "move_x": {
+        "label": "Move X",
+        "kind": {
+          "type": "axis1d",
+          "negative": [
+            "a",
+            "arrow_left"
+          ],
+          "positive": [
+            "d",
+            "arrow_right"
+          ],
+          "gamepad": "left_x"
+        }
+      },
+      "move_z": {
+        "label": "Move Z",
+        "kind": {
+          "type": "axis1d",
+          "negative": [
+            "w",
+            "arrow_up"
+          ],
+          "positive": [
+            "s",
+            "arrow_down"
+          ],
+          "gamepad": "left_y"
+        }
+      },
+      "next_room": {
+        "label": "Next Room",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "n"
+          ]
+        }
+      },
+      "step_aside": {
+        "label": "Step Aside",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "g"
+          ]
+        }
+      }
+    },
+    "background": [
+      0.1,
+      0.08,
+      0.07
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.15
+    },
+    "gameplay_camera": "camera-camera",
+    "materials": {
+      "walker-rig-coat": {
+        "name": "Coat",
+        "tint": [
+          0.16,
+          0.42,
+          0.62
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.8
+        }
+      },
+      "walker-rig-cloth": {
+        "name": "Cloth",
+        "tint": [
+          0.2,
+          0.22,
+          0.27
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.8
+        }
+      },
+      "walker-rig-skin": {
+        "name": "Skin",
+        "tint": [
+          0.86,
+          0.66,
+          0.5
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.8
+        }
+      },
+      "walker-rig-boot": {
+        "name": "Boot",
+        "tint": [
+          0.35,
+          0.22,
+          0.14
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.8
+        }
+      }
+    }
+  }
+}

@@ -78,6 +78,12 @@ impl Locale {
 pub enum SceneRequest {
     /// Canonical file key from the host's ordered Scenes in Build catalog.
     Load(String),
+    /// The scene ID the network session's host chose for every game
+    /// (`host.net.load_scene`). The host application finds it in its
+    /// Scenes in Build, loads it keeping its network driver, starts it
+    /// from [`crate::Runtime::net_scene_session_for`] and tells the driver
+    /// whether it loaded.
+    NetLoad(String),
     Quit,
 }
 
@@ -98,6 +104,8 @@ pub struct SceneSession {
     shake_scale: f64,
     /// The game window as the host last reported it (`host.window`).
     window: window::WindowSession,
+    /// The network session a scene the host chose continues.
+    net: Option<crate::net::NetState>,
 }
 
 /// The project's quality levels and the player's choice among them, kept
@@ -115,6 +123,12 @@ impl Quality {
 }
 
 impl SceneSession {
+    /// Continues the network session of the scene it replaces.
+    pub(super) fn with_net(mut self, state: crate::net::NetState) -> Self {
+        self.net = Some(state);
+        self
+    }
+
     /// Whether this session continues a running game in a new scene.
     pub(super) fn is_scene_change(&self) -> bool {
         self.previous_bindings.is_some()
@@ -136,6 +150,7 @@ impl SceneSession {
             quality: Quality::default(),
             shake_scale: 1.0,
             window: Default::default(),
+            net: None,
         }
     }
 
@@ -265,6 +280,9 @@ impl Default for SceneFlow {
 
 impl SceneFlow {
     pub(super) fn new(mut session: SceneSession) -> Self {
+        let net = session.net.take().map_or_else(Default::default, |state| {
+            crate::net::NetSession::continuing(&state)
+        });
         Self {
             saves: Rc::new(RefCell::new(std::mem::take(&mut session.saves))),
             globals: Rc::new(PlayGlobals {
@@ -273,7 +291,7 @@ impl SceneFlow {
             }),
             session,
             request: None,
-            net: Default::default(),
+            net,
             post: Rc::default(),
             debug: Default::default(),
         }
@@ -319,6 +337,7 @@ impl SceneFlow {
             quality: self.session.quality,
             shake_scale: self.session.shake_scale,
             window: self.session.window,
+            net: None,
         }
     }
 
@@ -1064,6 +1083,18 @@ impl SceneCallback {
     }
 
     pub(super) fn load(&self, name: &str) -> mlua::Result<()> {
+        let file = self.find(name)?.0.clone();
+        self.request(SceneRequest::Load(file));
+        Ok(())
+    }
+
+    /// The scene ID of a listed scene, for `host.net.load_scene`.
+    pub(super) fn scene_id(&self, name: &str) -> mlua::Result<String> {
+        Ok(self.find(name)?.1.clone())
+    }
+
+    /// The Scenes in Build entry a scene name or filename names.
+    fn find(&self, name: &str) -> mlua::Result<&(String, String)> {
         let exact = self.entries.iter().find(|(file, _)| file == name);
         let mut aliases = self.entries.iter().filter(|(file, label)| {
             let basename = Path::new(file).file_name().and_then(|base| base.to_str());
@@ -1072,9 +1103,8 @@ impl SceneCallback {
                 || basename.and_then(|base| base.strip_suffix(".scene.json")) == Some(name)
         });
         let matched = exact.or_else(|| aliases.next().filter(|_| aliases.next().is_none()));
-        if let Some((file, _)) = matched {
-            self.request(SceneRequest::Load(file.clone()));
-            Ok(())
+        if let Some(entry) = matched {
+            Ok(entry)
         } else {
             let listed = self
                 .entries

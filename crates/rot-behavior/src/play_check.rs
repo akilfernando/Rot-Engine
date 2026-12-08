@@ -698,6 +698,12 @@ fn install_scene_load(
 ) -> Result<(Engine, Runtime, SceneLoadRoom), SceneLoadFailure> {
     let file = match request {
         SceneRequest::Load(file) => file,
+        // Play Checks run offline, so no host chooses a scene.
+        SceneRequest::NetLoad(_) => {
+            return Err(SceneLoadFailure::Request(
+                "A network scene load is unavailable in a Play Check.".into(),
+            ));
+        }
         SceneRequest::Quit => {
             return Err(SceneLoadFailure::Request(
                 "Quit is unavailable in a saved scene load check.".into(),
