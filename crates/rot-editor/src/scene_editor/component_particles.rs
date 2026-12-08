@@ -934,9 +934,7 @@ impl ScenePreview {
                     playing: true,
                 });
         }
-        let Some(current) = self.current.as_mut() else {
-            return None;
-        };
+        let current = self.current.as_mut()?;
         let rect = surface.rect;
         if !rect.is_positive() {
             return None;
