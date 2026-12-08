@@ -260,6 +260,8 @@ fn animator_layer_button_restarts_its_own_clock() {
         "start".into(),
         ActionDefinition {
             set: None,
+            interaction: None,
+            processors: Default::default(),
             label: None,
             kind: ActionKind::Button {
                 keys: vec![InputKey::F],

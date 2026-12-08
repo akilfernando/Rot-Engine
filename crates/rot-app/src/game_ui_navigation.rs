@@ -1527,6 +1527,8 @@ mod tests {
                 "attack".into(),
                 rot_scene::input::ActionDefinition {
                     set: None,
+                    interaction: None,
+                    processors: Default::default(),
                     label: None,
                     kind: ActionKind::Button {
                         keys: vec![InputKey::Space],
@@ -3067,6 +3069,8 @@ mod tests {
                     rot_scene::input::ActionDefinition {
                         label: None,
                         set: None,
+                        interaction: None,
+                        processors: Default::default(),
                         kind,
                     },
                 )

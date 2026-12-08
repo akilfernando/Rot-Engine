@@ -2839,6 +2839,8 @@ mod tests {
                 "start",
                 Some(rot_scene::input::ActionDefinition {
                     set: None,
+                    interaction: None,
+                    processors: Default::default(),
                     label: Some("Start".into()),
                     kind: rot_scene::input::ActionKind::Button {
                         keys: vec![rot_scene::input::InputKey::Enter],

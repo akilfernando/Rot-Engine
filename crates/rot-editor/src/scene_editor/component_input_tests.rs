@@ -94,3 +94,67 @@ fn mcp_alone_puts_actions_in_a_control_set_that_saves_and_reopens() {
     assert_eq!(actions["confirm"].set.as_deref(), Some("menu"));
     assert!(std::fs::read_to_string(path).unwrap().contains("\"set\""));
 }
+
+#[test]
+fn mcp_alone_sets_a_hold_and_processors_that_save_reopen_and_undo() {
+    let directory = tempfile::tempdir().unwrap();
+    let (path, mut editor) = open(&directory);
+    let charge = json!({"kind":{"type":"button","keys":["space"]},
+        "interaction":{"type":"hold","seconds":0.5}});
+    let look = json!({"kind":{"type":"axis2d","up":[],"down":[],"left":[],"right":[],"stick":"right"},
+        "processors":{"invert_y":true,"scale":2.0,"dead_zone":0.25}});
+    for (revision, id, definition) in [("0", "charge", &charge), ("1", "look", &look)] {
+        let set = editor.ai_command(
+            "session",
+            "behavior_action_set",
+            &json!({"expected_session_token":"session","expected_revision":revision,
+                "action_id":id,"definition":definition}),
+        );
+        assert!(set["result"]["revision"].is_string(), "{set}");
+    }
+    for (id, definition) in [("charge", &charge), ("look", &look)] {
+        let read = editor.ai_command(
+            "session",
+            "behavior_action",
+            &json!({"expected_session_token":"session","expected_revision":"2","action_id":id}),
+        );
+        assert_eq!(&read["result"]["definition"], definition, "{read}");
+    }
+    // A wrong-kind combination is refused with its name.
+    let bad = editor.ai_command(
+        "session",
+        "behavior_action_set",
+        &json!({"expected_session_token":"session","expected_revision":"2","action_id":"look",
+            "definition":{"kind":look["kind"],"interaction":{"type":"tap"}}}),
+    );
+    assert_eq!(bad["error"]["code"], "invalid_arguments", "{bad}");
+    assert!(
+        bad["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("interaction needs a button action"),
+        "{bad}"
+    );
+    assert!(editor.save());
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"interaction\"") && text.contains("\"processors\""));
+    let (_, mut reopened) = open(&directory);
+    let actions = &reopened.session.scene().actions;
+    assert_eq!(
+        actions["charge"].interaction.map(|value| value.seconds),
+        Some(0.5)
+    );
+    assert!(actions["look"].processors.invert_y);
+    // Undo removes the last action as one step.
+    let undo = editor.ai_command(
+        "session",
+        "scene_undo",
+        &json!({"expected_session_token":"session","expected_revision":"2"}),
+    );
+    assert_eq!(undo["ok"], true, "{undo}");
+    assert!(!editor.session.scene().actions.contains_key("look"));
+    assert!(editor.session.scene().actions["charge"]
+        .interaction
+        .is_some());
+    let _ = &mut reopened;
+}

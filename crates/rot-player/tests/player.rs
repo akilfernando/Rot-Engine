@@ -193,6 +193,8 @@ fn explicit_creation_supports_empty_scene_and_start_transition() {
         "start".into(),
         rot_scene::input::ActionDefinition {
             set: None,
+            interaction: None,
+            processors: Default::default(),
             label: None,
             kind: rot_scene::input::ActionKind::Button {
                 keys: vec![rot_scene::input::InputKey::Enter],

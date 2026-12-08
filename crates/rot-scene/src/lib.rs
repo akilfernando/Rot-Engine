@@ -6275,6 +6275,8 @@ mod tests {
         use input::{ActionDefinition, ActionKind, InputKey};
         let action = ActionDefinition {
             set: None,
+            interaction: None,
+            processors: Default::default(),
             label: Some("Traverse".into()),
             kind: ActionKind::Axis1d {
                 negative: vec![InputKey::ArrowLeft],
@@ -6390,6 +6392,8 @@ mod tests {
                     &format!("action-{n}"),
                     Some(input::ActionDefinition {
                         set: None,
+                        interaction: None,
+                        processors: Default::default(),
                         label: Some("a".repeat(128)),
                         ..input::ActionDefinition::default()
                     }),

@@ -277,3 +277,77 @@ fn an_unknown_key_name_is_a_named_error() {
         error.message
     );
 }
+
+#[test]
+fn processors_shape_one_action_when_a_tick_takes_its_frame() {
+    // A recorded value is the device's; the script reads it inverted and
+    // scaled. The neighbour on the same keys is unchanged.
+    let scene = scene(
+        json!({
+            "turn": {"kind":{"type":"axis1d","negative":["a"],"positive":["d"]},
+                     "processors":{"invert":true,"scale":2.5}},
+            "steer": {"kind":{"type":"axis1d","negative":["a"],"positive":["d"]}},
+            "move": {"kind":{"type":"axis2d","up":["w"],"down":["s"],"left":["a"],"right":["d"]},
+                     "processors":{"invert_y":true}}
+        }),
+        r#"return {on_update=function(t, _, _, h)
+            local _, y = h.axis2d("move")
+            t.translation[1] = h.axis("turn")
+            t.translation[2] = h.axis("steer")
+            t.translation[3] = y
+        end}"#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine
+        .step_with_input(
+            &mut runtime,
+            &frame(json!({
+                "turn":{"type":"axis1d","value":1},
+                "steer":{"type":"axis1d","value":1},
+                "move":{"type":"axis2d","x":0,"y":1}
+            })),
+        )
+        .unwrap();
+    assert_eq!(
+        runtime.object_translation("subject").unwrap(),
+        [-2.5, 1.0, -1.0]
+    );
+}
+
+#[test]
+fn binding_names_match_the_binding_slots() {
+    let scene = scene(
+        json!({
+            "jump": {"kind":{"type":"button","keys":["space"],"mouse_buttons":["right"],"gamepad_buttons":["south"]}},
+            "look": {"kind":{"type":"axis1d","negative":["left_shift"],"positive":[],"mouse":"x","gamepad":"right_x"}},
+            "move": {"kind":{"type":"axis2d","up":["w"],"down":[],"left":[],"right":[],"stick":"left","mouse":true}}
+        }),
+        r#"return {on_update=function(t, _, _, h)
+            local function same(action, expected)
+                local ids, names = h.bindings(action), h.binding_names(action)
+                assert(#ids == #names, action)
+                assert(table.concat(names, "|") == expected, table.concat(names, "|"))
+            end
+            same("jump", "Space|Right Mouse|Gamepad South")
+            same("look", "Left Shift|Mouse X|Right Stick X")
+            same("move", "W|Mouse|Left Stick")
+            t.translation[1] = 1
+        end}"#,
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(runtime.object_translation("subject").unwrap()[0], 1.0);
+    let unknown = self::scene(
+        move_actions(),
+        "return {on_update=function(t, _, _, h) h.binding_names('missing') end}",
+    );
+    let mut runtime = engine.reset_component(&unknown, 0).unwrap();
+    let error = engine.step(&mut runtime).unwrap_err();
+    assert!(
+        error.message.contains("unknown input action 'missing'"),
+        "{}",
+        error.message
+    );
+}

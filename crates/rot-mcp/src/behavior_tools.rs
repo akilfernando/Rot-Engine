@@ -3,7 +3,7 @@ use serde_json::{json, Map, Value};
 const TOOLS: &[(&str, &str, &[&str])] = &[
     ("behavior_inspect","Page through full action definitions with binding warnings, at most 16 rows.",&["kind"]),
     ("behavior_action","Read one complete authored action definition under current scene session/revision authority, with any Linux player F11 conflict.",&["action_id"]),
-    ("behavior_action_set","Replace/upsert a complete authored action definition. At most 256 actions and 16 total keys per action. Left/right Shift, Ctrl, and Alt can be bound individually. Button actions accept mouse_buttons and gamepad_buttons. Axes accept mouse, sensitivity and a gamepad axis. 2D axes (axis2d) accept up, down, left and right keys, a stick and mouse motion. Cross-action key sharing is allowed. Repeated/opposite keys and reserved Escape/Tab reject. F11 is preserved with a warning because the Linux player consumes it for fullscreen. Shared Undo, clean human drafts required; live runtime map stays immutable until Reset.",&["action_id","definition"]),
+    ("behavior_action_set","Replace/upsert a complete authored action definition. At most 256 actions and 16 total keys per action. Left/right Shift, Ctrl, and Alt can be bound individually. Button actions accept mouse_buttons and gamepad_buttons. Axes accept mouse, sensitivity and a gamepad axis. 2D axes (axis2d) accept up, down, left and right keys, a stick and mouse motion. Buttons accept an interaction (hold, tap, double_tap); axes accept processors. Cross-action key sharing is allowed. Repeated/opposite keys and reserved Escape/Tab reject. F11 is preserved with a warning because the Linux player consumes it for fullscreen. Shared Undo, clean human drafts required; live runtime map stays immutable until Reset.",&["action_id","definition"]),
     ("behavior_action_remove","Remove one authored action definition through shared Undo. Reversible action IDs remain reserved; Undo restores them. Existing script references remain available for repair; no live runtime map mutation.",&["action_id"]),
 ];
 pub fn supported(name: &str) -> bool {
@@ -43,6 +43,8 @@ fn action_definition_schema() -> Value {
                 "description":"Optional display label;1..128 UTF-8 bytes without surrounding whitespace or controls."},
             "set":{"type":["string","null"],"minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9_.-]+$",
                 "description":"Optional control set. Scripts turn a set off and on with host.disable_control_set and host.enable_control_set."},
+            "interaction":super::object_schema(json!({"type":{"enum":["hold","tap","double_tap"]},"seconds":{"type":"number","minimum":0.05,"maximum":10}}),vec!["type"]),
+            "processors":super::object_schema(json!({"invert":{"type":"boolean"},"invert_y":{"type":"boolean"},"scale":{"type":"number"},"dead_zone":{"type":"number","minimum":0,"maximum":1}}),vec![]),
             "kind":{"oneOf":[
                 super::object_schema(json!({"type":{"const":"button"},"keys":action_keys_schema(),"mouse_buttons":{"type":"array","maxItems":3,"uniqueItems":true,"items":{"enum":["left","right","middle"]}},"gamepad_buttons":{"type":"array","maxItems":rot_scene::input::GamepadButton::ALL.len(),"uniqueItems":true,"items":{"enum":gamepad_buttons().collect::<Vec<_>>()}},"primary_mouse":{"type":"boolean","deprecated":true,"description":"Legacy alias for Left Mouse."}}), vec!["type","keys"]),
                 super::object_schema(json!({"type":{"const":"axis1d"},"negative":action_keys_schema(),"positive":action_keys_schema(),"mouse":{"enum":["x","y","scroll",null]},"gamepad":{"enum":gamepad_axes().map(Some).chain([None]).collect::<Vec<_>>() },"sensitivity":{"type":"number","default":1.0,"description":"Scale the mouse delta only. Negative values invert it."}}), vec!["type","negative","positive"]),
@@ -70,7 +72,14 @@ fn valid_action_keys(value: &Value) -> bool {
 }
 fn valid_action_definition(value: &Value) -> bool {
     value.as_object().is_some_and(|definition| {
-        if !super::exact_keys(definition, &["kind"], &["label", "set"])
+        if !super::exact_keys(
+            definition,
+            &["kind"],
+            &["label", "set", "interaction", "processors"],
+        ) || !definition
+            .get("interaction")
+            .is_none_or(|value| value.is_null() || valid_interaction(value))
+            || !definition.get("processors").is_none_or(valid_processors)
             || !definition.get("label").is_none_or(|label| {
                 label.is_null() || label.as_str().is_some_and(|label| label.len() <= 128)
             })
@@ -136,6 +145,37 @@ fn valid_action_definition(value: &Value) -> bool {
                 _ => false,
             }
         })
+    })
+}
+/// Button only, seconds 0.05 to 10; the editor names a wrong-kind use.
+fn valid_interaction(value: &Value) -> bool {
+    value.as_object().is_some_and(|interaction| {
+        super::exact_keys(interaction, &["type"], &["seconds"])
+            && matches!(
+                interaction["type"].as_str(),
+                Some("hold" | "tap" | "double_tap")
+            )
+            && interaction
+                .get("seconds")
+                .is_none_or(|n| n.as_f64().is_some_and(|n| (0.05..=10.0).contains(&n)))
+    })
+}
+/// Axis and 2D Axis only; invert_y for a 2D Axis.
+fn valid_processors(value: &Value) -> bool {
+    value.as_object().is_some_and(|processors| {
+        super::exact_keys(
+            processors,
+            &[],
+            &["invert", "invert_y", "scale", "dead_zone"],
+        ) && ["invert", "invert_y"]
+            .iter()
+            .all(|key| processors.get(*key).is_none_or(Value::is_boolean))
+            && processors
+                .get("scale")
+                .is_none_or(|n| n.as_f64().is_some_and(|n| (n as f32).is_finite()))
+            && processors
+                .get("dead_zone")
+                .is_none_or(|n| n.as_f64().is_some_and(|n| (0.0..=1.0).contains(&n)))
     })
 }
 fn valid_axis2d(kind: &Map<String, Value>) -> bool {
@@ -242,6 +282,41 @@ mod tests {
             set["definition"] = definition;
             assert!(!valid("behavior_action_set", &set), "{set}");
         }
+    }
+
+    #[test]
+    fn an_action_may_carry_an_interaction_or_processors() {
+        let mut set =
+            json!({"expected_session_token":"session","expected_revision":"1","action_id":"a"});
+        let button = json!({"type":"button","keys":["space"]});
+        let stick = json!({"type":"axis2d","up":[],"down":[],"left":[],"right":[],"stick":"left"});
+        for definition in [
+            json!({"kind":button,"interaction":{"type":"hold","seconds":0.4}}),
+            json!({"kind":button,"interaction":{"type":"double_tap"}}),
+            json!({"kind":button,"interaction":null}),
+            json!({"kind":stick,"processors":{"invert":true,"invert_y":true,"scale":-2,"dead_zone":0.3}}),
+            json!({"kind":stick,"processors":{}}),
+        ] {
+            set["definition"] = definition;
+            assert!(valid("behavior_action_set", &set), "{set}");
+        }
+        for definition in [
+            json!({"kind":button,"interaction":{"type":"press"}}),
+            json!({"kind":button,"interaction":{"type":"hold","seconds":20}}),
+            json!({"kind":button,"interaction":{"type":"tap","pulse":true}}),
+            json!({"kind":stick,"processors":{"dead_zone":1.5}}),
+            json!({"kind":stick,"processors":{"curve":"cubic"}}),
+            json!({"kind":stick,"processors":null}),
+        ] {
+            set["definition"] = definition;
+            assert!(!valid("behavior_action_set", &set), "{set}");
+        }
+        let schema = list()
+            .into_iter()
+            .find(|tool| tool["name"] == "behavior_action_set")
+            .unwrap();
+        let properties = &schema["inputSchema"]["properties"]["definition"]["properties"];
+        assert!(properties["interaction"].is_object() && properties["processors"].is_object());
     }
 
     #[test]

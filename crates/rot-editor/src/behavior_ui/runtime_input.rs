@@ -838,6 +838,8 @@ mod tests {
                 "move",
                 Some(ActionDefinition {
                     set: None,
+                    interaction: None,
+                    processors: Default::default(),
                     label: None,
                     kind: ActionKind::Axis1d {
                         negative: vec![InputKey::A],
@@ -953,6 +955,8 @@ mod tests {
                 id.into(),
                 ActionDefinition {
                     set: None,
+                    interaction: None,
+                    processors: Default::default(),
                     label: None,
                     kind: ActionKind::Axis1d {
                         negative: vec![negative],
@@ -1267,6 +1271,8 @@ mod tests {
                 "home",
                 Some(ActionDefinition {
                     set: None,
+                    interaction: None,
+                    processors: Default::default(),
                     label: None,
                     kind: ActionKind::Button {
                         keys: vec![InputKey::Space],

@@ -3764,6 +3764,7 @@ impl Engine {
             input_bindings,
             binding_command,
             control_sets: Default::default(),
+            interactions: Default::default(),
             rumble_command: None,
             gamepad_connected,
             component_world: Some(ComponentWorld {
@@ -4026,24 +4027,29 @@ impl Engine {
             |change| Arc::clone(&change.bindings),
         );
         let mut control_sets = runtime.control_sets.clone();
-        let validated = Rc::new(
-            control_sets.filter(
-                input
-                    .validate_against(runtime.input_bindings.actions())
-                    .map_err(|error| {
-                        diag(
-                            DiagnosticCode::InvalidInput,
-                            Phase::Setup,
-                            &error.to_string(),
-                        )
-                    })?
-                    .with_mouse_position(mouse_position)
-                    .with_mouse_motion(devices.mouse_motion)
-                    .with_game_screen(devices.game_screen)
-                    .with_devices(Arc::clone(&binding_view), devices.gamepad_connected),
-                runtime.input_bindings.actions(),
-            ),
-        );
+        let mut interactions = runtime.interactions.clone();
+        let actions = runtime.input_bindings.actions();
+        let mut taken = input
+            .validate_against(actions)
+            .map_err(|error| {
+                diag(
+                    DiagnosticCode::InvalidInput,
+                    Phase::Setup,
+                    &error.to_string(),
+                )
+            })?
+            .with_mouse_position(mouse_position)
+            .with_mouse_motion(devices.mouse_motion)
+            .with_game_screen(devices.game_screen)
+            .with_devices(Arc::clone(&binding_view), devices.gamepad_connected);
+        // Processors shape the recorded values once, before control sets.
+        taken.apply_processors(actions);
+        let validated = Rc::new(interactions.step(
+            control_sets.filter(taken, actions),
+            actions,
+            unscaled_dt,
+            advance,
+        ));
         let next = runtime.tick.checked_add(1).ok_or_else(|| {
             diag(
                 DiagnosticCode::TickExhausted,
@@ -5934,6 +5940,7 @@ impl Engine {
             control_sets.commit(stage, runtime.input_bindings.actions());
         }
         runtime.control_sets = control_sets;
+        runtime.interactions = interactions;
         if rumble.is_some() {
             runtime.rumble_command = rumble;
         }
@@ -6216,6 +6223,8 @@ mod tests {
             "slide".into(),
             ActionDefinition {
                 set: None,
+                interaction: None,
+                processors: Default::default(),
                 label: None,
                 kind: ActionKind::Button {
                     keys: Vec::new(),
@@ -8610,6 +8619,8 @@ mod tests {
             "step_right".into(),
             ActionDefinition {
                 set: None,
+                interaction: None,
+                processors: Default::default(),
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::ArrowRight],

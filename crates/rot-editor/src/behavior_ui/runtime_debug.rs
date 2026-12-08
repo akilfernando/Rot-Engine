@@ -1029,6 +1029,8 @@ mod tests {
             "confirm".into(),
             ActionDefinition {
                 set: None,
+                interaction: None,
+                processors: Default::default(),
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::A],
@@ -1142,6 +1144,8 @@ mod tests {
                 "fire",
                 Some(rot_scene::input::ActionDefinition {
                     set: None,
+                    interaction: None,
+                    processors: Default::default(),
                     label: None,
                     kind: rot_scene::input::ActionKind::Button {
                         keys: vec![rot_scene::input::InputKey::A],

@@ -2875,6 +2875,8 @@ mod tests {
             "jump".into(),
             ActionDefinition {
                 set: None,
+                interaction: None,
+                processors: Default::default(),
                 label: None,
                 kind: ActionKind::Button {
                     keys: vec![InputKey::Space],

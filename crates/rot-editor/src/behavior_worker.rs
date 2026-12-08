@@ -4421,6 +4421,8 @@ mod tests {
             "fire".into(),
             rot_scene::input::ActionDefinition {
                 set: None,
+                interaction: None,
+                processors: Default::default(),
                 label: None,
                 kind: rot_scene::input::ActionKind::Button {
                     keys: vec![InputKey::A],

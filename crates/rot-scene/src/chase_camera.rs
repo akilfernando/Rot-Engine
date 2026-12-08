@@ -653,6 +653,8 @@ mod tests {
         use crate::input::{ActionDefinition, ActionKind};
         let axis = ActionDefinition {
             set: None,
+            interaction: None,
+            processors: Default::default(),
             label: None,
             kind: ActionKind::Axis1d {
                 negative: Vec::new(),
@@ -664,6 +666,8 @@ mod tests {
         };
         let button = ActionDefinition {
             set: None,
+            interaction: None,
+            processors: Default::default(),
             label: None,
             kind: ActionKind::Button {
                 keys: Vec::new(),

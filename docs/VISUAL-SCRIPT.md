@@ -38,8 +38,9 @@ Each event is `{ "on", "actions": [...] }`. An event with a `wait` runs its acti
 | `on: event` | When any script emits the named event (`emit`, or `host.emit` in Lua). | `name`: Event name.<br>`actions`: List of actions to run in order. | `{ "on": "event", "name": "open", "actions": [{ "do": "set_enabled", "value": false }] }` |
 | `on: button_pressed` | Once, on the tick an Input action's button goes down. Keyboard, mouse and gamepad alike. | `action`: Name of a button Input action, as in Project Settings › Input Actions.<br>`actions`: List of actions to run in order. | `{ "on": "button_pressed", "action": "jump", "actions": [{ "do": "add", "var": "count", "value": 1 }] }` |
 | `on: button_released` | Once, on the tick an Input action's button goes up. | `action`: Name of a button Input action, as in Project Settings › Input Actions.<br>`actions`: List of actions to run in order. | `{ "on": "button_released", "action": "jump", "actions": [{ "do": "log", "message": "Up" }] }` |
+| `on: button_triggered` | Once, on the tick an Input action's Hold, Tap or Double Tap completes; at the press for a plain button. | `action`: Name of a button Input action, as in Project Settings › Input Actions.<br>`actions`: List of actions to run in order. | `{ "on": "button_triggered", "action": "charge", "actions": [{ "do": "log", "message": "Charged" }] }` |
 
-`button_pressed` and `button_released` read the same recorded input as Lua's `host.button(action).pressed` and `.released`, so a replay or Play Check runs them the same way. A button in a control set that is off does not fire. `action` must name a button Input action; an unknown name stops the script with an error naming it.
+`button_pressed`, `button_released` and `button_triggered` read the same recorded input as Lua's `host.button(action).pressed`, `.released` and `.triggered`, so a replay or Play Check runs them the same way. A button in a control set that is off does not fire. `action` must name a button Input action; an unknown name stops the script with an error naming it.
 
 ## Calculations
 

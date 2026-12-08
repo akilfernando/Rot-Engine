@@ -457,3 +457,8 @@ Rendering at scale,flaw,"Hard-edged meshes (split normals at every corner) barel
 Rendering at scale,not verified,"Injected Ctrl+Z right after choosing LOD Count did not undo in ui_drive; Edit → Undo Model LODs did. Cause not found",P5B-162,small,open
 Rendering at scale,not verified,"The lods argument of asset_import_scale was not tried from a real AI client (claude -p); only editor and adapter tests",P5B-162,small,open
 Rendering at scale,left out,"Use Model LODs and placement fill at most the three generated levels and replace any hand-made list without asking",P5B-162,small,open
+Input,not verified,"Hold, Tap, Double Tap and processors were proved with supplied frames and the native accumulator in tests, not a real keyboard, stick or a human walkthrough",P5B-164,user,open
+Input,not verified,"The legacy flat step path (a runtime with no component world) gets neither processors nor interactions; whether a creator can still reach it was not checked",P5B-164,small,open
+Input,flaw,"At time scale 0 on_update stops, so a Hold that completes then is seen only by unscaled coroutines and Canvas events; its one-tick triggered is gone when updates resume",P5B-164,small,open
+Input,left out,"Project Settings action list shows no summary of an action's interaction or processors; Dead Zone Override starts at 0.15, not the project's current value",P5B-164,small,open
+Input,not verified,"behavior_action_set with interaction and processors was not tried from a real AI client (claude -p); only the editor command path and adapter validator were tested",P5B-164,small,open
