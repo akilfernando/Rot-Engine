@@ -686,7 +686,12 @@ impl ComponentScene {
         let mut gameplay_camera_found = self.gameplay_camera.is_none();
         let mut foliage_count = 0;
         for (owner, object) in self.objects.iter().enumerate() {
-            crate::game_ui::validate_ui(&object.components, object.parent.is_none())?;
+            let canvas_allowed = !object
+                .components
+                .iter()
+                .any(|component| matches!(component.kind, Component::UiCanvas(_)))
+                || crate::game_ui::canvas_allowed(&self.objects, &hierarchy.parents, owner);
+            crate::game_ui::validate_ui(&object.components, canvas_allowed)?;
             crate::navigation::validate_nav_agents(&object.id, &object.components)?;
             crate::ai_controller::validate_owner(&object.id, &object.components)?;
             crate::net_sync::validate_net_sync(&object.id, &object.components)?;
