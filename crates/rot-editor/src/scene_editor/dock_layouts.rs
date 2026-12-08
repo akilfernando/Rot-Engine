@@ -193,7 +193,7 @@ impl ComponentWorkspace {
             return;
         };
         let target = ctx
-            .and_then(|ctx| self.pane_in_use(ctx))
+            .and_then(|ctx| self.pane_in_use(ctx, true))
             .or(self.dock_layouts.recent)
             .unwrap_or_else(|| focused_view(tree, self.focused_view));
         self.maximize_pane(target);
@@ -222,9 +222,11 @@ impl ComponentWorkspace {
         })
     }
 
-    /// The pane under the pointer, else the one holding keyboard focus.
-    /// Popups, menus and dialogs are not part of any pane.
-    fn pane_in_use(&self, ctx: &egui::Context) -> Option<Pane> {
+    /// The pane under the pointer, else (with `focus`) the one holding
+    /// keyboard focus. Popups, menus and dialogs are not part of any pane.
+    /// Reading the focused widget's response registers it with egui, so
+    /// only a command does that, never the per-frame pass.
+    fn pane_in_use(&self, ctx: &egui::Context, focus: bool) -> Option<Pane> {
         let tree = self.drawn_tree()?;
         let on_dock = |layer: Option<egui::LayerId>| {
             layer.is_none_or(|layer| layer.order == egui::Order::Background)
@@ -233,6 +235,9 @@ impl ComponentWorkspace {
             .filter(|pos| on_dock(ctx.layer_id_at(*pos)))
             .and_then(|pos| pane_at(tree, pos))
             .or_else(|| {
+                if !focus {
+                    return None;
+                }
                 let focused = ctx
                     .memory(|memory| memory.focused())
                     .and_then(|id| ctx.read_response(id))?;
@@ -245,7 +250,7 @@ impl ComponentWorkspace {
     /// End of `dock_ui`: remember the pane in use for the Window menu.
     pub(super) fn dock_layouts_frame(&mut self, ctx: &egui::Context) {
         if !egui::Popup::is_any_open(ctx) {
-            if let Some(pane) = self.pane_in_use(ctx) {
+            if let Some(pane) = self.pane_in_use(ctx, false) {
                 self.dock_layouts.recent = Some(pane);
             }
         }
