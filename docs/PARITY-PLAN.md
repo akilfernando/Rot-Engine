@@ -128,6 +128,12 @@ freed: Scripting, Audio, Game UI, Scene view, Networking, Terrain, foliage
 and water, Materials, Scenes and game flow, Game view and Play, Shaders,
 Extensibility, Timeline.
 
+The sixth queue, the coordinator's choice on 2026-12-08: Rendering at
+scale (generated LODs), Particles and effects (Line and Trail Renderers),
+Input, 2D, Post-processing, Navigation and AI, Inspector, Profiling and
+debugging, Animation, Visual scripting, Editor shell, Assets and import,
+Documentation.
+
 ## 3. Phases
 
 Phases 1 to 4 are closed: the editor shell, real scenes, the look, and a

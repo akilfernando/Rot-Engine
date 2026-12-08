@@ -23,7 +23,6 @@ Anyone may add a line that needs ordering or action. The user or planner orders 
 - Shipping candidate: package saved component Play Checks per scene in native development builds, verify identity from the cooked content and reproduce Rot Yard's gate failure after moving the build. [Verification example](DIRECTION.md#verification-example)
 - Motion Lab: the notice check passes since the gilrs and rapier3d-f64 texts were fetched (2026-12-03), but no binary archive has been built since. In the exported kit (R-EXPORT) 14 tests fail at run time because they read example projects that are not exported; the kit run was by hand, on a warm registry cache.
 - Music Composer follow-up requested by the user: import external MIDI and turn a hummed or played melody into editable notes, with pitch and rhythm correction.
-- Frame-time budgets are checked only by GPU probes on the shared laptop. `phase3b_interior_exit_gate_probe` now asserts work time, not wall-clock tail (2026-12-03). A quiet-machine release benchmark run with a recorded baseline is still missing.
 - CI: try `Swatinem/rust-cache` or a slimmer target cache.
 - AI app handoff: a catalog-only MCP adapter holds no socket. After reading
   a scene, an idle adapter kept its socket for 35 s. A second client could
@@ -63,6 +62,8 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-159](briefs/P5B-159.md) | Shaders: move vertices from a material shader | Shaders | in progress — Opus helper, 2026-12-08 |
 | [P5B-160](briefs/P5B-160.md) | Extensibility: Scene view gizmos from an editor script | UX | in progress — Opus helper, 2026-12-08 |
 | [P5B-161](briefs/P5B-161.md) | Timeline: record keys by moving objects; event values | Motion | in progress — Opus helper, 2026-12-08 |
+| [P5B-162](briefs/P5B-162.md) | Rendering at scale: generate LOD meshes for a model | Look | open |
+| [P5B-163](briefs/P5B-163.md) | Effects: Line Renderer and Trail Renderer | Look | open |
 
 ### Phase 5B — Production tools
 
