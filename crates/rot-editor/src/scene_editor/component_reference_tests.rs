@@ -435,6 +435,14 @@ pub(crate) const ENTRIES: &[Entry] = &[
             e("cells", &[], "Painted with Paint Tiles and Erase Tiles from the Tile Palette."),
             f("collision", &[T::TilemapCollision]),
             w("one_way_tiles", &[T::TilemapOneWayTiles], "Collision is on"),
+            f(
+                "rule_tiles",
+                &[
+                    T::TilemapRuleTiles,
+                    T::TilemapRuleTileName,
+                    T::TilemapRuleTileTop,
+                ],
+            ),
             f("sorting_layer", &[T::SortingLayer]),
             f("sorting_order", &[T::SpriteSortingOrder]),
             f("color", &[T::UiColor]),

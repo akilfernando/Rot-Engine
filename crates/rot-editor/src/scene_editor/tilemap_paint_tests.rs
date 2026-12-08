@@ -385,3 +385,167 @@ fn mcp_flood_fills_like_the_palette_and_is_checked() {
         "one Undo takes back the flood"
     );
 }
+
+/// The demo Tilemap on a 4 by 6 sheet whose rule tile "ground" is the 4 by
+/// 4 block from tile 9: sheet rows 2 to 5.
+fn ruled_editor(folder: &tempfile::TempDir) -> ComponentWorkspace {
+    let mut editor = editor(folder);
+    let mut object = editor.session.scene().objects.last().unwrap().clone();
+    let Component::Tilemap(tilemap) = &mut object.components[0].kind else {
+        panic!("a Tilemap")
+    };
+    tilemap.rows = 6;
+    tilemap.rule_tiles = vec![rot_scene::tilemap::RuleTile {
+        name: "ground".into(),
+        tile: 9,
+    }];
+    editor
+        .session
+        .put_object(editor.session.revision(), object)
+        .unwrap();
+    editor.refresh();
+    editor
+}
+
+/// The tile at block row `row` (from the sheet's top) and `column`.
+fn piece(row: u32, column: u32) -> u16 {
+    ((2 + row) * 4 + column + 1) as u16
+}
+
+#[test]
+fn a_rule_tile_stroke_is_one_undo_step_that_restores_every_neighbour() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut editor = ruled_editor(&folder);
+    let (_, component, _) = tilemap(&editor);
+    editor.command(Action::PaintTiles);
+    editor.tile_tool.rule = Some("ground".into());
+    // A Box from (1, 1) to (3, 3) picks corners, edges and centre.
+    editor.tile_tool.shape = Shape::Box;
+    editor.stroke_tile(&component, (1, 1));
+    editor.stroke_tile(&component, (3, 3));
+    editor.finish_tile_stroke();
+    let square = tilemap(&editor).2;
+    assert_eq!(
+        [3, 2, 1].map(|y| [1, 2, 3].map(|x| square.cell(x, y))),
+        [0, 1, 2].map(|row| [0, 1, 2].map(|column| piece(row, column)))
+    );
+    // A brush stroke out of the right edge: the edge it leaves from becomes
+    // a centre, and its own cells end in the strip's right end.
+    editor.tile_tool.shape = Shape::Brush;
+    let revision = editor.session.revision();
+    editor.stroke_tile(&component, (4, 2));
+    editor.stroke_tile(&component, (6, 2));
+    editor.finish_tile_stroke();
+    assert_eq!(editor.session.revision(), revision + 1, "one edit");
+    assert_eq!(editor.session.history_label(true), Some("Paint Tiles"));
+    let grown = tilemap(&editor).2;
+    assert_eq!(
+        (grown.cell(3, 2), grown.cell(5, 2), grown.cell(6, 2)),
+        (piece(1, 1), piece(3, 1), piece(3, 2))
+    );
+    // The eraser takes out the centre; its four neighbours pick again.
+    editor.command(Action::EraseTiles);
+    editor.stroke_tile(&component, (2, 2));
+    editor.finish_tile_stroke();
+    let holed = tilemap(&editor).2;
+    assert_eq!(holed.cell(2, 3), piece(3, 1));
+    assert_eq!(holed.cell(1, 2), piece(1, 3));
+    // One Undo each puts every neighbour back as it was.
+    editor.command(Action::Undo);
+    assert_eq!(tilemap(&editor).2.cells, grown.cells);
+    editor.command(Action::Undo);
+    assert_eq!(tilemap(&editor).2.cells, square.cells);
+}
+
+#[test]
+fn fill_treats_a_rule_tiles_cells_as_one_tile() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut editor = ruled_editor(&folder);
+    let (owner, component, _) = tilemap(&editor);
+    editor.command(Action::PaintTiles);
+    // Fill the empty map with the rule tile: one block of 16 by 8.
+    editor.tile_tool.rule = Some("ground".into());
+    editor.tile_tool.shape = Shape::Fill;
+    editor.fill_tiles(&owner, &component, (0, 0));
+    let filled = tilemap(&editor).2;
+    assert_eq!(
+        (filled.cell(0, 7), filled.cell(5, 4), filled.cell(15, 0)),
+        (piece(0, 0), piece(1, 1), piece(2, 2))
+    );
+    // A plain Fill from the centre reaches every edge and corner too.
+    editor.tile_tool.rule = None;
+    editor.tile_tool.tile = 2;
+    let revision = editor.session.revision();
+    editor.fill_tiles(&owner, &component, (5, 4));
+    assert_eq!(editor.session.revision(), revision + 1);
+    assert!(tilemap(&editor)
+        .2
+        .cells
+        .as_slice()
+        .iter()
+        .all(|&cell| cell == 2));
+}
+
+#[test]
+fn mcp_paints_with_a_rule_tile_and_refuses_an_unknown_name() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut editor = ruled_editor(&folder);
+    let (owner, component, _) = tilemap(&editor);
+    let mcp = |editor: &mut ComponentWorkspace, fields: serde_json::Value| {
+        let mut edit =
+            json!({"operation":"paint_tiles","object_id":owner,"component_id":component});
+        edit.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        editor.ai_command(
+            "session",
+            "scene_components_edit",
+            &json!({
+                "expected_session_token":"session",
+                "expected_revision":editor.session.revision().to_string(),
+                "edits":[edit],
+            }),
+        )
+    };
+    let revision = editor.session.revision();
+    // Any non-zero tile means the rule tile.
+    let row = mcp(
+        &mut editor,
+        json!({"rule_tile":"ground","fill":[0,0,2,0,1],"cells":[[1,1,7]]}),
+    );
+    assert_eq!(row["ok"], true, "{row}");
+    let map = tilemap(&editor).2;
+    assert_eq!(
+        [
+            map.cell(0, 0),
+            map.cell(1, 0),
+            map.cell(2, 0),
+            map.cell(1, 1)
+        ],
+        [piece(3, 0), piece(2, 1), piece(3, 2), piece(0, 3)]
+    );
+    // A flood with the rule tile takes five fields.
+    let flood = mcp(&mut editor, json!({"rule_tile":"ground","flood":[5,5,1]}));
+    assert_eq!(flood["ok"], true, "{flood}");
+    assert_eq!(editor.session.revision(), revision + 2, "one edit each");
+    for (fields, field) in [
+        (
+            json!({"rule_tile":"grass","cells":[[0,0,1]]}),
+            "no rule tile named \\\"grass\\\"",
+        ),
+        (json!({"rule_tile":3,"cells":[[0,0,1]]}), "(rule_tile)"),
+        (json!({"rule_tile":"ground"}), "(edit)"),
+    ] {
+        let refused = mcp(&mut editor, fields);
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert!(
+            refused.to_string().contains(field),
+            "{refused} names {field}"
+        );
+    }
+    assert_eq!(
+        editor.session.revision(),
+        revision + 2,
+        "refusals change nothing"
+    );
+}

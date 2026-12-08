@@ -192,7 +192,8 @@ pub(super) fn list() -> [Value; 2] {
         object_schema(json!({"operation":{"const":"paint_tiles"},"object_id":id,"component_id":id,
             "cells":{"type":"array","description":"[x,y,tile]; tile 0 erases.","maxItems":4096,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","minimum":0}}},
             "fill":{"type":"array","description":"[x0,y0,x1,y1,tile].","minItems":5,"maxItems":5,"items":{"type":"integer","minimum":0}},
-            "flood":{"type":"array","description":"[x,y,tile], alone: sets the cells joined side by side to (x,y) that hold its tile, like the Tile Palette's Fill.","minItems":3,"maxItems":3,"items":{"type":"integer","minimum":0}}}),vec!["operation","object_id","component_id"]),
+            "flood":{"type":"array","description":"[x,y,tile], alone: sets the cells joined side by side to (x,y) that hold its tile, like the Tile Palette's Fill.","minItems":3,"maxItems":3,"items":{"type":"integer","minimum":0}},
+            "rule_tile":{"type":"string","description":"Rule tile name: non-zero tiles paint it."}}),vec!["operation","object_id","component_id"]),
         object_schema(json!({"operation":{"const":"remove"},"object_id":id,"component_id":id}),vec!["operation","object_id","component_id"]),
         object_schema(json!({"operation":{"const":"aim_spot_at_object"},"object_id":id,"component_id":id,"target_object_id":id}),vec!["operation","object_id","component_id","target_object_id"]),
         object_schema(json!({"operation":{"const":"aim_directional_at_object"},"object_id":id,"component_id":id,"target_object_id":id}),vec!["operation","object_id","component_id","target_object_id"]),
@@ -355,7 +356,7 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                                         && exact_keys(
                                             op,
                                             &["operation", "object_id", "component_id"],
-                                            &["cells", "fill", "flood"],
+                                            &["cells", "fill", "flood", "rule_tile"],
                                         )
                                         && id(&edit["component_id"])
                                         && paint_tiles(op)
@@ -551,8 +552,15 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
 
 /// `cells` holds up to 4096 `[x, y, tile]` and `fill` is `[x0, y0, x1, y1, tile]`;
 /// one of them is present, or `flood` `[x, y, tile]` alone. Ranges against the
-/// map are checked by the editor.
+/// map are checked by the editor. `rule_tile` is a name, checked there too.
 fn paint_tiles(op: &serde_json::Map<String, Value>) -> bool {
+    if op.get("rule_tile").is_some_and(|name| {
+        !name
+            .as_str()
+            .is_some_and(|name| (1..=64).contains(&name.len()))
+    }) {
+        return false;
+    }
     let numbers = |value: &Value, len: usize| {
         value.as_array().is_some_and(|items| {
             items.len() == len
@@ -664,10 +672,21 @@ mod tests {
             "scene_components_edit",
             &edit(json!({"flood":[3,2,4]}))
         ));
+        // A rule tile name goes with cells, a fill or a flood.
+        for named in [
+            json!({"rule_tile":"ground","cells":[[0,0,1]]}),
+            json!({"rule_tile":"ground","fill":[0,0,3,0,1]}),
+            json!({"rule_tile":"ground","flood":[3,2,1]}),
+        ] {
+            assert!(valid("scene_components_edit", &edit(named)));
+        }
         for refused in [
             json!({"flood":[3,2]}),
             json!({"flood":[3,2,-1]}),
             json!({"flood":[0,0,1],"fill":[0,0,1,1,1]}),
+            json!({"rule_tile":3,"cells":[[0,0,1]]}),
+            json!({"rule_tile":"","cells":[[0,0,1]]}),
+            json!({"rule_tile":"ground"}),
         ] {
             assert!(!valid("scene_components_edit", &edit(refused)));
         }

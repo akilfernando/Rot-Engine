@@ -70,8 +70,86 @@ fn parse_tiles(text: &str, value: &Tilemap) -> Option<Vec<u16>> {
     Some(candidate.one_way_tiles)
 }
 
-/// Texture, sheet grid, cell size, map size, Collision, Sorting Order and
-/// Color. A new map size keeps each painted cell where it was.
+/// Rule Tiles: each one's Name, Top-Left Tile and Remove, then Add Rule
+/// Tile, which takes the first free 4 by 4 block of the sheet. An edit
+/// that leaves two blocks overlapping is refused when it is applied.
+fn rule_tiles_field(ui: &mut egui::Ui, value: &mut Tilemap) {
+    ui.push_id("rule_tiles", |ui| {
+        ui_kit::section_title(ui, Text::TilemapRuleTiles.plain());
+        let tiles = value.tiles();
+        let mut remove = None;
+        for (index, rule) in value.rule_tiles.iter_mut().enumerate() {
+            ui.push_id(index, |ui| {
+                ui_kit::property_row_with_label(ui, Text::TilemapRuleTileName.plain(), |ui, id| {
+                    let mut name = rule.name.clone();
+                    let width = ui.available_width();
+                    component_field::text(ui, &mut name, |edit| edit.desired_width(width))
+                        .labelled_by(id)
+                        .on_hover_text(Text::TilemapRuleTileNameHint.plain());
+                    let mut name = name.trim().to_owned();
+                    while name.len() > *Tilemap::RULE_TILE_NAME.end() {
+                        name.pop();
+                    }
+                    if !name.is_empty() && name != rule.name {
+                        rule.name = name;
+                        component_field::note(ui, Text::TilemapRuleTiles);
+                    }
+                });
+                ui_kit::property_row_with_label(ui, Text::TilemapRuleTileTop.plain(), |ui, id| {
+                    let mut tile = u32::from(rule.tile);
+                    let range = 1..=tiles.min(u32::from(u16::MAX));
+                    component_field::number(ui, &mut tile, Text::TilemapRuleTileTop, 0.05, range)
+                        .labelled_by(id)
+                        .on_hover_text(Text::TilemapRuleTileTopHint.plain());
+                    let tile = tile.min(u32::from(u16::MAX)) as u16;
+                    if tile != rule.tile {
+                        rule.tile = tile;
+                        component_field::note(ui, Text::TilemapRuleTiles);
+                    }
+                });
+                let response = ui
+                    .button(Text::TilemapRuleTileRemove.plain())
+                    .on_hover_text(Text::TilemapRuleTileRemove.plain());
+                crate::editor_theme::paint_focus_ring(ui, &response);
+                if response.clicked() {
+                    remove = Some(index);
+                }
+            });
+        }
+        if let Some(index) = remove {
+            value.rule_tiles.remove(index);
+            component_field::note(ui, Text::TilemapRuleTiles);
+        }
+        let free = (value.rule_tiles.len() < Tilemap::MAX_RULE_TILES)
+            .then(|| value.free_rule_block())
+            .flatten();
+        let response = ui
+            .add_enabled(
+                free.is_some(),
+                egui::Button::new(Text::TilemapRuleTileAdd.plain()),
+            )
+            .on_hover_text(Text::TilemapRuleTileAddHint.plain())
+            .on_disabled_hover_text(Text::TilemapRuleTileFull.plain());
+        crate::editor_theme::paint_focus_ring(ui, &response);
+        if let Some(tile) = free.filter(|_| response.clicked()) {
+            let name = (1..)
+                .map(|n| {
+                    Text::TilemapRuleTileDefault
+                        .plain()
+                        .replace("{n}", &n.to_string())
+                })
+                .find(|name| value.rule_tiles.iter().all(|rule| rule.name != *name))
+                .unwrap_or_default();
+            value
+                .rule_tiles
+                .push(rot_scene::tilemap::RuleTile { name, tile });
+            component_field::note(ui, Text::TilemapRuleTiles);
+        }
+    });
+}
+
+/// Texture, sheet grid, cell size, map size, Collision, Rule Tiles, Sorting
+/// Order and Color. A new map size keeps each painted cell where it was.
 pub(in crate::scene_editor) fn fields(
     ui: &mut egui::Ui,
     value: &mut Tilemap,
@@ -79,6 +157,7 @@ pub(in crate::scene_editor) fn fields(
     layers: &rot_scene::sorting_layers::SortingLayers,
 ) {
     texture_field(ui, &mut value.texture, assets, false);
+    let sheet_size = (value.columns, value.rows);
     let sheet = 1..=Tilemap::MAX_SHEET;
     number(
         ui,
@@ -118,6 +197,10 @@ pub(in crate::scene_editor) fn fields(
             .collect();
         value.cells = rot_scene::tilemap::TileCells::new(cleared);
     }
+    // Rule tiles whose block left the sheet go the same way.
+    if sheet_size != (value.columns, value.rows) {
+        value.keep_fitting_rule_tiles();
+    }
     if ui
         .checkbox(&mut value.collision, Text::TilemapCollision.plain())
         .on_hover_text(Text::TilemapCollisionHint.plain())
@@ -128,6 +211,7 @@ pub(in crate::scene_editor) fn fields(
     if value.collision {
         one_way_tiles_field(ui, value);
     }
+    rule_tiles_field(ui, value);
     crate::scene_editor::component_workspace::component_sorting_layers::sorting_layer_field(
         ui,
         &mut value.sorting_layer,

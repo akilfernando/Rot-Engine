@@ -467,9 +467,10 @@ pub fn catalog() -> Value {
         "cell_size": optional("number", tilemap.cell_size, "0.01..32 scene units per cell"),
         "width": optional("integer", tilemap.width, "1..256 cells across"),
         "height": optional("integer", tilemap.height, "1..256 cells up"),
-        "cells": optional("string", "", "Base64 of width*height little-endian u16, row 0 at the bottom; 0 empty, n is sheet tile n-1 (left to right, top to bottom). Empty is all empty. Paint with one scene_components_edit paint_tiles edit {object_id, component_id, cells:[[x,y,tile],...] (up to 4096), fill:[x0,y0,x1,y1,tile]}, or flood:[x,y,tile] alone to set the cells joined side by side to (x,y) holding its tile, as the Tile Palette's Fill; tile 0 erases. scene_components_inspect returns rows, bottom first; page with placements_offset."),
+        "cells": optional("string", "", "Base64 of width*height little-endian u16, row 0 at the bottom; 0 empty, n is sheet tile n-1 (left to right, top to bottom). Empty is all empty. Paint with one scene_components_edit paint_tiles edit {object_id, component_id, cells:[[x,y,tile],...] (up to 4096), fill:[x0,y0,x1,y1,tile]}, or flood:[x,y,tile] alone to set the cells joined side by side to (x,y) holding its tile (any tile of one rule tile counts as one), as the Tile Palette's Fill; tile 0 erases. With rule_tile:<name>, any non-zero tile paints that rule tile and neighbours re-pick. scene_components_inspect returns rows, bottom first; page with placements_offset."),
         "collision": optional("boolean", tilemap.collision, "Painted cells block like Box Colliders 1 unit deep."),
         "one_way_tiles": optional("array", tilemap.one_way_tiles, "Up to 64 distinct tile numbers, as in cells (1..columns*rows), whose cells are one-way platforms: bodies land on them from above and pass through from below and the sides. Needs collision."),
+        "rule_tiles": optional("array", tilemap.rule_tiles, "Up to 16 {name:1..64 bytes, unique, tile:the top-left tile number of a 4x4 block of the sheet}; blocks fit the sheet and do not overlap. A cell whose tile lies in a block belongs to that rule tile and shows the block piece its up/right/down/left neighbours of the same rule tile pick. Block rows top to bottom: a 3x3 patch of corners, edges and centre, a vertical strip in column 4, a horizontal strip in row 4, the single tile at the bottom right. Paint with paint_tiles rule_tile."),
         "sorting_order": optional("integer", tilemap.sorting_order, "-32768..32767, as sprite_renderer"),
         "sorting_layer": optional("integer", tilemap.sorting_layer, "Sorting Layer ID, as sprite_renderer"),
         "color": optional("RGBA", tilemap.color, "Multiplies the texture. Channels 0..1.")
@@ -759,6 +760,12 @@ mod tests {
                 cells: crate::tilemap::TileCells::new(vec![1; 128]),
                 collision: true,
                 one_way_tiles: vec![1],
+                columns: 4,
+                rows: 4,
+                rule_tiles: vec![crate::tilemap::RuleTile {
+                    name: "ground".into(),
+                    tile: 1,
+                }],
                 sorting_order: 2,
                 sorting_layer: 3,
                 ..Default::default()
