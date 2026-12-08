@@ -47,7 +47,7 @@ impl CanvasDesign {
 struct Scope {
     revision: u64,
     pane: Id,
-    aspect: GameAspect,
+    aspect: GameViewSize,
     content: Rect,
     clip: Rect,
 }
@@ -273,7 +273,7 @@ impl ComponentWorkspace {
         let scope = Scope {
             revision: self.session.revision(),
             pane: ui.scope_id(),
-            aspect: self.workspace.prefs.game_aspect,
+            aspect: self.workspace.prefs.game_size,
             content,
             clip,
         };

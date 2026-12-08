@@ -90,6 +90,7 @@ pub(super) enum Action {
     Play,
     Pause,
     Step,
+    MuteGameAudio,
     NextPanel,
     PreviousPanel,
     NewProject,
@@ -189,7 +190,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 133 + cfg!(target_os = "linux") as usize] = [
+    pub const ALL: [Self; 134 + cfg!(target_os = "linux") as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -241,6 +242,7 @@ impl Action {
         Self::Play,
         Self::Pause,
         Self::Step,
+        Self::MuteGameAudio,
         Self::NextPanel,
         Self::PreviousPanel,
         Self::NewProject,
@@ -380,6 +382,7 @@ impl Action {
             Self::Play => Text::LabelPlay.plain(),
             Self::Pause => Text::LabelPause.plain(),
             Self::Step => Text::LabelStep.plain(),
+            Self::MuteGameAudio => Text::MuteGameAudio.plain(),
             Self::NextPanel => Text::LabelNextPanel.plain(),
             Self::PreviousPanel => Text::LabelPreviousPanel.plain(),
             Self::NewProject => Text::LabelNewProject.plain(),
@@ -519,6 +522,7 @@ impl Action {
             Self::Play => "Play",
             Self::Pause => "Pause",
             Self::Step => "Step",
+            Self::MuteGameAudio => "Mute game audio",
             Self::NextPanel => "Next panel",
             Self::PreviousPanel => "Previous panel",
             Self::NewProject => "New project",
@@ -697,6 +701,34 @@ pub(super) enum GameAspect {
     Project,
 }
 
+/// The smallest and largest edge of a fixed Game view resolution, in pixels.
+pub(super) const GAME_RESOLUTION_EDGES: std::ops::RangeInclusive<u32> = 16..=4096;
+
+/// What the Game view's Aspect Ratio or Resolution menu chose: an aspect, or
+/// an exact pixel size that then supplies the ratio.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct GameViewSize {
+    pub aspect: GameAspect,
+    /// Width and height in pixels, each within [`GAME_RESOLUTION_EDGES`].
+    pub resolution: Option<[u32; 2]>,
+}
+
+impl GameViewSize {
+    pub fn aspect(aspect: GameAspect) -> Self {
+        Self {
+            aspect,
+            resolution: None,
+        }
+    }
+
+    pub fn fixed(size: [u32; 2]) -> Self {
+        Self {
+            aspect: GameAspect::default(),
+            resolution: Some(size),
+        }
+    }
+}
+
 /// A kind of icon the Scene view draws over its owning object.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SceneIcon {
@@ -800,8 +832,10 @@ pub(super) struct Preferences {
     /// Let AI apps find this editor and ask to connect. Approval still applies.
     pub allow_ai_connections: bool,
     pub switch_to_game_on_play: bool,
-    pub game_aspect: GameAspect,
+    pub game_size: GameViewSize,
     pub maximize_on_play: bool,
+    /// Mute Audio on the Game view: Play makes no sound.
+    pub mute_game_audio: bool,
     pub scene_icons: SceneIcons,
     /// Mark files changed in Git and show the branch (read-only).
     pub show_version_control: bool,
@@ -872,8 +906,9 @@ impl Default for Preferences {
             animate_rot_logo: true,
             allow_ai_connections: true,
             switch_to_game_on_play: true,
-            game_aspect: GameAspect::default(),
+            game_size: GameViewSize::default(),
             maximize_on_play: false,
+            mute_game_audio: false,
             scene_icons: SceneIcons::ALL,
             show_version_control: true,
             scene_2d: false,
@@ -961,6 +996,7 @@ impl Default for Preferences {
                         Action::GameCamera,
                         Action::SetGameCameraFromView,
                         Action::GameUi,
+                        Action::MuteGameAudio,
                         Action::ToggleScene,
                         Action::ToggleGame,
                         Action::SplitSceneAndGame,
@@ -1032,10 +1068,13 @@ impl Preferences {
         if let Some(hidden) = self.scene_icons.hidden_names() {
             value["hidden_scene_icons"] = json!(hidden);
         }
+        if let Some([width, height]) = self.game_size.resolution {
+            value["game_resolution"] = json!({"width": width, "height": height});
+        }
         value
     }
     fn json_without_icon_kinds(&self) -> Value {
-        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"animate_rot_logo":self.animate_rot_logo,"allow_ai_connections":self.allow_ai_connections,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_aspect,"maximize_on_play":self.maximize_on_play,"show_scene_icons":self.scene_icons.any(),"show_version_control":self.show_version_control,"reload_editor_scripts_on_save":self.reload_editor_scripts_on_save,"scene_2d":self.scene_2d,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
+        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"animate_rot_logo":self.animate_rot_logo,"allow_ai_connections":self.allow_ai_connections,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_size.aspect,"maximize_on_play":self.maximize_on_play,"mute_game_audio":self.mute_game_audio,"show_scene_icons":self.scene_icons.any(),"show_version_control":self.show_version_control,"reload_editor_scripts_on_save":self.reload_editor_scripts_on_save,"scene_2d":self.scene_2d,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
     }
     pub(super) fn parse(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > MAX_WORKSPACE_BYTES {
@@ -1087,15 +1126,18 @@ impl Preferences {
             "show_version_control",
             "reload_editor_scripts_on_save",
             "hidden_scene_icons",
+            "game_resolution",
+            "mute_game_audio",
         ];
         let map = v.as_object().ok_or("Preferences must be an object.")?;
         // content_visible, external_editor, theme, allow_ai_connections,
         // style, animate_rot_logo, Scene and Game view preferences and
-        // show_version_control, reload_editor_scripts_on_save and
-        // hidden_scene_icons are optional later fields. themed_wording
+        // show_version_control, reload_editor_scripts_on_save,
+        // hidden_scene_icons, game_resolution and mute_game_audio are
+        // optional later fields. themed_wording
         // is accepted and ignored: files saved before wording became the
         // same in every style still carry it.
-        if !(keys.len() - 15..=keys.len()).contains(&map.len())
+        if !(keys.len() - 17..=keys.len()).contains(&map.len())
             || map.keys().any(|k| !keys.contains(&k.as_str()))
             || v["format"] != "rot-editor-preferences"
             || v["version"] != 1
@@ -1336,14 +1378,20 @@ impl Preferences {
             switch_to_game_on_play: v.get("switch_to_game_on_play").map_or(Ok(true), |value| {
                 value.as_bool().ok_or("Invalid Game switch preference.")
             })?,
-            game_aspect: v
-                .get("game_aspect")
-                .map_or(Ok(GameAspect::default()), |value| {
-                    serde_json::from_value(value.clone())
-                })
-                .map_err(|_| "Invalid Game aspect preference.")?,
+            game_size: GameViewSize {
+                aspect: v
+                    .get("game_aspect")
+                    .map_or(Ok(GameAspect::default()), |value| {
+                        serde_json::from_value(value.clone())
+                    })
+                    .map_err(|_| "Invalid Game aspect preference.")?,
+                resolution: v.get("game_resolution").map(game_resolution).transpose()?,
+            },
             maximize_on_play: v.get("maximize_on_play").map_or(Ok(false), |value| {
                 value.as_bool().ok_or("Invalid Game maximize preference.")
+            })?,
+            mute_game_audio: v.get("mute_game_audio").map_or(Ok(false), |value| {
+                value.as_bool().ok_or("Invalid Game Mute Audio preference.")
             })?,
             scene_icons: scene_icons(&v)?,
             scene_2d: v.get("scene_2d").map_or(Ok(false), |value| {
@@ -1371,6 +1419,28 @@ impl Preferences {
             external_editor,
         })
     }
+}
+/// A fixed Game view size: `{"width": W, "height": H}`, each 16 to 4096.
+fn game_resolution(value: &Value) -> Result<[u32; 2], String> {
+    let invalid = || {
+        format!(
+            "Invalid game_resolution preference: width and height must be whole numbers from {} to {}.",
+            GAME_RESOLUTION_EDGES.start(),
+            GAME_RESOLUTION_EDGES.end()
+        )
+    };
+    let map = value
+        .as_object()
+        .filter(|map| map.len() == 2)
+        .ok_or_else(invalid)?;
+    let edge = |key: &str| {
+        map.get(key)
+            .and_then(Value::as_u64)
+            .and_then(|edge| u32::try_from(edge).ok())
+            .filter(|edge| GAME_RESOLUTION_EDGES.contains(edge))
+            .ok_or_else(invalid)
+    };
+    Ok([edge("width")?, edge("height")?])
 }
 /// The single Scene Icons switch of earlier versions reads as every kind on
 /// or every kind off. Kind names this version does not know are ignored.
@@ -3442,6 +3512,61 @@ mod tests {
             parsed.json_for_test(),
             Preferences::default().json_for_test()
         );
+    }
+
+    #[test]
+    fn game_resolution_and_mute_audio_are_optional_survive_a_restart_and_are_checked() {
+        // A file from before either key loads as Free and audible.
+        let mut saved = Preferences::default().json_for_test();
+        assert!(saved.get("game_resolution").is_none(), "no size, no key");
+        saved.as_object_mut().unwrap().remove("mute_game_audio");
+        let old = Preferences::parse(&serde_json::to_vec(&saved).unwrap()).unwrap();
+        assert_eq!(old.game_size, GameViewSize::default());
+        assert!(!old.mute_game_audio);
+
+        // Both survive closing and reopening the editor.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("editor.json");
+        let mut w = Workspace::at(Some(path.clone()));
+        w.prefs.game_size = GameViewSize::fixed([1920, 1080]);
+        w.prefs.mute_game_audio = true;
+        w.changed();
+        w.flush();
+        drop(w);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"game_resolution\""), "{text}");
+        let reopened = Workspace::at(Some(path.clone()));
+        assert_eq!(reopened.prefs.game_size, GameViewSize::fixed([1920, 1080]));
+        assert!(reopened.prefs.mute_game_audio);
+
+        // A size outside 16 to 4096, or not two whole numbers, is refused
+        // with a message naming the preference.
+        let with = |resolution: Value| {
+            let mut saved = Preferences::default().json_for_test();
+            saved["game_resolution"] = resolution;
+            Preferences::parse(&serde_json::to_vec(&saved).unwrap())
+        };
+        assert_eq!(
+            with(json!({"width": 16, "height": 4096}))
+                .unwrap()
+                .game_size
+                .resolution,
+            Some([16, 4096])
+        );
+        for bad in [
+            json!({"width": 15, "height": 1080}),
+            json!({"width": 1920, "height": 4097}),
+            json!({"width": 1920.5, "height": 1080}),
+            json!({"width": 1920}),
+            json!({"width": 1920, "height": 1080, "depth": 1}),
+            json!([1920, 1080]),
+        ] {
+            let error = with(bad.clone()).unwrap_err();
+            assert!(error.contains("game_resolution"), "{bad}: {error}");
+        }
+        let mut saved = Preferences::default().json_for_test();
+        saved["mute_game_audio"] = json!("yes");
+        assert!(Preferences::parse(&serde_json::to_vec(&saved).unwrap()).is_err());
     }
 
     #[test]

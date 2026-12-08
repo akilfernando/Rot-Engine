@@ -68,6 +68,7 @@ impl ComponentWorkspace {
                     self.menu_action(ui, Action::Play);
                     self.menu_action(ui, Action::Pause);
                     self.menu_action(ui, Action::Step);
+                    self.menu_action(ui, Action::MuteGameAudio);
                     ui.menu_button(Text::DebuggerMenu.plain(), |ui| {
                         let stopped = self.runtime.debug_snapshot().is_some();
                         ui.add_enabled_ui(!blocked && stopped, |ui| {
