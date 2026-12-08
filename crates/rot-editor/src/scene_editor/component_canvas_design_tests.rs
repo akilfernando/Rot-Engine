@@ -11,6 +11,11 @@ struct Game {
 
 impl Game {
     fn new() -> Self {
+        Self::with_scene(|_| {})
+    }
+
+    /// The Edit Canvas sample after `edit` changes its scene.
+    fn with_scene(edit: impl FnOnce(&mut rot_scene::component_scene::ComponentScene)) -> Self {
         let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let tmp = repo.join("target/tmp");
         std::fs::create_dir_all(&tmp).unwrap();
@@ -18,7 +23,11 @@ impl Game {
         let path = project.path().join("arrange-hud.scene.json");
         let bytes =
             include_bytes!("../../../../examples/content/canvas-design/arrange-hud.scene.json");
-        std::fs::write(&path, bytes).unwrap();
+        let mut scene = rot_scene::component_scene::ComponentScene::read_json(&bytes[..]).unwrap();
+        edit(&mut scene);
+        let mut edited = Vec::new();
+        scene.write_json(&mut edited).unwrap();
+        std::fs::write(&path, edited).unwrap();
         let mut editor =
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
         editor.workspace.prefs.game_aspect = GameAspect::Ratio4x3;
@@ -347,4 +356,81 @@ fn game_canvas_focus_keeps_shared_undo_and_redo_shortcuts() {
     game.history_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT);
     assert_eq!(game.history(), (1, 1));
     assert_eq!(game.rect("status-card"), moved);
+}
+
+/// P5B-157: a canvas under a plain, moved parent. Edit Canvas picks and
+/// moves its rows and sees its Layout Groups, a new control goes under the
+/// selected canvas, and a new canvas still goes at the top level.
+#[test]
+fn a_canvas_under_a_plain_parent_is_edited_and_takes_new_controls() {
+    let mut game = Game::with_scene(|scene| {
+        let mut holder = scene.objects[0].clone();
+        holder.id = "hud-holder".into();
+        holder.name = "HUD Holder".into();
+        holder.components.clear();
+        holder.transform.translation = [12.0, -4.0, 3.0];
+        holder.transform.scale = [2.0; 3];
+        scene.objects.insert(1, holder);
+        scene.objects[2].parent = Some("hud-holder".into());
+        scene.validate().unwrap();
+    });
+    assert_eq!(
+        game.editor.canvas_layout_parent(game.object("driven-chip")),
+        Some(game.object("action-group"))
+    );
+    assert_eq!(
+        game.row("driven-chip").layout_parent,
+        Some(game.object("action-group"))
+    );
+    let original = game.rect("status-card");
+    let card = game.row("status-card").rect;
+    let scale = game.row("status-card").scale;
+    let start = egui::pos2(card.right() - 20.0, card.center().y);
+    let delta = egui::vec2(20.0, -12.0) * scale;
+    game.button(start, true);
+    assert_eq!(
+        game.editor.canvas_selection(),
+        Some(game.object("status-card"))
+    );
+    game.frame(vec![egui::Event::PointerMoved(start + delta)]);
+    game.button(start + delta, false);
+    let moved = game.rect("status-card");
+    close(moved.offset_min[0], original.offset_min[0] + 20.0);
+    close(moved.offset_min[1], original.offset_min[1] + 12.0);
+    assert_eq!(game.history(), (1, 1));
+
+    let count = game.editor.session.scene().objects.len();
+    game.editor.select(Some("mission-canvas".into()));
+    game.editor.command(Action::CreateUiText);
+    let objects = &game.editor.session.scene().objects;
+    assert_eq!(objects.len(), count + 1, "no second canvas is made");
+    assert_eq!(objects[count].parent.as_deref(), Some("mission-canvas"));
+
+    game.editor.select(Some("status-label".into()));
+    game.editor.command(Action::CreateCanvas);
+    let objects = &game.editor.session.scene().objects;
+    assert_eq!(objects.len(), count + 2);
+    assert_eq!(objects[count + 1].parent, None, "a new canvas is top-level");
+
+    // Switching the holder off hides the canvas from Edit Canvas.
+    let mut holder = game.editor.session.scene().objects[game.object("hud-holder")].clone();
+    holder.enabled = false;
+    game.editor
+        .session
+        .put_object(game.editor.session.revision(), holder)
+        .unwrap();
+    game.editor.select(None);
+    game.frame(vec![]);
+    game.frame(vec![]);
+    assert_eq!(
+        game.editor.canvas_layout_parent(game.object("driven-chip")),
+        None
+    );
+    assert!(game
+        .editor
+        .game_view
+        .canvas_design
+        .geometry
+        .row(game.object("status-card"))
+        .is_none());
 }

@@ -341,6 +341,172 @@ fn a_scene_part_with_its_own_assets_plays_checks_and_builds() {
     assert_ne!(fs::read(rebuilt.join(COOKED_SCENE_NAME)).unwrap(), first);
 }
 
+/// Give the saved room a canvas with a label and a Timeline that moves its
+/// floor from x 1 to x 2 over one second (the floor is authored at x 0).
+fn add_canvas_and_timeline(root: &Path) {
+    use rot_scene::game_ui::{UiCanvas, UiRect, UiText};
+    use rot_scene::timeline::{Timeline, TimelineKey, TimelineTrack};
+    let part = |id: &str, kind| ComponentInstance {
+        id: id.into(),
+        enabled: true,
+        kind,
+    };
+    let mut room = ComponentScene::open(root.join("room.scene.json")).unwrap();
+    room.objects.push(object(
+        "prompt",
+        "Prompt",
+        vec![part(
+            "prompt-canvas",
+            Component::UiCanvas(UiCanvas::default()),
+        )],
+    ));
+    let mut label = object(
+        "prompt-label",
+        "Prompt Label",
+        vec![
+            part("prompt-rect", Component::UiRect(UiRect::default())),
+            part(
+                "prompt-text",
+                Component::UiText(UiText {
+                    text: "Room".into(),
+                    ..UiText::default()
+                }),
+            ),
+        ],
+    );
+    label.parent = Some("prompt".into());
+    room.objects.push(label);
+    let moved = Transform {
+        translation: [2.0, 0.0, 0.0],
+        ..Transform::default()
+    };
+    room.objects.push(object(
+        "director",
+        "Director",
+        vec![part(
+            "director-timeline",
+            Component::Timeline(Timeline {
+                duration: 1.0,
+                tracks: vec![TimelineTrack {
+                    target: "floor".into(),
+                    keys: vec![
+                        TimelineKey::at(
+                            0.0,
+                            &Transform {
+                                translation: [1.0, 0.0, 0.0],
+                                ..Transform::default()
+                            },
+                        ),
+                        TimelineKey::at(1.0, &moved),
+                    ],
+                }],
+                ..Timeline::default()
+            }),
+        )],
+    ));
+    fs::remove_file(root.join("room.scene.json")).unwrap();
+    room.save_new(root.join("room.scene.json")).unwrap();
+}
+
+/// Load the room: while it is in, its canvas is drawn and its Timeline
+/// moves its floor; once it is unloaded, no UI is left.
+fn play_canvas_and_timeline(scene: &ComponentScene) {
+    let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default()).unwrap();
+    let mut run = engine.reset_component(scene, 0).unwrap();
+    assert!(run.draw_frame().ui().is_none());
+    // The hub loads the room on frame 1 and unloads it on frame 3.
+    while run.tick() < 2 {
+        engine.step(&mut run).unwrap();
+    }
+    let ui = run.draw_frame().ui().expect("the room's canvas is drawn");
+    assert_eq!(ui.plan.layers.len(), 1);
+    let floor = run
+        .component_scene()
+        .unwrap()
+        .objects
+        .iter()
+        .find(|object| object.name == "Room Floor")
+        .unwrap()
+        .id
+        .clone();
+    let x = run.object_translation(&floor).unwrap()[0];
+    assert!((1.0..2.0).contains(&x), "the Timeline poses the floor: {x}");
+    engine.step(&mut run).unwrap();
+    assert!(run.draw_frame().ui().is_none(), "unloaded with the room");
+}
+
+/// P5B-157: a part holding a canvas and a Timeline plays, runs as a Play
+/// Check and builds.
+#[test]
+fn a_scene_part_with_a_canvas_and_a_timeline_plays_checks_and_builds() {
+    let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&temporary).unwrap();
+    let directory = tempfile::Builder::new()
+        .prefix("scene-part-ui-")
+        .tempdir_in(temporary.canonicalize().unwrap())
+        .unwrap();
+    let root = directory.path();
+    let (session, store) = project(root);
+    add_canvas_and_timeline(root);
+    let expected = [
+        "room door opened",
+        "loaded room with 4 objects",
+        "room door closed",
+    ];
+
+    let (played, _) =
+        super::super::script_assets::resolved_for_play(session.scene(), Some(&store)).unwrap();
+    let played = played.unwrap();
+    assert_eq!(play(&played), expected);
+    play_canvas_and_timeline(&played);
+
+    let resources =
+        super::super::play_checks::component_check_assets(session.scene(), Some(&store)).unwrap();
+    resources.prefabs.verify().unwrap();
+    let check_assets = resources.assets.unwrap();
+    let mut files = BTreeMap::new();
+    check_assets
+        .resource_identity_with_scripts(|id, text| {
+            let path = check_assets.script_path(id).unwrap();
+            files.insert(
+                id.to_owned(),
+                super::super::script_assets::source(id, path, text),
+            );
+        })
+        .unwrap();
+    let checked = super::super::play_checks::component_check_runtime(
+        &session.saved_pin().unwrap(),
+        files,
+        &resources.prefabs,
+    )
+    .unwrap();
+    assert_eq!(play(checked.scene()), expected);
+    play_canvas_and_timeline(checked.scene());
+
+    let player = root.join("player");
+    fs::write(&player, b"test player").unwrap();
+    executable_fixture(&player, 0o755);
+    let built = root.join("Hub Build");
+    BuildRequest::capture(&session, Some(&store))
+        .unwrap()
+        .publish_output(
+            &built,
+            &player,
+            &AtomicBool::new(false),
+            OutputFormat::Folder,
+            |_| {},
+        )
+        .unwrap();
+    let resources = rot_app::ResourceRoot::new(&built).unwrap();
+    let scene = CreationManifest::load(&resources)
+        .unwrap()
+        .load_runtime_scene(&resources)
+        .unwrap()
+        .into_scene();
+    assert_eq!(play(&scene), expected);
+    play_canvas_and_timeline(&scene);
+}
+
 #[test]
 fn a_part_that_loads_the_scene_it_belongs_to_is_refused() {
     let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
