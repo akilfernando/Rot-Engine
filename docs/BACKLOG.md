@@ -64,6 +64,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-161](briefs/P5B-161.md) | Timeline: record keys by moving objects; event values | Motion | in progress — Opus helper, 2026-12-08 |
 | [P5B-162](briefs/P5B-162.md) | Rendering at scale: generate LOD meshes for a model | Look | open |
 | [P5B-163](briefs/P5B-163.md) | Effects: Line Renderer and Trail Renderer | Look | open |
+| [P5B-164](briefs/P5B-164.md) | Input: hold, tap and double tap; per-action invert and scale | UX | open |
 
 ### Phase 5B — Production tools
 
