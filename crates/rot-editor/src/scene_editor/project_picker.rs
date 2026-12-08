@@ -5,6 +5,8 @@ use std::{fs, path::Path};
 
 mod request;
 pub(super) use request::refuse_new_project_startup;
+#[cfg(target_os = "linux")]
+mod request_lock;
 mod templates;
 use templates::Template;
 pub(super) use templates::{add_game_camera, enable_sun_shadow};

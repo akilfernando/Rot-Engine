@@ -615,6 +615,9 @@ impl RuntimeUi {
         generation: u64,
         assets: Option<&rot_assets::AssetStore>,
     ) -> Result<Value, String> {
+        if op == "behavior_runtime_audio_inspect" {
+            return self.audio_mix_inspect(args, source.revision());
+        }
         let current = self.worker.as_ref().map(VmWorker::current_key);
         let supplied = if op == "behavior_runtime_step" {
             let present = [
@@ -917,6 +920,44 @@ impl RuntimeUi {
         self.debug.active = Some(receipt);
         self.cancel_control_focus();
         Ok(value)
+    }
+
+    fn audio_mix_inspect(&self, args: &Value, authored_revision: u64) -> Result<Value, String> {
+        let worker = self.worker.as_ref().ok_or("stale_run")?;
+        let key = worker.current_key();
+        let run_id = self.reported_run_id(key, self.frame.as_ref());
+        if args["expected_run_id"].as_str() != Some(run_id.as_str()) {
+            return Err("stale_run".into());
+        }
+        let frame = self
+            .frame
+            .as_ref()
+            .filter(|frame| self.in_play_mode() && self.frame_is_current(frame, authored_revision))
+            .ok_or("audio_mix_unavailable")?;
+        let report = worker.audio_report(key).ok_or("audio_mix_unavailable")?;
+        let mix = report
+            .committed_mix
+            .as_ref()
+            .filter(|mix| mix.matches(frame))
+            .ok_or("audio_mix_unavailable")?;
+        if let Some(tick) = args.get("expected_tick") {
+            let expected = tick.as_str().and_then(|tick| tick.parse().ok());
+            if expected != Some(frame.tick) {
+                return Err("stale_tick".into());
+            }
+        }
+        let bus_id = args["bus_id"].as_str().ok_or("invalid_arguments")?;
+        let reverb = mix.snapshot.reverb(bus_id).ok_or("audio_bus_not_found")?;
+        Ok(json!({
+            "run_id":run_id,
+            "tick":frame.tick.to_string(),
+            "commit_revision":frame.commit_revision.to_string(),
+            "output_status":report.status,
+            "listener_position":mix.snapshot.listener_position,
+            "bus_id":bus_id,
+            "base_reverb":reverb.base,
+            "target_reverb":reverb.target,
+        }))
     }
 }
 fn node_wire(node: &ValueNode) -> Value {

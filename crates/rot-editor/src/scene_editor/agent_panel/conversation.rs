@@ -2,7 +2,13 @@ use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::mem;
 
+use crate::scene_editor::project_startup::ProjectDirectory;
+use crate::strings::Text;
+use serde::{Deserialize, Serialize};
+
 use super::{Active, AgentPanel, FormattedReply, GameCapture, Outcome, Provider, Turn, TURN_LIMIT};
+
+mod persistence;
 
 const SCENE_LIMIT: usize = 16;
 
@@ -13,18 +19,49 @@ pub(in crate::scene_editor) struct SavedSceneKey {
     pub saved_digest: [u8; 32],
 }
 
+impl SavedSceneKey {
+    pub(in crate::scene_editor) fn from_pin(
+        saved: &rot_scene::component_scene::SavedComponentPin,
+    ) -> Option<Self> {
+        Some(Self {
+            file: saved.path().file_name()?.to_owned(),
+            scene_id: saved.scene().id.clone(),
+            saved_digest: saved.digest(),
+        })
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct SavedConversation {
     provider: Option<Provider>,
     draft: String,
     recent: VecDeque<SavedTurn>,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SavedTurn {
     provider: Provider,
     prompt: String,
     // A stopped turn has only the creator's request. A completed reply can be empty.
     reply: Option<String>,
+    #[serde(skip)]
     game_capture: Option<GameCapture>,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::scene_editor) enum ConversationAction {
+    Save,
+    Forget,
+}
+
+#[derive(Default)]
+pub(super) struct ConversationState {
+    inspected: bool,
+    keep_in_memory: bool,
+    stamp: Option<[u8; 32]>,
+    pub(super) feedback: Option<Result<String, String>>,
 }
 
 impl SavedTurn {
@@ -49,13 +86,110 @@ impl AgentPanel {
     }
 
     fn has_current_conversation(&self) -> bool {
-        self.selected_provider.is_some()
-            || !self.draft.is_empty()
+        self.conversation_state.keep_in_memory
+            || self.selected_provider.is_some()
             || self.active.is_some()
-            || self
-                .recent
-                .iter()
-                .any(|turn| matches!(turn.outcome, Some(Outcome::Complete(_) | Outcome::Stopped)))
+            || self.has_conversation_text()
+    }
+
+    pub(super) fn has_conversation_text(&self) -> bool {
+        !self.draft.is_empty() || self.recent.iter().any(|turn| settled_reply(turn).is_some())
+    }
+
+    fn restore_conversation(&mut self, saved: SavedConversation) {
+        self.selected_provider = saved.provider;
+        self.draft = saved.draft;
+        self.recent = saved.recent.into_iter().map(SavedTurn::restore).collect();
+        self.conversation_state.keep_in_memory = true;
+    }
+
+    pub(in crate::scene_editor) fn needs_conversation_observation(&self) -> bool {
+        !self.conversation_state.inspected
+    }
+
+    pub(in crate::scene_editor) fn observe_saved_conversation(
+        &mut self,
+        project: Option<&ProjectDirectory>,
+        key: Option<SavedSceneKey>,
+    ) {
+        let Some((project, key)) = project.zip(key) else {
+            return;
+        };
+        if std::mem::replace(&mut self.conversation_state.inspected, true) {
+            return;
+        }
+        let observed = conversation_store(project, &key).and_then(|store| store.load(&key));
+        let conversation = observed.and_then(|observed| {
+            self.conversation_state.stamp = observed.stamp;
+            observed.conversation
+        });
+        match conversation {
+            Ok(Some(saved)) if !self.has_current_conversation() => self.restore_conversation(saved),
+            Ok(_) => {}
+            Err(error) => self.conversation_state.feedback = Some(Err(error)),
+        }
+    }
+
+    pub(in crate::scene_editor) fn save_or_forget_conversation(
+        &mut self,
+        action: ConversationAction,
+        project: Option<&ProjectDirectory>,
+        key: Result<SavedSceneKey, String>,
+    ) {
+        let result = key.and_then(|key| {
+            let project = project.ok_or(Text::AgentConversationSaveScene.plain())?;
+            self.change_saved_conversation(action, project, &key)
+        });
+        self.conversation_state.feedback = Some(result.map(|message| message.plain().into()));
+    }
+
+    fn change_saved_conversation(
+        &mut self,
+        action: ConversationAction,
+        project: &ProjectDirectory,
+        key: &SavedSceneKey,
+    ) -> Result<Text, String> {
+        let store = conversation_store(project, key)?;
+        match action {
+            ConversationAction::Save => {
+                if self.active.is_some() {
+                    return Err(Text::AgentConversationFinishTurn.plain().into());
+                }
+                if !self.has_conversation_text() {
+                    return Err(Text::AgentConversationEmpty.plain().into());
+                }
+                let saved = SavedConversation {
+                    provider: self.selected_provider,
+                    draft: self.draft.clone(),
+                    recent: self
+                        .recent
+                        .iter()
+                        .filter_map(|turn| {
+                            Some(SavedTurn {
+                                provider: turn.provider,
+                                prompt: turn.prompt.clone(),
+                                reply: settled_reply(turn)?.map(str::to_owned),
+                                game_capture: None,
+                            })
+                        })
+                        .take(TURN_LIMIT)
+                        .collect(),
+                };
+                self.conversation_state.stamp =
+                    Some(store.save(key, &saved, self.conversation_state.stamp)?);
+                self.conversation_state.keep_in_memory = true;
+                Ok(Text::AgentConversationSaved)
+            }
+            ConversationAction::Forget => {
+                let removed = store.forget(self.conversation_state.stamp)?;
+                self.conversation_state.stamp = None;
+                Ok(if removed {
+                    Text::AgentConversationForgotten
+                } else {
+                    Text::AgentConversationNoneSaved
+                })
+            }
+        }
     }
 
     pub(in crate::scene_editor) fn for_sibling_scene(
@@ -76,16 +210,12 @@ impl AgentPanel {
             let recent = interrupted
                 .into_iter()
                 .chain(mem::take(&mut self.recent).into_iter().filter_map(|turn| {
-                    let (reply, game_capture) = match turn.outcome {
-                        Some(Outcome::Complete(_)) => (Some(turn.reply), turn.game_capture),
-                        Some(Outcome::Stopped) => (None, None),
-                        _ => return None,
-                    };
+                    let complete = settled_reply(&turn)?.is_some();
                     Some(SavedTurn {
                         provider: turn.provider,
                         prompt: turn.prompt,
-                        reply,
-                        game_capture,
+                        reply: complete.then_some(turn.reply),
+                        game_capture: turn.game_capture.filter(|_| complete),
                     })
                 }))
                 .take(TURN_LIMIT)
@@ -111,12 +241,25 @@ impl AgentPanel {
             ..Self::default()
         };
         if let Some((_, saved)) = restored {
-            panel.selected_provider = saved.provider;
-            panel.draft = saved.draft;
-            panel.recent = saved.recent.into_iter().map(SavedTurn::restore).collect();
+            panel.restore_conversation(saved);
         }
         panel
     }
+}
+
+fn settled_reply(turn: &Turn) -> Option<Option<&str>> {
+    match turn.outcome {
+        Some(Outcome::Complete(_)) => Some(Some(&turn.reply)),
+        Some(Outcome::Stopped) => Some(None),
+        _ => None,
+    }
+}
+
+fn conversation_store(
+    project: &ProjectDirectory,
+    key: &SavedSceneKey,
+) -> Result<persistence::Store, String> {
+    persistence::Store::for_scene(project.root(), project.conversation_identity()?, &key.file)
 }
 
 #[cfg(test)]
@@ -148,10 +291,32 @@ mod tests {
                 events,
                 ..Default::default()
             },
-            |ui| panel.show(ui, "Room", None, true),
+            |ui| panel.show(ui, "Room", None, true, true),
         );
         output.textures_delta.clear();
         output.shapes
+    }
+
+    #[test]
+    fn clearing_a_restored_draft_keeps_the_empty_conversation_in_memory() {
+        let lift = || key("lift.scene.json", "lift", 1);
+        let river = || key("river.scene.json", "river", 1);
+        let mut panel = AgentPanel::default();
+        panel.restore_conversation(SavedConversation {
+            provider: None,
+            draft: "Draft checkpoint".into(),
+            recent: VecDeque::new(),
+        });
+        panel.draft.clear();
+
+        let mut panel = panel.for_sibling_scene(Some(lift()), river());
+        let mut panel = panel.for_sibling_scene(Some(river()), lift());
+        assert!(panel.conversation_state.keep_in_memory);
+        assert!(panel.draft.is_empty());
+        assert!(panel.has_current_conversation());
+        assert!(!panel.has_conversation_text());
+        panel.observe_saved_conversation(None, None);
+        assert!(panel.needs_conversation_observation());
     }
 
     #[test]

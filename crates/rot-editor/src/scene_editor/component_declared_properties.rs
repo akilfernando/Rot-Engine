@@ -5,7 +5,7 @@ use eframe::egui;
 use rot_assets::{AssetKind, AssetStatus, AssetStore, MaterialFile, PrefabFile};
 use rot_scene::component_scene::{Component, ObjectNode, ScriptSourceKind};
 use rot_scene::PropertyValue;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::{asset_panel::AssetDrag, ComponentWorkspace, HierarchyDrag};
 use crate::scene_editor::{combo_focus, component_field, script_assets, toolbar_icons::Icon};
@@ -95,7 +95,7 @@ impl ComponentWorkspace {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(in crate::scene_editor) enum ReferenceKind {
     Object,
@@ -533,17 +533,24 @@ pub(in crate::scene_editor) fn field(
 /// A list of text: a row per entry with its text, Move Up, Move Down and
 /// Remove Entry, then Add Entry.
 fn list_field(ui: &mut egui::Ui, name: &str, entries: &mut Vec<String>) {
-    list_rows(ui, name, entries, String::new, |ui, index, entry, label| {
-        let width = ui.available_width();
-        // Its own ID per entry: the rows are laid out alike, and a
-        // shared ID would let one row drop another's typing.
-        let id = ui.make_persistent_id(("list-entry", index));
-        component_field::text_with_id(ui, id, entry, |edit| {
-            edit.char_limit(rot_scene::MAX_PROPERTY_TEXT_BYTES)
-                .desired_width(width)
-        })
-        .labelled_by(label);
-    });
+    list_rows(
+        ui,
+        name,
+        None,
+        entries,
+        String::new,
+        |ui, index, entry, label| {
+            let width = ui.available_width();
+            // Its own ID per entry: the rows are laid out alike, and a
+            // shared ID would let one row drop another's typing.
+            let id = ui.make_persistent_id(("list-entry", index));
+            component_field::text_with_id(ui, id, entry, |edit| {
+                edit.char_limit(rot_scene::MAX_PROPERTY_TEXT_BYTES)
+                    .desired_width(width)
+            })
+            .labelled_by(label);
+        },
+    );
 }
 
 /// A list of numbers, with the same rows and buttons as a list of text.
@@ -551,6 +558,7 @@ fn number_list_field(ui: &mut egui::Ui, name: &str, entries: &mut Vec<f64>) {
     list_rows(
         ui,
         name,
+        None,
         entries,
         || 0.0,
         |ui, _, entry, label| {
@@ -579,9 +587,20 @@ fn reference_list_field(
     else {
         return;
     };
+    let label_width = (!entries.is_empty()).then(|| {
+        let title = format!("{name} {}", entries.len());
+        let font = egui::FontSelection::Default.resolve(ui.style());
+        let measured = ui
+            .painter()
+            .layout_no_wrap(title, font, egui::Color32::PLACEHOLDER)
+            .size()
+            .x;
+        (measured + ui_kit::tokens::SPACE_XS).min(ui_kit::label_column(ui))
+    });
     list_rows(
         ui,
         name,
+        label_width,
         entries,
         || None,
         |ui, index, entry, label| {
@@ -611,6 +630,7 @@ fn reference_list_field(
 fn list_rows<T>(
     ui: &mut egui::Ui,
     name: &str,
+    label_width: Option<f32>,
     entries: &mut Vec<T>,
     new: impl FnOnce() -> T,
     mut entry: impl FnMut(&mut egui::Ui, usize, &mut T, egui::Id),
@@ -628,7 +648,8 @@ fn list_rows<T>(
     let mut change = None;
     for (index, value) in entries.iter_mut().enumerate() {
         let title = format!("{name} {}", index + 1);
-        ui_kit::property_row_with_label(ui, &title, |ui, label| {
+        let column = label_width.unwrap_or_else(|| ui_kit::label_column(ui));
+        ui_kit::property_row_with_label_width(ui, &title, column, |ui, label| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if action(ui, true, "\u{00d7}", Text::ListRemoveEntry) {
                     change = Some((index, None));
@@ -702,11 +723,13 @@ fn reference_field_with(
     icon: bool,
 ) -> (Option<Option<String>>, Option<Reveal>, bool) {
     let display = current.and_then(|id| references.label(kind, id));
+    let missing = current
+        .filter(|_| display.is_none())
+        .map(|id| format!("{} ({id})", Text::AssetMissing.plain()));
     let title = display
         .map(|name| leaf(kind, name))
-        .map(str::to_owned)
-        .or_else(|| current.map(|id| format!("{} ({id})", Text::AssetMissing.plain())))
-        .unwrap_or_else(|| kind.empty().plain().into());
+        .or(missing.as_deref())
+        .unwrap_or_else(|| kind.empty().plain());
     if icon {
         let icon_size = ui_kit::tokens::ICON;
         let (rect, _) =
@@ -726,16 +749,17 @@ fn reference_field_with(
             egui::Button::new(title).truncate(),
         )
         .labelled_by(label);
-    if let Some(display) = display {
-        let reveal = Text::ScriptRevealReference
+    let reveal_name = display.map(|display| {
+        Text::ScriptRevealReference
             .plain()
-            .replace("{name}", leaf(kind, display));
-        target.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, target.enabled(), &reveal)
-        });
+            .replace("{name}", leaf(kind, display))
+    });
+    if let Some(name) = reveal_name.as_deref().or(missing.as_deref()) {
+        target
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, target.enabled(), name));
     }
-    let target = if let Some(display) = display {
-        target.on_hover_text(display)
+    let target = if let Some(hover) = display.or(missing.as_deref()) {
+        target.on_hover_text(hover)
     } else {
         target
     };
@@ -1209,6 +1233,103 @@ mod tests {
             unused_value(&PropertyValue::ObjectList(vec![Some("a".into()), None])),
             format!("a, {}", Text::ScriptNoneObject.plain())
         );
+    }
+
+    #[test]
+    fn reference_list_leaves_room_for_short_target_names() {
+        let long = "The waypoint beyond the long narrow gallery on the far side of the courtyard";
+        let targets = [
+            ("west", "West Post"),
+            ("north", "North Post"),
+            ("east", "East Post"),
+            ("south", "South Post"),
+            ("gallery", long),
+        ];
+        let objects: [ObjectNode; 5] = targets.map(|(id, name)| {
+            serde_json::from_value(serde_json::json!({
+                "id":id,"name":name,"enabled":true,"parent":null,
+                "transform":{"translation":[0.0,0.0,0.0],"rotation":[0.0,0.0,0.0],"scale":[1.0,1.0,1.0]},
+                "components":[]
+            })).unwrap()
+        });
+        let references = References {
+            revision: 0,
+            audio: &Default::default(),
+            objects: &objects,
+            assets: None,
+            prefabs: &BTreeMap::new(),
+            materials: &BTreeMap::new(),
+            scenes: &[],
+        };
+        let original = PropertyValue::ObjectList(
+            targets
+                .iter()
+                .map(|(id, _)| Some((*id).into()))
+                .chain([Some("removed-authored-waypoint".into())])
+                .collect(),
+        );
+        let missing = format!("{} (removed-authored-waypoint)", Text::AssetMissing.plain());
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        ctx.enable_accesskit();
+        for (width, expect_full_names) in [(320.0, true), (250.0, false)] {
+            let mut value = original.clone();
+            let mut right = 0.0;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 320.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.set_width(width);
+                    right = ui.max_rect().right();
+                    let mut edits = Edits {
+                        changed: false,
+                        reveal: None,
+                        sound: None,
+                    };
+                    field(ui, "stops", &mut value, &references, &mut edits);
+                    assert!(!edits.changed);
+                },
+            );
+            output.textures_delta.clear();
+            let text = |name: &str| {
+                output
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        egui::Shape::Text(text) if text.galley.text() == name => Some(text),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("missing {name:?} at width {width}"))
+            };
+            for (_, name) in targets {
+                let text = text(name);
+                assert!(
+                    text.pos.x + text.galley.rect.right() <= right + 1.0,
+                    "{name:?} overflows at width {width}"
+                );
+                if expect_full_names && name != long {
+                    assert!(
+                        !text.galley.elided,
+                        "{name} should fit at row width {width}, with {} available to its text",
+                        text.galley.job.wrap.max_width,
+                    );
+                }
+            }
+            let missing_text = text(&missing);
+            assert!(missing_text.pos.x + missing_text.galley.rect.right() <= right + 1.0);
+            let accessibility = output.platform_output.accesskit_update.unwrap();
+            assert!(accessibility.nodes.iter().any(|(_, node)| {
+                node.role() == egui::accesskit::Role::Button
+                    && node.label() == Some(missing.as_str())
+            }));
+            assert!(text(long).galley.elided);
+            assert_eq!(value, original);
+        }
     }
 
     #[test]

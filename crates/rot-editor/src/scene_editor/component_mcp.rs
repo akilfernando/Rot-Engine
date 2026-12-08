@@ -139,6 +139,7 @@ impl ComponentWorkspace {
         } else if matches!(
             op,
             "behavior_runtime_inspect"
+                | "behavior_runtime_audio_inspect"
                 | "hud_activate"
                 | "behavior_runtime_state"
                 | "behavior_runtime_reset"
@@ -1366,6 +1367,12 @@ impl ComponentWorkspace {
                 Err(super::HistoryStepError::PlayActive) => {
                     return Err(("play_active", Text::InputActionsStopPlay.plain().into()));
                 }
+                Err(error) if error.is_player_profile_conflict() => {
+                    return Err((
+                        "stale_player_profile",
+                        super::super::project_startup::PLAYER_HISTORY_CHANGED.into(),
+                    ));
+                }
                 Err(super::HistoryStepError::Scene(error)) => Err(error),
             },
             _ => unreachable!("checked command"),
@@ -2101,10 +2108,24 @@ impl ComponentWorkspace {
                     if let Some(metadata) = self.property_metadata(&binding.source_id) {
                         match metadata.as_ref() {
                             Ok(Some(fields)) => {
-                                response["script_properties"] = json!(fields.iter().map(|(name, default)| {
+                                let rows: Vec<_> = fields.iter().map(|(name, default)| {
                                     let saved = binding.properties.get(name).filter(|value| value.same_kind(default));
-                                    json!({"name":name,"default":default,"value":saved.unwrap_or(default),"overridden":saved.is_some()})
-                                }).collect::<Vec<_>>());
+                                    let mut row = json!({
+                                        "name":name,"default":default,"value":saved.unwrap_or(default),"overridden":saved.is_some()
+                                    });
+                                    let edit = match default {
+                                        PropertyValue::TextList(_) => Some(json!({"operation":"set_script_text_list"})),
+                                        PropertyValue::NumberList(_) => Some(json!({"operation":"set_script_number"})),
+                                        _ => ReferenceKind::of_list(default).map(|kind| {
+                                            json!({"operation":"set_script_reference","reference_kind":kind})
+                                        }),
+                                    };
+                                    if let Some(edit) = edit {
+                                        row["edit"] = edit;
+                                    }
+                                    row
+                                }).collect();
+                                response["script_properties"] = json!(rows);
                             }
                             Err(error) => {
                                 response["script_properties_error"] = json!(error.message)
@@ -2133,7 +2154,7 @@ impl ComponentWorkspace {
                 );
                 response["text_property_guidance"] = json!("Use set_script_text with object_id, component_id, name and a string value, or set_script_text_list with an array of strings for a list. Use null to reset to the declaration.");
                 response["reference_property_guidance"] = json!("Use set_script_reference with object_id, component_id, name, reference_kind (object, asset, prefab, scene or sound) and a stable ID in value; a scene is a saved scene's file name. Use null to clear. Inspect Assets and pass expected_asset_revision for an asset, prefab or sound.");
-                response["list_property_guidance"] = json!("For a list of numbers use set_script_number with an array of numbers in value. For a list of object, asset, prefab or scene references use set_script_reference with that reference_kind and an array of IDs, null for an empty entry. Each list holds at most 64 entries and replaces the whole list; value:null resets it to the declaration.");
+                response["list_property_guidance"] = json!("Describe scene_components_edit in rot_tools with arguments.operation set to the row's edit.operation. Replace the whole list with up to 64 entries using set_script_text_list for text, set_script_number for numbers, or set_script_reference with its reference_kind for references. Use null for an empty reference entry or value:null to reset the list.");
                 response["sensor_property_guidance"] = json!("For Kinematic Sphere only, use scene_components_edit operation create_and_bind_box_sensor with exact object_id, component_id and a free property_name. Optionally supply a fresh sensor_object_id. The new unit Box Sensor starts at the scene origin.");
                 response["movement_guidance"] = json!("An exact replace can set component.movement to kinematic_sphere or ordinary (omission keeps it). Kinematic Sphere needs a flat scene, one enabled mover, an enabled uniformly scaled Blocker Sphere, and stationary blockers. Call host.move_and_slide({dx,dy,dz}) once per Step in on_update and set transform.translation = result.suggested_translation (or return {transform=object} in legacy update).");
                 response["sound_cue_guidance"] = json!(
@@ -5088,6 +5109,102 @@ mod tests {
                 if movement == if explicit { ScriptMovement::Ordinary } else { ScriptMovement::KinematicSphere })
             );
         }
+    }
+
+    #[test]
+    fn script_property_list_inspection_reports_declared_edit_operations() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        std::fs::create_dir(root.join("Assets")).unwrap();
+        std::fs::write(
+            root.join("Assets/lists.lua"),
+            r#"return { properties = {
+                lines = { "Default", "Next" },
+                steps = { "number", 1, 2.5 },
+                stops = { "object" },
+                assets = { "asset" },
+                prefabs = { "prefab" },
+                scenes = { "scene" },
+                target = "object",
+            } }"#,
+        )
+        .unwrap();
+        let (assets, issues) = rot_assets::AssetStore::open_project(root).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let path = root.join("scene.json");
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let id = scene.objects[0].id.clone();
+        let overrides = json!({
+            "lines":{"type":"text_list","value":["Changed"]},
+            "steps":{"type":"number","value":9.0},
+            "stops":{"type":"object_list","value":[id,null]},
+            "target":{"type":"object_list","value":[]},
+        });
+        scene.objects[0].components.push(serde_json::from_value(json!({
+            "id":"lists", "enabled":true, "type":"script", "source_kind":"asset",
+            "binding":{"object_id":id,"enabled":true,"source_id":assets.infos().next().unwrap().id,
+                "properties":overrides}
+        })).unwrap());
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.assets = Some(assets);
+        let revision = editor.session.revision();
+
+        let overview = editor.ai_command(
+            "session",
+            "scene_components_inspect",
+            &json!({"object_id":id}),
+        );
+        assert_eq!(overview["ok"], true, "{overview}");
+        assert!(overview["result"].get("script_properties").is_none());
+        let detail = editor.ai_command(
+            "session",
+            "scene_components_inspect",
+            &json!({"object_id":id,"component_id":"lists"}),
+        );
+        assert_eq!(detail["ok"], true, "{detail}");
+        let result = &detail["result"];
+        assert_eq!(result["component"]["binding"]["properties"], overrides);
+        let fields = result["script_properties"]
+            .as_array()
+            .expect("Lua property declarations");
+        let row = |name| fields.iter().find(|field| field["name"] == name).unwrap();
+        assert_eq!(fields.len(), 7);
+        assert_eq!(
+            row("lines"),
+            &json!({"name":"lines","default":{"type":"text_list","value":["Default","Next"]},
+            "value":overrides["lines"],"overridden":true,"edit":{"operation":"set_script_text_list"}})
+        );
+        assert_eq!(
+            row("steps"),
+            &json!({"name":"steps","default":{"type":"number_list","value":[1.0,2.5]},
+            "value":{"type":"number_list","value":[1.0,2.5]},"overridden":false,"edit":{"operation":"set_script_number"}})
+        );
+        for (name, reference_kind, ty) in [
+            ("stops", "object", "object_list"),
+            ("assets", "asset", "asset_list"),
+            ("prefabs", "prefab", "prefab_list"),
+            ("scenes", "scene", "scene_list"),
+        ] {
+            let default = json!({"type":ty,"value":[]});
+            let current = overrides.get(name);
+            assert_eq!(
+                row(name),
+                &json!({"name":name,"default":default,"value":current.unwrap_or(&default),
+                "overridden":current.is_some(),"edit":{"operation":"set_script_reference","reference_kind":reference_kind}})
+            );
+        }
+        assert_eq!(
+            row("target"),
+            &json!({"name":"target","default":{"type":"object_ref","value":null},
+            "value":{"type":"object_ref","value":null},"overridden":false})
+        );
+        assert!(result["list_property_guidance"]
+            .as_str()
+            .unwrap()
+            .contains("arguments.operation"));
+        assert_eq!(editor.session.revision(), revision);
     }
 
     #[test]

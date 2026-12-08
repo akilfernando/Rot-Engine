@@ -342,7 +342,7 @@ Localization,flaw,"With Game Fonts listed, Latin text also draws in the first li
 Localization,not verified,"Plural rules for 22 languages were written from memory of CLDR, not checked against its data; fr, es, it and pt use 'many' for millions as recent CLDR does. Wants a native reader",P5B-140,user,open
 Localization,not verified,"An older editor reports a project that sets a default language or fonts as needing repair (read from the code, not run); a 3,000-glyph CJK page at 40 px costs a 32 MiB atlas",P5B-140,small,open
 Localization,flaw,"A string taken from the fallback language uses the shown language's plural rules; a broken string is reported at format time only, not again when the language changes",P5B-140,small,open
-AI workflow,flaw,Completed Agent replies display raw Markdown table delimiters in the dock,P5B-AI-ASSET-LOOKUP,small,open
+AI workflow,flaw,Completed Agent replies display raw Markdown table delimiters in the dock,P5B-AI-ASSET-LOOKUP,small,done
 Cameras,left out,"Shake does not move orbit cameras, render-texture cameras or a camera mid-blend; Look At is for Transform cameras and has no Lua call to change its target",P5B-141,small,open
 Cameras,flaw,"A split-screen viewport draws no border, so its edge is hard to see; a Look At camera with no published sample (a disabled one) reports its unaimed pose to Lua",P5B-141,small,open
 Cameras,not verified,"Shake and Look At were proved the same on repeated runs by tests, not by a saved Play Check or a recorded replay file; in the editor the shake setting is lost on Reset without a save store",P5B-141,small,open
@@ -359,7 +359,7 @@ AI workflow,not verified,Script-positioned Canvas geometry in camera-based captu
 AI workflow,flaw,Inactive Game capture repeats CPU Canvas texture conversion when the renderer retries,P5B-AI-GAME-HUD-CAPTURE,package,open
 Game view and Play,left out,Recording a Play Check that spans a room load,P5B-AI-RECORD-PLAY-CHECK,package,open
 Game view and Play,left out,Recording pointer-driven Game UI and device events outside the current Play Check frame format,P5B-AI-RECORD-PLAY-CHECK,package,open
-AI workflow,left out,Reuse an existing Project Hub or coordinate pending New Project windows across local AI apps,P5B-AI-PROJECT-START,package,open
+AI workflow,left out,Reuse an existing Project Hub or coordinate pending New Project windows across local AI apps,P5B-AI-PROJECT-START,package,done
 Build and platforms,left out,Run packaged checks for a non-startup scene or a route that crosses rooms,P5B-AI-BUILT-PLAY-CHECK,package,open
 Assets and import,left out,"A model's Import Scale is refused while any scene or prefab places it; placed copies are not rescaled, because a copy has no per-node link back to its model",P5B-142,package,open
 Assets and import,left out,"Scenes (kept at the project root) and fonts cannot be moved; a move is refused when a Lua require, editor script or setting names the file by path, and is not an Undo step",P5B-142,small,open
@@ -370,7 +370,7 @@ Profiling and debugging,flaw,Debug lines take the scene's post-processing; label
 Profiling and debugging,left out,The Debug Draw toggle is not saved across editor sessions; behavior_runtime_inspect lists at most 16 debug shapes; render-texture cameras draw none,P5B-143,small,open
 Profiling and debugging,not verified,"That a host.debug call allocates nothing when drawing is off is argued from the code (no counting allocator without unsafe); at the cap a frame uploads 5.9 MB for 2,048 spheres",P5B-143,small,open
 Profiling and debugging,not verified,The Windows log path (%APPDATA%\<game>\logs\player.log) and the panic line were not run on Windows; nobody has opened a log after a real crash,P5B-143,small,open
-AI workflow,left out,Resume Agent conversations after reopening through the Hub or restarting the editor,P5B-AGENT-SCENE-CONTINUITY,package,open
+AI workflow,left out,Resume Agent conversations after reopening through the Hub or restarting the editor,P5B-AGENT-SCENE-CONTINUITY,package,done
 Visual scripting,left out,"Game Variables (P5B-144 step 4) were not built. Helper's design: game-variables.json at the project root, game.<name> in scripts, host.vars.get and set, change events on the next tick",P5B-144,package,open
 Visual scripting,not verified,"Variable and event name fields in the Visual Script editor could not be typed into by the driver, so the driven script kept default names; names are covered by MCP and the sample",P5B-144,user,open
 Visual scripting,flaw,"rot-editor --build opens scene.json when a project has no startup settings, so a sample whose scene has another name builds only from a renamed copy (seen in P5B-137, 141 and 144)",P5B-144,small,open
@@ -411,3 +411,6 @@ Game UI,not verified,"Nobody has opened a Dropdown or watched a panel slide in o
 Game UI,left out,"Dropdown: one choice only, no search or images. Sliced Image: edges and middle stretch, not tile; no pixels-per-unit. Timed UI changes have no delay or sequence; scripts cannot read or set Font",P5B-152,small,open
 Game UI,not verified,"A Font per Text was tested with egui's built-in fonts only, since no font may be committed; no real font file was chosen on a Text, and no built game was run with the new UI",P5B-152,small,open
 Editor shell,flaw,"scripts/ui_drive.py's staged project copy leaves out the Assets folder of asset-based projects, so textures and scripts are missing unless a helper copies the project itself",P5B-152,small,open
+AI workflow,left out,Reuse an idle Project Hub for a local AI New Project request,P5B-AI-ONE-NEW-PROJECT,package,open
+Inspector,flaw,Waypoints Script reference rows truncate the four Post names in the roughly 400 px Inspector,P5B-AI-LUA-LIST-EDIT-GUIDANCE,small,done
+Inspector,flaw,Script reference rows at roughly 300 px still show short prefixes and need hover for the full target name,P5B-AI-REFERENCE-LIST-READABILITY,small,open

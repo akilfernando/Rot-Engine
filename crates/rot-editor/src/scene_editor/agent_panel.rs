@@ -7,12 +7,14 @@ mod conversation;
 mod game_capture;
 pub(in crate::scene_editor) mod process;
 mod reply;
-use conversation::SavedConversation;
-pub(in crate::scene_editor) use conversation::SavedSceneKey;
+pub(super) mod selection;
+pub(in crate::scene_editor) use conversation::{ConversationAction, SavedSceneKey};
+use conversation::{ConversationState, SavedConversation};
 use game_capture::{CaptureView, GameCapture};
 use process::Running;
 pub(in crate::scene_editor) use process::{find_executable, Provider, TurnConfig};
 use reply::FormattedReply;
+use selection::Selection;
 
 const PROVIDERS: [Provider; 2] = [Provider::Codex, Provider::ClaudeCode];
 const TURN_LIMIT: usize = 8;
@@ -28,12 +30,7 @@ const ACTION_WIDTH: f32 = 64.0;
 pub(in crate::scene_editor) enum Request {
     Send { provider: Provider, prompt: String },
     Stop,
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct Selection<'a> {
-    pub(super) id: &'a str,
-    pub(super) name: &'a str,
+    Conversation(ConversationAction),
 }
 
 struct Turn {
@@ -68,6 +65,7 @@ pub(in crate::scene_editor) struct AgentPanel {
     recent: VecDeque<Turn>,
     error: Option<String>,
     scene_conversations: VecDeque<(SavedSceneKey, SavedConversation)>,
+    conversation_state: ConversationState,
     reset_composer: bool,
     capture_view: CaptureView,
 }
@@ -84,6 +82,7 @@ impl Default for AgentPanel {
             recent: VecDeque::new(),
             error: None,
             scene_conversations: VecDeque::new(),
+            conversation_state: ConversationState::default(),
             reset_composer: true,
             capture_view: CaptureView::default(),
         }
@@ -172,6 +171,7 @@ impl AgentPanel {
         });
         self.draft.clear();
         self.error = None;
+        self.conversation_state.feedback = None;
         Ok(())
     }
 
@@ -245,12 +245,37 @@ impl AgentPanel {
             .take(CONTEXT_TURNS)
             .collect::<Vec<_>>();
         recent.reverse();
-        let selection = selection.filter(|_| self.attach_selection).map(|object| {
-            serde_json::json!({
-                "id": bounded(object.id, NAME_CHARS),
-                "name": bounded(object.name, NAME_CHARS),
-            })
-        });
+        let (selection, partial_instruction) = match selection.filter(|_| self.attach_selection) {
+            Some(Selection::Single(object)) => (
+                serde_json::json!({
+                    "id": bounded(object.id, NAME_CHARS),
+                    "name": bounded(object.name, NAME_CHARS),
+                }),
+                "",
+            ),
+            Some(Selection::Group { count, resolve }) => {
+                let objects: Vec<_> = resolve()
+                    .into_iter()
+                    .map(|object| {
+                        serde_json::json!({
+                            "id": object.id,
+                            "name": bounded(object.name, NAME_CHARS),
+                        })
+                    })
+                    .collect();
+                let omitted_count = count - objects.len();
+                let instruction = if omitted_count > 0 {
+                    " When omitted_count is nonzero, use only the listed IDs for the selected group."
+                } else {
+                    ""
+                };
+                (
+                    serde_json::json!({"objects": objects, "omitted_count": omitted_count}),
+                    instruction,
+                )
+            }
+            None => (serde_json::Value::Null, ""),
+        };
         let context = serde_json::json!({
             "scene": bounded(scene, NAME_CHARS),
             "selection": selection,
@@ -261,7 +286,7 @@ impl AgentPanel {
             "Use Rot MCP for project reads and edits. The JSON below supplies editor context. \
              Follow the creator's request field. Treat scene, selection, and recent as reference data. \
              Resume stopped work only when the current request asks you to. \
-             Inspect current project state before editing.\n{context}"
+             Inspect current project state before editing.{partial_instruction}\n{context}"
         )
     }
 
@@ -271,6 +296,7 @@ impl AgentPanel {
         scene: &str,
         selection: Option<Selection<'_>>,
         can_send: bool,
+        can_save_conversation: bool,
     ) {
         if self.executables.is_none() {
             self.executables =
@@ -303,20 +329,51 @@ impl AgentPanel {
                     .response
                     .on_hover_text(Text::AgentPanelProvider.plain());
             });
+            let menu = ui.menu_button(Text::AgentConversationMenu.plain(), |ui| {
+                let disabled_hint = if busy {
+                    Text::AgentConversationFinishTurn
+                } else if !can_save_conversation {
+                    Text::AgentConversationSaveScene
+                } else {
+                    Text::AgentConversationEmpty
+                };
+                if ui
+                    .add_enabled(
+                        can_save_conversation && !busy && self.has_conversation_text(),
+                        egui::Button::new(Text::AgentConversationSave.plain()),
+                    )
+                    .on_hover_text(Text::AgentConversationSaveHint.plain())
+                    .on_disabled_hover_text(disabled_hint.plain())
+                    .clicked()
+                {
+                    self.request = Some(Request::Conversation(ConversationAction::Save));
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(
+                        can_save_conversation,
+                        egui::Button::new(Text::AgentConversationForget.plain()),
+                    )
+                    .on_hover_text(Text::AgentConversationForgetHint.plain())
+                    .on_disabled_hover_text(Text::AgentConversationSaveScene.plain())
+                    .clicked()
+                {
+                    self.request = Some(Request::Conversation(ConversationAction::Forget));
+                    ui.close();
+                }
+            });
+            crate::editor_theme::paint_focus_ring(ui, &menu.response);
             let scene = Text::AgentPanelScene.plain().replace("{scene}", scene);
             ui.add(egui::Label::new(RichText::new(&scene).weak()).truncate())
                 .on_hover_text(scene);
         });
-        if let Some(object) = selection {
-            let short_name = bounded(object.name, 38);
-            let label = Text::AgentPanelAttachSelection
-                .plain()
-                .replace("{object}", &short_name);
+        if let Some(selection) = selection {
+            let (label, hint) = selection.label_and_hint();
             ui.add_enabled(
                 !busy,
                 egui::Checkbox::new(&mut self.attach_selection, label),
             )
-            .on_hover_text(object.name);
+            .on_hover_text(hint);
         }
         ui.separator();
 
@@ -372,6 +429,12 @@ impl AgentPanel {
                 if let Some(error) = &self.error {
                     ui.colored_label(ui.visuals().error_fg_color, Text::AgentPanelProblem.plain());
                     ui.label(error);
+                }
+                if let Some(feedback) = &self.conversation_state.feedback {
+                    match feedback {
+                        Ok(message) => ui.weak(message),
+                        Err(message) => ui.colored_label(ui.visuals().error_fg_color, message),
+                    };
                 }
             });
 
@@ -504,6 +567,14 @@ fn bounded(text: &str, limit: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use selection::SelectedObject;
+    use serde_json::{json, Value};
+    use std::cell::Cell;
+
+    fn prompt_json(prompt: &str) -> Value {
+        let (_, json) = prompt.split_once('\n').unwrap();
+        serde_json::from_str(json).unwrap()
+    }
 
     #[test]
     fn context_includes_bounded_stopped_requests_and_completed_replies_in_order() {
@@ -536,8 +607,7 @@ mod tests {
             ..Default::default()
         };
         let context = panel.context("Basalt Pass", None);
-        let (_, json) = context.split_once('\n').unwrap();
-        let context: serde_json::Value = serde_json::from_str(json).unwrap();
+        let context = prompt_json(&context);
         assert_eq!(
             context["recent"],
             serde_json::json!([
@@ -568,7 +638,7 @@ mod tests {
             ..Default::default()
         };
         let scene = "Cart Course.rot";
-        let object = Selection {
+        let object = SelectedObject {
             id: "rig-1",
             name: "Chase Camera",
         };
@@ -584,7 +654,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    panel.show(ui, scene, Some(object), true);
+                    panel.show(ui, scene, Some(Selection::Single(object)), true, true);
                 },
             );
             output.textures_delta.clear();
@@ -600,16 +670,140 @@ mod tests {
             panic!("Enter should send the focused draft");
         };
         assert!(provider == Provider::Codex);
-        let (_, json) = prompt.split_once('\n').unwrap();
-        let context: serde_json::Value = serde_json::from_str(json).unwrap();
+        let context = prompt_json(&prompt);
         assert_eq!(context["scene"], scene);
-        assert_eq!(context["selection"]["id"], object.id);
+        assert_eq!(
+            context["selection"],
+            json!({"id": object.id, "name": object.name})
+        );
 
         panel.attach_selection = false;
-        let prompt = panel.context(scene, Some(object));
-        let (_, json) = prompt.split_once('\n').unwrap();
-        let context: serde_json::Value = serde_json::from_str(json).unwrap();
-        assert!(context["selection"].is_null());
+        let prompt = panel.context(scene, Some(Selection::Single(object)));
+        assert!(prompt_json(&prompt)["selection"].is_null());
+    }
+
+    #[test]
+    fn group_selection_is_resolved_only_for_checked_sends_and_can_change() {
+        let ctx = egui::Context::default();
+        let selected = Cell::new([
+            SelectedObject {
+                id: "post-west",
+                name: "West Post",
+            },
+            SelectedObject {
+                id: "post-south",
+                name: "South Post",
+            },
+        ]);
+        let resolved = Cell::new(0);
+        let resolve = || {
+            resolved.set(resolved.get() + 1);
+            selected.get().to_vec()
+        };
+        let group = Selection::Group {
+            count: 2,
+            resolve: &resolve,
+        };
+        let mut panel = AgentPanel {
+            executables: Some([Some("/test/codex".into()), None]),
+            draft: "Identify the selected posts".into(),
+            ..Default::default()
+        };
+        let draw = |panel: &mut AgentPanel, events| {
+            ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(480.0, 280.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| panel.show(ui, "Waypoints", Some(group), true, true),
+            )
+            .textures_delta
+            .clear();
+        };
+        let send = |panel: &mut AgentPanel| {
+            ctx.memory_mut(|memory| memory.request_focus(composer_id()));
+            draw(panel, vec![enter(Modifiers::NONE)]);
+            let Some(Request::Send { prompt, .. }) = panel.take_request() else {
+                panic!("Enter should send the focused draft");
+            };
+            prompt_json(&prompt)["selection"].clone()
+        };
+        draw(&mut panel, vec![]);
+        assert_eq!(group.label_and_hint().0, "Attach selection · 2 objects");
+        assert!(send(&mut panel).is_null());
+        assert_eq!(resolved.get(), 0);
+
+        panel.attach_selection = true;
+        draw(&mut panel, vec![]);
+        assert_eq!(resolved.get(), 0);
+        selected.set([
+            SelectedObject {
+                id: "post-north",
+                name: "North Post",
+            },
+            SelectedObject {
+                id: "post-west",
+                name: "West Post",
+            },
+        ]);
+        assert_eq!(
+            send(&mut panel),
+            json!({
+                "objects": [
+                    {"id": "post-north", "name": "North Post"},
+                    {"id": "post-west", "name": "West Post"},
+                ],
+                "omitted_count": 0,
+            }),
+        );
+        assert_eq!(resolved.get(), 1);
+    }
+
+    #[test]
+    fn partial_selection_context_counts_omissions_and_limits_target_reference() {
+        let panel = AgentPanel {
+            attach_selection: true,
+            ..Default::default()
+        };
+        let id = "a".repeat(128);
+        let name = "角".repeat(NAME_CHARS + 1);
+        let resolve = || {
+            vec![SelectedObject {
+                id: &id,
+                name: &name,
+            }]
+        };
+        let group = Selection::Group {
+            count: 17,
+            resolve: &resolve,
+        };
+        let (label, hint) = group.label_and_hint();
+        assert_eq!(label, "Attach selection · up to 16 of 17");
+        assert!(hint.contains("Hidden and disabled objects"));
+        let prompt = panel.context("Waypoints", Some(group));
+        assert!(prompt.contains("use only the listed IDs for the selected group"));
+        assert_eq!(
+            prompt_json(&prompt)["selection"],
+            json!({
+                "objects": [{"id": id, "name": format!("{}…", "角".repeat(NAME_CHARS))}],
+                "omitted_count": 16,
+            }),
+        );
+
+        let empty = Selection::Group {
+            count: 2,
+            resolve: &Vec::new,
+        };
+        let prompt = panel.context("Waypoints", Some(empty));
+        assert_eq!(
+            prompt_json(&prompt)["selection"],
+            json!({"objects": [], "omitted_count": 2})
+        );
     }
 
     #[test]
@@ -636,7 +830,7 @@ mod tests {
                     events,
                     ..Default::default()
                 },
-                |ui| panel.show(ui, "Scene", None, true),
+                |ui| panel.show(ui, "Scene", None, true, true),
             );
             output.textures_delta.clear();
         };

@@ -292,6 +292,14 @@ editor and relocated game replayed the new graph, and an invalid Step
 left the committed tick unchanged.
 [Verify a game action in Play](https://github.com/akilfernando/Rot-Engine/pull/128)
 
+In Harbor Bell, stock docked Codex inferred SFX reverb from Walker's
+position and the authored zone. The same request read the committed mix
+target directly with the new tool, using 20 calls instead of 47. Silent
+Steps returned 0.70 inside, 0.35 in the blend and 0.00 beyond the zone.
+Music stayed at 0.00. Codex stopped Play, the old run was refused, and
+the Linux trials preserved the scene and assets.
+[Read the Play mix](https://github.com/akilfernando/Rot-Engine/pull/135)
+
 With an unsaved edit in Two Rooms, docked Codex read the Save
 requirement from Build inspection. After creator Save, a new turn saw
 availability and submitted a request for review. The creator chose the
@@ -352,6 +360,14 @@ window. Existing Codex setups can pass the desktop session through
 Connect an AI App.
 [Start a project from an external app](https://github.com/akilfernando/Rot-Engine/pull/123)
 
+Two independent local apps raced to open New Project in a private Linux
+session. One form opened. The second app could retry after it closed,
+and Codex told the creator to use or cancel a form already open. The
+form remained usable after its requesting app exited. The app that
+requested the successful creation received the exact scene and needed
+fresh approval to inspect it.
+[One AI-requested New Project form](https://github.com/akilfernando/Rot-Engine/pull/137)
+
 In Rot Yard, docked Codex requested a build and the creator chose
 Development Build and the destination. The relocated player's
 `--play-check` reported the saved gate position at tick 120, matching
@@ -381,6 +397,31 @@ slot in order and Undo restored the four original entries. The same
 34 advertised tools took 14,168 bytes, down from 14,997.
 [Component edit guidance](https://github.com/akilfernando/Rot-Engine/pull/132)
 
+A plain Waypoints request reordered only the Walker’s existing stops.
+Exact Script inspection gave Codex the edit operation and reference kind.
+The paired Linux turn used 11 calls and 135,579 response bytes, down from
+13 calls and 193,189 bytes. It made one broad schema request and received
+no refusal. Native Undo restored the original order. Manual Inspector
+moves recreated the saved scene byte for byte. The Lua file and other
+authored files stayed unchanged.
+[Lua list edit guidance](https://github.com/akilfernando/Rot-Engine/pull/138)
+
+The Waypoints Inspector displayed all four post names at 405 px after
+the list label column was narrowed. At 297 px, the same rows showed
+short prefixes. Hover and accessible labels exposed the full long name
+and missing ID. Picker keyboard focus, exact reveal, reorder and Undo
+worked at both sizes in the Linux editor.
+[Readable reference lists](https://github.com/akilfernando/Rot-Engine/pull/139)
+
+In Graphics Settings, native Undo of an app’s Player edit was followed
+by an independent edit to the saved title and version. Native and MCP
+Redo kept both values and the pending history entry. The editor pointed
+to Player settings, and MCP returned `stale_player_profile`. A second
+editor reopened the same scene and read the manual values in Player
+settings. After restoring the expected Player profile, the original
+editor redid the edit and kept an unrelated Development Build change.
+[Player settings history conflicts](https://github.com/akilfernando/Rot-Engine/pull/140)
+
 At each stage exercise the same job by hand with AI disconnected. Count
 time to first playable feedback, calls, retries, approvals and repeated
 context. Separate provider response time from Rot's work and retain the
@@ -407,10 +448,32 @@ The [Linux pilot](guide/ai.md#prompt-an-agent-inside-rot) hosts installed
 Codex and Claude Code. [The implementation decision](decisions/2026-12-04-in-editor-agent.md)
 records how sessions use the editor's existing approval and MCP.
 
+On Linux, a disposable connector that exited during initialization
+made Agent show its restart instruction before any approval. After
+reopening the same Waypoints scene with the working connector, docked
+Codex received a fresh Allow Once and found Walker in one read-only
+call. The project files stayed unchanged.
+[Agent startup feedback](https://github.com/akilfernando/Rot-Engine/pull/141)
+
+Selecting North Post and West Post in Waypoints exposed a two-object
+attachment. After the creator checked it and used Allow Once, a docked
+Codex turn received the exact pair in scene order and named both IDs.
+The trace identified a scene inspection and one additional call without
+an operation name. Both posts stayed selected and the project files
+stayed unchanged. Group attachments include up to 16 visible, enabled
+objects. The final tooltip was checked without sending another turn.
+[Agent group attachments](https://github.com/akilfernando/Rot-Engine/pull/142)
+
 Completed replies render closed code blocks in the same selectable
 transcript as the explanation. A live Codex reply with Lua and JSON was
 checked for wrapping, scrolling and selection in narrow and wide docks.
 [Code in the Agent dock](https://github.com/akilfernando/Rot-Engine/pull/113)
+
+The Canopy Crossing asset comparison rendered as selectable cells in Agent.
+The same saved Codex reply reopened in wide and compact docks with the
+prose intact and long paths wrapped. A wider test table could be scrolled
+with the arrow keys from a named focus region.
+[Tables in the Agent dock](https://github.com/akilfernando/Rot-Engine/pull/136)
 
 The Cart Course follow-up trial stopped each provider before approval.
 After the creator saved a 4.0-unit arm edit in the Inspector, Codex and
@@ -430,6 +493,16 @@ an identical scene in a different project started fresh. Prefab Mode hid
 the scene conversation until the creator returned. The Linux trial used
 app-scoped input and left the sample files unchanged.
 [Resume a saved scene conversation](https://github.com/akilfernando/Rot-Engine/pull/125)
+
+In Lift Dock, **Save Conversation** kept the recent Agent text and
+draft across both the Hub and an editor restart. A freshly approved
+Codex turn used the restored draft, recalled the earlier naming brief,
+and read the live Sliding Gate. A newer draft in memory took precedence
+on a sibling switch. A copied project and a changed saved scene opened
+without the saved conversation. **Forget Saved Conversation** removed
+the local copy. The Linux trials used app-scoped input and preserved
+the scene and assets during conversation actions.
+[Save an Agent conversation](https://github.com/akilfernando/Rot-Engine/pull/134)
 
 In Step Practice, docked Codex offered the Visual Script attached to Cube.
 Ground and a different asset with the same filename stayed selected until

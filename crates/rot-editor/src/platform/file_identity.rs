@@ -17,6 +17,11 @@ impl Identity {
             inode: metadata.ino(),
         }
     }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn device_and_inode(&self) -> [u64; 2] {
+        [self.device, self.inode]
+    }
 }
 
 #[cfg(windows)]

@@ -59,6 +59,19 @@ from 0 to 1 makes a bus ring on, as in a cave or a hall;
 quieter, as across a canyon; `host.audio.set_bus_echo("SFX", 0.4)` does
 the same from a script.
 
+## Check reverb during Play
+
+An approved AI app can read `project_audio` in `scene_inspect` for the
+bus ID and read `run_id` in `behavior_runtime_inspect`. Ask it to use
+`rot_tools` to describe and call `behavior_runtime_audio_inspect` for
+that bus. The result identifies the committed Play tick, the listener's
+position, the base reverb and the target after applying zones.
+
+In Harbor Bell, compare SFX on the pier and inside Boathouse. A paused
+Step gives a steady reading and plays silently. The target describes the
+mixer's setting. Output status reports the audio device's state, and the
+reverb can take time to fade to its target during Play.
+
 ## Play a sound when something happens
 
 In a script on the source object, use

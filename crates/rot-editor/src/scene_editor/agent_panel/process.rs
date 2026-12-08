@@ -53,7 +53,8 @@ const CODEX_DISABLED_FEATURES: &[&str] = &[
     "mcp_connection_sharing",
 ];
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(in crate::scene_editor) enum Provider {
     Codex,
     ClaudeCode,
@@ -81,6 +82,7 @@ impl Provider {
             Some(Issue::Version) => {
                 format!("Update {label} to a version that supports the Agent panel and try again.")
             }
+            Some(Issue::Startup) => crate::strings::Text::AgentStartupFailed.plain().to_owned(),
             Some(Issue::Connection) => {
                 "The Rot connection failed. Check the connection prompt and try again.".to_owned()
             }
@@ -503,8 +505,15 @@ impl Output {
                 }
             }
             Some("turn.completed") => self.final_success = true,
-            Some("turn.failed") => self.issue = diagnostic(value["error"]["message"].as_str()),
-            Some("error") => self.issue = diagnostic(value["message"].as_str()).or(self.issue),
+            Some("turn.failed") => {
+                let terminal = diagnostic(value["error"]["message"].as_str());
+                let startup = self.issue.filter(|issue| *issue == Issue::Startup);
+                self.issue = select_issue(terminal.into_iter().chain(startup));
+            }
+            Some("error") => {
+                let latest = diagnostic(value["message"].as_str());
+                self.issue = select_issue(latest.into_iter().chain(self.issue));
+            }
             _ => {}
         }
     }
@@ -547,11 +556,16 @@ impl Output {
                     self.message(result.unwrap_or_default(), false);
                 }
                 if !self.final_success {
-                    self.issue = diagnostic(result).or_else(|| {
-                        value["errors"].as_array().and_then(|errors| {
-                            errors.iter().find_map(|error| diagnostic(error.as_str()))
-                        })
-                    });
+                    let errors = value["errors"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str);
+                    let issues = result
+                        .into_iter()
+                        .chain(errors)
+                        .filter_map(|text| diagnostic(Some(text)));
+                    self.issue = select_issue(issues);
                 }
             }
             _ => {}
@@ -619,10 +633,11 @@ impl Output {
         if self.final_success && status.success() {
             return Ok(());
         }
-        Err(self.provider.failure(
-            self.issue
-                .or_else(|| diagnostic(std::str::from_utf8(stderr).ok())),
-        ))
+        let stderr =
+            std::iter::once_with(|| diagnostic(std::str::from_utf8(stderr).ok())).flatten();
+        Err(self
+            .provider
+            .failure(select_issue(self.issue.into_iter().chain(stderr))))
     }
 }
 
@@ -646,8 +661,18 @@ fn without_token(text: &str, token: &str) -> String {
 enum Issue {
     SignIn,
     Version,
+    Startup,
     Connection,
     Limit,
+}
+
+fn select_issue(mut issues: impl Iterator<Item = Issue>) -> Option<Issue> {
+    match issues.next() {
+        Some(Issue::Connection) if issues.any(|issue| issue == Issue::Startup) => {
+            Some(Issue::Startup)
+        }
+        first => first,
+    }
 }
 
 fn diagnostic(text: Option<&str>) -> Option<Issue> {
@@ -675,6 +700,15 @@ fn diagnostic(text: Option<&str>) -> Option<Issue> {
     .any(|phrase| text.contains(phrase))
     {
         Some(Issue::Version)
+    } else if [
+        "mcp startup failed",
+        "handshaking with mcp server failed",
+        "connection closed: initialize response",
+    ]
+    .iter()
+    .any(|phrase| text.contains(phrase))
+    {
+        Some(Issue::Startup)
     } else if ["mcp server", "rot connection", "connection was denied"]
         .iter()
         .any(|phrase| text.contains(phrase))
@@ -693,7 +727,11 @@ fn diagnostic(text: Option<&str>) -> Option<Issue> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::process::ExitStatusExt;
     use std::path::Path;
+
+    const STARTUP_MESSAGE: &str =
+        "Rot could not start its AI connection. Restart Rot Engine and try again.";
 
     fn config(provider: Provider) -> TurnConfig {
         TurnConfig {
@@ -812,6 +850,99 @@ mod tests {
         assert_eq!(snapshot.text, "Visible [redacted].");
         assert_eq!(snapshot.activity.as_deref(), Some("Rot · scene_inspect"));
         assert!(output.final_success);
+    }
+
+    #[test]
+    fn explicit_startup_markers_have_a_fixed_message() {
+        let cases = [
+            ("MCP startup failed", STARTUP_MESSAGE),
+            ("handshaking with MCP server failed", STARTUP_MESSAGE),
+            ("connection closed: initialize response", STARTUP_MESSAGE),
+            (
+                "connection was denied",
+                "The Rot connection failed. Check the connection prompt and try again.",
+            ),
+            (
+                "MCP server request timed out",
+                "The Rot connection failed. Check the connection prompt and try again.",
+            ),
+            (
+                "401 Unauthorized",
+                "Open Codex in a terminal, sign in, and try again.",
+            ),
+            (
+                "unknown option",
+                "Update Codex to a version that supports the Agent panel and try again.",
+            ),
+            (
+                "usage limit",
+                "Check your Codex plan or wait for its usage limit to reset.",
+            ),
+            (
+                "unknown failure",
+                "Codex ended before completing the turn. Try again.",
+            ),
+        ];
+        let output = Output::new(Provider::Codex);
+        for (marker, expected) in cases {
+            let stderr = format!("{marker} (/private/project/scoped-secret)");
+            let terminal = output.finish(ExitStatus::from_raw(1 << 8), stderr.as_bytes());
+            let snapshot = output.snapshot("scoped-secret", Some(terminal));
+            assert_eq!(snapshot.terminal, Some(Err(expected.into())), "{marker}");
+            assert!(snapshot.text.is_empty());
+            assert!(snapshot.activity.is_none());
+        }
+    }
+
+    #[test]
+    fn codex_startup_diagnosis_survives_a_broad_connection_error() {
+        let broad = br#"{"type":"error","message":"MCP server rot connection failed"}"#;
+        let startup = br#"{"type":"error","message":"MCP startup failed for /private/project"}"#;
+        let cases: [&[&[u8]]; 4] = [
+            &[broad],
+            &[broad, startup],
+            &[startup, broad],
+            &[
+                startup,
+                br#"{"type":"turn.failed","error":{"message":"MCP server rot connection failed"}}"#,
+            ],
+        ];
+        for (index, frames) in cases.into_iter().enumerate() {
+            let mut output = Output::new(Provider::Codex);
+            for frame in frames {
+                output.frame(frame);
+            }
+            let stderr: &[u8] = if index == 0 {
+                b"handshaking with MCP server failed"
+            } else {
+                b"MCP server rot connection failed"
+            };
+            assert_eq!(
+                output.finish(ExitStatus::from_raw(1 << 8), stderr),
+                Err(STARTUP_MESSAGE.into())
+            );
+        }
+    }
+
+    #[test]
+    fn claude_prefers_specific_startup_failure_and_preserves_success() {
+        let mut output = Output::new(Provider::ClaudeCode);
+        output.frame(
+            br#"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"The Rot connection failed","errors":["connection closed: initialize response"]}"#,
+        );
+        assert_eq!(
+            output.finish(ExitStatus::from_raw(1 << 8), b""),
+            Err(STARTUP_MESSAGE.into())
+        );
+
+        let mut output = Output::new(Provider::ClaudeCode);
+        output
+            .frame(br#"{"type":"result","subtype":"success","is_error":false,"result":"Ready."}"#);
+        assert_eq!(
+            output.finish(ExitStatus::from_raw(0), b"MCP startup failed"),
+            Ok(())
+        );
+        assert_eq!(output.text, "Ready.");
     }
 
     #[test]

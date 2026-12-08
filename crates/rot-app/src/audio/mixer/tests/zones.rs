@@ -115,3 +115,48 @@ fn a_zone_sets_its_bus_reverb_inside_blends_outside_and_lets_go_beyond() {
     // Inside both, the higher priority zone's amount wins.
     assert!(close(overlap, quarter), "{overlap} {quarter}");
 }
+
+#[test]
+fn mixer_readback_matches_offline_zone_targets_without_opening_a_device() {
+    use crate::audio::{Output, ReverbTarget};
+
+    let mut output = Output::offline(BTreeMap::new());
+    let mut mixer = AudioMixerState::default();
+    mixer.settings.buses[1].reverb = 0.2;
+    output.set_mixer(&Arc::new(mixer), false);
+    output.frame = Some(Arc::new(AudioFrame {
+        listener: None,
+        emitters: BTreeMap::new(),
+        zones: vec![zone(0.0, 0.8, 0)],
+    }));
+    for (x, target) in [(0.0, 0.8), (3.0, 0.5), (9.0, 0.2)] {
+        output.listener = Some(pose(x));
+        let snapshot = output.mix_snapshot();
+        let reported = snapshot.reverb(MUSIC_BUS).unwrap();
+        assert_eq!(snapshot.listener_position, Some([x, 0.0, 0.0]));
+        assert_eq!(reported.base, 0.2);
+        assert!((reported.target - target).abs() < 1e-6);
+        assert_eq!(
+            snapshot.reverb(SFX_BUS),
+            Some(ReverbTarget {
+                base: 0.0,
+                target: 0.0
+            })
+        );
+        assert_eq!(snapshot.reverb("missing"), None);
+        let with_zone = tail(vec![zone(0.0, 0.8, 0)], x, 0.2, None);
+        let with_fixed_reverb = tail(Vec::new(), 0.0, reported.target, None);
+        assert!((with_zone - with_fixed_reverb).abs() <= with_fixed_reverb.max(1e-3) * 0.02);
+        assert!(output.device.is_none());
+    }
+    output.listener = None;
+    let snapshot = output.mix_snapshot();
+    assert_eq!(snapshot.listener_position, None);
+    assert_eq!(
+        snapshot.reverb(MUSIC_BUS),
+        Some(ReverbTarget {
+            base: 0.2,
+            target: 0.2
+        })
+    );
+}

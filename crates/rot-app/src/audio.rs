@@ -38,6 +38,48 @@ pub enum OutputStatus {
     VoiceLimit,
 }
 
+/// The mixer inputs applied at a committed game tick. Resolving a bus uses
+/// those inputs without opening a device or advancing the mixer's fades.
+#[derive(Clone, Debug)]
+pub struct MixSnapshot {
+    mixer: Arc<AudioMixerState>,
+    frame: Option<Arc<AudioFrame>>,
+    pub listener_position: Option<[f32; 3]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReverbTarget {
+    pub base: f32,
+    pub target: f32,
+}
+
+impl MixSnapshot {
+    pub fn reverb(&self, bus_id: &str) -> Option<ReverbTarget> {
+        let bus = self
+            .mixer
+            .settings
+            .buses
+            .iter()
+            .find(|bus| bus.id == bus_id)?;
+        let target = self
+            .listener_position
+            .zip(self.frame.as_ref())
+            .filter(|_| bus_id != rot_scene::audio_mixer::MASTER_BUS)
+            .map_or(bus.reverb, |(position, frame)| {
+                rot_scene::audio_zone::zone_reverb(
+                    bus.reverb,
+                    bus_id,
+                    &frame.zones,
+                    glam::DVec3::from_array(position.map(f64::from)),
+                )
+            });
+        Some(ReverbTarget {
+            base: bus.reverb,
+            target,
+        })
+    }
+}
+
 #[derive(Default)]
 pub struct Output {
     sounds: Sounds,
@@ -167,6 +209,14 @@ impl Output {
         }
         if let Some(device) = &mut self.device {
             device.frame(next, self.listener);
+        }
+    }
+
+    pub fn mix_snapshot(&self) -> MixSnapshot {
+        MixSnapshot {
+            mixer: Arc::clone(&self.mixer),
+            frame: self.frame.clone(),
+            listener_position: self.listener.map(|pose| pose.position),
         }
     }
 

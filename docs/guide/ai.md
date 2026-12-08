@@ -17,7 +17,9 @@ Rot project.
 On Linux, install and sign in to Codex or Claude Code in a terminal. Enable
 **Allow AI Apps to Connect** and start listening under **AI Connection**.
 Open **Window → Agent** and choose a provider. The panel shows the open scene.
-Select an object in Hierarchy and enable **Attach selection** to include it.
+Select one or more objects in Hierarchy and enable **Attach selection**.
+Agent can include up to 16 visible, enabled objects from a group and
+shows when the selection exceeds that limit.
 
 Type a request and press Enter or choose **Send**. Shift+Enter adds a line.
 When Rot asks for project access, choose **Allow Once** or **Deny**. Each
@@ -29,8 +31,15 @@ and unsent prompt. Rot remembers up to 16 other scenes while the editor
 stays open. If you discard unsaved scene changes on leaving, the scene's
 current conversation and draft also go away.
 
-Completed replies format code blocks and inline code. Select reply text
-directly in the dock.
+To keep a copy after closing Rot, save the scene, then choose
+**Conversation → Save Conversation** in Agent. Rot stores the recent
+messages and unsent prompt on this machine. Reopen the same saved scene
+to pick them up. A follow-up turn still asks for project access.
+**Forget Saved Conversation** removes the saved copy and keeps the open
+conversation available.
+
+Completed replies format comparison tables, code blocks and inline code.
+Select reply text directly in the dock.
 
 Try the [Cart Course](../../examples/content/chase-camera/README.md). Select
 **Chase Camera** and ask the agent to keep the cart in view through the turn
@@ -94,6 +103,10 @@ template, name and folder in Rot, then select **Create Project** or
 step to reach the form. If an existing Codex connection can inspect a
 scene but cannot open New Project, reconnect Codex through **Connect an
 AI App…** to pass the desktop session to Rot.
+
+If another AI app already requested New Project, finish or cancel that
+form in Rot before asking again. The app that opened the form receives
+the result.
 
 After the scene opens, ask the same app to connect to the new project.
 Choose **Allow Once** when Rot asks for access. The app can check for the
@@ -313,6 +326,18 @@ the inner door; `apply` is refused with a message to open the door prefab
 instead. The `hash` that `scene_inspect` lists for a prefab asset is the
 one its linked instances record, so a house changes hash when its door
 changes.
+
+## Change a Lua list setting
+
+Ask the app to change the existing setting. For example, ask it to reorder
+the Walker’s stops in [Waypoints](../../examples/content/waypoints/README.md).
+The same rows are available in the Script section of the Inspector.
+
+With MCP, pass the object and Script component IDs to
+`scene_components_inspect`. Each declared list’s `edit` gives the
+matching operation and, for a reference list, its reference kind. To get
+the fields for that one change, use `rot_tools` to describe
+`scene_components_edit` with the operation in `arguments.operation`.
 
 ## Point a Script at another scene
 

@@ -757,6 +757,13 @@ pub(super) enum HistoryStepError {
     Scene(SceneError),
 }
 
+impl HistoryStepError {
+    pub(super) fn is_player_profile_conflict(&self) -> bool {
+        matches!(self, Self::Scene(SceneError::Invalid(reason))
+            if reason == super::project_startup::PLAYER_HISTORY_CHANGED)
+    }
+}
+
 impl ComponentWorkspace {
     pub(super) fn new(path: PathBuf, session: ComponentSession) -> Self {
         Self::open_in_project(path, session, None)
@@ -1157,12 +1164,7 @@ impl ComponentWorkspace {
         if !self.agent_scene_available() {
             return None;
         }
-        let saved = self.session.saved_pin()?;
-        Some(super::agent_panel::SavedSceneKey {
-            file: saved.path().file_name()?.to_owned(),
-            scene_id: saved.scene().id.clone(),
-            saved_digest: saved.digest(),
-        })
+        super::agent_panel::SavedSceneKey::from_pin(&self.session.saved_pin()?)
     }
 
     #[cfg(target_os = "linux")]
@@ -1193,6 +1195,48 @@ impl ComponentWorkspace {
     }
 
     #[cfg(target_os = "linux")]
+    fn can_manage_saved_conversation(&self) -> bool {
+        self.agent_scene_available()
+            && self.startup_project.is_ok()
+            && self.session.path().is_some()
+            && !self.session.is_dirty()
+            && !self.inspector_changed()
+            && !self.authored_edit_pending()
+            && !self.ai_transition_pending()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(in crate::scene_editor) fn manage_saved_conversation(
+        &mut self,
+        action: super::agent_panel::ConversationAction,
+    ) {
+        let key = self.conversation_management_key(action);
+        self.agent_panel.save_or_forget_conversation(
+            action,
+            self.startup_project.as_ref().ok(),
+            key,
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    fn conversation_management_key(
+        &self,
+        action: super::agent_panel::ConversationAction,
+    ) -> Result<super::agent_panel::SavedSceneKey, String> {
+        let save_scene = Text::AgentConversationSaveScene.plain();
+        let saved = self
+            .can_manage_saved_conversation()
+            .then(|| self.session.saved_pin())
+            .flatten()
+            .ok_or(save_scene)?;
+        if matches!(action, super::agent_panel::ConversationAction::Save) {
+            let project = self.startup_project.as_ref().map_err(|_| save_scene)?;
+            project.verify_conversation_scene(&saved)?;
+        }
+        super::agent_panel::SavedSceneKey::from_pin(&saved).ok_or_else(|| save_scene.into())
+    }
+
+    #[cfg(target_os = "linux")]
     fn agent_pane(&mut self, ui: &mut egui::Ui, env: component_dock::PaneEnv) {
         if !self.agent_scene_available() {
             ui.weak(Text::AgentPanelPrefab.plain());
@@ -1202,27 +1246,39 @@ impl ComponentWorkspace {
         if ui.add_enabled_ui(enabled, |ui| self.show_handoff(ui)).inner {
             return;
         }
+        if self.agent_panel.needs_conversation_observation() {
+            let key = self.agent_scene_key();
+            self.agent_panel
+                .observe_saved_conversation(self.startup_project.as_ref().ok(), key);
+        }
         let scene = self
             .path
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or(&self.session.scene().id);
+        use super::agent_panel::selection::{self, Selection};
         let objects = &self.session.scene().objects;
-        let selection = self
-            .selected_index
-            .filter(|&index| !self.view_flags.get(index).is_some_and(|flags| flags.hidden))
-            .filter(|&index| {
-                std::iter::successors(Some(index), |&ancestor| self.parents[ancestor])
-                    .all(|ancestor| objects[ancestor].enabled)
-            })
-            .and_then(|index| objects.get(index))
-            .map(|object| super::agent_panel::Selection {
-                id: &object.id,
-                name: &object.name,
-            });
+        let selected = &self.selection;
+        let parents = &self.parents;
+        let view_flags = &self.view_flags;
+        let hidden = |index: usize| view_flags.get(index).is_some_and(|flags| flags.hidden);
+        let resolve = || selection::group(objects, selected, parents, &hidden);
+        let selection = match selected.len() {
+            0 => None,
+            1 => self
+                .selected_index
+                .and_then(|index| selection::object(objects, parents, &hidden, index))
+                .map(Selection::Single),
+            count => Some(Selection::Group {
+                count,
+                resolve: &resolve,
+            }),
+        };
         let can_send = enabled && !env.transform_active;
+        let can_save_conversation = self.can_manage_saved_conversation();
         ui.add_enabled_ui(enabled, |ui| {
-            self.agent_panel.show(ui, scene, selection, can_send);
+            self.agent_panel
+                .show(ui, scene, selection, can_send, can_save_conversation);
         });
     }
 

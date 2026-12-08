@@ -3533,6 +3533,7 @@ mod tests {
                 "behavior_action_remove",
                 "behavior_runtime_state",
                 "behavior_runtime_inspect",
+                "behavior_runtime_audio_inspect",
                 "behavior_runtime_reset",
                 "behavior_runtime_play",
                 "behavior_runtime_pause",
