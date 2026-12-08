@@ -1747,7 +1747,7 @@ editor_text! {
     SurfaceSnapArmed => "Drag to a surface · Esc to cancel",
     SceneIcons => "Scene Icons",
     AnimateMaterials => "Animate Materials",
-    AnimateMaterialsHelp => "Run material shader and foliage wind time while editing. Play uses the game clock.",
+    AnimateMaterialsHelp => "Run shader time and foliage wind while editing. Play uses the game clock.",
     LabelPlaceSelectionOnGround => "Place Selection on Ground",
     GroundUnlock => "Unlock the objects before placing them on the ground.",
     GroundCannotPlace => "Cannot preserve the world transform of this object." ,
@@ -3487,7 +3487,7 @@ editor_text! {
     WindDirection => "Wind Direction",
     WindDirectionHint => "Degrees the wind blows toward: 0 is +X, 90 is +Z.",
     WindStrength => "Wind Strength",
-    WindStrengthHint => "How far plants lean, in metres per metre of height, at a Foliage Wind Response of 1. 0 is calm.",
+    WindStrengthHint => "Lean per metre of plant height at a Wind Response of 1. 0 is calm.",
     WindSpeed => "Wind Speed",
     WindSpeedHint => "Sways per second.",
     ShadowDistanceHint => "Sun shadows reach this far from the camera, in metres, and fade at the end.",
@@ -3506,7 +3506,7 @@ editor_text! {
     FoliageDrawDistance => "Draw Distance",
     FoliageDrawDistanceHint => "Plants farther than this from the camera are not drawn and cast no shadow.",
     FoliageWindResponse => "Wind Response",
-    FoliageWindResponseHint => "How far the plants sway in the scene's Wind, from 0 (still) to 1. Set the Wind in Scene Display.",
+    FoliageWindResponseHint => "How far plants sway in the Wind, from 0 (still) to 1. Wind is in Scene Display.",
 }
 
 /// The renderer also serves standalone applications. The editor supplies its own wording.
