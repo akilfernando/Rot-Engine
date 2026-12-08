@@ -50,6 +50,7 @@ mod post_extras;
 mod post_extras_probe;
 mod post_gpu;
 mod post_lens;
+mod post_volumes;
 mod primitives;
 pub mod probe_capture;
 pub mod profiler;
@@ -1602,6 +1603,9 @@ struct DrawScene<'a> {
     wind: rot_scene::wind::Wind,
     /// The post-processing to draw: the scene's, or what a running game set.
     post_process: Option<&'a rot_scene::PostProcess>,
+    /// Post Process Volumes; each view resolves them over `post_process`
+    /// for its own camera (`post_volumes::for_view`).
+    post_volumes: &'a [rot_scene::post_volume::VolumeFrame],
     /// Shapes a running game's scripts drew with `host.debug`.
     debug_shapes: Option<&'a Arc<rot_scene::debug_draw::DebugShapes>>,
 }
@@ -1630,6 +1634,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             lod_bias: 1.0,
             wind: scene.wind.unwrap_or_default(),
             post_process: scene.post_process.as_ref(),
+            post_volumes: &[],
             debug_shapes: None,
         }
     }
@@ -1667,6 +1672,7 @@ impl<'a> DrawScene<'a> {
             lod_bias: 1.0,
             wind: frame.wind(),
             post_process: frame.post_process(),
+            post_volumes: prepared.map_or(&[], rot_scene::HierarchyDraw::post_volumes),
             camera_outputs: frame.camera_outputs(),
             debug_shapes: frame.debug_shapes().filter(|shapes| !shapes.is_empty()),
             ..frame.scene().into()
@@ -3376,6 +3382,10 @@ fn render_draw_scene_to(
         // ambient colour's spare lane. Scenes without one upload nothing new.
         let mut lighting = lighting;
         material_shader::set_view_time(&mut lighting, &groups, navigation, &draw);
+        // Volumes resolve for this view only; `draw` keeps the frame's own
+        // settings so camera feeds above resolve for their own cameras.
+        let view_post = post_volumes::for_view(&draw, view);
+        let post = view_post.as_ref().or(draw.post_process);
         let callback = Arc::new(SceneCallback {
             receipt: receipt.clone(),
             groups,
@@ -3395,7 +3405,7 @@ fn render_draw_scene_to(
             reflection_probes: local_reflections::Plan::new(draw.reflection_probes, textures),
             light_probes: light_probes::Plan::new(draw.light_probes),
             fog: scene.fog,
-            post_process: draw.post_process.cloned().map(|mut post| {
+            post_process: post.cloned().map(|mut post| {
                 if !navigation.lens_effects {
                     post.depth_of_field.enabled = false;
                     post.auto_exposure.enabled = false;
@@ -3403,7 +3413,7 @@ fn render_draw_scene_to(
                 post
             }),
             post_extras: post_extras::Input::new(
-                draw.post_process,
+                post,
                 textures,
                 material_shader::view_time(navigation.shader_time, draw.shader_time),
             ),

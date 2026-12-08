@@ -89,6 +89,7 @@ pub mod navigation;
 pub mod net_sync;
 pub mod particles;
 pub mod post_effects;
+pub mod post_volume;
 pub mod quality;
 pub mod shadows;
 pub use shadows::{

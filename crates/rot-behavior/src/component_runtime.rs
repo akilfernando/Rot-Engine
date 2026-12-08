@@ -1967,6 +1967,7 @@ impl Engine {
                     | Component::AudioSource(_)
                     | Component::AudioListener
                     | Component::AudioReverbZone(_)
+                    | Component::PostProcessVolume(_)
                     | Component::ParticleSystem(_)
                     | Component::SpriteRenderer(_)
                     | Component::ReflectionProbe(_)

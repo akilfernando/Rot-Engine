@@ -384,7 +384,7 @@ pub(super) fn color_target(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use rot_scene::camera_output::RenderTextureFormat;
     use rot_scene::component_scene::{
@@ -842,5 +842,137 @@ mod tests {
         );
         assert!(target(ViewKey::Game, "relay").is_none());
         assert_eq!(pixel(&disabled, 145, 48), baseline);
+    }
+
+    /// A Post Process Volume box around the camera position `x, 0, 5`.
+    fn volume(id: &str, x: f32, weight: f32, saturation: f32) -> ObjectNode {
+        object(
+            id,
+            x,
+            5.,
+            [1.; 3],
+            Component::PostProcessVolume(saturation_volume(weight, saturation)),
+        )
+    }
+
+    pub(crate) fn saturation_volume(
+        weight: f32,
+        saturation: f32,
+    ) -> rot_scene::post_volume::PostProcessVolume {
+        use rot_scene::post_effects::{PostValue, POST_FIELDS};
+        let mut volume = rot_scene::post_volume::PostProcessVolume {
+            size: [4.; 3],
+            weight,
+            ..Default::default()
+        };
+        let index = POST_FIELDS
+            .iter()
+            .position(|field| field.path() == "grading.saturation")
+            .unwrap();
+        volume
+            .overrides
+            .set(index, Some(PostValue::Number(saturation)));
+        volume
+    }
+
+    fn volume_packet(draw: DrawScene<'_>, x: f32) -> SceneCallback {
+        let view = Mat4::look_at_rh(Vec3::new(x, 0., 5.), Vec3::new(x, 0., 0.), Vec3::Y);
+        let projection = Mat4::orthographic_rh(-2., 2., -2., 2., 0.1, 100.);
+        camera_presentation::scene_packet(
+            draw,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &NavigationOptions {
+                view_key: ViewKey::Game,
+                ..Default::default()
+            },
+            &egui::Context::default(),
+            egui::vec2(64., 64.),
+            (view, projection, projection),
+            // An orthographic camera packs a direction here, not its eye.
+            [0., 0., 1., 0.],
+            Instant::now(),
+        )
+    }
+
+    fn volume_scene(objects: Vec<ObjectNode>) -> ComponentScene {
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("volumes")).unwrap()).unwrap();
+        scene.display = rot_scene::DisplayProfile::SurfaceHdr { exposure_stops: 0. };
+        scene.post_process = Some(rot_scene::PostProcess {
+            grading: rot_scene::ColorGradingSettings {
+                contrast: 1.2,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        scene.objects.extend(objects);
+        scene
+    }
+
+    #[test]
+    fn each_view_resolves_its_own_volumes_and_none_leaves_the_scene_settings() {
+        let own = volume_scene(vec![panel("a", 0.)]);
+        let frame = ComponentDrawPlan::build_initial_frame(&own, 1, &Default::default()).unwrap();
+        let packet = volume_packet(DrawScene::from_frame(&frame), -8.);
+        assert_eq!(packet.post_process, own.post_process);
+
+        // Two split-screen views, each standing in its own volume.
+        let split = volume_scene(vec![
+            volume("grey", -8., 1., 0.),
+            volume("vivid", 8., 1., 2.),
+        ]);
+        let frame = ComponentDrawPlan::build_initial_frame(&split, 1, &Default::default()).unwrap();
+        let draw = DrawScene::from_frame(&frame);
+        assert_eq!(draw.post_volumes.len(), 2);
+        let saturation = |x| {
+            volume_packet(draw, x)
+                .post_process
+                .unwrap()
+                .grading
+                .saturation
+        };
+        assert_eq!(saturation(-8.), 0.);
+        assert_eq!(saturation(8.), 2.);
+        let outside = volume_packet(draw, 0.).post_process.unwrap();
+        assert_eq!(Some(outside), split.post_process, "between the volumes");
+        assert_eq!(
+            frame.post_process(),
+            split.post_process.as_ref(),
+            "the frame keeps its own settings"
+        );
+    }
+
+    #[test]
+    fn a_camera_feed_resolves_its_volume_once_for_its_own_camera() {
+        // The feed camera stands in a half-weight volume; the screen camera
+        // is far outside it.
+        let scene = volume_scene(vec![
+            camera("feed-camera", -8., texture_output("feed", &[])),
+            volume("half", -8., 0.5, 0.),
+            panel("monitor", 30.),
+        ]);
+        let frame = ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
+        let draw = DrawScene::from_frame(&frame);
+        let screen = volume_packet(draw, 30.);
+        assert_eq!(screen.post_process, scene.post_process);
+        let navigation = NavigationOptions {
+            view_key: ViewKey::Game,
+            ..Default::default()
+        };
+        let producers = TexturePackets::build(
+            draw,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &navigation,
+            &egui::Context::default(),
+            true,
+        )
+        .unwrap();
+        let feeds: Vec<_> = producers.scenes().collect();
+        assert_eq!(feeds.len(), 1);
+        let feed = feeds[0].post_process.as_ref().unwrap();
+        assert_eq!(feed.grading.saturation, 0.5, "half once, not a quarter");
+        assert_eq!(feed.grading.contrast, 1.2);
     }
 }
