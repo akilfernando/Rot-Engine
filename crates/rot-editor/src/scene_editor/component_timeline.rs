@@ -45,7 +45,7 @@ fn value_kind(value: &Option<TimelineEventValue>) -> Text {
     match value {
         None => Text::TimelineEventValueNone,
         Some(TimelineEventValue::Number(_)) => Text::TimelineEventValueNumber,
-        Some(TimelineEventValue::Text(_)) => Text::TimelineEventValueText,
+        Some(TimelineEventValue::Text(_)) => Text::TimelineEventValueTextKind,
     }
 }
 
@@ -67,7 +67,7 @@ fn event_value(
                 for kind in [
                     Text::TimelineEventValueNone,
                     Text::TimelineEventValueNumber,
-                    Text::TimelineEventValueText,
+                    Text::TimelineEventValueTextKind,
                 ] {
                     if ui
                         .selectable_label(value_kind(value) == kind, kind.plain())
@@ -78,7 +78,7 @@ fn event_value(
                                 Text::TimelineEventValueNumber => {
                                     Some(TimelineEventValue::Number(0.0))
                                 }
-                                Text::TimelineEventValueText => {
+                                Text::TimelineEventValueTextKind => {
                                     Some(TimelineEventValue::Text(String::new()))
                                 }
                                 _ => None,

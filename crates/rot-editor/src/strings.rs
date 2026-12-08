@@ -1597,7 +1597,7 @@ editor_text! {
     TimelineEventValue => "Event Value",
     TimelineEventValueNone => "None",
     TimelineEventValueNumber => "Number",
-    TimelineEventValueText => "Text",
+    TimelineEventValueTextKind => "Text",
     TimelineAddEvent => "Add Event",
     TimelineAddEventHelp => "Scripts on this object get on_animation_event when playback reaches it.",
     TimelineRemoveEvent => "Remove Event",
