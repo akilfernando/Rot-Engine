@@ -630,11 +630,15 @@ impl Runtime {
                         rot_scene::component_scene::Component::MeshRenderer {
                             tint,
                             cast_shadows,
+                            material,
                             ..
                         } => {
                             if let Some(ov) = overrides.meshes.get(&component.id) {
                                 if let Some(rgba) = ov.tint {
                                     *tint = rgba;
+                                }
+                                if let Some(swapped) = &ov.material {
+                                    *material = Some(swapped.clone());
                                 }
                                 if let Some(mode) = ov.cast_shadows {
                                     *cast_shadows = mode;
@@ -2507,6 +2511,8 @@ mod kinematic_tests;
 mod lua_cast_shadows_tests;
 #[cfg(test)]
 mod lua_component_tests;
+#[cfg(test)]
+mod lua_material_tests;
 #[cfg(test)]
 mod lua_net_tests;
 #[cfg(test)]

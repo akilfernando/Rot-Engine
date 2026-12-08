@@ -609,6 +609,16 @@ and erase stored placements in the [terrain guide](guide/physics.md#paint-foliag
 | `MeshRenderer:set_enabled(enabled)` | Stages the Boolean enabled flag. |
 | `MeshRenderer.cast_shadows` | `"on"`, `"off"` or `"shadows_only"`: whether the renderer casts a shadow and whether it is drawn. |
 | `MeshRenderer:set_cast_shadows(mode)` | Stages `"on"`, `"off"` or `"shadows_only"`; any other value raises `set_cast_shadows expects "on", "off" or "shadows_only"`. Applies when the tick commits; the end of Play returns the saved value. |
+| `MeshRenderer.material` | The asset ID of the material the renderer draws after the last tick, or `nil` without one. |
+| `MeshRenderer:set_material(material [, slot])` | Stages a swap to the material with that asset ID, usually an `"asset"` script property. The scene keeps a copy of every material a script property names, so Play and a built game have it; an ID it does not have raises an error naming it. `slot` may only be 1: a Mesh Renderer draws one material, and a model's other materials are on its child objects. Applies when the tick commits. |
+| `MeshRenderer:set_material_value(name, value)` | Stages a value for this renderer alone: other renderers using the material and the material file are unchanged. Names: `tint` and `emission_color` (`{r, g, b}` in `[0, 1]`), `opacity` (`[0, 1]`, Blend or Mask materials only), `emission_intensity` (`[0, 1000]`), `metallic` and `occlusion_strength` (`[0, 1]`), `roughness` (`[0, 1]`, Nonmetallic surfaces only), `normal_scale` (`[0, 2]`), `uv_tiling` and `uv_offset` (`{x, y}`), and the material's shader or graph parameters by name (a number, or a table of the parameter's 2 to 4 numbers). Other names and wrong types raise an error naming the value and what it accepts. Values stay across a swap and apply to the new material. Maps, the shader and the alpha mode cannot be changed. |
+| `MeshRenderer:material_value(name)` | The value after the last tick: this renderer's own when set, else its material's. |
+| `MeshRenderer:reset_material_values()` | Stages a return to the material's own values. |
+
+A renderer with its own values draws its own copy of its material, so it
+is no longer batched with renderers that share the material. At most
+4,096 renderers hold their own values at once. The end of Play and a scene
+load return every renderer to its saved material.
 
 ### Save data
 

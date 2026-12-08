@@ -49,6 +49,7 @@ pub use draw_frame::{
     chase_sample, draw_matrix, raise_camera_priorities, ActiveCamera, CameraBlend,
     ChaseCameraSample, ComponentDrawPlan, HierarchyDraw, LightRuntimeOverride, MeshLodRows,
     MeshRuntimeOverride, PlannedChaseCamera, PlannedLookAt, RuntimeVisualOverrides, SceneDrawFrame,
+    MAX_SCRIPT_MATERIAL_COPIES,
 };
 mod hierarchy;
 pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformRequest};
@@ -82,6 +83,7 @@ pub mod localization;
 mod material_asset;
 mod material_graph;
 mod material_instance;
+pub mod material_script;
 pub mod navigation;
 pub mod net_sync;
 pub mod particles;

@@ -440,9 +440,11 @@ impl DrawDependencies {
             _ => None,
         };
         let meshes = renderers().filter_map(|(_, geometry, _, _)| imported(geometry));
-        let materials = renderers().filter_map(|(scene, _, material, _)| {
-            material.as_ref().and_then(|id| scene.materials.get(id))
-        });
+        let materials = renderers()
+            .filter_map(|(scene, _, material, _)| {
+                material.as_ref().and_then(|id| scene.materials.get(id))
+            })
+            .chain(rot_scene::material_script::script_materials(scene));
         let mut dependencies = Self::collect(meshes, materials)?;
         dependencies.lod_meshes = renderers()
             .flat_map(|(_, _, _, lods)| lods.iter().filter_map(|level| imported(&level.geometry)))
@@ -1746,6 +1748,79 @@ mod tests {
             .unwrap()
             .texture_roles
             .is_empty());
+    }
+
+    #[test]
+    fn a_material_only_a_script_property_names_is_packaged_with_its_maps() {
+        use rot_scene::component_scene::{Component, ComponentInstance, ScriptMovement};
+        use rot_scene::{BehaviorBinding, BindingTarget};
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("swaps")).unwrap()).unwrap();
+        scene.materials.insert(
+            "damaged".into(),
+            OpaqueMaterial {
+                base_color_texture: Some("cracks".into()),
+                roughness_texture: Some("cracks-rough".into()),
+                ..Default::default()
+            },
+        );
+        scene.materials.insert(
+            "unused".into(),
+            OpaqueMaterial {
+                base_color_texture: Some("old".into()),
+                ..Default::default()
+            },
+        );
+        let mut object = rot_scene::component_scene::ObjectNode {
+            tags: Vec::new(),
+            layer: 0,
+            layer_generation: 0,
+            id: "door".into(),
+            name: "door".into(),
+            enabled: true,
+            parent: None,
+            transform: Default::default(),
+            components: Vec::new(),
+        };
+        let script = |properties| ComponentInstance {
+            id: "door-script".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: BehaviorBinding {
+                    target: BindingTarget::Object("door".into()),
+                    source_id: "src".into(),
+                    enabled: true,
+                    properties,
+                    state_defaults: Default::default(),
+                    commands: Default::default(),
+                },
+                source_kind: None,
+                movement: ScriptMovement::Ordinary,
+            },
+        };
+        object.components.push(script(Default::default()));
+        scene.objects.push(object);
+        assert!(DrawDependencies::from_components(&scene)
+            .unwrap()
+            .texture_roles
+            .is_empty());
+        scene.objects[0].components[0] = script(
+            [(
+                "damaged".to_owned(),
+                rot_scene::PropertyValue::AssetRef(Some("damaged".into())),
+            )]
+            .into(),
+        );
+        assert_eq!(
+            DrawDependencies::from_components(&scene)
+                .unwrap()
+                .texture_roles,
+            [
+                ("cracks".into(), TextureRole::BaseColor),
+                ("cracks-rough".into(), TextureRole::Roughness)
+            ]
+            .into()
+        );
     }
 
     #[test]
