@@ -46,7 +46,7 @@ Edit Canvas HUDs in Game. Canvas controls take mouse, keys and gamepad. Sculpt t
 The Visual Script editor gives behaviour without Lua. Sprites animate from sheets with a sorting order. `Editor/*.lua` adds Tools commands with an arguments dialog, Inspector buttons, shortcuts, Scene gizmos and a docked Script Panels pane. `host.net` hosts, joins, messages games or one object and loads a scene for all; Net Sync copies transforms and Animators and `host.net.spawn` creates a prefab in every game, with shared values. Games find local hosts. Project Settings and MCP edit translations. Build shows progress and its folder. `rot-editor --build` needs no window. Scenes in Build sets startup
 and order. Lua can load scenes, set time scale and carry session globals.
 Play Checks explain stale results, record Play input, replay one room load and verify Development Builds.
-Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses and cook FLAC. Script particles.
+Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses and cook FLAC. Script particles. Draw lines and trails.
 Wire animated surface colors and texture samples in Material Graph or write WGSL with its own textures and vertex movement. Performance AA preserves grading and effects.
 Preview assets. Profile frames and Lua.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces, pick component icons and orbit in Orthographic.

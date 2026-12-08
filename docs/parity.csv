@@ -417,8 +417,8 @@ Particles and effects,"Start, stop and emit from script","ParticleSystem.Play, E
 Particles and effects,Preview an effect in the editor,Scene view playback,Niagara preview,common,done,Pause and Restart in Scene
 Particles and effects,Leave trails behind particles,Trails module,Ribbon Renderer,common,done,"Trails: time, width, fade; 16 points a particle, 4,096 trailed particles a system (P5B-138)"
 Particles and effects,Spawn new particles when one dies or hits,Sub Emitters module,Event Handlers,common,none,Follow-ups row P5B-42
-Particles and effects,Draw a trail behind a moving object,Trail Renderer,,common,none,
-Particles and effects,Draw a line or beam between points,Line Renderer,Beam emitter,common,none,
+Particles and effects,Draw a trail behind a moving object,Trail Renderer,,common,done,"Trail Renderer: Time, widths, colours and blend; 64 points, one sample per tick (P5B-163)"
+Particles and effects,Draw a line or beam between points,Line Renderer,Beam emitter,common,done,"Line Renderer: 2 to 256 points, set from Lua; no texture or end caps (P5B-163)"
 Particles and effects,Project a decal onto surfaces,Decal Projector,Decal Actor,common,done,guide/look.md Project a decal
 Particles and effects,Render particles as meshes,Mesh render mode,Mesh Renderer,advanced,none,
 Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,GPU Compute Sim,advanced,none,
