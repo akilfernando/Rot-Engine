@@ -173,3 +173,42 @@ fn the_mouse_part_takes_the_same_factor() {
     assert_eq!(*value, -9.0);
     assert_eq!(frame.mouse_part("yaw"), -6.0);
 }
+
+#[test]
+fn a_saved_rebinding_keeps_the_interaction_and_resets_when_it_changes() {
+    let authored = map(json!({
+        "charge": {"kind":{"type":"button","keys":["e"]},"interaction":{"type":"hold","seconds":0.5}}
+    }));
+    let bindings = SessionBindings::new(authored.clone());
+    let change = bindings
+        .propose(
+            &CaptureTarget {
+                action: "charge".into(),
+                slot: 1,
+            },
+            BindingSource::Key(InputKey::Q),
+        )
+        .unwrap();
+    let saved = change.bindings.saved_override("charge").unwrap();
+    // Restored onto the same authored action: the new key, same interaction.
+    let mut restored = SessionBindings::new(authored.clone());
+    restored.restore_override("charge", saved.clone());
+    assert_eq!(
+        restored.sources("charge").unwrap(),
+        [BindingSource::Key(InputKey::Q)]
+    );
+    assert_eq!(
+        restored.actions()["charge"].interaction,
+        authored["charge"].interaction
+    );
+    // The author changed the interaction: the saved rebinding is dropped.
+    let mut changed = authored;
+    changed.get_mut("charge").unwrap().interaction =
+        Some(ActionInteraction::new(InteractionKind::Tap));
+    let mut reset = SessionBindings::new(changed);
+    reset.restore_override("charge", saved);
+    assert_eq!(
+        reset.sources("charge").unwrap(),
+        [BindingSource::Key(InputKey::E)]
+    );
+}

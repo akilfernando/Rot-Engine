@@ -59,6 +59,9 @@
                         "left": ["a", "arrow_left"], "right": ["d", "arrow_right"], "stick": "left"}},
       "jump": {"label": "Jump", "set": "walk",
                "kind": {"type": "button", "keys": ["space"], "gamepad_buttons": ["south"]}},
+      "dash": {"label": "Dash", "set": "walk",
+               "kind": {"type": "button", "keys": ["e"], "gamepad_buttons": ["west"]},
+               "interaction": {"type": "hold", "seconds": 0.5}},
       "confirm": {"label": "Confirm", "set": "menu",
                   "kind": {"type": "button", "keys": ["space", "enter"], "gamepad_buttons": ["south"]}}
     },

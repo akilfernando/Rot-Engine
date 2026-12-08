@@ -3,12 +3,15 @@ use crate::strings::Text;
 use eframe::egui;
 use rot_scene::component_scene::ComponentSession;
 use rot_scene::input::{
-    validate_action_map, ActionDefinition, ActionInteraction, ActionProcessors, ActionKind, ActionMap, GamepadAxis, GamepadButton,
-    GamepadEvent, GamepadFrame, InputKey, MouseAxis, MouseButton, AXIS_CAPTURE_THRESHOLD,
+    validate_action_map, ActionDefinition, ActionInteraction, ActionKind, ActionMap,
+    ActionProcessors, GamepadAxis, GamepadButton, GamepadEvent, GamepadFrame, InputKey, MouseAxis,
+    MouseButton, AXIS_CAPTURE_THRESHOLD,
 };
 use rot_scene::{SceneError, Session};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+mod options;
 
 pub(super) trait ActionDocument {
     fn action_scene_id(&self) -> &str;
@@ -1144,6 +1147,11 @@ impl InputUi {
                                 gamepad_buttons: vec![],
                             },
                         };
+                        options::keep_applicable(
+                            &draft.kind,
+                            &mut draft.interaction,
+                            &mut draft.processors,
+                        );
                         changed = true;
                     }
                     let mut rows = Vec::new();
@@ -1282,6 +1290,18 @@ impl InputUi {
                                 }
                             }
                         }
+                    }
+                    if session.supports_mouse() {
+                        let (row_changed, row_ids) = options::rows(
+                            ui,
+                            &draft.kind,
+                            &mut draft.interaction,
+                            &mut draft.processors,
+                            admit,
+                            &mut selected,
+                        );
+                        changed |= row_changed;
+                        owned_ids.extend(row_ids);
                     }
                     for row in rows {
                         owned_ids.extend(row.ids);
@@ -2550,6 +2570,67 @@ mod tests {
                 gamepad_buttons: vec![],
             }
         );
+    }
+
+    #[test]
+    fn action_draft_carries_an_interaction_and_drops_what_a_new_kind_cannot_use() {
+        use rot_scene::input::InteractionKind;
+        let mut session = Session::new(rot_scene::Scene::demo()).unwrap();
+        let charge = ActionDefinition {
+            kind: ActionKind::Button {
+                keys: vec![InputKey::E],
+                mouse_buttons: vec![],
+                gamepad_buttons: vec![],
+            },
+            interaction: Some(ActionInteraction::new(InteractionKind::Hold)),
+            ..Default::default()
+        };
+        session
+            .set_action(0, "charge", Some(charge.clone()))
+            .unwrap();
+        let mut draft = Draft::new(&session, Some("charge"), ActionKind::default()).unwrap();
+        assert_eq!(draft.interaction, charge.interaction);
+        assert_eq!(
+            draft.interaction.unwrap().seconds,
+            0.4,
+            "Hold starts at 0.4 s"
+        );
+        // Recovery storage keeps it, and drafts saved before it still load.
+        let text = serde_json::to_value(&draft).unwrap();
+        assert_eq!(text["interaction"]["type"], "hold");
+        let recovered: Draft = serde_json::from_value(text.clone()).unwrap();
+        assert_eq!(recovered, draft);
+        let mut old = text;
+        old.as_object_mut().unwrap().remove("interaction");
+        assert_eq!(
+            serde_json::from_value::<Draft>(old).unwrap().interaction,
+            None
+        );
+        let Ok(Edit::Set { definition, .. }) = draft.edit(&session) else {
+            panic!("the draft applies");
+        };
+        assert_eq!(definition, charge);
+        // A Button turned into an Axis loses its interaction; an Axis turned
+        // into a Button loses its processors; 1D loses invert_y.
+        draft.kind = axis2d();
+        draft.processors.invert_y = true;
+        draft.processors.scale = 2.0;
+        options::keep_applicable(&draft.kind, &mut draft.interaction, &mut draft.processors);
+        assert_eq!(draft.interaction, None);
+        assert!(draft.processors.invert_y);
+        draft.kind = unbound(&ActionKind::Axis1d {
+            negative: vec![],
+            positive: vec![],
+            mouse: None,
+            gamepad: None,
+            sensitivity: 1.0,
+        });
+        options::keep_applicable(&draft.kind, &mut draft.interaction, &mut draft.processors);
+        assert!(!draft.processors.invert_y && draft.processors.scale == 2.0);
+        assert!(draft.edit(&session).is_ok());
+        draft.kind = ActionKind::default();
+        options::keep_applicable(&draft.kind, &mut draft.interaction, &mut draft.processors);
+        assert!(draft.processors.is_default());
     }
 
     #[test]

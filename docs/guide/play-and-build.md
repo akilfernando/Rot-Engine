@@ -261,6 +261,25 @@ stays at rest until it is released, so switching never makes a press or a
 release that did not happen. Actions in no set are always on, and every
 scene starts with all sets on.
 
+A Button's **Interaction** decides when scripts see it trigger:
+**Press** (the default), **Hold**, **Tap** or **Double Tap**, each with
+its time (**Hold Time**, **Tap Time**, **Double Tap Time**). A Hold
+triggers once the button has been down for its time, a Tap at a release
+within its time, and a Double Tap at a second press within its time of the
+first. Read it with `host.button(id).triggered`, which is true for one
+tick, or the Visual Script **Button Triggered** event;
+`host.button(id).progress` runs from 0 to 1 while a Hold charges. The
+times count real ticks, so a Hold also completes at time scale 0. A hold
+cut off by Pause, a loss of focus or its control set turning off never
+triggers. `held`, `pressed` and `released` are unchanged.
+
+An Axis or 2D Axis can be reshaped for scripts: **Invert** (for a 2D
+Axis, **Invert X** and **Invert Y**) flips the value, **Scale** multiplies
+it, mouse movement included, and **Dead Zone** with **Override** ticked
+replaces the project's dead zone for this action's gamepad stick or axis.
+Recorded input and Play Checks keep the values the devices gave; the
+shaping applies when the game reads them.
+
 A script can rumble the first controller with
 `host.gamepad_rumble(low, high, seconds)`, where the two strengths run from
 0 to 1 and a rumble lasts at most 5 seconds. It stops at Pause, Stop, a
@@ -268,9 +287,10 @@ scene change and when the game window loses focus. Rumble plays in built
 games; the editor's Play view does not rumble.
 
 The [Input Modes sample](../../examples/content/input-modes/walk.scene.json)
-uses all four: a 2D Axis to walk, Space to jump with a short rumble, the
-raw M key to open a menu, and `walk` and `menu` control sets so the Space
-press that closes the menu is not a jump.
+uses all of these: a 2D Axis to walk, Space to jump with a short rumble,
+E held for half a second to dash, the raw M key to open a menu, and `walk`
+and `menu` control sets so the Space press that closes the menu is not a
+jump.
 
 A script can also read any key directly, bound to an action or not, with
 `host.key_down(name)`, `host.key_pressed(name)` and
@@ -294,8 +314,12 @@ the check after changing those settings. Add an **Object Enabled** assertion
 to check an object's final enabled flag, including changes made by Lua.
 A game can add persistent
 rebinding with `host.capture_binding(action, slot)`. Use
-`host.bindings(action)` to show the current controls and
-`host.reset_bindings()` to restore the authored controls.
+`host.bindings(action)` for the current controls,
+`host.binding_names(action)` for their names to show (such as `Space` or
+`Gamepad South`, in English) and `host.reset_bindings()` to restore the
+authored controls. A player's saved rebinding of an action applies only
+while the action is as it was authored, so changing an action's
+interaction or processors resets a player's saved rebinding of it.
 
 In Play, click the **Game** image or use **Window → Focus Game Controls**.
 A script can grab and hide the cursor while Game has input. Press **Esc**

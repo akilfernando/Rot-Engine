@@ -439,3 +439,8 @@ Game view and Play,not verified,"Frame Debugger and visible-pane capture with a 
 Game view and Play,not verified,"Mute Audio heard through a live audio device during Play; checked with the offline output and the Play worker flag only",P5B-158,small,open
 Profiling and debugging,not verified,"Frame-time budgets are checked only by GPU probes on the shared laptop; a quiet-machine release benchmark with a recorded baseline is missing",BACKLOG inbox,package,open
 Build and platforms,left out,Hosted CI: try Swatinem/rust-cache or a slimmer target cache,BACKLOG inbox,small,open
+Input,not verified,"Hold, Tap, Double Tap and processors were proved with supplied frames and the native accumulator in tests, not a real keyboard, stick or a human walkthrough",P5B-164,user,open
+Input,not verified,"The legacy flat step path (a runtime with no component world) gets neither processors nor interactions; whether a creator can still reach it was not checked",P5B-164,small,open
+Input,flaw,"At time scale 0 on_update stops, so a Hold that completes then is seen only by unscaled coroutines and Canvas events; its one-tick triggered is gone when updates resume",P5B-164,small,open
+Input,left out,"Project Settings action list shows no summary of an action's interaction or processors; Dead Zone Override starts at 0.15, not the project's current value",P5B-164,small,open
+Input,not verified,"behavior_action_set with interaction and processors was not tried from a real AI client (claude -p); only the editor command path and adapter validator were tested",P5B-164,small,open

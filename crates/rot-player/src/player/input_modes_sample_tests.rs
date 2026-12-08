@@ -139,3 +139,30 @@ fn input_modes_sample_walks_jumps_opens_the_menu_and_replays_the_same() {
     let read: Vec<ActionFrame> = serde_json::from_str(&written).unwrap();
     assert_eq!(replay(&read).0, path);
 }
+
+#[test]
+fn input_modes_sample_dashes_once_after_a_half_second_hold() {
+    // Tick 1 settles the sets. E goes down at tick 2 and is held to tick 61;
+    // a short press at tick 70 is too brief to dash.
+    let mut frames = vec![json!({})];
+    frames.push(json!({"dash": button(true, true, false)}));
+    frames.extend(std::iter::repeat_n(
+        json!({"dash": button(true, false, false)}),
+        59,
+    ));
+    frames.push(json!({"dash": button(false, false, true)}));
+    frames.extend(std::iter::repeat_n(json!({}), 7));
+    frames.push(json!({"dash": button(true, true, false)}));
+    frames.push(json!({"dash": button(false, false, true)}));
+    let frames: Vec<ActionFrame> = frames
+        .into_iter()
+        .map(|frame| serde_json::from_value(frame).unwrap())
+        .collect();
+    let (path, _) = replay(&frames);
+    let x: Vec<f32> = path.iter().map(|position| position[0]).collect();
+    // Half a second is 30 ticks after the press: the dash lands at tick 32.
+    assert_eq!(x[30], 0.0, "{x:?}");
+    assert_eq!(x[31], 1.0, "{x:?}");
+    assert_eq!(*x.last().unwrap(), 1.0, "one dash: {x:?}");
+    assert_eq!(replay(&frames).0, path);
+}
