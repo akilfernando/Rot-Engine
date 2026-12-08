@@ -166,7 +166,7 @@ impl ViewResources {
         let post = post_gpu::PostGpu::new_view(device, &shared.post_shared);
         let camera = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("scene camera"),
-            size: 80,
+            size: 96,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });

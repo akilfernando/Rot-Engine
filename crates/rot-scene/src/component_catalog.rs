@@ -363,7 +363,9 @@ pub fn catalog() -> Value {
         "foliage": {
             "geometry": optional("object", json!({"type":"cube"}), "Same geometry as Mesh Renderer. An imported mesh must be ready in Assets."),
             "material": optional("ID or null", Value::Null, "Existing scene material for the prototype."),
-            "placements": optional("array", json!([]), "Local [x,y,z,yaw,scale] tuples, with yaw in radians and positive uniform scale. Up to 200000 placements across a scene. Use scene_components_edit stamp_foliage on an enabled group beneath terrain and scene_components_inspect with placements_offset to page the result. Replacing a Foliage component without this field preserves the placements.")
+            "placements": optional("array", json!([]), "Local [x,y,z,yaw,scale] tuples, with yaw in radians and positive uniform scale. Up to 200000 placements across a scene. Use scene_components_edit stamp_foliage on an enabled group beneath terrain and scene_components_inspect with placements_offset to page the result. Replacing a Foliage component without this field preserves the placements."),
+            "draw_distance": optional("number or null", Value::Null, "Metres from the camera, 1..100000. Plants beyond it are not drawn and cast no shadow; over its last quarter they thin out and shrink. Omit to draw every plant."),
+            "wind_response": optional("number", 0, "0..1. How far the plants sway in the scene's wind, by height above each plant's base. 0 does not move.")
         },
         "mesh_renderer": {
             "geometry": required("object", "{type:cube}, {type:primitive, shape:sphere|capsule|triangular_prism|cylinder|plane}, or {type:imported, asset:mesh ID}"),
@@ -679,6 +681,8 @@ mod tests {
             )
             .unwrap()])
             .unwrap(),
+            draw_distance: Some(60.0),
+            wind_response: 0.4,
         });
         let ai = Component::AiController(crate::ai_controller::AiController {
             entry: "patrol".into(),

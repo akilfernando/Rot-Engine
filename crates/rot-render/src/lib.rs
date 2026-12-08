@@ -17,6 +17,10 @@ mod decal_shader_tests;
 #[cfg(test)]
 mod display_probe;
 mod editor_grid;
+mod foliage_cull;
+#[cfg(test)]
+mod foliage_probe;
+mod foliage_wind;
 pub mod frame_debugger;
 mod frustum;
 #[cfg(test)]
@@ -1557,7 +1561,7 @@ struct DrawScene<'a> {
     lod_rows: Option<&'a rot_scene::MeshLodRows>,
     /// Rows that do not cast a shadow or are not drawn; none at defaults.
     shadow_rows: Option<&'a rot_scene::ShadowCastRows>,
-    foliage: &'a [rot_scene::foliage::Placements],
+    foliage: &'a [rot_scene::foliage::FoliageRow],
     /// Meshes built from components, read before `meshes` by mesh ID.
     generated: &'a rot_scene::tilemap::GeneratedMeshes,
     particles: Option<&'a Arc<rot_scene::particles::ParticleFrame>>,
@@ -1571,6 +1575,8 @@ struct DrawScene<'a> {
     shader_time: f32,
     /// Multiplies a mesh's height on screen before its LOD level is chosen.
     lod_bias: f32,
+    /// The wind Foliage with a Wind Response sways in.
+    wind: rot_scene::wind::Wind,
     /// The post-processing to draw: the scene's, or what a running game set.
     post_process: Option<&'a rot_scene::PostProcess>,
     /// Shapes a running game's scripts drew with `host.debug`.
@@ -1599,6 +1605,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             excluded_objects: &[],
             shader_time: 0.0,
             lod_bias: 1.0,
+            wind: scene.wind.unwrap_or_default(),
             post_process: scene.post_process.as_ref(),
             debug_shapes: None,
         }
@@ -1635,6 +1642,7 @@ impl<'a> DrawScene<'a> {
             sprites: frame.sprites().map(Arc::as_ref),
             shader_time: frame.shader_time(),
             lod_bias: 1.0,
+            wind: frame.wind(),
             post_process: frame.post_process(),
             camera_outputs: frame.camera_outputs(),
             debug_shapes: frame.debug_shapes().filter(|shapes| !shapes.is_empty()),
@@ -1685,8 +1693,67 @@ impl<'a> DrawScene<'a> {
 
     fn foliage_groups(
         self,
-    ) -> impl Iterator<Item = ((&'a Object, Mat4), &'a rot_scene::foliage::Placements)> {
+    ) -> impl Iterator<Item = ((&'a Object, Mat4), &'a rot_scene::foliage::FoliageRow)> {
         self.objects().skip(self.first_foliage()).zip(self.foliage)
+    }
+
+    /// The plants each foliage group draws in one view: `None` for a group
+    /// without a Draw Distance, which draws every plant in order as before.
+    fn foliage_selections(
+        self,
+        meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+        view: &foliage_cull::FoliageView,
+    ) -> Vec<Option<Vec<(u32, f32)>>> {
+        self.foliage_groups()
+            .map(|((object, world), row)| {
+                row.draw_distance?;
+                let local = self
+                    .mesh(object, meshes)
+                    .and_then(|mesh| frustum::mesh_local_bounds(mesh))
+                    .or_else(|| {
+                        object
+                            .mesh
+                            .is_none()
+                            .then_some(object.primitive)
+                            .flatten()
+                            .map(primitives::builtin_bounds)
+                    })
+                    .unwrap_or(primitives::CUBE_BOUNDS);
+                foliage_cull::select(row, world, local, view)
+            })
+            .collect()
+    }
+
+    /// Ordinary rows, then the foliage plants `selections` keeps.
+    fn instanced_objects_selected<'s>(
+        self,
+        selections: &'s [Option<Vec<(u32, f32)>>],
+    ) -> impl Iterator<Item = (usize, (&'a Object, Mat4))> + use<'a, 's> {
+        let first = self.first_foliage();
+        self.ordinary_objects()
+            .enumerate()
+            .chain(self.foliage_groups().enumerate().flat_map(
+                move |(group, ((object, world), row))| {
+                    let placements = row.placements.as_slice();
+                    let chosen = selections.get(group).and_then(Option::as_deref);
+                    let count = chosen.map_or(placements.len(), <[_]>::len);
+                    (0..count).map(move |k| {
+                        let matrix = match chosen {
+                            None => world * placements[k].matrix(),
+                            Some(chosen) => {
+                                let (index, scale) = chosen[k];
+                                let matrix = placements[index as usize].matrix();
+                                if scale == 1.0 {
+                                    world * matrix
+                                } else {
+                                    world * matrix * Mat4::from_scale(Vec3::splat(scale))
+                                }
+                            }
+                        };
+                        (first + group, (object, matrix))
+                    })
+                },
+            ))
     }
 
     fn instanced_objects(self) -> impl Iterator<Item = (usize, (&'a Object, Mat4))> {
@@ -1705,8 +1772,8 @@ impl<'a> DrawScene<'a> {
                 self.foliage_groups()
                     .enumerate()
                     .filter(move |(group, ((object, _), _))| include(first + *group, object))
-                    .flat_map(move |(group, ((object, world), placements))| {
-                        placements.as_slice().iter().map(move |placement| {
+                    .flat_map(move |(group, ((object, world), row))| {
+                        row.placements.as_slice().iter().map(move |placement| {
                             (first + group, (object, world * placement.matrix()))
                         })
                     }),
@@ -1720,7 +1787,8 @@ impl<'a> DrawScene<'a> {
     ) -> impl Iterator<Item = DVec3> + use<'a, F> {
         self.foliage_groups()
             .filter(move |((object, _), _)| include(object))
-            .flat_map(move |((object, world), placements)| {
+            .flat_map(move |((object, world), row)| {
+                let placements = &row.placements;
                 let (center, extents) = object_mesh(object, meshes)
                     .and_then(|mesh| frustum::mesh_local_bounds(mesh))
                     .unwrap_or(primitives::CUBE_BOUNDS);
@@ -3328,6 +3396,10 @@ fn render_draw_scene_to(
             debug_lines: debug_lines::with_pieces(draw.debug_shapes),
             quality: navigation.quality,
             shadow_distance: scene.shadow_distance,
+            wind: foliage_wind::uniform(
+                draw.wind,
+                material_shader::view_time(navigation.shader_time, draw.shader_time),
+            ),
         });
         let callback = if let Some(producers) = producers {
             render_views::RegisteredCallback::TexturedScene(callback, Arc::new(producers))
@@ -3480,7 +3552,28 @@ fn build_draw_groups<const CAPTURE: bool>(
     camera_eye_mode: [f32; 4],
     shadow_enabled: bool,
 ) -> PreparedDraws {
-    if draw.foliage.is_empty() {
+    if draw.foliage.iter().any(|row| row.draw_distance.is_some()) {
+        let mut view = foliage_cull::FoliageView::new(
+            view_projection,
+            camera_eye_mode,
+            shadow_enabled,
+            draw.lod_bias,
+        );
+        view.wind_strength = draw.wind.strength;
+        let selections = draw.foliage_selections(meshes, &view);
+        build_draw_groups_for_rows::<CAPTURE>(
+            draw,
+            scene,
+            meshes,
+            textures,
+            selected,
+            selection_feedback,
+            view_projection,
+            camera_eye_mode,
+            shadow_enabled,
+            draw.instanced_objects_selected(&selections),
+        )
+    } else if draw.foliage.is_empty() {
         build_draw_groups_for_rows::<CAPTURE>(
             draw,
             scene,
@@ -3571,6 +3664,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     type JointBoundsCache<'a> = BTreeMap<&'a str, Option<Vec<Option<(Vec3, Vec3)>>>>;
     let mut mesh_joint_bounds: JointBoundsCache<'_> = BTreeMap::new();
     let mut culled_objects = 0usize;
+    let first_foliage = draw.first_foliage();
     let mut grouped = BTreeMap::new();
     let mut source_groups = CAPTURE.then(BTreeMap::new);
     let mut source_order = CAPTURE.then(Vec::new);
@@ -3815,11 +3909,15 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             .and_then(|id| scene.materials.get(id));
         let alpha_mode = material.map_or(rot_scene::AlphaMode::Opaque, |m| m.alpha_mode);
         let mut occluder_extent = 0.;
-        let visible = frustum.as_ref().is_none_or(|frustum| {
-            let (world_center, world_extents) = if let Some(skinned) = skinned_aabb {
-                skinned
-            } else {
-                let local_bounds = match (lod_bounds, key, mesh, primitive) {
+        // A Foliage plant with a Wind Response: it sways in the vertex stage.
+        let sway = order_idx
+            .checked_sub(first_foliage)
+            .and_then(|group| draw.foliage.get(group))
+            .map(|row| row.wind_response)
+            .filter(|response| *response > 0.0);
+        let local_bounds =
+            (skinned_aabb.is_none() && (frustum.is_some() || sway.is_some())).then(|| {
+                match (lod_bounds, key, mesh, primitive) {
                     (Some([lo, hi]), _, _, _) => ((lo + hi) * 0.5, (hi - lo) * 0.5),
                     (_, Some(id), Some(mesh), _) => mesh_bounds
                         .entry(id)
@@ -3827,8 +3925,21 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                         .unwrap_or(primitives::CUBE_BOUNDS),
                     (_, _, _, Some(primitive)) => primitives::builtin_bounds(primitive),
                     _ => primitives::CUBE_BOUNDS,
-                };
-                frustum::world_aabb(matrix, local_bounds.0, local_bounds.1)
+                }
+            });
+        let visible = frustum.as_ref().is_none_or(|frustum| {
+            let (world_center, world_extents) = match (skinned_aabb, local_bounds) {
+                (Some(skinned), _) => skinned,
+                (None, Some(local_bounds)) => {
+                    let (center, mut extents) =
+                        frustum::world_aabb(matrix, local_bounds.0, local_bounds.1);
+                    if let Some(response) = sway {
+                        let lean = foliage_wind::reach(draw.wind, response, 2.0 * extents.y);
+                        extents += Vec3::new(lean, 0.0, lean);
+                    }
+                    (center, extents)
+                }
+                (None, None) => unreachable!("local bounds are found when culling"),
             };
             let visible = frustum.intersects_aabb(world_center, world_extents);
             if let Some(depth) = occluder_view.filter(|_| {
@@ -3875,6 +3986,9 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             base_color,
             is_selected,
         );
+        if let (Some(response), Some((center, extents))) = (sway, local_bounds) {
+            instance.color = foliage_wind::tag(response, center.y - extents.y);
+        }
         let sprite = draw
             .sprites
             .and_then(|sprites| sprites.get(object.material.as_deref()?));
@@ -4691,7 +4805,7 @@ impl SharedResources {
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(80),
+                        min_binding_size: wgpu::BufferSize::new(96),
                     },
                     count: None,
                 },
@@ -5564,6 +5678,8 @@ struct SceneCallback {
     debug_lines: Option<Arc<rot_scene::debug_draw::DebugShapes>>,
     /// The scene's Shadow Distance in metres; None keeps the automatic reach.
     shadow_distance: Option<f32>,
+    /// The wind Foliage sways in now (`foliage_wind::uniform`).
+    wind: [f32; 4],
 }
 impl SceneCallback {
     /// What the view draws, by identity: each group's material binding,
@@ -5957,6 +6073,7 @@ impl SceneCallback {
             64,
             bytemuck::cast_slice(&self.camera_eye_mode),
         );
+        queue.write_buffer(&view.camera, 80, bytemuck::cast_slice(&self.wind));
         let lighting_uploaded = view.lighting.prepare(queue, &self.lighting.uniform);
         let local_bind_changed = if local_probes {
             let slots = ibl_gpu::IblGpu::prepare_local_maps(
@@ -6139,6 +6256,7 @@ impl SceneCallback {
                 context: &self.context,
                 timestamps: timing.map(|t| &t.queries),
                 shader_time: self.lighting.uniform.ambient[3],
+                wind: self.wind,
                 max_sun_size: self.quality.shadow_resolution,
                 reach: self.shadow_distance,
             },
@@ -7356,10 +7474,11 @@ mod tests {
         else {
             panic!("surface camera is a struct")
         };
-        assert_eq!(*span, 80);
+        // The view-projection, the eye and the wind Foliage sways in.
+        assert_eq!(*span, 96);
         assert_eq!(
             members.iter().map(|m| m.offset).collect::<Vec<_>>(),
-            [0, 64]
+            [0, 64, 80]
         );
         let camera = Camera::fit(&Scene::demo(), &BTreeMap::new(), 1.0).unwrap();
         let eye = camera.eye_mode();

@@ -117,6 +117,9 @@ pub struct ComponentScene {
     /// automatic reach.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadow_distance: Option<f32>,
+    /// The scene's Wind for Foliage with a Wind Response. None is calm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wind: Option<crate::wind::Wind>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -659,6 +662,9 @@ impl ComponentScene {
         validate_action_map(&self.actions)?;
         self.hud.validate()?;
         crate::shadows::validate_shadow_distance(self.shadow_distance)?;
+        if let Some(wind) = &self.wind {
+            wind.validate()?;
+        }
         if let Some(gravity) = self.gravity {
             if !gravity
                 .iter()
@@ -763,6 +769,7 @@ impl ComponentScene {
                             )));
                         }
                         has_foliage = true;
+                        foliage.validate_settings()?;
                         self.validate_render_resources(
                             &component.id,
                             &foliage.geometry,
@@ -1372,6 +1379,7 @@ impl ComponentScene {
             gameplay_camera,
             gravity: None,
             shadow_distance: None,
+            wind: None,
         };
         converted.validate()?;
         Ok(converted)
@@ -4618,6 +4626,7 @@ mod tests {
             gameplay_camera: None,
             gravity: None,
             shadow_distance: None,
+            wind: None,
         };
         let mut bytes = Vec::new();
         scene.write_json(&mut bytes).unwrap();
@@ -4691,6 +4700,7 @@ mod tests {
             gameplay_camera: None,
             gravity: None,
             shadow_distance: None,
+            wind: None,
         };
         let mut bytes = Vec::new();
         scene.write_json(&mut bytes).unwrap();

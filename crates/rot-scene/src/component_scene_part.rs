@@ -120,6 +120,7 @@ pub fn scene_part_document(
         gameplay_camera: None,
         gravity: None,
         shadow_distance: None,
+        wind: None,
     };
     PrefabSource::validate_document(&document)
         .map_err(|error| SceneError::Invalid(format!("Scene {file}: {error}")))?;

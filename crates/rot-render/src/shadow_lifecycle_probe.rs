@@ -174,6 +174,7 @@ impl Probe {
                         context,
                         timestamps: None,
                         shader_time: 0.0,
+                        wind: [0.0; 4],
                         max_sun_size: None,
                         reach: None,
                     },
@@ -611,6 +612,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
         debug_lines: None,
         quality: Default::default(),
         shadow_distance: None,
+        wind: [0.0; 4],
     };
     let second = SceneCallback {
         particles: None,
@@ -645,6 +647,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
         debug_lines: None,
         quality: Default::default(),
         shadow_distance: None,
+        wind: [0.0; 4],
     };
     let screen = egui_wgpu::ScreenDescriptor {
         size_in_pixels: [SIZE, SIZE],
@@ -1113,6 +1116,7 @@ fn verify_asset_submission_backpressure(
             debug_lines: None,
             quality: Default::default(),
             shadow_distance: None,
+            wind: [0.0; 4],
         }
     };
     let mut a = make_callback(1., [255, 0, 0, 255], 64.);

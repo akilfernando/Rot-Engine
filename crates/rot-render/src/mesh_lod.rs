@@ -232,6 +232,7 @@ pub(super) fn verify_vulkan(device: &wgpu::Device, queue: &wgpu::Queue) {
             debug_lines: None,
             quality: Default::default(),
             shadow_distance: None,
+            wind: [0.0; 4],
         };
         let pixels = selection_probe::render(device, queue, &mut resources, &callback, COLOR);
         let sample = |point: Vec3| {

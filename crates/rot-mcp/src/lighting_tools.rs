@@ -137,6 +137,16 @@ fn shape(field: &str) -> Value {
             "minimum":rot_scene::SHADOW_DISTANCE_RANGE.start(),
             "maximum":rot_scene::SHADOW_DISTANCE_RANGE.end(),
             "description":"How far Sun shadows reach from the camera in metres, fading over the last tenth; null for the automatic reach."}),
+        "wind" => json!({"anyOf":[
+            {"type":"object","additionalProperties":false,"properties":{
+                "direction":{"type":"number","minimum":-rot_scene::wind::MAX_DIRECTION,"maximum":rot_scene::wind::MAX_DIRECTION,
+                    "description":"Degrees the wind blows toward: 0 is +X, 90 is +Z. Default 0."},
+                "strength":{"type":"number","minimum":0,"maximum":rot_scene::wind::MAX_STRENGTH,
+                    "description":"Metres of lean per metre of plant height at Wind Response 1. Default 0 (calm)."},
+                "speed":{"type":"number","minimum":0,"maximum":rot_scene::wind::MAX_SPEED,
+                    "description":"Sways per second. Default 1."}}},
+            {"type":"null"}],
+            "description":"Scene wind that sways Foliage with a Wind Response, or null for calm."}),
         _ => unreachable!("fixed lighting tool field"),
     }
 }
@@ -160,6 +170,7 @@ pub fn list() -> Vec<Value> {
                     "post_process",
                     "screen_color",
                     "shadow_distance",
+                    "wind",
                 ]
                 .map(|field| (field.into(), shape(field))),
             );
@@ -172,7 +183,8 @@ pub fn list() -> Vec<Value> {
                 {"required":["fog"]},
                 {"required":["post_process"]},
                 {"required":["screen_color"]},
-                {"required":["shadow_distance"]}
+                {"required":["shadow_distance"]},
+                {"required":["wind"]}
             ]);
             json!({"name":name,"description":description,
                 "inputSchema":schema,
@@ -335,6 +347,7 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
         && !args.contains_key("post_process")
         && !args.contains_key("screen_color")
         && !args.contains_key("shadow_distance")
+        && !args.contains_key("wind")
     {
         return false;
     }
@@ -350,6 +363,7 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
             "post_process",
             "screen_color",
             "shadow_distance",
+            "wind",
         ],
     ) && args.iter().all(|(field, value)| match field.as_str() {
         "expected_revision" => super::canonical_u64(value),
@@ -382,6 +396,11 @@ pub fn valid(name: &str, arguments: &Value) -> bool {
                 })
         }
         "post_process" => valid_post_process(value),
+        "wind" => {
+            value.is_null()
+                || serde_json::from_value::<rot_scene::wind::Wind>(value.clone())
+                    .is_ok_and(|wind| wind.validate().is_ok())
+        }
         "screen_color" => {
             value.is_null()
                 || value

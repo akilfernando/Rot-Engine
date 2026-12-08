@@ -421,3 +421,8 @@ Networking,not verified,"Sync Animator: the checkbox was seen and toggled by inj
 Networking,left out,"Sync Animator sends one state machine Animator per object, no single-clip Animator, IK targets or Root Motion",P5B-154,package,open
 Networking,not verified,"No real AI client set Sync Animator through scene_components_edit; only the catalog row is checked",P5B-154,small,open
 Networking,flaw,"Any game may send_to any synced object; there is no owner-only or host-only option like Unity's RequireOwnership",P5B-154,small,open
+"Terrain, foliage, water",flaw,"Swaying plants keep their rest normals, so lighting does not follow the lean",P5B-155,small,open
+"Terrain, foliage, water",not verified,"Swaying shadows share the vertex code with the drawn plants but no GPU probe reads a moving shadow",P5B-155,small,open
+"Terrain, foliage, water",not verified,"Foliage draw preparation was not timed in release before and after the wind tag and quality scaling",P5B-155,small,open
+"Terrain, foliage, water",left out,"Picking and box selection ignore Draw Distance and wind: a hidden or leaning plant is picked at its rest place",P5B-155,small,open
+"Terrain, foliage, water",left out,"The Scene view sways plants only with Animate Materials ticked; Play always does",P5B-155,small,open

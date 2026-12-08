@@ -1106,6 +1106,7 @@ impl PrefabSource {
             gameplay_camera: None,
             gravity: None,
             shadow_distance: None,
+            wind: None,
         })
     }
 

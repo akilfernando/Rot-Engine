@@ -373,6 +373,7 @@ impl Clipboard {
             objects: self.objects.clone(),
             materials: self.materials.clone(),
             shadow_distance: None,
+            wind: None,
         }
         .validate()
         .map_err(|e| e.to_string())?;

@@ -35,6 +35,7 @@ pub(super) fn empty_component_scene(id: &str) -> ComponentScene {
         gameplay_camera: None,
         gravity: None,
         shadow_distance: None,
+        wind: None,
     }
 }
 
@@ -4523,6 +4524,8 @@ mod quality_tests;
 mod camera_view_tests;
 #[path = "lua_component_post_tests.rs"]
 mod post_tests;
+#[path = "lua_component_wind_tests.rs"]
+mod wind_tests;
 
 #[path = "lua_camera_shake_tests.rs"]
 mod camera_shake_tests;

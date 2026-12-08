@@ -325,6 +325,8 @@ pub(super) struct Request<'a> {
     pub timestamps: Option<&'a wgpu::QuerySet>,
     /// The seconds of Play the frame's material shaders see.
     pub shader_time: f32,
+    /// The wind Foliage sways in now (`foliage_wind::uniform`).
+    pub wind: [f32; 4],
     /// The largest Sun shadow map the player's quality level allows.
     pub max_sun_size: Option<u32>,
     /// The scene's Shadow Distance in metres; None keeps the automatic reach.
@@ -405,6 +407,8 @@ pub(super) struct ShadowGpu {
     uniform_uploads: u64,
     /// The seconds of Play written with each depth slot.
     shader_time: f32,
+    /// The wind written with each depth slot, so plants cast swaying shadows.
+    wind: [f32; 4],
     #[cfg(test)]
     last_frame: Option<u64>,
     frame: Frame,
@@ -716,6 +720,7 @@ impl ShadowGpu {
             passes: 0,
             uniform_uploads: 1,
             shader_time: 0.0,
+            wind: [0.0; 4],
             #[cfg(test)]
             last_frame: None,
             frame: Frame::default(),
@@ -878,10 +883,12 @@ impl ShadowGpu {
     }
 
     fn write_slot(&self, queue: &wgpu::Queue, slot: usize, matrix: Mat4) {
-        // A material's alpha function reads the seconds of Play from w.
+        // A material's alpha function reads the seconds of Play from w;
+        // foliage reads the wind from x, y and z.
+        let [x, z, turns, _] = self.wind;
         let packet = Packet {
             matrix: matrix.to_cols_array(),
-            parameters: [0., 0., 0., self.shader_time],
+            parameters: [x, z, turns, self.shader_time],
         };
         queue.write_buffer(
             &self.dynamic_uniform,
@@ -1087,6 +1094,7 @@ impl ShadowGpu {
 
         self.enabled = false;
         self.shader_time = request.shader_time;
+        self.wind = request.wind;
         let mut frame = Frame::default();
         let requested = request.settings.filter(|s| s.enabled);
         frame.requested_size = requested.map_or(0, |s| s.quality.map_size());
@@ -1749,6 +1757,7 @@ mod tests {
                 debug_lines: None,
                 quality: Default::default(),
                 shadow_distance: None,
+                wind: [0.0; 4],
             };
             let bytes = selection_probe::render_sized(
                 device,
@@ -2421,6 +2430,7 @@ mod tests {
                 debug_lines: None,
                 quality: Default::default(),
                 shadow_distance: None,
+                wind: [0.0; 4],
             };
             selection_probe::render_sized(
                 device,
