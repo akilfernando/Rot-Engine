@@ -5,7 +5,7 @@ use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::component_scene::{Component, ComponentScene};
 use rot_scene::particles::{ParticleBlend, ParticleFrame};
-use rot_scene::ribbon::{LineRenderer, MAX_COORDINATE, WIDTH};
+use rot_scene::ribbon::{LineRenderer, TrailRenderer, MAX_COORDINATE, WIDTH};
 
 const BLENDS: [(ParticleBlend, Text); 2] = [
     (ParticleBlend::Alpha, Text::ParticleAlpha),
@@ -29,6 +29,33 @@ pub(in crate::scene_editor) fn line_fields(ui: &mut egui::Ui, line: &mut LineRen
         [&mut line.start_color, &mut line.end_color],
         &mut line.blend,
     );
+}
+
+/// Time, the widths and colours at the object and the tail, Blend and
+/// Emitting.
+pub(in crate::scene_editor) fn trail_fields(ui: &mut egui::Ui, trail: &mut TrailRenderer) {
+    number(
+        ui,
+        Text::TrailTime,
+        &mut trail.time,
+        0.01,
+        TrailRenderer::TIME,
+        false,
+        " s",
+    );
+    style(
+        ui,
+        [&mut trail.start_width, &mut trail.end_width],
+        [&mut trail.start_color, &mut trail.end_color],
+        &mut trail.blend,
+    );
+    let emitting = ui
+        .checkbox(&mut trail.emitting, Text::TrailEmitting.plain())
+        .on_hover_text(Text::TrailEmittingTip.plain());
+    if emitting.changed() {
+        component_field::note(ui, Text::TrailEmitting);
+    }
+    ui.weak(Text::TrailPlayOnly.plain());
 }
 
 /// Start and end width and colour, and Blend, shared by both components.
@@ -193,5 +220,125 @@ mod tests {
     fn a_new_point_continues_the_line() {
         assert_eq!(next_point(&[[0.0; 3], [0.0, 2.0, 0.0]]), [0.0, 3.0, 0.0]);
         assert_eq!(next_point(&[[1.0; 3], [1.0; 3]]), [1.0, 1.0, 2.0]);
+    }
+
+    #[test]
+    fn scene_components_edit_adds_and_replaces_both_ribbons() {
+        use super::super::ComponentWorkspace;
+        use crate::workspace::{Action, Workspace};
+        use rot_scene::component_scene::ComponentSession;
+        use serde_json::json;
+
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("scene.scene.json");
+        ComponentScene::from_legacy(
+            &rot_scene::Session::new(rot_scene::Scene::empty("ribbons")).unwrap(),
+        )
+        .unwrap()
+        .save_new(&path)
+        .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.adopt_workspace(Workspace::at_for_test(folder.path().join("editor.json")));
+        let created = editor.ai_command(
+            "session",
+            "scene_group_create",
+            &json!({
+                "expected_session_token":"session",
+                "expected_revision":editor.session.revision().to_string(),
+                "object_id":"beam",
+                "name":"Beam",
+            }),
+        );
+        assert_eq!(created["ok"], true, "{created}");
+        let edit = |editor: &mut ComponentWorkspace, operation: &str, component| {
+            editor.ai_command(
+                "session",
+                "scene_components_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "edits":[{"operation":operation, "object_id":"beam", "component":component}],
+                }),
+            )
+        };
+        let stored =
+            |editor: &ComponentWorkspace| editor.session.scene().objects[0].components.clone();
+        let before = editor.session.scene().clone();
+        for (id, kind) in [
+            ("beam-line", "line_renderer"),
+            ("beam-trail", "trail_renderer"),
+        ] {
+            let added = edit(
+                &mut editor,
+                "add",
+                json!({"id":id, "enabled":true, "type":kind}),
+            );
+            assert_eq!(added["ok"], true, "{added}");
+        }
+        assert_eq!(
+            stored(&editor)
+                .iter()
+                .map(|component| component.kind.clone())
+                .collect::<Vec<_>>(),
+            [
+                Component::LineRenderer(LineRenderer::default()),
+                Component::TrailRenderer(TrailRenderer::default()),
+            ]
+        );
+        let replaced = edit(
+            &mut editor,
+            "replace",
+            json!({"id":"beam-line", "enabled":true, "type":"line_renderer",
+                   "points":[[0,0,0],[0,2,0],[3,2,0]], "use_world_space":true,
+                   "end_width":0.1, "blend":"additive"}),
+        );
+        assert_eq!(replaced["ok"], true, "{replaced}");
+        let replaced = edit(
+            &mut editor,
+            "replace",
+            json!({"id":"beam-trail", "enabled":true, "type":"trail_renderer",
+                   "time":2.5, "emitting":false}),
+        );
+        assert_eq!(replaced["ok"], true, "{replaced}");
+        match &stored(&editor)[0].kind {
+            Component::LineRenderer(line) => {
+                assert_eq!(line.points.len(), 3);
+                assert!(line.use_world_space);
+                assert_eq!(line.blend, ParticleBlend::Additive);
+            }
+            other => panic!("{other:?}"),
+        }
+        match &stored(&editor)[1].kind {
+            Component::TrailRenderer(trail) => {
+                assert_eq!(trail.time, 2.5);
+                assert!(!trail.emitting);
+            }
+            other => panic!("{other:?}"),
+        }
+        let revision = editor.session.revision();
+        for invalid in [
+            json!({"id":"beam-line", "enabled":true, "type":"line_renderer", "points":[[0,0,0]]}),
+            json!({"id":"beam-line", "enabled":true, "type":"line_renderer", "start_width":-1}),
+            json!({"id":"beam-trail", "enabled":true, "type":"trail_renderer", "time":0.0}),
+            json!({"id":"beam-trail", "enabled":true, "type":"trail_renderer", "loop":true}),
+        ] {
+            let refused = edit(&mut editor, "replace", invalid);
+            assert_eq!(refused["ok"], false, "{refused}");
+        }
+        assert_eq!(editor.session.revision(), revision);
+        let inspected = editor.ai_command(
+            "session",
+            "scene_components_inspect",
+            &json!({"object_id":"beam", "component_id":"beam-line"}),
+        );
+        assert_eq!(
+            inspected["result"]["component"]["type"], "line_renderer",
+            "{inspected}"
+        );
+        for _ in 0..4 {
+            editor.command(Action::Undo);
+        }
+        assert_eq!(editor.session.scene(), &before, "one Undo step an edit");
     }
 }

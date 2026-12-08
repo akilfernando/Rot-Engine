@@ -3987,6 +3987,7 @@ impl UserData for ObjectHandle {
                     }
                     b"ParticleSystem" => particles::component(lua, &snapshot, owner, id),
                     b"LineRenderer" => ribbons::line(lua, &snapshot, owner, id),
+                    b"TrailRenderer" => ribbons::trail(lua, &snapshot, owner, id),
                     b"SpriteRenderer" => sprites::component(lua, &snapshot, owner, id),
                     b"Tilemap" => tilemap::component(lua, &snapshot, owner, id),
                     b"NavArea" => nav_area::component(lua, &snapshot, owner, id),

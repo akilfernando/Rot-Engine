@@ -158,6 +158,14 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         "LineRenderer",
     )?;
     check_userdata(
+        lua.create_userdata(super::ribbons::TrailHandle {
+            session: Weak::new(),
+            id: String::new(),
+            owner: String::new(),
+        })?,
+        "TrailRenderer",
+    )?;
+    check_userdata(
         lua.create_userdata(super::sprites::SpriteHandle {
             session: Weak::new(),
             id: String::new(),

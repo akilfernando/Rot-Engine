@@ -1,13 +1,56 @@
-//! `LineRenderer` handles: Play-only point changes, staged as particle
-//! commands that commit with the tick.
+//! `LineRenderer` and `TrailRenderer` handles: Play-only changes, staged as
+//! particle commands that commit with the tick.
 use super::*;
 use crate::particles::{Action, Command, MAX_PARTICLE_COMMANDS};
-use rot_scene::ribbon::{valid_point, LineRenderer, MAX_COORDINATE};
+use rot_scene::ribbon::{valid_point, LineRenderer, TrailRenderer, MAX_COORDINATE};
 
 pub(super) struct LineHandle {
     pub(super) session: Weak<ObjectSession>,
     pub(super) id: String,
     pub(super) owner: String,
+}
+
+pub(super) struct TrailHandle {
+    pub(super) session: Weak<ObjectSession>,
+    pub(super) id: String,
+    pub(super) owner: String,
+}
+
+/// The authored component a handle names, from the tick-start scene.
+fn find<'a, T>(
+    snapshot: &'a CallbackSnapshot,
+    session: &Weak<ObjectSession>,
+    owner: &str,
+    id: &str,
+    pick: fn(&Component) -> Option<&T>,
+    name: &str,
+) -> mlua::Result<&'a T> {
+    snapshot
+        .owns(session)
+        .then(|| snapshot.lookup.ids.get(owner))
+        .flatten()
+        .and_then(|&owner| {
+            snapshot.lookup.scene.objects[owner]
+                .components
+                .iter()
+                .filter(|component| component.id == id)
+                .find_map(|component| pick(&component.kind))
+        })
+        .ok_or_else(|| mlua::Error::runtime(format!("{name} is unavailable")))
+}
+
+fn as_line(component: &Component) -> Option<&LineRenderer> {
+    match component {
+        Component::LineRenderer(line) => Some(line),
+        _ => None,
+    }
+}
+
+fn as_trail(component: &Component) -> Option<&TrailRenderer> {
+    match component {
+        Component::TrailRenderer(trail) => Some(trail),
+        _ => None,
+    }
 }
 
 /// The authored line a handle names, from the tick-start scene.
@@ -17,27 +60,14 @@ fn authored<'a>(
     owner: &str,
     id: &str,
 ) -> mlua::Result<&'a LineRenderer> {
-    snapshot
-        .owns(session)
-        .then(|| snapshot.lookup.ids.get(owner))
-        .flatten()
-        .and_then(|&owner| {
-            snapshot.lookup.scene.objects[owner]
-                .components
-                .iter()
-                .find_map(|component| match &component.kind {
-                    Component::LineRenderer(line) if component.id == id => Some(line),
-                    _ => None,
-                })
-        })
-        .ok_or_else(|| mlua::Error::runtime("LineRenderer is unavailable"))
+    find(snapshot, session, owner, id, as_line, "LineRenderer")
 }
 
 fn stage(snapshot: &CallbackSnapshot, id: &str, action: Action) -> mlua::Result<()> {
     let mut writes = snapshot.writes.borrow_mut();
     if writes.particles.len() >= MAX_PARTICLE_COMMANDS {
         return Err(mlua::Error::runtime(
-            "too many ParticleSystem and LineRenderer commands in this tick",
+            "too many ParticleSystem, LineRenderer and TrailRenderer commands in this tick",
         ));
     }
     writes.particles.push(Command {
@@ -127,29 +157,104 @@ impl UserData for LineHandle {
     }
 }
 
+impl UserData for TrailHandle {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_field_method_get("emitting", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            let trail = find(
+                &snapshot,
+                &handle.session,
+                &handle.owner,
+                &handle.id,
+                as_trail,
+                "TrailRenderer",
+            )?;
+            Ok(snapshot
+                .ribbon_states
+                .as_ref()
+                .and_then(|states| states.trail_emitting.get(&handle.id).copied())
+                .unwrap_or(trail.emitting))
+        });
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let check = |snapshot: &CallbackSnapshot, handle: &TrailHandle| {
+            find(
+                snapshot,
+                &handle.session,
+                &handle.owner,
+                &handle.id,
+                as_trail,
+                "TrailRenderer",
+            )
+            .map(|_| ())
+        };
+        methods.add_method("set_emitting", move |lua, handle, emitting: bool| {
+            let snapshot = current_callback(lua)?;
+            check(&snapshot, handle)?;
+            stage(&snapshot, &handle.id, Action::TrailEmitting(emitting))
+        });
+        methods.add_method("clear", move |lua, handle, ()| {
+            let snapshot = current_callback(lua)?;
+            check(&snapshot, handle)?;
+            stage(&snapshot, &handle.id, Action::TrailClear)
+        });
+    }
+}
+
+/// The first Line Renderer on the object, or the one with `id`.
 pub(super) fn line(
     lua: &Lua,
     snapshot: &CallbackSnapshot,
     owner: usize,
     id: Option<LuaString>,
 ) -> mlua::Result<Option<mlua::AnyUserData>> {
+    handle(lua, snapshot, owner, id, |component| {
+        matches!(component, Component::LineRenderer(_))
+    })?
+    .map(|(session, id, owner)| lua.create_userdata(LineHandle { session, id, owner }))
+    .transpose()
+}
+
+/// The first Trail Renderer on the object, or the one with `id`.
+pub(super) fn trail(
+    lua: &Lua,
+    snapshot: &CallbackSnapshot,
+    owner: usize,
+    id: Option<LuaString>,
+) -> mlua::Result<Option<mlua::AnyUserData>> {
+    handle(lua, snapshot, owner, id, |component| {
+        matches!(component, Component::TrailRenderer(_))
+    })?
+    .map(|(session, id, owner)| lua.create_userdata(TrailHandle { session, id, owner }))
+    .transpose()
+}
+
+type Named = (Weak<ObjectSession>, String, String);
+
+fn handle(
+    _lua: &Lua,
+    snapshot: &CallbackSnapshot,
+    owner: usize,
+    id: Option<LuaString>,
+    kind: fn(&Component) -> bool,
+) -> mlua::Result<Option<Named>> {
     let object = &snapshot.lookup.scene.objects[owner];
     let requested = id.as_ref().map(LuaString::to_str).transpose()?;
-    object
+    Ok(object
         .components
         .iter()
         .find(|component| {
             requested
                 .as_ref()
                 .is_none_or(|id| id.as_ref() == component.id)
-                && matches!(component.kind, Component::LineRenderer(_))
+                && kind(&component.kind)
         })
         .map(|component| {
-            lua.create_userdata(LineHandle {
-                session: Rc::downgrade(&snapshot.lookup.session),
-                id: component.id.clone(),
-                owner: object.id.clone(),
-            })
-        })
-        .transpose()
+            (
+                Rc::downgrade(&snapshot.lookup.session),
+                component.id.clone(),
+                object.id.clone(),
+            )
+        }))
 }

@@ -254,6 +254,20 @@ Stores baked diffuse light for the objects inside its radius. Inspector header: 
 | Intensity | `intensity` | number | Nonnegative linear diffuse multiplier. | `1.0` |
 | Lighting, Bake from Scene | `sh` | array | Nine baked [r,g,b] irradiance coefficients, or null until baked. Bake from Scene or scene_light_probe_bake fills it; an unbaked probe lights nothing. | None |
 
+## Line Renderer
+
+Draws a camera-facing ribbon through a list of points: a beam, a rope or a path. Inspector header: **Line Renderer**. Catalog type: `line_renderer`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Points, Add Point, Remove Point | `points` | number[3] array | 2..256 points [x,y,z], each axis -1000000..1000000. A camera-facing ribbon runs through them in order, in the object's space unless use_world_space. Lua LineRenderer:set_points and set_point replace them in Play only. | `[[0.0,0.0,0.0],[0.0,0.0,1.0]]` |
+| Use World Space | `use_world_space` | boolean | The points are world positions and stay put when the object moves. | `false` |
+| Start Width | `start_width` | number | 0..1000 scene units at the first point; the width follows the distance along the line to end_width. | `0.5` |
+| End Width | `end_width` | number | 0..1000 scene units at the last point. | `0.5` |
+| Start Color | `start_color` | RGBA | Colour at the first point, alpha included; channels 0..1. It follows the distance along the line to end_color. | `[1.0,1.0,1.0,1.0]` |
+| End Color | `end_color` | RGBA | Colour at the last point; channels 0..1. | `[1.0,1.0,1.0,1.0]` |
+| Blend, Alpha, Additive | `blend` | enum | alpha or additive, as particle_system. Untextured; drawn with blended surfaces, at most 256 lines and trails a scene. | `"alpha"` |
+
 ## Mesh Renderer
 
 Draws a mesh with a material. Inspector header: **Mesh Renderer**. Catalog type: `mesh_renderer`.
@@ -506,6 +520,20 @@ Is a checkbox a player turns on and off, alone or as one choice of a group. Insp
 | Highlighted Tint | `highlighted` | RGBA | Tint when hovered or focused. Channels 0..1. | Long; see `topic:components` |
 | Pressed Tint | `pressed` | RGBA | Tint while held. Channels 0..1. | Long; see `topic:components` |
 | Disabled Tint | `disabled` | RGBA | Tint when Interactable is off. Channels 0..1. | Long; see `topic:components` |
+
+## Trail Renderer
+
+Leaves a ribbon behind a moving object that fades and narrows over its Time. Inspector header: **Trail Renderer**. Catalog type: `trail_renderer`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Time | `time` | number | 0.05..30 seconds a point stays on the trail. In Play the object leaves a camera-facing ribbon through where it was over that time; when it stops, the trail shortens to nothing. Not drawn while editing. | `1.0` |
+| Start Width | `start_width` | number | 0..1000 scene units at the object; the width follows the point's age to end_width. | `0.5` |
+| End Width | `end_width` | number | 0..1000 scene units at the tail. | `0.0` |
+| Start Color | `start_color` | RGBA | Colour at the object, alpha included; channels 0..1. | `[1.0,1.0,1.0,1.0]` |
+| End Color | `end_color` | RGBA | Colour at the tail; channels 0..1. Alpha 0 fades the trail out. | `[1.0,1.0,1.0,0.0]` |
+| Blend, Alpha, Additive | `blend` | enum | alpha or additive, as particle_system. | `"alpha"` |
+| Emitting | `emitting` | boolean | Add new points while the object moves. Lua TrailRenderer:set_emitting changes it in Play and clear() empties the trail. | `true` |
 
 ## Two Bone IK
 

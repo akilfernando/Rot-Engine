@@ -1358,7 +1358,9 @@ pub(super) fn components(
             Component::LineRenderer(line) => {
                 super::component_workspace::component_ribbons::line_fields(ui, line);
             }
-            Component::TrailRenderer(_) => {}
+            Component::TrailRenderer(trail) => {
+                super::component_workspace::component_ribbons::trail_fields(ui, trail);
+            }
             Component::TwoBoneIk(ik) => super::component_two_bone_ik::fields(
                 ui,
                 ik,
@@ -3517,6 +3519,7 @@ impl ComponentPicker {
                 AddComponent::Water,
                 AddComponent::Decal,
                 AddComponent::LineRenderer,
+                AddComponent::TrailRenderer,
                 AddComponent::TwoBoneIk,
                 AddComponent::Vehicle,
                 AddComponent::UiButton,

@@ -32,6 +32,10 @@ pub(super) enum Action {
     LinePoints(Vec<[f32; 3]>),
     /// One of them, by zero-based index.
     LinePoint(usize, [f32; 3]),
+    /// Whether a Trail Renderer adds points, for the rest of Play.
+    TrailEmitting(bool),
+    /// Drops a Trail Renderer's points.
+    TrailClear,
 }
 
 #[derive(Debug)]
@@ -702,6 +706,10 @@ impl ParticleRuntime {
                         ribbons.line(&component.id, owner, object, line);
                         continue;
                     }
+                    Component::TrailRenderer(trail) => {
+                        ribbons.trail(&component.id, owner, object, trail);
+                        continue;
+                    }
                     _ => continue,
                 };
                 let mut emitter = if let Some(mut retained) = previous.remove(&component.id) {
@@ -792,10 +800,15 @@ impl ParticleRuntime {
                     live += spawned;
                     emitted |= spawned != 0;
                 }
-                Action::LinePoints(_) | Action::LinePoint(..) => {}
+                Action::LinePoints(_)
+                | Action::LinePoint(..)
+                | Action::TrailEmitting(_)
+                | Action::TrailClear => {}
             }
             set_playing(&mut self.playing, &command.id, emitter.playing);
         }
+        let trailing = self.ribbons.trailing();
+        self.ribbons.advance(dt, poses);
         for (id, emitter) in &mut self.emitters {
             let was_playing = emitter.playing;
             let count = emitter.automatic_count(dt);
@@ -815,7 +828,7 @@ impl ParticleRuntime {
 
         if live == 0 && self.ribbons.is_empty() {
             self.frame = None;
-        } else if emitted || redraw || dt > 0.0 || ribbons_changed {
+        } else if emitted || redraw || dt > 0.0 || ribbons_changed || trailing {
             self.frame = None;
             let available = self
                 .frames

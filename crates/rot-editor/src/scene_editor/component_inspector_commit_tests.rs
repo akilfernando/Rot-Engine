@@ -2938,3 +2938,49 @@ fn animator_additive_layer_reference_time_commits_one_step_and_saves() {
         "{saved}"
     );
 }
+
+#[test]
+fn line_points_and_widths_commit_one_undo_step_per_edit() {
+    let mut rig = Rig::new(|scene| {
+        scene.objects[0]
+            .components
+            .push(AddComponent::LineRenderer.instance("beam".into()));
+    });
+    let line = |rig: &Rig| match &rig.editor.session.scene().objects[0].components[0].kind {
+        Component::LineRenderer(line) => line.clone(),
+        _ => unreachable!(),
+    };
+    let press = |rig: &mut Rig, field: Text| {
+        let id = component_field::test_field(&rig.ctx, field)
+            .unwrap_or_else(|| panic!("Missing {}", field.plain()));
+        rig.ctx.memory_mut(|memory| memory.request_focus(id));
+        rig.frame(vec![]);
+        rig.key(egui::Key::Enter);
+        rig.frame(vec![]);
+    };
+    let mut history = vec![rig.editor.session.scene().clone()];
+    press(&mut rig, Text::LineAddPoint);
+    assert_eq!(
+        line(&rig).points,
+        [[0.0; 3], [0.0, 0.0, 1.0], [0.0, 0.0, 2.0]]
+    );
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+    history.push(rig.editor.session.scene().clone());
+    press(&mut rig, Text::LineRemovePoint);
+    assert_eq!(line(&rig).points.len(), 2);
+    assert_eq!(rig.editor.session.history_position(), (2, 2));
+    history.push(rig.editor.session.scene().clone());
+    rig.type_in(Text::RibbonEndWidth, "0.1");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(line(&rig).end_width, 0.1);
+    assert_eq!(rig.editor.session.history_position(), (3, 3));
+    // Two points is the fewest: Remove Point does nothing.
+    press(&mut rig, Text::LineRemovePoint);
+    assert_eq!(line(&rig).points.len(), 2);
+    assert_eq!(rig.editor.session.history_position(), (3, 3));
+    while let Some(expected) = history.pop() {
+        rig.editor.command(Action::Undo);
+        assert_eq!(rig.editor.session.scene(), &expected);
+    }
+}

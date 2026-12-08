@@ -1,10 +1,10 @@
-//! Line Renderers (and later Trail Renderers) in Play.
+//! Line Renderers and Trail Renderers in Play.
 use crate::lua_component_tests::{attach_file_script, empty_component_scene, simple_object};
 use crate::{Engine, Limits, LiveComponentPatch, Runtime, ScriptLogLevel};
 use rot_scene::{
     component_scene::{Component, ComponentInstance, ComponentScene},
     particles::DrawTrailPoint,
-    ribbon::LineRenderer,
+    ribbon::{LineRenderer, TrailRenderer},
     Transform,
 };
 use std::sync::Arc;
@@ -323,4 +323,230 @@ fn ribbons_beyond_the_limit_are_left_out_with_one_warning() {
         engine.step(&mut runtime).unwrap();
         assert!(warnings(&runtime).is_empty());
     }
+}
+
+fn trail_scene(trail: TrailRenderer, script: &str) -> ComponentScene {
+    let mut scene = empty_component_scene("trails");
+    let mut runner = simple_object("runner", None);
+    runner.components.push(ComponentInstance {
+        id: "trail".into(),
+        enabled: true,
+        kind: Component::TrailRenderer(trail),
+    });
+    scene.objects.push(runner);
+    attach_file_script(
+        &mut scene,
+        "runner",
+        "script",
+        "run",
+        "run.lua",
+        script,
+        Default::default(),
+    );
+    scene
+}
+
+/// Moves the object 0.1 along +X each tick until tick `STOP`, with `EXTRA`
+/// run each tick after the move.
+const RUN: &str = r#"
+local ticks = 0
+return {
+    on_update = function(pose, _, _, host)
+        ticks = ticks + 1
+        if ticks <= STOP then
+            pose.translation[1] = pose.translation[1] + 0.1
+        end
+        local trail = host.self:component("TrailRenderer")
+        EXTRA
+    end,
+}
+"#;
+
+fn run(stop: u32, extra: &str) -> String {
+    RUN.replace("STOP", &stop.to_string())
+        .replace("EXTRA", extra)
+}
+
+fn steps(engine: &mut Engine, runtime: &mut Runtime, count: usize) {
+    for _ in 0..count {
+        engine.step(runtime).unwrap();
+    }
+}
+
+/// From the head to the tail along X.
+fn length(points: &[DrawTrailPoint]) -> f32 {
+    points.first().map_or(0.0, |head| {
+        head.position[0] - points.last().unwrap().position[0]
+    })
+}
+
+fn half_trail() -> TrailRenderer {
+    TrailRenderer {
+        time: 0.5,
+        start_width: 1.0,
+        end_width: 0.0,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_moving_object_leaves_a_trail_its_time_long_that_fades_and_shortens_when_it_stops() {
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let dt = Limits::default().fixed_dt as f32;
+    let mut runtime = engine
+        .reset_component(&trail_scene(half_trail(), &run(120, "")), 0)
+        .unwrap();
+    // Nothing yet: the object has not moved.
+    assert!(ribbon_points(&runtime).is_empty());
+    steps(&mut engine, &mut runtime, 60);
+    let points = ribbon_points(&runtime);
+    let frame = Arc::clone(runtime.draw_frame().particles().unwrap());
+    assert_eq!(frame.systems.len(), 1);
+    assert_eq!(frame.systems[0].count, 0);
+    assert_eq!(frame.systems[0].owner_id.as_deref(), Some("runner"));
+    let (head, tail) = (points[0], *points.last().unwrap());
+    // The head is at the object, which has moved 60 × 0.1.
+    assert!((head.position[0] - 6.0).abs() < 1e-3, "{head:?}");
+    // The tail is where the object was half a second ago: 0.5 s at 0.1 a tick.
+    let reach = 0.5 * 0.1 / dt;
+    assert!((length(&points) - reach).abs() < 1e-3, "{points:?}");
+    // Full width and colour at the object, nothing at the tail.
+    assert_eq!(head.half_width, -0.5, "a new ribbon starts here");
+    assert!(tail.half_width.abs() < 1e-3, "{tail:?}");
+    assert_eq!(head.color[3], 1.0);
+    assert!(tail.color[3] < 1e-3, "{tail:?}");
+    assert!(points.windows(2).all(|pair| {
+        pair[0].color[3] >= pair[1].color[3] && pair[0].position[0] > pair[1].position[0]
+    }));
+    assert!(points.len() <= TrailRenderer::POINTS);
+
+    // It stops after tick 120: the trail shortens, then is gone after Time.
+    steps(&mut engine, &mut runtime, 60 + 15);
+    let shorter = ribbon_points(&runtime);
+    assert!(
+        (length(&shorter) - (reach - 1.5)).abs() < 1e-3,
+        "{shorter:?}"
+    );
+    steps(&mut engine, &mut runtime, 16);
+    assert!(ribbon_points(&runtime).is_empty());
+    assert!(runtime.draw_frame().particles().is_none());
+}
+
+#[test]
+fn a_long_trail_keeps_at_most_64_points() {
+    let trail = TrailRenderer {
+        time: 2.0,
+        ..half_trail()
+    };
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component(&trail_scene(trail, &run(1000, "")), 0)
+        .unwrap();
+    steps(&mut engine, &mut runtime, 300);
+    let points = ribbon_points(&runtime);
+    assert!(
+        (60..=TrailRenderer::POINTS).contains(&points.len()),
+        "{}",
+        points.len()
+    );
+    let reach = 2.0 * 0.1 / Limits::default().fixed_dt as f32;
+    assert!(
+        (length(&points) - reach).abs() < 1e-2,
+        "{}",
+        length(&points)
+    );
+}
+
+#[test]
+fn set_emitting_and_clear_commit_with_the_tick() {
+    let extra = r#"
+        if ticks == 30 then
+            assert(trail.emitting)
+            trail:clear()
+        elseif ticks == 40 then
+            trail:set_emitting(false)
+            -- Read back from the tick's start until it commits.
+            assert(trail.emitting)
+        elseif ticks == 41 then
+            assert(not trail.emitting)
+        elseif ticks == 80 then
+            trail:set_emitting(true)
+        end
+    "#;
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component(&trail_scene(half_trail(), &run(1000, extra)), 0)
+        .unwrap();
+    steps(&mut engine, &mut runtime, 29);
+    assert!(length(&ribbon_points(&runtime)) > 2.0);
+    // Cleared at tick 30: only the step since then remains.
+    steps(&mut engine, &mut runtime, 1);
+    assert!(
+        length(&ribbon_points(&runtime)) < 0.11,
+        "{:?}",
+        ribbon_points(&runtime)
+    );
+    steps(&mut engine, &mut runtime, 10);
+    assert!(length(&ribbon_points(&runtime)) > 0.9);
+    // Stopped at tick 40 while still moving: the head stays at the last
+    // point and the rest runs out within Time.
+    steps(&mut engine, &mut runtime, 31);
+    assert!(ribbon_points(&runtime).is_empty());
+    steps(&mut engine, &mut runtime, 20);
+    assert!(length(&ribbon_points(&runtime)) > 0.9, "started again");
+}
+
+#[test]
+fn a_disabled_trail_loses_its_points() {
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut scene = trail_scene(half_trail(), &run(1000, ""));
+    // A disabled component draws nothing.
+    scene.objects[0].components[0].enabled = false;
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    steps(&mut engine, &mut runtime, 20);
+    assert!(ribbon_points(&runtime).is_empty());
+
+    scene.objects[0].components[0].enabled = true;
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    steps(&mut engine, &mut runtime, 20);
+    assert!(length(&ribbon_points(&runtime)) > 1.0);
+    let toggle = |engine: &mut Engine, runtime: &mut Runtime, enabled| {
+        let patch = LiveComponentPatch {
+            object_enabled: [("runner".into(), enabled)].into(),
+            ..Default::default()
+        };
+        assert!(engine.apply_live_patch(runtime, &patch).unwrap());
+    };
+    toggle(&mut engine, &mut runtime, false);
+    assert!(runtime.draw_frame().particles().is_none());
+    toggle(&mut engine, &mut runtime, true);
+    // Back on, the trail starts again from where the object is.
+    assert!(ribbon_points(&runtime).is_empty());
+    steps(&mut engine, &mut runtime, 1);
+    assert!(length(&ribbon_points(&runtime)) < 0.21);
+}
+
+#[test]
+fn trails_replay_the_same() {
+    let scene = trail_scene(
+        half_trail(),
+        &run(
+            1000,
+            "pose.translation[2] = math.sin(ticks * 0.2)\n\
+             if ticks % 25 == 0 then trail:set_emitting(not trail.emitting) end",
+        ),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let run = |engine: &mut Engine| {
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        (0..90)
+            .map(|_| {
+                engine.step(&mut runtime).unwrap();
+                ribbon_points(&runtime)
+            })
+            .collect::<Vec<_>>()
+    };
+    let first = run(&mut engine);
+    assert_eq!(first, run(&mut engine));
+    assert_ne!(first[20], first[60]);
 }

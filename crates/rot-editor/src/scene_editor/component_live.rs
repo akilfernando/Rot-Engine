@@ -480,7 +480,7 @@ pub(super) fn show(
                             Component::Water(water) => crate::scene_editor::component_workspace::component_water::fields(ui, water, false),
                             Component::Decal(decal) => crate::scene_editor::component_workspace::component_decal::fields(ui, decal, assets, false, layers),
                             Component::LineRenderer(line) => crate::scene_editor::component_workspace::component_ribbons::line_fields(ui, line),
-                            Component::TrailRenderer(_) => {}
+                            Component::TrailRenderer(trail) => crate::scene_editor::component_workspace::component_ribbons::trail_fields(ui, trail),
                             Component::TwoBoneIk(ik) => super::component_two_bone_ik::fields(
                                 ui,
                                 ik,
