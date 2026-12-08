@@ -7,6 +7,10 @@ use rot_assets::{Mesh, Vertex};
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::{Arc, Mutex};
 
+#[path = "tilemap_rules.rs"]
+mod rules;
+pub use rules::RuleTile;
+
 /// Paints cells of a sheet texture on a grid in the object's XY plane.
 /// Cell (0, 0)'s bottom-left corner is the object's origin; rows count up.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -36,6 +40,10 @@ pub struct Tilemap {
     /// sides. Only with Collision.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub one_way_tiles: Vec<u16>,
+    /// Named 4 × 4 blocks of the sheet whose cells pick their tile from
+    /// their neighbours as they are painted.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rule_tiles: Vec<RuleTile>,
     /// Higher draws over lower, before distance is considered.
     #[serde(skip_serializing_if = "is_zero_order")]
     pub sorting_order: i32,
@@ -62,6 +70,7 @@ impl Default for Tilemap {
             cells: TileCells::default(),
             collision: false,
             one_way_tiles: Vec::new(),
+            rule_tiles: Vec::new(),
             sorting_order: 0,
             sorting_layer: 0,
             color: [1.0; 4],
@@ -217,6 +226,9 @@ impl Tilemap {
                 .any(|&tile| tile == 0 || u32::from(tile) > tiles)
         {
             return Err(invalid("one_way_tiles"));
+        }
+        if !self.rule_tiles_valid() {
+            return Err(invalid("rule_tiles"));
         }
         if !Self::SORTING_ORDER.contains(&self.sorting_order) {
             return Err(invalid("sorting_order"));
@@ -395,8 +407,8 @@ impl Tilemap {
         })
     }
 
-    /// The cells joined to (x, y) side by side that hold its tile, (x, y)
-    /// first. Refused off the map, or when the region has more than `limit`
+    /// The cells joined to (x, y) side by side that hold its tile, or any
+    /// tile of its rule tile, (x, y) first. Refused off the map, or when the region has more than `limit`
     /// cells: the walk stops there, so it never visits more.
     pub fn region(&self, x: u32, y: u32, limit: usize) -> Result<Vec<(u32, u32)>, String> {
         let (width, height) = (self.width, self.height);
@@ -405,7 +417,12 @@ impl Tilemap {
                 "cell {x}, {y} is outside the {width} by {height} map"
             ));
         }
-        let target = self.cell(x, y);
+        // A rule tile's cells count as one tile, whichever piece they show.
+        let class = |cell: u16| match self.rule_tile_of(cell) {
+            Some(rule) => u32::from(u16::MAX) + 1 + rule as u32,
+            None => u32::from(cell),
+        };
+        let target = class(self.cell(x, y));
         let mut seen = vec![false; (width * height) as usize];
         seen[(y * width + x) as usize] = true;
         let mut stack = vec![(x, y)];
@@ -426,7 +443,7 @@ impl Tilemap {
                     continue;
                 }
                 let index = (ny * width + nx) as usize;
-                if !seen[index] && self.cell(nx, ny) == target {
+                if !seen[index] && class(self.cell(nx, ny)) == target {
                     seen[index] = true;
                     stack.push((nx, ny));
                 }
