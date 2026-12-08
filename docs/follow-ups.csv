@@ -437,4 +437,5 @@ Game view and Play,left out,"Game view options (aspect, fixed resolution, Mute A
 Game view and Play,flaw,"A fixed resolution larger than the pane is scaled down with a bilinear composite and no mips, so thin lines can shimmer",P5B-158,small,open
 Game view and Play,not verified,"Frame Debugger and visible-pane capture with a fixed Game resolution; split screen checked for one two-camera layout only and draws at about that size",P5B-158,small,open
 Game view and Play,not verified,"Mute Audio heard through a live audio device during Play; checked with the offline output and the Play worker flag only",P5B-158,small,open
-Profiling and debugging,not verified,"Frame-time budgets are checked only by GPU probes on the shared laptop; a quiet-machine release benchmark with a recorded baseline is missing",L-3B-EXIT,package,open
+Profiling and debugging,not verified,"Frame-time budgets are checked only by GPU probes on the shared laptop; a quiet-machine release benchmark with a recorded baseline is missing",BACKLOG inbox,package,open
+Build and platforms,left out,Hosted CI: try Swatinem/rust-cache or a slimmer target cache,BACKLOG inbox,small,open
