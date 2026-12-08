@@ -201,6 +201,7 @@ impl Engine {
                 audio: None,
                 audio_sources: Arc::clone(&runtime.source_audio.states),
                 playing_particles: world.particles.playing(),
+                ribbon_states: world.particles.ribbon_states(),
                 sprite_states: world.sprites.states(),
                 two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                 nav: Arc::clone(&world.nav.states),

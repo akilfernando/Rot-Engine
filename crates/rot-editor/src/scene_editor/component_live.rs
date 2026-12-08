@@ -273,6 +273,8 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::Tilemap(_), Component::Tilemap(_))
             | (Component::Water(_), Component::Water(_))
             | (Component::Decal(_), Component::Decal(_))
+            | (Component::LineRenderer(_), Component::LineRenderer(_))
+            | (Component::TrailRenderer(_), Component::TrailRenderer(_))
             | (Component::TwoBoneIk(_), Component::TwoBoneIk(_))
             | (Component::Vehicle(_), Component::Vehicle(_))
             | (Component::AudioSource(_), Component::AudioSource(_))
@@ -432,7 +434,7 @@ pub(super) fn show(
                         | Component::CharacterController { .. }
                         | Component::Skin { .. }
                         | Component::ParticleSystem(_)
-                        | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::TwoBoneIk(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener
+                        | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener
                         | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::AiController(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
                 );
                 if !collapsible_open {
@@ -457,7 +459,7 @@ pub(super) fn show(
                                 | Component::CharacterController { .. }
                                 | Component::Skin { .. }
                                 | Component::ParticleSystem(_)
-                                | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::TwoBoneIk(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener
+                                | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener
                         | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::AiController(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
                         );
                         if supports_toggle {
@@ -477,6 +479,8 @@ pub(super) fn show(
                             Component::Tilemap(value) => crate::scene_editor::component_workspace::component_tilemap::fields(ui, value, assets, layers),
                             Component::Water(water) => crate::scene_editor::component_workspace::component_water::fields(ui, water, false),
                             Component::Decal(decal) => crate::scene_editor::component_workspace::component_decal::fields(ui, decal, assets, false, layers),
+                            Component::LineRenderer(line) => crate::scene_editor::component_workspace::component_ribbons::line_fields(ui, line),
+                            Component::TrailRenderer(trail) => crate::scene_editor::component_workspace::component_ribbons::trail_fields(ui, trail),
                             Component::TwoBoneIk(ik) => super::component_two_bone_ik::fields(
                                 ui,
                                 ik,

@@ -532,7 +532,7 @@ fn checkbox(ui: &mut egui::Ui, label: Text, value: &mut bool, mixed: bool) -> bo
     changed
 }
 
-fn number<N: component_field::FieldNumber>(
+pub(super) fn number<N: component_field::FieldNumber>(
     ui: &mut egui::Ui,
     label: Text,
     value: &mut N,
@@ -576,7 +576,7 @@ fn number_cell<N: component_field::FieldNumber>(
     (response, before != *value)
 }
 
-fn choice<T: Copy + PartialEq>(
+pub(super) fn choice<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     label: Text,
     value: &mut T,
@@ -686,7 +686,7 @@ fn pair(
     before != *values
 }
 
-fn color(ui: &mut egui::Ui, label: Text, value: &mut [f32; 4]) -> bool {
+pub(super) fn color(ui: &mut egui::Ui, label: Text, value: &mut [f32; 4]) -> bool {
     let changed = ui_kit::property_row_with_label(ui, label.plain(), |ui, row| {
         ui.color_edit_button_rgba_unmultiplied(value)
             .labelled_by(row)
@@ -913,13 +913,13 @@ impl ScenePreview {
         selected: Option<(&rot_scene::component_scene::ObjectNode, glam::DMat4)>,
         gravity: Option<[f32; 3]>,
         blocked: bool,
-    ) {
+    ) -> Option<std::sync::Arc<rot_scene::particles::ParticleFrame>> {
         use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_S};
         use std::time::{Duration, Instant};
 
         let Some((owner, pose)) = selected else {
             self.clear();
-            return;
+            return None;
         };
         let now = Instant::now();
         if self.current.as_ref().is_none_or(|current| {
@@ -934,12 +934,10 @@ impl ScenePreview {
                     playing: true,
                 });
         }
-        let Some(current) = self.current.as_mut() else {
-            return;
-        };
+        let current = self.current.as_mut()?;
         let rect = surface.rect;
         if !rect.is_positive() {
-            return;
+            return None;
         }
         let active = current.runtime.active();
         let shown = egui::Area::new(ui.scope_id().with("particle-preview-controls"))
@@ -997,7 +995,7 @@ impl ScenePreview {
             }
         }
         current.last = now;
-        surface.set_preview_particles(frame);
+        frame
     }
 }
 

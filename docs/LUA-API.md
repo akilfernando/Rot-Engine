@@ -591,7 +591,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -953,6 +953,37 @@ The system's Max Particles and the scene-wide safety ceiling of 1,000,000
 live particles apply to both scripted and automatic emission. Emission
 time and particle ages use scaled simulation time. Explicit calls can
 emit during a paused UI callback.
+
+### Line Renderer
+
+Use `host.self:component("LineRenderer")`, or pass its component ID as the
+second argument. A point is a table `{x, y, z}` in the object's space, or
+in world space when the line uses world space. Changes take effect when
+the callback commits, also from a UI callback while time is paused, and
+`point_count` reads the state at callback start. They last for the rest
+of Play; an edit to the component in the Inspector replaces them.
+
+| Signature | Behavior |
+| --- | --- |
+| `LineRenderer.point_count` | The number of points the line runs through. |
+| `LineRenderer:set_points(points)` | Replace the points with a list of 2 to 256 points, each coordinate within 1,000,000. |
+| `LineRenderer:set_point(index, point)` | Move one point; `index` counts from 1 to `point_count`. |
+
+### Trail Renderer
+
+Use `host.self:component("TrailRenderer")`, or pass its component ID as the
+second argument. Changes take effect when the callback commits, and
+`emitting` reads the state at callback start. A trail records its object
+on the scaled simulation clock and draws only in Play.
+
+| Signature | Behavior |
+| --- | --- |
+| `TrailRenderer.emitting` | Whether the trail adds points as the object moves. |
+| `TrailRenderer:set_emitting(on)` | Start or stop adding points for the rest of Play; a stopped trail shortens to nothing. An edit to the component in the Inspector resets it. |
+| `TrailRenderer:clear()` | Remove the trail drawn so far. While emitting, a new trail starts from where the object is. |
+
+Line and Trail Renderer commands share the Particle System limit of 4,096
+commands a tick.
 
 ### Sprite Renderer
 

@@ -406,6 +406,7 @@ impl ComponentWorld {
     fn publish_particles(
         &mut self,
         frame: &mut rot_scene::SceneDrawFrame,
+        logs: &mut Vec<crate::ScriptLog>,
         dt: f64,
         commands: &[particles::Command],
         sprite_commands: &[sprite_animation::Command],
@@ -448,6 +449,15 @@ impl ComponentWorld {
             commands,
             physics.is_some().then_some(&collide),
         ));
+        if let Some(message) = self.particles.take_warning() {
+            logs.push(crate::ScriptLog {
+                binding_id: String::new(),
+                object_id: String::new(),
+                level: crate::ScriptLogLevel::Warning,
+                message,
+                location: None,
+            });
+        }
     }
 
     fn query_snapshot(&self) -> ComponentQueryInput {
@@ -1968,6 +1978,8 @@ impl Engine {
                     | Component::AudioListener
                     | Component::AudioReverbZone(_)
                     | Component::ParticleSystem(_)
+                    | Component::LineRenderer(_)
+                    | Component::TrailRenderer(_)
                     | Component::SpriteRenderer(_)
                     | Component::ReflectionProbe(_)
                     | Component::LightProbe(_)
@@ -2458,7 +2470,13 @@ impl Engine {
         }
         runtime.script_logs.clear();
         runtime.commit_revision = next_commit;
-        world_mut.publish_particles(&mut runtime.draw_frame, 0.0, &[], &[]);
+        world_mut.publish_particles(
+            &mut runtime.draw_frame,
+            &mut runtime.script_logs,
+            0.0,
+            &[],
+            &[],
+        );
         runtime
             .draw_frame
             .set_shader_time(runtime.scene_flow.time() as f32);
@@ -2685,6 +2703,7 @@ impl Engine {
                 queries: &queries,
                 audio_sources: Arc::clone(&runtime.source_audio.states),
                 playing_particles: world.particles.playing(),
+                ribbon_states: world.particles.ribbon_states(),
                 sprite_states: world.sprites.states(),
                 two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                 nav: Arc::clone(&world.nav.states),
@@ -2970,6 +2989,7 @@ impl Engine {
             .expect("component reload")
             .publish_particles(
                 &mut runtime.draw_frame,
+                &mut runtime.script_logs,
                 0.0,
                 particle_commands,
                 writes
@@ -3492,6 +3512,7 @@ impl Engine {
                             .expect("component callbacks can run queries"),
                         audio_sources: Arc::default(),
                         playing_particles: particles.playing(),
+                        ribbon_states: particles.ribbon_states(),
                         sprite_states: sprites.states(),
                         two_bone_ik_weights: Arc::default(),
                         nav: Arc::default(),
@@ -3952,6 +3973,7 @@ impl Engine {
             );
             world.publish_particles(
                 &mut runtime.draw_frame,
+                &mut runtime.script_logs,
                 0.0,
                 reset_writes
                     .as_ref()
@@ -4089,7 +4111,13 @@ impl Engine {
             if let Some(presentation) = presentation {
                 presentation.commit(&mut runtime.draw_frame, world_mut, None);
             }
-            world_mut.publish_particles(&mut runtime.draw_frame, dt, &[], &[]);
+            world_mut.publish_particles(
+                &mut runtime.draw_frame,
+                &mut runtime.script_logs,
+                dt,
+                &[],
+                &[],
+            );
             world_mut.publish_shakes(
                 &mut runtime.draw_frame,
                 &[],
@@ -4209,7 +4237,13 @@ impl Engine {
             if let Some(presentation) = presentation {
                 presentation.commit(&mut runtime.draw_frame, world_mut, None);
             }
-            world_mut.publish_particles(&mut runtime.draw_frame, dt, &[], &[]);
+            world_mut.publish_particles(
+                &mut runtime.draw_frame,
+                &mut runtime.script_logs,
+                dt,
+                &[],
+                &[],
+            );
             world_mut.publish_shakes(
                 &mut runtime.draw_frame,
                 &[],
@@ -4561,6 +4595,7 @@ impl Engine {
                         .expect("component callbacks can run queries"),
                     audio_sources: Arc::clone(&runtime.source_audio.states),
                     playing_particles: world.particles.playing(),
+                    ribbon_states: world.particles.ribbon_states(),
                     sprite_states: world.sprites.states(),
                     two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
                     nav: Arc::clone(&world.nav.states),
@@ -5808,6 +5843,7 @@ impl Engine {
         }
         world_mut.publish_particles(
             &mut runtime.draw_frame,
+            &mut runtime.script_logs,
             elapsed,
             writes
                 .as_ref()

@@ -464,3 +464,11 @@ Input,left out,"Project Settings action list shows no summary of an action's int
 Input,not verified,"behavior_action_set with interaction and processors was not tried from a real AI client (claude -p); only the editor command path and adapter validator were tested",P5B-164,small,open
 AI authoring,flaw,"stale_save_cannot_replace_a_later_publication_or_recreate_a_forgotten_record failed once on hosted Linux (PR 148) and passed on rerun; the cause was not found",P5B-159,small,open
 Editor shell,flaw,"Two component_recovery_tests hit a worker Timeout in a full gate at load average 13 and passed alone; the wait in recovery_ui.rs wait_idle has a fixed limit",P5B-162,small,open
+Particles and effects,left out,"Line and Trail Renderer textures, width curves, colour gradients, loops, end caps, corner vertices and HDR colours",P5B-163,package,open
+Particles and effects,left out,Scene view handles to drag Line Renderer points; points are edited as Inspector rows only,P5B-163,small,open
+Particles and effects,left out,Timeline keys and multi-object editing for Line and Trail Renderer fields,P5B-163,small,open
+Particles and effects,left out,Trail teleport detection: an object moved far in one tick draws one long trail segment,P5B-163,small,open
+Particles and effects,flaw,In Edit mode lines past the 256-ribbon limit are left out without a Console warning; only Play warns,P5B-163,small,open
+Particles and effects,flaw,"A trail samples its object once a fixed tick, so a fast curve shows straight segments between ticks",P5B-163,small,open
+Inspector,not verified,Particle System colour rows use the colour helper whose button rounded Line Renderer colours on draw (an Undo step on select); unchecked for particles,P5B-163,small,open
+Particles and effects,not verified,"The Inspector Camera Preview was not checked to draw lines; Scene and Game views were (ui_drive, injected events)",P5B-163,small,open

@@ -90,6 +90,7 @@ pub mod net_sync;
 pub mod particles;
 pub mod post_effects;
 pub mod quality;
+pub mod ribbon;
 pub mod shadows;
 pub use shadows::{
     validate_shadow_distance, CastShadows, ShadowCastRows, SHADOW_DISTANCE_RANGE,
