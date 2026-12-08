@@ -2708,7 +2708,7 @@ editor_text! {
     GameResolutionHeight => "Height",
     GameResolutionApply => "Apply",
     GameResolutionRange => "Width and height in pixels, 16 to 4096. Enter applies, Escape cancels.",
-    GameResolutionLimited => "The Game view can't draw {requested} on this graphics device. It draws {applied}, the largest size that fits.",
+    GameResolutionLimited => "This graphics device can't draw {requested} in Game. It draws {applied}.",
     MuteAudio => "Mute Audio",
     MuteAudioHint => "Silence the game during Play. Volumes and scripts are unchanged.",
     MuteGameAudio => "Mute Game Audio",
