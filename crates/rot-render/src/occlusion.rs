@@ -70,7 +70,28 @@ struct Projection {
 
 impl Projection {
     fn corners(&self, instance: &Instance, bounds: [Vec3; 2]) -> Option<[Vec3; 8]> {
+        self.corners_of(Mat4::from_cols_array_2d(&instance.model), bounds)
+    }
+
+    /// The corners of a box around the instance's rest bounds padded by
+    /// `pad` metres on each world axis, for a material that moves vertices.
+    fn padded_corners(
+        &self,
+        instance: &Instance,
+        bounds: [Vec3; 2],
+        pad: f32,
+    ) -> Option<[Vec3; 8]> {
         let model = Mat4::from_cols_array_2d(&instance.model);
+        let (center, extents) = crate::frustum::world_aabb(
+            model,
+            (bounds[0] + bounds[1]) * 0.5,
+            (bounds[1] - bounds[0]) * 0.5,
+        );
+        let extents = extents + Vec3::splat(pad);
+        self.corners_of(Mat4::IDENTITY, [center - extents, center + extents])
+    }
+
+    fn corners_of(&self, model: Mat4, bounds: [Vec3; 2]) -> Option<[Vec3; 8]> {
         let absolute_local = bounds[0].abs().max(bounds[1].abs()).extend(1.);
         let absolute_model = Mat4::from_cols(
             model.x_axis.abs(),
@@ -137,8 +158,12 @@ struct Seed {
 fn discover(projection: &Projection, groups: &[DrawGroup]) -> Vec<Seed> {
     let mut seeds = Vec::<Seed>::new();
     for group in groups {
-        // Only actual built-in cubes have known closed opaque geometry.
-        if group.key.is_some() || group.primitive.is_some() || group.alpha_mode != AlphaMode::Opaque
+        // Only actual built-in cubes have known closed opaque geometry, and
+        // only while their material leaves the vertices where they are.
+        if group.key.is_some()
+            || group.primitive.is_some()
+            || group.alpha_mode != AlphaMode::Opaque
+            || crate::shadow_gpu::vertex_pad(group) > 0.0
         {
             continue;
         }
@@ -349,9 +374,17 @@ pub(super) fn prepare(
         let visible = &group.instances[..group.visible_range.len()];
         let first = result.appended.len();
         let mut first_cull = None;
+        let pad = crate::shadow_gpu::vertex_pad(group);
         for (i, instance) in visible.iter().enumerate() {
+            let corners = || {
+                if pad > 0.0 {
+                    projection.padded_corners(instance, local, pad)
+                } else {
+                    projection.corners(instance, local)
+                }
+            };
             let hidden = !selected_or_skinned(instance)
-                && projection.corners(instance, local).is_some_and(|points| {
+                && corners().is_some_and(|points| {
                     result.candidates += 1;
                     depth.hidden(bounds(&points), projection.margin)
                 });

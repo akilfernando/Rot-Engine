@@ -213,6 +213,8 @@ impl Geometry<'_> {
         self.groups.iter().filter(|group| casts(group))
     }
 
+    /// World bounds of one cast instance at rest; callers add
+    /// [`vertex_pad`] for vertices its material moves.
     fn instance_world_bounds(
         &self,
         group: &DrawGroup,
@@ -247,10 +249,12 @@ impl Geometry<'_> {
                 continue;
             }
             let [lo, hi] = group.lod_bounds.unwrap_or(mesh.bounds);
+            let pad = Vec3::splat(vertex_pad(group));
             for instance in &group.instances {
                 let skin_count = instance.normal[1][3].to_bits() as usize;
-                if skin_count > 0 && !mesh.joint_bounds.is_empty() {
+                if pad != Vec3::ZERO || (skin_count > 0 && !mesh.joint_bounds.is_empty()) {
                     let (center, extents) = self.instance_world_bounds(group, mesh, instance);
+                    let extents = extents + pad;
                     let wlo = center - extents;
                     let whi = center + extents;
                     for x in [wlo.x, whi.x] {
@@ -305,6 +309,21 @@ impl Geometry<'_> {
             }
         }
         smallest
+    }
+}
+
+/// How far a group's material may move its vertices on each axis: the
+/// room its bounds need in every culling test.
+pub(super) fn vertex_pad(group: &DrawGroup) -> f32 {
+    if group
+        .binding
+        .surface
+        .as_deref()
+        .is_some_and(crate::material_shader::moves_vertices)
+    {
+        crate::material_shader::MAX_VERTEX_OFFSET
+    } else {
+        0.0
     }
 }
 
@@ -934,15 +953,20 @@ impl ShadowGpu {
         mesh: &GpuMesh,
     ) {
         let has_skin = mesh.skin.is_some();
-        if group.alpha_mode == rot_scene::AlphaMode::Mask {
-            // A shader's alpha function cuts the shadow once it has compiled;
-            // until then, and without one, the texture's alpha does.
-            let pipelines = group
-                .binding
-                .surface
-                .as_deref()
-                .and_then(|source| geometry.masks?.get(source))
-                .unwrap_or(&self.mask_pipelines);
+        // A shader's alpha function cuts a Mask shadow, and its
+        // vertex_offset moves an Opaque or Mask caster, once it has
+        // compiled; until then, and without either, the stock pipelines cast.
+        let material = group
+            .binding
+            .surface
+            .as_deref()
+            .filter(|source| {
+                group.alpha_mode == rot_scene::AlphaMode::Mask
+                    || crate::material_shader::moves_vertices(source)
+            })
+            .and_then(|source| geometry.masks?.get(source));
+        if group.alpha_mode == rot_scene::AlphaMode::Mask || material.is_some() {
+            let pipelines = material.unwrap_or(&self.mask_pipelines);
             pass.set_pipeline(&pipelines[usize::from(mesh.uvs.is_some())][usize::from(has_skin)]);
             pass.set_bind_group(2, geometry.materials.bind(&group.binding), &[]);
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
@@ -1005,9 +1029,10 @@ impl ShadowGpu {
             if let Some(frustum) = frustum {
                 let mut cursor = 0_usize;
                 let visible = &group.instances;
+                let pad = Vec3::splat(vertex_pad(group));
                 let mut hits = |inst: &Instance| {
                     let (c, e) = geometry.instance_world_bounds(group, mesh, inst);
-                    frustum.intersects_aabb(c, e)
+                    frustum.intersects_aabb(c, e + pad)
                 };
                 while cursor < visible.len() {
                     let Some(rel_start) = visible[cursor..].iter().position(&mut hits) else {
