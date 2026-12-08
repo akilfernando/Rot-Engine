@@ -234,3 +234,37 @@ fn a_trail_mixes_its_style_by_age() {
     assert_eq!(trail.style_at(9.0), (0.0, [1.0, 1.0, 1.0, 0.0]));
     assert_eq!(trail.spacing(), 1.0 / 62.0);
 }
+
+#[test]
+fn edit_lines_show_enabled_lines_at_their_poses() {
+    let mut scene = scene_with(vec![
+        instance("line", Component::LineRenderer(LineRenderer::default())),
+        instance("trail", Component::TrailRenderer(TrailRenderer::default())),
+    ]);
+    scene.objects[0].transform.translation = [2.0, 0.0, 0.0];
+    let frame = authored_lines(&scene).unwrap();
+    // The line only: trails draw in Play.
+    assert_eq!(frame.systems.len(), 1);
+    assert_eq!(frame.trail_points[0].position, [2.0, 0.0, 0.0]);
+    assert_eq!(frame.systems[0].owner_id.as_deref(), Some("beam"));
+    scene.objects[0].enabled = false;
+    assert!(authored_lines(&scene).is_none());
+    scene.objects[0].enabled = true;
+    scene.objects[0].components[0].enabled = false;
+    assert!(authored_lines(&scene).is_none());
+
+    // Merged after another frame, its ranges move past that frame's.
+    let lines = edit_lines(
+        &scene_with(vec![instance(
+            "line",
+            Component::LineRenderer(LineRenderer::default()),
+        )]),
+        |_| true,
+        |_| DMat4::IDENTITY,
+    )
+    .unwrap();
+    let both = merged(&lines, &lines);
+    assert_eq!(both.systems.len(), 2);
+    assert_eq!(both.systems[1].trail, Some(2..4));
+    assert_eq!(both.trail_points.len(), 4);
+}

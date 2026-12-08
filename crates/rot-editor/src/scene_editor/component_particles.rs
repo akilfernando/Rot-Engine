@@ -913,13 +913,13 @@ impl ScenePreview {
         selected: Option<(&rot_scene::component_scene::ObjectNode, glam::DMat4)>,
         gravity: Option<[f32; 3]>,
         blocked: bool,
-    ) {
+    ) -> Option<std::sync::Arc<rot_scene::particles::ParticleFrame>> {
         use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_S};
         use std::time::{Duration, Instant};
 
         let Some((owner, pose)) = selected else {
             self.clear();
-            return;
+            return None;
         };
         let now = Instant::now();
         if self.current.as_ref().is_none_or(|current| {
@@ -935,11 +935,11 @@ impl ScenePreview {
                 });
         }
         let Some(current) = self.current.as_mut() else {
-            return;
+            return None;
         };
         let rect = surface.rect;
         if !rect.is_positive() {
-            return;
+            return None;
         }
         let active = current.runtime.active();
         let shown = egui::Area::new(ui.scope_id().with("particle-preview-controls"))
@@ -997,7 +997,7 @@ impl ScenePreview {
             }
         }
         current.last = now;
-        surface.set_preview_particles(frame);
+        frame
     }
 }
 

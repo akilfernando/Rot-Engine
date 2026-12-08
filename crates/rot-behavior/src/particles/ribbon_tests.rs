@@ -1,0 +1,326 @@
+//! Line Renderers (and later Trail Renderers) in Play.
+use crate::lua_component_tests::{attach_file_script, empty_component_scene, simple_object};
+use crate::{Engine, Limits, LiveComponentPatch, Runtime, ScriptLogLevel};
+use rot_scene::{
+    component_scene::{Component, ComponentInstance, ComponentScene},
+    particles::DrawTrailPoint,
+    ribbon::LineRenderer,
+    Transform,
+};
+use std::sync::Arc;
+
+fn line_scene(line: LineRenderer) -> ComponentScene {
+    let mut scene = empty_component_scene("ribbons");
+    let mut beam = simple_object("beam", None);
+    beam.transform.translation = [10.0, 0.0, 0.0];
+    beam.components.push(ComponentInstance {
+        id: "line".into(),
+        enabled: true,
+        kind: Component::LineRenderer(line),
+    });
+    scene.objects.push(beam);
+    scene
+}
+
+fn ribbon_points(runtime: &Runtime) -> Vec<DrawTrailPoint> {
+    runtime
+        .draw_frame()
+        .particles()
+        .map(|frame| frame.trail_points.clone())
+        .unwrap_or_default()
+}
+
+fn positions(runtime: &Runtime) -> Vec<[f32; 3]> {
+    ribbon_points(runtime)
+        .iter()
+        .map(|point| point.position)
+        .collect()
+}
+
+fn move_beam(engine: &mut Engine, runtime: &mut Runtime, x: f32) {
+    let patch = LiveComponentPatch {
+        transforms: [(
+            "beam".into(),
+            Transform {
+                translation: [x, 0.0, 0.0],
+                ..Default::default()
+            },
+        )]
+        .into(),
+        ..Default::default()
+    };
+    assert!(engine.apply_live_patch(runtime, &patch).unwrap());
+}
+
+#[test]
+fn a_line_follows_its_points_in_local_and_world_space() {
+    let line = LineRenderer {
+        points: vec![[0.0; 3], [0.0, 2.0, 0.0], [4.0, 2.0, 0.0]],
+        start_width: 1.0,
+        end_width: 0.0,
+        ..Default::default()
+    };
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine
+        .reset_component(&line_scene(line.clone()), 0)
+        .unwrap();
+    // Drawn from the start, with no particle system in the scene.
+    let frame = Arc::clone(runtime.draw_frame().particles().unwrap());
+    assert!(frame.particles.is_empty());
+    assert_eq!(frame.systems.len(), 1);
+    assert_eq!(frame.systems[0].count, 0);
+    assert_eq!(frame.systems[0].owner_id.as_deref(), Some("beam"));
+    assert_eq!(frame.systems[0].trail, Some(0..3));
+    assert_eq!(
+        positions(&runtime),
+        [[10.0, 0.0, 0.0], [10.0, 2.0, 0.0], [14.0, 2.0, 0.0]]
+    );
+    // Width by distance along: a third of the way at the corner.
+    let widths: Vec<_> = ribbon_points(&runtime)
+        .iter()
+        .map(|point| point.half_width)
+        .collect();
+    assert_eq!(widths, [-0.5, 0.5 * (1.0 - 2.0 / 6.0), 0.0]);
+    // Local points move with the object.
+    move_beam(&mut engine, &mut runtime, -3.0);
+    assert_eq!(positions(&runtime)[0], [-3.0, 0.0, 0.0]);
+
+    let world = LineRenderer {
+        use_world_space: true,
+        ..line
+    };
+    let mut runtime = engine.reset_component(&line_scene(world), 0).unwrap();
+    assert_eq!(positions(&runtime)[0], [0.0; 3]);
+    move_beam(&mut engine, &mut runtime, -3.0);
+    assert_eq!(
+        positions(&runtime),
+        [[0.0; 3], [0.0, 2.0, 0.0], [4.0, 2.0, 0.0]],
+        "world points stay put"
+    );
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(positions(&runtime)[2], [4.0, 2.0, 0.0]);
+}
+
+#[test]
+fn a_disabled_line_or_object_draws_nothing() {
+    let mut scene = line_scene(LineRenderer::default());
+    scene.objects[0].components[0].enabled = false;
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let runtime = engine.reset_component(&scene, 0).unwrap();
+    assert!(runtime.draw_frame().particles().is_none());
+
+    let scene = line_scene(LineRenderer::default());
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    assert!(runtime.draw_frame().particles().is_some());
+    let patch = LiveComponentPatch {
+        object_enabled: [("beam".into(), false)].into(),
+        ..Default::default()
+    };
+    assert!(engine.apply_live_patch(&mut runtime, &patch).unwrap());
+    assert!(runtime.draw_frame().particles().is_none());
+}
+
+const RETARGET: &str = r#"
+local line
+local clicks = 0
+return {
+    on_start = function(_, _, host)
+        line = host.self:component("LineRenderer")
+        assert(line.point_count == 2)
+        line:set_points({{0, 0, 0}, {0, 1, 0}, {0, 1, 5}})
+        -- Read back from the tick's start until it commits.
+        assert(line.point_count == 2)
+    end,
+    on_update = function(_, _, _, host)
+        assert(line.point_count == 3, line.point_count)
+        line:set_point(3, {2, 1, 5})
+    end,
+    on_click = function(_, _, host)
+        clicks = clicks + 1
+        line:set_point(1, {0, -1, 0})
+    end,
+}
+"#;
+
+#[test]
+fn set_points_and_set_point_commit_with_the_tick() {
+    use rot_scene::game_ui::{UiButton, UiInput, UiRect};
+    let mut scene = line_scene(LineRenderer::default());
+    scene.objects[0].transform.translation = [0.0; 3];
+    scene.objects[0].components.extend([
+        ComponentInstance {
+            id: "rect".into(),
+            enabled: true,
+            kind: Component::UiRect(UiRect::default()),
+        },
+        ComponentInstance {
+            id: "button".into(),
+            enabled: true,
+            kind: Component::UiButton(UiButton::default()),
+        },
+    ]);
+    let mut canvas = simple_object("canvas", None);
+    canvas.components.push(ComponentInstance {
+        id: "canvas-component".into(),
+        enabled: true,
+        kind: Component::UiCanvas(Default::default()),
+    });
+    scene.objects.push(canvas);
+    scene.objects[0].parent = Some("canvas".into());
+    attach_file_script(
+        &mut scene,
+        "beam",
+        "script",
+        "retarget",
+        "retarget.lua",
+        RETARGET,
+        Default::default(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    // on_start's set_points committed with the reset.
+    assert_eq!(
+        positions(&runtime),
+        [[0.0; 3], [0.0, 1.0, 0.0], [0.0, 1.0, 5.0]]
+    );
+    engine.step(&mut runtime).unwrap();
+    assert_eq!(positions(&runtime)[2], [2.0, 1.0, 5.0]);
+    // A UI callback has no time step; the change still draws.
+    let before = runtime.tick();
+    assert!(engine
+        .dispatch_game_ui(
+            &mut runtime,
+            &UiInput::Click("beam".into()),
+            &Default::default()
+        )
+        .unwrap());
+    assert_eq!(runtime.tick(), before);
+    assert_eq!(positions(&runtime)[0], [0.0, -1.0, 0.0]);
+
+    // An authored edit in Play replaces what the script set.
+    let edited = LineRenderer {
+        points: vec![[0.0; 3], [7.0, 0.0, 0.0]],
+        ..Default::default()
+    };
+    let patch = LiveComponentPatch {
+        components: vec![(
+            "beam".into(),
+            ComponentInstance {
+                id: "line".into(),
+                enabled: true,
+                kind: Component::LineRenderer(edited),
+            },
+        )],
+        ..Default::default()
+    };
+    assert!(engine.apply_live_patch(&mut runtime, &patch).unwrap());
+    assert_eq!(positions(&runtime), [[0.0; 3], [7.0, 0.0, 0.0]]);
+}
+
+#[test]
+fn scripts_get_errors_for_bad_points() {
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    for (call, message) in [
+        ("line:set_points({{0, 0, 0}})", "2 to 256 points"),
+        ("line:set_points({{0, 0, 0}, {0, 0}})", "three numbers"),
+        ("line:set_points({{0, 0, 0}, {0, 0, 1e9}})", "within"),
+        ("line:set_points({{0, 0, 0}, 5})", "table {x, y, z}"),
+        ("line:set_point(3, {0, 0, 0})", "between 1 and 2"),
+        ("line:set_point(0, {0, 0, 0})", "between 1 and 2"),
+        (
+            "assert(host.self:component('LineRenderer', 'other') == nil) error('none')",
+            "none",
+        ),
+    ] {
+        let mut scene = line_scene(LineRenderer::default());
+        let code = format!(
+            "return {{ on_start = function(_, _, host)\n\
+             local line = host.self:component('LineRenderer', 'line')\n{call}\nend }}"
+        );
+        attach_file_script(
+            &mut scene,
+            "beam",
+            "script",
+            "bad",
+            "bad.lua",
+            &code,
+            Default::default(),
+        );
+        let error = engine.reset_component(&scene, 0).unwrap_err();
+        assert!(error.message.contains(message), "{call}: {error:?}");
+    }
+}
+
+#[test]
+fn lines_replay_the_same() {
+    let mut scene = line_scene(LineRenderer::default());
+    attach_file_script(
+        &mut scene,
+        "beam",
+        "script",
+        "sweep",
+        "sweep.lua",
+        r#"
+local t = 0
+return {
+    on_update = function(_, _, _, host)
+        t = t + 0.1
+        host.self:component("LineRenderer"):set_point(2, {math.sin(t), 1, math.cos(t)})
+    end,
+}
+"#,
+        Default::default(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let run = |engine: &mut Engine| {
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        (0..30)
+            .map(|_| {
+                engine.step(&mut runtime).unwrap();
+                ribbon_points(&runtime)
+            })
+            .collect::<Vec<_>>()
+    };
+    let first = run(&mut engine);
+    assert_eq!(first, run(&mut engine));
+    assert_ne!(first[0], first[29]);
+}
+
+#[test]
+fn ribbons_beyond_the_limit_are_left_out_with_one_warning() {
+    let mut scene = empty_component_scene("many-lines");
+    for index in 0..300 {
+        let mut object = simple_object(&format!("beam-{index:03}"), None);
+        object.transform.translation = [index as f32, 0.0, 0.0];
+        object.components.push(ComponentInstance {
+            id: format!("line-{index:03}"),
+            enabled: true,
+            kind: Component::LineRenderer(LineRenderer::default()),
+        });
+        scene.objects.push(object);
+    }
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    let frame = Arc::clone(runtime.draw_frame().particles().unwrap());
+    assert_eq!(frame.systems.len(), rot_scene::ribbon::MAX_RIBBONS);
+    assert_eq!(
+        frame.systems.last().unwrap().owner_id.as_deref(),
+        Some("beam-255"),
+        "the first in object order"
+    );
+    let warnings = |runtime: &Runtime| {
+        runtime
+            .script_logs()
+            .iter()
+            .filter(|log| log.level == ScriptLogLevel::Warning)
+            .map(|log| log.message.clone())
+            .collect::<Vec<_>>()
+    };
+    let first = warnings(&runtime);
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(first[0].contains("44 more"), "{first:?}");
+    for _ in 0..3 {
+        engine.step(&mut runtime).unwrap();
+        assert!(warnings(&runtime).is_empty());
+    }
+}

@@ -3,7 +3,8 @@ use super::component_field;
 use super::component_particles::{choice, color, number};
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
-use rot_scene::particles::ParticleBlend;
+use rot_scene::component_scene::{Component, ComponentScene};
+use rot_scene::particles::{ParticleBlend, ParticleFrame};
 use rot_scene::ribbon::{LineRenderer, MAX_COORDINATE, WIDTH};
 
 const BLENDS: [(ParticleBlend, Text); 2] = [
@@ -127,6 +128,61 @@ fn next_point(points: &[[f32; 3]]) -> [f32; 3] {
         .unwrap_or(glam::Vec3::Z);
     let limit = glam::Vec3::splat(MAX_COORDINATE);
     (at(last) + step).clamp(-limit, limit).to_array()
+}
+
+/// The Scene view's lines while editing, rebuilt only when the scene or a
+/// line owner's pose changes (a drag, a scrub or an animation preview).
+#[derive(Default)]
+pub(in crate::scene_editor) struct LinePreview {
+    key: Option<(u64, Vec<(usize, glam::DMat4)>)>,
+    frame: Option<std::sync::Arc<ParticleFrame>>,
+}
+
+impl LinePreview {
+    pub(in crate::scene_editor) fn frame(
+        &mut self,
+        revision: u64,
+        scene: &ComponentScene,
+        enabled: impl Fn(usize) -> bool,
+        world: impl Fn(usize) -> glam::DMat4,
+    ) -> Option<std::sync::Arc<ParticleFrame>> {
+        let owners: Vec<_> = scene
+            .objects
+            .iter()
+            .enumerate()
+            .filter(|(_, object)| {
+                object
+                    .components
+                    .iter()
+                    .any(|component| matches!(component.kind, Component::LineRenderer(_)))
+            })
+            .map(|(owner, _)| (owner, world(owner)))
+            .collect();
+        if owners.is_empty() {
+            self.key = None;
+            self.frame = None;
+            return None;
+        }
+        let key = (revision, owners);
+        if self.key.as_ref() != Some(&key) {
+            self.frame = rot_scene::ribbon::edit_lines(scene, enabled, world).map(Into::into);
+            self.key = Some(key);
+        }
+        self.frame.clone()
+    }
+}
+
+/// The selected object's particle preview and the scene's lines, together.
+pub(in crate::scene_editor) fn with_lines(
+    particles: Option<std::sync::Arc<ParticleFrame>>,
+    lines: Option<std::sync::Arc<ParticleFrame>>,
+) -> Option<std::sync::Arc<ParticleFrame>> {
+    match (particles, lines) {
+        (Some(particles), Some(lines)) => {
+            Some(rot_scene::ribbon::merged(&particles, &lines).into())
+        }
+        (particles, lines) => particles.or(lines),
+    }
 }
 
 #[cfg(test)]

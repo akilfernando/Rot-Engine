@@ -150,6 +150,14 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         "ParticleSystem",
     )?;
     check_userdata(
+        lua.create_userdata(super::ribbons::LineHandle {
+            session: Weak::new(),
+            id: String::new(),
+            owner: String::new(),
+        })?,
+        "LineRenderer",
+    )?;
+    check_userdata(
         lua.create_userdata(super::sprites::SpriteHandle {
             session: Weak::new(),
             id: String::new(),

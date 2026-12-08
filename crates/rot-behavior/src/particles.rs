@@ -13,7 +13,9 @@ use std::{
     sync::{Arc, Weak},
 };
 
+mod ribbons;
 mod trails;
+pub(super) use ribbons::RibbonStates;
 use trails::Trails;
 
 // An additional scene-wide safety ceiling for untrusted scenes with many emitters.
@@ -21,11 +23,15 @@ const MAX_LIVE_PARTICLES: usize = 1_000_000;
 pub(super) const MAX_PARTICLE_COMMANDS: usize = 4_096;
 pub(super) const MAX_EMIT_COUNT: u32 = 1_000_000;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum Action {
     Play,
     Stop,
     Emit(u32),
+    /// A Line Renderer's points for the rest of Play.
+    LinePoints(Vec<[f32; 3]>),
+    /// One of them, by zero-based index.
+    LinePoint(usize, [f32; 3]),
 }
 
 #[derive(Debug)]
@@ -646,6 +652,7 @@ const FRAME_POOL_SIZE: usize = 4;
 #[derive(Clone, Debug, Default)]
 pub(super) struct ParticleRuntime {
     emitters: BTreeMap<String, Emitter>,
+    ribbons: ribbons::Ribbons,
     playing: Option<Arc<BTreeSet<String>>>,
     scene: Weak<ComponentScene>,
     poses: Weak<Vec<DMat4>>,
@@ -664,12 +671,23 @@ impl ParticleRuntime {
         self.playing.clone()
     }
 
+    /// Line points scripts set, for scripts to read back.
+    pub(super) fn ribbon_states(&self) -> Option<Arc<RibbonStates>> {
+        self.ribbons.states()
+    }
+
+    /// The Console warning for ribbons beyond the scene limit, once.
+    pub(super) fn take_warning(&mut self) -> Option<String> {
+        self.ribbons.take_warning()
+    }
+
     fn sync(&mut self, scene: &Arc<ComponentScene>, hierarchy: &ObjectHierarchy) -> bool {
         if std::ptr::eq(self.scene.as_ptr(), Arc::as_ptr(scene)) {
             return false;
         }
         self.scene = Arc::downgrade(scene);
         let mut previous = std::mem::take(&mut self.emitters);
+        let mut ribbons = self.ribbons.begin_sync();
         for (owner, object) in scene.objects.iter().enumerate() {
             if !hierarchy.effectively_enabled[owner] {
                 continue;
@@ -678,8 +696,13 @@ impl ParticleRuntime {
                 if !component.enabled {
                     continue;
                 }
-                let Component::ParticleSystem(authored) = &component.kind else {
-                    continue;
+                let authored = match &component.kind {
+                    Component::ParticleSystem(authored) => authored,
+                    Component::LineRenderer(line) => {
+                        ribbons.line(&component.id, owner, object, line);
+                        continue;
+                    }
+                    _ => continue,
                 };
                 let mut emitter = if let Some(mut retained) = previous.remove(&component.id) {
                     retained.update_authored(owner, authored);
@@ -697,6 +720,7 @@ impl ParticleRuntime {
         for removed in previous.keys() {
             set_playing(&mut self.playing, removed, false);
         }
+        self.ribbons.finish_sync(ribbons);
         true
     }
 
@@ -733,7 +757,7 @@ impl ParticleRuntime {
         redraw: bool,
         collide: Option<Collide<'_>>,
     ) -> Option<Arc<ParticleFrame>> {
-        if self.emitters.is_empty() {
+        if self.emitters.is_empty() && self.ribbons.is_empty() {
             self.frame = None;
             return None;
         }
@@ -746,7 +770,13 @@ impl ParticleRuntime {
             live += emitter.particles.len();
         }
         let mut emitted = false;
+        // A script's ribbon change redraws even in a callback with no time step.
+        let mut ribbons_changed = false;
         for command in commands {
+            if let Some(changed) = self.ribbons.apply(command) {
+                ribbons_changed |= changed;
+                continue;
+            }
             let Some(emitter) = self.emitters.get_mut(&command.id) else {
                 continue;
             };
@@ -762,6 +792,7 @@ impl ParticleRuntime {
                     live += spawned;
                     emitted |= spawned != 0;
                 }
+                Action::LinePoints(_) | Action::LinePoint(..) => {}
             }
             set_playing(&mut self.playing, &command.id, emitter.playing);
         }
@@ -782,9 +813,9 @@ impl ParticleRuntime {
             }
         }
 
-        if live == 0 {
+        if live == 0 && self.ribbons.is_empty() {
             self.frame = None;
-        } else if emitted || redraw || dt > 0.0 {
+        } else if emitted || redraw || dt > 0.0 || ribbons_changed {
             self.frame = None;
             let available = self
                 .frames
@@ -809,7 +840,8 @@ impl ParticleRuntime {
             for emitter in self.emitters.values() {
                 emitter.extract(poses[emitter.owner].as_mat4(), buffer);
             }
-            if !buffer.particles.is_empty() {
+            self.ribbons.extract(poses, buffer);
+            if !buffer.particles.is_empty() || !buffer.systems.is_empty() {
                 self.frame = Some(Arc::clone(frame));
             }
         }
@@ -917,6 +949,9 @@ mod look_tests;
 
 #[cfg(test)]
 mod trail_tests;
+
+#[cfg(test)]
+mod ribbon_tests;
 
 #[cfg(test)]
 mod tests {

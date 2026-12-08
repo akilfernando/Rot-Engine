@@ -62,10 +62,15 @@ impl GameView {
                     .is_none_or(|(seen, _)| *seen != revision))
         {
             self.preview_layers = layers.clone();
-            self.preview = Some((
-                revision,
-                ComponentDrawPlan::build_initial_frame(session.scene(), revision, layers),
-            ));
+            let mut frame =
+                ComponentDrawPlan::build_initial_frame(session.scene(), revision, layers);
+            // Line Renderers show while editing; trails only in Play.
+            if let Ok(frame) = &mut frame {
+                frame.set_particles(
+                    rot_scene::ribbon::authored_lines(session.scene()).map(Arc::new),
+                );
+            }
+            self.preview = Some((revision, frame));
         }
     }
 

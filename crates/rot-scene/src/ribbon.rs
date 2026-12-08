@@ -3,9 +3,10 @@
 //! Trail Renderer follows where its object has been. Both become
 //! [`DrawTrailPoint`]s through [`push_ribbon`], the same tangent and fold
 //! rule particle trails use.
+use crate::component_scene::{Component, ComponentScene, ObjectHierarchy};
 use crate::particles::{DrawParticleSystem, DrawTrailPoint, ParticleBlend, ParticleFrame};
 use crate::SceneError;
-use glam::{Mat4, Vec3};
+use glam::{DMat4, Mat4, Vec3};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -359,6 +360,108 @@ pub fn push_ribbon_system(
         trail: Some(start..frame.trail_points.len()),
     });
     true
+}
+
+/// The lines a scene shows while it is edited: each enabled Line Renderer
+/// on an enabled object, in object order, at most [`MAX_RIBBONS`], placed
+/// with `world(owner)`. Trails draw only in Play. None without a line.
+pub fn edit_lines(
+    scene: &ComponentScene,
+    enabled: impl Fn(usize) -> bool,
+    world: impl Fn(usize) -> DMat4,
+) -> Option<ParticleFrame> {
+    let mut frame = ParticleFrame::default();
+    let mut points = Vec::new();
+    let mut count = 0;
+    for (owner, object) in scene.objects.iter().enumerate() {
+        if !object
+            .components
+            .iter()
+            .any(|component| matches!(component.kind, Component::LineRenderer(_)))
+            || !enabled(owner)
+        {
+            continue;
+        }
+        let pose = world(owner).as_mat4();
+        for component in &object.components {
+            let Component::LineRenderer(line) = &component.kind else {
+                continue;
+            };
+            if !component.enabled {
+                continue;
+            }
+            if count == MAX_RIBBONS {
+                return Some(frame);
+            }
+            count += 1;
+            line.ribbon(&line.points, pose, &mut points);
+            push_ribbon_system(
+                &mut frame,
+                Some(object.id.as_str().into()),
+                line.blend,
+                &points,
+            );
+        }
+    }
+    (!frame.systems.is_empty()).then_some(frame)
+}
+
+/// [`edit_lines`] at the authored poses, for a view with no poses of its own.
+pub fn authored_lines(scene: &ComponentScene) -> Option<ParticleFrame> {
+    let has_lines = scene.objects.iter().any(|object| {
+        object
+            .components
+            .iter()
+            .any(|component| matches!(component.kind, Component::LineRenderer(_)))
+    });
+    if !has_lines {
+        return None;
+    }
+    let hierarchy = ObjectHierarchy::build(&scene.objects).ok()?;
+    let local: Vec<_> = scene
+        .objects
+        .iter()
+        .map(|object| object.transform.clone())
+        .collect();
+    let mut world = Vec::new();
+    scene
+        .resolve_world_matrices_into(&hierarchy, &local, &mut world)
+        .ok()?;
+    edit_lines(
+        scene,
+        |owner| hierarchy.effectively_enabled[owner],
+        |owner| world[owner],
+    )
+}
+
+/// Adds `extra`'s systems after `frame`'s, keeping each system's ranges.
+pub fn merged(frame: &ParticleFrame, extra: &ParticleFrame) -> ParticleFrame {
+    let mut merged = ParticleFrame {
+        particles: frame.particles.clone(),
+        systems: frame.systems.clone(),
+        looks: frame.looks.clone(),
+        trail_points: frame.trail_points.clone(),
+    };
+    let (particles, looks, points) = (
+        merged.particles.len(),
+        merged.looks.len(),
+        merged.trail_points.len(),
+    );
+    merged.particles.extend_from_slice(&extra.particles);
+    merged.looks.extend_from_slice(&extra.looks);
+    merged.trail_points.extend_from_slice(&extra.trail_points);
+    merged.systems.extend(extra.systems.iter().map(|system| {
+        DrawParticleSystem {
+            start: system.start + particles,
+            looks: system.looks.map(|first| first + looks),
+            trail: system
+                .trail
+                .clone()
+                .map(|trail| trail.start + points..trail.end + points),
+            ..system.clone()
+        }
+    }));
+    merged
 }
 
 #[cfg(test)]
