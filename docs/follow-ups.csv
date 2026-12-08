@@ -404,3 +404,8 @@ Audio,not verified,"Nobody has listened to clip variations, a fade, a crossfade 
 Audio,left out,"Variation picks are unweighted with no sequence mode and come from a per-source stream seeded by the component ID, so every Play session picks the same order; a zone sets reverb amount only",P5B-151,small,open
 Audio,flaw,"Harbor Bell gained a Walker, a Boathouse and two music loops for P5B-151; the lighting guide's two looks were not judged again with them in the scene",P5B-151,small,open
 Audio,not verified,"The Scene view outline of a zone was captured only from the default far camera; fades follow unscaled tick time and wait while the game is paused, checked in tests only",P5B-151,small,open
+"Terrain, foliage, water",flaw,"Swaying plants keep their rest normals, so lighting does not follow the lean",P5B-155,small,open
+"Terrain, foliage, water",not verified,"Swaying shadows share the vertex code with the drawn plants but no GPU probe reads a moving shadow",P5B-155,small,open
+"Terrain, foliage, water",not verified,"Foliage draw preparation was not timed in release before and after the wind tag and quality scaling",P5B-155,small,open
+"Terrain, foliage, water",left out,"Picking and box selection ignore Draw Distance and wind: a hidden or leaning plant is picked at its rest place",P5B-155,small,open
+"Terrain, foliage, water",left out,"The Scene view sways plants only with Animate Materials ticked; Play always does",P5B-155,small,open
