@@ -112,7 +112,9 @@ impl ComponentCapture {
         match key {
             ViewKey::Scene => &self.scene,
             ViewKey::Game => &self.game,
-            ViewKey::CameraPreview => unreachable!("Camera Preview is not an MCP view"),
+            ViewKey::CameraPreview | ViewKey::MaterialPreview => {
+                unreachable!("previews are not MCP views")
+            }
         }
     }
 
@@ -120,7 +122,9 @@ impl ComponentCapture {
         let slot = match key {
             ViewKey::Scene => &mut self.scene,
             ViewKey::Game => &mut self.game,
-            ViewKey::CameraPreview => unreachable!("Camera Preview is not an MCP view"),
+            ViewKey::CameraPreview | ViewKey::MaterialPreview => {
+                unreachable!("previews are not MCP views")
+            }
         };
         if view != slot.view {
             self.next_view_revision += 1;
@@ -134,7 +138,9 @@ fn view_name(key: ViewKey) -> &'static str {
     match key {
         ViewKey::Scene => "scene",
         ViewKey::Game => "game",
-        ViewKey::CameraPreview => unreachable!("Camera Preview is not an MCP view"),
+        ViewKey::CameraPreview | ViewKey::MaterialPreview => {
+            unreachable!("previews are not MCP views")
+        }
     }
 }
 
@@ -306,7 +312,9 @@ impl ComponentWorkspace {
         let painted = match request.view_key {
             ViewKey::Scene => scene,
             ViewKey::Game => game,
-            ViewKey::CameraPreview => unreachable!("Camera Preview is not an MCP view"),
+            ViewKey::CameraPreview | ViewKey::MaterialPreview => {
+                unreachable!("previews are not MCP views")
+            }
         };
         request.state = if let Some(code) = rejection {
             State::Finished(Err(code.into()))

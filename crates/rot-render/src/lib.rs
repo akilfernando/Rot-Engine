@@ -35,6 +35,7 @@ mod local_reflections;
 #[cfg(test)]
 mod matched_sdr;
 mod material_gpu;
+pub mod material_preview;
 mod mesh_lod;
 mod occlusion;
 #[cfg(test)]
@@ -68,6 +69,8 @@ mod water_shader_tests;
 pub use primitives::{builtin_cube, builtin_mesh};
 #[cfg(test)]
 mod material_probe;
+#[cfg(test)]
+mod material_script_probe;
 #[cfg(test)]
 mod material_view_probe;
 #[cfg(test)]
@@ -1173,11 +1176,18 @@ pub enum ViewKey {
     Scene,
     Game,
     CameraPreview,
+    /// The material editor's preview.
+    MaterialPreview,
 }
 
 impl ViewKey {
-    const COUNT: usize = 3;
-    const ALL: [Self; Self::COUNT] = [Self::Scene, Self::Game, Self::CameraPreview];
+    const COUNT: usize = 4;
+    const ALL: [Self; Self::COUNT] = [
+        Self::Scene,
+        Self::Game,
+        Self::CameraPreview,
+        Self::MaterialPreview,
+    ];
 
     fn index(self) -> usize {
         self as usize

@@ -70,7 +70,13 @@ impl Draft {
     }
 
     /// `opacity_applies` is whether the material's Alpha Mode is Blend or Mask.
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, opacity_applies: bool) -> Option<Action> {
+    /// `preview` draws the material preview above the node inspector.
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        opacity_applies: bool,
+        preview: &mut dyn FnMut(&mut egui::Ui),
+    ) -> Option<Action> {
         self.opacity_applies = opacity_applies;
         ui.set_width((ui.ctx().content_rect().width() - 6.0 * SPACE_L).clamp(360.0, 1160.0));
         ui.heading(Text::MaterialGraphTitle.plain());
@@ -95,6 +101,7 @@ impl Draft {
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         ui.set_width(240.0);
+                        preview(ui);
                         egui::ScrollArea::vertical()
                             .max_height(height)
                             .show(ui, |ui| self.inspector(ui));
@@ -103,6 +110,7 @@ impl Draft {
             });
         } else {
             self.canvas(ui, egui::vec2(width, height * 0.56));
+            preview(ui);
             egui::ScrollArea::vertical()
                 .max_height(height * 0.44)
                 .show(ui, |ui| self.inspector(ui));

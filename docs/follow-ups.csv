@@ -429,3 +429,7 @@ Networking,flaw,"Any game may send_to any synced object; there is no owner-only 
 Scenes and game flow,flaw,"A loaded scene's Timeline cut to its own camera keeps the view after the Timeline ends, until the scene is unloaded",P5B-157,small,open
 Scenes and game flow,not verified,The additive sample with a canvas and Timeline was not run in the built player binary; only PlayerApp in a test and editor Play,P5B-157,small,open
 Game UI,left out,Editor authoring for a canvas under another object: Create Canvas always makes a top-level canvas,P5B-157,small,open
+Materials,not verified,"Script material swaps and values: no built game was run, a swap to a textured material was not drawn, and no real AI client was used",P5B-156,small,open
+Materials,not verified,"The material preview's motion with Animate Materials on was not looked at; only still screenshots of plain, instance and graph materials were taken",P5B-156,small,open
+Materials,left out,"Per-object material values are left out of updated_component_scene; the material preview cannot be captured through viewport_capture",P5B-156,small,open
+Materials,flaw,"set_material_value reads a surface shader parameter's size from the fn surface signature text; an unrecognised type falls back to four numbers",P5B-156,small,open

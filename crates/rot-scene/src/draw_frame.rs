@@ -30,7 +30,26 @@ pub struct MeshRuntimeOverride {
     pub tint: Option<[f32; 4]>,
     pub enabled: Option<bool>,
     pub cast_shadows: Option<crate::CastShadows>,
+    /// A material a script swapped in: the ID of a material in the scene.
+    pub material: Option<String>,
+    /// Values a script set on this renderer alone. The draw gets its own
+    /// copy of its material with these written over it; the shared
+    /// material and other renderers using it are unchanged.
+    pub material_values: Option<Arc<crate::MaterialOverrides>>,
 }
+
+impl MeshRuntimeOverride {
+    /// The material ID a renderer with per-object values draws: its own
+    /// copy, named after the component.
+    pub fn values_material_id(component: &str) -> String {
+        format!("script.{component}")
+    }
+}
+
+/// Renderers that may hold per-object material values at once. Each one
+/// draws its own material copy, so it no longer batches with renderers
+/// that share its material.
+pub const MAX_SCRIPT_MATERIAL_COPIES: usize = 4096;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RuntimeVisualOverrides {
@@ -1714,6 +1733,22 @@ impl ComponentDrawPlan {
                     }
                     obj.color = tint;
                 }
+                if let Some(material) = mesh_ov.and_then(|ov| ov.material.as_ref()) {
+                    obj.material = Some(material.clone());
+                }
+                if let Some(values) = mesh_ov.and_then(|ov| ov.material_values.as_deref()) {
+                    let shared = obj
+                        .material
+                        .as_ref()
+                        .and_then(|id| custom_scene.materials.get(id));
+                    if let Some(shared) = shared {
+                        let mut copy = shared.clone();
+                        values.apply(&mut copy);
+                        let id = MeshRuntimeOverride::values_material_id(comp_id);
+                        custom_scene.materials.insert(id.clone(), copy);
+                        obj.material = Some(id);
+                    }
+                }
                 if let Some(levels) = self.lod_rows.row(slot) {
                     MeshLodRows::set_row(&mut lod_rows, kept_objects.len(), Arc::clone(levels));
                 }
@@ -2094,8 +2129,7 @@ mod tests {
             first,
             MeshRuntimeOverride {
                 enabled: Some(false),
-                tint: None,
-                cast_shadows: Default::default(),
+                ..Default::default()
             },
         );
         let frame = plan
