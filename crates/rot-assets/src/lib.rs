@@ -33,6 +33,9 @@ mod glb_catalog;
 mod mutations;
 mod probe_panorama;
 mod project_files;
+pub mod simplify;
+#[cfg(test)]
+mod simplify_tests;
 pub use audio::{
     decode_sound, decode_sound_source, decode_wav, inspect_sound, sound_extension, AudioClip,
     ResolvedSound, SoundDecoder, SoundEncoding, SoundImportSettings, SoundLoadType, SoundMetadata,
