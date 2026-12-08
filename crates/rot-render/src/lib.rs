@@ -72,6 +72,8 @@ mod material_probe;
 #[cfg(test)]
 mod material_script_probe;
 #[cfg(test)]
+mod material_vertex_probe;
+#[cfg(test)]
 mod material_view_probe;
 #[cfg(test)]
 mod phase3b_exit_probe;
