@@ -358,6 +358,19 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "post_process_volume",
+        headers: &[],
+        purpose: "Overrides chosen post-processing values while a camera is inside its box, or everywhere.",
+        fields: &[
+            f("global", &[T::PostVolumeGlobal]),
+            w("size", &[T::ComponentSize], "Global is off"),
+            w("blend_distance", &[T::ReflectionProbeBlend], "Global is off"),
+            f("weight", &[T::PostVolumeWeight]),
+            f("priority", &[T::CameraPriority]),
+            f("overrides", &[T::ScenePostSsao, T::PostVolumeOverride, T::ScenePostBloom, T::ScenePostTonemapper, T::ScenePostSaturation, T::ScenePostDepthOfField, T::ScenePostAutoExposure, T::ScenePostGrain, T::ScenePostAberration]),
+        ],
+    },
+    Entry {
         key: "reflection_probe",
         headers: &[],
         purpose: "Gives shiny surfaces inside its radius a reflection of a baked room or an HDR panorama.",
@@ -689,6 +702,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::ReflectionProbe,
         A::LightProbe,
         A::AudioReverbZone,
+        A::PostProcessVolume,
     ]
     .into_iter()
     .map(|add| add.instance("sample".into()).kind)

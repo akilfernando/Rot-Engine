@@ -732,6 +732,7 @@ impl ComponentScene {
                     Component::AudioSource(source) => source.validate(&component.id)?,
                     Component::AudioListener => {}
                     Component::AudioReverbZone(zone) => zone.validate(&component.id)?,
+                    Component::PostProcessVolume(volume) => volume.validate(&component.id)?,
                     Component::ParticleSystem(system) => system.validate(&component.id)?,
                     Component::SpriteRenderer(sprite) => sprite.validate(&component.id)?,
                     Component::NavLink(link) => link.validate(&component.id)?,
@@ -2356,6 +2357,7 @@ pub enum Component {
     TwoBoneIk(crate::two_bone_ik::TwoBoneIk),
     Vehicle(crate::vehicle::Vehicle),
     AudioReverbZone(crate::audio_zone::AudioReverbZone),
+    PostProcessVolume(crate::post_volume::PostProcessVolume),
 
     Camera {
         view: CameraView,

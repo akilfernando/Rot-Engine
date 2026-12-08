@@ -478,3 +478,7 @@ Inspector,not verified,"Waypoints after_last = stop is not covered by the sample
 2D,left out,"Rule Tiles: no 47-tile layout with inner corners, no random or animated tiles, no rule editor",P5B-166,package,open
 2D,left out,"Lua set_cell does not re-pick rule-tile pieces; adding or moving a rule tile does not re-pick painted cells",P5B-166,small,open
 2D,flaw,"An Inspector Top-Left Tile that overlaps another block is refused on apply with a generic invalid rule_tiles message",P5B-166,small,open
+Post-processing,not verified,"Auto exposure when a Post Process Volume turns it on: whether adaptation starts from the current exposure or snaps",P5B-165,small,open
+Post-processing,not verified,"SSAO and bloom passes run at intensity 0 at the far edge of a volume fade; cost not measured",P5B-165,small,open
+Post-processing,left out,"Ticking a Post Process Volume Override starts from the default value, not the scene's current one",P5B-165,small,open
+Post-processing,not verified,"Editing a Post Process Volume during Play (Play Values shows no volume fields)",P5B-165,small,open

@@ -46,8 +46,16 @@ struct Guide {
 pub(super) struct Guides {
     icons: Vec<Guide>,
     audio_ranges: Vec<(usize, [f32; 2])>,
-    /// Audio Reverb Zones, outlined while their object is selected.
-    reverb_zones: Vec<(usize, rot_scene::audio_zone::AudioReverbZone)>,
+    /// Audio Reverb Zones and Post Process Volume boxes, outlined while
+    /// their object is selected.
+    zones: Vec<(usize, ZoneOutline)>,
+}
+
+/// A selected zone's shape in its object's space.
+#[derive(Clone, Copy)]
+enum ZoneOutline {
+    Box([f32; 3]),
+    Sphere(f32),
 }
 
 impl Guides {
@@ -68,7 +76,7 @@ pub(super) fn guides(
     let mut guides = Guides {
         icons: Vec::new(),
         audio_ranges: Vec::new(),
-        reverb_zones: Vec::new(),
+        zones: Vec::new(),
     };
     for &(owner, _) in rows {
         let object = &scene.objects[owner];
@@ -94,7 +102,18 @@ pub(super) fn guides(
                     Kind::Audio
                 }
                 Component::AudioReverbZone(zone) => {
-                    guides.reverb_zones.push((owner, zone.clone()));
+                    use rot_scene::audio_zone::ZoneShape;
+                    let outline = match zone.shape {
+                        ZoneShape::Box => ZoneOutline::Box(zone.size),
+                        ZoneShape::Sphere => ZoneOutline::Sphere(zone.radius),
+                    };
+                    guides.zones.push((owner, outline));
+                    continue;
+                }
+                Component::PostProcessVolume(volume) => {
+                    if !volume.global {
+                        guides.zones.push((owner, ZoneOutline::Box(volume.size)));
+                    }
                     continue;
                 }
                 _ => continue,
@@ -145,7 +164,7 @@ impl ComponentWorkspace {
         let guides = &self.component_markers;
         let kinds = self.workspace.prefs.scene_icons;
         let show_icons = guides.shown(kinds).next().is_some();
-        let show_ranges = !(guides.audio_ranges.is_empty() && guides.reverb_zones.is_empty())
+        let show_ranges = !(guides.audio_ranges.is_empty() && guides.zones.is_empty())
             && !self.selection.is_empty();
         if !show_icons && !show_ranges {
             return None;
@@ -179,7 +198,7 @@ impl ComponentWorkspace {
                     range_sphere(&painter, rect, vp, center, far, color.gamma_multiply(0.55));
                 }
             }
-            for (owner, zone) in &guides.reverb_zones {
+            for (owner, zone) in &guides.zones {
                 let flags = self.view_flags.get(*owner).copied().unwrap_or_default();
                 if !flags.hidden && self.selection.contains(&scene.objects[*owner].id) {
                     let color = if flags.locked {
@@ -191,7 +210,7 @@ impl ComponentWorkspace {
                         .get(owner)
                         .unwrap_or(&self.preview_world[*owner])
                         .to_cols_array();
-                    zone_outline(&painter, rect, vp, world, zone, color);
+                    zone_outline(&painter, rect, vp, world, *zone, color);
                 }
             }
         }
@@ -321,17 +340,15 @@ fn icon(
         }
     }
 }
-/// An Audio Reverb Zone's box edges, or its sphere's three circles, in the
-/// object's space.
+/// A zone's box edges, or its sphere's three circles, in the object's space.
 fn zone_outline(
     painter: &egui::Painter,
     rect: egui::Rect,
     vp: transform_gizmo_egui::math::DMat4,
     world: [f64; 16],
-    zone: &rot_scene::audio_zone::AudioReverbZone,
+    zone: ZoneOutline,
     color: egui::Color32,
 ) {
-    use rot_scene::audio_zone::ZoneShape;
     let world = transform_gizmo_egui::math::DMat4::from_cols_array(&world);
     let stroke = egui::Stroke::new(1.0, color);
     let line = |a: DVec3, b: DVec3| {
@@ -340,9 +357,9 @@ fn zone_outline(
             painter.line_segment(points, stroke);
         }
     };
-    match zone.shape {
-        ZoneShape::Box => {
-            let half = DVec3::from_array(zone.size.map(f64::from)) * 0.5;
+    match zone {
+        ZoneOutline::Box(size) => {
+            let half = DVec3::from_array(size.map(f64::from)) * 0.5;
             let corner = |i: u8| {
                 DVec3::new(
                     if i & 1 == 0 { -half.x } else { half.x },
@@ -358,8 +375,8 @@ fn zone_outline(
                 }
             }
         }
-        ZoneShape::Sphere => {
-            let radius = f64::from(zone.radius);
+        ZoneOutline::Sphere(radius) => {
+            let radius = f64::from(radius);
             for (x, y) in [
                 (DVec3::X, DVec3::Y),
                 (DVec3::X, DVec3::Z),

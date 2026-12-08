@@ -135,6 +135,46 @@ as a project and enter Play. The hall is drawn with a warm lookup table,
 grain and a light fringe, and a script fades the colour out over three
 seconds; the HUD text keeps its colour.
 
+## Post Process Volumes
+
+A **Post Process Volume** changes the look by area: a cold cellar, a hazy
+courtyard and a bright roof in one scene. Add it from **Add Component →
+Post Process Volume** on any object. The volume is a box centred on the
+object that turns and scales with it; select the object to see the box in
+the Scene view.
+
+- **Global** applies the volume everywhere, with no box.
+- **Size** is the box's width, height and depth.
+- **Blend Distance** is how far outside the box the change fades out. A
+  camera halfway through it gets half the change.
+- **Weight** is how much of the change applies inside, from 0 to 1.
+- **Priority** orders overlapping volumes: they apply lowest first, a
+  Global volume before a local one at the same Priority, so the highest
+  has the last word.
+- Below these is one row for each post-processing value, with the Scene
+  Display labels. Tick a row's **Override** checkbox to set that value
+  inside the volume. Values left unticked keep the scene's own.
+
+Numbers blend by distance and Weight. An effect a volume turns on, such as
+**Bloom**, fades in from no strength; one it turns off fades out. The
+**Tonemapper** and **Auto Exposure** switch at half weight. **Anti-Aliasing**
+and the **Lookup Table** image are set for the whole scene, and exposure
+and fog do not change by area.
+
+Each view resolves volumes for its own camera: the Game view, each camera
+of a split screen, each render texture camera and the Scene view, whose
+camera gets the volume's look while it is inside the box (without depth of
+field and auto exposure, as always in the Scene view). Volumes apply over
+the scene's settings and over values a script set with `host.post.set`.
+AI apps add a volume with `scene_components_edit` as type
+`post_process_volume`, with `overrides` shaped like `post_process`, for
+example `{"grading": {"saturation": 0.2}}`; a name or value that is not
+allowed is refused by name.
+
+Open the [post volumes sample](../../examples/content/post-volumes/courtyard.scene.json)
+as a project and enter Play. The camera walks from a sunlit courtyard into
+a hall whose volume desaturates the image and adds bloom and a vignette.
+
 ## Compare looks at fixed exposure
 
 Try [two looks in Harbor Bell](harbor-bell-lighting.md) with the same stone

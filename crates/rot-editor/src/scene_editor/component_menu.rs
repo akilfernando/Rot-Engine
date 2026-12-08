@@ -128,6 +128,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::AudioSource(_) => AddComponent::AudioSource,
         Component::AudioListener => AddComponent::AudioListener,
         Component::AudioReverbZone(_) => AddComponent::AudioReverbZone,
+        Component::PostProcessVolume(_) => AddComponent::PostProcessVolume,
         Component::ParticleSystem(_) => AddComponent::ParticleSystem,
         Component::SpriteRenderer(_) => AddComponent::SpriteRenderer,
         Component::Tilemap(_) => AddComponent::Tilemap,

@@ -1977,6 +1977,7 @@ impl Engine {
                     | Component::AudioSource(_)
                     | Component::AudioListener
                     | Component::AudioReverbZone(_)
+                    | Component::PostProcessVolume(_)
                     | Component::ParticleSystem(_)
                     | Component::LineRenderer(_)
                     | Component::TrailRenderer(_)

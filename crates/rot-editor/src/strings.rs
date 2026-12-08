@@ -3571,6 +3571,16 @@ editor_text! {
     AudioZoneReverbHint => "The bus's reverb while the listener is inside.",
     AudioZoneBlendHint => "Distance outside over which the reverb returns to the bus's own.",
     AudioZonePriorityHint => "Where zones overlap, the highest wins, then the nearest.",
+    // Post Process Volume (P5B-165)
+    PostVolume => "Post Process Volume",
+    PostVolumeGlobal => "Global",
+    PostVolumeGlobalHint => "Applies everywhere in the scene, with no box.",
+    PostVolumeBlendHint => "Distance outside the box over which the change fades out.",
+    PostVolumeWeight => "Weight",
+    PostVolumeWeightHint => "How much of the change applies inside the volume.",
+    PostVolumePriorityHint => "Where volumes overlap, the highest applies last.",
+    PostVolumeOverride => "Override",
+    PostVolumeOverrideHint => "Override this value inside the volume.",
     // Window requests from host.window in editor Play (P5B-148)
     GameWindowRequest => "Window: {request}",
     GameWindowRequestHint => "A script asked for this window. A built game applies it; Play does not.",

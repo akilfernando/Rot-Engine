@@ -340,6 +340,8 @@ pub(super) fn scene_packet(
         group.qualify_assets();
     }
     material_shader::set_view_time(&mut lighting, &groups, navigation, &draw);
+    let view_post = crate::post_volumes::for_view(&draw, view);
+    let post = view_post.as_ref().or(draw.post_process);
     SceneCallback {
         receipt: FrameReceipt(Arc::new(FrameEvidence {
             view_key: navigation.view_key,
@@ -363,9 +365,9 @@ pub(super) fn scene_packet(
         reflection_probes: local_reflections::Plan::new(draw.reflection_probes, textures),
         light_probes: crate::light_probes::Plan::new(draw.light_probes),
         fog: scene.fog,
-        post_process: draw.post_process.cloned(),
+        post_process: post.cloned(),
         post_extras: crate::post_extras::Input::new(
-            draw.post_process,
+            post,
             textures,
             material_shader::view_time(navigation.shader_time, draw.shader_time),
         ),

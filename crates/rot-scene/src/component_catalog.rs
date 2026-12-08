@@ -24,6 +24,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "nav_link",
     "net_sync",
     "particle_system",
+    "post_process_volume",
     "reflection_probe",
     "rigid_body",
     "script",
@@ -169,6 +170,26 @@ fn audio_reverb_zone_entry() -> Value {
         "reverb": optional("number", zone.reverb, "0..1. The bus's reverb while the listener is inside."),
         "blend_distance": optional("number", zone.blend_distance, "0..1000 scene units outside the shape over which the amount blends back to the bus's own (Project Settings or set_bus_reverb)."),
         "priority": optional("integer", zone.priority, "-1000..1000. Where zones overlap the highest wins, then the nearest centre. Scripts read the bus's own amount with host.audio.bus_reverb.")
+    })
+}
+
+/// The Post Process Volume. Kept apart so the catalog's other entries stay
+/// as they were.
+fn post_process_volume_entry() -> Value {
+    let volume = crate::post_volume::PostProcessVolume::default();
+    let names = crate::post_effects::POST_FIELDS
+        .iter()
+        .filter(|field| crate::post_volume::overridable(field))
+        .map(crate::post_effects::PostField::path)
+        .collect::<Vec<_>>()
+        .join(", ");
+    json!({
+        "global": optional("boolean", volume.global, "true applies everywhere with no box; size and blend_distance are then unused."),
+        "size": optional("number[3]", volume.size, "Box width, height and depth, each above 0 and at most 10000, centred on the object and turning and scaling with it."),
+        "blend_distance": optional("number", volume.blend_distance, "0..1000 scene units outside the box over which the change fades to none."),
+        "weight": optional("number", volume.weight, "0..1. How much of the change applies inside."),
+        "priority": optional("integer", volume.priority, "-1000..1000. Volumes apply lowest first, Global before local at equal priority, so the highest has the last word."),
+        "overrides": optional("object", json!({}), &format!("Only the overridden values, shaped like the scene's post_process, for example {{\"grading\": {{\"saturation\": 0.2}}}}. Each keeps its post_process range. They apply over the scene's own values and over host.post.set. Numbers blend by weight; an effect turned on fades in from intensity 0; grading.tonemapper and auto_exposure.enabled switch at half weight. Names: {names}. Anti-aliasing and the lookup texture are set for the whole scene."))
     })
 }
 
@@ -582,6 +603,7 @@ pub fn catalog() -> Value {
     catalog["particle_system"]["shape"]["types"] = json!(PARTICLE_SHAPES);
     catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
     catalog["audio_reverb_zone"] = audio_reverb_zone_entry();
+    catalog["post_process_volume"] = post_process_volume_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
         fields["id"] = required(
             "ID",
@@ -684,6 +706,7 @@ mod tests {
             Component::Vehicle(_) => "vehicle",
             Component::UiLayout(_) => "ui_layout",
             Component::AudioReverbZone(_) => "audio_reverb_zone",
+            Component::PostProcessVolume(_) => "post_process_volume",
         };
         ComponentInstance {
             id: id.into(),
@@ -874,6 +897,14 @@ mod tests {
                 reverb: 0.25,
                 blend_distance: 3.0,
                 priority: 7,
+            }),
+            Component::PostProcessVolume(crate::post_volume::PostProcessVolume {
+                global: true,
+                size: [1.0, 2.0, 3.0],
+                blend_distance: 3.0,
+                weight: 0.5,
+                priority: 7,
+                overrides: serde_json::from_value(json!({"grading": {"saturation": 0.2}})).unwrap(),
             }),
             Component::UiCanvas(Default::default()),
             Component::UiRect(crate::game_ui::UiRect {

@@ -1,0 +1,16 @@
+{
+  "startup_scene": {
+    "file": "courtyard.scene.json",
+    "scene_id": "post-volumes"
+  },
+  "scenes_in_build": [
+    {
+      "file": "courtyard.scene.json",
+      "scene_id": "post-volumes"
+    }
+  ],
+  "player": {
+    "title": "Post Volumes",
+    "product_version": "1.0.0"
+  }
+}
