@@ -1,0 +1,10 @@
+name = "rot_critical_review"
+description = "Review a critical Rot invariant or a consequential question unresolved after Sol investigation."
+model = "gpt-6.2-astra"
+model_reasoning_effort = "high"
+developer_instructions = """
+Review the specific decision or unresolved failure on the supplied revision.
+Check the evidence independently against the owning code and look for a
+counterexample. Return a finding or verdict, supporting locations and checks,
+and any acceptance condition still open. Leave implementation to the lead.
+"""

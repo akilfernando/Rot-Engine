@@ -7,9 +7,10 @@ description: Develop Rot Engine and coordinate authorized autonomous development
 This skill is a pointer. The way of working is in the repository:
 
 1. Read `AGENTS.md` at the repository root.
-2. Read `docs/PLAYBOOK.md` and follow it.
-3. Take the first open package in your lane in `docs/BACKLOG.md` and follow
-   its brief in `docs/briefs/`. Do not start a package that has no brief.
+2. Use `docs/PLAYBOOK.md` for startup, model routing and verification.
+3. For a package run, take the first ready package in your lane in
+   `docs/BACKLOG.md` and follow its brief. For a bounded helper assignment,
+   start with the assigned revision, paths and checks.
 
 When the user requests persistent goal tracking, use the brief's acceptance
 criteria to set one active goal for the authorized scope. Follow the

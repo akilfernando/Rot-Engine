@@ -1,7 +1,8 @@
 model = "gpt-6.2-sol"
-model_reasoning_effort = "xhigh"
+model_reasoning_effort = "medium"
+service_tier = "default"
 
 [agents]
 enabled = true
 default_subagent_model = "gpt-6.2-sol"
-default_subagent_reasoning_effort = "high"
+default_subagent_reasoning_effort = "medium"

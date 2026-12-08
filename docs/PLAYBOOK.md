@@ -11,8 +11,9 @@ change the product, not on supporting process.**
 
 ## 1. Start of a session (10 minutes, no more)
 
-1. `git status`, `git log --oneline -5`. The **trunk** is named under "Where
-   to work" in [STATUS](STATUS.md).
+1. `git status --short --branch`, `git log --oneline -5`. The **trunk** is
+   named under "Where to work" in [STATUS](STATUS.md). Fetch before choosing
+   a package so the backlog and its claims come from current trunk.
 2. Read "Now" and "Known problems" in [STATUS](STATUS.md).
 3. Open [BACKLOG](BACKLOG.md). Take the first `open` package in your lane,
    unless the user asked for something specific. With no lane given: the
@@ -20,6 +21,8 @@ change the product, not on supporting process.**
 4. Read that package's brief in `docs/briefs/`. Read no other brief.
 5. Read [ARCHITECTURE](ARCHITECTURE.md) before your first code change. If the
    package touches the editor UI, read [UX-STANDARDS](UX-STANDARDS.md).
+   Use sections 6 through 7 for authoring and verification, and section 11
+   when choosing models or handing off an assignment.
 6. Check the brief's **Facts** against the code. If one is wrong, correct
    the brief in its own commit, then go on. If the brief's design no longer
    fits the code, stop and follow [section 10](#10-briefs).
@@ -29,6 +32,10 @@ change the product, not on supporting process.**
 Do not read `docs/archive/` (old plans, the old roadmap and the project
 history) or `docs/evidence/` unless your brief links to a specific section. They are
 history and cost tens of thousands of tokens.
+
+A helper with an assigned revision and scope starts at the supplied paths
+and uses the relevant playbook sections. The lead does the package startup
+and owns its status.
 
 ## 2. The loop for one package
 
@@ -230,8 +237,13 @@ or manual step, compare the same edit before and after.
 [Shared editing and agent visibility](DIRECTION.md#shared-editing-and-agent-visibility)
 
 - **Who writes them.** After the previous phase is reviewed, Fable in Claude
-  Code or the Sol Extra High lead in Codex writes briefs from the code. In
-  Codex, request specialist review under [section 11](#11-models-and-helpers).
+  Code or Sol in Codex writes briefs from the code. Choose the reasoning
+  effort and any design review under [section 11](#11-models-and-helpers).
+- **Make the first step runnable.** Name the owning path, symbol and an
+  existing test or example to start from. Give the exact command and
+  expected result when known. For behavior changes, name the old behavior
+  to preserve and one result that would expose the regression. If a part
+  fits a different model, give it an independent edit and check in **Do**.
 - **An implementation worker may write a brief** only for a package whose whole
   shape is a recipe in [ARCHITECTURE](ARCHITECTURE.md): one new component,
   one new Lua function, one new command. Copy the structure of an existing
@@ -243,44 +255,58 @@ or manual step, compare the same edit before and after.
 - **When a brief is wrong.** A wrong fact: fix it and continue. A wrong
   design: stop, set the status to `open`, add an Inbox line saying what does
   not fit, and take the next package.
-- **Exit packages** end at `review`. A different session, on the strongest
-  model, reruns the checks and sets them done. The implementer never closes
-  a phase.
+- **Exit packages** end at `review`. A different session inspects the
+  required evidence for the candidate revision, reruns the exit checks,
+  and sets them done. Use the independent review and escalation rules in
+  section 11. The implementer never closes a phase.
 
 ## 11. Models and helpers
 
-**Codex.** Use the least expensive tier that can reliably do the work.
-The trusted project's [configuration](../.codex/config.toml) defaults the
-lead to GPT-6.2 Sol Extra High. An explicit session selection takes precedence.
+**Codex.** The trusted project's [configuration](../.codex/config.toml)
+starts at GPT-6.2 Sol Medium and Standard speed. Use a single agent for
+routine packages. Raise reasoning effort when diagnosis or integration
+needs it. Use Standard for development and reviews unless the user asks
+for higher speed. Check the model and speed in an existing thread before
+a long run. Speed and model selections can carry over from earlier work.
+[Codex models](https://learn.chatgpt.com/docs/models) · [Speed and usage](https://learn.chatgpt.com/docs/agent-configuration/speed)
 
 | Role | Typical work |
 | --- | --- |
-| Sol Medium · `rot_support` | Bounded research, docs, fixtures, mechanical changes and straightforward regression tests |
-| Sol High · `rot_implementer` | Routine debugging and implementation, including assets, serialization, editor UI and MCP |
-| Sol Extra High · lead | Briefs, architecture, integration and difficult cross-module work, including renderer, ECS, physics, Lua and performance |
-| Astra High · `rot_reviewer` | Independent phase exits, critical design review and escalations |
+| Luna Low · `rot_mechanical` | Apply a specified rename or fixture edit, or check named inputs against explicit rules |
+| Terra Medium · `rot_visual` | Inspect screenshots and replay named editor states using the desktop rules in AGENTS |
+| Sol Medium · lead or `rot_support` | Routine packages, focused source research and regression tests that need judgment |
+| Sol High · `rot_implementer` | Bounded implementation or debugging with several interacting parts |
+| Sol Extra High · lead or `rot_reviewer` | Cross-system design and diagnosis, independent review of risky briefs, diffs and phase exits |
+| Astra High · `rot_critical_review` | High-consequence review and unresolved escalations |
 
-1. **Routine work.** One agent takes the change through verification. A small
-   renderer setting can stay with Sol High. Choose by difficulty and risk.
-2. **Complex work.** Keep coupled edits sequential. Delegate only when an
-   independent assignment saves time or context. Give each worker the package,
-   base commit, owned files, interface and acceptance checks. Keep at most two
-   implementing helpers on separate lanes and worktrees. The lead integrates
-   their diffs and reruns the brief's checks.
-3. **Critical work.** Escalate to the lead when two materially different
-   attempts fail or a reproducible defect still has no clear cause. Investigate
-   before retrying. Bring in Astra if that uncertainty persists, profiling
-   cannot explain a regression, or a change affects memory or thread safety,
-   GPU synchronization, engine invariants, fundamental public interfaces or
-   hard-to-reverse dependencies. Give the reviewer the requirements, relevant
-   code and measured evidence so it can reach an independent conclusion.
-   Verify the result with the applicable checks in section 7.
+1. **Delegate an independent assignment when it saves time or context.**
+   Keep coupled edits together. Give a fresh helper the candidate or base
+   SHA, worktree, named files or captures, exact task, and checks with
+   expected results. Keep at most two implementing helpers on separate
+   lanes and worktrees. Read-only helpers can inspect the supplied revision
+   or captures in place. The lead integrates and verifies the final diff.
+2. **Keep evidence small and reusable.** Start at the brief's paths and
+   search by symbol. Quote only the relevant part of a log and keep the
+   full output in a file if diagnosis needs it. A helper returns findings
+   or changed paths, checks and outcomes, and any remaining blocker.
+   Share the results for the same revision when they cover the check.
+3. **Escalate a concrete question.** Move from Medium or High to Sol Extra
+   High when a reproducible failure still has no cause or two materially
+   different attempts fail. Use an independent Sol Extra High review for a
+   phase exit or risky brief. Bring in Astra when a consequential defect
+   or regression remains unexplained after that investigation, or when a
+   change puts memory or thread safety, GPU synchronization, engine
+   invariants, fundamental public interfaces, hard-to-reverse dependencies
+   or AI trust at risk. Give Astra the exact question, candidate revision,
+   reproduction or measurements, and Sol's findings. The lead owns the
+   applicable checks in section 7. Keep required reviews open if the
+   necessary evidence or reviewer is unavailable.
 
-Use the named roles when available. In clients that expose model and effort
-on spawn, select the corresponding pair explicitly with a fresh context and
-include the assignment. If the client cannot select the required tier, report
-the outstanding escalation. The suggested task mix (15% Medium, 45% High,
-30% Extra High, 10% Astra) is a planning estimate. It creates no quota.
+Use the named roles when available. If a client exposes only explicit
+model and effort selection, use the corresponding pair with a fresh
+assignment. If Terra or Luna is unavailable, Sol can do the assignment.
+For visual work, give Terra the captures and expected states, and use
+the app-scoped test route in section 7 if more evidence is needed.
 
 **Claude Code.** Use Fable for briefs, architecture, hard bugs and review of
 phase exits or risky changes. Use Opus or Sonnet for implementation, Haiku for

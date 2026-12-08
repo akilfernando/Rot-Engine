@@ -9,9 +9,15 @@ The GitHub repository is [akilfernando/Rot-Engine](https://github.com/akilfernan
 Use `https://github.com/akilfernando/Rot-Engine.git` for HTTPS or
 `git@github.com:akilfernando/Rot-Engine.git` for SSH.
 
-## Start here
+## Start here for a package
 
-1. [docs/PLAYBOOK.md](docs/PLAYBOOK.md): how to work. Read it every session.
+For a bounded helper assignment, use the assigned revision, paths and checks
+with the relevant sections of the playbook. Package selection and status
+belong to the lead.
+
+1. Read [session startup](docs/PLAYBOOK.md#1-start-of-a-session-10-minutes-no-more),
+   [definition of done](docs/PLAYBOOK.md#3-definition-of-done) and the playbook
+   sections that apply to the package.
 2. [docs/STATUS.md](docs/STATUS.md): where things stand. One page.
 3. [docs/BACKLOG.md](docs/BACKLOG.md): what to do next. Find the first open
    package in your lane, then read its brief in `docs/briefs/` and no other.
@@ -47,12 +53,12 @@ apply. Check the code before believing any document about what the code does.
 
 ## Codex engineering roles
 
-GPT-6.2 Sol Extra High leads planning, implementation and integration in
-this project. Handle routine tasks in one session. For independent work,
-delegate implementation to Sol High and bounded tests, research or docs to
-Sol Medium. Use GPT-6.2 Astra for independent phase exits and the escalation
-conditions in [Models and helpers](docs/PLAYBOOK.md#11-models-and-helpers).
-The lead owns the final checks. The user owns product direction and final decisions.
+GPT-6.2 Sol Medium at Standard speed is the project default. Use Sol High
+or Extra High when the work needs deeper investigation, Terra for visual
+verification and Luna for edits and checks with an explicit rule. Follow
+[Models and helpers](docs/PLAYBOOK.md#11-models-and-helpers) for delegation,
+independent review and Astra escalation. The lead owns final checks. The user
+owns product direction and final decisions.
 
 ## What the user requires
 
