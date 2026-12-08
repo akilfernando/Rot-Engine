@@ -7,7 +7,10 @@ such as a score, scripts send named messages, and every game hears who
 arrives and who leaves.
 
 The sample in `examples/content/net-session` shows two games on one
-machine, each moving its own capsule and seeing the other's.
+machine, each moving its own capsule and seeing the other's. In it the
+host presses N to take every game to a second room, where a walker paces
+with **Sync Animator** on and G in any game asks it to step aside with
+`host.net.send_to`.
 
 ## Host and join
 

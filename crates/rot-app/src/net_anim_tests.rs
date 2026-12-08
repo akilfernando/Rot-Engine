@@ -124,7 +124,12 @@ fn an_animator_update_is_bounded_and_fits_in_one_frame() {
         triggers: (0..256).collect(),
         full: true,
     };
-    let one = frame(&anim_wire(Some(1), u64::MAX, std::slice::from_ref(&largest))).unwrap();
+    let one = frame(&anim_wire(
+        Some(1),
+        u64::MAX,
+        std::slice::from_ref(&largest),
+    ))
+    .unwrap();
     // 7,808 bytes at most for one Animator, under the engine's estimate of
     // 10,048 (the ID, 192, 32 a parameter, 6 a trigger), which packs at
     // most 48 KiB of estimates into one frame of at most 64 KiB.
