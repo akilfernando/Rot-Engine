@@ -155,16 +155,109 @@ impl NavArea {
     }
 }
 
+/// The footprint of a Navigation Obstacle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ObstacleShape {
+    #[default]
+    Box,
+    /// Upright along the object's Y axis.
+    Cylinder,
+}
+
+/// A thing in the way of Nav Agents, such as a door or a crate, that moves
+/// during Play. It removes the walkable ground under it and within an
+/// agent's radius of it; agents whose route it blocks find another. The
+/// shape is in the owner's local space and follows its transform. Defaults
+/// follow Unity's NavMeshObstacle.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NavObstacle {
+    pub shape: ObstacleShape,
+    pub center: [f32; 3],
+    /// Full width, height and depth of a box.
+    pub size: [f32; 3],
+    /// Radius of a cylinder.
+    pub radius: f32,
+    /// Height of a cylinder.
+    pub height: f32,
+    /// How far the obstacle moves before the ground is updated.
+    pub move_threshold: f32,
+}
+
+impl Default for NavObstacle {
+    fn default() -> Self {
+        Self {
+            shape: ObstacleShape::Box,
+            center: [0.0; 3],
+            size: [1.0; 3],
+            radius: 0.5,
+            height: 2.0,
+            move_threshold: 0.1,
+        }
+    }
+}
+
+impl NavObstacle {
+    pub const MAX_SIZE: f32 = 10_000.0;
+    pub const MAX_MOVE_THRESHOLD: f32 = 100.0;
+
+    pub fn validate(&self, component_id: &str) -> Result<(), SceneError> {
+        let invalid = |what: String| {
+            Err(SceneError::Invalid(format!(
+                "Navigation Obstacle {component_id} {what}"
+            )))
+        };
+        let max = Self::MAX_SIZE;
+        if self
+            .center
+            .iter()
+            .any(|axis| !axis.is_finite() || axis.abs() > max)
+        {
+            return invalid(format!(
+                "center must be finite and within {max} on each axis"
+            ));
+        }
+        if self.size.iter().any(|axis| !(*axis > 0.0 && *axis <= max)) {
+            return invalid(format!(
+                "size must be above 0 and at most {max} on each axis"
+            ));
+        }
+        if !(self.radius > 0.0 && self.radius <= max) {
+            return invalid(format!("radius must be above 0 and at most {max}"));
+        }
+        if !(self.height > 0.0 && self.height <= max) {
+            return invalid(format!("height must be above 0 and at most {max}"));
+        }
+        if !(0.0..=Self::MAX_MOVE_THRESHOLD).contains(&self.move_threshold) {
+            return invalid(format!(
+                "move threshold must be from 0 to {}",
+                Self::MAX_MOVE_THRESHOLD
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// One Nav Agent per object, and nothing else that owns the object's motion.
+/// A Navigation Obstacle is never on the same object as a Nav Agent.
 pub(crate) fn validate_nav_agents(
     object_id: &str,
     components: &[ComponentInstance],
 ) -> Result<(), SceneError> {
     let mut agents = 0;
+    let mut obstacle = false;
     for component in components {
-        if let Component::NavAgent(agent) = &component.kind {
-            agent.validate(&component.id)?;
-            agents += 1;
+        match &component.kind {
+            Component::NavAgent(agent) => {
+                agent.validate(&component.id)?;
+                agents += 1;
+            }
+            Component::NavObstacle(found) => {
+                found.validate(&component.id)?;
+                obstacle = true;
+            }
+            _ => {}
         }
     }
     if agents == 0 {
@@ -173,6 +266,11 @@ pub(crate) fn validate_nav_agents(
     if agents > 1 {
         return Err(SceneError::Invalid(format!(
             "object {object_id} cannot have more than one NavAgent component"
+        )));
+    }
+    if obstacle {
+        return Err(SceneError::Invalid(format!(
+            "object {object_id} cannot combine a NavAgent and a NavObstacle; put the obstacle on another object"
         )));
     }
     for component in components {
@@ -242,6 +340,67 @@ mod tests {
             };
             assert!(area.validate("patch").is_ok());
         }
+    }
+
+    #[test]
+    fn navigation_obstacle_roundtrips_validates_each_field_and_refuses_an_agent() {
+        let payload = json!({
+            "type":"nav_obstacle", "shape":"cylinder", "center":[0,1,0],
+            "size":[2,1,1], "radius":0.75, "height":1.5, "move_threshold":0.25
+        });
+        let component: Component = serde_json::from_value(payload).unwrap();
+        let Component::NavObstacle(obstacle) = &component else {
+            unreachable!()
+        };
+        assert_eq!(obstacle.shape, ObstacleShape::Cylinder);
+        assert_eq!((obstacle.radius, obstacle.height), (0.75, 1.5));
+        assert_eq!(
+            serde_json::from_value::<Component>(serde_json::to_value(&component).unwrap()).unwrap(),
+            component
+        );
+        let defaults: Component = serde_json::from_value(json!({"type":"nav_obstacle"})).unwrap();
+        assert_eq!(defaults, Component::NavObstacle(NavObstacle::default()));
+        assert_eq!(NavObstacle::default().move_threshold, 0.1);
+        assert!(NavObstacle::default().validate("gate").is_ok());
+        let with = |change: fn(&mut NavObstacle)| {
+            let mut obstacle = NavObstacle::default();
+            change(&mut obstacle);
+            obstacle
+        };
+        for (invalid, field) in [
+            (with(|o| o.center = [f32::NAN, 0.0, 0.0]), "center"),
+            (with(|o| o.center = [0.0, 20_000.0, 0.0]), "center"),
+            (with(|o| o.size = [1.0, 0.0, 1.0]), "size"),
+            (with(|o| o.size = [f32::INFINITY, 1.0, 1.0]), "size"),
+            (with(|o| o.radius = 0.0), "radius"),
+            (with(|o| o.height = f32::NAN), "height"),
+            (with(|o| o.move_threshold = -0.1), "move threshold"),
+            (with(|o| o.move_threshold = 101.0), "move threshold"),
+        ] {
+            let error = invalid.validate("gate").unwrap_err().to_string();
+            assert!(error.contains(field), "{field}: {error}");
+        }
+        assert!(with(|o| o.move_threshold = 0.0).validate("gate").is_ok());
+        let part = |id: &str, kind: Component| ComponentInstance {
+            id: id.into(),
+            enabled: true,
+            kind,
+        };
+        let obstacle = part(
+            "gate-obstacle",
+            Component::NavObstacle(NavObstacle::default()),
+        );
+        assert!(validate_nav_agents("gate", std::slice::from_ref(&obstacle)).is_ok());
+        let error = validate_nav_agents(
+            "walker",
+            &[
+                part("walker-agent", Component::NavAgent(NavAgent::default())),
+                obstacle,
+            ],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("NavObstacle"), "{error}");
     }
 
     #[test]

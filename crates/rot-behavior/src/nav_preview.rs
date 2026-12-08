@@ -11,7 +11,8 @@ use rot_scene::Transform;
 use super::component_runtime::validate_component_colliders;
 pub use super::navigation::NavLinkBindingStatus;
 use super::navigation::{
-    area_boxes, path_on, skipped, AreaStates, GridKey, NavAreaSlot, NavGrid, NavLinkSlot,
+    area_boxes, obstacle_owners, path_on, skipped, AreaStates, GridKey, NavAreaSlot, NavGrid,
+    NavLinkSlot,
 };
 use super::physics::{CollisionLayers, PhysicsState};
 use super::spatial::collider_slots;
@@ -83,14 +84,15 @@ pub fn walkable_outline(
         let agent = NavAgent::default();
         agents.push((GridKey::new(&agent), agent));
     }
-    let skip = skipped(owners, &hierarchy.parents);
-    let links = NavLinkSlot::collect(scene, &world, |owner| hierarchy.effectively_enabled[owner]);
-    let areas = area_boxes(
-        &NavAreaSlot::collect(scene),
-        &AreaStates::new(),
-        &world,
-        |owner| hierarchy.effectively_enabled[owner],
+    let slots = NavAreaSlot::collect(scene);
+    let skip = skipped(
+        owners.into_iter().chain(obstacle_owners(&slots)),
+        &hierarchy.parents,
     );
+    let links = NavLinkSlot::collect(scene, &world, |owner| hierarchy.effectively_enabled[owner]);
+    let areas = area_boxes(&slots, &AreaStates::new(), &world, |owner| {
+        hierarchy.effectively_enabled[owner]
+    });
     let mut preview = WalkablePreview::default();
     for (_, agent) in &agents {
         let grid = physics.as_ref().and_then(|physics| {
@@ -241,17 +243,13 @@ pub fn authored_path(
                 .any(|component| matches!(component.kind, Component::NavAgent(_)))
                 .then_some(owner)
         });
-    let skip = skipped(owners, &hierarchy.parents);
+    let slots = NavAreaSlot::collect(scene);
+    let skip = skipped(owners.chain(obstacle_owners(&slots)), &hierarchy.parents);
     let Some(mut grid) = NavGrid::bake_from(&physics, &skip, &settings, None) else {
         return Ok(unreachable);
     };
     let enabled = |owner: usize| hierarchy.effectively_enabled[owner];
-    grid.apply_areas(&area_boxes(
-        &NavAreaSlot::collect(scene),
-        &AreaStates::new(),
-        &world,
-        enabled,
-    ));
+    grid.apply_areas(&area_boxes(&slots, &AreaStates::new(), &world, enabled));
     grid.bind_links(&NavLinkSlot::collect(scene, &world, enabled));
     let path = path_on(&grid, from, to);
     Ok(AuthoredPath {
@@ -262,12 +260,17 @@ pub fn authored_path(
 }
 
 /// The enabled Navigation Areas of a scene as authored, placed by
-/// `world`, for the Scene view. Empty when the scene has none.
+/// `world`, for the Scene view. Empty when the scene has none. Obstacles
+/// show only as the hole in the walkable ground.
 pub fn area_outlines(
     scene: &ComponentScene,
     world: &[glam::DMat4],
 ) -> Vec<crate::physics_debug::NavArea> {
-    let slots = NavAreaSlot::collect(scene);
+    let slots: Vec<NavAreaSlot> = NavAreaSlot::collect(scene)
+        .iter()
+        .filter(|slot| !slot.is_obstacle())
+        .cloned()
+        .collect();
     if slots.is_empty() {
         return Vec::new();
     }
@@ -483,6 +486,73 @@ mod tests {
         runtime.configure_physics_debug(1);
         engine.step(&mut runtime).unwrap();
         assert_eq!(runtime.physics_debug().unwrap().walkable, preview.segments);
+    }
+
+    /// A Navigation Obstacle on a crate with its own fixed collider leaves
+    /// one hole, the obstacle's, the same as Play's; it is not outlined as
+    /// an area.
+    #[test]
+    fn an_obstacle_outlines_as_play_does() {
+        let mut scene = base_scene();
+        scene
+            .objects
+            .push(box_object("floor", [0.0, -0.5, 0.0], [4.0, 0.5, 4.0], None));
+        let plain = walkable_outline(
+            &scene,
+            &CollisionMeshes::default(),
+            4096,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let mut barrel = box_object("barrel", [0.0, 0.5, 0.0], [1.5, 0.5, 1.5], None);
+        barrel.components.push(ComponentInstance {
+            id: "barrel-obstacle".into(),
+            enabled: true,
+            kind: Component::NavObstacle(rot_scene::navigation::NavObstacle {
+                shape: rot_scene::navigation::ObstacleShape::Cylinder,
+                radius: 1.0,
+                height: 1.0,
+                ..Default::default()
+            }),
+        });
+        scene.objects.push(barrel);
+        let walker = crate::navigation_tests::agent(
+            &mut scene,
+            "walker",
+            [-3.0, 0.5, -3.0],
+            r#"return { on_start = function(_, _, host)
+                host.self:component("NavAgent"):set_destination({3, 0, 3})
+            end }"#,
+        );
+        scene.objects.push(walker);
+        let preview = walkable_outline(
+            &scene,
+            &CollisionMeshes::default(),
+            4096,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(preview.segments.len() > plain.segments.len());
+        // The hole is the cylinder's 1 and the agent's 0.4, not the crate's
+        // 1.5 box: ground at (1.2, 1.2) is 1.7 from the axis.
+        let near = |x: f64, z: f64| {
+            preview
+                .segments
+                .iter()
+                .flatten()
+                .any(|end| (end[0] - x).abs() < 0.3 && (end[2] - z).abs() < 0.3)
+        };
+        assert!(near(1.4, 0.0) && near(0.0, -1.4));
+        assert!(!near(1.9, 0.0), "no edge at the crate's own box");
+        assert!(area_outlines(&scene, &[glam::DMat4::IDENTITY; 3]).is_empty());
+
+        let mut engine = Engine::new(Limits::default()).unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        runtime.configure_physics_debug(1);
+        engine.step(&mut runtime).unwrap();
+        let sample = runtime.physics_debug().unwrap();
+        assert_eq!(sample.walkable, preview.segments);
+        assert!(sample.nav_areas.is_empty());
     }
 
     #[test]

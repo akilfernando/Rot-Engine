@@ -202,6 +202,10 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         "NavArea",
     )?;
     check_userdata(
+        lua.create_userdata(super::nav_area::obstacle_for_docs())?,
+        "NavObstacle",
+    )?;
+    check_userdata(
         lua.create_userdata(super::vehicle::VehicleHandle {
             session: Weak::new(),
             id: String::new(),

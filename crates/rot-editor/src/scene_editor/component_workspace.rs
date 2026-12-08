@@ -296,6 +296,9 @@ mod component_recovery_tests;
 #[path = "nav_area_mcp_tests.rs"]
 mod nav_area_mcp_tests;
 #[cfg(test)]
+#[path = "nav_obstacle_mcp_tests.rs"]
+mod nav_obstacle_mcp_tests;
+#[cfg(test)]
 #[path = "script_hint_tests.rs"]
 mod script_hint_tests;
 

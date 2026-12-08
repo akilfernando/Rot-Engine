@@ -149,6 +149,7 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
         | Component::UiInputField(_)
         | Component::NavLink(_)
         | Component::NavArea(_)
+        | Component::NavObstacle(_)
         | Component::NavAgent(_)
         | Component::AiController(_)
         | Component::NetSync(_)

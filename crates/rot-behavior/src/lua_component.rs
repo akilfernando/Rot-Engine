@@ -4004,6 +4004,7 @@ impl UserData for ObjectHandle {
                     b"SpriteRenderer" => sprites::component(lua, &snapshot, owner, id),
                     b"Tilemap" => tilemap::component(lua, &snapshot, owner, id),
                     b"NavArea" => nav_area::component(lua, &snapshot, owner, id),
+                    b"NavObstacle" => nav_area::obstacle(lua, &snapshot, owner, id),
                     b"Water" => water::component(lua, &snapshot, owner, id),
                     b"TwoBoneIk" => two_bone_ik::component(lua, &snapshot, owner, id),
                     b"Vehicle" => vehicle::component(lua, &snapshot, owner, id),

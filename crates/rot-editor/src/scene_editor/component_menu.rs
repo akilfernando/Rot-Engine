@@ -150,6 +150,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::NavAgent(_) => AddComponent::NavAgent,
         Component::NavLink(_) => AddComponent::NavLink,
         Component::NavArea(_) => AddComponent::NavArea,
+        Component::NavObstacle(_) => AddComponent::NavObstacle,
         Component::AiController(_) => AddComponent::AiController,
         Component::NetSync(_) => AddComponent::NetSync,
         Component::Timeline(_) => AddComponent::Timeline,

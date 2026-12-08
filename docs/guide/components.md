@@ -314,6 +314,19 @@ Lets Nav Agents cross a gap between two points on an arc. Inspector header: **Na
 | Bidirectional | `bidirectional` | boolean | Allow travel from End back to Start. | `false` |
 | Arc Height | `arc_height` | number | Finite nonnegative height above the takeoff-to-landing line, in world units. | `0.5` |
 
+## Navigation Obstacle
+
+Removes the walkable ground under a box or cylinder that moves, so Nav Agents go round it. Inspector header: **Navigation Obstacle**. Catalog type: `nav_obstacle`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Shape, Box, Cylinder | `shape` | enum | box or cylinder (upright along the object's Y), in the object's local space and moving, turning and scaling with it. | `"box"` |
+| Center | `center` | array | Local centre [x,y,z], finite, each axis within 10000. | `[0.0,0.0,0.0]` |
+| Size (when Shape is Box) | `size` | array | Box width, height and depth [x,y,z], each above 0 and at most 10000. | `[1.0,1.0,1.0]` |
+| Radius (when Shape is Cylinder) | `radius` | number | Cylinder radius, above 0 and at most 10000. | `0.5` |
+| Height (when Shape is Cylinder) | `height` | number | Cylinder height, above 0 and at most 10000. | `2.0` |
+| Move Threshold | `move_threshold` | number | 0..100 scene units. During Play the ground is updated when any part of the obstacle has moved further than this since the last update; turning it on or off always updates. Removes the walkable ground under it and within an agent's radius of it, where the ground is within 0.3 of its height; agents whose route it blocks find another. Not on an object with a Nav Agent; its object's own colliders are not ground. At most 32 enabled at once. Scripts turn it on and off through the NavObstacle handle. | `0.10000000149011612` |
+
 ## Net Sync
 
 Sends this object's position and rotation, and optionally its Animator, to the other games in a network session. Inspector header: **Net Sync**. Catalog type: `net_sync`.

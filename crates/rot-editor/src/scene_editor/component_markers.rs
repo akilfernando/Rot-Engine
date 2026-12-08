@@ -1,4 +1,5 @@
-//! Component owner markers and selected audio ranges in the authored Scene view.
+//! Component owner markers, selected audio ranges and the shapes of
+//! selected zones and Navigation Obstacles in the authored Scene view.
 use super::ComponentWorkspace;
 use crate::scene_editor::lighting_viewport;
 use crate::strings::Text;
@@ -46,8 +47,9 @@ struct Guide {
 pub(super) struct Guides {
     icons: Vec<Guide>,
     audio_ranges: Vec<(usize, [f32; 2])>,
-    /// Audio Reverb Zones, outlined while their object is selected.
-    reverb_zones: Vec<(usize, rot_scene::audio_zone::AudioReverbZone)>,
+    /// Audio Reverb Zones and Navigation Obstacles, outlined while their
+    /// object is selected.
+    outlines: Vec<(usize, Outline)>,
 }
 
 impl Guides {
@@ -68,7 +70,7 @@ pub(super) fn guides(
     let mut guides = Guides {
         icons: Vec::new(),
         audio_ranges: Vec::new(),
-        reverb_zones: Vec::new(),
+        outlines: Vec::new(),
     };
     for &(owner, _) in rows {
         let object = &scene.objects[owner];
@@ -94,7 +96,11 @@ pub(super) fn guides(
                     Kind::Audio
                 }
                 Component::AudioReverbZone(zone) => {
-                    guides.reverb_zones.push((owner, zone.clone()));
+                    guides.outlines.push((owner, Outline::zone(zone)));
+                    continue;
+                }
+                Component::NavObstacle(obstacle) => {
+                    guides.outlines.push((owner, Outline::obstacle(obstacle)));
                     continue;
                 }
                 _ => continue,
@@ -145,7 +151,7 @@ impl ComponentWorkspace {
         let guides = &self.component_markers;
         let kinds = self.workspace.prefs.scene_icons;
         let show_icons = guides.shown(kinds).next().is_some();
-        let show_ranges = !(guides.audio_ranges.is_empty() && guides.reverb_zones.is_empty())
+        let show_ranges = !(guides.audio_ranges.is_empty() && guides.outlines.is_empty())
             && !self.selection.is_empty();
         if !show_icons && !show_ranges {
             return None;
@@ -179,7 +185,7 @@ impl ComponentWorkspace {
                     range_sphere(&painter, rect, vp, center, far, color.gamma_multiply(0.55));
                 }
             }
-            for (owner, zone) in &guides.reverb_zones {
+            for (owner, outline) in &guides.outlines {
                 let flags = self.view_flags.get(*owner).copied().unwrap_or_default();
                 if !flags.hidden && self.selection.contains(&scene.objects[*owner].id) {
                     let color = if flags.locked {
@@ -191,7 +197,7 @@ impl ComponentWorkspace {
                         .get(owner)
                         .unwrap_or(&self.preview_world[*owner])
                         .to_cols_array();
-                    zone_outline(&painter, rect, vp, world, zone, color);
+                    outline.draw(&painter, rect, vp, world, color);
                 }
             }
         }
@@ -321,57 +327,125 @@ fn icon(
         }
     }
 }
-/// An Audio Reverb Zone's box edges, or its sphere's three circles, in the
-/// object's space.
-fn zone_outline(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    vp: transform_gizmo_egui::math::DMat4,
-    world: [f64; 16],
-    zone: &rot_scene::audio_zone::AudioReverbZone,
-    color: egui::Color32,
-) {
-    use rot_scene::audio_zone::ZoneShape;
-    let world = transform_gizmo_egui::math::DMat4::from_cols_array(&world);
-    let stroke = egui::Stroke::new(1.0, color);
-    let line = |a: DVec3, b: DVec3| {
-        let (a, b) = (world.transform_point3(a), world.transform_point3(b));
-        if let Some(points) = lighting_viewport::segment(rect, vp, a, b) {
-            painter.line_segment(points, stroke);
+/// A shape in its object's space, drawn while the object is selected.
+#[derive(Clone, Debug, PartialEq)]
+enum Outline {
+    Box {
+        center: DVec3,
+        half: DVec3,
+    },
+    /// Three circles about the object's origin.
+    Sphere {
+        radius: f64,
+    },
+    /// Upright along the object's Y axis.
+    Cylinder {
+        center: DVec3,
+        radius: f64,
+        half_height: f64,
+    },
+}
+
+impl Outline {
+    fn zone(zone: &rot_scene::audio_zone::AudioReverbZone) -> Self {
+        use rot_scene::audio_zone::ZoneShape;
+        match zone.shape {
+            ZoneShape::Box => Self::Box {
+                center: DVec3::ZERO,
+                half: DVec3::from_array(zone.size.map(f64::from)) * 0.5,
+            },
+            ZoneShape::Sphere => Self::Sphere {
+                radius: f64::from(zone.radius),
+            },
         }
-    };
-    match zone.shape {
-        ZoneShape::Box => {
-            let half = DVec3::from_array(zone.size.map(f64::from)) * 0.5;
-            let corner = |i: u8| {
-                DVec3::new(
-                    if i & 1 == 0 { -half.x } else { half.x },
-                    if i & 2 == 0 { -half.y } else { half.y },
-                    if i & 4 == 0 { -half.z } else { half.z },
-                )
+    }
+
+    fn obstacle(obstacle: &rot_scene::navigation::NavObstacle) -> Self {
+        use rot_scene::navigation::ObstacleShape;
+        let center = DVec3::from_array(obstacle.center.map(f64::from));
+        match obstacle.shape {
+            ObstacleShape::Box => Self::Box {
+                center,
+                half: DVec3::from_array(obstacle.size.map(f64::from)) * 0.5,
+            },
+            ObstacleShape::Cylinder => Self::Cylinder {
+                center,
+                radius: f64::from(obstacle.radius),
+                half_height: f64::from(obstacle.height) * 0.5,
+            },
+        }
+    }
+
+    /// The segments of the outline in the object's space.
+    fn segments(&self) -> Vec<(DVec3, DVec3)> {
+        const STEPS: u32 = 48;
+        let circle = |center: DVec3, x: DVec3, y: DVec3, radius: f64| {
+            let point = move |step: u32| {
+                let angle = std::f64::consts::TAU * f64::from(step) / f64::from(STEPS);
+                center + radius * (x * angle.cos() + y * angle.sin())
             };
-            for i in 0..8u8 {
-                for bit in [1, 2, 4] {
-                    if i & bit == 0 {
-                        line(corner(i), corner(i | bit));
-                    }
-                }
+            (0..STEPS).map(move |step| (point(step), point(step + 1)))
+        };
+        match *self {
+            Self::Box { center, half } => {
+                let corner = |i: u8| {
+                    center
+                        + DVec3::new(
+                            if i & 1 == 0 { -half.x } else { half.x },
+                            if i & 2 == 0 { -half.y } else { half.y },
+                            if i & 4 == 0 { -half.z } else { half.z },
+                        )
+                };
+                (0..8u8)
+                    .flat_map(|i| {
+                        [1, 2, 4]
+                            .into_iter()
+                            .filter(move |bit| i & bit == 0)
+                            .map(move |bit| (corner(i), corner(i | bit)))
+                    })
+                    .collect()
             }
-        }
-        ZoneShape::Sphere => {
-            let radius = f64::from(zone.radius);
-            for (x, y) in [
+            Self::Sphere { radius } => [
                 (DVec3::X, DVec3::Y),
                 (DVec3::X, DVec3::Z),
                 (DVec3::Y, DVec3::Z),
-            ] {
-                let point = |step: u32| {
-                    let angle = std::f64::consts::TAU * f64::from(step) / 48.0;
-                    radius * (x * angle.cos() + y * angle.sin())
-                };
-                for step in 0..48 {
-                    line(point(step), point(step + 1));
+            ]
+            .into_iter()
+            .flat_map(|(x, y)| circle(DVec3::ZERO, x, y, radius))
+            .collect(),
+            Self::Cylinder {
+                center,
+                radius,
+                half_height,
+            } => {
+                let rise = DVec3::Y * half_height;
+                let mut segments: Vec<_> = [center - rise, center + rise]
+                    .into_iter()
+                    .flat_map(|ring| circle(ring, DVec3::X, DVec3::Z, radius))
+                    .collect();
+                for side in [DVec3::X, DVec3::Z, -DVec3::X, -DVec3::Z] {
+                    let foot = center + side * radius;
+                    segments.push((foot - rise, foot + rise));
                 }
+                segments
+            }
+        }
+    }
+
+    fn draw(
+        &self,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        vp: transform_gizmo_egui::math::DMat4,
+        world: [f64; 16],
+        color: egui::Color32,
+    ) {
+        let world = transform_gizmo_egui::math::DMat4::from_cols_array(&world);
+        let stroke = egui::Stroke::new(1.0, color);
+        for (a, b) in self.segments() {
+            let (a, b) = (world.transform_point3(a), world.transform_point3(b));
+            if let Some(points) = lighting_viewport::segment(rect, vp, a, b) {
+                painter.line_segment(points, stroke);
             }
         }
     }
@@ -581,5 +655,39 @@ mod tests {
         assert!(first.precedes(second, &scene));
         assert!(marker(0, 0, Kind::Camera, 0.5, 0.0).precedes(light, &scene));
         assert!(marker(0, 0, Kind::Camera, 0.2, 10.0).precedes(light, &scene));
+    }
+
+    /// A Navigation Obstacle's footprint is drawn about its centre: a box's
+    /// twelve edges, a cylinder's two rings and four sides at its radius.
+    #[test]
+    fn an_obstacle_outline_follows_its_shape_and_centre() {
+        use rot_scene::navigation::{NavObstacle, ObstacleShape};
+        let boxed = Outline::obstacle(&NavObstacle {
+            center: [1.0, 2.0, 0.0],
+            size: [2.0, 4.0, 6.0],
+            ..NavObstacle::default()
+        });
+        let edges = boxed.segments();
+        assert_eq!(edges.len(), 12);
+        assert!(edges.iter().all(|(a, b)| {
+            [a, b].iter().all(|point| {
+                (point.x - 1.0).abs() == 1.0 && (point.y - 2.0).abs() == 2.0 && point.z.abs() == 3.0
+            })
+        }));
+        let cylinder = Outline::obstacle(&NavObstacle {
+            shape: ObstacleShape::Cylinder,
+            center: [0.0, 1.0, 0.0],
+            radius: 0.75,
+            height: 2.0,
+            ..NavObstacle::default()
+        });
+        let segments = cylinder.segments();
+        assert_eq!(segments.len(), 2 * 48 + 4);
+        for (a, b) in segments {
+            for point in [a, b] {
+                assert!((point.x.hypot(point.z) - 0.75).abs() < 1e-9, "{point:?}");
+                assert!((0.0..=2.0).contains(&point.y), "{point:?}");
+            }
+        }
     }
 }

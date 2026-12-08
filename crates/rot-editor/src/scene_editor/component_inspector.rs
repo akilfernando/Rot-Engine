@@ -47,6 +47,7 @@ pub(super) enum AddComponent {
     NavAgent,
     NavLink,
     NavArea,
+    NavObstacle,
     AiController,
     NetSync,
     Timeline,
@@ -94,6 +95,7 @@ impl AddComponent {
             Self::NavAgent => Text::NavAgent,
             Self::NavLink => Text::NavLink,
             Self::NavArea => Text::NavArea,
+            Self::NavObstacle => Text::NavObstacle,
             Self::AiController => Text::AiController,
             Self::NetSync => Text::NetSync,
             Self::Timeline => Text::Timeline,
@@ -149,6 +151,7 @@ impl AddComponent {
                 Self::NavAgent => Component::NavAgent(Default::default()),
                 Self::NavLink => Component::NavLink(Default::default()),
                 Self::NavArea => Component::NavArea(Default::default()),
+                Self::NavObstacle => Component::NavObstacle(Default::default()),
                 Self::AiController => Component::AiController(Default::default()),
                 Self::NetSync => Component::NetSync(Default::default()),
                 Self::Timeline => Component::Timeline(Default::default()),
@@ -426,6 +429,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::NavAgent(_) => Text::NavAgent,
         Component::NavLink(_) => Text::NavLink,
         Component::NavArea(_) => Text::NavArea,
+        Component::NavObstacle(_) => Text::NavObstacle,
         Component::AiController(_) => Text::AiController,
         Component::NetSync(_) => Text::NetSync,
         Component::Timeline(_) => Text::Timeline,
@@ -640,6 +644,7 @@ pub(super) fn components(
                 | Component::NavAgent(_)
                 | Component::NavLink(_)
                 | Component::NavArea(_)
+                | Component::NavObstacle(_)
                 | Component::AiController(_)
                 | Component::NetSync(_)
                 | Component::Timeline(_)
@@ -1392,6 +1397,9 @@ pub(super) fn components(
             Component::UiDropdown(value) => component_game_ui::dropdown_fields(ui, value),
             Component::NavArea(value) => {
                 super::component_workspace::component_navigation::area_fields(ui, value);
+            }
+            Component::NavObstacle(value) => {
+                super::component_workspace::component_navigation::obstacle_fields(ui, value);
             }
             Component::NavLink(value) => {
                 super::component_workspace::component_navigation::link_fields(ui, value);
@@ -3535,6 +3543,7 @@ impl ComponentPicker {
                 AddComponent::NavAgent,
                 AddComponent::NavLink,
                 AddComponent::NavArea,
+                AddComponent::NavObstacle,
                 AddComponent::AiController,
                 AddComponent::NetSync,
                 AddComponent::Timeline,
@@ -3582,13 +3591,25 @@ impl ComponentPicker {
                 if matches!(kind, AddComponent::RigidBody) && (has_rigid_body || has_cc) {
                     continue;
                 }
-                // One Nav Agent per object, and not beside a Character Controller.
+                // One Nav Agent per object, and not beside a Character
+                // Controller or a Navigation Obstacle.
                 if matches!(kind, AddComponent::NavAgent)
                     && (has_cc
-                        || owner
-                            .components
-                            .iter()
-                            .any(|component| matches!(component.kind, Component::NavAgent(_))))
+                        || owner.components.iter().any(|component| {
+                            matches!(
+                                component.kind,
+                                Component::NavAgent(_) | Component::NavObstacle(_)
+                            )
+                        }))
+                {
+                    continue;
+                }
+                // An obstacle is never on a Nav Agent's object.
+                if matches!(kind, AddComponent::NavObstacle)
+                    && owner
+                        .components
+                        .iter()
+                        .any(|component| matches!(component.kind, Component::NavAgent(_)))
                 {
                     continue;
                 }
