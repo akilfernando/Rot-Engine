@@ -1,0 +1,220 @@
+# Set up input
+
+An **input action** is a name, such as `jump` or `move`, that a script reads
+instead of a particular key. You choose which keys, mouse buttons, mouse
+movement and gamepad controls drive each action, and a player can change
+them while the game runs. The full list of script functions is in the
+[Lua input API](../LUA-API.md#input-objects-and-audio); this page shows how
+to use them.
+
+## Look at the Input Modes sample
+
+Open `walk.scene.json` from the
+[Input Modes sample](../../examples/content/input-modes/walk.scene.json).
+Its actions are `move` (a 2D Axis on W A S D, the arrow keys and the left
+stick), `jump` (Space or South), `dash` (E or West, a Hold of half a
+second) and `confirm` (Space or Enter, for a menu). `walker.lua` in the
+sample reads them. Open **Edit → Input Actions…** to see how each is set up.
+
+## Add an action and bind controls
+
+1. Choose **Edit → Input Actions…**, or **Edit → Project Settings…** and the
+   **Input Actions** page. Stop Play first; the page cannot be edited
+   while the game runs.
+2. Choose **Add Button** for something that is down or up, such as a jump.
+   Choose **Add Axis** for one value from -1 to 1, such as a throttle or the
+   scroll wheel. Choose **Add 2D Axis** for movement.
+3. Leave **Stable ID** as it is or type a short name. A script uses this ID.
+   It cannot change once the action is applied. **Label (optional)** is the
+   name shown in the list.
+4. For a **Button**, press **Add Key** under **Button keys**, then choose a
+   key from its menu or press **Capture** and press the key. Tick **Left
+   Mouse**, **Right Mouse** or **Middle Mouse** under **Mouse Buttons**, and
+   choose **Gamepad Buttons**. Left and right Shift, Ctrl and Alt are
+   separate key choices. South is the lower face button. The page
+   warns when F11 is chosen, because F11 toggles fullscreen in the Linux
+   player, and when another action that can be on at the same time uses the
+   same key.
+5. Choose **Apply Action**. **Cancel** drops the draft. Applying is one
+   step in the project's Undo history.
+
+An action row in the list has **Edit**, **Clear Inputs** (remove every
+binding and keep the action) and **Delete**. Deleting an action does not
+change scripts that name it.
+
+## Read an action from Lua
+
+```lua
+local jump = host.button("jump")
+if jump.pressed then ... end
+
+local throttle = host.axis("throttle")
+local x, y = host.axis2d("move")
+```
+
+`host.button(id)` gives `held`, `pressed`, `released`, `triggered` and
+`progress` for the current tick. `host.axis(id)` gives a number and
+`host.axis2d(id)` gives `x, y`. An unknown ID raises an error that stops the
+script. Mouse movement between ticks is added up and consumed once per tick.
+
+To read a key that no action binds, use `host.key_down(name)`,
+`host.key_pressed(name)` and `host.key_released(name)`. The name is the
+key's ID, such as `"w"`, `"space"`, `"arrow_up"` or `"left_shift"`; an
+unknown name stops the script with an error. Raw keys are recorded with the
+rest of the input, so a replay reads them the same way. Keys typed into a
+game Input Field are not raw keys. Ctrl and Alt reach scripts only when an
+action in the scene binds them.
+
+`host.gamepad_connected()` tells whether a gamepad is connected.
+
+## React in a Visual Script
+
+A Visual Script can use the **On Button Pressed**, **On Button Released** and
+**On Button Triggered** events. Set **Input Action** to a Button action; the
+⌄ menu beside the field lists the open scene's buttons. They read the
+same recorded input as `host.button`, so a Play Check or replay runs them
+the same way, and a button in a control set that is off does not fire. See
+[Script without code](visual-scripts.md#count-button-presses-repeat-and-calculate).
+
+## Use axes and 2D axes
+
+An **Axis** has **Negative keys (−1)** and **Positive keys (+1)**, a
+**Gamepad Axis** (a stick direction or a trigger), and a **Mouse Axis**
+(**Mouse X**, **Mouse Y** or **Scroll Wheel**). **Sensitivity** scales the
+mouse value, and a negative value reverses it. The keys, the gamepad value
+and the mouse add together, and the keys plus the gamepad are limited to
+-1 to 1.
+
+A **2D Axis** has **Up keys**, **Down keys**, **Left keys** and **Right
+keys**, a **Gamepad Stick** and optional **Mouse Motion**. A script reads it
+as `x, y` with up as positive y for keys, the stick and the mouse alike. A
+diagonal from two keys is as long as a straight push, and the stick's dead
+zone is a circle, so keys and the stick together are never longer than 1.
+**Mouse Motion** adds this tick's movement times **Sensitivity** on top.
+
+Left and right stick Y read negative when pushed up in a 1D **Gamepad Axis**,
+as Mouse Y does. Triggers run from 0 at rest to 1 fully pressed.
+
+## Reshape an axis
+
+Under an Axis or 2D Axis, these settings change the value that scripts read:
+
+- **Invert** flips it. A 2D Axis has **Invert X** and **Invert Y**.
+- **Scale** multiplies it, mouse movement included.
+- **Dead Zone** ignores small stick or trigger values. Tick **Override** to
+  use this action's own value in place of the project's. **Override**
+  starts at 0.15.
+
+**Gamepad Dead Zone**, at the top of the **Input Actions** page, is the
+project's dead zone. It applies to every action without an override and is
+included in builds. The default is 0.15.
+
+Recorded input and Play Checks keep the values the devices gave. The shaping
+applies when the game reads them.
+
+## Use Hold, Tap and Double Tap
+
+A Button's **Interaction** decides when scripts see it trigger: **Press** (the
+default), **Hold**, **Tap** or **Double Tap**. Each of the last three has a
+time, **Hold Time**, **Tap Time** or **Double Tap Time**, from 0.05 to 10
+seconds. A new Hold starts at 0.4, a Tap at 0.2 and a Double Tap at 0.3.
+
+- A Hold triggers once the button has been down for its time.
+- A Tap triggers at a release within its time of the press.
+- A Double Tap triggers at a second press within its time of the first.
+
+Read it with `host.button(id).triggered`, which is true for one tick, or the
+**On Button Triggered** event. `host.button(id).progress` runs from 0 to 1
+while a Hold charges. The times count real ticks, so a Hold also completes
+at time scale 0. A hold cut off by Pause, a loss of focus or its control set
+turning off never triggers. `held`, `pressed` and `released` are the same
+with or without an interaction.
+
+## Switch control sets for menus
+
+To use the same key for different things, such as Space to jump while walking
+and to confirm in a menu, give each action a **Control Set (optional)** name,
+such as `walk` or `menu`. A script switches sets with
+`host.disable_control_set(name)`, `host.enable_control_set(name)` and
+`host.use_only_control_set(name)`, and reads one with
+`host.control_set_enabled(name)`.
+
+- An action in a set that is off reads as at rest.
+- A button already held when its set comes back on stays at rest until it is
+  released, so switching never makes a press or a release that did not happen.
+- Actions in no set are always on. Every scene starts with all sets on.
+- Set changes take effect on the next tick and are refused outside a tick,
+  so `on_start` cannot switch sets.
+
+The sample's `walker.lua` calls `host.use_only_control_set("walk")` on its
+first update and `"menu"` when the player presses M, so the Space that
+closes the menu is not a jump.
+
+## Show a binding and let the player rebind
+
+`host.bindings(action)` returns the current sources, and
+`host.binding_names(action)` returns a name for each one to show, such as
+`Space`, `Left Mouse` or `Gamepad South`, in the same order. The names are
+English only. To let the player change a control:
+
+1. Show the names from `host.binding_names(action)` and a button for each.
+2. When the player presses it, call `host.capture_binding(action, slot)`.
+   `slot` counts from 1; use the number after the last slot to add a source.
+   Escape, Tab and F11 cannot be captured.
+3. The next accepted key, mouse button, mouse motion or gamepad control
+   replaces that slot. A script can listen with
+   `host.on("binding_changed", callback)`, which gets `{action, slot, source}`.
+4. `host.reset_bindings()` restores the authored controls.
+
+Which sources a slot accepts depends on the action: a Button accepts a key,
+mouse button or gamepad button; an Axis accepts a key, mouse motion or wheel,
+or a gamepad axis.
+
+### What is saved
+
+An accepted rebinding is saved with the game's settings, so the next launch
+starts with it. `host.reset_bindings()` also removes the saved choices. In
+the editor, **Edit → Clear Play Save Data…** clears what Play saved.
+
+A saved rebinding applies only while the action is exactly as it was authored
+when the player changed it. If you change the action in the editor, whether
+its keys, label, control set, interaction or processors, a player's saved
+rebinding of that action is dropped and the authored controls return.
+
+## Actions belong to each scene
+
+Input actions are saved in each scene. **File → New Scene** copies the current
+scene's actions into the new scene, so a second level has the same controls.
+After that, changing one scene's actions does not change the others. A
+scene made earlier does not receive another scene's actions. The Input
+Actions page shows the open scene's actions only.
+
+## Test with Play Checks
+
+**Play Checks** can save and replay input frames, including the fractional
+mouse values. See [Play and build](play-and-build.md#run-every-play-check).
+
+## Work with an AI app
+
+An AI app can read an action with `behavior_action`, create or replace one
+with `behavior_action_set` and delete one with `behavior_action_remove`,
+all through `rot_tools`. `behavior_action_set` takes up to four keys, and a
+key of F11 is saved with a warning. See [Work with an AI app](ai.md) for
+connecting an app.
+
+## Limits
+
+- Several gamepads for local multiplayer: Rot uses the first connected
+  controller.
+- Rumble: `host.gamepad_rumble(low, high, seconds)` runs in built games and
+  `rot-player` windows, not in the editor's Play view. It has not been tried
+  on a real controller.
+- Response curves are not available; Invert, Scale and Dead Zone are the
+  only shaping.
+- `host.binding_names` gives text only: there are no icons, and no prompts
+  that change when the player changes device.
+- Touch input is not supported.
+- The Input Actions list does not show an action's interaction or processors;
+  open **Edit** to see them.
+- An off control set still lets a Chase Camera's look action take mouse
+  motion.
