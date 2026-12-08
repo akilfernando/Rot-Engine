@@ -2541,8 +2541,10 @@ mod tests {
         old.as_object_mut().unwrap().remove("script_gizmos");
         let parsed = Preferences::parse(&serde_json::to_vec(&old).unwrap()).unwrap();
         assert!(parsed.script_gizmos, "files from before the key load");
-        let mut prefs = Preferences::default();
-        prefs.script_gizmos = false;
+        let prefs = Preferences {
+            script_gizmos: false,
+            ..Default::default()
+        };
         let saved = serde_json::to_vec(&prefs.json()).unwrap();
         assert!(!Preferences::parse(&saved).unwrap().script_gizmos);
     }
