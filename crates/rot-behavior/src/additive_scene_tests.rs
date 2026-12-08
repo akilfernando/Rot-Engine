@@ -420,6 +420,233 @@ fn a_part_with_a_skinned_character_a_probe_and_a_decal_loads_and_unloads_them() 
     assert_eq!(shown(&run), (0, 0, 0), "nothing of it is drawn");
 }
 
+fn part(id: &str, kind: Component) -> rot_scene::component_scene::ComponentInstance {
+    rot_scene::component_scene::ComponentInstance {
+        id: id.into(),
+        enabled: true,
+        kind,
+    }
+}
+
+/// A director whose Timeline moves `mover` from x 0 to x 4 over two
+/// seconds, as it starts.
+fn director_and_mover(scene: &mut ComponentScene, parent: Option<&str>) {
+    use rot_scene::timeline::{Timeline, TimelineKey, TimelineTrack};
+    use rot_scene::Transform;
+    let mut director = simple_object("director", parent);
+    let at = |x: f32| Transform {
+        translation: [x, 0.0, 0.0],
+        ..Transform::default()
+    };
+    director.components.push(part(
+        "director-timeline",
+        Component::Timeline(Timeline {
+            duration: 2.0,
+            tracks: vec![TimelineTrack {
+                target: "mover".into(),
+                keys: vec![
+                    TimelineKey::at(0.0, &at(0.0)),
+                    TimelineKey::at(2.0, &at(4.0)),
+                ],
+            }],
+            ..Timeline::default()
+        }),
+    ));
+    scene.objects.push(director);
+    scene.objects.push(simple_object("mover", parent));
+}
+
+/// P5B-157: a loaded scene's canvas is drawn, its Button takes a click, and
+/// unloading the scene removes its UI.
+#[test]
+fn a_loaded_scene_s_canvas_shows_takes_a_click_and_unloads() {
+    use rot_scene::game_ui::{UiButton, UiCanvas, UiInput, UiRect, UiText};
+    let mut room = base_scene();
+    room.id = "prompt-room".into();
+    let mut canvas = simple_object("prompt", None);
+    canvas.components.push(part(
+        "prompt-canvas",
+        Component::UiCanvas(UiCanvas::default()),
+    ));
+    let mut button = simple_object("open", Some("prompt"));
+    button.components.extend([
+        part("open-rect", Component::UiRect(UiRect::default())),
+        part("open-button", Component::UiButton(UiButton::default())),
+        part(
+            "open-text",
+            Component::UiText(UiText {
+                text: "Open".into(),
+                ..UiText::default()
+            }),
+        ),
+    ]);
+    room.objects.extend([canvas, button]);
+    attach_file_script(
+        &mut room,
+        "open",
+        "open-script",
+        "open-src",
+        "Assets/open.lua",
+        r#"return { on_click = function(_, _, host) host.log("clicked " .. host.self.name) end }"#,
+        BTreeMap::new(),
+    );
+    let mut scene = hub(r#"
+        local root
+        return {
+            properties = { room = "scene" },
+            on_update = function(_, props, _, host)
+                local frame = host.frame()
+                if frame == 1 then
+                    root = host.load_additive(props.room)
+                elseif frame == 10 then
+                    host.destroy(root)
+                end
+            end,
+        }
+        "#);
+    scene.runtime_prefabs.insert(
+        scene_part_key("room.scene.json"),
+        scene_part("room.scene.json", room).unwrap(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut run = engine.reset_component(&scene, 0).unwrap();
+    assert!(run.draw_frame().ui().is_none(), "the hub has no UI");
+    for _ in 0..3 {
+        engine.step(&mut run).unwrap();
+    }
+    let open = find(&run, "open")[0].to_owned();
+    let ui = run.draw_frame().ui().expect("the loaded canvas is drawn");
+    assert_eq!(ui.plan.layers.len(), 1);
+    assert_eq!(ui.plan.layers[0].canvas, find(&run, "prompt")[0]);
+    assert!(ui.plan.layers[0].rows[0].elements.iter().any(|element| {
+        matches!(element, rot_scene::game_ui::UiElement::Text { value, .. } if value.text == "Open")
+    }));
+    assert!(ui.button(&open).is_some());
+    let devices = rot_scene::input::InputDevices::default();
+    logs(&mut run);
+    assert!(engine
+        .dispatch_game_ui(&mut run, &UiInput::Click(open.clone()), &devices)
+        .unwrap());
+    assert_eq!(logs(&mut run), ["clicked open"]);
+
+    while run.tick() < 10 {
+        engine.step(&mut run).unwrap();
+    }
+    assert!(find(&run, "prompt").is_empty(), "the part is unloaded");
+    assert!(run.draw_frame().ui().is_none(), "its canvas is gone");
+    assert!(!engine
+        .dispatch_game_ui(&mut run, &UiInput::Click(open), &devices)
+        .unwrap());
+}
+
+/// P5B-157: each loaded copy's Timeline moves that copy's own object, and
+/// a copy loaded later starts from its own beginning.
+#[test]
+fn a_loaded_scene_s_timeline_moves_its_own_object_and_two_loads_stay_apart() {
+    let mut room = base_scene();
+    room.id = "moving-room".into();
+    director_and_mover(&mut room, None);
+    let mut scene = hub(r#"
+        return {
+            properties = { room = "scene" },
+            on_update = function(_, props, _, host)
+                local frame = host.frame()
+                if frame == 1 then
+                    host.load_additive(props.room)
+                elseif frame == 21 then
+                    host.load_additive(props.room, {
+                        translation = {20, 0, 0}, rotation = {0, 0, 0}, scale = {1, 1, 1},
+                    })
+                end
+            end,
+        }
+        "#);
+    scene.runtime_prefabs.insert(
+        scene_part_key("room.scene.json"),
+        scene_part("room.scene.json", room).unwrap(),
+    );
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut run = engine.reset_component(&scene, 0).unwrap();
+    while run.tick() < 21 {
+        engine.step(&mut run).unwrap();
+    }
+    let first = find(&run, "mover")[0].to_owned();
+    let moved = run.object_translation(&first).unwrap()[0];
+    assert!(moved > 0.3 && moved < 1.0, "the first copy moves: {moved}");
+    while run.tick() < 41 {
+        engine.step(&mut run).unwrap();
+    }
+    let movers = find(&run, "mover");
+    assert_eq!(movers.len(), 2);
+    let second = movers
+        .into_iter()
+        .find(|id| *id != first)
+        .unwrap()
+        .to_owned();
+    let (a, b) = (
+        run.object_translation(&first).unwrap()[0],
+        run.object_translation(&second).unwrap()[0],
+    );
+    assert!(b > 0.2, "the second copy moves its own object: {b}");
+    assert!(
+        a - b > 0.5,
+        "the copies keep their own time: first {a}, second {b}"
+    );
+    let directors = find(&run, "director");
+    let timelines: std::collections::BTreeSet<_> = directors
+        .iter()
+        .filter_map(|id| {
+            run.component_scene()
+                .unwrap()
+                .objects
+                .iter()
+                .find(|object| object.id == *id)
+                .map(|object| object.components[0].id.clone())
+        })
+        .collect();
+    assert_eq!(timelines.len(), 2, "two timelines with their own IDs");
+}
+
+/// P5B-157: a prefab spawned with `host.spawn` plays its Timeline on the
+/// spawned copy.
+#[test]
+fn a_spawned_prefab_s_timeline_moves_the_instance() {
+    use rot_scene::component_scene::RuntimePrefab;
+    let mut prefab = base_scene();
+    prefab.id = "set".into();
+    prefab.objects.push(simple_object("set", None));
+    director_and_mover(&mut prefab, Some("set"));
+    let mut scene = base_scene();
+    scene.id = "spawner".into();
+    scene.objects.push(simple_object("spawner", None));
+    attach_file_script(
+        &mut scene,
+        "spawner",
+        "spawner-script",
+        "spawner-src",
+        "Assets/spawner.lua",
+        r#"return {
+            properties = { set = "prefab" },
+            on_start = function(_, props, host)
+                host.spawn(props.set, { translation = {0, 0, 5}, rotation = {0, 0, 0}, scale = {1, 1, 1} })
+            end,
+        }"#,
+        BTreeMap::from([("set".into(), PropertyValue::PrefabRef(Some("set".into())))]),
+    );
+    scene
+        .runtime_prefabs
+        .insert("set".into(), RuntimePrefab::new("set", prefab).unwrap());
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut run = engine.reset_component(&scene, 0).unwrap();
+    for _ in 0..30 {
+        engine.step(&mut run).unwrap();
+    }
+    let movers = find(&run, "mover");
+    assert_eq!(movers.len(), 1);
+    let x = run.object_translation(movers[0]).unwrap()[0];
+    assert!(x > 0.5 && x < 4.0, "the spawned copy's mover moves: {x}");
+}
+
 #[test]
 #[ignore = "release timing; run on an idle machine with --release --ignored --nocapture"]
 fn measure_loading_a_1000_object_part_into_a_5000_object_scene() {

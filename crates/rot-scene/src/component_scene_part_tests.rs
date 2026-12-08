@@ -176,17 +176,121 @@ fn a_part_refuses_what_it_cannot_hold_by_object_name() {
         .unwrap_err()
         .to_string();
     assert!(error.contains("floor has a Net Sync component"), "{error}");
+}
 
-    let mut scene = room();
-    scene.objects[0].components.push(ComponentInstance {
-        id: "canvas".into(),
+/// The Timeline [`stage`](crate::timeline::tests::stage) with every kind of
+/// reference, beside a top-level canvas with a label.
+fn stage_with_canvas() -> ComponentScene {
+    use crate::game_ui::{UiCanvas, UiRect, UiText};
+    let mut scene =
+        crate::timeline::tests::stage(super::super::prefab::timeline_tests::every_reference());
+    let mut canvas = object("prompt", None);
+    canvas.transform = Transform::default();
+    canvas.components.push(ComponentInstance {
+        id: "prompt-canvas".into(),
         enabled: true,
-        kind: Component::UiCanvas(Default::default()),
+        kind: Component::UiCanvas(UiCanvas::default()),
     });
-    let error = scene_part_document("room.scene.json", scene)
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("floor has a UI Canvas"), "{error}");
+    scene.objects.push(canvas);
+    let mut label = object("prompt-label", Some("prompt"));
+    label.transform = Transform::default();
+    label.components = vec![
+        ComponentInstance {
+            id: "prompt-rect".into(),
+            enabled: true,
+            kind: Component::UiRect(UiRect::default()),
+        },
+        ComponentInstance {
+            id: "prompt-text".into(),
+            enabled: true,
+            kind: Component::UiText(UiText::default()),
+        },
+    ];
+    scene.objects.push(label);
+    scene.validate().unwrap();
+    scene
+}
+
+#[test]
+fn a_part_holds_a_canvas_and_a_timeline() {
+    let document = scene_part_document("stage.scene.json", stage_with_canvas()).unwrap();
+    let canvas = document
+        .objects
+        .iter()
+        .find(|object| object.id == "prompt")
+        .unwrap();
+    assert_eq!(
+        canvas.parent.as_deref(),
+        Some(document.objects[0].id.as_str())
+    );
+    let hierarchy = document.validate().unwrap();
+    let plan = crate::game_ui::UiDrawPlan::new(&document, &hierarchy).unwrap();
+    assert_eq!(plan.layers.len(), 1, "the canvas under the root draws");
+    assert_eq!(plan.layers[0].canvas, "prompt");
+}
+
+#[test]
+fn two_loads_of_a_part_remap_every_timeline_id_to_their_own() {
+    let scene = stage_with_canvas();
+    let authored_objects: BTreeSet<_> = scene.objects.iter().map(|o| o.id.clone()).collect();
+    let authored_components: BTreeSet<_> = scene
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .map(|component| component.id.clone())
+        .collect();
+    let prefab = scene_part("stage.scene.json", scene).unwrap();
+    let key = scene_part_key("stage.scene.json");
+    let load = |root: &str| {
+        prefab
+            .instantiate(&key, root, Transform::default(), None)
+            .unwrap()
+    };
+    let (first, second) = (load("rot-prefab-1"), load("rot-prefab-2"));
+    let mut seen = Vec::new();
+    for instance in [&first, &second] {
+        let objects: BTreeSet<_> = instance.objects.iter().map(|o| o.id.clone()).collect();
+        let components: BTreeSet<_> = instance
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .map(|component| component.id.clone())
+            .collect();
+        let timeline = instance
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .find_map(|component| match &component.kind {
+                Component::Timeline(timeline) => Some(timeline.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let object_ids: Vec<_> = timeline.object_ids().cloned().collect();
+        let component_ids: Vec<_> = timeline.component_ids().cloned().collect();
+        assert_eq!((object_ids.len(), component_ids.len()), (3, 4));
+        for id in &object_ids {
+            assert!(objects.contains(id), "{id} is one of this copy's objects");
+            assert!(!authored_objects.contains(id), "{id} is not authored");
+        }
+        for id in &component_ids {
+            assert!(components.contains(id), "{id} is on this copy");
+            assert!(!authored_components.contains(id), "{id} is not authored");
+        }
+        let canvases = instance
+            .objects
+            .iter()
+            .filter(|object| {
+                object
+                    .components
+                    .iter()
+                    .any(|component| matches!(component.kind, Component::UiCanvas(_)))
+            })
+            .count();
+        assert_eq!(canvases, 1);
+        seen.push((objects, components));
+    }
+    assert!(seen[0].0.is_disjoint(&seen[1].0), "objects stay apart");
+    assert!(seen[0].1.is_disjoint(&seen[1].1), "components stay apart");
 }
 
 #[test]
