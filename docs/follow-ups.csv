@@ -411,3 +411,7 @@ Game UI,not verified,"Nobody has opened a Dropdown or watched a panel slide in o
 Game UI,left out,"Dropdown: one choice only, no search or images. Sliced Image: edges and middle stretch, not tile; no pixels-per-unit. Timed UI changes have no delay or sequence; scripts cannot read or set Font",P5B-152,small,open
 Game UI,not verified,"A Font per Text was tested with egui's built-in fonts only, since no font may be committed; no real font file was chosen on a Text, and no built game was run with the new UI",P5B-152,small,open
 Editor shell,flaw,"scripts/ui_drive.py's staged project copy leaves out the Assets folder of asset-based projects, so textures and scripts are missing unless a helper copies the project itself",P5B-152,small,open
+Materials,not verified,"Script material swaps and values: no built game was run, a swap to a textured material was not drawn, and no real AI client was used",P5B-156,small,open
+Materials,not verified,"The material preview's motion with Animate Materials on was not looked at; only still screenshots of plain, instance and graph materials were taken",P5B-156,small,open
+Materials,left out,"Per-object material values are left out of updated_component_scene; the material preview cannot be captured through viewport_capture",P5B-156,small,open
+Materials,flaw,"set_material_value reads a surface shader parameter's size from the fn surface signature text; an unrecognised type falls back to four numbers",P5B-156,small,open

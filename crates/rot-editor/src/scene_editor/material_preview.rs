@@ -66,6 +66,14 @@ fn shape_label(shape: PreviewShape) -> &'static str {
 impl ComponentWorkspace {
     /// Draw `material` in the preview, with the shape choice under it.
     pub(super) fn material_preview(&mut self, ui: &mut egui::Ui, material: &OpaqueMaterial) {
+        // In its own scope, so the widgets it adds only while visible do
+        // not shift the automatic IDs of the form below it.
+        ui.push_id("material_preview", |ui| {
+            self.draw_material_preview(ui, material)
+        });
+    }
+
+    fn draw_material_preview(&mut self, ui: &mut egui::Ui, material: &OpaqueMaterial) {
         let width = ui.available_width().min(240.0);
         if !width.is_finite() || width <= 0.0 {
             return;
