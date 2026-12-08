@@ -345,6 +345,19 @@ Emits and draws many small particles for smoke, sparks, dust and similar effects
 | Random Spin Direction (when the Main section is open) | `random_spin_direction` | boolean | Half of the particles, chosen at random, spin the other way | `false` |
 | Trails, Trail Time, Trail Width, Fade to Tail (when the Renderer section is open) | `trail` | object or null | {time:0.01..10 seconds default 0.25, width:0.01..10 default 0.5, fade:boolean default true}: each particle draws a camera-facing ribbon through where it was over the last time seconds, width times its size wide, in its colour and the system's blend, fading to the tail when fade is on. Up to 4096 particles of a system carry one at once. null or omitted is off. | None |
 
+## Post Process Volume
+
+Overrides chosen post-processing values while a camera is inside its box, or everywhere. Inspector header: **Post Process Volume**. Catalog type: `post_process_volume`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Global | `global` | boolean | true applies everywhere with no box; size and blend_distance are then unused. | `false` |
+| Size (when Global is off) | `size` | number[3] | Box width, height and depth, each above 0 and at most 10000, centred on the object and turning and scaling with it. | `[10.0,5.0,10.0]` |
+| Blend Distance (when Global is off) | `blend_distance` | number | 0..1000 scene units outside the box over which the change fades to none. | `2.0` |
+| Weight | `weight` | number | 0..1. How much of the change applies inside. | `1.0` |
+| Priority | `priority` | integer | -1000..1000. Volumes apply lowest first, Global before local at equal priority, so the highest has the last word. | `0` |
+| SSAO, Override, Bloom, Tonemapper, Saturation, Depth of Field, Auto Exposure, Film Grain, Chromatic Aberration | `overrides` | object | Only the overridden values, shaped like the scene's post_process, for example {"grading": {"saturation": 0.2}}. Each keeps its post_process range. They apply over the scene's own values and over host.post.set. Numbers blend by weight; an effect turned on fades in from intensity 0; grading.tonemapper and auto_exposure.enabled switch at half weight. Names: ssao.enabled, ssao.radius, ssao.intensity, ssao.bias, bloom.enabled, bloom.threshold, bloom.soft_knee, bloom.intensity, grading.tonemapper, grading.saturation, grading.contrast, grading.temperature, grading.tint, grading.vignette, depth_of_field.enabled, depth_of_field.focus_distance, depth_of_field.focus_range, depth_of_field.blur, auto_exposure.enabled, auto_exposure.min_stops, auto_exposure.max_stops, auto_exposure.speed, color_lookup.strength, film_grain.strength, film_grain.size, chromatic_aberration.strength. Anti-aliasing and the lookup texture are set for the whole scene. | `{}` |
+
 ## Rect Transform
 
 Places a Game UI element inside its parent with anchors and offsets. Inspector header: **Rect Transform**. Catalog type: `ui_rect`.

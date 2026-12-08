@@ -2884,6 +2884,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::AudioSource(_) => "audio_source",
         Component::AudioListener => "audio_listener",
         Component::AudioReverbZone(_) => "audio_reverb_zone",
+        Component::PostProcessVolume(_) => "post_process_volume",
         Component::ParticleSystem(_) => "particle_system",
         Component::SpriteRenderer(_) => "sprite_renderer",
         Component::Tilemap(_) => "tilemap",

@@ -62,6 +62,7 @@ pub(super) enum AddComponent {
     LightProbe,
     Script { source: String, owner: String },
     AudioReverbZone,
+    PostProcessVolume,
 }
 
 impl AddComponent {
@@ -70,6 +71,7 @@ impl AddComponent {
             Self::AudioSource => Text::AudioSource,
             Self::AudioListener => Text::AudioListener,
             Self::AudioReverbZone => Text::AudioReverbZone,
+            Self::PostProcessVolume => Text::PostVolume,
             Self::ParticleSystem => Text::ParticleSystem,
             Self::SpriteRenderer => Text::SpriteRenderer,
             Self::Tilemap => Text::Tilemap,
@@ -117,6 +119,7 @@ impl AddComponent {
                 Self::AudioSource => Component::AudioSource(Default::default()),
                 Self::AudioListener => Component::AudioListener,
                 Self::AudioReverbZone => Component::AudioReverbZone(Default::default()),
+                Self::PostProcessVolume => Component::PostProcessVolume(Default::default()),
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
                 Self::Tilemap => Component::Tilemap(Default::default()),
@@ -398,6 +401,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::AudioSource(_) => Text::AudioSource,
         Component::AudioListener => Text::AudioListener,
         Component::AudioReverbZone(_) => Text::AudioReverbZone,
+        Component::PostProcessVolume(_) => Text::PostVolume,
         Component::ParticleSystem(_) => Text::ParticleSystem,
         Component::SpriteRenderer(_) => Text::SpriteRenderer,
         Component::Tilemap(_) => Text::Tilemap,
@@ -612,6 +616,7 @@ pub(super) fn components(
                 | Component::AudioSource(_)
                 | Component::AudioListener
                 | Component::AudioReverbZone(_)
+                | Component::PostProcessVolume(_)
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
                 | Component::Tilemap(_)
@@ -1324,6 +1329,9 @@ pub(super) fn components(
             Component::AudioListener => {}
             Component::AudioReverbZone(zone) => {
                 component_audio::zone_fields(ui, zone, references.audio);
+            }
+            Component::PostProcessVolume(volume) => {
+                super::component_workspace::component_post_volume::fields(ui, volume);
             }
             Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
             Component::Tilemap(value) => super::component_workspace::component_tilemap::fields(
@@ -3497,6 +3505,7 @@ impl ComponentPicker {
                 AddComponent::AudioSource,
                 AddComponent::AudioListener,
                 AddComponent::AudioReverbZone,
+                AddComponent::PostProcessVolume,
                 AddComponent::ParticleSystem,
                 AddComponent::SpriteRenderer,
                 AddComponent::Tilemap,

@@ -874,7 +874,9 @@ until the scene is left, Reset, or Play stops; they are never written to the
 scene file. If the Inspector changes post-processing during Play, the names
 a script set keep the script's values and every other name takes the
 Inspector's. Setting a value in a scene with post-processing off turns it on
-with the Inspector's defaults for the rest.
+with the Inspector's defaults for the rest. `host.post.get` returns the
+values before [Post Process Volumes](guide/look.md#post-process-volumes),
+which each camera applies over them while it is inside a volume.
 
 ### Wind
 

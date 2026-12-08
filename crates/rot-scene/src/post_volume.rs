@@ -51,7 +51,7 @@ pub fn overridable(field: &PostField) -> bool {
 /// Overridden values as `(index into POST_FIELDS, value)`, in table order.
 /// Saved as `{"grading": {"saturation": 0.2}}`.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct PostOverrides(Vec<(usize, PostValue)>);
+pub struct PostOverrides(Vec<(usize, PostValue)>, Vec<String>);
 
 impl PostOverrides {
     pub fn iter(&self) -> impl Iterator<Item = (&'static PostField, &PostValue)> {
@@ -62,6 +62,12 @@ impl PostOverrides {
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// Why a name read from a file cannot be overridden, if one was refused.
+    /// Kept so validation names it; such a scene does not load or save.
+    pub fn refused(&self) -> Option<&str> {
+        self.1.first().map(String::as_str)
     }
 
     /// The overridden value for the field at `index` in [`POST_FIELDS`].
@@ -86,23 +92,30 @@ impl PostOverrides {
         }
     }
 
-    /// Read a map shaped like `post_process`; an unknown name is refused.
-    pub fn from_json(map: &Map<String, Value>) -> Result<Self, String> {
+    /// Read a map shaped like `post_process`. An unknown name is kept as
+    /// a refusal for validation to report by name.
+    pub fn from_json(map: &Map<String, Value>) -> Self {
         let mut values = Vec::new();
+        let mut refused = Vec::new();
+        let mut read = |path: &str, value: &Value| match read_value(path, value) {
+            Ok(value) => values.push(value),
+            Err(error) => refused.push(error),
+        };
         for (key, value) in map {
             if post_groups().any(|group| group == key) {
                 let Value::Object(group) = value else {
-                    return Err(format!("{key} takes an object of values"));
+                    read(key, value);
+                    continue;
                 };
                 for (name, value) in group {
-                    values.push(read_value(&format!("{key}.{name}"), value)?);
+                    read(&format!("{key}.{name}"), value);
                 }
             } else {
-                values.push(read_value(key, value)?);
+                read(key, value);
             }
         }
         values.sort_by_key(|(index, _)| *index);
-        Ok(Self(values))
+        Self(values, refused)
     }
 
     pub fn to_json(&self) -> Map<String, Value> {
@@ -163,8 +176,7 @@ impl Serialize for PostOverrides {
 impl<'de> Deserialize<'de> for PostOverrides {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let map = Map::<String, Value>::deserialize(deserializer)?;
-        Self::from_json(&map)
-            .map_err(|error| serde::de::Error::custom(format!("overrides: {error}")))
+        Ok(Self::from_json(&map))
     }
 }
 
@@ -194,6 +206,9 @@ impl PostProcessVolume {
         }
         if !Self::PRIORITY.contains(&self.priority) {
             return invalid("priority must be between -1000 and 1000.");
+        }
+        if let Some(error) = self.overrides.refused() {
+            return invalid(&format!("override {error}."));
         }
         for (field, value) in self.overrides.iter() {
             if !overridable(field) {
@@ -615,15 +630,16 @@ mod tests {
         let saved = json!({"grading": {"saturation": 0.2}, "bloom": {"enabled": true}});
         let overrides: PostOverrides = serde_json::from_value(saved.clone()).unwrap();
         assert_eq!(serde_json::to_value(&overrides).unwrap(), saved);
-        let error = serde_json::from_value::<PostOverrides>(json!({"grading": {"saturaton": 1}}))
-            .unwrap_err()
-            .to_string();
-        assert!(
-            error.contains("grading.saturaton is not a post-processing value"),
-            "{error}"
-        );
         assert!(PostProcessVolume::default().validate("v").is_ok());
         for (overrides, message) in [
+            (
+                json!({"grading": {"saturaton": 1}}),
+                "grading.saturaton is not a post-processing value",
+            ),
+            (
+                json!({"grading": 0.5}),
+                "grading is not a post-processing value",
+            ),
             (
                 json!({"grading": {"saturation": 3.0}}),
                 "grading.saturation must be a number from 0 to 2",

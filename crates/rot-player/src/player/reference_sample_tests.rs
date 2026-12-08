@@ -1003,6 +1003,52 @@ fn graphics_settings_sample_window_rows_ask_for_a_window_and_keep_the_choice() {
 }
 
 #[test]
+fn post_volumes_sample_changes_the_look_as_the_camera_enters_the_hall() {
+    let mut run = play("post-volumes", "courtyard.scene.json");
+    // What the Game camera draws: the frame's settings with the volumes
+    // resolved at the camera's drawn eye, as the renderer does.
+    let look = |run: &Run| {
+        let frame = game(run).draw_frame();
+        let base = frame.post_process().cloned().unwrap();
+        let volumes = frame.hierarchy().unwrap().post_volumes();
+        assert_eq!(volumes.len(), 1, "the Hall Look volume is in the frame");
+        let eye = frame.transform_camera().unwrap().eye.map(f64::from);
+        rot_scene::post_volume::resolve(&base, volumes, eye.into()).unwrap_or(base)
+    };
+    let courtyard = look(&run);
+    assert_eq!(courtyard.grading.saturation, 1.1);
+    assert!(!courtyard.bloom.enabled);
+    // At 3.5 s the camera is at z 8.5, half a unit into the 3-unit blend.
+    step(&mut run, ticks(3.5));
+    assert!((at(&run, "camera")[2] - 8.5).abs() < 0.1);
+    let approaching = look(&run);
+    assert!(
+        approaching.grading.saturation < 1.1 && approaching.grading.saturation > 0.8,
+        "{}",
+        approaching.grading.saturation
+    );
+    assert!(approaching.bloom.enabled && approaching.bloom.intensity < 0.2);
+    // Well inside the hall the volume's look holds.
+    step(&mut run, ticks(5.0));
+    assert_eq!(at(&run, "camera")[2], -6.0);
+    let hall = look(&run);
+    assert_eq!(hall.grading.saturation, 0.2);
+    assert_eq!(hall.grading.vignette, 0.4);
+    assert!(hall.bloom.enabled);
+    assert_eq!(hall.bloom.intensity, 0.6);
+    // The frame keeps the scene's own settings; only the view resolves.
+    assert_eq!(
+        game(&run)
+            .draw_frame()
+            .post_process()
+            .unwrap()
+            .grading
+            .saturation,
+        1.1
+    );
+}
+
+#[test]
 fn graded_look_sample_grades_the_frame_and_fades_its_colour() {
     let mut run = play_with("graded-look", "graded.scene.json", |_| {});
     // The scene's lookup table is an imported Linear data strip the

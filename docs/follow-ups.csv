@@ -451,3 +451,7 @@ Shaders,left out,"vertex_offset: colliders keep the rest shape; physics never se
 Shaders,left out,"vertex_offset: lighting uses the rest normal; no recomputed normals for moved vertices",P5B-159,package,open
 Shaders,flaw,"Until a moving material's shadow pipeline compiles on its worker, the shadow casts the rest shape",P5B-159,small,open
 Shaders,not verified,"vertex_offset occlusion padding has no unit test of its own; only the frustum pad is tested",P5B-159,small,open
+Post-processing,not verified,"Auto exposure when a Post Process Volume turns it on: whether adaptation starts from the current exposure or snaps",P5B-165,small,open
+Post-processing,not verified,"SSAO and bloom passes run at intensity 0 at the far edge of a volume fade; cost not measured",P5B-165,small,open
+Post-processing,left out,"Ticking a Post Process Volume Override starts from the default value, not the scene's current one",P5B-165,small,open
+Post-processing,not verified,"Editing a Post Process Volume during Play (Play Values shows no volume fields)",P5B-165,small,open
