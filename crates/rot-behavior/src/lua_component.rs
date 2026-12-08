@@ -653,6 +653,19 @@ fn build_host_table(
         })?,
     )?;
     host.raw_set(
+        "binding_names",
+        lua.create_function(|lua, action: LuaString| {
+            let snapshot = current_callback(lua)?;
+            let action = action.to_str()?;
+            let sources = snapshot
+                .input
+                .binding_view()
+                .and_then(|bindings| bindings.sources(action.as_ref()))
+                .ok_or_else(|| mlua::Error::runtime(format!("unknown input action '{action}'")))?;
+            lua.create_sequence_from(sources.into_iter().map(|source| source.name()))
+        })?,
+    )?;
+    host.raw_set(
         "capture_binding",
         lua.create_function(|lua, (action, slot): (LuaString, usize)| {
             let snapshot = current_callback(lua)?;
