@@ -12,3 +12,8 @@ has one row per post. Drag another object from **Hierarchy** onto a row, use
 **Add Entry** for another stop, or reorder the rows with **Move Up** and
 **Move Down**. An empty row is skipped. The script moves with
 `vec3.move_towards` and turns with `euler.look`.
+
+`speed = { 2, min = 0.5, max = 8 }` is a number with a range: the Inspector
+shows a slider from 0.5 to 8 with the number beside it.
+`after_last = { "loop", options = { "loop", "stop" } }` is a dropdown: choose
+`stop` and the walker stays at the last post instead of starting again.

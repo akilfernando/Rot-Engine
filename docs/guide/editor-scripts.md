@@ -119,6 +119,13 @@ return {
 }
 ```
 
+A range and a choice work as they do for Script properties:
+`count = { 20, min = 1, max = 100 }` shows a slider with the number beside
+it, and `shape = { "ring", options = { "ring", "grid" } }` a dropdown, in
+the dialog and in **Script Panels**. A run with a value outside the range
+or options stops before it changes anything, and the Console names the
+range or the options.
+
 The dialog opens with the values you entered last time in this session,
 or the defaults. **Enter** runs the command and **Escape** cancels it.
 `run` gets the values as `args`. A reference is the object or asset id, or
