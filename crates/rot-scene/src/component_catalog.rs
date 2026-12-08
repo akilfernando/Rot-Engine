@@ -22,6 +22,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "nav_agent",
     "nav_area",
     "nav_link",
+    "nav_obstacle",
     "net_sync",
     "particle_system",
     "post_process_volume",
@@ -190,6 +191,20 @@ fn post_process_volume_entry() -> Value {
         "weight": optional("number", volume.weight, "0..1. How much of the change applies inside."),
         "priority": optional("integer", volume.priority, "-1000..1000. Volumes apply lowest first, Global before local at equal priority, so the highest has the last word."),
         "overrides": optional("object", json!({}), &format!("Only the overridden values, shaped like the scene's post_process, for example {{\"grading\": {{\"saturation\": 0.2}}}}. Each keeps its post_process range. They apply over the scene's own values and over host.post.set. Numbers blend by weight; an effect turned on fades in from intensity 0; grading.tonemapper and auto_exposure.enabled switch at half weight. Names: {names}. Anti-aliasing and the lookup texture are set for the whole scene."))
+    })
+}
+
+/// The Navigation Obstacle. Kept apart so the catalog's other entries stay
+/// as they were.
+fn nav_obstacle_entry() -> Value {
+    let obstacle = crate::navigation::NavObstacle::default();
+    json!({
+        "shape": optional("enum", "box", "box or cylinder (upright along the object's Y), in the object's local space and moving, turning and scaling with it."),
+        "center": optional("array", obstacle.center, "Local centre [x,y,z], finite, each axis within 10000."),
+        "size": optional("array", obstacle.size, "Box width, height and depth [x,y,z], each above 0 and at most 10000."),
+        "radius": optional("number", obstacle.radius, "Cylinder radius, above 0 and at most 10000."),
+        "height": optional("number", obstacle.height, "Cylinder height, above 0 and at most 10000."),
+        "move_threshold": optional("number", obstacle.move_threshold, "0..100 scene units. During Play the ground is updated when any part of the obstacle has moved further than this since the last update; turning it on or off always updates. Removes the walkable ground under it and within an agent's radius of it, where the ground is within 0.3 of its height; agents whose route it blocks find another. Not on an object with a Nav Agent; its object's own colliders are not ground. At most 32 enabled at once. Scripts turn it on and off through the NavObstacle handle.")
     })
 }
 
@@ -604,6 +619,7 @@ pub fn catalog() -> Value {
     catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
     catalog["audio_reverb_zone"] = audio_reverb_zone_entry();
     catalog["post_process_volume"] = post_process_volume_entry();
+    catalog["nav_obstacle"] = nav_obstacle_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
         fields["id"] = required(
             "ID",
@@ -700,6 +716,7 @@ mod tests {
             Component::NavAgent(_) => "nav_agent",
             Component::NavLink(_) => "nav_link",
             Component::NavArea(_) => "nav_area",
+            Component::NavObstacle(_) => "nav_obstacle",
             Component::NetSync(_) => "net_sync",
             Component::Timeline(_) => "timeline",
             Component::TwoBoneIk(_) => "two_bone_ik",
@@ -848,6 +865,14 @@ mod tests {
             Component::NavAgent(Default::default()),
             Component::NavLink(Default::default()),
             Component::NavArea(Default::default()),
+            Component::NavObstacle(crate::navigation::NavObstacle {
+                shape: crate::navigation::ObstacleShape::Cylinder,
+                center: [0.0, 1.0, 0.0],
+                size: [2.0, 1.0, 0.5],
+                radius: 0.75,
+                height: 1.5,
+                move_threshold: 0.2,
+            }),
             // Sync Animator is written only when on.
             Component::NetSync(crate::net_sync::NetSync {
                 sync_animator: true,

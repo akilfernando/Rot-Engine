@@ -1134,6 +1134,46 @@ fn navigation_slow_ground_sample_walks_to_the_nearer_goal_round_the_mud() {
     assert_eq!(walk(), (said, path), "a second run is identical");
 }
 
+#[test]
+fn navigation_sliding_gate_sample_goes_round_the_gate_and_arrives() {
+    let walk = || {
+        let mut run = play("navigation", "sliding-gate.scene.json");
+        let mut walker = vec![at(&run, "walker")];
+        let mut gate = vec![at(&run, "gate")];
+        let mut said = Vec::new();
+        for _ in 0..ticks(10.0) {
+            run.step().unwrap();
+            said.extend(game(&run).script_logs().iter().map(|e| e.message.clone()));
+            walker.push(at(&run, "walker"));
+            gate.push(at(&run, "gate"));
+        }
+        (said, walker, gate)
+    };
+    let (said, walker, gate) = walk();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("Arrived at "), "{said:?}");
+    let end = *walker.last().unwrap();
+    assert!((end[0] - 6.0).abs() < 0.2 && end[2].abs() < 0.2, "{end:?}");
+    // The Timeline slides the gate across the way and back.
+    assert!(gate.iter().any(|p| p[2].abs() < 0.01), "across");
+    assert!((gate.last().unwrap()[2] + 7.0).abs() < 0.01, "back");
+    // While the gate is across (x ±0.3, z ±3) the walker never stands
+    // within its 0.4 radius of it, and it leaves its straight line to go
+    // round.
+    for (step, (w, g)) in walker.iter().zip(&gate).enumerate() {
+        let (dx, dz) = (
+            ((w[0] - g[0]).abs() - 0.3).max(0.0),
+            ((w[2] - g[2]).abs() - 3.0).max(0.0),
+        );
+        assert!(
+            dx.hypot(dz) > 0.25,
+            "tick {step}: {w:?} by the gate at {g:?}"
+        );
+    }
+    assert!(walker.iter().any(|p| p[2].abs() > 3.0), "went round");
+    assert_eq!(walk(), (said, walker, gate), "a second run is identical");
+}
+
 /// The Harbor Bell sample's sounds, imported from a scratch copy.
 fn harbor_sounds() -> rot_app::audio::Sounds {
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/harbor-bell");

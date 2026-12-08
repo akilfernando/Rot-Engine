@@ -313,6 +313,19 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "nav_obstacle",
+        headers: &[],
+        purpose: "Removes the walkable ground under a box or cylinder that moves, so Nav Agents go round it.",
+        fields: &[
+            f("shape", &[T::ComponentColliderShape, T::ComponentBox, T::NavObstacleCylinder]),
+            f("center", &[T::NavAreaCenter]),
+            w("size", &[T::ComponentSize], "Shape is Box"),
+            w("radius", &[T::ComponentRadius], "Shape is Cylinder"),
+            w("height", &[T::ComponentHeight], "Shape is Cylinder"),
+            f("move_threshold", &[T::NavObstacleMoveThreshold]),
+        ],
+    },
+    Entry {
         key: "net_sync",
         headers: &[],
         purpose: "Sends this object's position and rotation, and optionally its Animator, to the other games in a network session.",
@@ -686,6 +699,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::NavAgent,
         A::NavLink,
         A::NavArea,
+        A::NavObstacle,
         A::AiController,
         A::NetSync,
         A::Timeline,

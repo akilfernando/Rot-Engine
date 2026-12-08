@@ -11,9 +11,9 @@ use std::sync::Weak;
 
 use glam::{DMat4, DVec3};
 use rot_scene::component_scene::{Component, ComponentScene};
-use rot_scene::navigation::NavArea;
+use rot_scene::navigation::{NavArea, NavObstacle, ObstacleShape};
 
-use super::{Arc, NavGrid, NavRuntime, STEP};
+use super::{Arc, GridKey, NavGrid, NavRuntime, STEP};
 
 /// Agents re-planned per tick after an area change; the rest follow on the
 /// next ticks in scene order.
@@ -48,13 +48,25 @@ pub(crate) fn apply_commands(states: &mut AreaStates, commands: &[(String, AreaC
     }
 }
 
-/// A Navigation Area component as the runtime addresses it.
+/// Enabled Navigation Obstacles applied at once; the rest are left out with
+/// one Console warning.
+pub(crate) const MAX_OBSTACLES: usize = 32;
+
+/// What a slot holds: an area, or an obstacle that is always Blocked.
+#[derive(Clone, Debug)]
+pub(crate) enum SlotKind {
+    Area(NavArea),
+    Obstacle(NavObstacle),
+}
+
+/// A Navigation Area or Navigation Obstacle component as the runtime
+/// addresses it.
 #[derive(Clone, Debug)]
 pub(crate) struct NavAreaSlot {
     pub(crate) id: String,
     pub(crate) owner: usize,
     pub(crate) enabled: bool,
-    pub(crate) area: NavArea,
+    pub(crate) kind: SlotKind,
 }
 
 impl NavAreaSlot {
@@ -64,37 +76,65 @@ impl NavAreaSlot {
             .iter()
             .enumerate()
             .flat_map(|(owner, object)| {
-                object
-                    .components
-                    .iter()
-                    .filter_map(move |part| match &part.kind {
-                        Component::NavArea(area) => Some(Self {
-                            id: part.id.clone(),
-                            owner,
-                            enabled: part.enabled,
-                            area: area.clone(),
-                        }),
-                        _ => None,
+                object.components.iter().filter_map(move |part| {
+                    let kind = match &part.kind {
+                        Component::NavArea(area) => SlotKind::Area(area.clone()),
+                        Component::NavObstacle(obstacle) => SlotKind::Obstacle(obstacle.clone()),
+                        _ => return None,
+                    };
+                    Some(Self {
+                        id: part.id.clone(),
+                        owner,
+                        enabled: part.enabled,
+                        kind,
                     })
+                })
             })
             .collect()
     }
+
+    pub(crate) fn is_obstacle(&self) -> bool {
+        matches!(self.kind, SlotKind::Obstacle(_))
+    }
 }
 
-/// One enabled area in world space, as it applies to the ground.
+/// The objects holding a Navigation Obstacle, enabled or not: their own
+/// colliders are not ground, or a fixed one would leave a hole where it
+/// started.
+pub(crate) fn obstacle_owners(slots: &[NavAreaSlot]) -> impl Iterator<Item = usize> + '_ {
+    slots
+        .iter()
+        .filter(|slot| slot.is_obstacle())
+        .map(|slot| slot.owner)
+}
+
+/// The footprint test an entry uses.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Footprint {
+    Box,
+    /// Upright along local Y; `half.x` is the radius.
+    Cylinder,
+}
+
+/// One enabled area or obstacle in world space, as it applies to the ground.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AreaBox {
     pub(crate) id: String,
     pub(crate) to_world: DMat4,
     to_local: DMat4,
     pub(crate) center: DVec3,
+    /// Half the box; for a cylinder the radius, half the height, the radius.
     pub(crate) half: DVec3,
     pub(crate) cost: f32,
     pub(crate) blocked: bool,
+    pub(crate) footprint: Footprint,
+    /// An obstacle's move threshold; `None` for an area.
+    pub(crate) move_threshold: Option<f64>,
 }
 
 impl AreaBox {
-    /// The eight corners in world space.
+    /// The eight corners in world space; a cylinder's are those of the box
+    /// round it.
     pub(crate) fn corners(&self) -> [DVec3; 8] {
         std::array::from_fn(|corner| {
             let sign = |bit: usize| if corner & bit == 0 { -1.0 } else { 1.0 };
@@ -103,41 +143,198 @@ impl AreaBox {
         })
     }
 
-    /// The world-space offset from the nearest point of the box to `point`.
+    pub(crate) fn is_obstacle(&self) -> bool {
+        self.move_threshold.is_some()
+    }
+
+    /// The world-space offset from the nearest point of the shape to `point`.
     fn offset(&self, point: DVec3) -> DVec3 {
         let local = self.to_local.transform_point3(point);
-        let nearest = local.clamp(self.center - self.half, self.center + self.half);
+        let nearest = match self.footprint {
+            Footprint::Box => local.clamp(self.center - self.half, self.center + self.half),
+            Footprint::Cylinder => {
+                let from = local - self.center;
+                let radius = self.half.x;
+                let across = from.x.hypot(from.z);
+                let scale = if across > radius {
+                    radius / across
+                } else {
+                    1.0
+                };
+                self.center
+                    + DVec3::new(
+                        from.x * scale,
+                        from.y.clamp(-self.half.y, self.half.y),
+                        from.z * scale,
+                    )
+            }
+        };
         self.to_world.transform_vector3(local - nearest)
+    }
+
+    /// Whether this obstacle, placed again, still counts as where `applied`
+    /// put it: the same shape with no corner moved further than its
+    /// threshold.
+    fn still_at(&self, applied: &Self) -> bool {
+        let Some(threshold) = self.move_threshold else {
+            return false;
+        };
+        self.id == applied.id
+            && self.footprint == applied.footprint
+            && self.center == applied.center
+            && self.half == applied.half
+            && self
+                .corners()
+                .iter()
+                .zip(applied.corners())
+                .all(|(now, then)| now.distance(then) <= threshold)
+    }
+
+    /// The ground an obstacle covers, grown by `reach`, as world X and Z
+    /// bounds.
+    pub(crate) fn reach(&self, reach: f64) -> [[f64; 2]; 2] {
+        let corners = self.corners();
+        let low = corners.iter().fold(DVec3::INFINITY, |low, c| low.min(*c));
+        let high = corners
+            .iter()
+            .fold(DVec3::NEG_INFINITY, |high, c| high.max(*c));
+        [
+            [low.x - reach, low.z - reach],
+            [high.x + reach, high.z + reach],
+        ]
     }
 }
 
-/// The enabled areas, in scene order, with each script's changes.
+/// The enabled areas and obstacles, in scene order, with each script's
+/// changes. At most [`MAX_OBSTACLES`] obstacles.
 pub(crate) fn area_boxes(
     slots: &[NavAreaSlot],
     states: &AreaStates,
     world: &[DMat4],
     object_enabled: impl Fn(usize) -> bool,
 ) -> Vec<AreaBox> {
-    slots
+    area_boxes_counted(slots, states, world, object_enabled).0
+}
+
+/// [`area_boxes`], and whether enabled obstacles were left out.
+pub(crate) fn area_boxes_counted(
+    slots: &[NavAreaSlot],
+    states: &AreaStates,
+    world: &[DMat4],
+    object_enabled: impl Fn(usize) -> bool,
+) -> (Vec<AreaBox>, bool) {
+    let mut obstacles = 0;
+    let mut cut = false;
+    let boxes = slots
         .iter()
         .filter_map(|slot| {
             let state = states.get(&slot.id).copied().unwrap_or_default();
             if !state.enabled.unwrap_or(slot.enabled) || !object_enabled(slot.owner) {
                 return None;
             }
+            if slot.is_obstacle() {
+                if obstacles == MAX_OBSTACLES {
+                    cut = true;
+                    return None;
+                }
+                obstacles += 1;
+            }
             let to_world = *world.get(slot.owner)?;
             let to_local = to_world.inverse();
-            to_local.is_finite().then(|| AreaBox {
-                id: slot.id.clone(),
-                to_world,
-                to_local,
-                center: DVec3::from_array(slot.area.center.map(f64::from)),
-                half: DVec3::from_array(slot.area.size.map(f64::from)) * 0.5,
-                cost: state.cost.unwrap_or(slot.area.cost),
-                blocked: state.blocked.unwrap_or(slot.area.blocked),
+            if !to_local.is_finite() {
+                return None;
+            }
+            let at = |point: [f32; 3]| DVec3::from_array(point.map(f64::from));
+            Some(match &slot.kind {
+                SlotKind::Area(area) => AreaBox {
+                    id: slot.id.clone(),
+                    to_world,
+                    to_local,
+                    center: at(area.center),
+                    half: at(area.size) * 0.5,
+                    cost: state.cost.unwrap_or(area.cost),
+                    blocked: state.blocked.unwrap_or(area.blocked),
+                    footprint: Footprint::Box,
+                    move_threshold: None,
+                },
+                SlotKind::Obstacle(obstacle) => {
+                    let (footprint, half) = match obstacle.shape {
+                        ObstacleShape::Box => (Footprint::Box, at(obstacle.size) * 0.5),
+                        ObstacleShape::Cylinder => {
+                            let radius = f64::from(obstacle.radius);
+                            (
+                                Footprint::Cylinder,
+                                DVec3::new(radius, f64::from(obstacle.height) * 0.5, radius),
+                            )
+                        }
+                    };
+                    AreaBox {
+                        id: slot.id.clone(),
+                        to_world,
+                        to_local,
+                        center: at(obstacle.center),
+                        half,
+                        cost: 1.0,
+                        blocked: true,
+                        footprint,
+                        move_threshold: Some(f64::from(obstacle.move_threshold)),
+                    }
+                }
             })
         })
-        .collect()
+        .collect();
+    (boxes, cut)
+}
+
+/// How the entries placed this tick differ from those applied.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Change {
+    None,
+    /// Only obstacles moved, or were turned on or off. `left` holds the
+    /// obstacles no longer where they were applied, whose ground opens.
+    Obstacles {
+        applied: Vec<AreaBox>,
+        left: Vec<AreaBox>,
+    },
+    /// An area changed: every moving agent finds its route again.
+    Areas(Vec<AreaBox>),
+}
+
+/// Compare `placed` with `applied`. An obstacle within its move threshold
+/// of where it was applied keeps that placement.
+pub(crate) fn change(applied: &[AreaBox], placed: Vec<AreaBox>) -> Change {
+    let next: Vec<AreaBox> = placed
+        .into_iter()
+        .map(|entry| {
+            applied
+                .iter()
+                .find(|old| entry.still_at(old))
+                .cloned()
+                .unwrap_or(entry)
+        })
+        .collect();
+    if next == applied {
+        return Change::None;
+    }
+    let areas = |entries: &[AreaBox]| {
+        entries
+            .iter()
+            .filter(|entry| !entry.is_obstacle())
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    if areas(applied) != areas(&next) {
+        return Change::Areas(next);
+    }
+    let left = applied
+        .iter()
+        .filter(|old| old.is_obstacle() && !next.contains(old))
+        .cloned()
+        .collect();
+    Change::Obstacles {
+        applied: next,
+        left,
+    }
 }
 
 impl NavGrid {
@@ -300,7 +497,8 @@ impl NavRuntime {
             });
         }
         let slots = self.area_cache.slots_of(scene);
-        for area in self.areas.iter() {
+        // Obstacles show as the hole in the walkable ground, not as areas.
+        for area in self.areas.iter().filter(|area| !area.is_obstacle()) {
             if snapshot.nav_areas.len() >= Snapshot::NAV_LIMIT {
                 cut = true;
                 break;
@@ -344,6 +542,121 @@ impl NavRuntime {
                 self.replan.push_back(id);
             }
         }
+    }
+
+    /// After only obstacles changed, and the grids were reshaped, queue the
+    /// agents that need a new route, in scene order: a moving agent whose
+    /// way ahead no longer passes or crosses a Navigation Link, a moving
+    /// agent whose way ahead comes within reach of ground an obstacle
+    /// `left` (a shorter way may have opened), and an Unreachable agent
+    /// with a destination when any ground opened. The rest keep their path.
+    pub(super) fn queue_after_obstacles(
+        &mut self,
+        agents: &[super::NavAgentSlot],
+        world: &[DMat4],
+        left: &[AreaBox],
+    ) {
+        for slot in agents {
+            let Some(state) = self.states.get(&slot.id) else {
+                continue;
+            };
+            let queue = match state.status {
+                super::NavStatus::Moving => {
+                    let Some(at) = world.get(slot.owner) else {
+                        continue;
+                    };
+                    let from = at.w_axis.truncate().to_array();
+                    let grid = self
+                        .grids
+                        .iter()
+                        .find(|grid| grid.key == GridKey::new(&slot.agent));
+                    state.has_links()
+                        || grid.is_some_and(|grid| !grid.passes(from, &state.ahead()))
+                        || near_left(from, state, f64::from(slot.agent.radius), left)
+                }
+                super::NavStatus::Unreachable => state.destination.is_some() && !left.is_empty(),
+                super::NavStatus::Idle | super::NavStatus::Arrived => false,
+            };
+            if queue && !self.replan.contains(&slot.id) {
+                self.replan.push_back(slot.id.clone());
+            }
+        }
+    }
+}
+
+/// Whether an agent's way ahead, from `from`, passes over the bounds of
+/// ground an obstacle left, grown by the agent's radius and a cell: an
+/// agent going round it passes there.
+fn near_left(from: [f64; 3], state: &super::NavAgentState, radius: f64, left: &[AreaBox]) -> bool {
+    if left.is_empty() {
+        return false;
+    }
+    let ahead = state.ahead();
+    // A way ahead that is already straight has no shorter one.
+    let Some(last) = ahead.last() else {
+        return false;
+    };
+    if state.remaining(from) <= (last[0] - from[0]).hypot(last[2] - from[2]) + super::CELL {
+        return false;
+    }
+    let bounds: Vec<[[f64; 2]; 2]> = left
+        .iter()
+        .map(|obstacle| obstacle.reach(radius + super::CELL))
+        .collect();
+    let mut at = [from[0], from[2]];
+    ahead.iter().any(|point| {
+        let next = [point[0], point[2]];
+        let meets = bounds
+            .iter()
+            .any(|&[min, max]| segment_meets(at, next, min, max));
+        at = next;
+        meets
+    })
+}
+
+/// Whether the segment from `a` to `b` passes through the rectangle
+/// `min..max` (X and Z).
+fn segment_meets(a: [f64; 2], b: [f64; 2], min: [f64; 2], max: [f64; 2]) -> bool {
+    let (mut enter, mut leave) = (0.0_f64, 1.0_f64);
+    for axis in 0..2 {
+        let delta = b[axis] - a[axis];
+        if delta.abs() < 1e-12 {
+            if a[axis] < min[axis] || a[axis] > max[axis] {
+                return false;
+            }
+            continue;
+        }
+        let (t0, t1) = ((min[axis] - a[axis]) / delta, (max[axis] - a[axis]) / delta);
+        enter = enter.max(t0.min(t1));
+        leave = leave.min(t0.max(t1));
+        if enter > leave {
+            return false;
+        }
+    }
+    true
+}
+
+impl NavGrid {
+    /// Whether an agent at `from` can still walk straight through each of
+    /// `points` in turn on this ground.
+    pub(super) fn passes(&self, from: [f64; 3], points: &[[f64; 3]]) -> bool {
+        let walkable = |point: &[f64; 3]| {
+            self.cell_of(point[0], point[2])
+                .filter(|&cell| self.height_at(cell).is_some())
+        };
+        let Some(mut at) = walkable(&from) else {
+            return false;
+        };
+        for point in points {
+            let Some(next) = walkable(point) else {
+                return false;
+            };
+            if !self.line_clear(at, next) {
+                return false;
+            }
+            at = next;
+        }
+        true
     }
 }
 
@@ -397,7 +710,149 @@ mod tests {
             half: DVec3::from_array(size) * 0.5,
             cost,
             blocked,
+            footprint: Footprint::Box,
+            move_threshold: None,
         }
+    }
+
+    /// A Navigation Obstacle on an object at `to_world`, as the runtime
+    /// places it.
+    fn obstacle(obstacle: NavObstacle, to_world: DMat4) -> AreaBox {
+        let slots = [NavAreaSlot {
+            id: "gate".into(),
+            owner: 0,
+            enabled: true,
+            kind: SlotKind::Obstacle(obstacle),
+        }];
+        area_boxes(&slots, &AreaStates::new(), &[to_world], |_| true).remove(0)
+    }
+
+    fn cylinder(radius: f32) -> NavObstacle {
+        NavObstacle {
+            shape: ObstacleShape::Cylinder,
+            radius,
+            height: 2.0,
+            ..NavObstacle::default()
+        }
+    }
+
+    /// A cylinder blocks within its radius plus the agent's (0.4) of its
+    /// axis, round, not out to the corners of the box round it.
+    #[test]
+    fn a_cylinder_blocks_its_radius_and_the_agents() {
+        let mut grid = floor();
+        grid.apply_areas(&[obstacle(cylinder(1.0), DMat4::IDENTITY)]);
+        assert_eq!(grid.ground(0.0, 0.0), None);
+        assert_eq!(grid.ground(1.3, 0.0), None, "within 1 + 0.4 along X");
+        assert_eq!(grid.ground(0.0, -1.3), None, "and along Z");
+        assert_eq!(grid.ground(1.5, 0.0), Some(0.0));
+        assert_eq!(grid.ground(0.0, 1.5), Some(0.0));
+        // On the diagonal the box round it would block out to 1.4 on each
+        // axis; the cylinder stops at 1.4 from its axis.
+        assert_eq!(grid.ground(0.9, 0.9), None, "1.27 from the axis");
+        assert_eq!(grid.ground(1.1, 1.1), Some(0.0), "1.56 from the axis");
+        let mut boxed = floor();
+        boxed.apply_areas(&[obstacle(
+            NavObstacle {
+                size: [2.0, 2.0, 2.0],
+                ..NavObstacle::default()
+            },
+            DMat4::IDENTITY,
+        )]);
+        assert_eq!(boxed.ground(1.1, 1.1), None, "a box blocks its corner");
+        // Scaled 2 along X the cylinder is an ellipse 2 by 1 across.
+        let mut scaled = floor();
+        scaled.apply_areas(&[obstacle(
+            cylinder(1.0),
+            DMat4::from_scale(DVec3::new(2.0, 1.0, 1.0)),
+        )]);
+        assert_eq!(scaled.ground(2.3, 0.0), None);
+        assert_eq!(scaled.ground(2.5, 0.0), Some(0.0));
+        assert_eq!(scaled.ground(0.0, 1.5), Some(0.0));
+        // Raised clear of the floor it blocks nothing.
+        let mut raised = floor();
+        raised.apply_areas(&[obstacle(
+            cylinder(1.0),
+            DMat4::from_translation(DVec3::new(0.0, 1.5, 0.0)),
+        )]);
+        assert_eq!(raised.ground(0.0, 0.0), Some(0.0));
+    }
+
+    /// An obstacle keeps where it was applied until a corner moves further
+    /// than its threshold; turning it off always counts.
+    #[test]
+    fn an_obstacle_counts_as_moved_only_past_its_threshold() {
+        let at = |x: f64| {
+            obstacle(
+                NavObstacle::default(),
+                DMat4::from_translation(DVec3::X * x),
+            )
+        };
+        let applied = vec![at(0.0)];
+        assert_eq!(change(&applied, vec![at(0.09)]), Change::None);
+        let Change::Obstacles {
+            applied: next,
+            left,
+        } = change(&applied, vec![at(0.11)])
+        else {
+            panic!("past the threshold");
+        };
+        assert_eq!((next, left), (vec![at(0.11)], vec![at(0.0)]));
+        let Change::Obstacles {
+            applied: next,
+            left,
+        } = change(&applied, Vec::new())
+        else {
+            panic!("turned off");
+        };
+        assert_eq!((next, left), (Vec::new(), vec![at(0.0)]));
+        // Turned on: nothing left, nothing opens.
+        let Change::Obstacles { left, .. } = change(&[], vec![at(0.0)]) else {
+            panic!("turned on");
+        };
+        assert!(left.is_empty());
+        // A threshold of 0 applies any move; an area change re-plans all.
+        let exact = |x: f64| {
+            obstacle(
+                NavObstacle {
+                    move_threshold: 0.0,
+                    ..NavObstacle::default()
+                },
+                DMat4::from_translation(DVec3::X * x),
+            )
+        };
+        assert_ne!(change(&[exact(0.0)], vec![exact(0.001)]), Change::None);
+        let patch = area([5.0, 0.0, 5.0], [1.0; 3], 3.0, false);
+        assert!(matches!(
+            change(&applied, vec![at(0.0), patch]),
+            Change::Areas(_)
+        ));
+    }
+
+    #[test]
+    fn at_most_32_obstacles_apply_and_the_rest_are_counted() {
+        let slots: Vec<NavAreaSlot> = (0..40)
+            .map(|index| NavAreaSlot {
+                id: format!("gate-{index}"),
+                owner: 0,
+                enabled: index != 3,
+                kind: SlotKind::Obstacle(NavObstacle::default()),
+            })
+            .collect();
+        let (boxes, cut) =
+            area_boxes_counted(&slots, &AreaStates::new(), &[DMat4::IDENTITY], |_| true);
+        assert_eq!(boxes.len(), MAX_OBSTACLES);
+        assert!(cut);
+        assert_eq!(
+            boxes.last().unwrap().id,
+            "gate-32",
+            "the disabled one is not counted"
+        );
+        let (boxes, cut) =
+            area_boxes_counted(&slots[..33], &AreaStates::new(), &[DMat4::IDENTITY], |_| {
+                true
+            });
+        assert_eq!((boxes.len(), cut), (32, false));
     }
 
     fn route(grid: &NavGrid, from: [f64; 3], to: [f64; 3]) -> Vec<[f64; 3]> {

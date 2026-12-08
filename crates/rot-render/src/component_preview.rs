@@ -1051,6 +1051,7 @@ pub fn project_editor_keeping_lights(
                 | Component::UiInputField(_)
                 | Component::NavLink(_)
                 | Component::NavArea(_)
+                | Component::NavObstacle(_)
                 | Component::NavAgent(_)
                 | Component::AiController(_)
                 | Component::NetSync(_)

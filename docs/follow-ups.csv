@@ -491,3 +491,7 @@ Visual scripting,not verified,"Game Variables page and Visual Script game menus 
 Visual scripting,left out,"Renaming or removing a Game Variable does not update the scripts that name it; they show a row warning and stop in Play",P5B-170,small,open
 Visual scripting,left out,"Game Variables are not saved by host.save, copied over the network or chosen per Play Check case",P5B-170,package,open
 Visual scripting,left out,"Lua scripts that name a missing Game Variable or use the wrong type get no editor warning; the error shows only in Play",P5B-170,small,open
+Navigation and AI,flaw,"Each obstacle ground update relabels the whole grid (about 1 ms on 250 by 250 cells); 8 obstacles always moving cost a 100-agent tick about 3 ms median",P5B-169,package,open
+Navigation and AI,flaw,"Agents re-plan fully when a moving obstacle blocks their way, often every few ticks beside it; no cheaper local repair or extra clearance",P5B-169,package,open
+Navigation and AI,left out,"Obstacles show only as the hole in Walkable Ground; Navigation Paths does not outline them in Play",P5B-169,small,open
+Navigation and AI,not verified,"Navigation Obstacles were not run in a built game outside the player test; a real AI client was not used for this package",P5B-169,small,open

@@ -159,6 +159,119 @@ pub(super) fn component(
         .transpose()
 }
 
+/// `Object:component("NavObstacle")`: turn an obstacle on and off for this
+/// Play. Navigation reads the change in the same tick, as it does an area's,
+/// and agents whose route it changes find another.
+pub(super) struct NavObstacleHandle {
+    session: Weak<ObjectSession>,
+    id: String,
+    owner: String,
+}
+
+impl NavObstacleHandle {
+    /// Whether the obstacle is on: a change staged this tick, then one
+    /// committed earlier this Play, then the component's own Enabled.
+    fn enabled(&self, snapshot: &CallbackSnapshot) -> mlua::Result<bool> {
+        let authored = snapshot
+            .owns(&self.session)
+            .then(|| {
+                let owner = *snapshot.lookup.ids.get(&self.owner)?;
+                snapshot.lookup.scene.objects[owner]
+                    .components
+                    .iter()
+                    .find(|component| {
+                        component.id == self.id
+                            && matches!(component.kind, Component::NavObstacle(_))
+                    })
+                    .map(|component| component.enabled)
+            })
+            .flatten()
+            .ok_or_else(|| {
+                mlua::Error::runtime(
+                    "NavObstacle requires an obstacle from the current Play session",
+                )
+            })?;
+        let staged = snapshot
+            .writes
+            .borrow()
+            .nav_area_commands
+            .iter()
+            .rev()
+            .find_map(|(id, command)| match command {
+                AreaCommand::Enabled(on) if *id == self.id => Some(*on),
+                _ => None,
+            });
+        Ok(staged
+            .or_else(|| {
+                snapshot
+                    .nav_queries
+                    .area_states
+                    .get(&self.id)
+                    .and_then(|state| state.enabled)
+            })
+            .unwrap_or(authored))
+    }
+}
+
+impl UserData for NavObstacleHandle {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_field_method_get("enabled", |lua, handle| {
+            let snapshot = current_callback(lua)?;
+            handle.enabled(&snapshot)
+        });
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("set_enabled", |lua, handle, on: bool| {
+            let snapshot = current_callback(lua)?;
+            handle.enabled(&snapshot)?;
+            snapshot
+                .writes
+                .borrow_mut()
+                .nav_area_commands
+                .push((handle.id.clone(), AreaCommand::Enabled(on)));
+            snapshot.writes_dirty.set(true);
+            Ok(())
+        });
+    }
+}
+
+pub(super) fn obstacle(
+    lua: &Lua,
+    snapshot: &CallbackSnapshot,
+    owner: usize,
+    id: Option<LuaString>,
+) -> mlua::Result<Option<mlua::AnyUserData>> {
+    let object = &snapshot.lookup.scene.objects[owner];
+    let requested = id.as_ref().map(LuaString::to_str).transpose()?;
+    object
+        .components
+        .iter()
+        .find(|component| {
+            requested
+                .as_ref()
+                .is_none_or(|id| id.as_ref() == component.id)
+                && matches!(component.kind, Component::NavObstacle(_))
+        })
+        .map(|component| {
+            lua.create_userdata(NavObstacleHandle {
+                session: Rc::downgrade(&snapshot.lookup.session),
+                id: component.id.clone(),
+                owner: object.id.clone(),
+            })
+        })
+        .transpose()
+}
+
+#[cfg(test)]
+pub(super) fn obstacle_for_docs() -> NavObstacleHandle {
+    NavObstacleHandle {
+        session: Weak::new(),
+        id: String::new(),
+        owner: String::new(),
+    }
+}
+
 #[cfg(test)]
 pub(super) fn handle_for_docs() -> NavAreaHandle {
     NavAreaHandle {
