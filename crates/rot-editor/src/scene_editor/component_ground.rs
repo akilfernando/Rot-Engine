@@ -28,6 +28,7 @@ impl ComponentWorkspace {
                 self.session.revision(),
                 Some(self.material_asset_revision()),
                 &ids,
+                true,
             )
             .err()
             .map(|(_, message)| message);
@@ -38,6 +39,7 @@ impl ComponentWorkspace {
         revision: u64,
         asset_revision: Option<u64>,
         ids: &[&str],
+        record: bool,
     ) -> Result<Placement, GroundError> {
         if self.session.revision() != revision {
             return Err((
@@ -241,6 +243,9 @@ impl ComponentWorkspace {
                     })?;
                 }
             }
+        }
+        if record {
+            self.record_keys(&mut edits);
         }
         let next = self
             .session
@@ -483,7 +488,7 @@ mod tests {
             .set_translated_rows(&[], &[("lamp".into(), origin)], DVec3::new(0.0, -2.5, 0.0))
             .is_err());
         let failure = editor
-            .place_on_ground(0, None, &["left"])
+            .place_on_ground(0, None, &["left"], false)
             .err()
             .expect("refuse the same world light bounds");
         assert_eq!(failure.0, "world_transform_unrepresentable");

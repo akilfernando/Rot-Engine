@@ -23,11 +23,14 @@ pub(super) struct Sequencer {
     target: Option<Target>,
     pending_pane: Option<Pane>,
     viewport: TimelineSheetViewport,
-    seconds: f64,
+    pub(super) seconds: f64,
     last_advance: Option<Instant>,
     prepared_revision: Option<u64>,
     prepared: Option<Prepared>,
     error: Option<String>,
+    /// Record: transform commits key tracked objects at the playhead.
+    /// Editor state, cleared with everything else by [`Self::close`].
+    pub(super) recording: bool,
 }
 
 struct Target {
@@ -130,7 +133,7 @@ impl Sequencer {
         }
     }
 
-    fn seek(&mut self, seconds: f64) {
+    pub(super) fn seek(&mut self, seconds: f64) {
         let Some(prepared) = self.prepared.as_mut() else {
             return;
         };
@@ -307,14 +310,19 @@ impl ComponentWorkspace {
         };
         let owner = &scene.objects[prepared.owner_index];
         let part = &owner.components[prepared.component_index];
-        let can_edit = enabled
-            && self
-                .view_flags
-                .get(prepared.owner_index)
-                .is_none_or(|flags| !flags.locked);
+        let unlocked = self
+            .view_flags
+            .get(prepared.owner_index)
+            .is_none_or(|flags| !flags.locked);
+        let can_edit = enabled && unlocked;
         let playhead = self.sequencer.seconds;
         let mut seek = None;
         let mut toggle = false;
+        let mut record = None;
+        if !unlocked {
+            self.sequencer.recording = false;
+        }
+        let recording = self.sequencer.recording;
         ui.horizontal_wrapped(|ui| {
             toggle = ui
                 .add_enabled(
@@ -326,6 +334,9 @@ impl ComponentWorkspace {
                     }),
                 )
                 .clicked();
+            if record_button(ui, recording, can_edit).clicked() {
+                record = Some(!recording);
+            }
             for (forward, label) in [
                 (false, Text::SequencerPrevious),
                 (true, Text::SequencerNext),
@@ -403,11 +414,115 @@ impl ComponentWorkspace {
             self.sequencer.last_advance = None;
             self.sequencer.seek(seconds);
         }
+        if let Some(on) = record {
+            self.sequencer.recording = on;
+            if on {
+                self.sequencer.last_advance = None;
+            }
+            ui.ctx().request_repaint();
+        }
         if toggle {
             self.sequencer.toggle_playback(Instant::now());
         }
         if toggle || seek.is_some() {
             ui.ctx().request_repaint();
+        }
+    }
+}
+
+/// The Record toggle: filled with the red accent while on.
+fn record_button(ui: &mut egui::Ui, on: bool, enabled: bool) -> egui::Response {
+    let text = egui::RichText::new(Text::SequencerRecord.plain());
+    let button = if on {
+        egui::Button::selectable(true, text.color(egui::Color32::WHITE))
+            .fill(crate::editor_theme::ROT_RED)
+    } else {
+        egui::Button::selectable(false, text)
+    };
+    let response = ui.add_enabled(enabled, button);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::Role::Button,
+            enabled,
+            on,
+            Text::SequencerRecord.plain(),
+        )
+    });
+    response
+        .on_hover_text(Text::SequencerRecordHelp.plain())
+        .on_disabled_hover_text(Text::SequencerRecordHelp.plain())
+}
+
+impl ComponentWorkspace {
+    /// While Record is on, add or update the key at the playhead for each
+    /// object in `edits` whose transform changed and that has a track on the
+    /// pinned Timeline, so the keys commit with the move as one Undo step.
+    /// The Timeline's own object is merged into its entry when it is in
+    /// `edits`. Edits from AI apps never come through here.
+    pub(super) fn record_keys(&mut self, edits: &mut Vec<rot_scene::component_scene::ObjectNode>) {
+        use rot_scene::timeline_record::RecordedKey;
+        if !self.sequencer.recording || edits.is_empty() {
+            return;
+        }
+        let Some(target) = &self.sequencer.target else {
+            return;
+        };
+        let scene = self.session.scene();
+        let Some(owner_index) = scene.objects.iter().position(|o| o.id == target.owner) else {
+            return;
+        };
+        if self
+            .view_flags
+            .get(owner_index)
+            .is_some_and(|flags| flags.locked)
+        {
+            return;
+        }
+        let merged = edits.iter().position(|o| o.id == target.owner);
+        let mut owner = merged.map_or_else(
+            || scene.objects[owner_index].clone(),
+            |at| edits[at].clone(),
+        );
+        let Some(Component::Timeline(timeline)) = owner
+            .components
+            .iter_mut()
+            .find(|part| part.id == target.component)
+            .map(|part| &mut part.kind)
+        else {
+            return;
+        };
+        let before: std::collections::HashMap<&str, &rot_scene::Transform> = scene
+            .objects
+            .iter()
+            .map(|object| (object.id.as_str(), &object.transform))
+            .collect();
+        let time = self.sequencer.seconds as f32;
+        let mut changed = false;
+        let mut full = Vec::new();
+        for edit in edits.iter() {
+            let Some(before) = before.get(edit.id.as_str()) else {
+                continue;
+            };
+            match timeline.record_pose(&edit.id, time, before, &edit.transform) {
+                RecordedKey::Added | RecordedKey::Updated => changed = true,
+                RecordedKey::Full => full.push(edit.name.clone()),
+                RecordedKey::NoTrack | RecordedKey::Unchanged => {}
+            }
+        }
+        if !full.is_empty() {
+            self.console.push(
+                crate::console::Level::Warning,
+                "Timeline",
+                Text::SequencerRecordFull
+                    .plain()
+                    .replace("{name}", &full.join(", ")),
+            );
+        }
+        if changed {
+            match merged {
+                Some(at) => edits[at] = owner,
+                None => edits.push(owner),
+            }
         }
     }
 }

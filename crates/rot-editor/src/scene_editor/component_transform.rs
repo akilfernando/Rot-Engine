@@ -991,7 +991,7 @@ impl ComponentWorkspace {
     }
 
     fn commit_transform(&mut self, gesture: Gesture) {
-        let edits: Vec<_> = gesture
+        let mut edits: Vec<_> = gesture
             .roots
             .into_iter()
             .filter(|root| root.local != root.original)
@@ -1004,6 +1004,7 @@ impl ComponentWorkspace {
         if edits.is_empty() || self.session.revision() != gesture.revision {
             return;
         }
+        self.record_keys(&mut edits);
         match self.session.put_objects(gesture.revision, edits) {
             Ok(_) => {
                 self.session
@@ -2049,3 +2050,7 @@ mod tests {
         assert_eq!(editor.session.scene(), &scene);
     }
 }
+
+#[cfg(test)]
+#[path = "component_transform_record_tests.rs"]
+mod record_tests;
