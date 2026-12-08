@@ -2537,6 +2537,8 @@ fn read_transform(table: &Table) -> mlua::Result<Transform> {
 #[cfg(test)]
 mod additive_scene_tests;
 #[cfg(test)]
+mod animation_player_tests;
+#[cfg(test)]
 mod audio_filter_tests;
 #[cfg(test)]
 mod group_rotation_tests;

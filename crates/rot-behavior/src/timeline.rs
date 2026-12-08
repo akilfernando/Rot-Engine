@@ -6,10 +6,11 @@ use std::sync::{Arc, Weak};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use rot_scene::animation_clip::{apply_mask, ChannelMask};
 use rot_scene::camera_output::CameraOutput;
 use rot_scene::component_audio::{AudioCommand, SourceAction};
 use rot_scene::component_scene::{Component, ComponentScene};
-use rot_scene::timeline::{Timeline, TimelineAnimation};
+use rot_scene::timeline::{Timeline, TimelineAnimation, TimelineEventValue};
 use rot_scene::Transform;
 
 use super::animator::{AnimatorWrite, ResolvedAnimatorMode, ResolvedComponentAnimation};
@@ -219,10 +220,20 @@ pub(crate) struct TimelineState {
     wrapped: bool,
 }
 
-/// An event reached this tick: object index, component index, event index.
-pub(crate) type FiredEvent = (usize, usize, usize);
+/// An event reached this tick: the object's index, the event's name and
+/// value.
+pub(crate) type FiredEvent = (usize, String, Option<TimelineEventValue>);
 
-/// A Timeline component as the runtime addresses it.
+/// An Animation Player's clip resolved for its object: the Timeline that
+/// plays it and the numbers of the pose it writes.
+#[derive(Debug)]
+struct PlayerClip {
+    timeline: Timeline,
+    mask: ChannelMask,
+}
+
+/// A Timeline component, or an Animation Player, as the runtime addresses
+/// it.
 #[derive(Clone, Debug)]
 struct Slot {
     id: String,
@@ -230,6 +241,8 @@ struct Slot {
     component: usize,
     /// Property tracks Play can follow; empty for most Timelines.
     properties: Vec<PropertySlot>,
+    /// For an Animation Player, its clip.
+    clip: Option<Arc<PlayerClip>>,
 }
 
 pub(crate) type TimelineStates = HashMap<String, TimelineState>;
@@ -245,9 +258,15 @@ pub(crate) struct TimelineRuntime {
     /// Requests from scripts, applied at the start of the next tick.
     pub(crate) pending: Vec<(String, TimelineCommand)>,
     active: usize,
+    /// Console warnings found reading the scene, not yet logged: clips
+    /// that are missing and property tracks with no component to key.
+    pub(crate) unlogged: Vec<String>,
 }
 
-fn timeline_of<'a>(scene: &'a ComponentScene, slot: &Slot) -> Option<&'a Timeline> {
+fn timeline_of<'a>(scene: &'a ComponentScene, slot: &'a Slot) -> Option<&'a Timeline> {
+    if let Some(clip) = &slot.clip {
+        return Some(&clip.timeline);
+    }
     match &scene
         .objects
         .get(slot.owner)?
@@ -284,7 +303,29 @@ impl TimelineRuntime {
         let mut indices: Option<HashMap<&str, usize>> = None;
         for (owner, object) in scene.objects.iter().enumerate() {
             for (component, instance) in object.components.iter().enumerate() {
-                let Component::Timeline(timeline) = &instance.kind else {
+                let (authored, clip) = match &instance.kind {
+                    Component::Timeline(timeline) => (Some(timeline), None),
+                    Component::AnimationPlayer(player) if !player.clip.is_empty() => {
+                        let Some(clip) = scene.animation_clips.get(&player.clip) else {
+                            self.unlogged.push(format!(
+                                "Animation Player {} on {} names clip {}, which is not in the project; it plays nothing.",
+                                instance.id, object.name, player.clip
+                            ));
+                            continue;
+                        };
+                        let resolved = clip.resolve(player, object);
+                        self.unlogged.extend(resolved.warnings);
+                        (
+                            None,
+                            Some(Arc::new(PlayerClip {
+                                timeline: resolved.timeline,
+                                mask: resolved.mask,
+                            })),
+                        )
+                    }
+                    _ => continue,
+                };
+                let Some(timeline) = authored.or(clip.as_deref().map(|clip| &clip.timeline)) else {
                     continue;
                 };
                 let state = self
@@ -318,6 +359,7 @@ impl TimelineRuntime {
                     owner,
                     component,
                     properties,
+                    clip,
                 });
             }
         }
@@ -358,7 +400,10 @@ impl TimelineRuntime {
         present: &Present<'_>,
     ) -> Option<Self> {
         let synced = std::ptr::eq(self.scene.as_ptr(), Arc::as_ptr(scene));
-        if synced && (self.slots.is_empty() || (self.active == 0 && self.pending.is_empty())) {
+        if synced
+            && self.unlogged.is_empty()
+            && (self.slots.is_empty() || (self.active == 0 && self.pending.is_empty()))
+        {
             return None;
         }
         let mut next = self.clone();
@@ -411,6 +456,12 @@ impl TimelineRuntime {
                     continue;
                 };
                 let current = &staged.as_deref().unwrap_or(committed)[target];
+                // A clip writes only the numbers it changes, so a script may
+                // move the others.
+                let pose = match &slot.clip {
+                    Some(clip) => apply_mask(current, &pose, &clip.mask),
+                    None => pose,
+                };
                 if !same_transform(current, &pose) {
                     staged.get_or_insert_with(|| committed.to_vec())[target] = pose;
                 }
@@ -457,7 +508,10 @@ impl TimelineRuntime {
                 fired.extend(
                     reached(&timeline.events, |event| event.time, pass)
                         .into_iter()
-                        .map(|index| (slot.owner, slot.component, index)),
+                        .map(|index| {
+                            let event = &timeline.events[index];
+                            (slot.owner, event.name.clone(), event.value.clone())
+                        }),
                 );
                 for index in reached(&timeline.audio, |cue| cue.time, pass) {
                     let cue = &timeline.audio[index];

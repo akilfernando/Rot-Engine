@@ -71,7 +71,7 @@ Return a table with at least one callback. The runtime ignores callback return v
 | `on_click(transform, properties, host)` | Runs on scripts attached to a Canvas Button when a player activates it. |
 | `on_value_changed(transform, properties, host)` | Runs on scripts attached to a Canvas Slider when a player changes its value, and to an Input Field when a player changes its text. |
 | `on_submit(transform, properties, host)` | Runs on scripts attached to a Canvas Input Field when a player presses Enter in it. |
-| `on_animation_event(transform, properties, name, host, value)` | Runs on scripts on an Animator's object when playback crosses a named event marker, and on a Timeline's object when it reaches one of its Events. `value` is the Timeline event's number or text, or `nil` for an event without one and for Animator events; a function taking four arguments still runs. |
+| `on_animation_event(transform, properties, name, host, value)` | Runs on scripts on an Animator's object when playback crosses a named event marker, and on a Timeline's or Animation Player's object when it reaches one of its Events. `value` is the Timeline event's number or text, or `nil` for an event without one and for Animator events; a function taking four arguments still runs. |
 | `on_net_message(transform, properties, message, host)` | Runs on scripts on an object when another game sends it a message with `host.net.send_to`. `message` is `{name, from, data, object}`: the message name, the sender's peer ID, the payload and this object. Runs after `host.on` network events, before `on_update`. |
 | `on_update(transform, properties, dt, host)` | Runs each tick with a positive time scale. `dt` is the fixed step in seconds multiplied by time scale. |
 | `on_collision_enter(transform, properties, other, host, contact)` | Runs when solid collider contact with `other` begins. |
@@ -605,7 +605,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -1458,6 +1458,24 @@ A Timeline's Property Tracks write a keyed value each tick it plays, in the same
 | `Timeline:stop()` | Pauses at time 0 and shows that pose once. |
 | `Timeline:set_time(seconds)` | Jumps to a time from 0 to the duration and shows that pose, playing or not. |
 | `Timeline:set_speed(speed)` | Sets the speed for this Play session, in `[0, 100]`. |
+
+### AnimationPlayer
+
+An Animation Player plays an Animation Clip file on its own object through the same runtime as a Timeline, so the timing, event and request rules above apply. It moves the object from its saved pose: each key's change since the clip's first key is added to the position and rotation and multiplies the scale. A number that every key holds at the first key's value is never written, so a script can set it while the clip plays; a script that writes a number the clip changes wins for that tick. Rotation offsets are added as Euler angles, which is exact for a turn about one axis. A property track keys the first component of its kind on the object; a track whose component is missing is skipped with one Console warning, and a player whose clip is missing plays nothing with one warning. On an object a Net Sync follows from another game, the received pose replaces the clip's. `host.self:component("AnimationPlayer")` returns the handle; a Timeline's ID does not open it. The clip cannot be changed from a script.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `AnimationPlayer.time` | Current time in seconds, from 0 to the clip's duration. |
+| `AnimationPlayer.duration` | The clip's length in seconds, or 0 when the clip is missing. |
+| `AnimationPlayer.playing` | Whether the clip is advancing. Without Loop it stops itself on its last key. |
+| `AnimationPlayer.looping` | Authored Loop flag. |
+| `AnimationPlayer.speed` | Seconds of clip per second of game time: the authored Speed, or the value from `set_speed`. |
+| `AnimationPlayer.enabled` | Authored component enabled flag. A disabled player does not move its object. |
+| `AnimationPlayer:play()` | Continues from the current time. |
+| `AnimationPlayer:pause()` | Holds the current time. The object is no longer posed and may be moved by other means. |
+| `AnimationPlayer:stop()` | Pauses at time 0 and shows that pose, the saved pose, once. |
+| `AnimationPlayer:set_time(seconds)` | Jumps to a time from 0 to the duration and shows that pose, playing or not. |
+| `AnimationPlayer:set_speed(speed)` | Sets the speed for this Play session, in `[0, 100]`. |
 
 ### Animator
 
