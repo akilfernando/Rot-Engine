@@ -2205,6 +2205,8 @@ pub(super) struct RuntimeUi {
     debug: runtime_debug::DebugUi,
     input_control: runtime_input::InputControl,
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
+    /// Mute Audio on the Game view, given to each new worker.
+    audio_muted: bool,
     transition_source: Option<String>,
     project_sources: crate::scene_editor::script_assets::ProjectSources,
     /// Clips decoded for Play, kept until their assets change.
@@ -2783,6 +2785,29 @@ impl RuntimeUi {
                 || self.synced_scene.is_some() && frame.physics_revision == Some(authored_revision))
     }
 
+    /// Whether the running Play's worker has Mute Audio, and its audio
+    /// output too when the scene uses sound.
+    #[cfg(test)]
+    pub(super) fn game_audio_muted_in_play(&self) -> Option<bool> {
+        let worker = self.worker.as_ref()?;
+        let muted = worker.audio_muted();
+        match worker.audio_report(worker.current_key()) {
+            Some(report) if report.muted != muted => None,
+            _ => Some(muted),
+        }
+    }
+
+    /// Mute Audio: silence Play from now on, without changing any volume.
+    pub(super) fn set_game_audio_muted(&mut self, muted: bool) {
+        if self.audio_muted == muted {
+            return;
+        }
+        self.audio_muted = muted;
+        if let Some(worker) = &self.worker {
+            worker.set_audio_muted(muted);
+        }
+    }
+
     pub(super) fn set_audio_settings(
         &mut self,
         settings: rot_scene::audio_mixer::AudioMixerSettings,
@@ -2829,6 +2854,7 @@ impl RuntimeUi {
             worker.configure_script_profile(self.script_profile_epoch);
             worker.configure_physics_debug(self.physics_debug_epoch);
             worker.observe_gamepad(self.input_control.gamepad_connected);
+            worker.set_audio_muted(self.audio_muted);
             self.worker = Some(worker);
         }
         Ok(())

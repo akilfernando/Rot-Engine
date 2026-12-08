@@ -3486,6 +3486,10 @@ impl ComponentWorkspace {
                 });
                 return Handled::Done;
             }
+            Action::MuteGameAudio => {
+                self.toggle_mute_game_audio();
+                return Handled::Done;
+            }
             #[cfg(any(target_os = "linux", windows))]
             Action::Export | Action::BuildAndRun => {
                 if self.session.is_dirty() {
@@ -5099,6 +5103,9 @@ impl ComponentWorkspace {
         }
         self.warn_missing_sky_panorama();
         self.warn_unusable_lookup_table();
+        // Mute Audio as saved, also when the Game view is not drawn.
+        self.runtime
+            .set_game_audio_muted(self.workspace.prefs.mute_game_audio);
         self.run_queued_editor_script();
         self.reload_saved_editor_scripts(&ctx);
         crate::focus::track_focus(&ctx);
@@ -5386,6 +5393,7 @@ impl ComponentWorkspace {
                             | Action::Play
                             | Action::Pause
                             | Action::Step
+                            | Action::MuteGameAudio
                             | Action::ShadingLit
                             | Action::ShadingUnlit
                             | Action::ShadingWireframe

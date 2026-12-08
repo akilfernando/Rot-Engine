@@ -119,6 +119,10 @@ pub(super) struct AudioReport {
     pub status: OutputStatus,
     pub last_batch: Option<Arc<rot_behavior::AudioBatch>>,
     pub committed_mix: Option<CommittedAudioMix>,
+    /// Mute Audio was applied to the output; tests compare it with the
+    /// worker's flag.
+    #[cfg(test)]
+    pub muted: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -564,6 +568,8 @@ struct Shared {
     hud_epoch: AtomicU64,
     input_enabled: AtomicBool,
     gamepad_connected: AtomicBool,
+    /// Mute Audio on the Game view.
+    audio_muted: AtomicBool,
     /// The Game view's size in pixels, width high and height low; 0 for none.
     game_screen: AtomicU64,
     capture_active: AtomicBool,
@@ -712,6 +718,7 @@ impl Worker {
             hud_epoch: AtomicU64::new(0),
             input_enabled: AtomicBool::new(false),
             gamepad_connected: AtomicBool::new(false),
+            audio_muted: AtomicBool::new(false),
             game_screen: AtomicU64::new(0),
             capture_active: AtomicBool::new(false),
             input_settings: Mutex::default(),
@@ -855,6 +862,16 @@ impl Worker {
         self.shared
             .gamepad_connected
             .store(connected, Ordering::Relaxed);
+    }
+
+    /// Mute Audio: Play makes no sound; volumes and scripts are unchanged.
+    pub fn set_audio_muted(&self, muted: bool) {
+        self.shared.audio_muted.store(muted, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub fn audio_muted(&self) -> bool {
+        self.shared.audio_muted.load(Ordering::Relaxed)
     }
 
     /// Record the Game view's pixel size for Lua's screen conversions.
@@ -1511,6 +1528,8 @@ impl Execution {
         if !self.audio_enabled || !active(shared, key) {
             return;
         }
+        self.audio
+            .set_muted(shared.audio_muted.load(Ordering::Relaxed));
         let commit = if let Some(runtime) = &self.runtime {
             self.audio.frame(runtime.draw_frame(), Instant::now());
             self.audio.set_mixer(
@@ -1559,6 +1578,8 @@ impl Execution {
             status,
             last_batch: self.audio_last_batch.clone(),
             committed_mix,
+            #[cfg(test)]
+            muted: self.audio.muted(),
         };
         *slot = Some((key, report));
     }
@@ -2077,6 +2098,9 @@ fn finish_reset(
                     })
                 });
                 execution.audio.reset_scoped(sounds, Some(guard));
+                execution
+                    .audio
+                    .set_muted(shared.audio_muted.load(Ordering::Relaxed));
                 execution.audio.pause(true);
                 if let Some(runtime) = &execution.runtime {
                     execution.audio.set_mixer(

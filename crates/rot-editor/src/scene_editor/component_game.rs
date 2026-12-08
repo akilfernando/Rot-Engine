@@ -4,7 +4,7 @@ use crate::behavior_worker::Frame;
 #[cfg(any(unix, windows))]
 use crate::behavior_worker::RunKey;
 use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_S, SPACE_XS};
-use crate::workspace::GameAspect;
+use crate::workspace::{GameAspect, GameViewSize, GAME_RESOLUTION_EDGES};
 use rot_app::creation::{PlayerWindowSize, DEFAULT_WINDOW_SIZE};
 use rot_scene::{ComponentDrawPlan, Scene, SceneDrawFrame};
 #[cfg(any(unix, windows))]
@@ -39,6 +39,10 @@ pub(super) struct GameView {
     pub(super) was_in_play: bool,
     pub(super) before_play: Option<Pane>,
     pub(super) maximized: Option<egui_tiles::Tree<Pane>>,
+    custom_resolution: CustomResolution,
+    /// The fixed resolution last reported as too large, so the Console
+    /// names it once.
+    limited_resolution: Option<([u32; 2], [u32; 2])>,
 }
 
 impl GameView {
@@ -114,6 +118,8 @@ impl Default for GameView {
             was_in_play: false,
             before_play: None,
             maximized: None,
+            custom_resolution: CustomResolution::default(),
+            limited_resolution: None,
         }
     }
 }
@@ -152,6 +158,139 @@ impl GameAspect {
             Self::Project => Some(size.width as f32 / size.height as f32),
         }
     }
+}
+
+impl GameViewSize {
+    /// The resolutions the menu offers below the aspect ratios.
+    const RESOLUTIONS: [[u32; 2]; 4] = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160]];
+
+    fn label(self, size: PlayerWindowSize) -> egui::WidgetText {
+        match self.resolution {
+            Some([width, height]) => format!("{width} × {height}").into(),
+            None => self.aspect.label(size),
+        }
+    }
+
+    /// A fixed resolution supplies its own ratio.
+    fn ratio(self, size: PlayerWindowSize) -> Option<f32> {
+        match self.resolution {
+            Some([width, height]) => Some(width as f32 / height as f32),
+            None => self.aspect.ratio(size),
+        }
+    }
+}
+
+/// Width and height being typed in the menu's Custom… row.
+#[derive(Clone, Default)]
+pub(super) struct CustomResolution {
+    /// The menu is open and the fields hold this opening's draft.
+    open: bool,
+    width: String,
+    height: String,
+    focus: bool,
+}
+
+impl CustomResolution {
+    fn size(&self) -> Option<[u32; 2]> {
+        let edge = |text: &str| {
+            text.trim()
+                .parse::<u32>()
+                .ok()
+                .filter(|edge| GAME_RESOLUTION_EDGES.contains(edge))
+        };
+        Some([edge(&self.width)?, edge(&self.height)?])
+    }
+}
+
+/// The game's pixels per point on each axis when `size` is shown in `rect`.
+fn game_scale(size: [u32; 2], rect: egui::Rect) -> Option<egui::Vec2> {
+    rect.is_positive().then(|| {
+        egui::vec2(
+            size[0] as f32 / rect.width(),
+            size[1] as f32 / rect.height(),
+        )
+    })
+}
+
+/// The rows of the Aspect Ratio or Resolution menu. True when a choice was
+/// made and the menu should close.
+fn game_size_menu(
+    ui: &mut egui::Ui,
+    choice: &mut GameViewSize,
+    custom: &mut CustomResolution,
+    size: PlayerWindowSize,
+) -> bool {
+    let mut submitted = false;
+    for aspect in GameAspect::ALL {
+        submitted |= ui
+            .selectable_value(choice, GameViewSize::aspect(aspect), aspect.label(size))
+            .clicked();
+    }
+    ui.separator();
+    for resolution in GameViewSize::RESOLUTIONS {
+        let fixed = GameViewSize::fixed(resolution);
+        submitted |= ui
+            .selectable_value(choice, fixed, fixed.label(size))
+            .clicked();
+    }
+    let is_custom = choice
+        .resolution
+        .is_some_and(|size| !GameViewSize::RESOLUTIONS.contains(&size));
+    // The fields start from the current size each time the menu opens.
+    if !custom.open {
+        custom.open = true;
+        let [width, height] = choice.resolution.unwrap_or([1920, 1080]);
+        custom.width = width.to_string();
+        custom.height = height.to_string();
+    }
+    let row = ui.selectable_label(is_custom, Text::GameResolutionCustom.plain());
+    if row.clicked() {
+        custom.focus = true;
+    }
+    let mut enter = false;
+    ui.horizontal(|ui| {
+        for (label, text, id) in [
+            (
+                Text::GameResolutionWidth,
+                &mut custom.width,
+                "game-resolution-width",
+            ),
+            (
+                Text::GameResolutionHeight,
+                &mut custom.height,
+                "game-resolution-height",
+            ),
+        ] {
+            ui.label(label.plain());
+            let field = ui
+                .add(
+                    egui::TextEdit::singleline(text)
+                        .id_salt(id)
+                        .char_limit(4)
+                        .desired_width(48.0),
+                )
+                .on_hover_text(Text::GameResolutionRange.plain());
+            if std::mem::take(&mut custom.focus) {
+                field.request_focus();
+            }
+            enter |= field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+        }
+        let fixed = custom.size();
+        enter |= ui
+            .add_enabled(
+                fixed.is_some(),
+                egui::Button::new(Text::GameResolutionApply.plain()),
+            )
+            .on_hover_text(Text::GameResolutionRange.plain())
+            .clicked();
+    });
+    if enter {
+        if let Some(fixed) = custom.size() {
+            *choice = GameViewSize::fixed(fixed);
+            submitted = true;
+        }
+    }
+    submitted
 }
 
 fn aspect_rect(rect: egui::Rect, dpi: f32, aspect: Option<f32>) -> egui::Rect {
@@ -246,8 +385,14 @@ pub(super) struct GameCaptureFrame {
 #[cfg(any(unix, windows))]
 fn project_capture_layout(
     size: PlayerWindowSize,
-    aspect: GameAspect,
+    aspect: GameViewSize,
 ) -> Result<rot_render::GameCaptureOverlayLayout, &'static str> {
+    if let Some(size_in_pixels) = aspect.resolution {
+        return Ok(rot_render::GameCaptureOverlayLayout {
+            size_in_pixels,
+            pixels_per_point: 1.0,
+        });
+    }
     if size.width == 0 || size.height == 0 {
         return Err("invalid_capture_size");
     }
@@ -342,7 +487,7 @@ impl ComponentWorkspace {
         if let Some(layout) = self.capture.visible_canvas_layout() {
             return Ok(layout);
         }
-        project_capture_layout(self.game_project_size(), self.workspace.prefs.game_aspect)
+        project_capture_layout(self.game_project_size(), self.workspace.prefs.game_size)
     }
 
     #[cfg(any(unix, windows))]
@@ -456,7 +601,9 @@ impl ComponentWorkspace {
             pane.max,
         );
         let dpi = ctx.pixels_per_point();
-        let output = aspect_rect(rect, dpi, self.workspace.prefs.game_aspect.ratio(size));
+        let game_size = self.workspace.prefs.game_size;
+        let output = aspect_rect(rect, dpi, game_size.ratio(size));
+        self.game_view.navigation.fixed_resolution = game_size.resolution;
         ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
         self.game_view.prepare_preview(
             &self.session,
@@ -534,8 +681,15 @@ impl ComponentWorkspace {
             &mut self.game_view.navigation,
         );
         surface.set_transform_camera(camera);
+        // A fixed resolution is the screen the game sees, whatever the pane.
+        let screen = rot_render::game_screen_pixels(surface.rect, dpi);
         self.runtime
-            .observe_game_screen(rot_render::game_screen_pixels(surface.rect, dpi));
+            .observe_game_screen(game_size.resolution.filter(|_| screen.is_some()).or(screen));
+        self.runtime.set_game_pixel_scale(
+            game_size
+                .resolution
+                .and_then(|size| game_scale(size, surface.rect)),
+        );
         let primary = if split {
             draw.and_then(|frame| rot_render::game_camera_content(frame, surface.rect, dpi, camera))
         } else {
@@ -645,6 +799,9 @@ impl ComponentWorkspace {
                 surface,
             )
         });
+        if interaction.is_some() {
+            self.report_limited_resolution(game_size.resolution);
+        }
         let control_gesture = !game_locked
             && ctx.input(|input| {
                 (input.pointer.any_pressed() || input.pointer.any_released())
@@ -747,6 +904,49 @@ impl ComponentWorkspace {
         interaction.map(|_| ())
     }
 
+    /// One Console line when the device cannot hold the fixed resolution
+    /// and the view draws the largest size that fits instead.
+    fn report_limited_resolution(&mut self, fixed: Option<[u32; 2]>) {
+        let Some(fixed) = fixed else {
+            self.game_view.limited_resolution = None;
+            return;
+        };
+        let limited = self
+            .game_view
+            .navigation
+            .metrics
+            .as_ref()
+            .and_then(|metrics| {
+                let metrics = metrics.lock().ok()?;
+                (metrics.frames > 0 && metrics.target_resolution_limited)
+                    .then_some((metrics.target_requested_size, metrics.target_output_size))
+            });
+        let Some(pair) = limited else {
+            return;
+        };
+        if self.game_view.limited_resolution == Some(pair) {
+            return;
+        }
+        self.game_view.limited_resolution = Some(pair);
+        let size = |[width, height]: [u32; 2]| format!("{width} × {height}");
+        self.console.push(
+            crate::console::Level::Warning,
+            Text::GamePane.plain(),
+            Text::GameResolutionLimited
+                .plain()
+                .replace("{requested}", &size(fixed))
+                .replace("{applied}", &size(pair.1)),
+        );
+    }
+
+    pub(super) fn toggle_mute_game_audio(&mut self) {
+        let muted = !self.workspace.prefs.mute_game_audio;
+        self.workspace.prefs.mute_game_audio = muted;
+        self.runtime.set_game_audio_muted(muted);
+        self.workspace.changed();
+        self.workspace.flush();
+    }
+
     fn game_view_options(
         &mut self,
         ui: &mut egui::Ui,
@@ -769,7 +969,12 @@ impl ComponentWorkspace {
             overlay.disable();
         }
         let prefs = &mut self.workspace.prefs;
-        let before = (prefs.game_aspect, prefs.maximize_on_play);
+        let before = (
+            prefs.game_size,
+            prefs.maximize_on_play,
+            prefs.mute_game_audio,
+        );
+        let custom = &mut self.game_view.custom_resolution;
         let response = egui::Frame::new()
             .fill(overlay.visuals().extreme_bg_color)
             .corner_radius(crate::ui_kit::tokens::RADIUS_CONTROL)
@@ -777,25 +982,26 @@ impl ComponentWorkspace {
             .show(&mut overlay, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     let aspect = egui::ComboBox::from_id_salt("game-aspect")
-                        .selected_text(prefs.game_aspect.label(size))
+                        .selected_text(prefs.game_size.label(size))
                         .width(54.0)
+                        // Every ratio, resolution and the Custom row, unscrolled.
+                        .height(480.0)
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show_ui(ui, |ui| {
-                            let mut submitted = false;
-                            for aspect in GameAspect::ALL {
-                                submitted |= ui
-                                    .selectable_value(
-                                        &mut prefs.game_aspect,
-                                        aspect,
-                                        aspect.label(size),
-                                    )
-                                    .clicked();
+                            let submitted = game_size_menu(ui, &mut prefs.game_size, custom, size);
+                            if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+                                custom.open = false;
                             }
                             if submitted {
+                                custom.open = false;
                                 ui.close();
                                 ui.ctx().request_repaint();
                             }
                             submitted
                         });
+                    if aspect.inner.is_none() {
+                        custom.open = false;
+                    }
                     let response = aspect.response.on_hover_text(Text::GameAspect.plain());
                     if aspect.inner == Some(true) {
                         response.request_focus();
@@ -829,6 +1035,11 @@ impl ComponentWorkspace {
                             &mut prefs.maximize_on_play,
                             Text::MaximizeOnPlay,
                             Text::MaximizeOnPlayHint,
+                        ),
+                        (
+                            &mut prefs.mute_game_audio,
+                            Text::MuteAudio,
+                            Text::MuteAudioHint,
                         ),
                         (
                             &mut self.game_view.show_debug_draw,
@@ -865,7 +1076,16 @@ impl ComponentWorkspace {
                 }
             })
             .response;
-        if before != (prefs.game_aspect, prefs.maximize_on_play) {
+        if before.2 != prefs.mute_game_audio {
+            self.runtime.set_game_audio_muted(prefs.mute_game_audio);
+        }
+        if before
+            != (
+                prefs.game_size,
+                prefs.maximize_on_play,
+                prefs.mute_game_audio,
+            )
+        {
             self.workspace.changed();
             self.workspace.flush();
         }
@@ -961,13 +1181,25 @@ mod tests {
             let layout = project_capture_layout(DEFAULT_WINDOW_SIZE, aspect)?;
             fit_capture_size(layout.size_in_pixels, limit)
         };
-        assert_eq!(capture(GameAspect::Free, [640, 480]), Ok([640, 442]),);
-        assert_eq!(capture(GameAspect::Ratio16x9, [640, 480]), Ok([640, 360]),);
-        assert_eq!(capture(GameAspect::Ratio4x3, [640, 360]), Ok([480, 360]),);
+        let aspect = GameViewSize::aspect;
         assert_eq!(
-            capture(GameAspect::Free, [0, 480]),
+            capture(aspect(GameAspect::Free), [640, 480]),
+            Ok([640, 442]),
+        );
+        assert_eq!(
+            capture(aspect(GameAspect::Ratio16x9), [640, 480]),
+            Ok([640, 360]),
+        );
+        assert_eq!(
+            capture(aspect(GameAspect::Ratio4x3), [640, 360]),
+            Ok([480, 360]),
+        );
+        assert_eq!(
+            capture(aspect(GameAspect::Free), [0, 480]),
             Err("invalid_capture_size"),
         );
+        let fixed = GameViewSize::fixed([1920, 1080]);
+        assert_eq!(capture(fixed, [512, 512]), Ok([512, 288]));
     }
 
     #[cfg(any(unix, windows))]
@@ -992,19 +1224,129 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let state = directory.path().join("editor.json");
         let mut workspace = Workspace::at_for_test(state.clone());
-        assert_eq!(workspace.prefs.game_aspect, GameAspect::Free);
-        workspace.prefs.game_aspect = GameAspect::Ratio16x9;
+        assert_eq!(workspace.prefs.game_size, GameViewSize::default());
+        workspace.prefs.game_size = GameViewSize::aspect(GameAspect::Ratio16x9);
         workspace.changed();
         workspace.flush();
         drop(workspace);
 
         let reopened = Workspace::at_for_test(state);
-        let aspect = reopened.prefs.game_aspect;
-        assert_eq!(aspect, GameAspect::Ratio16x9);
+        let aspect = reopened.prefs.game_size;
+        assert_eq!(aspect, GameViewSize::aspect(GameAspect::Ratio16x9));
         let pane = egui::Rect::from_min_size(egui::pos2(17.0, 59.0), egui::vec2(640.0, 480.0));
         let content = aspect_rect(pane, 1.0, aspect.ratio(DEFAULT_WINDOW_SIZE));
         assert_eq!(content.size(), egui::vec2(640.0, 360.0));
         assert_eq!(content.center(), pane.center());
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn a_fixed_resolution_fits_the_pane_and_is_the_capture_layout() {
+        let fixed = GameViewSize::fixed([1920, 1080]);
+        assert_eq!(fixed.label(DEFAULT_WINDOW_SIZE).text(), "1920 × 1080");
+        // 1920 x 1080 in a 640 x 480 pane: 640 x 360 of content, centred.
+        let pane = egui::Rect::from_min_size(egui::pos2(17.0, 59.0), egui::vec2(640.0, 480.0));
+        let content = aspect_rect(pane, 1.0, fixed.ratio(DEFAULT_WINDOW_SIZE));
+        assert_eq!(content.size(), egui::vec2(640.0, 360.0));
+        assert_eq!(content.center(), pane.center());
+        // The game sees 1920 x 1080: three game pixels to a point here.
+        assert_eq!(
+            game_scale([1920, 1080], content),
+            Some(egui::vec2(3.0, 3.0))
+        );
+        // Whatever the project's window, a capture of the hidden pane lays
+        // out the game at 1920 x 1080.
+        for project in [
+            DEFAULT_WINDOW_SIZE,
+            PlayerWindowSize {
+                width: 800,
+                height: 600,
+            },
+        ] {
+            let layout = project_capture_layout(project, fixed).unwrap();
+            assert_eq!(layout.size_in_pixels, [1920, 1080]);
+            assert_eq!(layout.pixels_per_point, 1.0);
+        }
+        // A custom size is read from its fields and refused out of range.
+        let custom = |width: &str, height: &str| {
+            CustomResolution {
+                width: width.into(),
+                height: height.into(),
+                ..Default::default()
+            }
+            .size()
+        };
+        assert_eq!(custom("1366", " 768"), Some([1366, 768]));
+        assert_eq!(custom("16", "4096"), Some([16, 4096]));
+        assert_eq!(custom("15", "768"), None);
+        assert_eq!(custom("1366", "4097"), None);
+        assert_eq!(custom("wide", "768"), None);
+    }
+
+    #[test]
+    fn mute_game_audio_toggles_the_preference_and_reaches_a_running_play() {
+        use rot_scene::component_scene::ComponentScene;
+        use rot_scene::Session;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let mut time = 0.0;
+        let mut frame = |editor: &mut ComponentWorkspace| {
+            time += 0.05;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 800.0),
+                    )),
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |ui| {
+                    editor.show_workspace(ui, false);
+                },
+            );
+            output.textures_delta.clear();
+        };
+        // Play's audio report, once the run has stepped to `tick`.
+        let mut step = |editor: &mut ComponentWorkspace, tick: u64| {
+            editor.command(Action::Step);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                frame(editor);
+                let stepped = editor
+                    .live_inspector_frame()
+                    .is_some_and(|play| play.tick >= tick);
+                if let Some(muted) = editor
+                    .runtime
+                    .game_audio_muted_in_play()
+                    .filter(|_| stepped)
+                {
+                    return muted;
+                }
+                assert!(std::time::Instant::now() < deadline, "Play did not step");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        };
+        assert!(!editor.workspace.prefs.mute_game_audio);
+        assert!(!step(&mut editor, 1), "Play started muted");
+
+        editor.command(Action::MuteGameAudio);
+        assert!(editor.workspace.prefs.mute_game_audio);
+        assert!(step(&mut editor, 2), "the running Play stayed audible");
+
+        editor.command(Action::MuteGameAudio);
+        assert!(!editor.workspace.prefs.mute_game_audio);
+        assert!(!step(&mut editor, 3), "the running Play stayed muted");
     }
 }
 

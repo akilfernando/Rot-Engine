@@ -69,6 +69,9 @@ pub struct NativeActionInput {
     last_content: Option<egui::Rect>,
     position: Option<MousePosition>,
     grabbed_events: Vec<(usize, egui::Event)>,
+    /// Game pixels per point on each axis while the view draws the game at a
+    /// fixed resolution; the window's pixels per point otherwise.
+    game_scale: Option<egui::Vec2>,
 }
 
 impl NativeActionInput {
@@ -146,6 +149,13 @@ impl NativeActionInput {
         });
     }
 
+    /// Report the pointer and its motion in a fixed resolution's pixels:
+    /// `scale` is that resolution's pixels per point on each axis. `None`
+    /// reports the window's physical pixels.
+    pub fn set_game_scale(&mut self, scale: Option<egui::Vec2>) {
+        self.game_scale = scale.filter(|scale| scale.x > 0.0 && scale.y > 0.0);
+    }
+
     pub fn mouse_position(&self) -> Option<MousePosition> {
         self.position
     }
@@ -205,6 +215,9 @@ impl NativeActionInput {
         pixels_per_point: f32,
     ) -> NativeInputFrame {
         let locked = self.locked();
+        let scale = self
+            .game_scale
+            .unwrap_or(egui::Vec2::splat(pixels_per_point));
         let mut frame = NativeInputFrame::default();
         let mut modifiers = modifiers.iter().peekable();
         if content != self.last_content {
@@ -258,7 +271,7 @@ impl NativeActionInput {
                     pointer = Some(*pos);
                     if !locked && inside_content(*pos) {
                         if let Some(previous) = self.last_position {
-                            let delta = (*pos - previous) * pixels_per_point;
+                            let delta = (*pos - previous) * scale;
                             frame.motion[0] += f64::from(delta.x);
                             frame.motion[1] += f64::from(delta.y);
                         }
@@ -301,7 +314,7 @@ impl NativeActionInput {
                     .map(|(pos, rect)| {
                         let local = pos - rect.min;
                         MousePosition {
-                            pixels: (local * pixels_per_point).into(),
+                            pixels: (local * scale).into(),
                             normalized: [local.x / rect.width(), local.y / rect.height()],
                         }
                     });
@@ -689,5 +702,37 @@ mod tests {
         let locked = input.events(&events, &[], None, content, 2.0);
         assert_eq!(locked.motion, [12.5, -1.25]);
         assert_eq!(locked.position, unlocked.position);
+    }
+
+    #[test]
+    fn a_fixed_resolution_reports_the_pointer_in_game_pixels() {
+        // A 1920 x 1080 game shown in 640 x 360 points at 1.25 pixels per
+        // point: the pointer and its motion are in the game's pixels.
+        let content = Some(egui::Rect::from_min_size(
+            egui::pos2(10., 20.),
+            egui::vec2(640., 360.),
+        ));
+        let cursor = egui::pos2(330., 200.);
+        let events = [
+            egui::Event::PointerMoved(egui::pos2(320., 190.)),
+            egui::Event::PointerMoved(cursor),
+        ];
+        let mut window = NativeActionInput::default();
+        let physical = window.events(&events, &[], Some(cursor), content, 1.25);
+        assert_eq!(physical.position.unwrap().pixels, [400.0, 225.0]);
+        let mut input = NativeActionInput::default();
+        input.set_game_scale(Some(egui::vec2(3.0, 3.0)));
+        let fixed = input.events(&events, &[], Some(cursor), content, 1.25);
+        assert_eq!(
+            fixed.position,
+            Some(MousePosition {
+                pixels: [960.0, 540.0],
+                normalized: [0.5, 0.5]
+            })
+        );
+        assert_eq!(fixed.motion, [30.0, 30.0]);
+        input.set_game_scale(None);
+        let restored = input.events(&events, &[], Some(cursor), content, 1.25);
+        assert_eq!(restored.position, physical.position);
     }
 }

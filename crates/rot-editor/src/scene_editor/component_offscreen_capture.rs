@@ -3,7 +3,7 @@ use super::super::component_game::GameCaptureFrame;
 use super::{capture_commands, runtime_identity, CancelOnDrop, ComponentWorkspace, State};
 use crate::behavior_worker::RunKey;
 use crate::strings::Text;
-use crate::workspace::GameAspect;
+use crate::workspace::GameViewSize;
 use eframe::egui;
 use rot_app::creation::PlayerWindowSize;
 use serde_json::{json, Map, Value};
@@ -27,7 +27,7 @@ pub(super) struct GameCaptureStamp {
     runtime_run_id: Option<String>,
     runtime_stale: bool,
     timeline: Option<(String, u64)>,
-    aspect: GameAspect,
+    aspect: GameViewSize,
     project_size: Option<PlayerWindowSize>,
     visible_canvas_layout: Option<rot_render::GameCaptureOverlayLayout>,
 }
@@ -158,7 +158,7 @@ impl ComponentWorkspace {
                     .capture_sample()
                     .map(|(component, seconds)| (component.to_owned(), seconds))
             },
-            aspect: self.workspace.prefs.game_aspect,
+            aspect: self.workspace.prefs.game_size,
             project_size: self.game_view.project_size,
             visible_canvas_layout: self.capture.visible_canvas_layout(),
         }
