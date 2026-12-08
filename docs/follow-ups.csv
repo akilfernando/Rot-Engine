@@ -439,3 +439,11 @@ Game view and Play,not verified,"Frame Debugger and visible-pane capture with a 
 Game view and Play,not verified,"Mute Audio heard through a live audio device during Play; checked with the offline output and the Play worker flag only",P5B-158,small,open
 Profiling and debugging,not verified,"Frame-time budgets are checked only by GPU probes on the shared laptop; a quiet-machine release benchmark with a recorded baseline is missing",BACKLOG inbox,package,open
 Build and platforms,left out,Hosted CI: try Swatinem/rust-cache or a slimmer target cache,BACKLOG inbox,small,open
+Particles and effects,left out,"Line and Trail Renderer textures, width curves, colour gradients, loops, end caps, corner vertices and HDR colours",P5B-163,package,open
+Particles and effects,left out,Scene view handles to drag Line Renderer points; points are edited as Inspector rows only,P5B-163,small,open
+Particles and effects,left out,Timeline keys and multi-object editing for Line and Trail Renderer fields,P5B-163,small,open
+Particles and effects,left out,Trail teleport detection: an object moved far in one tick draws one long trail segment,P5B-163,small,open
+Particles and effects,flawed,In Edit mode lines past the 256-ribbon limit are left out without a Console warning; only Play warns,P5B-163,small,open
+Particles and effects,flawed,"A trail samples its object once a fixed tick, so a fast curve shows straight segments between ticks",P5B-163,small,open
+Inspector,not verified,Particle System colour rows use the colour helper whose button rounded Line Renderer colours on draw (an Undo step on select); unchecked for particles,P5B-163,small,open
+Particles and effects,not verified,"The Inspector Camera Preview was not checked to draw lines; Scene and Game views were (ui_drive, injected events)",P5B-163,small,open

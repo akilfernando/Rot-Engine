@@ -2984,3 +2984,37 @@ fn line_points_and_widths_commit_one_undo_step_per_edit() {
         assert_eq!(rig.editor.session.scene(), &expected);
     }
 }
+
+#[test]
+fn showing_line_and_trail_cards_changes_nothing() {
+    let line = rot_scene::ribbon::LineRenderer {
+        points: vec![[-4.0, 2.0, -2.0], [4.0, 2.0, -2.0]],
+        use_world_space: true,
+        start_width: 0.15,
+        end_width: 0.05,
+        start_color: [0.3, 0.85, 1.0, 1.0],
+        end_color: [0.6, 0.4, 1.0, 1.0],
+        blend: rot_scene::particles::ParticleBlend::Additive,
+    };
+    let mut rig = Rig::new(|scene| {
+        scene.objects[0].components.push(ComponentInstance {
+            id: "beam".into(),
+            enabled: true,
+            kind: Component::LineRenderer(line.clone()),
+        });
+        scene.objects[0].components.push(ComponentInstance {
+            id: "trail".into(),
+            enabled: true,
+            kind: Component::TrailRenderer(rot_scene::ribbon::TrailRenderer {
+                start_color: [1.0, 0.75, 0.3, 1.0],
+                end_color: [1.0, 0.3, 0.1, 0.0],
+                ..Default::default()
+            }),
+        });
+    });
+    for _ in 0..5 {
+        rig.frame(vec![]);
+    }
+    assert_eq!(rig.editor.session.history_position(), (0, 0));
+    assert_eq!(rig.editor.session.revision(), 0);
+}

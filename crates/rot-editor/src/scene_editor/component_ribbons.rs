@@ -75,8 +75,11 @@ fn style(
         (Text::RibbonStartColor, start_color),
         (Text::RibbonEndColor, end_color),
     ] {
-        if color(ui, label, value) {
-            *value = value.map(|channel| channel.clamp(0.0, 1.0));
+        // The colour button can round a value it only draws; keep the
+        // stored colour unless the creator changed it.
+        let mut edited = *value;
+        if color(ui, label, &mut edited) {
+            *value = edited.map(|channel| channel.clamp(0.0, 1.0));
         }
     }
     choice(ui, Text::ParticleBlend, blend, false, &BLENDS);
