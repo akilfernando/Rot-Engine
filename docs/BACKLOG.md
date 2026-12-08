@@ -23,9 +23,6 @@ Anyone may add a line that needs ordering or action. The user or planner orders 
 - Shipping candidate: package saved component Play Checks per scene in native development builds, verify identity from the cooked content and reproduce Rot Yard's gate failure after moving the build. [Verification example](DIRECTION.md#verification-example)
 - Motion Lab: the notice check passes since the gilrs and rapier3d-f64 texts were fetched (2026-12-03), but no binary archive has been built since. In the exported kit (R-EXPORT) 14 tests fail at run time because they read example projects that are not exported; the kit run was by hand, on a warm registry cache.
 - Music Composer follow-up requested by the user: import external MIDI and turn a hummed or played melody into editable notes, with pitch and rhythm correction.
-- Flaky under load: `conflict_never_reads_back_and_mismatched_readback_fails_closed`
-  (`connection/worker.rs`) failed once, likely `ETXTBSY` on a fresh script.
-- Nothing reads `examples/logistics.scenario.json` or the hdri-sky sample.
 - Frame-time budgets are checked only by GPU probes on the shared laptop. `phase3b_interior_exit_gate_probe` now asserts work time, not wall-clock tail (2026-12-03). A quiet-machine release benchmark run with a recorded baseline is still missing.
 - CI: try `Swatinem/rust-cache` or a slimmer target cache.
 - AI app handoff: a catalog-only MCP adapter holds no socket. After reading
@@ -66,6 +63,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-154](briefs/P5B-154.md) | Networking: a scene for every player, synced animation, messages to an object | Play | in progress — Opus helper, 2026-12-05 |
 | [P5B-155](briefs/P5B-155.md) | Foliage: draw distance with a fade, density by quality level, wind | World | in progress — Opus helper, 2026-12-05 |
 | [P5B-156](briefs/P5B-156.md) | Materials: swap and change a material from a script, preview while editing | Shaders | in progress — Opus helper, 2026-12-05 |
+| [P5B-157](briefs/P5B-157.md) | Scenes: a UI Canvas and a Timeline inside a scene loaded additively | Play | in progress — Opus helper, 2026-12-08 |
 
 ### Phase 5B — Production tools
 
