@@ -2107,12 +2107,22 @@ impl ComponentWorkspace {
                     response["movement"] = json!(movement);
                     if let Some(metadata) = self.property_metadata(&binding.source_id) {
                         match metadata.as_ref() {
-                            Ok(Some(fields)) => {
-                                let rows: Vec<_> = fields.iter().map(|(name, default)| {
-                                    let saved = binding.properties.get(name).filter(|value| value.same_kind(default));
+                            Ok(Some(declared)) => {
+                                let rows: Vec<_> = declared.fields.iter().map(|(name, default)| {
+                                    let hint = declared.hint(name);
+                                    let saved = rot_behavior::fitted_property(binding.properties.get(name), default, hint);
                                     let mut row = json!({
-                                        "name":name,"default":default,"value":saved.unwrap_or(default),"overridden":saved.is_some()
+                                        "name":name,"default":default,"value":saved.as_deref().unwrap_or(default),"overridden":saved.is_some()
                                     });
+                                    match hint {
+                                        Some(rot_behavior::PropertyHint::Range { min, max }) => {
+                                            row["range"] = json!({"min":min,"max":max});
+                                        }
+                                        Some(rot_behavior::PropertyHint::Options(options)) => {
+                                            row["options"] = json!(options);
+                                        }
+                                        None => {}
+                                    }
                                     let edit = match default {
                                         PropertyValue::TextList(_) => Some(json!({"operation":"set_script_text_list"})),
                                         PropertyValue::NumberList(_) => Some(json!({"operation":"set_script_number"})),
@@ -2144,7 +2154,7 @@ impl ComponentWorkspace {
                     response["sensor_guidance"] = json!("Use sensor_ref with the stable owner ID of an enabled stationary Box Collider Sensor. After successful host.move_and_slide, call host.sensor_crossing(name) and read state.");
                 }
                 response["number_property_guidance"] = json!(
-                    r#"Read properties["speed"] in Lua. Use scene_components_edit operation set_script_number with exact object_id, component_id, name and finite numeric value. Use value:null to remove."#
+                    r#"Read properties["speed"] in Lua. Use scene_components_edit operation set_script_number with exact object_id, component_id, name and finite numeric value, inside the row's range when it has one. Use value:null to remove."#
                 );
                 response["boolean_property_guidance"] = json!(
                     r#"Read properties["auto_start"] in Lua. Use scene_components_edit operation set_script_bool with exact object_id, component_id, name and Boolean value. Use value:null to remove. False is an explicit value."#
@@ -2152,7 +2162,7 @@ impl ComponentWorkspace {
                 response["vector3_property_guidance"] = json!(
                     r#"Read three axes as properties["offset"][1], [2], [3] in Lua. Use scene_components_edit operation set_script_vec3 with exact object_id, component_id, name and value:[x,y,z]. Use value:null to remove. [0,0,0] is an explicit value."#
                 );
-                response["text_property_guidance"] = json!("Use set_script_text with object_id, component_id, name and a string value, or set_script_text_list with an array of strings for a list. Use null to reset to the declaration.");
+                response["text_property_guidance"] = json!("Use set_script_text with object_id, component_id, name and a string value (one of the row's options when it has them), or set_script_text_list with an array of strings for a list. Use null to reset to the declaration.");
                 response["reference_property_guidance"] = json!("Use set_script_reference with object_id, component_id, name, reference_kind (object, asset, prefab, scene or sound) and a stable ID in value; a scene is a saved scene's file name. Use null to clear. Inspect Assets and pass expected_asset_revision for an asset, prefab or sound.");
                 response["list_property_guidance"] = json!("Describe scene_components_edit in rot_tools with arguments.operation set to the row's edit.operation. Replace the whole list with up to 64 entries using set_script_text_list for text, set_script_number for numbers, or set_script_reference with its reference_kind for references. Use null for an empty reference entry or value:null to reset the list.");
                 response["sensor_property_guidance"] = json!("For Kinematic Sphere only, use scene_components_edit operation create_and_bind_box_sensor with exact object_id, component_id and a free property_name. Optionally supply a fresh sensor_object_id. The new unit Box Sensor starts at the scene origin.");
@@ -2373,12 +2383,16 @@ impl ComponentWorkspace {
             return Err(component_not_found());
         };
         let metadata = self.property_metadata(&binding.source_id);
-        let declared = match metadata.as_deref() {
-            Some(Ok(Some(fields))) => fields
-                .iter()
-                .find(|(name, _)| name == edit.name)
-                .map(|(_, value)| value),
-            _ => None,
+        let (declared, hint) = match metadata.as_deref() {
+            Some(Ok(Some(properties))) => (
+                properties
+                    .fields
+                    .iter()
+                    .find(|(name, _)| name == edit.name)
+                    .map(|(_, value)| value),
+                properties.hint(edit.name),
+            ),
+            _ => (None, None),
         };
         let prior = binding.properties.get(edit.name);
         // value:null resets a list too: set_script_number for a list of
@@ -2444,6 +2458,12 @@ impl ComponentWorkspace {
         value
             .validate()
             .map_err(|error| ("invalid_arguments", error.to_string()))?;
+        if let Some(hint) = hint.filter(|hint| !hint.allows(&value)) {
+            return Err((
+                "invalid_arguments",
+                format!("{} needs {}.", edit.name, hint.describe()),
+            ));
+        }
         if declared == Some(&value) {
             binding.properties.remove(edit.name);
         } else {

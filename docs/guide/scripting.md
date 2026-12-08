@@ -73,6 +73,16 @@ walker visits four posts in the order its script's list names them.
    entries.
 3. In Lua, `properties.stops` is an array of Object handles, with `false`
    for an empty row so the positions stay the same.
+4. `speed = { 2, min = 0.5, max = 8 }` gives a number a range, like
+   `[Range]` in Unity or `ClampMin` and `ClampMax` in Unreal. The
+   Inspector shows a slider with the number beside it; drag it, use the
+   arrow keys on it, or type a value inside the range. One drag is one
+   Undo step, and **Escape** during a drag puts the value back.
+5. `after_last = { "loop", options = { "loop", "stop" } }` makes a text a
+   choice, shown as a dropdown. Choose **stop** and the walker stays at
+   the last post. If a script later drops an option that a scene saved,
+   the field shows the default and the saved text appears under
+   **Unused**.
 4. The script moves with `vec3.move_towards` and turns with `euler.look`.
    The `vec3` and `euler` functions take and return plain `{x, y, z}`
    tables; see [Vector and rotation maths](../LUA-API.md#vector-and-rotation-maths).

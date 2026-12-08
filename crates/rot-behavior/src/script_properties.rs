@@ -1,6 +1,7 @@
 //! Properties are evaluated by Lua. Source tokens only recover the order of
 //! named fields in a literal, which Lua's table iteration does not preserve.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use mlua::{Lua, Table, Value};
@@ -9,7 +10,101 @@ use rot_scene::{PropertyValue, SoundRef};
 
 use crate::{Diagnostic, DiagnosticCode, Engine, Limits, Phase};
 
-pub(super) type Defaults = BTreeMap<String, PropertyValue>;
+/// What a declaration adds to its default value: a range for a number or a
+/// set of options for a text. It is read from the script and never saved.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PropertyHint {
+    /// `speed = { 5, min = 0, max = 10 }`: a number from `min` to `max`.
+    Range { min: f64, max: f64 },
+    /// `mode = { "walk", options = { "walk", "run" } }`: one of these texts.
+    Options(Vec<String>),
+}
+
+/// Hints by field name, beside the declared defaults.
+pub type PropertyHints = BTreeMap<String, PropertyHint>;
+
+/// Most options a text choice declares.
+pub const MAX_PROPERTY_OPTIONS: usize = 64;
+
+impl PropertyHint {
+    /// The value as the script reads it: a number outside the range is
+    /// clamped, and a text not among the options is stale (`None`).
+    pub fn fit<'a>(&self, value: &'a PropertyValue) -> Option<Cow<'a, PropertyValue>> {
+        match (self, value) {
+            (Self::Range { min, max }, PropertyValue::Number(number))
+                if !(*min..=*max).contains(number) =>
+            {
+                Some(Cow::Owned(PropertyValue::Number(number.clamp(*min, *max))))
+            }
+            (Self::Options(options), PropertyValue::Text(text)) if !options.contains(text) => None,
+            _ => Some(Cow::Borrowed(value)),
+        }
+    }
+
+    /// Whether a value being set fits as it is, without clamping.
+    pub fn allows(&self, value: &PropertyValue) -> bool {
+        match (self, value) {
+            (Self::Range { min, max }, PropertyValue::Number(number)) => {
+                (*min..=*max).contains(number)
+            }
+            (Self::Options(options), PropertyValue::Text(text)) => options.contains(text),
+            _ => true,
+        }
+    }
+
+    /// What a value must be, for a refusal: `a number from 0 to 10` or
+    /// `one of "walk", "run"`.
+    pub fn describe(&self) -> String {
+        match self {
+            Self::Range { min, max } => format!("a number from {min} to {max}"),
+            Self::Options(options) => format!(
+                "one of {}",
+                options
+                    .iter()
+                    .map(|option| format!("{option:?}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        }
+    }
+}
+
+/// The value a script, the Inspector and MCP use for a declared field. A
+/// saved value of another kind, or a text no longer among the options, is
+/// stale: `None`, and the default applies. A saved number outside the range
+/// is clamped; the saved value itself is left alone.
+pub fn fitted_property<'a>(
+    saved: Option<&'a PropertyValue>,
+    default: &PropertyValue,
+    hint: Option<&PropertyHint>,
+) -> Option<Cow<'a, PropertyValue>> {
+    let saved = saved.filter(|value| value.same_kind(default))?;
+    match hint {
+        Some(hint) => hint.fit(saved),
+        None => Some(Cow::Borrowed(saved)),
+    }
+}
+
+/// A script's declared properties: the fields in the order the file writes
+/// them with their defaults, and the range or options some of them add.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ScriptProperties {
+    pub fields: Vec<(String, PropertyValue)>,
+    pub hints: PropertyHints,
+}
+
+impl ScriptProperties {
+    pub fn hint(&self, name: &str) -> Option<&PropertyHint> {
+        self.hints.get(name)
+    }
+}
+
+/// Declared defaults by name, with their hints.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Defaults {
+    pub(super) values: BTreeMap<String, PropertyValue>,
+    pub(super) hints: PropertyHints,
+}
 
 pub(super) fn defaults(module: &Table) -> mlua::Result<Option<Defaults>> {
     let table: Option<Table> = module.raw_get("properties")?;
@@ -22,7 +117,7 @@ pub(super) fn defaults(module: &Table) -> mlua::Result<Option<Defaults>> {
 /// default value gives its type. `noun` names a field in errors.
 pub(super) fn declared(table: Table, noun: &str, limit: usize) -> mlua::Result<Defaults> {
     let invalid = |name: &str| invalid(noun, name);
-    let mut defaults = BTreeMap::new();
+    let mut defaults = Defaults::default();
     for field in table.pairs::<mlua::LuaString, Value>() {
         let (name, value) = field?;
         let name = name.to_str()?.to_owned();
@@ -44,14 +139,20 @@ pub(super) fn declared(table: Table, noun: &str, limit: usize) -> mlua::Result<D
                 }),
                 value => PropertyValue::Text(value.into()),
             },
-            Value::Table(table) => table_value(&table)?.ok_or_else(|| invalid(&name))?,
+            Value::Table(table) => match hinted(&table, noun, &name)? {
+                Some((value, hint)) => {
+                    defaults.hints.insert(name.clone(), hint);
+                    value
+                }
+                None => table_value(&table)?.ok_or_else(|| invalid(&name))?,
+            },
             _ => return Err(invalid(&name)),
         };
         value
             .validate()
             .map_err(|error| mlua::Error::runtime(format!("{noun} {name:?}: {error}")))?;
-        defaults.insert(name, value);
-        if defaults.len() > limit {
+        defaults.values.insert(name, value);
+        if defaults.values.len() > limit {
             return Err(mlua::Error::runtime(format!("{noun} limit exceeded")));
         }
     }
@@ -61,8 +162,127 @@ pub(super) fn declared(table: Table, noun: &str, limit: usize) -> mlua::Result<D
 fn invalid(noun: &str, name: &str) -> mlua::Error {
     mlua::Error::runtime(format!(
         "{noun} {name:?} needs a number, Boolean, string, three-number vector or list of strings, \
-         or a list of numbers written {{ \"number\", 1, 2 }}"
+         or a list of numbers written {{ \"number\", 1, 2 }}; {RANGE_FORM}, {CHOICE_FORM}"
     ))
+}
+
+const RANGE_FORM: &str = "a range is written { 5, min = 0, max = 10 }";
+const CHOICE_FORM: &str = "a choice { \"walk\", options = { \"walk\", \"run\" } }";
+
+/// `{ 5, min = 0, max = 10 }` or `{ "walk", options = { "walk", "run" } }`.
+/// A table without min, max or options is a vector or a list (`None`);
+/// [`table_value`] refuses any other named key.
+fn hinted(
+    table: &Table,
+    noun: &str,
+    name: &str,
+) -> mlua::Result<Option<(PropertyValue, PropertyHint)>> {
+    let mut keys = Vec::new();
+    let mut positional = 0;
+    for pair in table.pairs::<Value, Value>() {
+        match pair?.0 {
+            Value::String(key) => keys.push(key.to_string_lossy()),
+            _ => positional += 1,
+        }
+    }
+    let has = |key: &str| keys.iter().any(|named| named == key);
+    let (range, choice) = (has("min") || has("max"), has("options"));
+    if !range && !choice {
+        return Ok(None);
+    }
+    let error = |problem: &str| {
+        let form = if range { RANGE_FORM } else { CHOICE_FORM };
+        mlua::Error::runtime(format!("{noun} {name:?} {problem}; {form}"))
+    };
+    if range && choice {
+        return Err(mlua::Error::runtime(format!(
+            "{noun} {name:?} has either min and max or options; {RANGE_FORM}, {CHOICE_FORM}"
+        )));
+    }
+    if let Some(key) = keys
+        .iter()
+        .find(|key| !matches!(key.as_str(), "min" | "max" | "options"))
+    {
+        return Err(error(&format!("has an unknown key {key:?}")));
+    }
+    let first = table.raw_get::<Value>(1)?;
+    if positional != 1 || first.is_nil() {
+        return Err(error(if range {
+            "needs one default number before min and max, and no list"
+        } else {
+            "needs one default text before options, and no list"
+        }));
+    }
+    if range {
+        let number = |value: Value| match value {
+            Value::Integer(value) => Some(value as f64),
+            Value::Number(value) => Some(value),
+            _ => None,
+        };
+        if !(has("min") && has("max")) {
+            return Err(error("needs both min and max"));
+        }
+        let (Some(default), Some(min), Some(max)) = (
+            number(first),
+            number(table.raw_get("min")?),
+            number(table.raw_get("max")?),
+        ) else {
+            return Err(error("needs numbers for its default, min and max"));
+        };
+        if ![default, min, max].iter().all(|value| value.is_finite()) {
+            return Err(error("needs finite numbers"));
+        }
+        if min >= max {
+            return Err(error("needs min less than max"));
+        }
+        if !(min..=max).contains(&default) {
+            return Err(error("needs its default from min to max"));
+        }
+        return Ok(Some((
+            PropertyValue::Number(default),
+            PropertyHint::Range { min, max },
+        )));
+    }
+    let Value::String(default) = first else {
+        return Err(error("needs a default text"));
+    };
+    let default = default.to_str()?.to_owned();
+    let Value::Table(list) = table.raw_get::<Value>("options")? else {
+        return Err(error("needs a list of options"));
+    };
+    let length = list.raw_len();
+    if list.pairs::<Value, Value>().count() != length {
+        return Err(error("needs a list of options"));
+    }
+    if !(1..=MAX_PROPERTY_OPTIONS).contains(&length) {
+        return Err(error(&format!("needs 1 to {MAX_PROPERTY_OPTIONS} options")));
+    }
+    let mut options = Vec::with_capacity(length);
+    for index in 1..=length {
+        let Value::String(option) = list.raw_get::<Value>(index)? else {
+            return Err(error("needs options that are texts"));
+        };
+        let option = option.to_str()?.to_owned();
+        if option.is_empty() || option.len() > rot_scene::MAX_PROPERTY_TEXT_BYTES {
+            return Err(error(&format!(
+                "needs options of 1 to {} bytes",
+                rot_scene::MAX_PROPERTY_TEXT_BYTES
+            )));
+        }
+        if options.contains(&option) {
+            return Err(error(&format!("lists the option {option:?} twice")));
+        }
+        options.push(option);
+    }
+    if !options.contains(&default) {
+        return Err(error(&format!(
+            "needs its default {default:?} among the options"
+        )));
+    }
+    Ok(Some((
+        PropertyValue::Text(default),
+        PropertyHint::Options(options),
+    )))
 }
 
 /// The word that starts a list of numbers: `{ "number", 1, 2, 3 }`. Three
@@ -135,7 +355,7 @@ fn table_value(table: &Table) -> mlua::Result<Option<PropertyValue>> {
 pub fn inspect_script_properties(
     file: &ScriptFile,
     modules: BTreeMap<String, ScriptFile>,
-) -> Result<Option<Vec<(String, PropertyValue)>>, Diagnostic> {
+) -> Result<Option<ScriptProperties>, Diagnostic> {
     // Start the budget before evaluating the untrusted project file.
     let mut engine = Engine::new(Limits::default())?;
     engine.project_modules.borrow_mut().files = modules;
@@ -156,7 +376,10 @@ pub fn inspect_script_properties(
     };
     evaluate()
         .map(|defaults| {
-            defaults.map(|values| ordered(&engine.lua, &file.text, "properties", values))
+            defaults.map(|defaults| ScriptProperties {
+                fields: ordered(&engine.lua, &file.text, "properties", defaults.values),
+                hints: defaults.hints,
+            })
         })
         .map_err(|error| engine.error(error, Phase::Module, DiagnosticCode::Runtime))
 }
@@ -167,7 +390,7 @@ pub(super) fn ordered(
     lua: &Lua,
     source: &str,
     key: &str,
-    mut values: Defaults,
+    mut values: BTreeMap<String, PropertyValue>,
 ) -> Vec<(String, PropertyValue)> {
     let tokens = tokens(source);
     let mut fields = Vec::with_capacity(values.len());
@@ -313,7 +536,8 @@ mod tests {
         };
         let fields = inspect_script_properties(&file, BTreeMap::new())
             .unwrap()
-            .unwrap();
+            .unwrap()
+            .fields;
         assert_eq!(
             fields,
             [
@@ -331,6 +555,10 @@ mod tests {
     }
 
     fn inspect(properties: &str) -> Result<Vec<(String, PropertyValue)>, String> {
+        inspect_all(properties).map(|declared| declared.fields)
+    }
+
+    fn inspect_all(properties: &str) -> Result<ScriptProperties, String> {
         let file = ScriptFile {
             asset_id: "list".into(),
             path: "Assets/list.lua".into(),
@@ -341,6 +569,191 @@ mod tests {
         inspect_script_properties(&file, BTreeMap::new())
             .map(Option::unwrap)
             .map_err(|error| error.message)
+    }
+
+    #[test]
+    fn a_range_and_a_choice_parse_and_bad_forms_are_refused_with_the_right_form() {
+        let declared = inspect_all(
+            r#"speed = { 5, min = 0, max = 10 }, mode = { "walk", options = { "walk", "run", "fly" } }, plain = 3"#,
+        )
+        .unwrap();
+        assert_eq!(
+            declared.fields,
+            [
+                ("speed".into(), PropertyValue::Number(5.0)),
+                ("mode".into(), PropertyValue::Text("walk".into())),
+                ("plain".into(), PropertyValue::Number(3.0)),
+            ]
+        );
+        assert_eq!(
+            declared.hint("speed"),
+            Some(&PropertyHint::Range {
+                min: 0.0,
+                max: 10.0
+            })
+        );
+        assert_eq!(
+            declared.hint("mode"),
+            Some(&PropertyHint::Options(vec![
+                "walk".into(),
+                "run".into(),
+                "fly".into()
+            ]))
+        );
+        assert_eq!(declared.hint("plain"), None);
+        // Edges are inside the range.
+        assert!(inspect("low = { 0, min = 0, max = 1 }, high = { 1, min = 0, max = 1 }").is_ok());
+        let many = (1..=MAX_PROPERTY_OPTIONS)
+            .map(|index| format!("\"o{index}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        assert!(inspect(&format!("full = {{ \"o1\", options = {{ {many} }} }}")).is_ok());
+        let range = "{ 5, min = 0, max = 10 }";
+        let choice = r#"{ "walk", options = { "walk", "run" } }"#;
+        for (refused, problem, form) in [
+            (
+                "speed = { 11, min = 0, max = 10 }",
+                "default from min to max",
+                range,
+            ),
+            (
+                "speed = { -1, min = 0, max = 10 }",
+                "default from min to max",
+                range,
+            ),
+            (
+                "speed = { 5, min = 10, max = 10 }",
+                "min less than max",
+                range,
+            ),
+            (
+                "speed = { 5, min = 10, max = 0 }",
+                "min less than max",
+                range,
+            ),
+            ("speed = { 5, min = 0 }", "both min and max", range),
+            ("speed = { 5, max = 10 }", "both min and max", range),
+            (
+                "speed = { 5, min = 0, max = 10, step = 1 }",
+                "unknown key \"step\"",
+                range,
+            ),
+            ("speed = { 5, min = 0, max = 1/0 }", "finite", range),
+            (r#"speed = { "5", min = 0, max = 10 }"#, "numbers", range),
+            ("speed = { min = 0, max = 10 }", "one default number", range),
+            (
+                r#"steps = { "number", 1, 2, min = 0, max = 10 }"#,
+                "one default number",
+                range,
+            ),
+            (
+                r#"mode = { "swim", options = { "walk", "run" } }"#,
+                "among the options",
+                choice,
+            ),
+            (
+                r#"mode = { "walk", options = {} }"#,
+                "1 to 64 options",
+                choice,
+            ),
+            (
+                r#"mode = { "walk", options = { "walk", "walk" } }"#,
+                "twice",
+                choice,
+            ),
+            (
+                r#"mode = { "walk", options = { "walk", "" } }"#,
+                "options of 1 to",
+                choice,
+            ),
+            (
+                r#"mode = { "walk", options = { "walk", 2 } }"#,
+                "texts",
+                choice,
+            ),
+            (
+                r#"mode = { "walk", options = "walk" }"#,
+                "list of options",
+                choice,
+            ),
+            (
+                r#"mode = { "walk", options = { "walk" }, label = "x" }"#,
+                "unknown key \"label\"",
+                choice,
+            ),
+            (
+                r#"mode = { "a", "b", options = { "a", "b" } }"#,
+                "one default text",
+                choice,
+            ),
+            (r#"mode = { 1, options = { "a" } }"#, "default text", choice),
+            (
+                r#"both = { 1, min = 0, max = 2, options = { "a" } }"#,
+                "either min and max or options",
+                choice,
+            ),
+        ] {
+            let error = inspect(refused).unwrap_err();
+            assert!(error.contains(problem), "{refused}: {error}");
+            assert!(error.contains(form), "{refused}: {error}");
+        }
+        let over = (0..=MAX_PROPERTY_OPTIONS)
+            .map(|index| format!("\"o{index}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        assert!(
+            inspect(&format!("over = {{ \"o1\", options = {{ {over} }} }}"))
+                .unwrap_err()
+                .contains("1 to 64 options")
+        );
+        // Either form inside a list is refused, and the message shows both.
+        for refused in [
+            "speeds = { { 5, min = 0, max = 10 } }",
+            r#"modes = { { "walk", options = { "walk" } } }"#,
+        ] {
+            let error = inspect(refused).unwrap_err();
+            assert!(
+                error.contains(range) && error.contains("options = {"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_range_clamps_and_a_stale_choice_falls_back() {
+        let range = PropertyHint::Range {
+            min: 0.0,
+            max: 10.0,
+        };
+        let choice = PropertyHint::Options(vec!["walk".into(), "run".into()]);
+        let number = PropertyValue::Number;
+        let text = |text: &str| PropertyValue::Text(text.into());
+        let fit = |saved: &PropertyValue, default: &PropertyValue, hint| {
+            fitted_property(Some(saved), default, hint).map(|value| value.into_owned())
+        };
+        assert_eq!(
+            fit(&number(12.0), &number(5.0), Some(&range)),
+            Some(number(10.0))
+        );
+        assert_eq!(
+            fit(&number(-3.0), &number(5.0), Some(&range)),
+            Some(number(0.0))
+        );
+        assert_eq!(
+            fit(&number(7.0), &number(5.0), Some(&range)),
+            Some(number(7.0))
+        );
+        assert_eq!(fit(&number(12.0), &number(5.0), None), Some(number(12.0)));
+        assert_eq!(
+            fit(&text("run"), &text("walk"), Some(&choice)),
+            Some(text("run"))
+        );
+        assert_eq!(fit(&text("swim"), &text("walk"), Some(&choice)), None);
+        assert_eq!(fit(&text("7"), &number(5.0), Some(&range)), None);
+        assert!(!range.allows(&number(10.5)) && range.allows(&number(10.0)));
+        assert!(!choice.allows(&text("swim")) && choice.allows(&text("run")));
+        assert_eq!(range.describe(), "a number from 0 to 10");
+        assert_eq!(choice.describe(), r#"one of "walk", "run""#);
     }
 
     #[test]

@@ -384,6 +384,8 @@ editor_text! {
     ScriptVectorInvalid => "Enter a finite number for X, Y, and Z.",
     ScriptUnused => "Unused",
     ScriptPropertyValue => "Script Property",
+    ScriptRangeSlider => "Slider",
+    ScriptChoice => "Choice",
     ScriptNoneObject => "None (Object)",
     ScriptNoneAsset => "None (Asset)",
     ScriptNonePrefab => "None (Prefab)",

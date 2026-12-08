@@ -131,6 +131,7 @@ impl ComponentWorkspace {
             .map(|panel| panel.buttons.clone())
             .unwrap_or_default();
         let mut values = self.editor_scripts.arguments(&file, declaration);
+        let hints = declaration.argument_hints.clone();
 
         egui::ComboBox::from_id_salt("script-panels-choice")
             .selected_text(&name)
@@ -146,7 +147,7 @@ impl ComponentWorkspace {
 
         let pressed = ui
             .add_enabled_ui(!blocked, |ui| {
-                self.panel_fields(ui, &mut values);
+                self.panel_fields(ui, &mut values, &hints);
                 self.panel_buttons(ui, &name, &buttons)
             })
             .inner;
@@ -166,7 +167,12 @@ impl ComponentWorkspace {
 
     /// The script's `arguments`, drawn with the Inspector's Script property
     /// widgets.
-    fn panel_fields(&self, ui: &mut egui::Ui, values: &mut Arguments) {
+    fn panel_fields(
+        &self,
+        ui: &mut egui::Ui,
+        values: &mut Arguments,
+        hints: &rot_behavior::PropertyHints,
+    ) {
         if values.is_empty() {
             return;
         }
@@ -187,7 +193,14 @@ impl ComponentWorkspace {
         ui.spacing_mut().interact_size.x = 64.0;
         for (name, value) in values.iter_mut() {
             ui.push_id(("script-panel-argument", name.as_str()), |ui| {
-                component_declared_properties::field(ui, name, value, &references, &mut edits);
+                component_declared_properties::field(
+                    ui,
+                    name,
+                    value,
+                    hints.get(name),
+                    &references,
+                    &mut edits,
+                );
             });
         }
         ui.add_space(ui_kit::tokens::SPACE_XS);

@@ -217,13 +217,25 @@ impl ComponentWorkspace {
             };
             let (_, rotation, translation) = world.to_scale_rotation_translation();
             let (z, y, x) = rotation.normalize().to_euler(EulerRot::ZYX);
-            let mut properties = self
+            let declared = self
                 .property_metadata(&binding.source_id)
                 .and_then(|metadata| metadata.as_ref().as_ref().ok().cloned().flatten())
                 .unwrap_or_default();
+            let rot_behavior::ScriptProperties {
+                fields: mut properties,
+                hints,
+            } = declared;
             for (name, value) in &binding.properties {
                 match properties.iter_mut().find(|(field, _)| field == name) {
-                    Some((_, slot)) => *slot = value.clone(),
+                    // The value the script reads: clamped to a range, or
+                    // the default when it no longer fits.
+                    Some((_, slot)) => {
+                        if let Some(fitted) =
+                            rot_behavior::fitted_property(Some(value), slot, hints.get(name))
+                        {
+                            *slot = fitted.into_owned();
+                        }
+                    }
                     None => properties.push((name.clone(), value.clone())),
                 }
             }

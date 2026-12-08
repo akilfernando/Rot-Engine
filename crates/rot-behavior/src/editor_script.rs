@@ -14,7 +14,7 @@ use serde_json::Value as Json;
 
 pub use crate::editor_script_shortcut::EditorScriptShortcut;
 use crate::lua_json::{to_json, to_lua, JsonLimits};
-use crate::script_properties::{declared, ordered};
+use crate::script_properties::{declared, ordered, PropertyHints};
 use crate::{DiagnosticCode, Engine, Limits, Phase};
 
 /// Scene operations an editor script may call. Anything that saves,
@@ -112,6 +112,8 @@ pub struct EditorScriptDeclaration {
     pub name: String,
     /// `arguments`, in the order the file writes them, with their defaults.
     pub arguments: Vec<(String, PropertyValue)>,
+    /// The range or options an argument declares, by name.
+    pub argument_hints: PropertyHints,
     pub inspector: Option<EditorScriptInspector>,
     /// `panel = { buttons = { ... } }`: the script is a tool in the Script
     /// Panels pane.
@@ -136,6 +138,24 @@ impl EditorScriptDeclaration {
     /// script is listed only when it also sets `menu = true`.
     pub fn in_tools(&self) -> bool {
         self.runs && (self.panel.is_none() || self.menu)
+    }
+
+    /// Refuse a value outside an argument's range or options, naming them.
+    pub fn check_arguments(&self, values: &[(String, PropertyValue)]) -> Result<(), String> {
+        for (name, value) in values {
+            if let Some(hint) = self
+                .argument_hints
+                .get(name)
+                .filter(|hint| !hint.allows(value))
+            {
+                return Err(format!(
+                    "argument {} needs {}",
+                    printable(name),
+                    hint.describe()
+                ));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -203,11 +223,14 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
                 }
             }
         }
-        let arguments = match module.raw_get::<Value>("arguments")? {
-            Value::Nil => Vec::new(),
+        let (arguments, argument_hints) = match module.raw_get::<Value>("arguments")? {
+            Value::Nil => Default::default(),
             Value::Table(table) => {
-                let values = declared(table, "argument", MAX_EDITOR_SCRIPT_ARGUMENTS)?;
-                ordered(&engine.lua, source, "arguments", values)
+                let declared = declared(table, "argument", MAX_EDITOR_SCRIPT_ARGUMENTS)?;
+                (
+                    ordered(&engine.lua, source, "arguments", declared.values),
+                    declared.hints,
+                )
             }
             _ => {
                 return Err(mlua::Error::runtime(
@@ -241,6 +264,7 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
         Ok(EditorScriptDeclaration {
             name,
             arguments,
+            argument_hints,
             inspector: inspector(module.raw_get::<Value>("inspector")?)?,
             panel: panel(module.raw_get::<Value>("panel")?)?,
             menu,

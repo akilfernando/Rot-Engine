@@ -295,6 +295,9 @@ mod component_recovery_tests;
 #[cfg(test)]
 #[path = "nav_area_mcp_tests.rs"]
 mod nav_area_mcp_tests;
+#[cfg(test)]
+#[path = "script_hint_tests.rs"]
+mod script_hint_tests;
 
 const RUNTIME_GENERATION: u64 = 1;
 

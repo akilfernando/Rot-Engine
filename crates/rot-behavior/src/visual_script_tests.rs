@@ -495,7 +495,8 @@ fn declared_variables_are_script_properties_in_declaration_order() {
     };
     let properties = crate::inspect_script_properties(&file, BTreeMap::new())
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .fields;
     let names: Vec<_> = properties.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(
         names,
