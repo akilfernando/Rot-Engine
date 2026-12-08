@@ -68,9 +68,13 @@ impl ModelLodHistory {
 /// default ratios, halved where a default is not below the level before.
 pub(super) fn with_count(lods: &[f32], count: usize) -> Vec<f32> {
     let mut next: Vec<f32> = lods.iter().copied().take(count).collect();
-    for index in next.len()..count.min(MAX_MODEL_LODS) {
+    let start = next.len();
+    for &default in DEFAULT_LOD_RATIOS
+        .iter()
+        .take(count.min(MAX_MODEL_LODS))
+        .skip(start)
+    {
         let last = next.last().copied().unwrap_or(1.0);
-        let default = DEFAULT_LOD_RATIOS[index];
         next.push(if default < last { default } else { last * 0.5 });
     }
     next

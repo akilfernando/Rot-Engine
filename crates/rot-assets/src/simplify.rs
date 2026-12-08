@@ -150,7 +150,7 @@ pub fn simplify(mesh: &Mesh, target_triangles: usize) -> Mesh {
     let groups = positions.len();
 
     let mut triangles: Vec<[u32; 3]> = Vec::with_capacity(mesh.indices.len() / 3);
-    for corners in mesh.indices.chunks_exact(3) {
+    for corners in mesh.indices.as_chunks::<3>().0 {
         let tri = [0, 1, 2].map(|i| canonical[corners[i] as usize]);
         let g = tri.map(|v| group_of[v as usize]);
         if g[0] != g[1] && g[1] != g[2] && g[0] != g[2] {

@@ -439,3 +439,9 @@ Game view and Play,not verified,"Frame Debugger and visible-pane capture with a 
 Game view and Play,not verified,"Mute Audio heard through a live audio device during Play; checked with the offline output and the Play worker flag only",P5B-158,small,open
 Profiling and debugging,not verified,"Frame-time budgets are checked only by GPU probes on the shared laptop; a quiet-machine release benchmark with a recorded baseline is missing",BACKLOG inbox,package,open
 Build and platforms,left out,Hosted CI: try Swatinem/rust-cache or a slimmer target cache,BACKLOG inbox,small,open
+Rendering at scale,not verified,"Generated LOD quality is checked on made-up spheres, a sheet and the sample rock only; no look at a real art model or hard-edged asset",P5B-162,small,open
+Rendering at scale,flaw,"Simplifying is slow on big meshes (release: 1.3 s for three levels of 196k triangles) and shows no progress; it runs once per mesh and ratio on the assets thread",P5B-162,small,open
+Rendering at scale,flaw,"Hard-edged meshes (split normals at every corner) barely simplify: seams collapse only along themselves and box-like corners lock",P5B-162,package,open
+Rendering at scale,not verified,"Injected Ctrl+Z right after choosing LOD Count did not undo in ui_drive; Edit → Undo Model LODs did. Cause not found",P5B-162,small,open
+Rendering at scale,not verified,"The lods argument of asset_import_scale was not tried from a real AI client (claude -p); only editor and adapter tests",P5B-162,small,open
+Rendering at scale,left out,"Use Model LODs and placement fill at most the three generated levels and replace any hand-made list without asking",P5B-162,small,open
