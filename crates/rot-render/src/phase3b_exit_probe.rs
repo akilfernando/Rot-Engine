@@ -146,11 +146,13 @@ fn probe_gallery(measure: bool) {
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
-        let read = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("phase3b exit readback"),
-            size: u64::from(width * height * 4),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
+        let read = (!measure).then(|| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("phase3b exit readback"),
+                size: u64::from(width * height * 4),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            })
         });
         let rect =
             egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width as f32, height as f32));
@@ -163,11 +165,6 @@ fn probe_gallery(measure: bool) {
         };
         let mut elapsed = Vec::with_capacity(samples as usize);
         let total = warmup + samples;
-        {
-            let mut m = metrics.lock().unwrap();
-            m.cpu_prepare_us.clear();
-            m.gpu_scene_us.clear();
-        }
         for index in 0..total {
             let start = Instant::now();
             maintain_assets(&render, &ctx).unwrap();
@@ -219,11 +216,13 @@ fn probe_gallery(measure: bool) {
             }
             output.textures_delta.clear();
             drop(renderer);
-            if index + 1 == total {
+            if let Some(read) = &read
+                && index + 1 == total
+            {
                 encoder.copy_texture_to_buffer(
                     texture.as_image_copy(),
                     wgpu::TexelCopyBufferInfo {
-                        buffer: &read,
+                        buffer: read,
                         layout: wgpu::TexelCopyBufferLayout {
                             offset: 0,
                             bytes_per_row: Some(width * 4),
@@ -246,14 +245,30 @@ fn probe_gallery(measure: bool) {
                 .unwrap();
             if index >= warmup {
                 elapsed.push(start.elapsed().as_secs_f64() * 1_000_000.0);
+            } else if measure && index + 1 == warmup {
+                // Renderer warmup is cumulative across the lifetime of the view.
+                // Discard this batch's warmup samples after timestamp callbacks complete.
+                let mut m = metrics.lock().unwrap();
+                m.cpu_prepare_us.clear();
+                m.gpu_scene_us.clear();
             }
         }
-        let slice = read.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let bytes = slice.get_mapped_range().unwrap().to_vec();
-        read.unmap();
+        let bytes = read.map_or_else(Vec::new, |read| {
+            let slice = read.slice(..);
+            slice.map_async(wgpu::MapMode::Read, |_| {});
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            let bytes = slice.get_mapped_range().unwrap().to_vec();
+            read.unmap();
+            bytes
+        });
         (bytes, elapsed)
+    };
+
+    let assert_lit_configuration = |m: &Metrics| {
+        assert!(m.display_applied_hdr);
+        assert_eq!(m.sample_count, 4);
+        assert_eq!(m.shadow_status, ShadowStatus::Ready);
+        assert_eq!(m.last_frame_instance_upload_bytes, 0);
     };
 
     for (label, width, height) in [("720p", 1280_u32, 720_u32), ("1080p", 1920_u32, 1080_u32)] {
@@ -264,10 +279,9 @@ fn probe_gallery(measure: bool) {
             for batch in 1..=BATCHES {
                 let (_, elapsed) = render_gallery(width, height, ShadingMode::Lit, 10, 60);
                 let m = metrics.lock().unwrap();
-                assert!(
-                    !m.cpu_prepare_us.is_empty() && !m.gpu_scene_us.is_empty(),
-                    "gallery {label}: missing CPU or GPU timings"
-                );
+                assert_lit_configuration(&m);
+                assert_eq!(m.cpu_prepare_us.len(), elapsed.len(), "gallery {label}: CPU samples");
+                assert_eq!(m.gpu_scene_us.len(), elapsed.len(), "gallery {label}: GPU samples");
                 let (cpu_p50, cpu_p95) = summarize_us(&m.cpu_prepare_us);
                 let (gpu_p50, gpu_p95) = summarize_us(&m.gpu_scene_us);
                 let (frame_p50, frame_p95) = summarize_us(&elapsed);
@@ -315,11 +329,7 @@ fn probe_gallery(measure: bool) {
         if let Some(dir) = out_dir.as_deref() {
             save_ppm(dir, &format!("gallery_lit_{label}"), width, height, &bytes);
         }
-        let m = metrics.lock().unwrap();
-        assert!(m.display_applied_hdr);
-        assert_eq!(m.sample_count, 4);
-        assert_eq!(m.shadow_status, ShadowStatus::Ready);
-        assert_eq!(m.last_frame_instance_upload_bytes, 0);
+        assert_lit_configuration(&metrics.lock().unwrap());
     }
 
     if measure {
