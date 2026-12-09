@@ -2201,6 +2201,9 @@ fn process(
                             scenes.initial_file.clone(),
                         )
                         .with_save_store(scenes.saves.clone())
+                        .with_game_variables(
+                            &scenes.observation.game_variables().unwrap_or_default(),
+                        )
                         .with_quality(
                             scenes
                                 .observation

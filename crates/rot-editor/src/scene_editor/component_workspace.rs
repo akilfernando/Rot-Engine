@@ -87,6 +87,8 @@ mod component_audio_settings;
 mod component_build_scenes;
 #[path = "component_display.rs"]
 mod component_display;
+#[path = "component_game_variables.rs"]
+mod component_game_variables;
 #[path = "component_input_settings.rs"]
 mod component_input_settings;
 #[path = "component_localization.rs"]
@@ -297,6 +299,9 @@ mod component_recovery_tests;
 #[cfg(test)]
 #[path = "nav_area_mcp_tests.rs"]
 mod nav_area_mcp_tests;
+#[cfg(test)]
+#[path = "nav_obstacle_mcp_tests.rs"]
+mod nav_obstacle_mcp_tests;
 #[cfg(test)]
 #[path = "post_volume_mcp_tests.rs"]
 mod post_volume_mcp_tests;
@@ -603,6 +608,8 @@ pub(super) struct ComponentWorkspace {
     player_settings: Option<Result<component_player::PlayerSettings, String>>,
     build_scenes_settings: Option<Result<component_build_scenes::BuildScenesSettings, String>>,
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
+    /// Project Settings → Game Variables, and the Visual Script menus.
+    game_variables: component_game_variables::GameVariablesPage,
     localization_settings: Option<component_localization::LocalizationSettings>,
     physics_settings: rot_scene::physics_settings::PhysicsSettings,
     physics_debug: component_collider::physics_debug_overlay::Overlay,
@@ -846,6 +853,12 @@ impl ComponentWorkspace {
             .as_ref()
             .and_then(|observed| observed.physics_settings().ok())
             .unwrap_or_default();
+        let game_variables = component_game_variables::GameVariablesPage::new(
+            observed_settings
+                .as_ref()
+                .and_then(|observed| observed.game_variables().ok())
+                .unwrap_or_default(),
+        );
         let mut runtime = RuntimeUi::default();
         runtime.set_audio_settings(audio_settings.clone());
         if let Some(input) = observed_settings.and_then(|observed| observed.input_settings().ok()) {
@@ -944,6 +957,7 @@ impl ComponentWorkspace {
             player_settings: None,
             build_scenes_settings: None,
             audio_settings,
+            game_variables,
             localization_settings: None,
             physics_settings,
             physics_debug: Default::default(),
@@ -4968,6 +4982,7 @@ impl ComponentWorkspace {
             ProjectPage::Build
                 | ProjectPage::Player
                 | ProjectPage::Audio
+                | ProjectPage::GameVariables
                 | ProjectPage::Physics
                 | ProjectPage::Localization
         ) && !pending
@@ -4989,6 +5004,7 @@ impl ComponentWorkspace {
             ProjectPage::Build
                 | ProjectPage::Player
                 | ProjectPage::Audio
+                | ProjectPage::GameVariables
                 | ProjectPage::Localization
         ) && editable)
             || (page == ProjectPage::Physics && physics_editable && self.physics_removal.is_none())
@@ -5027,6 +5043,12 @@ impl ComponentWorkspace {
                         self.refresh_audio_settings();
                     }
                     self.show_audio_settings(ui, editable);
+                }
+                ProjectPage::GameVariables => {
+                    if self.project_settings != Some(ProjectPage::GameVariables) {
+                        self.refresh_game_variables();
+                    }
+                    self.show_game_variables(ui, editable);
                 }
                 ProjectPage::Localization => self.show_localization_settings(ui, editable),
                 ProjectPage::Physics => {

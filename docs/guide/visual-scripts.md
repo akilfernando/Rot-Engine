@@ -79,6 +79,30 @@ logs `Gate open`.
   variable during Play; with **If** they count and decide, for example
   greeting only the first visitor.
 
+## Game Variables shared by every script
+
+A Game Variable belongs to the project, not to one object. Every Visual
+Script and Lua script reads and sets the same value, and it keeps its value
+when a scene loads another. Each Play, Play Check and built game starts it
+at its default.
+
+Add them in **Edit › Project Settings… › Game Variables**: choose **Add
+Game Variable**, then set its **Name**, **Type** (Number, Boolean or Text)
+and **Default**. Each change is one step in **Undo**. The list is saved in
+the project's `.rot-project.json`, up to 64 variables.
+
+In a Visual Script, a value's **⌄** menu has a **Game Variable** submenu
+listing the project's variables of the type the field needs. **Set Game
+Variable** and **Add to Game Variable** change one, and **On Game Variable
+Changed** runs during the tick after a change, once however many scripts
+set it. When two scripts set one variable in the same tick, the later one
+wins. If a script names a variable the project does not have, or uses it as
+another type, its row shows a warning, and during Play the script stops
+with an error naming the variable.
+
+In Lua, use `host.vars.get("presses")`, `host.vars.set("presses", 4)` and
+`host.vars.changed("presses")`; see `docs/LUA-API.md`.
+
 ## Act on every object with a tag
 
 Open the [Shutter Puzzle](../../examples/content/shutter-puzzle). A test
@@ -104,7 +128,9 @@ to the outer loop's item after the inner loop finishes.
 
 Open the [Button Counter](../../examples/content/button-counter). Press
 Space, click, or press the gamepad's bottom face button: the blue counter
-grows with each press, and on the third the door rises.
+grows with each press, and on the third the door rises. A second later the
+Tally scene loads, and its `Tally.vscript` logs the count it reads from the
+`presses` Game Variable and sizes its cube by it.
 
 The counter's `Counter.vscript` uses an **On Button Pressed** event. Its
 **Input Action** is `press`, the scene's button action; type the name or
@@ -115,7 +141,8 @@ button and gamepad button bound to the action. They read the same recorded
 input as Lua's `host.button`, so a replay or Play Check runs them the same
 way, and a button in a control set that is off does not fire.
 
-The event adds 1 to `presses` and sets the counter's scale to `presses × 0.25
+The event adds 1 to the `presses` Game Variable with **Add to Game
+Variable** and sets the counter's scale to `presses × 0.25
 + 0.5`. To build a value like that, open the value's **⌄** menu and choose
 **Calculate**, then an operation such as **Add**. The value becomes the
 operation's first operand, and the calculation reads in place, in brackets,

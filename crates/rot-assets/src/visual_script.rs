@@ -114,6 +114,8 @@ pub enum FieldKind {
     Target,
     /// The name of a variable of one of these types.
     Variable(&'static [VariableType]),
+    /// The name of one of the project's Game Variables.
+    GameVariable,
     /// A fixed name, such as an event name.
     Name,
     Condition,
@@ -129,7 +131,7 @@ impl FieldKind {
             Self::Bool => Arg::Value(Expr::Bool(true)),
             Self::Text | Self::Value => Arg::Value(Expr::Text(String::new())),
             Self::Target => Arg::Name("self".into()),
-            Self::Variable(_) | Self::Name => Arg::Name(String::new()),
+            Self::Variable(_) | Self::GameVariable | Self::Name => Arg::Name(String::new()),
             Self::Condition => Arg::Condition(Condition::Compare {
                 left: Expr::Number(0.0),
                 op: Op::Eq,
@@ -315,6 +317,13 @@ pub const EVENTS: &[Spec] = &[
         fields: &[INPUT_ACTION, ACTIONS_FIELD],
         example: r#"{ "on": "button_triggered", "action": "charge", "actions": [{ "do": "log", "message": "Charged" }] }"#,
     },
+    Spec {
+        name: "game_variable_changed",
+        title: "Game Variable Changed",
+        about: "Once, on the tick after any script changed the Game Variable's value.",
+        fields: &[GAME_VARIABLE, ACTIONS_FIELD],
+        example: r#"{ "on": "game_variable_changed", "game": "presses", "actions": [{ "do": "log", "message": { "game": "presses", "type": "number" } }] }"#,
+    },
 ];
 
 const INPUT_ACTION: Field = req(
@@ -322,6 +331,13 @@ const INPUT_ACTION: Field = req(
     "Input Action",
     FieldKind::Name,
     "Name of a button Input action, as in Project Settings › Input Actions.",
+);
+
+const GAME_VARIABLE: Field = req(
+    "game",
+    "Game Variable",
+    FieldKind::GameVariable,
+    "Name of a Game Variable, as in Project Settings › Game Variables.",
 );
 
 pub const ACTIONS: &[Spec] = &[
@@ -473,6 +489,31 @@ pub const ACTIONS: &[Spec] = &[
             req("value", "Value", FieldKind::Value, "Number or vector."),
         ],
         example: r#"{ "do": "add", "var": "count", "value": 1 }"#,
+    },
+    Spec {
+        name: "set_game_variable",
+        title: "Set Game Variable",
+        about: "Sets a Game Variable, shared by every script and kept across scene loads.",
+        fields: &[
+            GAME_VARIABLE,
+            req(
+                "value",
+                "Value",
+                FieldKind::Value,
+                "Number, Boolean or text of the Game Variable's type.",
+            ),
+        ],
+        example: r#"{ "do": "set_game_variable", "game": "door_open", "value": true }"#,
+    },
+    Spec {
+        name: "add_game_variable",
+        title: "Add to Game Variable",
+        about: "Adds to a number Game Variable.",
+        fields: &[
+            GAME_VARIABLE,
+            req("value", "Value", FieldKind::Number, "Number."),
+        ],
+        example: r#"{ "do": "add_game_variable", "game": "presses", "value": 1 }"#,
     },
     Spec {
         name: "emit",
@@ -636,9 +677,21 @@ pub fn reference_markdown() -> String {
          `{ \"name\", \"type\" }` with `object`, `sound` or `prefab` declares an empty reference. \
          Names are letters, digits and `_`. Variables appear in the Script Inspector, where each object can \
          override them. `set` and `add` change this object's copy during Play.\n\n\
+         ## Game Variables\n\n\
+         Game Variables belong to the project (Project Settings › Game Variables, or \
+         `project_game_variables_set`), not to one script: every Visual Script and Lua script \
+         (`host.vars`) reads and sets the same values. Each has a name, a type (`number`, \
+         `boolean` or `text`) and a default. They keep their values across scene loads and \
+         return to their defaults when Play starts. Read one with \
+         `{ \"game\": name, \"type\": \"number\" | \"boolean\" | \"text\" }` wherever a value \
+         goes; set it with `set_game_variable` or `add_game_variable`; react with the \
+         `game_variable_changed` event. The file does not hold the project's list, so the \
+         name and type are checked when the script runs: an unknown name or a different \
+         type stops the script with an error naming the variable.\n\n\
          ## Values and conditions\n\n\
          A value is a JSON number, Boolean, string or `[x, y, z]` (each item a number value); \
-         `{ \"var\": name }`; or `{ \"get\": \"dt\" | \"time\" | \"axis\" | \"button\", \"name\" }` \
+         `{ \"var\": name }`; `{ \"game\": name, \"type\" }`; \
+         or `{ \"get\": \"dt\" | \"time\" | \"axis\" | \"button\", \"name\" }` \
          (`axis` and `button` need an Input action `name`; `button` is true while held), \
          or `{ \"get\": \"index\" }` inside a `repeat`: the innermost Repeat's run, counting from 1. \
          A condition is `{ \"left\", \"op\": \"==\" | \"!=\" | \"<\" | \"<=\" | \">\" | \">=\", \"right\" }` \
@@ -673,7 +726,10 @@ pub fn reference_markdown() -> String {
         "\n`button_pressed`, `button_released` and `button_triggered` read the same recorded input \
          as Lua's `host.button(action).pressed`, `.released` and `.triggered`, so a replay or \
          Play Check runs them the same way. A button in a control set that is off does not fire. `action` must name \
-         a button Input action; an unknown name stops the script with an error naming it.\n",
+         a button Input action; an unknown name stops the script with an error naming it.\n\n\
+         `game_variable_changed` runs once on the tick after a script's change to the value \
+         took effect. Several changes in one tick run it once; setting the value it already \
+         has does not run it.\n",
     );
     calc_reference(&mut out);
     out.push_str("\n## Actions\n\nEach action is `{ \"do\", ... }`.\n\n");
@@ -767,6 +823,10 @@ pub enum Expr {
     Text(String),
     Vector(Box<[Expr; 3]>),
     Var(String),
+    /// One of the project's Game Variables, read when the script runs:
+    /// `{ "game": name, "type": "number" }`. The type is one of Number,
+    /// Boolean and Text, and the running game checks it.
+    Game(String, VariableType),
     Get(Get),
     /// A calculation: `{ "calc": "add", "args": [a, b] }`.
     Calc(Box<Calc>),
@@ -896,7 +956,10 @@ impl Node {
                     Some(Arg::Value(_)),
                 )
                 | (
-                    FieldKind::Target | FieldKind::Variable(_) | FieldKind::Name,
+                    FieldKind::Target
+                    | FieldKind::Variable(_)
+                    | FieldKind::GameVariable
+                    | FieldKind::Name,
                     Some(Arg::Name(_)),
                 )
                 | (FieldKind::Condition, Some(Arg::Condition(_)))
@@ -1067,7 +1130,7 @@ fn parse_arg(
         | FieldKind::Bool
         | FieldKind::Text
         | FieldKind::Value => Arg::Value(parse_expr(path, value, depth)?),
-        FieldKind::Target | FieldKind::Variable(_) => Arg::Name(
+        FieldKind::Target | FieldKind::Variable(_) | FieldKind::GameVariable => Arg::Name(
             value
                 .as_str()
                 .ok_or_else(|| at(path, "expected a variable name in quotes"))?
@@ -1120,6 +1183,29 @@ fn parse_expr(path: &str, value: &Value, depth: usize) -> Result<Expr> {
                     })?
                     .to_owned(),
             )
+        }
+        Value::Object(map) if map.contains_key("game") => {
+            known_keys(path, map, &["game", "type"])?;
+            let name = map["game"]
+                .as_str()
+                .ok_or_else(|| {
+                    at(
+                        &format!("{path}.game"),
+                        "expected a Game Variable name in quotes",
+                    )
+                })?
+                .to_owned();
+            let ty = map
+                .get("type")
+                .and_then(Value::as_str)
+                .and_then(game_type)
+                .ok_or_else(|| {
+                    at(
+                        &format!("{path}.type"),
+                        "expected \"number\", \"boolean\" or \"text\"",
+                    )
+                })?;
+            Expr::Game(name, ty)
         }
         Value::Object(map) if map.contains_key("get") => {
             known_keys(path, map, &["get", "name"])?;
@@ -1184,11 +1270,31 @@ fn parse_expr(path: &str, value: &Value, depth: usize) -> Result<Expr> {
         Value::Object(_) => {
             return Err(at(
                 path,
-                "a value object needs \"var\", \"get\" or \"calc\"",
+                "a value object needs \"var\", \"game\", \"get\" or \"calc\"",
             ))
         }
         Value::Null => return Err(at(path, "null is not a value")),
     })
+}
+
+/// The type a Game Variable value names: `number`, `boolean` or `text`.
+pub fn game_type(name: &str) -> Option<VariableType> {
+    match name {
+        "number" => Some(VariableType::Number),
+        "boolean" => Some(VariableType::Boolean),
+        "text" => Some(VariableType::Text),
+        _ => None,
+    }
+}
+
+/// The file's name for a Game Variable type; a type a Game Variable cannot
+/// have is written as `number`.
+pub fn game_type_name(ty: VariableType) -> &'static str {
+    match ty {
+        VariableType::Boolean => "boolean",
+        VariableType::Text => "text",
+        _ => "number",
+    }
 }
 
 fn parse_condition(path: &str, value: &Value) -> Result<Condition> {
@@ -1344,6 +1450,14 @@ fn write_expr(out: &mut String, expr: &Expr) {
         }
         Expr::Var(name) => {
             let _ = write!(out, "{{ \"var\": {} }}", json_string(name));
+        }
+        Expr::Game(name, ty) => {
+            let _ = write!(
+                out,
+                "{{ \"game\": {}, \"type\": \"{}\" }}",
+                json_string(name),
+                game_type_name(*ty)
+            );
         }
         Expr::Get(get) => match get {
             Get::TickLength => out.push_str("{ \"get\": \"dt\" }"),
@@ -1552,6 +1666,8 @@ struct Compiler {
     calcs: std::cell::Cell<usize>,
     /// Whether the Lua needs the calculation helpers.
     calculates: std::cell::Cell<bool>,
+    /// Whether the Lua reads a Game Variable with `game`.
+    games: std::cell::Cell<bool>,
     /// The action being compiled, in words: `Set Variable`.
     action: std::cell::Cell<&'static str>,
 }
@@ -1624,15 +1740,21 @@ const KEYWORDS: &[&str] = &[
     "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
 ];
 
-fn variable_name(path: &str, text: &str) -> Result<String> {
+/// Whether `text` is a valid variable name: up to 64 letters, digits and
+/// `_`, not starting with a digit, and not a Lua keyword. Game Variables
+/// use the same rule.
+pub fn is_variable_name(text: &str) -> bool {
     let mut bytes = text.bytes();
-    let valid = bytes
+    bytes
         .next()
         .is_some_and(|first| first == b'_' || first.is_ascii_alphabetic())
         && bytes.all(|byte| byte == b'_' || byte.is_ascii_alphanumeric())
         && text.len() <= 64
-        && !KEYWORDS.contains(&text);
-    if !valid {
+        && !KEYWORDS.contains(&text)
+}
+
+fn variable_name(path: &str, text: &str) -> Result<String> {
+    if !is_variable_name(text) {
         return Err(at(
             path,
             format!("{text:?} is not a valid name; use up to 64 letters, digits and _, not starting with a digit"),
@@ -1658,6 +1780,7 @@ impl VisualScript {
             warns: std::cell::Cell::new(false),
             calcs: std::cell::Cell::new(0),
             calculates: std::cell::Cell::new(false),
+            games: std::cell::Cell::new(false),
             action: std::cell::Cell::new(""),
         };
         let mut properties = String::new();
@@ -1754,6 +1877,21 @@ impl VisualScript {
                         .expect("update callback");
                     (&mut bodies[slot], 3, Scope::new(false, 3))
                 }
+                "game_variable_changed" => {
+                    // Polled in on_update like the button events; the game
+                    // checks the name when the script runs.
+                    let game = game_name(&format!("{path}.game"), event.name("game"))?;
+                    let _ = writeln!(
+                        body,
+                        "        if host.vars.changed({}) then",
+                        lua_string(&game)
+                    );
+                    let slot = CALLBACKS
+                        .iter()
+                        .position(|(event, _, _)| *event == "update")
+                        .expect("update callback");
+                    (&mut bodies[slot], 3, Scope::new(false, 3))
+                }
                 _ => {
                     let slot = CALLBACKS
                         .iter()
@@ -1818,6 +1956,9 @@ impl VisualScript {
         }
         if compiler.calculates.get() {
             out.push_str(calc::LUA_HELPERS);
+        }
+        if compiler.games.get() {
+            out.push_str(GAME_HELPER);
         }
         out.push_str(
             "local function state(properties)\n    if vars == nil then\n        vars = {}\n",
@@ -1896,6 +2037,27 @@ local function warn_once(host, at, message)
 end
 ";
 
+/// Lua that reads a Game Variable and checks the type the script expects,
+/// so a variable whose type changed in Project Settings stops the script
+/// with an error naming it.
+const GAME_HELPER: &str = "\
+local game_types = { number = \"a number\", boolean = \"a Boolean\", string = \"text\" }
+local function game(host, name, kind)
+    local value = host.vars.get(name)
+    if type(value) ~= kind then
+        error(\"Game Variable \\\"\" .. name .. \"\\\" is \" .. game_types[type(value)] .. \", not \" .. game_types[kind], 2)
+    end
+    return value
+end
+";
+
+/// A Game Variable name: the variable name rule. Whether the project has
+/// it is checked when the script runs.
+fn game_name(path: &str, name: Option<&str>) -> Result<String> {
+    let name = name.ok_or_else(|| at(path, "expected a Game Variable name in quotes"))?;
+    variable_name(path, name)
+}
+
 /// Whether any action in the list, or inside one, is a loop.
 fn loops(actions: &[Node]) -> bool {
     actions.iter().any(|action| {
@@ -1964,6 +2126,22 @@ impl Compiler {
             Expr::Var(var) => {
                 let (name, ty) = self.var(&format!("{path}.var"), Some(var))?;
                 (format!("v.{name}"), ty)
+            }
+            Expr::Game(game, ty) => {
+                let name = game_name(&format!("{path}.game"), Some(game))?;
+                let (kind, ty) = match ty {
+                    VariableType::Number => ("number", Ty::Number),
+                    VariableType::Boolean => ("boolean", Ty::Bool),
+                    VariableType::Text => ("string", Ty::Text),
+                    _ => {
+                        return Err(at(
+                            &format!("{path}.type"),
+                            "expected \"number\", \"boolean\" or \"text\"",
+                        ))
+                    }
+                };
+                self.games.set(true);
+                (format!("game(host, {}, \"{kind}\")", lua_string(&name)), ty)
             }
             Expr::Get(Get::TickLength) => ("host.dt()".into(), Ty::Number),
             Expr::Get(Get::Time) => ("host.time()".into(), Ty::Number),
@@ -2294,6 +2472,30 @@ impl Compiler {
                         let _ = writeln!(out, "{i}v.{name} = v.{name} + {value}");
                     }
                 }
+            }
+            "set_game_variable" => {
+                let game = game_name(&field("game"), node.name("game"))?;
+                let (value, ty) = self.value(&field("value"), value("value")?, depth)?;
+                if !matches!(ty, Ty::Number | Ty::Bool | Ty::Text) {
+                    return Err(at(
+                        &field("value"),
+                        format!(
+                            "a Game Variable holds a number, a Boolean or text, found {}",
+                            ty.name()
+                        ),
+                    ));
+                }
+                let _ = writeln!(out, "{i}host.vars.set({}, {value})", lua_string(&game));
+            }
+            "add_game_variable" => {
+                let game = game_name(&field("game"), node.name("game"))?;
+                let value = self.expect(&field("value"), value("value")?, Ty::Number, depth)?;
+                self.games.set(true);
+                let game = lua_string(&game);
+                let _ = writeln!(
+                    out,
+                    "{i}host.vars.set({game}, game(host, {game}, \"number\") + {value})"
+                );
             }
             "emit" => {
                 let event = name(&field("event"), node.name("event"))?;

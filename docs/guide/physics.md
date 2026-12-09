@@ -183,8 +183,9 @@ Agents keep clear of each other: two that meet step round one another,
 and a group sent to one spot gathers round it, each reporting `arrived`
 when its place is taken. Untick **Avoid Other Agents** for one that should
 ignore the rest. The agent walks on the highest solid surface under it, so
-it cannot go under a roof or a bridge yet, and it does not avoid moving
-obstacles that are not agents. Open the
+it cannot go under a roof or a bridge yet. Colliders that move during Play
+are not walls to it; give a moving door or crate a
+[Navigation Obstacle](#go-round-a-moving-door-or-crate). Open the
 [navigation sample](../../examples/content/navigation/patrol.scene.json)
 for a patrol around three walls, and see the
 [NavAgent API](../LUA-API.md#navagent) for every field.
@@ -240,6 +241,41 @@ if path and path.status == "complete" then host.log(path.length) end
 [slow ground sample](../../examples/content/navigation/slow-ground.scene.json):
 the walker measures the walk to two goals, picks the nearer and goes round
 the mud.
+
+## Go round a moving door or crate
+
+1. Select the door, gate or crate and choose **Add Component → Navigation
+   Obstacle**. It cannot go on an object with a Nav Agent.
+2. Choose **Shape**: **Box** with a **Size**, or **Cylinder**, upright
+   along the object's Y axis, with a **Radius** and **Height**. **Center**
+   is local to the object, so the shape moves, turns and scales with it;
+   an unequal X and Z scale makes a cylinder an ellipse.
+3. Move the object during Play with a script or a Timeline.
+   The ground under the shape, and within an agent's radius of it, is gone
+   for agents while it is there, as a Blocked Navigation Area's is.
+
+**Move Threshold** (0.1 by default) is how far any part of the obstacle
+must move before agents' ground is updated, so a crate that only shifts a
+little costs nothing. Turning the component on or off, or calling
+`Object:component("NavObstacle"):set_enabled(...)` from a script, always
+updates it. The obstacle's own colliders, and its children's, are never
+ground or walls, so a closed gate's collider leaves no hole once the gate
+slides away.
+
+When an obstacle changes, a walking agent finds a new route if its way
+ahead is now blocked, if its route crosses a Navigation Link, or if ground
+the obstacle left lies near its way ahead, so it can take the shorter way.
+Other agents keep their path. An agent that found no route, for example
+one shut in behind a closed gate, tries again when an obstacle opens
+ground. Agents do not steer round an obstacle that arrives on top of
+them; it should only cover ground they can walk out of within 2 units.
+At most 32 obstacles apply at once; the rest are left out with one
+Console warning. **Walkable Ground** in Physics Diagnostics shows the hole
+an obstacle makes, while editing and in Play, and the selected obstacle's
+shape is outlined in the Scene view. Open the
+[sliding gate sample](../../examples/content/navigation/sliding-gate.scene.json):
+a gate slides across the walker's way and back, and the walker goes round
+it and arrives.
 
 ## Patrol or pursue without a script
 
@@ -317,6 +353,7 @@ instead. Enable the overlays you need.
 - **Navigation Paths** draws each Nav Agent's path from where it stands,
   a ring at its destination and its status above it. Navigation Areas
   are outlined, with their floor tinted by cost, while editing too.
+  Navigation Obstacles show as the hole they make in **Walkable Ground**.
 
 Choose a **Layer** or turn on **Selection Only** to limit the overlay to
 pairs with a matching endpoint. You can pause Play, read **Physics tick**

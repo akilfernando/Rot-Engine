@@ -838,3 +838,6 @@ mod query_tests;
 
 #[path = "navigation_area_tests.rs"]
 mod area_tests;
+
+#[path = "navigation_obstacle_tests.rs"]
+mod obstacle_tests;

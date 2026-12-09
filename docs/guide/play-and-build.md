@@ -233,95 +233,18 @@ the attachment without later passes applied.
 
 ## Add keyboard and mouse controls
 
-Open **Edit → Project Settings… → Input Actions**. Add a **Button** for
-keys or any of the three mouse buttons. Left and right Shift, Ctrl and Alt
-are separate key choices. Add an **Axis** for directional keys, **Mouse X**,
-**Mouse Y** or the **Scroll Wheel**. Sensitivity scales the mouse value. A
-negative sensitivity reverses the direction.
+Actions, bindings, control sets, Hold and Tap, rebinding and gamepads are
+set up in **Edit → Input Actions…**. The [Set up input](input.md) page
+covers them, and the [Lua input API](../LUA-API.md#input-objects-and-audio)
+lists the functions that read them.
 
-Choose a **Gamepad Button** or **Gamepad Axis** on the same page. **South**
-is the lower face button. **Gamepad Dead Zone** applies throughout the
-project and is included in builds. Rot uses the first connected controller.
-Left and right stick Y use negative values when pushed up, as Mouse Y does.
-Triggers range from resting at zero to fully pressed at one.
-
-For movement, choose **Add 2D Axis**. A **2D Axis** has up, down, left
-and right keys, a **Gamepad Stick** and optional **Mouse Motion**, and a
-script reads it as `x, y` with `host.axis2d(id)`. Here up is positive y
-for keys, the stick and the mouse alike. A diagonal from two keys is as
-long as a straight push, and the stick's dead zone is a circle, so the
-value from keys and the stick together is never longer than 1. Mouse
-Motion adds this tick's movement times the sensitivity on top.
-
-To use the same key for different things, such as Space to jump while
-walking and to confirm in a menu, give each action a
-**Control Set (optional)** name, such as `walk` or `menu`. A script turns sets off and
-on with `host.disable_control_set(name)`, `host.enable_control_set(name)`
-and `host.use_only_control_set(name)`. An action in a set that is off
-reads as at rest, and a button already held when its set comes back on
-stays at rest until it is released, so switching never makes a press or a
-release that did not happen. Actions in no set are always on, and every
-scene starts with all sets on.
-
-A Button's **Interaction** decides when scripts see it trigger:
-**Press** (the default), **Hold**, **Tap** or **Double Tap**, each with
-its time (**Hold Time**, **Tap Time**, **Double Tap Time**). A Hold
-triggers once the button has been down for its time, a Tap at a release
-within its time, and a Double Tap at a second press within its time of the
-first. Read it with `host.button(id).triggered`, which is true for one
-tick, or the Visual Script **Button Triggered** event;
-`host.button(id).progress` runs from 0 to 1 while a Hold charges. The
-times count real ticks, so a Hold also completes at time scale 0. A hold
-cut off by Pause, a loss of focus or its control set turning off never
-triggers. `held`, `pressed` and `released` are unchanged.
-
-An Axis or 2D Axis can be reshaped for scripts: **Invert** (for a 2D
-Axis, **Invert X** and **Invert Y**) flips the value, **Scale** multiplies
-it, mouse movement included, and **Dead Zone** with **Override** ticked
-replaces the project's dead zone for this action's gamepad stick or axis.
-Recorded input and Play Checks keep the values the devices gave; the
-shaping applies when the game reads them.
-
-A script can rumble the first controller with
-`host.gamepad_rumble(low, high, seconds)`, where the two strengths run from
-0 to 1 and a rumble lasts at most 5 seconds. It stops at Pause, Stop, a
-scene change and when the game window loses focus. Rumble plays in built
-games; the editor's Play view does not rumble.
-
-The [Input Modes sample](../../examples/content/input-modes/walk.scene.json)
-uses all of these: a 2D Axis to walk, Space to jump with a short rumble,
-E held for half a second to dash, the raw M key to open a menu, and `walk`
-and `menu` control sets so the Space press that closes the menu is not a
-jump.
-
-A script can also read any key directly, bound to an action or not, with
-`host.key_down(name)`, `host.key_pressed(name)` and
-`host.key_released(name)`. The name is the key's ID, such as `"w"`,
-`"space"`, `"arrow_up"` or `"left_shift"`; an unknown name stops the
-script with an error. Raw keys are recorded with the rest of the input, so
-a replay reads them the same way. While a game Input Field has the
-keyboard, keys typed into it are not raw keys either. Ctrl and Alt reach
-scripts only when an action in the scene binds that key.
-
-Input actions belong to each scene. **File → New Scene** copies the
-current scene's actions into the new scene, so a second level has the same
-controls; change one scene's actions without affecting the others.
-
-Read actions in Lua with `host.button(id)` and `host.axis(id)`. Mouse axes
-sum movement between fixed ticks. **Play Checks** can save and replay those
-fractional values in their input frames. A check can replay up to 3,600
-fixed ticks (one minute at 60 Hz) in an isolated scene with the project's
-collision layers and matrix. Capture the scene identity again before saving
-the check after changing those settings. Add an **Object Enabled** assertion
-to check an object's final enabled flag, including changes made by Lua.
-A game can add persistent
-rebinding with `host.capture_binding(action, slot)`. Use
-`host.bindings(action)` for the current controls,
-`host.binding_names(action)` for their names to show (such as `Space` or
-`Gamepad South`, in English) and `host.reset_bindings()` to restore the
-authored controls. A player's saved rebinding of an action applies only
-while the action is as it was authored, so changing an action's
-interaction or processors resets a player's saved rebinding of it.
+Mouse axes sum movement between fixed ticks. **Play Checks** can save and
+replay those fractional values in their input frames. A check can replay up
+to 3,600 fixed ticks (one minute at 60 Hz) in an isolated scene with the
+project's collision layers and matrix. Capture the scene identity again
+before saving the check after changing those settings. Add an **Object
+Enabled** assertion to check an object's final enabled flag, including
+changes made by Lua.
 
 In Play, click the **Game** image or use **Window → Focus Game Controls**.
 A script can grab and hide the cursor while Game has input. Press **Esc**

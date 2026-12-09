@@ -313,6 +313,19 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "nav_obstacle",
+        headers: &[],
+        purpose: "Removes the walkable ground under a box or cylinder that moves, so Nav Agents go round it.",
+        fields: &[
+            f("shape", &[T::ComponentColliderShape, T::ComponentBox, T::NavObstacleCylinder]),
+            f("center", &[T::NavAreaCenter]),
+            w("size", &[T::ComponentSize], "Shape is Box"),
+            w("radius", &[T::ComponentRadius], "Shape is Cylinder"),
+            w("height", &[T::ComponentHeight], "Shape is Cylinder"),
+            f("move_threshold", &[T::NavObstacleMoveThreshold]),
+        ],
+    },
+    Entry {
         key: "net_sync",
         headers: &[],
         purpose: "Sends this object's position and rotation, and optionally its Animator, to the other games in a network session.",
@@ -686,6 +699,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::NavAgent,
         A::NavLink,
         A::NavArea,
+        A::NavObstacle,
         A::AiController,
         A::NetSync,
         A::Timeline,
@@ -954,7 +968,16 @@ fn component_reference_open_help_reaches_every_heading() {
 }
 
 /// The guide pages whose bold labels must be the editor's own words.
-const GUIDE_PAGES: &[&str] = &["ui", "audio", "particles", "terrain", "2d", "timeline"];
+const GUIDE_PAGES: &[&str] = &[
+    "ui",
+    "audio",
+    "particles",
+    "terrain",
+    "2d",
+    "timeline",
+    "input",
+    "localization",
+];
 
 /// Bold words in those pages that are not editor strings, and why.
 const NOT_EDITOR_LABELS: &[(&str, &str)] = &[
@@ -963,6 +986,18 @@ const NOT_EDITOR_LABELS: &[(&str, &str)] = &[
     ("Master", "a bus every project has"),
     ("Music", "a bus every project has"),
     ("SFX", "a bus every project has"),
+    (
+        "On Button Pressed",
+        "a Visual Script event: \"On \" and the title in rot-assets visual_script.rs",
+    ),
+    (
+        "On Button Released",
+        "a Visual Script event: \"On \" and the title in rot-assets visual_script.rs",
+    ),
+    (
+        "On Button Triggered",
+        "a Visual Script event: \"On \" and the title in rot-assets visual_script.rs",
+    ),
 ];
 
 /// Bold object names, each checked against the sample scene the page opens.

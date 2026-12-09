@@ -34,6 +34,7 @@ fn history_edit_label(op: &str) -> Text {
         "scene_display_set" => Text::SceneDisplay,
         "project_localization_edit" => Text::LocalizationPage,
         "project_sorting_layers_set" => Text::SortingLayers,
+        "project_game_variables_set" => Text::GameVariablesPage,
         "scene_material_set" | "scene_material_assign" | "scene_material_copy" => {
             Text::ComponentMaterial
         }
@@ -112,6 +113,7 @@ impl ComponentWorkspace {
                     | "project_player_edit"
                     | "project_localization_edit"
                     | "project_sorting_layers_set"
+                    | "project_game_variables_set"
             )
         {
             if args["expected_session_token"].as_str() != Some(token) {
@@ -438,6 +440,7 @@ impl ComponentWorkspace {
                 result["project_startup"] = self.startup_context();
                 result["project_audio"] = self.inspect_project_audio();
                 result["project_player"] = self.inspect_project_player();
+                result["project_game_variables"] = self.inspect_game_variables();
                 result["project_physics"] = match physics {
                     Ok(settings) => {
                         let layer_names: [_; LAYER_COUNT] =
@@ -590,7 +593,7 @@ impl ComponentWorkspace {
             }
             "scene_undo" | "scene_redo" => 2,
             "project_audio_edit" | "project_player_edit" | "project_localization_edit" => 4,
-            "project_sorting_layers_set" => 3,
+            "project_sorting_layers_set" | "project_game_variables_set" => 3,
             "project_lua_completion_write" => 2,
             "behavior_action" | "behavior_action_remove" => 3,
             "behavior_action_set" => 4,
@@ -652,6 +655,9 @@ impl ComponentWorkspace {
         }
         if op == "project_sorting_layers_set" {
             return self.edit_sorting_layers(&args["layers"]);
+        }
+        if op == "project_game_variables_set" {
+            return self.edit_game_variables(&args["variables"]);
         }
         if op == super::lua_completion::OPERATION {
             return self.ai_lua_completion();
@@ -2927,6 +2933,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::NavAgent(_) => "nav_agent",
         Component::NavLink(_) => "nav_link",
         Component::NavArea(_) => "nav_area",
+        Component::NavObstacle(_) => "nav_obstacle",
         Component::AiController(_) => "ai_controller",
         Component::NetSync(_) => "net_sync",
         Component::Timeline(_) => "timeline",

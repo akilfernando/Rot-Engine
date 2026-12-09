@@ -10,6 +10,7 @@ pub(super) enum ProjectPage {
     #[default]
     Project,
     InputActions,
+    GameVariables,
     Audio,
     Physics,
     Localization,
@@ -17,9 +18,10 @@ pub(super) enum ProjectPage {
     Build,
 }
 impl ProjectPage {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Project,
         Self::InputActions,
+        Self::GameVariables,
         Self::Audio,
         Self::Physics,
         Self::Localization,
@@ -30,6 +32,7 @@ impl ProjectPage {
         match self {
             Self::Project => "Project",
             Self::InputActions => "Input Actions",
+            Self::GameVariables => Text::GameVariablesPage.plain(),
             Self::Audio => Text::AudioPage.plain(),
             Self::Physics => Text::PhysicsPage.plain(),
             Self::Localization => Text::LocalizationPage.plain(),
@@ -104,6 +107,7 @@ pub(super) fn settings_window(
                     if matches!(
                         *page,
                         ProjectPage::InputActions
+                            | ProjectPage::GameVariables
                             | ProjectPage::Audio
                             | ProjectPage::Physics
                             | ProjectPage::Build

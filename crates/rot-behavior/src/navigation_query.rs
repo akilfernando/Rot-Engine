@@ -150,7 +150,13 @@ impl NavQueries {
         let bake: Option<Bake> = physics.map(|physics| {
             Box::new(move |agent: &NavAgent| {
                 let physics = physics.borrow();
-                let skip = skipped(agents.iter().map(|slot| slot.owner), &hierarchy.parents);
+                let skip = skipped(
+                    agents
+                        .iter()
+                        .map(|slot| slot.owner)
+                        .chain(super::areas::obstacle_owners(&areas)),
+                    &hierarchy.parents,
+                );
                 let mut grid = NavGrid::bake_from(&physics, &skip, agent, None)?;
                 let enabled = |owner: usize| {
                     overrides

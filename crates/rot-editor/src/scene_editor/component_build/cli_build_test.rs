@@ -463,3 +463,40 @@ fn an_archive_into_the_projects_assets_folder_is_refused_before_writing() {
     let built = headless(&project, &beside, true, &player).unwrap();
     assert!(built.archive && beside.is_file());
 }
+
+/// The Button Counter's Game Variables reach every built scene's manifest
+/// with their defaults, so the player starts each Play from them (P5B-170).
+#[test]
+fn a_build_of_the_button_counter_carries_its_game_variable_defaults() {
+    let scratch = tempfile::tempdir().unwrap();
+    let player = player_fixture(scratch.path());
+    let sample =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/button-counter");
+    let project = scratch.path().join("Button Counter");
+    crate::scene_editor::copy_canopy_sample(&sample, &project).unwrap();
+    let destination = scratch.path().join("Out");
+    let built = headless(&project, &destination, false, &player).unwrap();
+    assert_eq!(built.scenes, 2);
+    let manifests: Vec<_> = tree(&destination)
+        .into_iter()
+        .filter(|(path, _)| path.file_name().is_some_and(|name| name == "app.json"))
+        .collect();
+    assert_eq!(
+        manifests.len(),
+        2,
+        "{:?}",
+        manifests.iter().map(|m| &m.0).collect::<Vec<_>>()
+    );
+    for (path, (bytes, _)) in manifests {
+        let manifest: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            manifest["game_variables"],
+            serde_json::json!([{"name":"presses","type":"number","default":0}]),
+            "{}",
+            path.display()
+        );
+        let root = rot_app::ResourceRoot::new(destination.join(path.parent().unwrap())).unwrap();
+        let loaded = rot_app::creation::CreationManifest::load(&root).unwrap();
+        assert_eq!(loaded.game_variables.len(), 1);
+    }
+}

@@ -756,3 +756,84 @@ fn calculations_check_types_arity_and_depth_by_path() {
         )
     );
 }
+
+#[test]
+fn game_variables_read_set_add_and_poll_by_name_without_the_project() {
+    let json = r#"{
+  "events": [
+    {
+      "on": "start",
+      "actions": [
+        { "do": "set_game_variable", "game": "door_open", "value": true },
+        { "do": "add_game_variable", "game": "presses", "value": { "calc": "add", "args": [{ "game": "presses", "type": "number" }, 1] } },
+        { "do": "if", "condition": { "left": { "game": "player", "type": "text" }, "op": "==", "right": "Ana" }, "then": [{ "do": "log", "message": { "game": "door_open", "type": "boolean" } }] }
+      ]
+    },
+    {
+      "on": "game_variable_changed",
+      "game": "presses",
+      "actions": [
+        { "do": "log", "message": "changed" }
+      ]
+    }
+  ]
+}
+"#;
+    // The file saves to the same script, and that text to itself.
+    let saved = VisualScript::parse(json).unwrap().to_json();
+    assert_eq!(VisualScript::parse(&saved).unwrap().to_json(), saved);
+    assert!(saved.contains(r#""message": { "game": "door_open", "type": "boolean" }"#));
+    let lua = compile(json).unwrap();
+    assert_eq!(compile(&saved).unwrap(), lua);
+    assert_eq!(compile(json).unwrap(), lua, "deterministic");
+    assert!(lua.contains("local function game(host, name, kind)"));
+    assert!(lua.contains("host.vars.set(\"door_open\", true)"));
+    assert!(lua.contains("host.vars.set(\"presses\", game(host, \"presses\", \"number\") + "));
+    assert!(lua.contains("(game(host, \"player\", \"string\") == \"Ana\")"));
+    assert!(lua.contains("host.log(text(game(host, \"door_open\", \"boolean\")))"));
+    // The change event polls in on_update, like the button events.
+    assert_eq!(lua.matches("on_update = function").count(), 1);
+    assert!(lua.contains("        if host.vars.changed(\"presses\") then\n"));
+    // A script without Game Variables has no helper.
+    assert!(!compile(r#"{ "events": [] }"#)
+        .unwrap()
+        .contains("local function game("));
+    // Its type is checked where it is used, like a variable's.
+    for (json, expected) in [
+        (
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "wait", "seconds": { "game": "name", "type": "text" } }] }] }"#,
+            "events[0].actions[0].seconds: expected a number, found text",
+        ),
+        (
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "set_game_variable", "game": "aim", "value": [1, 2, 3] }] }] }"#,
+            "events[0].actions[0].value: a Game Variable holds a number, a Boolean or text, found an [x, y, z] vector",
+        ),
+        (
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "add_game_variable", "game": "name", "value": "a" }] }] }"#,
+            "events[0].actions[0].value: expected a number, found text",
+        ),
+        (
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "set_game_variable", "game": "2x", "value": 1 }] }] }"#,
+            "events[0].actions[0].game: \"2x\" is not a valid name",
+        ),
+        (
+            r#"{ "events": [{ "on": "game_variable_changed", "game": "", "actions": [] }] }"#,
+            "events[0].game: \"\" is not a valid name",
+        ),
+        (
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "log", "message": { "game": "a", "type": "vector" } }] }] }"#,
+            "events[0].actions[0].message.type: expected \"number\", \"boolean\" or \"text\"",
+        ),
+        (
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "log", "message": { "game": "a" } }] }] }"#,
+            "events[0].actions[0].message.type: expected \"number\", \"boolean\" or \"text\"",
+        ),
+        (
+            r#"{ "events": [{ "on": "start", "actions": [{ "do": "log", "message": { "game": "a", "type": "number", "var": "b" } }] }] }"#,
+            "events[0].actions[0].message.game: unknown key",
+        ),
+    ] {
+        let message = failure(json);
+        assert!(message.starts_with(expected), "{json}\n{message}");
+    }
+}

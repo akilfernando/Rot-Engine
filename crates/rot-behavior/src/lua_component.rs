@@ -1330,6 +1330,7 @@ fn build_host_table(
     host.raw_set("wind", crate::lua_wind::namespace(lua)?)?;
     host.raw_set("debug", crate::lua_debug_draw::namespace(lua)?)?;
     host.raw_set("nav", crate::lua_nav::namespace(lua)?)?;
+    host.raw_set("vars", crate::game_vars::namespace(lua)?)?;
     host.raw_set("log_path", crate::lua_debug_draw::log_path(lua)?)?;
 
     let get_self = lua.create_function(|lua, ()| {
@@ -4004,6 +4005,7 @@ impl UserData for ObjectHandle {
                     b"SpriteRenderer" => sprites::component(lua, &snapshot, owner, id),
                     b"Tilemap" => tilemap::component(lua, &snapshot, owner, id),
                     b"NavArea" => nav_area::component(lua, &snapshot, owner, id),
+                    b"NavObstacle" => nav_area::obstacle(lua, &snapshot, owner, id),
                     b"Water" => water::component(lua, &snapshot, owner, id),
                     b"TwoBoneIk" => two_bone_ik::component(lua, &snapshot, owner, id),
                     b"Vehicle" => vehicle::component(lua, &snapshot, owner, id),

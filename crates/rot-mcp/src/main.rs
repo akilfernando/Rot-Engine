@@ -8,6 +8,7 @@ mod component_tools;
 mod descriptions;
 mod discovered;
 mod export_tools;
+mod game_variable_tools;
 mod hierarchy_tools;
 mod hud_tools;
 mod lighting_tools;
@@ -734,6 +735,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if player_view_tools::supported(name) {
         return player_view_tools::valid(name, arguments);
+    }
+    if game_variable_tools::supported(name) {
+        return game_variable_tools::valid(arguments);
     }
     if sorting_layer_tools::supported(name) {
         return sorting_layer_tools::valid(arguments);
@@ -1664,6 +1668,7 @@ fn tools() -> Value {
     tools.extend(player_view_tools::list());
     tools.extend(localization_tools::list());
     tools.extend(sorting_layer_tools::list());
+    tools.extend(game_variable_tools::list());
     tools.extend(animation_tools::list());
     tools.push(timeline_tools::definition());
     tools.extend(music_tools::list());
@@ -3601,6 +3606,7 @@ mod tests {
                 "project_localization_inspect",
                 "project_localization_edit",
                 "project_sorting_layers_set",
+                "project_game_variables_set",
                 "scene_animation_set",
                 "scene_timeline_shot_inspect",
                 "project_music_list",

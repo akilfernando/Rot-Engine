@@ -1967,6 +1967,7 @@ impl Engine {
                     Component::NavAgent(_)
                     | Component::NavLink(_)
                     | Component::NavArea(_)
+                    | Component::NavObstacle(_)
                     | Component::TwoBoneIk(_)
                     | Component::AiController(_)
                     | Component::NetSync(_)
@@ -5605,8 +5606,10 @@ impl Engine {
             .component_world
             .as_mut()
             .expect("component world checked above");
+        let mut nav_warning = None;
         if let Some(nav) = staged_nav {
             world_mut.nav = nav;
+            nav_warning = world_mut.nav.warning.take();
         }
         world_mut.nav.adopt(nav_queries.take_baked());
         world_mut.ai.commit(staged_ai);
@@ -5899,6 +5902,7 @@ impl Engine {
         if advance {
             runtime.tick = next;
             runtime.scene_flow.advance(dt);
+            runtime.scene_flow.begin_game_var_tick();
             runtime.last_step_commit_revision = Some(commit_revision);
         }
         if let Some(mut view) = net_view {
@@ -5994,6 +5998,9 @@ impl Engine {
         if !net_warnings.is_empty() {
             let warnings = runtime.scene_flow.net.new_warnings(&net_warnings);
             crate::net_spawn::log_warnings(&mut runtime.script_logs, warnings);
+        }
+        if let Some(warning) = nav_warning {
+            crate::net_spawn::log_warnings(&mut runtime.script_logs, vec![warning]);
         }
         if let Some(modules) = &mut modules {
             if use_batch && !force_resync && !topology_changed {

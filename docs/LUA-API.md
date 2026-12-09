@@ -268,6 +268,9 @@ language server knows, and turns off the libraries a Script cannot use, such as
 
 ### Input, objects and audio
 
+The editor steps for actions, bindings and rebinding are on the
+[Set up input](guide/input.md) page.
+
 | Signature | Behavior and limits |
 | --- | --- |
 | `host.ui` | Read-only namespace for Canvas focus and menus. |
@@ -349,6 +352,7 @@ fresh session.
 | `host.wind` | Read-only namespace for the scene's Wind while the game runs. See [Wind](#wind). |
 | `host.debug` | Read-only namespace for drawing lines, shapes and labels to see what a script is doing. See [Debug drawing](#debug-drawing). |
 | `host.globals` | A shared Lua table for this Play session. Its values survive scene loads. Store plain nested tables, finite numbers, strings, or booleans with number, string, or Boolean keys. |
+| `host.vars` | Read-only namespace for the project's Game Variables, shared with Visual Scripts. See [Game Variables](#game-variables). |
 | `host.set_time_scale(scale)` | Stages a finite, nonnegative value. A value of 1 is normal. A value of 0 freezes updates, physics and animation while Canvas input and unscaled waits still run. |
 | `host.time_scale()` | Returns the committed time scale. A new value applies from the next tick. |
 | `host.set_shake_scale(scale)` | Stages the player's camera shake setting, a number from 0 to 1 that multiplies every `Camera:shake`; 0 turns shake off. It is saved with the player's other settings and applies from the next tick. Other values raise an error. |
@@ -361,6 +365,26 @@ at the end of a successful callback pass. The final load or reload in that
 pass wins. Quit takes priority. Object handles and coroutines belong to
 their scene. Keep shared scores and other plain data in `host.globals`.
 A global table can have up to 65,536 total entries and 8 MiB of string data.
+
+### Game Variables
+
+Game Variables are the project's named, typed values: Project Settings →
+Game Variables lists each with a name, a type (number, Boolean or text) and
+a default, and an AI app sets the list with `project_game_variables_set`.
+Every Lua script and Visual Script reads and sets the same values. They keep
+their values across scene loads and are back at their defaults whenever
+Play starts or the built game launches. Unlike `host.globals`, a variable's
+name and type are fixed by the project, so a Visual Script can read it and a
+mistake names the variable.
+
+| Signature | Behavior |
+| --- | --- |
+| `host.vars.get(name)` | The variable's value: a number, `true` or `false`, or a string. It counts a set earlier in the same callback pass. |
+| `host.vars.set(name, value)` | Stage a value of the variable's type. When several scripts set one variable in a tick, the last set wins. It commits with the pass. A value of another type errors with, for example, `Game Variable "lives" is a number, not text`. |
+| `host.vars.changed(name)` | `true` during the tick after a commit that changed the value, then `false`. Setting the value it already has is not a change. |
+
+An unknown name errors with `Game Variable "score" does not exist`. A
+callback pass that fails commits none of its sets.
 
 ### Save data
 
@@ -605,7 +629,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -692,6 +716,9 @@ Unknown bus names and invalid values raise a Lua error. Mixer changes commit
 only when the callback pass succeeds.
 
 ### Localization
+
+The editor steps for the table, languages and fonts are on the
+[Translate the game](guide/localization.md) page.
 
 Keep the strings in `strings.csv` at the project root: a `key` column and
 one column per language, such as `key,en,fr`. Play and a built game load it
@@ -1424,6 +1451,31 @@ the agent reports `"unreachable"`. Every agent sees every area: there is no
 per-agent list of areas to ignore. The
 [slow ground sample](../examples/content/navigation/slow-ground.scene.json)
 uses `host.nav.reachable` and `host.nav.path` to pick the nearer goal.
+
+### Navigation Obstacles
+
+Use `host.find("gate"):component("NavObstacle")` to turn a Navigation
+Obstacle on or off during Play, like setting `enabled` on Unity's
+`NavMeshObstacle` with carving on. A change lasts for the Play session, and
+agents walk on the changed ground from the same tick. To move an obstacle,
+move its object: from the next tick the ground follows, once any part of it
+has moved further than its Move Threshold since the ground was last updated.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `NavObstacle.enabled` | Whether the obstacle removes ground. Reads include a change made earlier in the same tick. Read only; use `set_enabled`. |
+| `NavObstacle:set_enabled(enabled)` | Turns the obstacle on or off. |
+
+When obstacles change, a walking agent finds a new route only when its way
+ahead no longer passes, when it uses a Navigation Link, or when ground an
+obstacle left lies near its way ahead, so it can take the shorter way; other
+agents keep their path. An agent that reported `"unreachable"` and still has
+a destination tries again when an obstacle opens ground. At most 16 agents
+find a new route each tick, in scene order. Queries see the obstacles too.
+At most 32 obstacles apply at once; the rest are left out with one Console
+warning. In the
+[sliding gate sample](../examples/content/navigation/sliding-gate.scene.json)
+a Timeline slides the gate and the walker goes round it.
 
 ### AI Controller and Lua navigation
 

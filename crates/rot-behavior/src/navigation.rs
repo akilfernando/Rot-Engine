@@ -30,7 +30,8 @@ mod query;
 #[path = "navigation_areas.rs"]
 mod areas;
 pub(crate) use areas::{
-    apply_commands as apply_area_commands, area_boxes, AreaCommand, AreaStates, NavAreaSlot,
+    apply_commands as apply_area_commands, area_boxes, obstacle_owners, AreaCommand, AreaStates,
+    NavAreaSlot,
 };
 use areas::{AreaBox, AreaCache, REPLAN_PER_TICK};
 #[cfg(test)]
@@ -218,24 +219,55 @@ impl NavGrid {
 
     /// Number every connected stretch of walkable ground, so a goal on
     /// another stretch is known to be unreachable without a search.
+    ///
+    /// The same steps as [`Self::neighbours`], written out over cell
+    /// indices: this runs on the whole grid each time areas or obstacles
+    /// change.
     fn label_regions(&mut self) {
-        let mut regions = vec![0; self.heights.len()];
+        let (width, depth) = (self.width, self.depth);
+        let heights = &self.heights;
+        let straight = self.climb * self.cell + 1e-6;
+        let diagonal = self.climb * (self.cell * 2.0_f64.sqrt()) + 1e-6;
+        // Whether two cells, the first walkable, can be stepped between.
+        let step = |from: f32, to: usize, limit: f64| {
+            let to = heights[to];
+            !to.is_nan() && (f64::from(from) - f64::from(to)).abs() <= limit
+        };
+        let mut regions = vec![0; heights.len()];
         let mut next = 0;
         let mut stack = Vec::new();
         for start in 0..regions.len() {
-            if regions[start] != 0 || self.heights[start].is_nan() {
+            if regions[start] != 0 || heights[start].is_nan() {
                 continue;
             }
             next += 1;
             regions[start] = next;
             stack.push(start);
             while let Some(index) = stack.pop() {
-                let cell = (index % self.width, index / self.width);
-                for (neighbour, _) in self.neighbours(cell) {
-                    let at = neighbour.1 * self.width + neighbour.0;
+                let here = heights[index];
+                let (x, z) = (index % width, index / width);
+                let west = (x > 0).then(|| index - 1);
+                let east = (x + 1 < width).then(|| index + 1);
+                let south = (z > 0).then(|| index - width);
+                let north = (z + 1 < depth).then(|| index + width);
+                let open = |side: Option<usize>| side.filter(|&at| step(here, at, straight));
+                let sides = [open(west), open(east), open(south), open(north)];
+                let mut visit = |at: usize| {
                     if regions[at] == 0 {
                         regions[at] = next;
                         stack.push(at);
+                    }
+                };
+                for at in sides.into_iter().flatten() {
+                    visit(at);
+                }
+                // A diagonal may not cut the corner of a blocked cell.
+                for (across, along) in [(0, 2), (0, 3), (1, 2), (1, 3)] {
+                    if let (Some(a), Some(b)) = (sides[across], sides[along]) {
+                        let corner = a + b - index;
+                        if step(here, corner, diagonal) {
+                            visit(corner);
+                        }
                     }
                 }
             }
@@ -783,6 +815,11 @@ impl NavAgentState {
             .is_some_and(|route| route.is_crossing())
     }
 
+    /// Whether a Navigation Link is still ahead on the route.
+    fn has_links(&self) -> bool {
+        self.linked.as_ref().is_some_and(|route| route.has_links())
+    }
+
     fn set_route(&mut self, route: NavRoute) {
         self.clear_route();
         match route {
@@ -899,6 +936,18 @@ impl NavAgentSlot {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static REPLANNED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The agents that found their route again after an area or obstacle
+/// change since the last call, in order.
+#[cfg(test)]
+pub(crate) fn take_replanned() -> Vec<String> {
+    REPLANNED.with(|replanned| std::mem::take(&mut *replanned.borrow_mut()))
+}
+
 /// A controller request carries a token so that a script's result cannot satisfy a transition.
 pub(crate) type ControllerCommand = (usize, NavCommand, NonZeroU64);
 
@@ -927,6 +976,10 @@ pub(crate) struct NavRuntime {
     pub(crate) area_cache: AreaCache,
     /// Agents still to find their route again after an area changed.
     pub(crate) replan: std::collections::VecDeque<String>,
+    /// Whether this Play has warned that obstacles were left out.
+    pub(crate) obstacles_warned: bool,
+    /// A Console warning from the last tick, taken when it commits.
+    pub(crate) warning: Option<String>,
 }
 
 /// What one tick of navigation reads.
@@ -971,14 +1024,10 @@ impl NavTick<'_> {
         }
         .to_array()
     }
-
-    fn skipped(&self) -> Vec<bool> {
-        skipped(self.agents.iter().map(|slot| slot.owner), self.parents)
-    }
 }
 
-/// Objects whose colliders are not obstacles: the owners of Nav Agents and
-/// their children.
+/// Objects whose colliders are not ground or walls: the owners of Nav
+/// Agents and Navigation Obstacles, and their children.
 pub(crate) fn skipped(
     owners: impl IntoIterator<Item = usize>,
     parents: &[Option<usize>],
@@ -1027,7 +1076,15 @@ impl NavRuntime {
             return Some(Arc::clone(grid));
         }
         let physics = tick.physics?;
-        let mut grid = NavGrid::bake_from(physics, &tick.skipped(), agent, None)?;
+        let slots = self.area_cache.slots(tick.scene);
+        let skip = skipped(
+            tick.agents
+                .iter()
+                .map(|slot| slot.owner)
+                .chain(areas::obstacle_owners(&slots)),
+            tick.parents,
+        );
+        let mut grid = NavGrid::bake_from(physics, &skip, agent, None)?;
         grid.apply_areas(&self.areas);
         let links = NavLinkSlot::collect(tick.scene, tick.world_matrices, object_enabled);
         grid.bind_links(&links);
@@ -1159,23 +1216,30 @@ impl NavRuntime {
             areas::apply_commands(&mut states, area_commands);
             area_states = Some(Arc::new(states));
         }
-        let reshaped = (!slots.is_empty() || !self.areas.is_empty())
-            .then(|| {
-                areas::area_boxes(
-                    &slots,
-                    area_states.as_deref().unwrap_or(&self.area_states),
-                    tick.world_matrices,
-                    &object_enabled,
-                )
-            })
-            .filter(|boxes| **boxes != *self.areas);
+        // Obstacles keep where they were applied until they move past their
+        // threshold.
+        let mut cut = false;
+        let reshaped = if slots.is_empty() && self.areas.is_empty() {
+            areas::Change::None
+        } else {
+            let (placed, left_out) = areas::area_boxes_counted(
+                &slots,
+                area_states.as_deref().unwrap_or(&self.area_states),
+                tick.world_matrices,
+                &object_enabled,
+            );
+            cut = left_out;
+            areas::change(&self.areas, placed)
+        };
+        let warn = cut && !self.obstacles_warned;
         if self.moving == 0
             && self.pending.is_empty()
             && commands.is_empty()
             && tick.controller_commands.is_empty()
             && area_states.is_none()
-            && reshaped.is_none()
+            && reshaped == areas::Change::None
             && self.replan.is_empty()
+            && !warn
         {
             return None;
         }
@@ -1183,18 +1247,34 @@ impl NavRuntime {
         if let Some(states) = area_states {
             next.area_states = states;
         }
-        if let Some(boxes) = reshaped {
-            let links = NavLinkSlot::collect(tick.scene, tick.world_matrices, &object_enabled);
-            let moving = tick
-                .agents
-                .iter()
-                .filter(|slot| {
-                    self.states
-                        .get(&slot.id)
-                        .is_some_and(|state| state.status == NavStatus::Moving)
-                })
-                .map(|slot| slot.id.clone());
-            next.reshape(boxes, &links, moving);
+        if warn {
+            next.obstacles_warned = true;
+            next.warning = Some(format!(
+                "More than {} Navigation Obstacles are enabled; agents go round the first {} in scene order and ignore the rest.",
+                areas::MAX_OBSTACLES,
+                areas::MAX_OBSTACLES
+            ));
+        }
+        match reshaped {
+            areas::Change::None => {}
+            areas::Change::Areas(boxes) => {
+                let links = NavLinkSlot::collect(tick.scene, tick.world_matrices, &object_enabled);
+                let moving = tick
+                    .agents
+                    .iter()
+                    .filter(|slot| {
+                        self.states
+                            .get(&slot.id)
+                            .is_some_and(|state| state.status == NavStatus::Moving)
+                    })
+                    .map(|slot| slot.id.clone());
+                next.reshape(boxes, &links, moving);
+            }
+            areas::Change::Obstacles { applied, left } => {
+                let links = NavLinkSlot::collect(tick.scene, tick.world_matrices, &object_enabled);
+                next.reshape(applied, &links, std::iter::empty());
+                next.queue_after_obstacles(tick.agents, tick.world_matrices, &left);
+            }
         }
         let pending = std::mem::take(&mut next.pending);
         let mut states = (*next.states).clone();
@@ -1223,8 +1303,9 @@ impl NavRuntime {
                 &object_enabled,
             );
         }
-        // After an area change, moving agents find their route again, a few
-        // each tick.
+        // After an area or obstacle change, the agents queued find their
+        // route again, a few each tick. An Unreachable one is queued only
+        // when an obstacle opened ground.
         for _ in 0..REPLAN_PER_TICK {
             let Some(id) = next.replan.pop_front() else {
                 break;
@@ -1237,7 +1318,7 @@ impl NavRuntime {
             };
             let Some(goal) = state
                 .destination
-                .filter(|_| state.status == NavStatus::Moving)
+                .filter(|_| matches!(state.status, NavStatus::Moving | NavStatus::Unreachable))
             else {
                 continue;
             };
@@ -1245,6 +1326,8 @@ impl NavRuntime {
                 command: NavCommand::Destination(goal),
                 token: state.controller_request,
             };
+            #[cfg(test)]
+            REPLANNED.with(|replanned| replanned.borrow_mut().push(id.clone()));
             next.apply_command(tick, slot, staged, state, request, &object_enabled);
         }
         // Every agent that others keep clear of: where it is, its radius and

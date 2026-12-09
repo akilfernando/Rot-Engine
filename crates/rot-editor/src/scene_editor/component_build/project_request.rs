@@ -68,6 +68,7 @@ impl BuildStartup {
                 let input = observation.observed.input_settings()?;
                 let audio = observation.observed.audio_settings()?;
                 let physics = observation.observed.physics_settings()?;
+                let game_variables = observation.observed.game_variables()?;
                 let request = BuildRequest::capture(source, assets).and_then(|mut request| {
                     request.project_root = observation.observed.project_root().to_owned();
                     request.game_name = observation
@@ -79,6 +80,7 @@ impl BuildStartup {
                     request.input = input;
                     request.audio = audio.clone();
                     request.physics = physics.clone();
+                    request.game_variables.clone_from(&game_variables);
                     request.strings = observation
                         .observed
                         .string_table()
@@ -92,6 +94,7 @@ impl BuildStartup {
                         target.input = input;
                         target.audio = audio.clone();
                         target.physics = physics.clone();
+                        target.game_variables.clone_from(&game_variables);
                         target.strings.clone_from(&request.strings);
                         let route = StartupTransition::new(
                             source.scene().id.clone(),
@@ -130,6 +133,7 @@ impl BuildStartup {
                                 extra.input = input;
                                 extra.audio = audio.clone();
                                 extra.physics = physics.clone();
+                                extra.game_variables.clone_from(&game_variables);
                                 extra.run_lifecycle = false;
                                 requests.push((format!("scenes/{index}"), extra));
                             }

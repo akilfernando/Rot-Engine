@@ -338,6 +338,7 @@ fn run_verified(
             meshes,
             sound_durations,
             physics: Arc::new(manifest.physics),
+            game_variables: manifest.game_variables.into(),
         },
         cancel,
     ))

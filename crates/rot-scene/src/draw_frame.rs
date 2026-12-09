@@ -1392,6 +1392,7 @@ impl ComponentDrawPlan {
                     | Component::NavAgent(_)
                     | Component::NavLink(_)
                     | Component::NavArea(_)
+                    | Component::NavObstacle(_)
                     | Component::TwoBoneIk(_)
                     | Component::Vehicle(_)
                     | Component::AiController(_)

@@ -451,7 +451,7 @@ Navigation and AI,Use different agent sizes in one level,Agent Types,Supported A
 Navigation and AI,Know when an agent arrives or cannot reach its goal,NavMeshAgent.pathStatus,AI Move To On Success and On Fail,common,done,"NavAgent.status: arrived, unreachable"
 Navigation and AI,Make agents step around each other,Obstacle Avoidance,RVO Avoidance and Detour Crowd,common,done,Avoid Other Agents
 Navigation and AI,Jump or cross a gap between two points,NavMesh Link,Nav Link Proxy,common,done,Navigation Link; Bridge Delivery
-Navigation and AI,Avoid or carve around moving obstacles,NavMesh Obstacle,Dynamic Obstacle and Nav Modifier,common,none,follow-ups: moving obstacles left out
+Navigation and AI,Avoid or carve around moving obstacles,NavMesh Obstacle,Dynamic Obstacle and Nav Modifier,common,done,Navigation Obstacle box or cylinder re-routes agents (P5B-169); 8 always moving cost about 3 ms a tick
 Navigation and AI,Walk on floors under roofs and across bridges,NavMesh Surface (multi-level),Recast NavMesh (multi-level),common,none,follow-ups: needs stacked ground
 Navigation and AI,Make some ground cost more or forbid it,NavMesh Areas and costs,Nav Area and Nav Modifier Volume,common,done,Navigation Area: a box with Cost 0.1 to 100 or Blocked; every agent sees every area (P5B-146)
 Navigation and AI,Ask for a path or the nearest walkable point from script,NavMesh.CalculatePath and SamplePosition,Find Path To Location and Project Point,common,done,"host.nav.path, nearest and reachable; scene_nav_path through MCP (P5B-146)"
@@ -535,7 +535,7 @@ AI workflow,Let an AI start a build,,,common,none,No MCP build tool
 AI workflow,Chat with an assistant inside the editor,Unity AI Assistant,,common,partial,"Window → Agent hosts Codex and Claude Code (pilot, P5B-AGENT-PANEL); no source diffs yet"
 AI workflow,"Generate textures, sprites or sounds with AI",Unity AI Generators,,advanced,none,
 Documentation,Follow a getting-started guide to a first project,Unity Learn,Quick Start guides,common,done,docs/guide/getting-started.md
-Documentation,Read a manual page for each editor workflow,Unity Manual,Unreal Engine documentation,common,partial,23 guide pages; none for localization or input actions (P5B-131)
+Documentation,Read a manual page for each editor workflow,Unity Manual,Unreal Engine documentation,common,done,"25 guide pages, with input and localization (P5B-173); their steps were checked against source only"
 Documentation,Look up every scripting function,Scripting API reference,Blueprint and C++ API reference,common,done,docs/LUA-API.md
 Documentation,Look up each component's settings,Manual component reference,,common,done,"docs/guide/components.md, generated from the catalog and checked by a test (P5B-131)"
 Documentation,Open the docs from the editor's Help menu,Help > Unity Manual,Help > Documentation,common,done,Help → Documentation opens the guide on GitHub (component_commands.rs)
@@ -610,7 +610,7 @@ Visual scripting,React to triggers and collisions,On Trigger Enter,On Component 
 Visual scripting,React to the player pressing a button,On Input System Event Button,Enhanced Input Action event,common,done,On Button Pressed and On Button Released name an input action (P5B-144)
 Visual scripting,"Move, rotate and switch objects on and off",Transform and SetActive nodes,Set Actor Location and Set Visibility,common,done,"Move, Rotate and Set Enabled actions"
 Visual scripting,Keep variables on an object,Object Variables,Blueprint Variables,common,done,Per-attachment values in the Script section
-Visual scripting,Share variables across a scene or the game,Scene and Application Variables,Game Instance variables,common,none,Game Variables were briefed in P5B-144 and not built; design in follow-ups
+Visual scripting,Share variables across a scene or the game,Scene and Application Variables,Game Instance variables,common,done,"Game Variables: a project list of numbers, Booleans and text for Visual Script and Lua (P5B-170)"
 Visual scripting,Branch on a condition,If,Branch,common,done,
 Visual scripting,Wait before the next action,Wait For Seconds,Delay,common,done,
 Visual scripting,Loop over objects or a count,For Each Loop and For Loop,For Each Loop and For Loop,common,done,"For Each Tagged Object, Repeat with Index, While; 10,000 steps a tick at most (P5B-144)"

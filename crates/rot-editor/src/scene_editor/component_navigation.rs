@@ -2,7 +2,7 @@
 use super::component_field;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
-use rot_scene::navigation::{NavAgent, NavArea, NavLink};
+use rot_scene::navigation::{NavAgent, NavArea, NavLink, NavObstacle, ObstacleShape};
 
 pub(in crate::scene_editor) fn agent_fields(ui: &mut egui::Ui, value: &mut NavAgent) {
     for (label, field, speed, range) in [
@@ -172,6 +172,92 @@ pub(in crate::scene_editor) fn binding_warnings(
             ),
         );
     }
+}
+
+/// A Navigation Obstacle: its shape and size, and how far it moves before
+/// the ground is updated.
+pub(in crate::scene_editor) fn obstacle_fields(ui: &mut egui::Ui, obstacle: &mut NavObstacle) {
+    use crate::scene_editor::combo_focus::ComboFocus;
+    use crate::scene_editor::component_inspector::vector;
+    ui_kit::property_row_with_label(ui, Text::ComponentColliderShape.plain(), |ui, label_id| {
+        let salt = "nav-obstacle-shape";
+        let focus = ComboFocus::capture(ui, salt);
+        let mut chosen = false;
+        let name = |shape| match shape {
+            ObstacleShape::Box => Text::ComponentBox,
+            ObstacleShape::Cylinder => Text::NavObstacleCylinder,
+        };
+        let response = egui::ComboBox::from_id_salt(salt)
+            .selected_text(name(obstacle.shape).plain())
+            .width(ui.available_width())
+            .truncate()
+            .show_ui(ui, |ui| {
+                for shape in [ObstacleShape::Box, ObstacleShape::Cylinder] {
+                    if ui
+                        .selectable_value(&mut obstacle.shape, shape, name(shape).plain())
+                        .clicked()
+                    {
+                        chosen = true;
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .labelled_by(label_id)
+            .on_hover_text(Text::NavObstacleHelp.plain());
+        focus.restore(ui, &response, chosen);
+        if chosen {
+            component_field::note(ui, Text::ComponentColliderShape);
+        }
+    });
+    vector(
+        ui,
+        Text::NavAreaCenter,
+        &mut obstacle.center,
+        0.05,
+        -NavObstacle::MAX_SIZE..=NavObstacle::MAX_SIZE,
+    );
+    fn number(
+        ui: &mut egui::Ui,
+        label: Text,
+        value: &mut f32,
+        speed: f64,
+        range: std::ops::RangeInclusive<f32>,
+        hint: Text,
+    ) {
+        ui_kit::property_row_with_label(ui, label.plain(), |ui, id| {
+            component_field::number(ui, value, label, speed, range)
+                .labelled_by(id)
+                .on_hover_text(hint.plain());
+        });
+    }
+    match obstacle.shape {
+        ObstacleShape::Box => {
+            vector(
+                ui,
+                Text::ComponentSize,
+                &mut obstacle.size,
+                0.05,
+                0.01..=NavObstacle::MAX_SIZE,
+            );
+        }
+        ObstacleShape::Cylinder => {
+            for (label, value) in [
+                (Text::ComponentRadius, &mut obstacle.radius),
+                (Text::ComponentHeight, &mut obstacle.height),
+            ] {
+                number(ui, label, value, 0.05, 0.01..=NavObstacle::MAX_SIZE, label);
+            }
+        }
+    }
+    number(
+        ui,
+        Text::NavObstacleMoveThreshold,
+        &mut obstacle.move_threshold,
+        0.01,
+        0.0..=NavObstacle::MAX_MOVE_THRESHOLD,
+        Text::NavObstacleMoveThresholdHelp,
+    );
 }
 
 pub(in crate::scene_editor) fn area_fields(ui: &mut egui::Ui, area: &mut NavArea) {
