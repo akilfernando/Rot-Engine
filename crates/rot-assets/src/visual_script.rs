@@ -13,6 +13,11 @@ use std::fmt::Write as _;
 #[path = "visual_script_calc.rs"]
 mod calc;
 pub use calc::{sentence, Calc, CalcOp, Shape, MAX_CALC_DEPTH};
+#[path = "visual_script_property.rs"]
+mod property;
+pub use property::{
+    component_property, properties_of, property_components, ComponentProperty, COMPONENT_PROPERTIES,
+};
 
 pub const EXTENSION: &str = ".vscript";
 /// A Target spelling that cannot be a declared variable name.

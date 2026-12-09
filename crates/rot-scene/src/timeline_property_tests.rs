@@ -505,3 +505,35 @@ fn the_game_view_preview_draws_keyed_values_and_leaves_the_scene_alone() {
     assert!((light(&mut preview, 3.0) - 1.5).abs() < 1e-5);
     assert_eq!(scene, before);
 }
+
+/// Every property a Visual Script reads and sets names a catalog field of
+/// the matching kind, and holds a number to the catalog's range.
+#[test]
+fn visual_script_component_properties_match_the_component_catalog() {
+    use rot_assets::visual_script::{VariableType, COMPONENT_PROPERTIES};
+    for row in COMPONENT_PROPERTIES {
+        let at = format!("{}.{}", row.component, row.field);
+        let entry = catalog_entry(row.component, row.field)
+            .unwrap_or_else(|| panic!("{at} is in the catalog"));
+        let kind = entry["kind"].as_str().unwrap();
+        let fits = match row.ty {
+            VariableType::Number => kind == "number",
+            VariableType::Boolean => kind == "boolean",
+            VariableType::Text => kind == "string",
+            VariableType::Vector => matches!(kind, "RGB" | "RGBA"),
+            _ => false,
+        };
+        assert!(fits, "{at}: {:?} for catalog kind {kind}", row.ty);
+        let range = entry["range"].as_str().and_then(numeric_range);
+        let held = row.range.map(|(low, high)| (low as f32, high as f32));
+        match row.ty {
+            VariableType::Number | VariableType::Vector => assert_eq!(held, range, "{at}: range"),
+            _ => assert_eq!(row.range, None, "{at}: no range"),
+        }
+        // Play changes the field the way a script's setter does, except text.
+        assert!(
+            PLAYED_FIELDS.contains(&(row.component, row.field)) || row.ty == VariableType::Text,
+            "{at} is not changed by Play"
+        );
+    }
+}
