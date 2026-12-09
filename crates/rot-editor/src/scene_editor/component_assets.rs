@@ -37,11 +37,25 @@ enum ContextAction {
     CreateScript(PathBuf, ScriptTemplate),
     CreateMaterial(PathBuf),
     CreateAnimationClip(PathBuf),
-    OpenScript { id: String, source: PathBuf },
+    OpenScript {
+        id: String,
+        source: PathBuf,
+    },
+    /// Create Prefab Variant on a prefab: its asset ID and file.
+    CreatePrefabVariant {
+        id: String,
+        source: String,
+    },
     Rename(PathBuf),
-    Move { id: String, source: PathBuf },
+    Move {
+        id: String,
+        source: PathBuf,
+    },
     Delete(PathBuf),
-    FindUses { id: String, source: String },
+    FindUses {
+        id: String,
+        source: String,
+    },
 }
 
 #[cfg(target_os = "linux")]
@@ -59,6 +73,12 @@ enum FileDialog {
     },
     AnimationClip {
         parent: PathBuf,
+        name: String,
+    },
+    /// The name of a new Prefab Variant of `base`, whose file is `source`.
+    PrefabVariant {
+        base: String,
+        source: String,
         name: String,
     },
     Folder {
@@ -280,6 +300,8 @@ pub(in crate::scene_editor) struct Browser {
     reveal_focus: Option<String>,
     edit_material: Option<String>,
     pub(super) open_prefab: Option<String>,
+    /// A Prefab Variant to create: the base's asset ID and the typed name.
+    pub(super) create_variant: Option<(String, String)>,
     /// The asset ID and file of a Visual Script to open in its editor.
     edit_visual_script: Option<(String, String)>,
     pub(super) issues: BTreeMap<String, ImportIssue>,
@@ -327,6 +349,7 @@ impl Default for Browser {
             reveal_focus: None,
             edit_material: None,
             open_prefab: None,
+            create_variant: None,
             edit_visual_script: None,
             issues: BTreeMap::new(),
             size: 64.0,
@@ -621,6 +644,7 @@ impl Browser {
                     Script(PathBuf, ScriptTemplate),
                     Material(PathBuf),
                     AnimationClip(PathBuf),
+                    PrefabVariant(String),
                 }
                 let name_format = match &dialog {
                     FileDialog::Script {
@@ -631,6 +655,9 @@ impl Browser {
                     }
                     FileDialog::AnimationClip { parent, .. } => {
                         Some(NameFormat::AnimationClip(parent.clone()))
+                    }
+                    FileDialog::PrefabVariant { source, .. } => {
+                        Some(NameFormat::PrefabVariant(source.clone()))
                     }
                     _ => None,
                 };
@@ -659,6 +686,11 @@ impl Browser {
                     ),
                     FileDialog::AnimationClip { name, .. } => (
                         Text::AssetCreateAnimationClip.plain(),
+                        Text::ComponentCreate.plain(),
+                        Some(name),
+                    ),
+                    FileDialog::PrefabVariant { name, .. } => (
+                        Text::PrefabVariantHeading.plain(),
                         Text::ComponentCreate.plain(),
                         Some(name),
                     ),
@@ -726,6 +758,20 @@ impl Browser {
                                 }
                             }
                         }
+                        Some(NameFormat::PrefabVariant(source)) => {
+                            match super::prefab_variants::variant_source(&source, name) {
+                                Ok(path) => {
+                                    ui.label(path);
+                                    true
+                                }
+                                Err(error) => {
+                                    if !name.trim().is_empty() {
+                                        ui.colored_label(ui.visuals().error_fg_color, error);
+                                    }
+                                    false
+                                }
+                            }
+                        }
                         Some(NameFormat::Material(parent)) => match material_filename(name) {
                             Ok(filename) => {
                                 ui.label(parent.join(filename).display().to_string());
@@ -772,6 +818,12 @@ impl Browser {
             return None;
         }
         let action = match dialog {
+            // A prefab file is written beside the prefab library, not by
+            // the import worker.
+            FileDialog::PrefabVariant { base, name, .. } => {
+                self.create_variant = Some((base, name.trim().to_owned()));
+                return None;
+            }
             FileDialog::Script {
                 parent,
                 name,
@@ -1807,6 +1859,18 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
         Some(ContextAction::File(FileAction::RestoreMissingSource {
             id: row.id.clone(),
         }))
+    } else if row.kind == "Prefab"
+        && ui
+            .add_enabled(
+                row.status == AssetStatus::Ready,
+                egui::Button::new(Text::PrefabVariantCommand.plain()),
+            )
+            .clicked()
+    {
+        Some(ContextAction::CreatePrefabVariant {
+            id: row.id.clone(),
+            source: row.source.clone(),
+        })
     } else if row.registered
         && is_script_row(row.kind)
         && ui
@@ -2139,6 +2203,16 @@ impl ComponentWorkspace {
             }
             Some(ContextAction::CreateAnimationClip(parent)) => {
                 self.asset_browser.open_new_animation_clip(parent);
+                ctx.request_repaint();
+            }
+            Some(ContextAction::CreatePrefabVariant { id, source }) => {
+                let name = super::prefab_variants::default_variant_name(&source);
+                self.asset_browser
+                    .start_file_dialog(FileDialog::PrefabVariant {
+                        base: id,
+                        source,
+                        name,
+                    });
                 ctx.request_repaint();
             }
             Some(ContextAction::OpenScript { id, source }) => {
