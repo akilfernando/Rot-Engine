@@ -138,7 +138,7 @@ Cameras,not verified,Follow camera look was not turned by input in a built game 
 "Terrain, foliage, water",flaw,"Undo history has no cap and a terrain stroke entry holds the file twice (about 0.9 MB at 257 × 257 with layers, computed not measured)",P5B-103,small,open
 "Terrain, foliage, water",not verified,Terrain undo with a real AI client,P5B-103,small,open
 "Terrain, foliage, water",left out,"Resizing or resampling a terrain, and terrain settings in the Inspector",P5B-103,package,open
-Prefabs,left out,Prefab variants,P5B-104,package,open
+Prefabs,left out,Prefab variants,P5B-104,package,done
 Prefabs,left out,"Apply from inside Prefab Mode, and scene overrides on an inner prefab beyond an ordinary part's",P5B-104,package,open
 Prefabs,flaw,A prefab two levels up that becomes too deep after an inner edit is not caught at save; it surfaces later as a refresh error,P5B-104,small,done
 Prefabs,flaw,A build with a missing inner prefab goes ahead with the saved objects and only a Console warning,P5B-104,small,done
