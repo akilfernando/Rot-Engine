@@ -881,6 +881,7 @@ impl RuntimeUi {
                     .context
                     .clone()
                     .ok_or("Native UI context unavailable")?;
+                self.clear_play_start();
                 self.reset_source(&ctx, source, generation, assets)?
             }
             Operation::Stop => {

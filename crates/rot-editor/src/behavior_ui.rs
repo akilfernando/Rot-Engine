@@ -4,11 +4,13 @@ mod clip_cache;
 mod command_catalog;
 mod hud_activation;
 mod input_recording;
+mod play_start;
 use crate::strings::Text;
 #[cfg(test)]
 use command_catalog::{command_claim, command_clicked, command_field_focus, command_key};
 pub(crate) use input_recording::RecordingArm;
 use input_recording::{InputRecording, RecordingSettings};
+pub(crate) use play_start::PlayStart;
 mod runtime_commands;
 mod runtime_debug;
 mod runtime_input;
@@ -2261,6 +2263,9 @@ pub(super) struct RuntimeUi {
     synced_revision: Option<u64>,
     /// A Play, Pause or Step shortcut waiting for the next toolbar frame.
     shortcut: Option<PlayShortcut>,
+    /// Play From Scene View: queued, then kept for restarts until Stop.
+    play_start_request: Option<play_start::PlayStart>,
+    play_start: Option<play_start::PlayStart>,
 }
 /// Play-mode shortcuts (Ctrl+P, Ctrl+Shift+P, Ctrl+Alt+P), as in Unity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2952,7 +2957,11 @@ impl RuntimeUi {
                 let scene = session.scene();
                 let (resolved, project_sources) =
                     crate::scene_editor::script_assets::resolved_for_play(scene, assets)?;
-                let component_scene = Arc::new(resolved.unwrap_or_else(|| scene.clone()));
+                let component_scene = Arc::new(play_start::with_play_start(
+                    &mut self.play_start,
+                    &mut self.stop_logs,
+                    resolved.unwrap_or_else(|| scene.clone()),
+                ));
                 let clips = decode_clips(!component_scene.all_animation_clip_ids().is_empty())?;
                 let key = self.new_run(ctx, generation, revision)?;
                 self.project_sources = project_sources;
@@ -3466,6 +3475,7 @@ impl RuntimeUi {
         self.restart_play = false;
         self.play_view_from_editor = false;
         self.play_view_boundary = true;
+        self.clear_play_start();
         if let Some(worker) = &mut self.worker {
             match worker.stop_immediate(generation, revision, recorded_run) {
                 Ok(key) => {
@@ -3596,10 +3606,12 @@ impl RuntimeUi {
                     None
                 };
                 before_start(operation, !runtime.in_play_mode());
+                let moved =
+                    from_editor && enters_play && runtime.take_play_start(recording.is_some());
                 let key = if let Some(key) = runtime
                     .worker
                     .as_ref()
-                    .filter(|_| fresh && recording.is_none())
+                    .filter(|_| fresh && recording.is_none() && !moved)
                     .map(VmWorker::current_key)
                 {
                     runtime.pending = Some(match operation {

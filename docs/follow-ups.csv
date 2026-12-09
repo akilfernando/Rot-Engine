@@ -546,3 +546,6 @@ Inspector,not verified,"Inspector lock not tried by a human or with a real AI cl
 Inspector,not verified,Keyboard reach of the Inspector lock row not checked with tabwalk; it is a focusable button with a focus ring,P5B-181,small,open
 Inspector,left out,Inspector lock has no command or shortcut; Unity has none by default either,P5B-181,small,open
 Inspector,flaw,"While locked to another object, the whole Component menu is disabled, including Create Ragdoll for the selection",P5B-181,small,open
+Game view and Play,left out,"Play From Scene View hits drawn meshes, not colliders; a mesh without a collider will not hold the player and a start inside a wall is not detected",P5B-183,small,open
+Game view and Play,not verified,"Play From Scene View: a follow camera snapping to the moved target on the first frame, and a script scene reload returning to the saved start",P5B-183,small,open
+Game view and Play,left out,"Play From Scene View has no MCP route, no spawn point component and no player tag; the player keeps its saved rotation",P5B-183,package,open

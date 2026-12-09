@@ -345,7 +345,7 @@ fn fixed_shot(
     Ok(view)
 }
 
-fn orthographic_shot(
+pub(super) fn orthographic_shot(
     matrices: rot_render::CameraMatrices,
     aspect: f32,
 ) -> Result<(Transform, TransformOrthographic), &'static str> {
