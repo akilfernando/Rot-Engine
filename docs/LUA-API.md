@@ -342,6 +342,10 @@ fresh session.
 | `host.load_additive(scene [, pose [, parent]])` | Queues the objects of the saved scene a `"scene"` property names, under one new root object named after the file, and returns that pending root. The pose defaults to the origin. The same scene can be loaded more than once; `host.destroy(root)` unloads it. The running scene keeps its own sky, lighting, camera choice, gravity and input; the loaded scene's are ignored. The scene and its assets are packed with the scene that refers to it, so loading is not streaming. A loaded scene cannot hold an Application script or Net Sync. Its UI Canvas is drawn and takes clicks while it is loaded, and its Timeline plays on that copy's own objects; both go when the root is destroyed. A cut to one of its own cameras takes the view from the gameplay camera until the scene is unloaded. |
 | `host.load_scene(name)` | Stages a scene load. Exact file paths are accepted. An unknown or ambiguous name errors with the configured names and files. |
 | `host.reload_scene()` | Stages a fresh copy of the running scene, keeping session time scale, audio mixer settings and globals. |
+| `host.load_scene_async(name [, options])` | Starts loading a listed scene, named as for `host.load_scene`, while the running scene keeps playing. With `{activate = false}` the game waits on a ready scene until `host.activate_scene()`. One load at a time: a second call warns and is ignored. `host.load_scene`, `host.reload_scene`, `host.quit` or a network load replace it. See [Loading screens](#loading-screens). |
+| `host.scene_load_progress()` | Returns the load's progress from 0 to 1 as of the start of this tick: stages done out of six, and 1 only when the scene is ready. 0 without a load. |
+| `host.scene_load_ready()` | Returns `true` when the load began this tick ready. |
+| `host.activate_scene()` | Lets the load switch once it is ready, at the end of the first tick that begins ready, or at the end of this tick when it is ready now. Warns and does nothing without a load. |
 | `host.audio` | Read-only access to the Play session mixer. |
 | `host.locale` | Read-only namespace for the game's languages and strings. See [Localization](#localization). |
 | `host.save` | Read-only namespace for persistent game save slots. |
@@ -365,6 +369,26 @@ at the end of a successful callback pass. The final load or reload in that
 pass wins. Quit takes priority. Object handles and coroutines belong to
 their scene. Keep shared scores and other plain data in `host.globals`.
 A global table can have up to 65,536 total entries and 8 MiB of string data.
+
+### Loading screens
+
+`host.load_scene_async` is Unity's `LoadSceneAsync` with
+`allowSceneActivation`: the running scene keeps ticking, drawing and taking
+Canvas input while the next scene is prepared, so a Canvas can show a
+progress bar with `UiImage:set_fill(host.scene_load_progress())`. The switch
+is an ordinary scene load: kept objects, `host.globals` and the rest of the
+session are taken as they are at the switch tick, not when the load began.
+
+Progress counts six stages (the scene file, meshes, textures, sounds,
+animation clips and preparing the scene), not bytes. A standalone game
+prepares the scene on another thread and reports each stage as it finishes,
+so when the switch comes depends on the machine. Editor Play, headless runs
+and Play Checks count one stage per tick, so the scene is ready six ticks
+after the call and a run switches on the same tick every time. A load asked
+for in `on_start` counts startup as tick 0. A paused game (`host.ui.pause`)
+holds the load; at time scale 0 it still counts, though `on_update` does
+not run. With `activate = false`, keep a script that calls
+`host.activate_scene()`: without one the game waits on the ready scene.
 
 ### Keeping objects across a scene change
 

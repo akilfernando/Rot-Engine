@@ -3595,6 +3595,8 @@ impl Engine {
                     0,
                 )?;
                 scene_flow.commit(callback.take_scene_writes());
+                // Startup is tick 0: a load `on_start` asks for counts it.
+                scene_flow.end_load_tick();
                 reset_writes = callback.finish_writes(&local_transforms, &mut start_transforms);
                 topology = callback.take_topology();
                 reset_logs = callback.take_logs();
@@ -4149,6 +4151,8 @@ impl Engine {
             runtime.query_observations.clear();
             runtime.tick = next;
             runtime.scene_flow.advance(dt);
+            // A load whose scripts are all gone still finishes.
+            runtime.scene_flow.end_load_tick();
             runtime.commit_revision = commit_revision;
             runtime.last_step_commit_revision = Some(commit_revision);
             if debug_epoch != 0 && simulate {
@@ -4272,6 +4276,7 @@ impl Engine {
             runtime.scene_flow.publish_post(&mut runtime.draw_frame);
             runtime.tick = next;
             runtime.scene_flow.advance(dt);
+            runtime.scene_flow.end_load_tick();
             runtime.commit_revision = commit_revision;
             runtime.last_step_commit_revision = Some(commit_revision);
             if debug_epoch != 0 && simulate {
@@ -5920,6 +5925,9 @@ impl Engine {
             runtime.scene_flow.net.consume(view);
         }
         runtime.scene_flow.commit(scene_writes);
+        if advance {
+            runtime.scene_flow.end_load_tick();
+        }
         if topology_changed {
             let net_sync = &world_mut.net_sync;
             runtime

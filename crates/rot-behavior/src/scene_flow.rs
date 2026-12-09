@@ -12,8 +12,12 @@ use rot_scene::quality::{
     PlayerQuality, QualityChoice, QualitySettings, RenderScale, ResolvedQuality,
 };
 use rot_support::save_data::{SaveMap, SaveStore};
+#[path = "scene_load.rs"]
+mod load;
 #[path = "scene_window.rs"]
 mod window;
+pub(crate) use load::register as register_load;
+pub use load::{SceneLoad, SCENE_LOAD_STAGES};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap},
@@ -305,6 +309,8 @@ pub(super) struct SceneFlow {
     pub(super) kept: crate::kept::KeptMarks,
     /// What arrived kept from the previous scene.
     pub(super) arrival: Option<Arc<crate::kept::KeptArrival>>,
+    /// A scene load behind a loading screen; a new scene starts without.
+    load: load::LoadState,
 }
 
 impl Default for SceneFlow {
@@ -333,6 +339,7 @@ impl SceneFlow {
             debug: Default::default(),
             kept: Default::default(),
             arrival,
+            load: Default::default(),
         }
     }
 
@@ -489,6 +496,7 @@ impl SceneFlow {
             wind: self.wind.now(),
             debug: self.debug.view(time),
             kept: self.kept.clone(),
+            load: self.load.current.clone(),
             writes: RefCell::default(),
         }
     }
@@ -735,6 +743,12 @@ impl SceneFlow {
         self.debug
             .commit(std::mem::take(&mut writes.debug), self.session.time);
         self.kept.commit(std::mem::take(&mut writes.kept));
+        let net_load = self.net.has_load();
+        self.commit_load(
+            std::mem::take(&mut writes.load),
+            writes.request.as_ref(),
+            net_load,
+        );
         if let Some(request) = writes.request {
             if self.request != Some(SceneRequest::Quit) {
                 self.request = Some(request);
@@ -778,6 +792,8 @@ pub(super) struct SceneWrites {
     debug: Vec<crate::debug_draw::Staged>,
     /// `host.keep` (true) and `host.release` (false) by object ID.
     kept: BTreeMap<String, bool>,
+    /// `host.load_scene_async` and `host.activate_scene`.
+    load: load::LoadWrites,
 }
 
 pub(super) struct SceneCallback {
@@ -803,6 +819,8 @@ pub(super) struct SceneCallback {
     debug: Option<crate::debug_draw::DebugView>,
     /// What the scene keeps, as committed before this pass.
     kept: crate::kept::KeptMarks,
+    /// The scene load as it was when the callback began.
+    load: Option<load::SceneLoad>,
     writes: RefCell<SceneWrites>,
 }
 
@@ -1251,6 +1269,7 @@ impl SceneCallback {
         if writes.request != Some(SceneRequest::Quit) {
             writes.request = Some(request);
         }
+        Self::drop_staged_load(&mut writes);
     }
 
     pub(super) fn take(&self) -> SceneWrites {
