@@ -108,6 +108,8 @@ pub struct SceneSession {
     window: window::WindowSession,
     /// The network session a scene the host chose continues.
     net: Option<crate::net::NetState>,
+    /// Objects carried into this scene with [`crate::KeptObjects::carry_into`].
+    kept: Option<Arc<crate::kept::KeptArrival>>,
 }
 
 /// The project's quality levels and the player's choice among them, kept
@@ -154,7 +156,16 @@ impl SceneSession {
             shake_scale: 1.0,
             window: Default::default(),
             net: None,
+            kept: None,
         }
+    }
+
+    /// Start this scene with the objects [`crate::KeptObjects::carry_into`]
+    /// merged into it: they stay kept, their scripts see
+    /// `host.arrived_kept`, and their Rigid Bodies keep their velocity.
+    pub fn with_kept(mut self, arrival: Option<crate::kept::KeptArrival>) -> Self {
+        self.kept = arrival.map(Arc::new);
+        self
     }
 
     /// Attach persistent storage to an accepted host Play session. The default
@@ -290,6 +301,10 @@ pub(super) struct SceneFlow {
     wind: crate::lua_wind::WindState,
     /// Shapes `host.debug` drew in this scene; a new scene starts without.
     debug: crate::debug_draw::DebugDraw,
+    /// Objects this scene keeps for the next one.
+    pub(super) kept: crate::kept::KeptMarks,
+    /// What arrived kept from the previous scene.
+    pub(super) arrival: Option<Arc<crate::kept::KeptArrival>>,
 }
 
 impl Default for SceneFlow {
@@ -303,6 +318,7 @@ impl SceneFlow {
         let net = session.net.take().map_or_else(Default::default, |state| {
             crate::net::NetSession::continuing(&state)
         });
+        let arrival = session.kept.take();
         Self {
             saves: Rc::new(RefCell::new(std::mem::take(&mut session.saves))),
             globals: Rc::new(PlayGlobals {
@@ -315,7 +331,25 @@ impl SceneFlow {
             post: Rc::default(),
             wind: Default::default(),
             debug: Default::default(),
+            kept: Default::default(),
+            arrival,
         }
+    }
+
+    /// Mark what this scene keeps from the start: what arrived kept and
+    /// objects with Keep Across Scenes.
+    pub(super) fn seed_kept(&mut self, scene: &rot_scene::component_scene::ComponentScene) {
+        self.kept = crate::kept::KeptMarks::new(scene, self.arrival.as_deref());
+    }
+
+    /// The running scene's name in Scenes in Build, or its file.
+    pub(super) fn current_scene_name(&self) -> String {
+        let file = &*self.session.current_file;
+        self.session
+            .entries
+            .iter()
+            .find(|(key, _)| key == file)
+            .map_or_else(|| file.to_owned(), |(_, name)| name.clone())
     }
 
     /// Whether `host.debug` calls queue shapes in this scene, and the
@@ -366,6 +400,7 @@ impl SceneFlow {
             shake_scale: self.session.shake_scale,
             window: self.session.window,
             net: None,
+            kept: None,
         }
     }
 
@@ -453,6 +488,7 @@ impl SceneFlow {
             post: Rc::clone(&self.post),
             wind: self.wind.now(),
             debug: self.debug.view(time),
+            kept: self.kept.clone(),
             writes: RefCell::default(),
         }
     }
@@ -698,6 +734,7 @@ impl SceneFlow {
         }
         self.debug
             .commit(std::mem::take(&mut writes.debug), self.session.time);
+        self.kept.commit(std::mem::take(&mut writes.kept));
         if let Some(request) = writes.request {
             if self.request != Some(SceneRequest::Quit) {
                 self.request = Some(request);
@@ -739,6 +776,8 @@ pub(super) struct SceneWrites {
     net: crate::net::NetWrites,
     /// Shapes `host.debug` drew in this pass.
     debug: Vec<crate::debug_draw::Staged>,
+    /// `host.keep` (true) and `host.release` (false) by object ID.
+    kept: BTreeMap<String, bool>,
 }
 
 pub(super) struct SceneCallback {
@@ -762,10 +801,30 @@ pub(super) struct SceneCallback {
     wind: rot_scene::wind::Wind,
     /// `None` while debug drawing is off.
     debug: Option<crate::debug_draw::DebugView>,
+    /// What the scene keeps, as committed before this pass.
+    kept: crate::kept::KeptMarks,
     writes: RefCell<SceneWrites>,
 }
 
 impl SceneCallback {
+    pub(super) fn kept_marks(&self) -> &crate::kept::KeptMarks {
+        &self.kept
+    }
+
+    pub(super) fn stage_keep(&self, id: String, keep: bool) {
+        self.writes.borrow_mut().kept.insert(id, keep);
+    }
+
+    /// Whether `id` itself is marked, counting this pass's changes.
+    pub(super) fn is_marked(&self, id: &str) -> bool {
+        self.writes
+            .borrow()
+            .kept
+            .get(id)
+            .copied()
+            .unwrap_or_else(|| self.kept.marked.contains(id))
+    }
+
     /// The debug drawing view, or `None` while it is off.
     pub(super) fn debug(&self) -> Option<&crate::debug_draw::DebugView> {
         self.debug.as_ref()

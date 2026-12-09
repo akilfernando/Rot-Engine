@@ -1255,6 +1255,7 @@ editor_text! {
     AudioStopPlay => "Stop Play to edit the project audio mixer.",
     AudioSource => "Audio Source",
     AudioListener => "Audio Listener",
+    KeepAcrossScenes => "Keep Across Scenes",
     ParticleSystem => "Particle System",
     SpriteRenderer => "Sprite Renderer",
     Sprite => "Sprite",

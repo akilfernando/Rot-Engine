@@ -15,6 +15,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "decal",
     "foliage",
     "joint",
+    "keep_across_scenes",
     "light",
     "light_probe",
     "line_renderer",
@@ -233,6 +234,7 @@ pub fn catalog() -> Value {
     let field = crate::game_ui::UiInputField::default();
     let mut catalog = json!({
         "audio_listener": {},
+        "keep_across_scenes": {},
         "audio_source": {
             "clip": optional("ID or null", Value::Null, "Ready sound asset ID. Use expected_asset_revision to assign."),
             "bus": optional("ID", crate::audio_mixer::SFX_BUS, "Stable project audio bus ID. Missing buses route to Master."),
@@ -692,6 +694,7 @@ mod tests {
             Component::ReflectionProbe(_) => "reflection_probe",
             Component::LightProbe(_) => "light_probe",
             Component::AudioListener => "audio_listener",
+            Component::KeepAcrossScenes => "keep_across_scenes",
             Component::AudioSource(_) => "audio_source",
             Component::Animator { .. } => "animator",
             Component::Camera { .. } => "camera",
@@ -761,6 +764,7 @@ mod tests {
         let kinds = [
             ai,
             Component::AudioListener,
+            Component::KeepAcrossScenes,
             Component::AudioSource(crate::component_audio::AudioSource {
                 clip: Some("sound".into()),
                 bus: crate::audio_mixer::MUSIC_BUS.into(),

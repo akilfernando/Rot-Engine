@@ -18,6 +18,7 @@ pub(super) const fn type_key(component: &Component) -> &'static str {
         Component::AiController(_) => "ai_controller",
         Component::Animator { .. } => "animator",
         Component::AudioListener => "audio_listener",
+        Component::KeepAcrossScenes => "keep_across_scenes",
         Component::AudioReverbZone(_) => "audio_reverb_zone",
         Component::PostProcessVolume(_) => "post_process_volume",
         Component::AudioSource(_) => "audio_source",

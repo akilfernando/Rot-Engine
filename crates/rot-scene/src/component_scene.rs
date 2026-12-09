@@ -730,7 +730,7 @@ impl ComponentScene {
                 }
                 match &component.kind {
                     Component::AudioSource(source) => source.validate(&component.id)?,
-                    Component::AudioListener => {}
+                    Component::AudioListener | Component::KeepAcrossScenes => {}
                     Component::AudioReverbZone(zone) => zone.validate(&component.id)?,
                     Component::PostProcessVolume(volume) => volume.validate(&component.id)?,
                     Component::ParticleSystem(system) => system.validate(&component.id)?,
@@ -2329,6 +2329,9 @@ pub struct ComponentInstance {
 pub enum Component {
     AudioSource(crate::component_audio::AudioSource),
     AudioListener,
+    /// Marks an object to carry, with its children, into the next scene a
+    /// script loads. A script can also mark one with `host.keep`.
+    KeepAcrossScenes,
     ParticleSystem(crate::particles::ParticleSystem),
     SpriteRenderer(crate::sprite::SpriteRenderer),
     Tilemap(crate::tilemap::Tilemap),

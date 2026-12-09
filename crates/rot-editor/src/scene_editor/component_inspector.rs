@@ -25,6 +25,7 @@ use std::{
 pub(super) enum AddComponent {
     AudioSource,
     AudioListener,
+    KeepAcrossScenes,
     ParticleSystem,
     SpriteRenderer,
     Tilemap,
@@ -73,6 +74,7 @@ impl AddComponent {
         match self {
             Self::AudioSource => Text::AudioSource,
             Self::AudioListener => Text::AudioListener,
+            Self::KeepAcrossScenes => Text::KeepAcrossScenes,
             Self::AudioReverbZone => Text::AudioReverbZone,
             Self::PostProcessVolume => Text::PostVolume,
             Self::ParticleSystem => Text::ParticleSystem,
@@ -124,6 +126,7 @@ impl AddComponent {
             kind: match self {
                 Self::AudioSource => Component::AudioSource(Default::default()),
                 Self::AudioListener => Component::AudioListener,
+                Self::KeepAcrossScenes => Component::KeepAcrossScenes,
                 Self::AudioReverbZone => Component::AudioReverbZone(Default::default()),
                 Self::PostProcessVolume => Component::PostProcessVolume(Default::default()),
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
@@ -409,6 +412,7 @@ pub(super) fn component_label(component: &Component) -> Text {
     match component {
         Component::AudioSource(_) => Text::AudioSource,
         Component::AudioListener => Text::AudioListener,
+        Component::KeepAcrossScenes => Text::KeepAcrossScenes,
         Component::AudioReverbZone(_) => Text::AudioReverbZone,
         Component::PostProcessVolume(_) => Text::PostVolume,
         Component::ParticleSystem(_) => Text::ParticleSystem,
@@ -627,6 +631,7 @@ pub(super) fn components(
                 | Component::Skin { .. }
                 | Component::AudioSource(_)
                 | Component::AudioListener
+                | Component::KeepAcrossScenes
                 | Component::AudioReverbZone(_)
                 | Component::PostProcessVolume(_)
                 | Component::ParticleSystem(_)
@@ -1341,7 +1346,7 @@ pub(super) fn components(
                     script_reveal = Some(target);
                 }
             }
-            Component::AudioListener => {}
+            Component::AudioListener | Component::KeepAcrossScenes => {}
             Component::AudioReverbZone(zone) => {
                 component_audio::zone_fields(ui, zone, references.audio);
             }
@@ -3562,6 +3567,7 @@ impl ComponentPicker {
                 AddComponent::SpotLight,
                 AddComponent::ReflectionProbe,
                 AddComponent::LightProbe,
+                AddComponent::KeepAcrossScenes,
             ] {
                 // A Button, a Slider, a Toggle or an Input Field needs a Rect
                 // Transform and excludes the others.

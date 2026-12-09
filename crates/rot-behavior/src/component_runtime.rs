@@ -1977,6 +1977,7 @@ impl Engine {
                     | Component::UiCanvas(_)
                     | Component::AudioSource(_)
                     | Component::AudioListener
+                    | Component::KeepAcrossScenes
                     | Component::AudioReverbZone(_)
                     | Component::PostProcessVolume(_)
                     | Component::ParticleSystem(_)
@@ -3127,6 +3128,7 @@ impl Engine {
             self.debug_warned = Rc::default();
         }
         let mut scene_flow = super::scene_flow::SceneFlow::new(session);
+        scene_flow.seed_kept(scene);
         scene_flow.seed_post(scene.post_process.clone());
         scene_flow.seed_wind(scene.wind);
         scene_flow.seed_debug(self.debug_draw, Rc::clone(&self.debug_warned));
@@ -3943,6 +3945,10 @@ impl Engine {
                     overrides: world.layer_overrides.as_deref(),
                 },
             )? {
+                let mut physics = physics;
+                if let Some(arrival) = runtime.scene_flow.arrival.as_ref() {
+                    physics.set_component_velocities(&arrival.velocities);
+                }
                 let physics_rc = Rc::new(RefCell::new(physics));
                 if let Some(writes) = reset_writes.as_ref() {
                     let mut phys_mut = physics_rc.borrow_mut();
