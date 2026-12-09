@@ -115,8 +115,7 @@ impl ComponentWorkspace {
                                     let found = strip(
                                         ui,
                                         bus,
-                                        volume,
-                                        meter.unwrap_or(0.0),
+                                        [volume, meter.unwrap_or(0.0)],
                                         editable,
                                         &mut monitor,
                                         &mut mute_audio,
@@ -157,13 +156,12 @@ impl ComponentWorkspace {
     }
 }
 
-/// One bus's strip. Returns the edit asked for and the IDs of the fader,
-/// Mute and Solo.
+/// One bus's strip, showing its volume and meter level. Returns the edit
+/// asked for and the IDs of the fader, Mute and Solo.
 fn strip(
     ui: &mut egui::Ui,
     bus: &AudioBus,
-    volume: f32,
-    meter: f32,
+    [volume, meter]: [f32; 2],
     editable: bool,
     monitor: &mut rot_app::audio::BusMonitor,
     mute_audio: &mut bool,
