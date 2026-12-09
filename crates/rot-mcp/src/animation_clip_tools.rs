@@ -18,7 +18,7 @@ fn clip_schema() -> Value {
         json!({
             "duration":{"type":"number","minimum":0.01,"maximum":3600,
                 "description":"Length in seconds. Defaults to 1."},
-            "keys":list("Pose keys: time, translation, rotation (radians), scale and ease (linear, smooth, constant). The first key is the start pose: players add each key's change since it to their object's saved pose."),
+            "keys":list("Pose keys: time, translation, rotation (radians), scale and ease (linear, smooth or step). The first key is the start pose: players add each key's change since it to their object's saved pose."),
             "property_tracks":list("Keyed fields: component (a catalog type such as light), field, and keys of time, value and ease. The player's first component of that type is keyed."),
             "events":list("Events: time, name and an optional number or text value, sent to on_animation_event."),
         }),
