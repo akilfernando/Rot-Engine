@@ -1435,6 +1435,7 @@ fn arg_ui(
                 name,
                 cx.component.unwrap_or_default(),
                 None,
+                None,
                 label,
             );
         }
@@ -1514,6 +1515,7 @@ fn property_combo(
     name: &mut String,
     component: &str,
     types: Option<&[VariableType]>,
+    width: Option<f32>,
     label: egui::Id,
 ) {
     let shown = component_property(component, name)
@@ -1521,7 +1523,7 @@ fn property_combo(
         .to_owned();
     let mut chosen = name.clone();
     let response = egui::ComboBox::from_id_salt("property")
-        .width(ui.available_width().min(160.0))
+        .width(width.unwrap_or_else(|| ui.available_width()))
         .selected_text(shown)
         .show_ui(ui, |ui| {
             for row in properties_of(component)
@@ -1701,7 +1703,15 @@ fn value_row(
                         }
                     }
                     let types = (kind != FieldKind::Value).then(|| value_types(kind));
-                    property_combo(ui, &format!("{path}.field"), field, component, types, label);
+                    property_combo(
+                        ui,
+                        &format!("{path}.field"),
+                        field,
+                        component,
+                        types,
+                        width,
+                        label,
+                    );
                     read_target_combo(ui, &format!("{path}.target"), target, cx);
                     if matches!(target.as_deref(), None | Some("self")) {
                         warning = component_warning(component, cx.owners);
