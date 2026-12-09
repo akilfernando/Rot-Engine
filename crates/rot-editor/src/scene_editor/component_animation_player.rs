@@ -180,7 +180,7 @@ impl super::ComponentWorkspace {
         self.session
             .edit_project_file(self.session.revision(), &label, edit, || {
                 rot_assets::publish_project_animation_clip(
-                    &root,
+                    root,
                     &file.source,
                     asset,
                     Some(&file.bytes),

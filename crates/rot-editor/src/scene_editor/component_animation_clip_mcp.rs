@@ -263,7 +263,7 @@ impl ComponentWorkspace {
         let digest = format!("{:x}", Sha256::digest(format!("{stamp}/{source}")));
         let id = format!("clip-{}", &digest[..32]);
         let bytes = clip.to_json().into_bytes();
-        rot_assets::publish_project_animation_clip(&root, source, &id, None, Some(&bytes))
+        rot_assets::publish_project_animation_clip(root, source, &id, None, Some(&bytes))
             .map_err(|error| fail("write_failed", error.to_string()))?;
         self.accept_animation_clip_bytes(id.clone(), source.to_owned(), bytes.into());
         #[cfg(any(target_os = "linux", windows))]
