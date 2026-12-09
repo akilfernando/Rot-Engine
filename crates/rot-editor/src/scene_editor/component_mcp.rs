@@ -33,6 +33,7 @@ fn history_edit_label(op: &str) -> Text {
         "scene_mesh" | "scene_primitive" => Text::ComponentGeometry,
         "scene_display_set" => Text::SceneDisplay,
         "project_localization_edit" => Text::LocalizationPage,
+        "project_animation_clip_edit" => Text::AnimationClip,
         "project_sorting_layers_set" => Text::SortingLayers,
         "scene_material_set" | "scene_material_assign" | "scene_material_copy" => {
             Text::ComponentMaterial
@@ -136,6 +137,8 @@ impl ComponentWorkspace {
             "script_debugger_inspect" | "script_debugger_breakpoint" | "script_debugger_resume"
         ) {
             self.ai_debugger(token, op, args)
+        } else if super::component_animation_clip_mcp::supported(op) {
+            self.animation_clip_command(token, op, args)
         } else if matches!(
             op,
             "behavior_runtime_inspect"

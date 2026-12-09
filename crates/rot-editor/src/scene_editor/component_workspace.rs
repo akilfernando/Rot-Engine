@@ -167,6 +167,8 @@ mod component_asset_uses;
 #[path = "component_sensor.rs"]
 pub(super) mod component_sensor;
 
+#[path = "component_animation_clip_mcp.rs"]
+pub(super) mod component_animation_clip_mcp;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_import_scale.rs"]
 pub(super) mod component_import_scale;

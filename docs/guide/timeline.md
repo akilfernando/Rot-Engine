@@ -247,6 +247,12 @@ Timeline. Play and builds read the clip files a scene and its prefabs
 name, so moving or renaming a clip in **Assets** keeps every player that
 uses it, and **Find Uses** on a clip lists them.
 
+An AI app reaches clips through `rot_tools`: `project_animation_clip_inspect`
+lists clip files or reads one, `project_animation_clip_create` writes a new
+file, and `project_animation_clip_edit` replaces a clip's content as one
+Undo step, guarded by the digest the inspect returned. It adds a player
+with `scene_components_edit` and the type `animation_player`.
+
 ## Limits
 
 - Property tracks key numbers, whole numbers, toggles and colours of the
