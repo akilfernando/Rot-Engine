@@ -4,8 +4,13 @@ use std::collections::BTreeMap;
 use crate::scene_editor::combo_focus::ComboFocus;
 use crate::{scene_editor::component_field, strings::Text, ui_kit};
 use eframe::egui;
+use std::sync::Arc;
+
+use super::component_animation_preview::{PreviewControls, PreviewEdit};
 use rot_scene::animation_clip::{AnimationClip, AnimationPlayer, CLIP_EXTENSION};
+use rot_scene::component_scene::{ObjectNode, ProjectFileEdit};
 use rot_scene::timeline::MAX_TIMELINE_SPEED;
+use rot_scene::SceneError;
 
 /// A clip file's name as the Assets pane shows it: the file name without
 /// its folder or `.anim.json`.
@@ -85,7 +90,128 @@ pub(in crate::scene_editor) fn settings(
     });
 }
 
+/// A key edit made on a player's card: the clip's asset ID and the clip as
+/// edited. It is written to the file as one Undo step.
+pub(in crate::scene_editor) type ClipEdit = (String, AnimationClip);
+
+/// The clip's dope sheet on its player's object, with Preview. Edits are
+/// held while a drag lasts and returned once it ends.
+pub(in crate::scene_editor) fn clip_sheet(
+    ui: &mut egui::Ui,
+    component_id: &str,
+    player: &AnimationPlayer,
+    owner: Option<&ObjectNode>,
+    objects: &[ObjectNode],
+    clips: &BTreeMap<String, rot_assets::AnimationClipFile>,
+    preview: (bool, Option<PreviewControls<'_>>),
+) -> (Option<PreviewEdit>, Option<ClipEdit>) {
+    let Some(owner) = owner else {
+        return (None, None);
+    };
+    let Some(file) = clips.get(&player.clip) else {
+        return (None, None);
+    };
+    let Ok(saved) = AnimationClip::read_json(&file.bytes) else {
+        return (None, None);
+    };
+    let pending_id = egui::Id::unique(("animation_player_pending_clip", component_id));
+    let pending: Option<(String, String, AnimationClip)> =
+        ui.data(|data| data.get_temp(pending_id));
+    // A held edit of this same file, from a drag still in progress.
+    let clip = pending
+        .filter(|(id, hash, _)| id == &file.id && hash == &file.hash)
+        .map_or(saved, |(_, _, clip)| clip);
+    let shown = clip.bound_timeline(owner);
+    let mut edited = shown.clone();
+    let (enabled, active) = preview;
+    let preview_edit = super::component_timeline::clip_sheet(
+        ui,
+        component_id,
+        &mut edited,
+        objects,
+        (enabled && !clip.keys.is_empty(), active),
+    );
+    let mut clip = clip;
+    if edited != shown {
+        clip.take_from(&edited, owner);
+    }
+    let dragging = ui.input(|input| input.pointer.any_down())
+        || super::component_timeline::sheet_drag_active(ui.ctx());
+    let changed = AnimationClip::read_json(&file.bytes).is_ok_and(|saved| saved != clip);
+    if changed && dragging {
+        ui.data_mut(|data| {
+            data.insert_temp(pending_id, (file.id.clone(), file.hash.clone(), clip));
+        });
+        return (preview_edit, None);
+    }
+    ui.data_mut(|data| data.remove::<(String, String, AnimationClip)>(pending_id));
+    (preview_edit, changed.then(|| (file.id.clone(), clip)))
+}
+
 impl super::ComponentWorkspace {
+    /// Write a clip edited on a player's card to its file, as one Undo step.
+    pub(in crate::scene_editor) fn edit_animation_clip(
+        &mut self,
+        asset: &str,
+        clip: &AnimationClip,
+    ) -> Result<(), SceneError> {
+        clip.validate()?;
+        let file = self
+            .animation_clip_files
+            .get(asset)
+            .cloned()
+            .ok_or_else(|| SceneError::Invalid(format!("Animation Clip {asset} is not loaded.")))?;
+        let after: Arc<[u8]> = clip.to_json().into_bytes().into();
+        if *after == *file.bytes {
+            return Ok(());
+        }
+        let root = super::project_directory(&self.path);
+        let edit = ProjectFileEdit::AnimationClip {
+            asset: asset.to_owned(),
+            path: file.source.clone(),
+            before: file.bytes.clone(),
+            after: after.clone(),
+        };
+        let label = format!(
+            "{} {}",
+            Text::AnimationClip.plain(),
+            clip_name(&file.source)
+        );
+        self.session
+            .edit_project_file(self.session.revision(), &label, edit, || {
+                rot_assets::publish_project_animation_clip(
+                    &root,
+                    &file.source,
+                    asset,
+                    Some(&file.bytes),
+                    Some(&after),
+                )
+                .map_err(|error| SceneError::Invalid(error.to_string()))
+            })?;
+        self.accept_animation_clip_bytes(asset.to_owned(), file.source, after);
+        Ok(())
+    }
+
+    /// Show a clip file's new bytes at once; the next Assets scan agrees.
+    pub(super) fn accept_animation_clip_bytes(
+        &mut self,
+        asset: String,
+        source: String,
+        bytes: Arc<[u8]>,
+    ) {
+        use sha2::{Digest, Sha256};
+        let hash = format!("{:x}", Sha256::digest(&bytes));
+        self.animation_clip_files.insert(
+            asset.clone(),
+            rot_assets::AnimationClipFile {
+                id: asset,
+                source,
+                hash,
+                bytes,
+            },
+        );
+    }
+
     /// Keep the readable clip files of an Assets snapshot; a file that does
     /// not read as a clip is listed as an issue instead.
     pub(super) fn adopt_animation_clips(
@@ -111,5 +237,76 @@ impl super::ComponentWorkspace {
             .iter()
             .map(|file| (file.id.clone(), file.clone()))
             .collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::ComponentWorkspace;
+    use crate::workspace::{Action, Workspace};
+    use rot_scene::animation_clip::AnimationClip;
+    use rot_scene::component_scene::{ComponentScene, ComponentSession};
+    use rot_scene::{Scene, Session};
+    use std::time::{Duration, Instant};
+
+    const BOB: &str = r#"{"duration": 2.0, "keys": [{"time": 0.0}, {"time": 1.0, "translation": [0.0, 1.0, 0.0]}]}"#;
+
+    #[test]
+    fn a_key_edit_from_the_players_card_writes_the_file_as_one_undo_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("Assets")).unwrap();
+        std::fs::write(root.join("Assets/Bob.anim.json"), BOB).unwrap();
+        let path = root.join("scene.scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("clips")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.adopt_workspace(Workspace::at_for_test(root.join("editor.json")));
+        let ctx = eframe::egui::Context::default();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while editor.animation_clip_files.is_empty() {
+            assert!(Instant::now() < deadline, "the clip was never read");
+            editor.poll_assets(&ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let (id, file) = editor.animation_clip_files.iter().next().unwrap();
+        let (id, before) = (id.clone(), file.bytes.clone());
+        assert_eq!(&*before, BOB.as_bytes());
+
+        let mut clip = AnimationClip::read_json(&before).unwrap();
+        clip.keys[1].translation[1] = 3.0;
+        editor.edit_animation_clip(&id, &clip).unwrap();
+        let written = std::fs::read(root.join("Assets/Bob.anim.json")).unwrap();
+        assert_eq!(AnimationClip::read_json(&written).unwrap(), clip);
+        assert_eq!(editor.session.history_position(), (1, 1));
+        // The card shows the new keys at once.
+        assert_eq!(*editor.animation_clip_files[&id].bytes, *written);
+
+        editor.command(Action::Undo);
+        assert_eq!(
+            std::fs::read(root.join("Assets/Bob.anim.json")).unwrap(),
+            BOB.as_bytes(),
+            "Undo restores the file's exact bytes"
+        );
+        assert_eq!(&*editor.animation_clip_files[&id].bytes, BOB.as_bytes());
+        editor.command(Action::Redo);
+        assert_eq!(
+            std::fs::read(root.join("Assets/Bob.anim.json")).unwrap(),
+            written
+        );
+        // An unchanged clip is not a step.
+        editor.edit_animation_clip(&id, &clip).unwrap();
+        assert_eq!(editor.session.history_position(), (1, 1));
+        // A clip that does not validate is refused and leaves the file.
+        let mut bad = clip.clone();
+        bad.keys[0].scale = [0.0; 3];
+        assert!(editor.edit_animation_clip(&id, &bad).is_err());
+        assert_eq!(
+            std::fs::read(root.join("Assets/Bob.anim.json")).unwrap(),
+            written
+        );
     }
 }

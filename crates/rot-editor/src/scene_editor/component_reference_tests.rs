@@ -86,6 +86,17 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "animation_player",
+        headers: &[],
+        purpose: "Plays an Animation Clip file on this object, moving it from its own saved pose.",
+        fields: &[
+            f("clip", &[T::AnimationPlayerClip]),
+            f("play_on_start", &[T::TimelinePlayOnStart]),
+            f("looping", &[T::TimelineLoop]),
+            f("speed", &[T::NavSpeed]),
+        ],
+    },
+    Entry {
         key: "animator",
         headers: &[],
         purpose: "Plays the clips of a placed model, with an optional state machine, layers and root motion.",
@@ -703,6 +714,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::LightProbe,
         A::AudioReverbZone,
         A::PostProcessVolume,
+        A::AnimationPlayer,
     ]
     .into_iter()
     .map(|add| add.instance("sample".into()).kind)

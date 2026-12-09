@@ -530,6 +530,9 @@ pub(super) struct ComponentEdits {
     pub(super) sensor_binding: Option<super::component_workspace::component_sensor::Request>,
     pub(super) reflection_probe: Option<(String, component_reflection_probe::Edit)>,
     pub(super) light_probe: Option<(String, component_reflection_probe::Edit)>,
+    /// A clip key edited on an Animation Player card.
+    pub(super) animation_clip:
+        Option<super::component_workspace::component_animation_player::ClipEdit>,
 }
 
 pub(super) fn components(
@@ -586,6 +589,7 @@ pub(super) fn components(
     let mut preview_edit = None;
     let mut reflection_probe = None;
     let mut light_probe = None;
+    let mut animation_clip = None;
     let mut submit = false;
     let mut menu = None;
     let count = draft.components.len();
@@ -1352,12 +1356,24 @@ pub(super) fn components(
                 super::component_workspace::component_post_volume::fields(ui, volume);
             }
             Component::AnimationPlayer(player) => {
-                super::component_workspace::component_animation_player::settings(
+                use super::component_workspace::component_animation_player as card;
+                card::settings(ui, &component.id, player, animation_clips);
+                // The clip's keys on this object, previewed in the Scene view.
+                let preview = (
+                    allow_animation_preview && component.enabled,
+                    animation_preview.filter(|preview| preview.component_id == component.id),
+                );
+                let (edit, clip) = card::clip_sheet(
                     ui,
                     &component.id,
                     player,
+                    scene_objects.iter().find(|object| object.id == draft_id),
+                    scene_objects,
                     animation_clips,
+                    preview,
                 );
+                preview_edit = edit.or(preview_edit.take());
+                animation_clip = clip.or(animation_clip.take());
             }
             Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
             Component::Tilemap(value) => super::component_workspace::component_tilemap::fields(
@@ -1485,6 +1501,7 @@ pub(super) fn components(
         sensor_binding,
         reflection_probe,
         light_probe,
+        animation_clip,
     }
 }
 

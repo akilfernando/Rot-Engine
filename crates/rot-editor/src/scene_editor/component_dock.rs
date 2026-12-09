@@ -2330,6 +2330,15 @@ impl ComponentWorkspace {
                                 let owner = self.draft.as_ref().expect("selected draft").id.clone();
                                 self.apply_animation_preview_ui(&owner, edit);
                             }
+                            if let Some((clip, value)) = edits.animation_clip {
+                                if let Err(error) = self.edit_animation_clip(&clip, &value) {
+                                    self.console.push(
+                                        crate::console::Level::Warning,
+                                        "Animation",
+                                        error.to_string(),
+                                    );
+                                }
+                            }
                             if let Some(id) = edits.collider_fit {
                                 self.begin_collider_fit(id);
                             }

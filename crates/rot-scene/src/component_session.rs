@@ -246,6 +246,14 @@ pub enum ProjectFileEdit {
         before: Arc<[u8]>,
         after: Arc<[u8]>,
     },
+    /// One edit of an Animation Clip file's keys: its whole bytes before
+    /// and after. The file is found by `asset`; `path` is where it was.
+    AnimationClip {
+        asset: String,
+        path: String,
+        before: Arc<[u8]>,
+        after: Arc<[u8]>,
+    },
 }
 
 impl ProjectFileEdit {
@@ -254,7 +262,9 @@ impl ProjectFileEdit {
             Self::Player(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
             Self::Material(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
             Self::Strings(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
-            Self::Terrain { before, after, .. } => std::mem::swap(before, after),
+            Self::Terrain { before, after, .. } | Self::AnimationClip { before, after, .. } => {
+                std::mem::swap(before, after)
+            }
         }
         self
     }

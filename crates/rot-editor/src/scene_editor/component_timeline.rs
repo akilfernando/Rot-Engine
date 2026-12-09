@@ -25,6 +25,29 @@ pub(in crate::scene_editor) use sheet::{
 
 use super::component_animation_preview::{self, PreviewControls, PreviewEdit};
 
+/// An Animation Clip's dope sheet and preview controls on its player's
+/// card. `timeline` is the clip shown on the player's object; key edits
+/// change it in place.
+pub(in crate::scene_editor) fn clip_sheet(
+    ui: &mut egui::Ui,
+    component_id: &str,
+    timeline: &mut Timeline,
+    objects: &[ObjectNode],
+    preview: (bool, Option<PreviewControls<'_>>),
+) -> Option<PreviewEdit> {
+    let (enabled, active) = preview;
+    let (scrub, sheet_rect) = sheet::sheet(
+        ui,
+        component_id,
+        timeline,
+        objects,
+        active.map(|active| active.seconds()),
+        enabled,
+    );
+    component_animation_preview::timeline_controls(ui, component_id, enabled, active, sheet_rect)
+        .or(scrub)
+}
+
 fn ease_label(ease: TimelineEase) -> Text {
     match ease {
         TimelineEase::Linear => Text::TimelineEaseLinear,
