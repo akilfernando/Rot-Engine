@@ -191,19 +191,78 @@ impl KeptObjects {
         merged
             .prefabs
             .retain(|id, _| index.get(id.as_str()).is_none_or(|&at| !dropped[at]));
-        merged.objects.extend(self.objects.iter().cloned());
+        // Script source IDs are per scene (a build names baked files
+        // `file-lua-1`, `file-lua-2`, ... in each scene), so a kept script
+        // whose ID means another script here takes the matching one or a
+        // free ID.
+        let mut renamed = BTreeMap::new();
+        let mut used: HashSet<String> = merged
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .filter_map(|component| match &component.kind {
+                Component::Script { binding, .. } => Some(binding.source_id.clone()),
+                _ => None,
+            })
+            .chain(merged.sources.keys().cloned())
+            .chain(merged.script_files.keys().cloned())
+            .chain(self.sources.keys().cloned())
+            .chain(self.script_files.keys().cloned())
+            .collect();
+        let mut free = |used: &mut HashSet<String>| {
+            let id = (1..)
+                .map(|n| format!("file-lua-{n}"))
+                .find(|id| !used.contains(id))
+                .expect("a free source ID");
+            used.insert(id.clone());
+            id
+        };
         for (id, source) in &self.sources {
-            merged
-                .sources
-                .entry(id.clone())
-                .or_insert_with(|| source.clone());
+            let id = match merged.sources.get(id) {
+                Some(same) if same == source => continue,
+                None if !merged.script_files.contains_key(id) => id.clone(),
+                _ => {
+                    let new = merged
+                        .sources
+                        .iter()
+                        .find(|(_, same)| *same == source)
+                        .map(|(key, _)| key.clone())
+                        .unwrap_or_else(|| free(&mut used));
+                    renamed.insert(id.clone(), new.clone());
+                    new
+                }
+            };
+            merged.sources.insert(id, source.clone());
         }
         for (id, file) in &self.script_files {
-            merged
-                .script_files
-                .entry(id.clone())
-                .or_insert_with(|| file.clone());
+            let id = match merged.script_files.get(id) {
+                Some(same) if same == file => continue,
+                None if !merged.sources.contains_key(id) => id.clone(),
+                _ => {
+                    let new = merged
+                        .script_files
+                        .iter()
+                        .find(|(_, same)| *same == file)
+                        .map(|(key, _)| key.clone())
+                        .unwrap_or_else(|| free(&mut used));
+                    renamed.insert(id.clone(), new.clone());
+                    new
+                }
+            };
+            merged.script_files.insert(id, file.clone());
         }
+        merged
+            .objects
+            .extend(self.objects.iter().cloned().map(|mut object| {
+                for component in &mut object.components {
+                    if let Component::Script { binding, .. } = &mut component.kind {
+                        if let Some(new) = renamed.get(&binding.source_id) {
+                            binding.source_id = new.clone();
+                        }
+                    }
+                }
+                object
+            }));
         for (id, file) in &self.script_modules {
             merged
                 .script_modules

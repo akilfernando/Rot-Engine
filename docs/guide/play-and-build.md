@@ -496,6 +496,25 @@ A script can load a listed scene by its name or filename with
 restart the current scene. Keep session values such as the score in
 `host.globals`. Stopping Play returns to the original editing scene.
 
+To carry an object itself into the next scene, add **Keep Across Scenes**
+to it, or call `host.keep(object)` from a script. The object and its
+children arrive in the next scene as they were at the change: their
+component values, a Rigid Body's velocity and the root's position in the
+world. Their scripts start again, with `on_start`, and
+`host.arrived_kept` is `true` in them. Rot starts each scene's scripts
+fresh rather than moving the running script into the new scene, so keep
+values that must last in Game Variables, `host.globals` or the object's
+components. A sound a kept Audio Source was playing stops at the change.
+
+The next scene doesn't create its own object with the same ID as a kept
+object, so going back to the first scene leaves one copy. The load is
+refused, with a Console warning naming both objects, when a kept object
+refers to one left behind or shares an ID with a different object in the
+next scene; the current scene goes on. The **Button Counter** sample's
+Marker rises with each press and arrives in the Tally scene at that
+height. [Lua API](../LUA-API.md#keeping-objects-across-a-scene-change)
+lists the rules.
+
 You can move the whole build folder to another machine with the same OS
 and a Vulkan-capable graphics driver. The built game runs independently
 of the editor. Builds contain binary scene and mesh files. The project keeps

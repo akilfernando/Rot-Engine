@@ -334,6 +334,37 @@ fn returning_to_a_leaves_one_copy_and_a_replay_matches() {
 }
 
 #[test]
+fn a_kept_script_keeps_its_own_source_when_b_uses_the_same_source_id() {
+    // Builds name baked script files file-lua-1, file-lua-2, ... per scene.
+    let (_engine, mut a) = run_a(Before::Nothing);
+    let mut b = empty_component_scene("b");
+    b.objects.push(object("ground", None, [0.0; 3]));
+    attach_file_script(
+        &mut b,
+        "ground",
+        "ground-script",
+        "player-file",
+        "Assets/Ground.lua",
+        r#"return {on_start = function(_, _, host) host.log("ground") end}"#,
+        BTreeMap::new(),
+    );
+    let mut merged = b.clone();
+    a.take_scene_request();
+    let arrival = a.carry_kept_into(&mut merged).unwrap();
+    assert_eq!(merged.script_files["player-file"].path, "Assets/Ground.lua");
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let b = engine
+        .reset_component_with_session(
+            &merged,
+            0,
+            false,
+            a.scene_session_for(B.into()).with_kept(arrival),
+        )
+        .unwrap();
+    assert_eq!(logs(&b), ["ground", "start 2 arrived true speed 7"]);
+}
+
+#[test]
 fn an_object_released_before_the_load_stays_behind() {
     let (_engine, mut a) = run_a(Before::Release);
     let (_b_engine, b) = change(&mut a, &scene_b(), B).unwrap();
