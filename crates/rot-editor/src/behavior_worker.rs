@@ -583,6 +583,8 @@ struct Shared {
     hud_epoch: AtomicU64,
     input_enabled: AtomicBool,
     gamepad_connected: AtomicBool,
+    /// Which gamepad slots hold a pad, one bit each.
+    pad_slots: std::sync::atomic::AtomicU8,
     /// Mute Audio on the Game view.
     audio_muted: AtomicBool,
     /// The Audio Mixer pane's Mute and Solo.
@@ -627,6 +629,11 @@ struct Shared {
     hud_gate: Mutex<Option<TestGate>>,
 }
 impl Shared {
+    fn pad_slots(&self) -> [bool; rot_scene::input::MAX_GAMEPADS] {
+        let bits = self.pad_slots.load(Ordering::Relaxed);
+        std::array::from_fn(|slot| bits & (1 << slot) != 0)
+    }
+
     fn take_physics_settings(&self, key: RunKey) -> Option<PendingPhysicsSettings> {
         let mut slot = self
             .physics_settings
@@ -738,6 +745,7 @@ impl Worker {
             hud_epoch: AtomicU64::new(0),
             input_enabled: AtomicBool::new(false),
             gamepad_connected: AtomicBool::new(false),
+            pad_slots: std::sync::atomic::AtomicU8::new(0),
             audio_muted: AtomicBool::new(false),
             audio_monitor: Mutex::default(),
             #[cfg(test)]
@@ -885,6 +893,16 @@ impl Worker {
         self.shared
             .gamepad_connected
             .store(connected, Ordering::Relaxed);
+    }
+
+    /// Which gamepad slots hold a pad, for the input of a run that starts
+    /// or resets while they are connected.
+    pub fn observe_pad_slots(&self, slots: [bool; rot_scene::input::MAX_GAMEPADS]) {
+        let bits = slots
+            .iter()
+            .enumerate()
+            .fold(0, |bits, (slot, held)| bits | (u8::from(*held) << slot));
+        self.shared.pad_slots.store(bits, Ordering::Relaxed);
     }
 
     /// Mute Audio: Play makes no sound; volumes and scripts are unchanged.
@@ -2100,6 +2118,7 @@ fn finish_reset(
                     }));
             let mut keys = KeyEventAccumulator::with_bindings(runtime.input_bindings())
                 .expect("Reset validated the immutable action map");
+            keys.set_pad_connections(shared.pad_slots());
             keys.set_settings(
                 *shared
                     .input_settings

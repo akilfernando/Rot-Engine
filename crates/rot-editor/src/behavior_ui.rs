@@ -2891,6 +2891,7 @@ impl RuntimeUi {
             worker.configure_script_profile(self.script_profile_epoch);
             worker.configure_physics_debug(self.physics_debug_epoch);
             worker.observe_gamepad(self.input_control.gamepad_connected);
+            worker.observe_pad_slots(self.input_control.pad_slots);
             worker.set_audio_muted(self.audio_muted);
             worker.set_audio_monitor(self.bus_monitor.clone());
             self.worker = Some(worker);

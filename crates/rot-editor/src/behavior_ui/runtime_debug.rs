@@ -1414,6 +1414,11 @@ mod tests {
                 json!({"fire":{"type":"axis1d","value":1}}),
                 "invalid_input",
             ),
+            (
+                "input_frame",
+                json!({"$pads":{"type":"pads","1":{"connected":true,"actions":{"nope":{"type":"axis1d","value":1}}}}}),
+                "invalid_input",
+            ),
         ] {
             let mut invalid = supplied.clone();
             invalid[field] = value;
@@ -1426,6 +1431,26 @@ mod tests {
             assert!(runtime.debug.active.is_none());
             assert_eq!(runtime.frame.as_ref().unwrap().tick, 2);
         }
+        // A supplied step may carry gamepad slots, and the receipt keeps them.
+        let mut pads = supplied.clone();
+        pads["input_frame"] = json!({"$pads":{"type":"pads","2":{"connected":true,"actions":{
+            "fire":{"type":"button","held":true,"pressed":true,"released":false}}}}});
+        runtime
+            .runtime_api("behavior_runtime_step", &pads, &session, 2)
+            .unwrap();
+        drive(&mut runtime, |runtime| {
+            runtime.debug.active.is_none()
+                && runtime.frame.as_ref().is_some_and(|frame| frame.tick == 3)
+        });
+        let with_pads = runtime
+            .runtime_api("behavior_runtime_inspect", &json!({}), &session, 2)
+            .unwrap();
+        assert_eq!(
+            with_pads["last_committed_input"]["frame"]["$pads"],
+            pads["input_frame"]["$pads"]
+        );
+        supplied["expected_tick"] = "3".into();
+        supplied["expected_input_epoch"] = with_pads["input"]["epoch"].clone();
         let mut partial = supplied.clone();
         partial.as_object_mut().unwrap().remove("expected_tick");
         assert_eq!(

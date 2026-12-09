@@ -878,6 +878,26 @@ mod tests {
         assert!(read_input_frames(Some(&path), 1, &actions).is_err());
         std::fs::write(&path, r#"[{"unknown":{"type":"axis1d","value":1}}]"#).unwrap();
         assert!(read_input_frames(Some(&path), 2, &actions).is_err());
+        // Gamepad slots ride in a `$pads` entry; a bad slot names its frame.
+        std::fs::write(
+            &path,
+            r#"[{"$pads":{"type":"pads","2":{"connected":true}}}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            read_input_frames(Some(&path), 1, &actions).unwrap().len(),
+            1
+        );
+        std::fs::write(
+            &path,
+            r#"[{},{"$pads":{"type":"pads","2":{"actions":{"jump":{"type":"axis1d","value":1}}}}}]"#,
+        )
+        .unwrap();
+        let error = read_input_frames(Some(&path), 2, &actions).unwrap_err();
+        assert!(
+            error.contains("Input frame 2") && error.contains("'$pads' slot 2"),
+            "{error}"
+        );
 
         let commands = directory.path().join("commands.json");
         std::fs::write(

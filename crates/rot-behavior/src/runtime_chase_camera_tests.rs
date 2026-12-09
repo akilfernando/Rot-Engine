@@ -512,6 +512,7 @@ fn chase_camera_player_look_mouse_and_stick_turn_the_same_at_any_render_rate() {
             connected: true,
             device_changed: false,
             events: vec![GamepadEvent::Axis(GamepadAxis::RightX, stick)],
+            ..Default::default()
         });
         for _ in 0..frames {
             input.mouse_motion(per_frame, 0.0);

@@ -294,6 +294,7 @@ fn install_scene(
             let mut runtime = result.map_err(|error| format!("{error:?}"))?;
             let mut keys = KeyEventAccumulator::with_bindings(runtime.input_bindings())
                 .map_err(|error| error.to_string())?;
+            keys.set_pad_connections(shared.pad_slots());
             if let Some(command) = runtime.take_binding_command() {
                 keys.binding_command(command);
             }

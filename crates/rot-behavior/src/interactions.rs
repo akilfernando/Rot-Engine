@@ -11,12 +11,13 @@ use std::collections::BTreeMap;
 
 use rot_scene::input::{
     ActionInteraction, ActionMap, ActionValue, ButtonState, InteractionKind, InteractionReading,
-    ValidatedActionFrame,
+    PadReadings, ValidatedActionFrame, MAX_GAMEPADS,
 };
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Interactions {
     tracks: BTreeMap<String, Track>,
+    pads: [PadTracks; MAX_GAMEPADS],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,10 +138,51 @@ impl Track {
     }
 }
 
+/// One gamepad slot: whether it held a pad last tick, and its own Hold and
+/// Tap waits, so two players never disturb each other's.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct PadTracks {
+    connected: bool,
+    tracks: BTreeMap<String, Track>,
+}
+
+fn step_tracks(
+    tracks: &mut BTreeMap<String, Track>,
+    actions: &ActionMap,
+    value: impl Fn(&str) -> Option<ActionValue>,
+    unscaled_dt: f64,
+    advance: bool,
+) -> BTreeMap<String, InteractionReading> {
+    tracks
+        .retain(|id, track| actions.get(id).and_then(|a| a.interaction) == Some(track.interaction));
+    let mut readings = BTreeMap::new();
+    for (id, action) in actions {
+        let Some(interaction) = action.interaction else {
+            continue;
+        };
+        let track = tracks
+            .entry(id.clone())
+            .or_insert_with(|| Track::new(interaction));
+        let triggered = match (advance, value(id)) {
+            (true, Some(ActionValue::Button(state))) => track.step(state, unscaled_dt),
+            _ => false,
+        };
+        readings.insert(
+            id.clone(),
+            InteractionReading {
+                triggered,
+                progress: track.progress(unscaled_dt),
+            },
+        );
+    }
+    readings
+}
+
 impl Interactions {
     /// Advance every action with an interaction by one tick of `frame`
-    /// (already filtered by control sets) and attach the readings. With
-    /// `advance` false (a Canvas-event step) nothing advances or triggers.
+    /// (already filtered by control sets) and attach the readings, for the
+    /// existing reads and for each gamepad slot. With `advance` false (a
+    /// Canvas-event step) nothing advances or triggers.
     pub(crate) fn step(
         &mut self,
         frame: ValidatedActionFrame,
@@ -149,35 +191,37 @@ impl Interactions {
         advance: bool,
     ) -> ValidatedActionFrame {
         let has_any = actions.values().any(|action| action.interaction.is_some());
-        if !has_any {
-            self.tracks.clear();
-            return frame;
-        }
-        self.tracks.retain(|id, track| {
-            actions.get(id).and_then(|a| a.interaction) == Some(track.interaction)
-        });
-        let mut readings = BTreeMap::new();
-        for (id, action) in actions {
-            let Some(interaction) = action.interaction else {
+        let mut pads: [PadReadings; MAX_GAMEPADS] = Default::default();
+        for (slot, (state, reading)) in self.pads.iter_mut().zip(&mut pads).enumerate() {
+            let connected = frame.pads().connected(slot);
+            if advance {
+                reading.changed = connected != state.connected;
+                state.connected = connected;
+            }
+            if !connected || !has_any {
+                state.tracks.clear();
                 continue;
-            };
-            let track = self
-                .tracks
-                .entry(id.clone())
-                .or_insert_with(|| Track::new(interaction));
-            let triggered = match (advance, frame.get(id)) {
-                (true, Some(ActionValue::Button(state))) => track.step(*state, unscaled_dt),
-                _ => false,
-            };
-            readings.insert(
-                id.clone(),
-                InteractionReading {
-                    triggered,
-                    progress: track.progress(unscaled_dt),
-                },
+            }
+            reading.interactions = step_tracks(
+                &mut state.tracks,
+                actions,
+                |id| frame.pad_value(slot, id),
+                unscaled_dt,
+                advance,
             );
         }
-        frame.with_interactions(readings)
+        if !has_any {
+            self.tracks.clear();
+            return frame.with_pad_readings(pads);
+        }
+        let readings = step_tracks(
+            &mut self.tracks,
+            actions,
+            |id| frame.get(id).cloned(),
+            unscaled_dt,
+            advance,
+        );
+        frame.with_interactions(readings).with_pad_readings(pads)
     }
 }
 

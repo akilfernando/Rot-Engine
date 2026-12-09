@@ -1846,6 +1846,9 @@ fn edit_frame_action(
                 ActionValue::Keys(keys) => {
                     ui.label(keys.describe());
                 }
+                ActionValue::Pads(pads) => {
+                    ui.label(pads.describe());
+                }
             }
             !Icon::Remove
                 .button(ui, true, None, Text::RemoveAction.plain(), "")
