@@ -523,3 +523,5 @@ Scenes and game flow,left out,"A kept Audio Source stops at a scene change and, 
 Scenes and game flow,left out,A scene the network session host chooses (NetLoad) and a legacy Start Transition do not carry kept objects,P5B-176,small,open
 Scenes and game flow,not verified,"Editor Play into another Scenes in Build scene with a kept object is tested only through a reload; the load path is covered by rot-behavior, Play Check and player tests",P5B-176,small,open
 Scenes and game flow,not verified,"ui_drive Play of the Button Counter: injected Space presses did not reach the game, so the Marker arriving in Tally was not seen in the editor window",P5B-176,small,open
+Audio,not verified,"Nobody has listened to the Audio Mixer's Mute and Solo or watched its meters move on a real device; tests render offline and inject peaks",P5B-179,user,open
+Audio,left out,"The Audio Mixer has no bus add, rename or remove (the Audio page has them), no decibel scale, no editing during Play and no peak readout through MCP",P5B-179,small,open

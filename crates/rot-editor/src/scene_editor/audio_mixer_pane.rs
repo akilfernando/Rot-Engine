@@ -18,7 +18,9 @@ use std::{collections::BTreeMap, sync::Arc};
 /// How far a meter falls for each Play frame received, of full scale.
 const METER_FALL: f32 = 0.04;
 const STRIP_WIDTH: f32 = 150.0;
-const FADER_LENGTH: f32 = 140.0;
+/// The fader's length range; it takes the pane's height so the name, fader,
+/// volume and Mute and Solo show without scrolling where they fit.
+const FADER_LENGTH: std::ops::RangeInclusive<f32> = 60.0..=160.0;
 const METER_WIDTH: f32 = 8.0;
 
 #[derive(Default)]
@@ -81,6 +83,8 @@ impl ComponentWorkspace {
         #[cfg(test)]
         self.audio_mixer.drawn.clear();
         let editable = !blocked && self.input_action_editable();
+        let length =
+            (ui.available_height() - 120.0).clamp(*FADER_LENGTH.start(), *FADER_LENGTH.end());
         if let Some(error) = &self.error {
             ui_kit::status_warning(ui, error);
         }
@@ -116,6 +120,7 @@ impl ComponentWorkspace {
                                         editable,
                                         &mut monitor,
                                         &mut mute_audio,
+                                        length,
                                     );
                                     #[cfg(test)]
                                     self.audio_mixer.drawn.insert(
@@ -162,13 +167,14 @@ fn strip(
     editable: bool,
     monitor: &mut rot_app::audio::BusMonitor,
     mute_audio: &mut bool,
+    length: f32,
 ) -> (Option<AudioEdit>, egui::Id, egui::Id, Option<egui::Id>) {
     let mut edit = None;
     ui.label(egui::RichText::new(&bus.name).strong());
     let fader = ui
         .horizontal(|ui| {
-            meter_bar(ui, &bus.name, meter);
-            ui.spacing_mut().slider_width = FADER_LENGTH;
+            meter_bar(ui, &bus.name, meter, length);
+            ui.spacing_mut().slider_width = length;
             ui.add_enabled_ui(editable, |ui| {
                 let (released, response) = volume_fader(ui, &bus.name, volume, true);
                 if let Some(volume) = released {
@@ -254,9 +260,9 @@ fn stopped_hint(response: egui::Response, editable: bool) -> egui::Response {
 }
 
 /// A vertical peak meter beside the fader, filled from the bottom.
-fn meter_bar(ui: &mut egui::Ui, name: &str, level: f32) {
+fn meter_bar(ui: &mut egui::Ui, name: &str, level: f32, length: f32) {
     let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(METER_WIDTH, FADER_LENGTH), egui::Sense::hover());
+        ui.allocate_exact_size(egui::vec2(METER_WIDTH, length), egui::Sense::hover());
     let palette = crate::editor_theme::palette(ui.ctx());
     let painter = ui.painter();
     painter.rect_filled(rect, 2.0, palette.field);
