@@ -159,6 +159,14 @@ through `rot_tools`. The topic maps questions about the current selection,
 Play, assets and saves to the tools that can answer them.
 [Find the right view of a Rot project](agent-context.md)
 
+## Find objects by type or tag
+
+An app searches the Hierarchy with `scene_inspect` and `search`, using the
+same text as the Hierarchy search box. `{"search":"t:light"}` lists every
+object with a light, `{"search":"tag:enemy"}` every object tagged `enemy`,
+and `{"search":"t:collider door"}` objects with a collider whose name or
+ID contains `door`. [Find objects by type or tag](scene.md#find-objects-by-type-or-tag)
+
 ## Try and undo a change
 
 1. Ask the app to inspect the scene and add an object named **Guide Cube**.

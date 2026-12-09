@@ -1489,7 +1489,7 @@ fn tools() -> Value {
         }
         if name == "scene_inspect" {
             properties.insert("screen_color".into(), json!({"const":true}));
-            properties.insert("search".into(), json!({"type":"string","description":"v23 name or ID substring, case-insensitive."}));
+            properties.insert("search".into(), json!({"type":"string","description":"v23 name or ID substring, case-insensitive; t:<type> and tag:<tag> filter."}));
             properties.insert("expected_session_token".into(), json!({"type":"string"}));
             properties.insert("expected_revision".into(), decimal.clone());
         }

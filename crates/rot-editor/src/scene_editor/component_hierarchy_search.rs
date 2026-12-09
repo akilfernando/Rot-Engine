@@ -1,4 +1,4 @@
-//! Name and stable-ID lookup in v23 Hierarchy order.
+//! Name, stable-ID, component type and tag lookup in v23 Hierarchy order.
 use super::ComponentWorkspace;
 use crate::{
     strings::Text,
@@ -8,14 +8,179 @@ use crate::{
     },
 };
 use eframe::egui;
-use rot_scene::component_scene::ObjectNode;
+use rot_scene::component_scene::{Component, ObjectNode};
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 const MAX_PARENTS: usize = 4;
+const TYPE_TOKEN: &str = "t:";
+const TAG_TOKEN: &str = "tag:";
+
+/// The Inspector name of a component, as Add Component shows it.
+fn creator_name(component: &Component) -> &'static str {
+    crate::scene_editor::component_inspector::component_label(component).plain()
+}
+
+/// A type name as typed after `t:`: lowercase, no spaces.
+fn type_key(name: &str) -> String {
+    name.chars()
+        .filter(|c| !c.is_whitespace())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Lowercase key and creator name of every component type that Add
+/// Component offers.
+fn creator_keys() -> &'static [(String, &'static str)] {
+    static KEYS: OnceLock<Vec<(String, &'static str)>> = OnceLock::new();
+    KEYS.get_or_init(|| {
+        addable_components()
+            .map(|component| {
+                let name = creator_name(&component);
+                (type_key(name), name)
+            })
+            .collect()
+    })
+}
+
+fn addable_components() -> impl Iterator<Item = Component> {
+    use crate::scene_editor::component_inspector::AddComponent as A;
+    [
+        A::AudioSource,
+        A::AudioListener,
+        A::ParticleSystem,
+        A::SpriteRenderer,
+        A::Tilemap,
+        A::Water,
+        A::Decal,
+        A::LineRenderer,
+        A::TrailRenderer,
+        A::TwoBoneIk,
+        A::Vehicle,
+        A::UiCanvas,
+        A::UiRect,
+        A::UiText,
+        A::UiImage,
+        A::UiButton,
+        A::UiSlider,
+        A::UiToggle,
+        A::UiInputField,
+        A::UiLayout,
+        A::UiDropdown,
+        A::NavAgent,
+        A::NavLink,
+        A::NavArea,
+        A::NavObstacle,
+        A::AiController,
+        A::NetSync,
+        A::Timeline,
+        A::MeshRenderer,
+        A::Foliage,
+        A::Collider,
+        A::RigidBody,
+        A::Joint,
+        A::CharacterController,
+        A::Camera,
+        A::Light,
+        A::DirectionalLight,
+        A::SpotLight,
+        A::ReflectionProbe,
+        A::LightProbe,
+        A::AudioReverbZone,
+        A::PostProcessVolume,
+    ]
+    .into_iter()
+    .map(|kind| kind.instance(String::new()).kind)
+}
+
+/// Whether some component type starts with `value`, by wire name
+/// (`point` never, `light` yes) or by creator name without spaces.
+fn known_type(value: &str) -> bool {
+    rot_scene::component_catalog::COMPONENT_TYPES
+        .iter()
+        .any(|wire| wire.starts_with(value))
+        || creator_keys().iter().any(|(key, _)| key.starts_with(value))
+}
+
+/// A search split into its `t:` and `tag:` tokens and the remaining text.
+/// A `t:` word that no component type starts with stays plain text, so a
+/// name that contains `t:` is still found.
+#[derive(Debug, Default, PartialEq)]
+struct Query {
+    text: String,
+    types: Vec<String>,
+    tags: Vec<String>,
+}
+
+impl Query {
+    fn parse(query: &str) -> Self {
+        let mut parsed = Self::default();
+        let mut words = Vec::new();
+        for word in query.split_whitespace() {
+            let lower = word.to_lowercase();
+            if let Some(value) = lower
+                .strip_prefix(TYPE_TOKEN)
+                .filter(|value| !value.is_empty() && known_type(value))
+            {
+                parsed.types.push(value.to_owned());
+            } else if let Some(value) = lower
+                .strip_prefix(TAG_TOKEN)
+                .filter(|value| !value.is_empty())
+            {
+                parsed.tags.push(value.to_owned());
+            } else {
+                words.push(lower);
+            }
+        }
+        parsed.text = words.join(" ");
+        parsed
+    }
+}
+
+/// The query's last `t:` token, as the filter menu shows it: the creator
+/// name it spells out, or the typed value.
+fn type_filter(query: &str) -> Option<String> {
+    let value = Query::parse(query).types.pop()?;
+    Some(
+        creator_keys()
+            .iter()
+            .find(|(key, _)| *key == value)
+            .map_or(value, |(_, name)| (*name).to_owned()),
+    )
+}
+
+/// The query with its type tokens replaced by `t:<name>`, or removed.
+fn with_type_filter(query: &str, name: Option<&str>) -> String {
+    let mut words: Vec<String> = query
+        .split_whitespace()
+        .filter(|word| {
+            let lower = word.to_lowercase();
+            !lower
+                .strip_prefix(TYPE_TOKEN)
+                .is_some_and(|value| !value.is_empty() && known_type(value))
+        })
+        .map(str::to_owned)
+        .collect();
+    if let Some(name) = name {
+        words.push(format!("{TYPE_TOKEN}{}", name.replace(' ', "")));
+    }
+    words.join(" ")
+}
+
+struct Entry {
+    index: usize,
+    name: String,
+    id: String,
+    tags: Vec<String>,
+    kinds: Vec<u16>,
+}
 
 #[derive(Default)]
 pub(super) struct SearchIndex {
     revision: Option<u64>,
-    entries: Vec<(usize, String, String)>,
+    entries: Vec<Entry>,
+    /// Wire name and creator key of each component kind in the scene.
+    kinds: Vec<(&'static str, String)>,
 }
 
 impl SearchIndex {
@@ -23,26 +188,74 @@ impl SearchIndex {
         if self.revision == Some(revision) {
             return;
         }
+        let mut lookup: HashMap<(&'static str, &'static str), u16> = HashMap::new();
+        self.kinds.clear();
+        let kinds = &mut self.kinds;
         self.entries = rows
             .iter()
             .map(|&(index, _)| {
                 let object = &objects[index];
-                (
+                let mut object_kinds = Vec::new();
+                for component in &object.components {
+                    let wire = rot_scene::timeline_property::component_type(&component.kind);
+                    let creator = creator_name(&component.kind);
+                    let kind = *lookup.entry((wire, creator)).or_insert_with(|| {
+                        kinds.push((wire, type_key(creator)));
+                        (kinds.len() - 1) as u16
+                    });
+                    if !object_kinds.contains(&kind) {
+                        object_kinds.push(kind);
+                    }
+                }
+                Entry {
                     index,
-                    object.name.to_lowercase(),
-                    object.id.to_ascii_lowercase(),
-                )
+                    name: object.name.to_lowercase(),
+                    id: object.id.to_ascii_lowercase(),
+                    tags: object.tags.iter().map(|tag| tag.to_lowercase()).collect(),
+                    kinds: object_kinds,
+                }
             })
             .collect();
         self.revision = Some(revision);
     }
 
     fn matches(&self, query: &str) -> impl Iterator<Item = usize> + '_ {
-        let query = query.trim().to_lowercase();
-        self.entries.iter().filter_map(move |(index, name, id)| {
-            (name.contains(&query) || id.contains(&query)).then_some(*index)
+        let query = Query::parse(query);
+        // For each type token, which of the scene's component kinds it names.
+        let types: Vec<Vec<bool>> = query
+            .types
+            .iter()
+            .map(|value| {
+                self.kinds
+                    .iter()
+                    .map(|(wire, creator)| wire.starts_with(value) || creator.starts_with(value))
+                    .collect()
+            })
+            .collect();
+        self.entries.iter().filter_map(move |entry| {
+            let text = query.text.is_empty()
+                || entry.name.contains(&query.text)
+                || entry.id.contains(&query.text);
+            let typed = types
+                .iter()
+                .all(|kinds| entry.kinds.iter().any(|&kind| kinds[usize::from(kind)]));
+            let tagged = query.tags.iter().all(|tag| entry.tags.contains(tag));
+            (text && typed && tagged).then_some(entry.index)
         })
     }
+}
+
+/// The creator names of the component types in the scene, sorted.
+fn scene_type_names(objects: &[ObjectNode]) -> Vec<&'static str> {
+    let mut names: Vec<_> = objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .map(|component| creator_name(&component.kind))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    names.sort_unstable_by_key(|name| name.to_lowercase());
+    names
 }
 
 fn parents_for<'a>(
@@ -67,10 +280,12 @@ fn parents_for<'a>(
 pub(super) struct Search {
     pub(super) query: String,
     revision: Option<u64>,
-    results: Vec<usize>,
+    pub(super) results: Vec<usize>,
     active: usize,
     focused_control: Option<egui::Id>,
     pub(super) focus_requested: bool,
+    /// The type menu's entries and the revision they were read at.
+    menu_types: Option<(u64, Vec<&'static str>)>,
 }
 
 impl Search {
@@ -170,10 +385,12 @@ impl ComponentWorkspace {
                 }
             });
         }
-        let edit = ui
+        let revision = self.session.revision();
+        let (edit, filter_changed) = ui
             .add_enabled_ui(!blocked, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_XXS;
+                    let combo_width = (ui.available_width() * 0.4).clamp(92.0, 120.0);
                     let (_, icon) = ui.allocate_space(egui::vec2(14.0, CONTROL_HEIGHT));
                     let center = icon.center() - egui::vec2(1.0, 1.0);
                     let stroke = egui::Stroke::new(1.25, ui.visuals().weak_text_color());
@@ -189,7 +406,8 @@ impl ComponentWorkspace {
                     };
                     let edit = ui.add_sized(
                         [
-                            (ui.available_width() - clear_width).max(16.0),
+                            (ui.available_width() - clear_width - combo_width - SPACE_XXS)
+                                .max(16.0),
                             CONTROL_HEIGHT,
                         ],
                         egui::TextEdit::singleline(&mut self.hierarchy_search.query)
@@ -217,7 +435,52 @@ impl ComponentWorkspace {
                     if !blocked && std::mem::take(&mut self.hierarchy_search.focus_requested) {
                         edit.request_focus();
                     }
-                    edit
+                    let search = &mut self.hierarchy_search;
+                    let objects = &self.session.scene().objects;
+                    let focus = crate::scene_editor::combo_focus::ComboFocus::capture(
+                        ui,
+                        "hierarchy_type_filter",
+                    );
+                    let current = type_filter(&search.query);
+                    let current_key = current.as_deref().map(type_key);
+                    let shown = current
+                        .clone()
+                        .unwrap_or_else(|| Text::AssetAllTypes.plain().to_owned());
+                    let mut chosen = None;
+                    let menu = &mut search.menu_types;
+                    let combo = egui::ComboBox::from_id_salt("hierarchy_type_filter")
+                        .selected_text(shown)
+                        .width(combo_width)
+                        .truncate()
+                        .show_ui(ui, |ui| {
+                            // Read the scene's types when the menu opens.
+                            if menu.as_ref().is_none_or(|(read, _)| *read != revision) {
+                                *menu = Some((revision, scene_type_names(objects)));
+                            }
+                            let names = menu.as_ref().map_or(&[][..], |(_, names)| names);
+                            for option in std::iter::once(None).chain(names.iter().map(Some)) {
+                                let selected = option.map(|name| type_key(name)) == current_key;
+                                let label = option.map_or(Text::AssetAllTypes.plain(), |name| name);
+                                if ui.selectable_label(selected, label).clicked() {
+                                    chosen = Some(option.copied());
+                                    ui.close();
+                                }
+                            }
+                        });
+                    focus.restore(ui, &combo.response, false);
+                    let response = combo
+                        .response
+                        .on_hover_text(Text::HierarchyTypeFilter.plain());
+                    if !blocked && response.has_focus() {
+                        search.focused_control = Some(response.id);
+                    }
+                    if let Some(name) = chosen {
+                        // The token lands in the box, which takes the keys:
+                        // Escape clears, arrows and Enter pick a result.
+                        search.query = with_type_filter(&search.query, name);
+                        edit.request_focus();
+                    }
+                    (edit, chosen.is_some())
                 })
                 .inner
             })
@@ -227,11 +490,10 @@ impl ComponentWorkspace {
         }
 
         self.update_prefab_marks();
-        let revision = self.session.revision();
         let objects = &self.session.scene().objects;
         let (prefab_marks, prefab_files) = (&self.prefab_marks, &self.prefab_files);
         let search = &mut self.hierarchy_search;
-        let changed = edit.changed() || search.revision != Some(revision);
+        let changed = edit.changed() || filter_changed || search.revision != Some(revision);
         if changed {
             self.hierarchy_search_index
                 .update(revision, &self.rows, objects);
@@ -579,6 +841,274 @@ mod tests {
         draw(&mut editor, key(egui::Key::Escape), false);
         assert!(!editor.hierarchy_search.is_active());
         assert_eq!(editor.session.scene(), &scene);
+    }
+
+    /// A scene with lights, meshes, a camera, tags and a name containing `t:`.
+    fn typed_scene(path: &std::path::Path) -> ComponentScene {
+        use crate::scene_editor::component_inspector::AddComponent as A;
+        let mut scene =
+            ComponentScene::from_legacy(&Session::new(Scene::empty("find")).unwrap()).unwrap();
+        let mut add = |id: &str, name: &str, parent: Option<&str>, tags: &[&str], kinds: Vec<A>| {
+            scene.objects.push(ObjectNode {
+                tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
+                layer: 0,
+                layer_generation: 0,
+                id: id.into(),
+                name: name.into(),
+                parent: parent.map(str::to_owned),
+                enabled: true,
+                transform: Default::default(),
+                components: kinds
+                    .into_iter()
+                    .enumerate()
+                    .map(|(n, kind)| kind.instance(format!("{id}-c{n}")))
+                    .collect(),
+            });
+        };
+        add("rig", "Rig", None, &[], vec![]);
+        add("lamp", "Lamp Post", Some("rig"), &["enemy"], vec![A::Light]);
+        add("spot", "Spot", Some("rig"), &[], vec![A::SpotLight]);
+        add("sun", "Sun", None, &[], vec![A::DirectionalLight]);
+        add("probe", "Probe", None, &[], vec![A::LightProbe]);
+        add(
+            "crate",
+            "Crate",
+            None,
+            &["Enemy", "prop"],
+            vec![A::MeshRenderer, A::Collider],
+        );
+        add("rex", "t:rex", None, &[], vec![A::MeshRenderer]);
+        add("eye", "Eye", None, &[], vec![A::Camera]);
+        scene.save_new(path).unwrap();
+        scene
+    }
+
+    /// `t:` and `tag:` through the search box and through `scene_inspect`.
+    #[test]
+    fn hierarchy_search_filters_by_type_and_tag_in_hierarchy_order() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("scene.json");
+        let scene = typed_scene(&path);
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let disk = std::fs::read(&path).unwrap();
+        let ctx = egui::Context::default();
+        let typed = |editor: &mut ComponentWorkspace, text: &str| {
+            editor.hierarchy_search.query.clear();
+            editor.hierarchy_search.focus_requested = true;
+            for events in [vec![], vec![egui::Event::Text(text.into())]] {
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        focused: true,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        editor.show_hierarchy_search(ui, false, false);
+                    },
+                );
+                output.textures_delta.clear();
+            }
+            assert_eq!(editor.hierarchy_search.query, text);
+            let objects = &editor.session.scene().objects;
+            editor
+                .hierarchy_search
+                .results
+                .iter()
+                .map(|&index| objects[index].id.clone())
+                .collect::<Vec<_>>()
+        };
+        let inspected = |editor: &mut ComponentWorkspace, text: &str| {
+            let result = editor.ai_command("session", "scene_inspect", &json!({"search":text}));
+            let objects = result["result"]["objects"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{result}"))
+                .iter()
+                .map(|object| object["id"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>();
+            assert_eq!(result["result"]["match_count"], objects.len());
+            objects
+        };
+        for (query, expected) in [
+            // Wire-name prefix: every light kind and the Light Probe.
+            ("t:light", &["lamp", "spot", "sun", "probe"][..]),
+            ("t:LIGHT", &["lamp", "spot", "sun", "probe"]),
+            // Creator name without spaces.
+            ("t:spotlight", &["spot"]),
+            ("t:DirectionalLight", &["sun"]),
+            ("t:MeshRenderer", &["crate", "rex"]),
+            // Wire name.
+            ("t:mesh_renderer", &["crate", "rex"]),
+            ("t:camera", &["eye"]),
+            // No component type starts with "zzz": plain text, found nowhere.
+            ("t:zzz", &[]),
+            // A token and a name narrow each other.
+            ("t:light lamp", &["lamp"]),
+            ("post t:light", &["lamp"]),
+            ("t:light crate", &[]),
+            // No type starts with "rex": the word is plain text.
+            ("t:rex", &["rex"]),
+            ("tag:enemy", &["lamp", "crate"]),
+            ("tag:Enemy t:collider", &["crate"]),
+            ("tag:prop t:light", &[]),
+            ("tag:none", &[]),
+            ("t:light t:mesh", &[]),
+        ] {
+            assert_eq!(typed(&mut editor, query), expected, "search box: {query}");
+            assert_eq!(
+                inspected(&mut editor, query),
+                expected,
+                "scene_inspect: {query}"
+            );
+        }
+        assert_eq!(editor.session.scene(), &scene);
+        assert_eq!(editor.session.revision(), 0);
+        assert_eq!(std::fs::read(&path).unwrap(), disk);
+    }
+
+    /// The type menu lists the scene's types, writes the token into the box,
+    /// and Escape clears it as it clears typed text.
+    #[test]
+    fn hierarchy_type_menu_writes_the_token_and_escape_clears_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("scene.json");
+        let scene = typed_scene(&path);
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let ctx = egui::Context::default();
+        let frame = |editor: &mut ComponentWorkspace, events| {
+            let popup = egui::Popup::is_any_open(&ctx);
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    focused: true,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(320., 600.),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    editor.show_hierarchy_search(ui, false, popup);
+                },
+            );
+            output.textures_delta.clear();
+            output
+                .shapes
+                .into_iter()
+                .filter_map(|shape| match shape.shape {
+                    egui::epaint::Shape::Text(text) => Some((
+                        text.galley.text().to_owned(),
+                        text.pos + text.galley.size() * 0.5,
+                    )),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let click = |pos| {
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]
+        };
+        let find = |texts: &[(String, egui::Pos2)], label: &str| {
+            texts
+                .iter()
+                .find(|(text, _)| text == label)
+                .unwrap_or_else(|| panic!("{label} not drawn in {texts:?}"))
+                .1
+        };
+        let texts = frame(&mut editor, vec![]);
+        let menu = find(&texts, "All Types");
+        frame(&mut editor, click(menu));
+        let texts = frame(&mut editor, vec![]);
+        let shown: Vec<_> = texts.iter().map(|(text, _)| text.as_str()).collect();
+        for name in [
+            "Camera",
+            "Collider",
+            "Directional Light",
+            "Light Probe",
+            "Mesh Renderer",
+            "Point Light",
+            "Spot Light",
+        ] {
+            assert!(shown.contains(&name), "{name} missing from {shown:?}");
+        }
+        assert!(!shown.contains(&"Audio Source"));
+        frame(&mut editor, click(find(&texts, "Spot Light")));
+        assert_eq!(editor.hierarchy_search.query, "t:SpotLight");
+        frame(&mut editor, vec![]);
+        let objects = &editor.session.scene().objects;
+        let ids: Vec<_> = editor
+            .hierarchy_search
+            .results
+            .iter()
+            .map(|&index| objects[index].id.as_str())
+            .collect();
+        assert_eq!(ids, ["spot"]);
+        assert_eq!(
+            type_filter(&editor.hierarchy_search.query).as_deref(),
+            Some("Spot Light")
+        );
+        // A typed word stays when the menu changes the type.
+        editor.hierarchy_search.query = "lamp t:spotlight".into();
+        assert_eq!(
+            with_type_filter(&editor.hierarchy_search.query, Some("Point Light")),
+            "lamp t:PointLight"
+        );
+        assert_eq!(with_type_filter("t:rex t:light", None), "t:rex");
+        editor.hierarchy_search.query = "t:SpotLight".into();
+
+        frame(
+            &mut editor,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert!(!editor.hierarchy_search.is_active());
+        assert_eq!(editor.session.scene(), &scene);
+        assert_eq!(editor.session.revision(), 0);
+    }
+
+    #[test]
+    fn hierarchy_search_tokens_split_from_text() {
+        let parsed = Query::parse("  Lamp  t:Light tag:Enemy   post t:zzz tag: ");
+        assert_eq!(
+            parsed,
+            Query {
+                text: "lamp post t:zzz tag:".into(),
+                types: vec!["light".into()],
+                tags: vec!["enemy".into()],
+            }
+        );
+        // Every component type that has a wire name is known by its creator
+        // name too, except those Add Component does not offer.
+        for wire in rot_scene::component_catalog::COMPONENT_TYPES {
+            assert!(
+                matches!(*wire, "animator" | "script" | "skin")
+                    || addable_components().any(|component| {
+                        rot_scene::timeline_property::component_type(&component) == *wire
+                    }),
+                "{wire} is missing from the type list"
+            );
+        }
+        assert!(known_type("spotl") && known_type("ui_t") && known_type("text"));
+        assert!(!known_type("rex") && !known_type("pointlightx"));
     }
 
     #[test]

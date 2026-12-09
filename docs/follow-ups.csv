@@ -505,3 +505,6 @@ Profiling and debugging,flaw,"In a built game Stats shows dashes for GPU and Dra
 Assets and import,flaw,"asset_inspect computes each texture row's build_format on the editor thread, scanning Base Color alpha and normal maps each call; not measured on large textures",P5B-174,small,open
 Assets and import,left out,"With Compression None and a Max Size, a build ships the full-size source and the player drops mips at load; the file is not resized",P5B-174,small,open
 Assets and import,left out,"Build Format and Build Size are not shown for textures inside a model file, which always use the default settings",P5B-174,small,open
+Hierarchy,not verified,Alt+click on a Hierarchy arrow is tested only by calling the branch function; ui_drive.py cannot inject a modifier click,P5B-175,small,open
+Hierarchy,left out,t:light also lists Light Probes (type match is by prefix); no exact-type form such as t:=light,P5B-175,small,open
+Hierarchy,not verified,Alt+Right/Left on a row not shown in ui_drive: the hidden test window is unfocused and egui rows then never hold key focus (plain arrows too),P5B-175,small,open
