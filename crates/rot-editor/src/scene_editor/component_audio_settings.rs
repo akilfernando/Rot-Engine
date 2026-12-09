@@ -343,10 +343,10 @@ pub(super) fn volume_fader(
     vertical: bool,
 ) -> (Option<f32>, egui::Response) {
     let id = ui.make_persistent_id("bus-volume-slider");
-    let (baseline, mut shown, mut cancelled) = ui
+    let held = ui
         .data_mut(|data| data.remove_temp::<(f32, f32, bool)>(id))
-        .filter(|(baseline, _, _)| *baseline == volume)
-        .unwrap_or((volume, volume, false));
+        .filter(|(baseline, _, _)| *baseline == volume);
+    let (baseline, mut shown, mut cancelled) = held.unwrap_or((volume, volume, false));
     let slider = egui::Slider::new(&mut shown, 0.0..=1.0)
         .show_value(false)
         .step_by(0.01)
@@ -361,7 +361,10 @@ pub(super) fn volume_fader(
     });
     component_field::remember_input(&response);
     let pointer = response.is_pointer_button_down_on();
-    if pointer && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    // egui ends a drag when Escape is pressed, so a fader held on the last
+    // frame counts as held for Escape on this one.
+    if (pointer || held.is_some())
+        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
     {
         cancelled = true;
     }

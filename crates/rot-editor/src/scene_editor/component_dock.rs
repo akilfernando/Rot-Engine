@@ -26,12 +26,13 @@ pub(super) enum Pane {
     UndoHistory,
     Timeline,
     ScriptPanels,
+    AudioMixer,
     #[cfg(target_os = "linux")]
     Agent,
 }
 
 impl Pane {
-    pub(super) const ALL: [Self; 12 + cfg!(target_os = "linux") as usize] = [
+    pub(super) const ALL: [Self; 13 + cfg!(target_os = "linux") as usize] = [
         Self::Hierarchy,
         Self::Scene,
         Self::Game,
@@ -44,6 +45,7 @@ impl Pane {
         Self::UndoHistory,
         Self::Timeline,
         Self::ScriptPanels,
+        Self::AudioMixer,
         #[cfg(target_os = "linux")]
         Self::Agent,
     ];
@@ -61,6 +63,7 @@ impl Pane {
             Self::FrameDebugger => Action::ToggleFrameDebugger.label(),
             Self::Timeline => Text::SequencerTitle.plain(),
             Self::ScriptPanels => Text::ScriptPanelsTitle.plain(),
+            Self::AudioMixer => Text::AudioMixerTitle.plain(),
             #[cfg(target_os = "linux")]
             Self::Agent => Text::AgentPanelTitle.plain(),
             Self::UndoHistory => Action::ToggleUndoHistory.label(),
@@ -117,6 +120,7 @@ pub(super) fn default_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::UndoHistory);
     insert_hidden_pane(&mut tree, Pane::Timeline);
     insert_hidden_pane(&mut tree, Pane::ScriptPanels);
+    insert_hidden_pane(&mut tree, Pane::AudioMixer);
     #[cfg(target_os = "linux")]
     insert_hidden_pane(&mut tree, Pane::Agent);
     tree
@@ -195,6 +199,7 @@ pub(super) fn side_by_side_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::UndoHistory);
     insert_hidden_pane(&mut tree, Pane::Timeline);
     insert_hidden_pane(&mut tree, Pane::ScriptPanels);
+    insert_hidden_pane(&mut tree, Pane::AudioMixer);
     #[cfg(target_os = "linux")]
     insert_hidden_pane(&mut tree, Pane::Agent);
     tree
@@ -311,6 +316,7 @@ fn repair_tree(value: &serde_json::Value) -> Option<Tree<Pane>> {
                 Pane::UndoHistory,
                 Pane::Timeline,
                 Pane::ScriptPanels,
+                Pane::AudioMixer,
                 #[cfg(target_os = "linux")]
                 Pane::Agent,
             ] {
@@ -524,6 +530,11 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
             Pane::ScriptPanels => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
                     editor.script_panels_pane(ui, env.blocked || env.transform_active);
+                });
+            }
+            Pane::AudioMixer => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    editor.audio_mixer_pane(ui, env.blocked || env.transform_active);
                 });
             }
             #[cfg(target_os = "linux")]
@@ -1336,6 +1347,7 @@ impl ComponentWorkspace {
             (Action::ToggleUndoHistory, Pane::UndoHistory),
             (Action::ToggleTimeline, Pane::Timeline),
             (Action::ToggleScriptPanels, Pane::ScriptPanels),
+            (Action::ToggleAudioMixer, Pane::AudioMixer),
             #[cfg(target_os = "linux")]
             (Action::ToggleAgent, Pane::Agent),
         ] {

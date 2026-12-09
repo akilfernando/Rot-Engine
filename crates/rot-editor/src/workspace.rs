@@ -138,6 +138,7 @@ pub(super) enum Action {
     ToggleFrameDebugger,
     ToggleTimeline,
     ToggleScriptPanels,
+    ToggleAudioMixer,
     #[cfg(target_os = "linux")]
     ToggleAgent,
     ToggleUndoHistory,
@@ -194,7 +195,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 138 + cfg!(target_os = "linux") as usize] = [
+    pub const ALL: [Self; 139 + cfg!(target_os = "linux") as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -294,6 +295,7 @@ impl Action {
         Self::ToggleFrameDebugger,
         Self::ToggleTimeline,
         Self::ToggleScriptPanels,
+        Self::ToggleAudioMixer,
         #[cfg(target_os = "linux")]
         Self::ToggleAgent,
         Self::ToggleUndoHistory,
@@ -438,6 +440,7 @@ impl Action {
             Self::ToggleFrameDebugger => Text::LabelToggleFrameDebugger.plain(),
             Self::ToggleTimeline => Text::SequencerTitle.plain(),
             Self::ToggleScriptPanels => Text::ScriptPanelsTitle.plain(),
+            Self::ToggleAudioMixer => Text::AudioMixerTitle.plain(),
             #[cfg(target_os = "linux")]
             Self::ToggleAgent => Text::AgentPanelTitle.plain(),
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
@@ -582,6 +585,7 @@ impl Action {
             Self::ToggleFrameDebugger => "Toggle Frame Debugger",
             Self::ToggleTimeline => "Toggle Timeline",
             Self::ToggleScriptPanels => "Toggle Script Panels",
+            Self::ToggleAudioMixer => "Toggle Audio Mixer",
             #[cfg(target_os = "linux")]
             Self::ToggleAgent => "Toggle Agent",
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
@@ -1028,6 +1032,7 @@ impl Default for Preferences {
                         Action::ToggleFrameDebugger,
                         Action::ToggleTimeline,
                         Action::ToggleScriptPanels,
+                        Action::ToggleAudioMixer,
                         #[cfg(target_os = "linux")]
                         Action::ToggleAgent,
                         Action::ToggleUndoHistory,
