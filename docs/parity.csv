@@ -109,7 +109,7 @@ Assets and import,Have edits saved in other tools picked up automatically,Auto R
 Assets and import,Reimport a file and read why an import failed,Reimport and import warnings,Reimport and Message Log,common,done,Asset Actions > Reimport and Error Details
 Assets and import,Browse and search assets with thumbnails,Project window,Content Browser,common,done,Search Assets and Thumbnail Size in the Assets panel
 Assets and import,Mark a texture as color or as linear data,sRGB (Color Texture),sRGB and Compression Settings,common,done,Import as Linear Data and Import as Roughness
-Assets and import,Choose a texture's maximum size and compression,Max Size and Compression,Maximum Texture Size and Compression,common,partial,"Max Size on the texture (P5B-142); compression stays automatic by role, with no format choice"
+Assets and import,Choose a texture's maximum size and compression,Max Size and Compression,Maximum Texture Size and Compression,common,done,"Max Size, and Compression Automatic or None with the build format and size shown (P5B-142, 174)"
 Assets and import,Set a texture to pixel-sharp filtering or clamped edges,Filter Mode and Wrap Mode,Filter and Tiling Method,common,done,Filter and Edges on the texture; a material's own choice still wins (P5B-142)
 Assets and import,Change a model's import scale,Scale Factor,Import Uniform Scale,common,done,"Import Scale on OBJ, GLB and FBX; refused while a scene or prefab places the model (P5B-142)"
 Assets and import,Create folders and rename assets without breaking references,Project window,Content Browser,common,done,New Folder and Rename in the Assets panel; .rotmeta keeps identity
