@@ -77,6 +77,16 @@ fn rot_yard_gallery_scene_loads_and_projects_phase3b_features() {
 #[test]
 #[ignore = "requires GPU Vulkan adapter"]
 fn phase3b_interior_exit_gate_probe() {
+    probe_gallery(false);
+}
+
+#[test]
+#[ignore = "release performance benchmark on the RTX 4060 reference GPU"]
+fn phase3b_interior_frame_budget() {
+    probe_gallery(true);
+}
+
+fn probe_gallery(measure: bool) {
     let scene = ComponentScene::open(gallery_scene_path()).expect("open gallery.scene.json");
     let preview = component_preview::project(&scene).expect("project gallery scene");
     let meshes = BTreeMap::new();
@@ -94,6 +104,9 @@ fn phase3b_interior_exit_gate_probe() {
     let (device, queue) =
         pollster::block_on(adapter.request_device(&(setup.device_descriptor)(&adapter)))
             .expect("Vulkan device");
+    if measure {
+        eprintln!("Phase3B frame budget adapter: {:?}", adapter.get_info());
+    }
     let target_format = wgpu::TextureFormat::Rgba8Unorm;
     let render = egui_wgpu::RenderState {
         adapter,
@@ -133,11 +146,13 @@ fn phase3b_interior_exit_gate_probe() {
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
-        let read = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("phase3b exit readback"),
-            size: u64::from(width * height * 4),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
+        let read = (!measure).then(|| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("phase3b exit readback"),
+                size: u64::from(width * height * 4),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            })
         });
         let rect =
             egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width as f32, height as f32));
@@ -150,11 +165,6 @@ fn phase3b_interior_exit_gate_probe() {
         };
         let mut elapsed = Vec::with_capacity(samples as usize);
         let total = warmup + samples;
-        {
-            let mut m = metrics.lock().unwrap();
-            m.cpu_prepare_us.clear();
-            m.gpu_scene_us.clear();
-        }
         for index in 0..total {
             let start = Instant::now();
             maintain_assets(&render, &ctx).unwrap();
@@ -206,11 +216,11 @@ fn phase3b_interior_exit_gate_probe() {
             }
             output.textures_delta.clear();
             drop(renderer);
-            if index + 1 == total {
+            if let (Some(read), true) = (&read, index + 1 == total) {
                 encoder.copy_texture_to_buffer(
                     texture.as_image_copy(),
                     wgpu::TexelCopyBufferInfo {
-                        buffer: &read,
+                        buffer: read,
                         layout: wgpu::TexelCopyBufferLayout {
                             offset: 0,
                             bytes_per_row: Some(width * 4),
@@ -233,18 +243,67 @@ fn phase3b_interior_exit_gate_probe() {
                 .unwrap();
             if index >= warmup {
                 elapsed.push(start.elapsed().as_secs_f64() * 1_000_000.0);
+            } else if measure && index + 1 == warmup {
+                // Renderer warmup is cumulative across the lifetime of the view.
+                // Discard this batch's warmup samples after timestamp callbacks complete.
+                let mut m = metrics.lock().unwrap();
+                m.cpu_prepare_us.clear();
+                m.gpu_scene_us.clear();
             }
         }
-        let slice = read.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let bytes = slice.get_mapped_range().unwrap().to_vec();
-        read.unmap();
+        let bytes = read.map_or_else(Vec::new, |read| {
+            let slice = read.slice(..);
+            slice.map_async(wgpu::MapMode::Read, |_| {});
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            let bytes = slice.get_mapped_range().unwrap().to_vec();
+            read.unmap();
+            bytes
+        });
         (bytes, elapsed)
     };
 
+    let assert_lit_configuration = |m: &Metrics| {
+        assert!(m.display_applied_hdr);
+        assert_eq!(m.sample_count, 4);
+        assert_eq!(m.shadow_status, ShadowStatus::Ready);
+        assert_eq!(m.last_frame_instance_upload_bytes, 0);
+    };
+
     for (label, width, height) in [("720p", 1280_u32, 720_u32), ("1080p", 1920_u32, 1080_u32)] {
-        let (bytes, elapsed) = render_gallery(width, height, ShadingMode::Lit, 10, 60);
+        if measure {
+            const BUDGET_MS: f64 = 16.67;
+            const BATCHES: usize = 3;
+            let mut within_budget = 0;
+            for batch in 1..=BATCHES {
+                let (_, elapsed) = render_gallery(width, height, ShadingMode::Lit, 10, 60);
+                let m = metrics.lock().unwrap();
+                assert_lit_configuration(&m);
+                assert_eq!(
+                    m.cpu_prepare_us.len(),
+                    elapsed.len(),
+                    "gallery {label}: CPU samples"
+                );
+                assert_eq!(
+                    m.gpu_scene_us.len(),
+                    elapsed.len(),
+                    "gallery {label}: GPU samples"
+                );
+                let (cpu_p50, cpu_p95) = summarize_us(&m.cpu_prepare_us);
+                let (gpu_p50, gpu_p95) = summarize_us(&m.gpu_scene_us);
+                let (frame_p50, frame_p95) = summarize_us(&elapsed);
+                within_budget +=
+                    usize::from(frame_p50 < BUDGET_MS && cpu_p95 + gpu_p95 < BUDGET_MS);
+                eprintln!(
+                    "Phase3B gallery {label} batch {batch}/{BATCHES}: CPU p50/p95 {cpu_p50:.3}/{cpu_p95:.3} ms, GPU {gpu_p50:.3}/{gpu_p95:.3} ms, frame {frame_p50:.3}/{frame_p95:.3} ms"
+                );
+            }
+            assert!(
+                within_budget > BATCHES / 2,
+                "gallery {label}: {within_budget}/{BATCHES} batches met the {BUDGET_MS} ms budget"
+            );
+            continue;
+        }
+        let (bytes, _) = render_gallery(width, height, ShadingMode::Lit, 10, 1);
         let mut min_luma = u16::MAX;
         let mut max_luma = 0_u16;
         let mut left_r = 0_u64;
@@ -276,64 +335,11 @@ fn phase3b_interior_exit_gate_probe() {
         if let Some(dir) = out_dir.as_deref() {
             save_ppm(dir, &format!("gallery_lit_{label}"), width, height, &bytes);
         }
-        let mut m = metrics.lock().unwrap();
-        assert!(m.display_applied_hdr);
-        assert_eq!(m.sample_count, 4);
-        assert_eq!(m.shadow_status, ShadowStatus::Ready);
-        assert_eq!(m.last_frame_instance_upload_bytes, 0);
-        // The 60 fps budget is asserted on what the engine controls: the
-        // typical whole frame, and the renderer's own CPU and GPU work at
-        // p95. Wall-clock p95 over 60 frames is three frames; another
-        // process taking the CPU moves it, so it is printed, not asserted.
-        //
-        // Other work on the machine can only add time, never remove it,
-        // so the fastest of a few batches is the best estimate of what
-        // the renderer costs. A real regression is slow in every batch.
-        const BUDGET_MS: f64 = 16.67;
-        const BATCHES: usize = 5;
-        let timings = |m: &Metrics, elapsed: &[f64]| {
-            assert!(
-                !m.gpu_scene_us.is_empty(),
-                "gallery {label}: no GPU scene timings were recorded"
-            );
-            (
-                summarize_us(&m.cpu_prepare_us),
-                summarize_us(&m.gpu_scene_us),
-                summarize_us(elapsed),
-            )
-        };
-        type Timings = ((f64, f64), (f64, f64), (f64, f64));
-        let within = |t: &Timings| t.2 .0 < BUDGET_MS && t.0 .1 + t.1 .1 < BUDGET_MS;
-        let mut best = timings(&m, &elapsed);
-        let mut batches = 1;
-        while !within(&best) && batches < BATCHES {
-            drop(m);
-            let (_, elapsed) = render_gallery(width, height, ShadingMode::Lit, 10, 60);
-            m = metrics.lock().unwrap();
-            let next = timings(&m, &elapsed);
-            if next.2 .0 < best.2 .0 {
-                best = next;
-            }
-            batches += 1;
-        }
-        let ((cpu_p50, cpu_p95), (gpu_p50, gpu_p95), (frm_p50, frm_p95)) = best;
-        assert!(
-            frm_p50 < BUDGET_MS,
-            "gallery {label} 4x MSAA exceeded 60 fps budget in {batches} batches: best frame p50 = {frm_p50:.3} ms"
-        );
-        assert!(
-            cpu_p95 + gpu_p95 < BUDGET_MS,
-            "gallery {label} 4x MSAA exceeded 60 fps budget in {batches} batches: CPU p95 {cpu_p95:.3} ms + GPU p95 {gpu_p95:.3} ms"
-        );
-        if batches > 1 || frm_p95 >= BUDGET_MS {
-            eprintln!(
-                "Phase3B gallery {label}: took {batches} batches; wall-clock frame p95 {frm_p95:.3} ms. Work time is inside {BUDGET_MS} ms, so the machine was busy"
-            );
-        }
-        eprintln!(
-            "Phase3B gallery {label} 4xMSAA: objects={} draws={} steady_upload={}B CPU=({cpu_p50:.3}/{cpu_p95:.3} ms) GPU=({gpu_p50:.3}/{gpu_p95:.3} ms) Frame=({frm_p50:.3}/{frm_p95:.3} ms) luma=[{min_luma}..{max_luma}]",
-            m.objects, m.draw_calls, m.last_frame_instance_upload_bytes
-        );
+        assert_lit_configuration(&metrics.lock().unwrap());
+    }
+
+    if measure {
+        return;
     }
 
     for (name, mode) in [
