@@ -236,12 +236,9 @@ impl SearchIndex {
             let text = query.text.is_empty()
                 || entry.name.contains(&query.text)
                 || entry.id.contains(&query.text);
-            let typed = types.iter().all(|kinds| {
-                entry
-                    .kinds
-                    .iter()
-                    .any(|&kind| kinds[usize::from(kind)])
-            });
+            let typed = types
+                .iter()
+                .all(|kinds| entry.kinds.iter().any(|&kind| kinds[usize::from(kind)]));
             let tagged = query.tags.iter().all(|tag| entry.tags.contains(tag));
             (text && typed && tagged).then_some(entry.index)
         })
@@ -283,7 +280,7 @@ fn parents_for<'a>(
 pub(super) struct Search {
     pub(super) query: String,
     revision: Option<u64>,
-    results: Vec<usize>,
+    pub(super) results: Vec<usize>,
     active: usize,
     focused_control: Option<egui::Id>,
     pub(super) focus_requested: bool,
@@ -955,7 +952,11 @@ mod tests {
             ("t:light t:mesh", &[]),
         ] {
             assert_eq!(typed(&mut editor, query), expected, "search box: {query}");
-            assert_eq!(inspected(&mut editor, query), expected, "scene_inspect: {query}");
+            assert_eq!(
+                inspected(&mut editor, query),
+                expected,
+                "scene_inspect: {query}"
+            );
         }
         assert_eq!(editor.session.scene(), &scene);
         assert_eq!(editor.session.revision(), 0);

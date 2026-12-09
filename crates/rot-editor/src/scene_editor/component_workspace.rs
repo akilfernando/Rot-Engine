@@ -106,6 +106,8 @@ pub(super) mod component_sorting_layers;
 #[path = "component_spot.rs"]
 mod component_spot;
 
+#[path = "component_hierarchy_branch.rs"]
+mod component_hierarchy_branch;
 #[path = "component_hierarchy_search.rs"]
 mod component_hierarchy_search;
 
@@ -3696,6 +3698,10 @@ impl ComponentWorkspace {
                 self.exit_isolation();
                 return Handled::Done;
             }
+            Action::ExpandAll | Action::CollapseAll => {
+                self.set_tree_collapsed(action == Action::CollapseAll);
+                return Handled::Done;
+            }
             Action::MoveToView | Action::AlignWithView => {
                 self.move_selection_to_view(action);
                 return Handled::Done;
@@ -4032,6 +4038,12 @@ fn hierarchy_key(ui: &egui::Ui, id: egui::Id) -> Option<(egui::Key, egui::Modifi
             egui::Key::ArrowUp,
             egui::Key::ArrowDown,
         ] {
+            // Before the plain arrows: egui matches a plain arrow with Alt held.
+            if matches!(key, egui::Key::ArrowLeft | egui::Key::ArrowRight)
+                && input.consume_key(egui::Modifiers::ALT, key)
+            {
+                return Some((key, egui::Modifiers::ALT));
+            }
             if matches!(key, egui::Key::ArrowUp | egui::Key::ArrowDown)
                 && input.consume_key(egui::Modifiers::SHIFT, key)
             {
@@ -5456,6 +5468,8 @@ impl ComponentWorkspace {
                             | Action::SetGameCameraFromView
                             | Action::IsolateSelection
                             | Action::ExitIsolation
+                            | Action::ExpandAll
+                            | Action::CollapseAll
                             | Action::MoveToView
                             | Action::AlignWithView
                             | Action::FindObjects
@@ -6176,8 +6190,11 @@ mod tests {
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
         let context = egui::Context::default();
         let mut samples = Vec::with_capacity(120);
-        for workload in ["selected object", "range selection"] {
+        for workload in ["selected object", "range selection", "t:mesh search"] {
             samples.clear();
+            if workload == "t:mesh search" {
+                editor.hierarchy_search.query = "t:mesh".into();
+            }
             for frame in 0..130 {
                 let start = Instant::now();
                 if workload == "range selection" {
@@ -6211,6 +6228,8 @@ mod tests {
                 samples.len()
             );
         }
+        assert_eq!(editor.hierarchy_search.results.len(), 5_000);
+        editor.hierarchy_search.query.clear();
 
         let mut time = 0.0;
         let run = |editor: &mut ComponentWorkspace, time: &mut f64, events| {

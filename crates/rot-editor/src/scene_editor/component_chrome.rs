@@ -245,6 +245,9 @@ impl ComponentWorkspace {
                     ui.add_enabled_ui(self.isolating(), |ui| {
                         self.menu_action(ui, Action::ExitIsolation);
                     });
+                    ui.separator();
+                    self.menu_action(ui, Action::ExpandAll);
+                    self.menu_action(ui, Action::CollapseAll);
                 });
                 ui.add_enabled_ui(self.can_add_components(blocked), |ui| {
                     if let Some(kind) = self.draft.as_ref().and_then(|draft| {
