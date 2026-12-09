@@ -69,7 +69,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Area | Level | Common jobs | Missing against Unity and Unreal | Planned |
 | --- | --- | --- | --- | --- |
 | Editor shell | 2 | 14 of 16 done, 1 partial | Commit, revert, diff and history in the editor; native Windows authoring and cross-platform M1 walkthrough | 5A |
-| Hierarchy | 2 | 15 of 18 done, 1 partial | Larger production hierarchies | 5A |
+| Hierarchy | 2 | 17 of 18 done, 1 partial | Larger production hierarchies | 5A |
 | Inspector | 2 | 15 of 19 done, 2 partial | Broader multi-object component editing | 5B |
 | Scene view | 2 | 16 of 17 done, 0 partial | Vertex snapping; saved views and several viewports | 5A |
 | Game view and Play | 2 | 14 of 15 done, 0 partial | Play from the Scene camera, tests written in Lua, more than one check per scene, expectations before the final tick | 5A |
@@ -103,7 +103,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 14 of 17 done, 1 partial | A node canvas, functions, drag to reorder, breakpoints | 5B, 6 |
 | Localization | 2 | 12 of 14 done, 1 partial | Edit-mode preview of a language, the system language on Windows, right-to-left text, number and date formats | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 423 done, 64 partial and 37 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 425 done, 64 partial and 35 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine

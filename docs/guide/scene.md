@@ -42,7 +42,7 @@ The Hierarchy search matches names and IDs. Add a token to filter:
 Other words still match the name or ID, and an object must match every
 part, so `t:light lamp` finds lights named Lamp. When no component type
 starts with the text after `t:`, the word is searched as part of a name,
-so an object called `t:rex` is still found. The type menu beside the box
+so an object called `t:rex` is still found. The **Type** menu beside the box
 lists **All Types** and the types in the scene; choosing one writes its
 `t:` token into the box. Escape or the clear button removes it.
 

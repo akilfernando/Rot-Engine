@@ -28,13 +28,13 @@ Hierarchy,Delete an object and its children,Delete,Delete,common,done,
 Hierarchy,"Copy, cut and paste objects with their children",Copy and Paste,Copy and Paste,common,done,Also into another scene; guide scene.md
 Hierarchy,Select several objects with Ctrl and Shift,Multi-selection,Multi-selection,common,done,
 Hierarchy,Find objects by name,Hierarchy search,Outliner search,common,done,component_hierarchy_search.rs
-Hierarchy,Filter the list by component or type,Search by type (t:),Type filter,common,none,Search matches name and ID only
+Hierarchy,Filter the list by component or type,Search by type (t:),Type filter,common,done,t: and tag: tokens and a Type menu in the Hierarchy search (P5B-175); a type matches by prefix
 Hierarchy,See which row belongs to the object picked in the Scene view,Selection sync,Selection sync,common,done,
 Hierarchy,Tell object types apart by icon,Hierarchy icons,Outliner type icons,common,done,
 Hierarchy,Hide objects in the editor without disabling them,Scene visibility,Visibility toggle (eye),common,done,Hide in Viewport
 Hierarchy,Stop objects from being picked in the Scene view,Scene picking toggle,Lock Actor Movement,common,done,Lock Viewport Picking
 Hierarchy,Group the selected objects under a new parent,Create Empty Parent,Group (Ctrl+G),common,done,Group Selection
-Hierarchy,Expand or collapse a whole branch at once,Alt-click foldout,,common,none,One level per click or arrow key
+Hierarchy,Expand or collapse a whole branch at once,Alt-click foldout,,common,done,"Alt+click, Alt+Right and Alt+Left, Expand All and Collapse All (P5B-175); Alt+click was not driven"
 Hierarchy,See objects created while the game runs,Hierarchy in Play Mode,Outliner during PIE,common,partial,Runtime-loaded objects are not listed (follow-ups P5B-108)
 Hierarchy,Keep very large hierarchies responsive,,,advanced,partial,Rows are virtualized; large production scenes are listed as missing
 Hierarchy,Edit several scenes loaded side by side,Multi-Scene editing,Levels window (sublevels),advanced,none,

@@ -390,7 +390,13 @@ impl ComponentWorkspace {
             .add_enabled_ui(!blocked, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_XXS;
-                    let combo_width = (ui.available_width() * 0.4).clamp(92.0, 120.0);
+                    // With no type chosen the menu is only as wide as its
+                    // "Type" label, so the box keeps its hint in a narrow pane.
+                    let combo_width = if type_filter(&self.hierarchy_search.query).is_some() {
+                        (ui.available_width() * 0.4).clamp(92.0, 120.0)
+                    } else {
+                        64.0
+                    };
                     let (_, icon) = ui.allocate_space(egui::vec2(14.0, CONTROL_HEIGHT));
                     let center = icon.center() - egui::vec2(1.0, 1.0);
                     let stroke = egui::Stroke::new(1.25, ui.visuals().weak_text_color());
@@ -445,7 +451,7 @@ impl ComponentWorkspace {
                     let current_key = current.as_deref().map(type_key);
                     let shown = current
                         .clone()
-                        .unwrap_or_else(|| Text::AssetAllTypes.plain().to_owned());
+                        .unwrap_or_else(|| Text::AssetType.plain().to_owned());
                     let mut chosen = None;
                     let menu = &mut search.menu_types;
                     let combo = egui::ComboBox::from_id_salt("hierarchy_type_filter")
@@ -1030,7 +1036,7 @@ mod tests {
                 .1
         };
         let texts = frame(&mut editor, vec![]);
-        let menu = find(&texts, "All Types");
+        let menu = find(&texts, "Type");
         frame(&mut editor, click(menu));
         let texts = frame(&mut editor, vec![]);
         let shown: Vec<_> = texts.iter().map(|(text, _)| text.as_str()).collect();
