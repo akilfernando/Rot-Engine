@@ -697,6 +697,8 @@ pub(super) struct ComponentWorkspace {
     /// The one object the Inspector shows, as `selected_index` is for the
     /// selection. The drafts belong to it.
     inspected_index: Option<usize>,
+    /// The Inspector's padlock was clicked this frame.
+    inspector_lock_clicked: bool,
     selection_after_property: Option<DeferredSelection>,
     // The selected object's working copy also drives an active Transform scrub.
     // Text still being edited lives with the individual control.
@@ -1095,6 +1097,7 @@ impl ComponentWorkspace {
             selected_index: None,
             inspector_lock: None,
             inspected_index: None,
+            inspector_lock_clicked: false,
             selection: HashSet::new(),
             selection_anchor: None,
             selection_after_property: None,
@@ -3080,11 +3083,18 @@ impl ComponentWorkspace {
         focused: bool,
         escape_pressed: bool,
     ) {
-        ui.label(format!(
-            "{} {}",
-            self.inspected().len(),
-            Text::ComponentObjectsSelected.plain()
-        ));
+        let (locked, count) = (self.inspector_lock.is_some(), self.inspected().len());
+        let lock_clicked = ui
+            .horizontal(|ui| {
+                let clicked = inspector_lock::lock_button(ui, locked, !blocked);
+                ui.label(format!(
+                    "{count} {}",
+                    Text::ComponentObjectsSelected.plain()
+                ));
+                clicked
+            })
+            .inner;
+        self.inspector_lock_clicked |= lock_clicked;
         let layer_changed = self.show_multi_object_layer(ui, blocked);
         let edit = self
             .multi_draft

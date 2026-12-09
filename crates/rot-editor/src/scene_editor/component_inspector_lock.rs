@@ -5,7 +5,7 @@
 
 use super::ComponentWorkspace;
 use crate::strings::Text;
-use crate::ui_kit::tokens::{MIN_HIT, ROW_HEIGHT};
+use crate::ui_kit::tokens::MIN_HIT;
 use eframe::egui;
 use std::collections::HashSet;
 
@@ -44,71 +44,51 @@ impl ComponentWorkspace {
         true
     }
 
-    /// One row at the top of the Inspector: the lock toggle and what the
-    /// Inspector shows. Returns the lock state asked for by a click.
-    pub(super) fn inspector_lock_strip(&self, ui: &mut egui::Ui, blocked: bool) -> Option<bool> {
-        let inspected = self.inspected();
-        if inspected.is_empty() {
-            return None;
+    /// Apply a click on the padlock once the pane has drawn, so an edit
+    /// its fields finished this frame lands on the objects it was made on.
+    pub(super) fn finish_inspector_lock_click(&mut self) -> bool {
+        if !std::mem::take(&mut self.inspector_lock_clicked) {
+            return false;
         }
-        let locked = self.inspector_locked();
-        let shown = match self
-            .inspected_index
-            .and_then(|index| self.session.scene().objects.get(index))
-        {
-            Some(object) => object.name.clone(),
-            None => format!(
-                "{} {}",
-                inspected.len(),
-                Text::ComponentObjectsSelected.plain()
-            ),
-        };
-        let (name, hint) = if locked {
-            (Text::InspectorUnlock, Text::InspectorUnlockHint)
-        } else {
-            (Text::InspectorLock, Text::InspectorLockHint)
-        };
-        let mut toggled = false;
-        ui.horizontal(|ui| {
-            ui.set_min_height(ROW_HEIGHT);
-            let icon = egui::Atom::paint(egui::vec2(14.0, 14.0), move |ui, inner| {
-                let stroke = egui::Stroke::new(1.2, ui.visuals().text_color());
-                super::super::component_view::paint_padlock(
-                    ui.painter(),
-                    inner.rect.center(),
-                    stroke,
-                    locked,
-                );
-            });
-            let response = ui
-                .scope(|ui| {
-                    ui.spacing_mut().button_padding.x = 3.0;
-                    ui.add_enabled(
-                        !blocked,
-                        egui::Button::selectable(locked, icon)
-                            .min_size(egui::vec2(MIN_HIT, MIN_HIT)),
-                    )
-                })
-                .inner;
-            response.widget_info(|| {
-                egui::WidgetInfo::selected(
-                    egui::Role::Button,
-                    response.enabled(),
-                    locked,
-                    name.plain(),
-                )
-            });
-            crate::editor_theme::paint_focus_ring(ui, &response);
-            #[cfg(test)]
-            ui.data_mut(|data| data.insert_temp(egui::Id::unique(LOCK_BUTTON), response.rect));
-            toggled = response
-                .on_hover_text(format!("{}\n{}", name.plain(), hint.plain()))
-                .clicked();
-            ui.add(egui::Label::new(egui::RichText::new(&shown).strong()).truncate())
-                .on_hover_text(&shown);
-        });
-        toggled.then_some(!locked)
+        self.set_inspector_lock(!self.inspector_locked())
     }
+}
+
+/// The padlock at the start of the Inspector's first row, before the
+/// object's name or the selection count. Returns whether it was clicked.
+pub(super) fn lock_button(ui: &mut egui::Ui, locked: bool, enabled: bool) -> bool {
+    let (name, hint) = if locked {
+        (Text::InspectorUnlock, Text::InspectorUnlockHint)
+    } else {
+        (Text::InspectorLock, Text::InspectorLockHint)
+    };
+    let icon = egui::Atom::paint(egui::vec2(14.0, 14.0), move |ui, inner| {
+        let stroke = egui::Stroke::new(1.2, ui.visuals().text_color());
+        super::super::component_view::paint_padlock(
+            ui.painter(),
+            inner.rect.center(),
+            stroke,
+            locked,
+        );
+    });
+    let response = ui
+        .scope(|ui| {
+            ui.spacing_mut().button_padding.x = 3.0;
+            ui.add_enabled(
+                enabled,
+                egui::Button::selectable(locked, icon).min_size(egui::vec2(MIN_HIT, MIN_HIT)),
+            )
+        })
+        .inner;
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, response.enabled(), locked, name.plain())
+    });
+    crate::editor_theme::paint_focus_ring(ui, &response);
+    #[cfg(test)]
+    ui.data_mut(|data| data.insert_temp(egui::Id::unique(LOCK_BUTTON), response.rect));
+    response
+        .on_hover_text(format!("{}\n{}", name.plain(), hint.plain()))
+        .clicked()
 }
 
 /// Where tests find the lock toggle's rectangle.

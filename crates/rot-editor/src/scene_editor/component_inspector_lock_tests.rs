@@ -202,13 +202,13 @@ fn locked_inspector_stays_on_its_object_while_the_selection_follows_clicks() {
     assert_eq!(rig.ids(), ["center"]);
     assert_eq!(rig.active_object(), "center");
     assert_eq!(rig.inspected_name(), Some("left"));
-    // The lock row and the Name field both name the locked object.
-    assert_eq!(rig.count_right("left"), 2);
+    // The Name field shows the locked object.
+    assert_eq!(rig.count_right("left"), 1);
     assert_eq!(rig.count_right("center"), 0);
     rig.toggle_lock();
     assert!(!rig.editor.inspector_locked());
     assert_eq!(rig.inspected_name(), Some("center"));
-    assert_eq!(rig.count_right("center"), 2);
+    assert_eq!(rig.count_right("center"), 1);
 }
 
 #[test]
@@ -441,7 +441,7 @@ fn a_locked_reference_field_takes_a_hierarchy_drop_and_keeps_out_asset_clicks() 
     let selection: Vec<_> = editor.selection.iter().cloned().collect();
     assert_eq!(
         selection,
-        [bystander.clone()],
+        std::slice::from_ref(bystander),
         "the drop leaves the selection"
     );
     assert_eq!(editor.draft.as_ref().unwrap().id, *turret);
@@ -479,8 +479,8 @@ fn a_locked_reference_field_takes_a_hierarchy_drop_and_keeps_out_asset_clicks() 
             })
             .count()
     };
-    // The lock row and the locked object's Name field, not the asset.
-    assert_eq!(turret_texts(&output), 2);
+    // The locked object's Name field, not the asset.
+    assert_eq!(turret_texts(&output), 1);
     assert!(editor.set_inspector_lock(false));
     let output = draw(&mut editor, vec![]);
     assert_eq!(

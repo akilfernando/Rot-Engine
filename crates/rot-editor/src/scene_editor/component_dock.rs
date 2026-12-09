@@ -1979,20 +1979,8 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn inspector_panel(&mut self, ui: &mut egui::Ui, env: PaneEnv) {
-        // The lock row sits above whatever the pane shows, except an asset.
-        let toggle = if self.inspector_locked() || self.asset_browser.selected.is_none() {
-            ui.add_enabled_ui(!env.transform_active, |ui| {
-                self.inspector_lock_strip(ui, env.blocked)
-            })
-            .inner
-        } else {
-            None
-        };
         self.inspector_contents(ui, env);
-        // After the fields have drawn, so an edit they finished this frame is
-        // applied to the objects it was made on before the lock changes.
-        if let Some(locked) = toggle {
-            self.set_inspector_lock(locked);
+        if self.finish_inspector_lock_click() {
             ui.ctx().request_repaint();
         }
     }
@@ -2079,7 +2067,12 @@ impl ComponentWorkspace {
             return;
         }
         if self.runtime.in_play_mode() {
+            let lock = (!self.inspected().is_empty()).then_some(self.inspector_lock.is_some());
+            let mut lock_clicked = false;
             ui.horizontal_wrapped(|ui| {
+                if let Some(locked) = lock {
+                    lock_clicked = super::inspector_lock::lock_button(ui, locked, !blocked);
+                }
                 ui.selectable_value(
                     &mut self.edit_scene_during_play,
                     false,
@@ -2091,6 +2084,7 @@ impl ComponentWorkspace {
                     Text::ComponentSceneValues.plain(),
                 );
             });
+            self.inspector_lock_clicked |= lock_clicked;
             if !self.edit_scene_during_play {
                 let frame = self.live_inspector_frame().cloned();
                 let inspected_index = self.inspected_index;
@@ -2187,9 +2181,12 @@ impl ComponentWorkspace {
                     let mut transform_edit = component_inspector::TransformEdit::default();
                     let mut transform_before = None;
                     self.selected_camera_preview(ui);
+                    let locked = self.inspector_lock.is_some();
+                    let mut lock_clicked = false;
                     if let Some(draft) = &mut self.draft {
                         ui.horizontal(|ui| {
                             use crate::ui_kit::tokens::{CONTROL_HEIGHT, ICON};
+                            lock_clicked = super::inspector_lock::lock_button(ui, locked, !blocked);
                             let (rect, _) = ui.allocate_exact_size(
                                 egui::vec2(ICON, ROW_HEIGHT),
                                 egui::Sense::hover(),
@@ -2265,6 +2262,7 @@ impl ComponentWorkspace {
                             .inner;
                         submit |= transform_edit.submit;
                     }
+                    self.inspector_lock_clicked |= lock_clicked;
                     if scrub_suppressed {
                         if let (Some(draft), Some(before)) = (&mut self.draft, transform_before) {
                             draft.transform = before;
