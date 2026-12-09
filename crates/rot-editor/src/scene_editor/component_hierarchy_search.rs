@@ -287,6 +287,8 @@ pub(super) struct Search {
     active: usize,
     focused_control: Option<egui::Id>,
     pub(super) focus_requested: bool,
+    /// The type menu's entries and the revision they were read at.
+    menu_types: Option<(u64, Vec<&'static str>)>,
 }
 
 impl Search {
@@ -386,10 +388,12 @@ impl ComponentWorkspace {
                 }
             });
         }
-        let edit = ui
+        let revision = self.session.revision();
+        let (edit, filter_changed) = ui
             .add_enabled_ui(!blocked, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_XXS;
+                    let combo_width = (ui.available_width() * 0.35).clamp(56.0, 110.0);
                     let (_, icon) = ui.allocate_space(egui::vec2(14.0, CONTROL_HEIGHT));
                     let center = icon.center() - egui::vec2(1.0, 1.0);
                     let stroke = egui::Stroke::new(1.25, ui.visuals().weak_text_color());
@@ -405,7 +409,8 @@ impl ComponentWorkspace {
                     };
                     let edit = ui.add_sized(
                         [
-                            (ui.available_width() - clear_width).max(16.0),
+                            (ui.available_width() - clear_width - combo_width - SPACE_XXS)
+                                .max(16.0),
                             CONTROL_HEIGHT,
                         ],
                         egui::TextEdit::singleline(&mut self.hierarchy_search.query)
@@ -433,7 +438,49 @@ impl ComponentWorkspace {
                     if !blocked && std::mem::take(&mut self.hierarchy_search.focus_requested) {
                         edit.request_focus();
                     }
-                    edit
+                    let search = &mut self.hierarchy_search;
+                    let objects = &self.session.scene().objects;
+                    let focus = crate::scene_editor::combo_focus::ComboFocus::capture(
+                        ui,
+                        "hierarchy_type_filter",
+                    );
+                    let current = type_filter(&search.query);
+                    let current_key = current.as_deref().map(type_key);
+                    let shown = current
+                        .clone()
+                        .unwrap_or_else(|| Text::AssetAllTypes.plain().to_owned());
+                    let mut chosen = None;
+                    let menu = &mut search.menu_types;
+                    let combo = egui::ComboBox::from_id_salt("hierarchy_type_filter")
+                        .selected_text(shown)
+                        .width(combo_width)
+                        .truncate()
+                        .show_ui(ui, |ui| {
+                            // Read the scene's types when the menu opens.
+                            if menu.as_ref().is_none_or(|(read, _)| *read != revision) {
+                                *menu = Some((revision, scene_type_names(objects)));
+                            }
+                            let names = menu.as_ref().map_or(&[][..], |(_, names)| names);
+                            for option in std::iter::once(None).chain(names.iter().map(Some)) {
+                                let selected = option.map(|name| type_key(name)) == current_key;
+                                let label = option.map_or(Text::AssetAllTypes.plain(), |name| name);
+                                if ui.selectable_label(selected, label).clicked() {
+                                    chosen = Some(option.copied());
+                                    ui.close();
+                                }
+                            }
+                        });
+                    focus.restore(ui, &combo.response, chosen.is_some());
+                    let response = combo
+                        .response
+                        .on_hover_text(Text::HierarchyTypeFilter.plain());
+                    if !blocked && response.has_focus() {
+                        search.focused_control = Some(response.id);
+                    }
+                    if let Some(name) = chosen {
+                        search.query = with_type_filter(&search.query, name);
+                    }
+                    (edit, chosen.is_some())
                 })
                 .inner
             })
@@ -443,11 +490,10 @@ impl ComponentWorkspace {
         }
 
         self.update_prefab_marks();
-        let revision = self.session.revision();
         let objects = &self.session.scene().objects;
         let (prefab_marks, prefab_files) = (&self.prefab_marks, &self.prefab_files);
         let search = &mut self.hierarchy_search;
-        let changed = edit.changed() || search.revision != Some(revision);
+        let changed = edit.changed() || filter_changed || search.revision != Some(revision);
         if changed {
             self.hierarchy_search_index
                 .update(revision, &self.rows, objects);
@@ -914,6 +960,125 @@ mod tests {
         assert_eq!(editor.session.scene(), &scene);
         assert_eq!(editor.session.revision(), 0);
         assert_eq!(std::fs::read(&path).unwrap(), disk);
+    }
+
+    /// The type menu lists the scene's types, writes the token into the box,
+    /// and Escape clears it as it clears typed text.
+    #[test]
+    fn hierarchy_type_menu_writes_the_token_and_escape_clears_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("scene.json");
+        let scene = typed_scene(&path);
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let ctx = egui::Context::default();
+        let frame = |editor: &mut ComponentWorkspace, events| {
+            let popup = egui::Popup::is_any_open(&ctx);
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    focused: true,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(320., 600.),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    editor.show_hierarchy_search(ui, false, popup);
+                },
+            );
+            output.textures_delta.clear();
+            output
+                .shapes
+                .into_iter()
+                .filter_map(|shape| match shape.shape {
+                    egui::epaint::Shape::Text(text) => Some((
+                        text.galley.text().to_owned(),
+                        text.pos + text.galley.size() * 0.5,
+                    )),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let click = |pos| {
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]
+        };
+        let find = |texts: &[(String, egui::Pos2)], label: &str| {
+            texts
+                .iter()
+                .find(|(text, _)| text == label)
+                .unwrap_or_else(|| panic!("{label} not drawn in {texts:?}"))
+                .1
+        };
+        let texts = frame(&mut editor, vec![]);
+        let menu = find(&texts, "All Types");
+        frame(&mut editor, click(menu));
+        let texts = frame(&mut editor, vec![]);
+        let shown: Vec<_> = texts.iter().map(|(text, _)| text.as_str()).collect();
+        for name in [
+            "Camera",
+            "Collider",
+            "Directional Light",
+            "Light Probe",
+            "Mesh Renderer",
+            "Point Light",
+            "Spot Light",
+        ] {
+            assert!(shown.contains(&name), "{name} missing from {shown:?}");
+        }
+        assert!(!shown.contains(&"Audio Source"));
+        frame(&mut editor, click(find(&texts, "Spot Light")));
+        assert_eq!(editor.hierarchy_search.query, "t:SpotLight");
+        frame(&mut editor, vec![]);
+        let objects = &editor.session.scene().objects;
+        let ids: Vec<_> = editor
+            .hierarchy_search
+            .results
+            .iter()
+            .map(|&index| objects[index].id.as_str())
+            .collect();
+        assert_eq!(ids, ["spot"]);
+        assert_eq!(
+            type_filter(&editor.hierarchy_search.query).as_deref(),
+            Some("Spot Light")
+        );
+        // A typed word stays when the menu changes the type.
+        editor.hierarchy_search.query = "lamp t:spotlight".into();
+        assert_eq!(
+            with_type_filter(&editor.hierarchy_search.query, Some("Point Light")),
+            "lamp t:PointLight"
+        );
+        assert_eq!(with_type_filter("t:rex t:light", None), "t:rex");
+        editor.hierarchy_search.query = "t:SpotLight".into();
+
+        frame(
+            &mut editor,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert!(!editor.hierarchy_search.is_active());
+        assert_eq!(editor.session.scene(), &scene);
+        assert_eq!(editor.session.revision(), 0);
     }
 
     #[test]
