@@ -305,7 +305,7 @@ Audio,Stream long music and choose compression,Load Type and Compression Format,
 Audio,"Add effects such as filters, reverb and EQ to a group",Audio Mixer effects,Submix Effects,common,partial,"Low-pass, high-pass, amount-only reverb and echo; no EQ, compressor or tuning"
 Audio,Play a random variation of a sound each time,Audio Random Container,Sound Cue Random node,common,done,Clips with Pitch Variation and Volume Variation on an Audio Source; unweighted (P5B-151)
 Audio,Fade music in and out or crossfade tracks,,"FadeIn, FadeOut",common,done,"fade_in, fade_out, fade_to, host.audio.crossfade and fade_bus, ramped per sample (P5B-151)"
-Audio,See and adjust all groups in a mixer panel,Audio Mixer window,,common,none,Follow-ups row (Audio)
+Audio,See and adjust all groups in a mixer panel,Audio Mixer window,,common,done,"Audio Mixer pane: fader, effects, Mute, Solo and a peak meter per bus (P5B-179); nobody has listened"
 Audio,Change reverb when the player enters an area,Audio Reverb Zone,Audio Volume,common,done,"Audio Reverb Zone: box or sphere with Bus, Reverb, Blend Distance, Priority (P5B-151)"
 Audio,Lower music while dialogue or effects play,Duck Volume,Sidechain compression,advanced,none,
 Audio,Switch whole mix settings at once,Audio Mixer Snapshots,Sound Mix,advanced,none,Follow-ups row (Audio)

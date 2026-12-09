@@ -1,7 +1,7 @@
 area,kind,item,from,size,status
 Audio,left out,"Reverb size and decay, echo time and feedback controls",,package,open
 Audio,left out,A parametric EQ and effects on the Master bus,,package,open
-Audio,left out,A mixer panel and mixer snapshots,,package,open
+Audio,left out,Mixer snapshots,,package,open
 Audio,not verified,"Nobody has listened to bus effects; tests measure rendered audio only, and no build with one was captured",,user,open
 Shaders,left out,"Animate Materials in the Game view's edit preview, and remembering the setting",,small,open
 Shaders,left out,Emission on Unlit materials,,small,open
