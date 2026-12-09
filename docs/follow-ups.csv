@@ -546,3 +546,5 @@ Inspector,not verified,"Inspector lock not tried by a human or with a real AI cl
 Inspector,not verified,Keyboard reach of the Inspector lock row not checked with tabwalk; it is a focusable button with a focus ring,P5B-181,small,open
 Inspector,left out,Inspector lock has no command or shortcut; Unity has none by default either,P5B-181,small,open
 Inspector,flaw,"While locked to another object, the whole Component menu is disabled, including Create Ragdoll for the selection",P5B-181,small,open
+Scenes and game flow,not verified,"How long a real async scene load takes in a built game, and whether the switch still hitches on GPU upload; no timing was taken",P5B-185,hardware,open
+Scenes and game flow,flaw,"With activate = false, destroying the only script that calls host.activate_scene leaves the ready load waiting for the rest of the scene",P5B-185,small,open
