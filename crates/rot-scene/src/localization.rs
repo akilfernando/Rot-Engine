@@ -3,7 +3,7 @@
 //! size is bounded and no byte sequence panics.
 use crate::game_ui::{MAX_UI_KEY_BYTES, MAX_UI_TEXT_BYTES};
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 pub mod format;
 pub mod language;
@@ -113,6 +113,25 @@ impl StringTable {
                     .map(|text| (key.clone(), text.clone()))
             })
             .collect()
+    }
+
+    /// The strings a game shows in `language` at start: its column over the
+    /// `fallback` column, as [`over_fallback`] merges them. Empty for a
+    /// language that is not a column.
+    pub fn shown_strings(
+        &self,
+        language: &str,
+        fallback: Option<&str>,
+    ) -> Arc<BTreeMap<String, String>> {
+        let column = |name: &str| self.languages.iter().position(|column| column == name);
+        let Some(own) = column(language) else {
+            return Arc::default();
+        };
+        let fallback = fallback
+            .filter(|fallback| *fallback != language)
+            .and_then(column)
+            .map(|fallback| self.strings_for(fallback));
+        over_fallback(Arc::new(self.strings_for(own)), fallback.as_ref())
     }
 
     /// Read a table from the bytes of a file, checking the size and UTF-8.
@@ -236,6 +255,23 @@ impl StringTable {
             out.push('\n');
         }
         out
+    }
+}
+
+/// A language's own strings over its fallback language's: a key the language
+/// has no string for shows the fallback's. `own` comes back as it is when the
+/// fallback adds no key. The runtime and the editor's preview both use this.
+pub fn over_fallback(
+    own: Arc<BTreeMap<String, String>>,
+    fallback: Option<&BTreeMap<String, String>>,
+) -> Arc<BTreeMap<String, String>> {
+    match fallback {
+        Some(fallback) if fallback.keys().any(|key| !own.contains_key(key)) => {
+            let mut merged = fallback.clone();
+            merged.extend(own.iter().map(|(key, text)| (key.clone(), text.clone())));
+            Arc::new(merged)
+        }
+        _ => own,
     }
 }
 
@@ -366,6 +402,26 @@ mod tests {
         assert_eq!(table.languages, ["English", "Français"]);
         assert_eq!(table.rows["quit"], ["Quit", "Quitter"]);
         assert_eq!(table.strings_for(1)["play"], "Jouer");
+    }
+
+    #[test]
+    fn shown_strings_put_a_language_over_its_fallback() {
+        let table = ok("key,en,fr\nplay,Play,Jouer\nquit,Quit,\n");
+        let fr = table.shown_strings("fr", None);
+        assert_eq!(fr.get("play").map(String::as_str), Some("Jouer"));
+        assert_eq!(fr.get("quit"), None);
+        let over = table.shown_strings("fr", Some("en"));
+        assert_eq!(over["play"], "Jouer");
+        assert_eq!(over["quit"], "Quit");
+        // A fallback that adds nothing, or is the language itself, is not merged.
+        let en = table.shown_strings("en", Some("en"));
+        assert_eq!(en.len(), 2);
+        assert!(table.shown_strings("de", Some("en")).is_empty());
+        let own = Arc::new(table.strings_for(0));
+        assert!(Arc::ptr_eq(
+            &over_fallback(own.clone(), Some(&table.strings_for(1))),
+            &own
+        ));
     }
 
     #[test]
