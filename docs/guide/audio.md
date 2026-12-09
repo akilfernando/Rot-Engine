@@ -59,6 +59,20 @@ from 0 to 1 makes a bus ring on, as in a cave or a hall;
 quieter, as across a canyon; `host.audio.set_bus_echo("SFX", 0.4)` does
 the same from a script.
 
+**Window → Audio Mixer** shows the same buses side by side, Master first,
+each with its volume fader, its effects, **Mute**, **Solo** and a level
+meter. While stopped, the fader and effects change the project as the
+Audio page does, and a fader drag is one Undo step. During Play the strips
+show the values the game has now, including a script's
+`host.audio.set_bus_volume` or `fade_bus`, and cannot be changed; the
+meters show each bus's loudest sample, and Master's is measured before
+**Mute Audio**. **Mute** silences a bus and **Solo** lets you hear only the
+soloed buses. Both are for listening only: they are not saved, scripts and
+volumes do not see them, and a built game never uses them. Sounds routed
+straight to Master are silent while any bus is soloed. Master's **Mute** is
+the Game view's **Mute Audio**. In Harbor Bell, solo **Music** to hear the
+pier music without the bell and the footsteps.
+
 ## Check reverb during Play
 
 An approved AI app can read `project_audio` in `scene_inspect` for the
@@ -156,5 +170,7 @@ which has no reverb.
 - **Clips** picks evenly at random; there are no weights and no set
   sequence.
 - Fades last at most 600 seconds.
-- There is no equalizer, no effect on the **Master** bus, no mixer panel
-  and no mixer snapshots.
+- There is no equalizer, no effect on the **Master** bus and no mixer
+  snapshots. The **Audio Mixer** cannot change values during Play, its
+  meter shows linear peaks with no decibel scale, and built games have no
+  meter.

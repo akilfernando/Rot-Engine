@@ -1,0 +1,286 @@
+//! Window → Audio Mixer: one strip per project audio bus, Master first.
+//!
+//! Stopped, a strip's fader and effects make the Audio page's edits with the
+//! Audio page's controls. In Play they show the game's live values, read
+//! only, with a peak meter; Mute and Solo change only what is heard (see
+//! `rot_app::audio::BusMonitor`). The pane never asks for a repaint: Play
+//! repaints for each frame it publishes, and the meter falls once per frame.
+use super::component_audio_settings::{
+    effect_amount, filter_cutoff, filter_toggle, volume_fader, volume_number, AudioEdit, Effect,
+    Filter,
+};
+use super::ComponentWorkspace;
+use crate::{behavior_worker::AudioMix, strings::Text, ui_kit};
+use eframe::egui;
+use rot_scene::audio_mixer::{AudioBus, MASTER_BUS};
+use std::{collections::BTreeMap, sync::Arc};
+
+/// How far a meter falls for each Play frame received, of full scale.
+const METER_FALL: f32 = 0.04;
+const STRIP_WIDTH: f32 = 150.0;
+/// The fader's length range; it takes the pane's height so the name, fader,
+/// volume and Mute and Solo show without scrolling where they fit.
+const FADER_LENGTH: std::ops::RangeInclusive<f32> = 60.0..=160.0;
+const METER_WIDTH: f32 = 8.0;
+
+#[derive(Default)]
+pub(in crate::scene_editor) struct MixerPane {
+    /// The Play frame's mix the meters last took a step for.
+    seen: Option<Arc<AudioMix>>,
+    /// Each bus's meter level, falling from its last peak.
+    meters: BTreeMap<String, f32>,
+    /// What the last frame drew per bus.
+    #[cfg(test)]
+    pub(in crate::scene_editor) drawn: BTreeMap<String, Drawn>,
+}
+
+/// One strip as the last frame drew it.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+pub(in crate::scene_editor) struct Drawn {
+    pub fader: egui::Id,
+    pub mute: egui::Id,
+    pub solo: Option<egui::Id>,
+    pub volume: f32,
+    pub meter: f32,
+}
+
+impl MixerPane {
+    /// Take one meter step for a new Play frame; clear the meters without one.
+    fn observe(&mut self, mix: Option<&Arc<AudioMix>>) {
+        let Some(mix) = mix else {
+            self.seen = None;
+            self.meters.clear();
+            return;
+        };
+        if self
+            .seen
+            .as_ref()
+            .is_some_and(|seen| Arc::ptr_eq(seen, mix))
+        {
+            return;
+        }
+        self.seen = Some(Arc::clone(mix));
+        for level in self.meters.values_mut() {
+            *level = (*level - METER_FALL).max(0.0);
+        }
+        for (bus, peak) in &mix.peaks {
+            let level = self.meters.entry(bus.clone()).or_default();
+            *level = level.max(peak.clamp(0.0, 1.0));
+        }
+        self.meters.retain(|_, level| *level > 0.0);
+    }
+}
+
+impl ComponentWorkspace {
+    pub(in crate::scene_editor) fn audio_mixer_pane(&mut self, ui: &mut egui::Ui, blocked: bool) {
+        let live = self
+            .runtime
+            .in_play_mode()
+            .then(|| self.live_inspector_frame()?.audio_mix.clone())
+            .flatten();
+        self.audio_mixer.observe(live.as_ref());
+        #[cfg(test)]
+        self.audio_mixer.drawn.clear();
+        let editable = !blocked && self.input_action_editable();
+        let length =
+            (ui.available_height() - 120.0).clamp(*FADER_LENGTH.start(), *FADER_LENGTH.end());
+        if let Some(error) = &self.error {
+            ui_kit::status_warning(ui, error);
+        }
+        // Master first, then the buses in their project order.
+        let mut buses: Vec<AudioBus> = match &live {
+            Some(mix) => mix.mixer.settings.buses.clone(),
+            None => self.audio_settings.buses.clone(),
+        };
+        buses.sort_by_key(|bus| bus.id != MASTER_BUS);
+        let mut edit = None;
+        let mut monitor = self.runtime.bus_monitor().clone();
+        let mut mute_audio = self.workspace.prefs.mute_game_audio;
+        ui_kit::visible_scrollbar(
+            ui,
+            egui::ScrollArea::both().auto_shrink([false, false]),
+            |ui| {
+                ui.horizontal_top(|ui| {
+                    for bus in &buses {
+                        // The live level, with any fade, in Play.
+                        let volume = live
+                            .as_ref()
+                            .map_or(bus.volume, |mix| mix.mixer.level(&bus.id));
+                        let meter = self.audio_mixer.meters.get(&bus.id).copied();
+                        ui.push_id(&bus.id, |ui| {
+                            ui_kit::section_card(ui).show(ui, |ui| {
+                                ui.set_width(STRIP_WIDTH);
+                                ui.vertical(|ui| {
+                                    let found = strip(
+                                        ui,
+                                        bus,
+                                        [volume, meter.unwrap_or(0.0)],
+                                        editable,
+                                        &mut monitor,
+                                        &mut mute_audio,
+                                        length,
+                                    );
+                                    #[cfg(test)]
+                                    self.audio_mixer.drawn.insert(
+                                        bus.id.clone(),
+                                        Drawn {
+                                            fader: found.1,
+                                            mute: found.2,
+                                            solo: found.3,
+                                            volume,
+                                            meter: meter.unwrap_or(0.0),
+                                        },
+                                    );
+                                    if found.0.is_some() {
+                                        edit = found.0;
+                                    }
+                                });
+                            });
+                        });
+                    }
+                });
+            },
+        );
+        self.runtime.set_bus_monitor(monitor);
+        if mute_audio != self.workspace.prefs.mute_game_audio {
+            self.toggle_mute_game_audio();
+        }
+        if let Some(edit) = edit.filter(|_| editable) {
+            let before = self.audio_settings.clone();
+            self.error = self
+                .publish_audio_edit(&before, edit)
+                .err()
+                .map(|failure| failure.to_string());
+        }
+    }
+}
+
+/// One bus's strip, showing its volume and meter level. Returns the edit
+/// asked for and the IDs of the fader, Mute and Solo.
+fn strip(
+    ui: &mut egui::Ui,
+    bus: &AudioBus,
+    [volume, meter]: [f32; 2],
+    editable: bool,
+    monitor: &mut rot_app::audio::BusMonitor,
+    mute_audio: &mut bool,
+    length: f32,
+) -> (Option<AudioEdit>, egui::Id, egui::Id, Option<egui::Id>) {
+    let mut edit = None;
+    ui.label(egui::RichText::new(&bus.name).strong());
+    let fader = ui
+        .horizontal(|ui| {
+            meter_bar(ui, &bus.name, meter, length);
+            ui.spacing_mut().slider_width = length;
+            ui.add_enabled_ui(editable, |ui| {
+                let (released, response) = volume_fader(ui, &bus.name, volume, true);
+                if let Some(volume) = released {
+                    edit = Some(volume);
+                }
+                stopped_hint(response, editable).id
+            })
+            .inner
+        })
+        .inner;
+    ui.add_enabled_ui(editable, |ui| {
+        if let Some(volume) = volume_number(ui, volume) {
+            edit = Some(volume);
+        }
+    });
+    let mut edit = edit.map(|volume| AudioEdit::SetVolume {
+        bus_id: bus.id.clone(),
+        volume,
+    });
+    let (mute, solo) = ui
+        .horizontal(|ui| {
+            if bus.id == MASTER_BUS {
+                // Master's Mute is Mute Audio.
+                let mute = ui
+                    .toggle_value(mute_audio, Text::AudioMixerMute.plain())
+                    .on_hover_text(Text::MuteAudioHint.plain());
+                return (mute.id, None);
+            }
+            let mut muted = monitor.muted.contains(&bus.id);
+            let mute = ui
+                .toggle_value(&mut muted, Text::AudioMixerMute.plain())
+                .on_hover_text(Text::AudioMixerMuteHint.plain());
+            if mute.changed() {
+                toggle(&mut monitor.muted, &bus.id, muted);
+            }
+            let mut soloed = monitor.soloed.contains(&bus.id);
+            let solo = ui
+                .toggle_value(&mut soloed, Text::AudioMixerSolo.plain())
+                .on_hover_text(Text::AudioMixerSoloHint.plain());
+            if solo.changed() {
+                toggle(&mut monitor.soloed, &bus.id, soloed);
+            }
+            (mute.id, Some(solo.id))
+        })
+        .inner;
+    if bus.id != MASTER_BUS {
+        ui.add_enabled_ui(editable, |ui| {
+            for filter in [Filter::LowPass, Filter::HighPass] {
+                ui.horizontal(|ui| {
+                    for found in [
+                        filter_toggle(ui, bus, filter),
+                        filter_cutoff(ui, bus, filter),
+                    ] {
+                        edit = found.or(edit.take());
+                    }
+                });
+            }
+            for effect in [Effect::Reverb, Effect::Echo] {
+                ui.horizontal(|ui| {
+                    edit = effect_amount(ui, bus, effect).or(edit.take());
+                });
+            }
+        });
+    }
+    (edit, fader, mute, solo)
+}
+
+fn toggle(set: &mut std::collections::BTreeSet<String>, id: &str, on: bool) {
+    if on {
+        set.insert(id.to_owned());
+    } else {
+        set.remove(id);
+    }
+}
+
+/// While Play runs, a disabled control says why it cannot be edited.
+fn stopped_hint(response: egui::Response, editable: bool) -> egui::Response {
+    if editable {
+        response
+    } else {
+        response.on_disabled_hover_text(Text::AudioStopPlay.plain())
+    }
+}
+
+/// A vertical peak meter beside the fader, filled from the bottom.
+fn meter_bar(ui: &mut egui::Ui, name: &str, level: f32, length: f32) {
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(METER_WIDTH, length), egui::Sense::hover());
+    let palette = crate::editor_theme::palette(ui.ctx());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 2.0, palette.field);
+    let level = level.clamp(0.0, 1.0);
+    if level > 0.0 {
+        let mut filled = rect;
+        filled.set_top(rect.bottom() - rect.height() * level);
+        painter.rect_filled(filled, 2.0, palette.success);
+    }
+    painter.rect_stroke(
+        rect,
+        2.0,
+        egui::Stroke::new(1.0, palette.divider),
+        egui::StrokeKind::Inside,
+    );
+    let label = Text::AudioMixerPeak.plain().replace("{name}", name);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Meter, true, &label));
+    response.on_hover_text(format!("{label}: {level:.2}"));
+}
+
+#[cfg(test)]
+#[path = "audio_mixer_pane_tests.rs"]
+mod tests;

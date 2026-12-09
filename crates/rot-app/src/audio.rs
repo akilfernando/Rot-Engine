@@ -5,10 +5,15 @@ use rot_scene::{
     component_audio::{AudioCommand, AudioFrame, AudioPose, SourceAction, SourceFade, Variation},
     SceneDrawFrame,
 };
-use std::{collections::BTreeMap, sync::Arc, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::Instant,
+};
 
 mod device;
 mod gain;
+mod meter;
 mod mixer;
 mod offline;
 use gain::Curve;
@@ -36,6 +41,24 @@ pub enum OutputStatus {
     Unavailable,
     MissingAsset,
     VoiceLimit,
+}
+
+/// The editor's Mute and Solo per bus, for listening while the game plays.
+/// Like Mute Audio it is not saved, never changes a bus's volume or what
+/// scripts read back, and a built game never sets it. A bus is heard when it
+/// is not muted and either no bus is soloed or it is. Master is never
+/// soloed, so sources routed straight to Master are silent during a Solo;
+/// Master's own mute is Mute Audio.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BusMonitor {
+    pub muted: BTreeSet<String>,
+    pub soloed: BTreeSet<String>,
+}
+
+impl BusMonitor {
+    pub fn heard(&self, bus: &str) -> bool {
+        !self.muted.contains(bus) && (self.soloed.is_empty() || self.soloed.contains(bus))
+    }
 }
 
 /// The mixer inputs applied at a committed game tick. Resolving a bus uses
@@ -96,6 +119,8 @@ pub struct Output {
     /// Mute Audio: everything is silenced after Master. Bus volumes, fades
     /// and what scripts read back are unchanged.
     muted: bool,
+    /// The editor's Mute and Solo per bus.
+    monitor: BusMonitor,
     frame: Option<Arc<AudioFrame>>,
     listener: Option<AudioPose>,
     values: BTreeMap<String, Values>,
@@ -115,6 +140,7 @@ impl Output {
             guard,
             offline: self.offline,
             muted: self.muted,
+            monitor: std::mem::take(&mut self.monitor),
             ..Self::default()
         };
     }
@@ -123,6 +149,7 @@ impl Output {
         *self = Self {
             offline: self.offline,
             muted: self.muted,
+            monitor: std::mem::take(&mut self.monitor),
             ..Self::default()
         };
     }
@@ -141,6 +168,28 @@ impl Output {
 
     pub fn muted(&self) -> bool {
         self.muted
+    }
+
+    /// The editor's Mute and Solo; see [`BusMonitor`]. A change ramps as
+    /// Mute Audio does, and it survives the per-run rebuild.
+    pub fn set_monitor(&mut self, monitor: &BusMonitor) {
+        if &self.monitor != monitor {
+            self.monitor = monitor.clone();
+            if let Some(device) = &mut self.device {
+                device.set_monitor(monitor);
+            }
+        }
+    }
+
+    pub fn monitor(&self) -> &BusMonitor {
+        &self.monitor
+    }
+
+    /// The peak sample each bus played since the last call, by bus ID,
+    /// with Master after its volume and before Mute Audio. Reading resets
+    /// them. Empty with no device; a bus with no voices is left out.
+    pub fn peaks(&self) -> BTreeMap<String, f32> {
+        self.device.as_ref().map(Sink::peaks).unwrap_or_default()
     }
 
     /// An output that renders into memory at [`OFFLINE_SAMPLE_RATE`] and
@@ -451,6 +500,7 @@ impl Output {
             if self.muted {
                 device.set_muted(true, true);
             }
+            device.set_monitor(&self.monitor);
             device.frame(self.frame.as_ref(), self.listener);
             self.device = Some(device);
         }
