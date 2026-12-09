@@ -203,8 +203,8 @@ editing workflows share Undo and the ordinary scene build.
 An **Animation Clip** is a file of keys, events and property tracks that
 any number of objects play, each from where it stands. Open
 `examples/content/animation-clips/clips.scene.json` as a project: two
-coins share the **Spin** clip, two platforms share **Bob** at different
-speeds, and two doors share **Open**. Door B opens on its own; door A
+coins share the Spin clip, two platforms share Bob at different
+speeds, and two doors share Open. Door B opens on its own; door A
 waits until the ball lands on the yellow pad, whose script calls
 `play()` on the door's Animation Player and then places a third coin
 from `Coin.prefab`, which plays Spin too.
@@ -220,6 +220,13 @@ from `Coin.prefab`, which plays Spin too.
    and every object that plays the clip changes with it.
 4. Choose **Preview** to play the clip on this object in the Scene view
    without Play.
+
+To turn motion you keyed on a Timeline into a clip, choose **Save as
+Animation Clip** under a track. The track's keys, the Timeline's events
+and length, and property tracks on the same object's first component of
+each kind go into `Assets/<object name>.anim.json`. The Timeline itself is
+not changed. The saved track is the one the scene holds, so let an edit
+in the card apply first.
 
 How a clip moves an object:
 

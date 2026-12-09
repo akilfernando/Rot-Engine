@@ -224,6 +224,7 @@ pub(in crate::scene_editor) fn timeline_fields(
 
     let duration = value.duration;
     let mut remove_track = None;
+    let mut save_track = None;
     let taken: Vec<String> = value
         .tracks
         .iter()
@@ -371,6 +372,13 @@ pub(in crate::scene_editor) fn timeline_fields(
             if ui.button(Text::TimelineRemoveTrack.plain()).clicked() {
                 remove_track = Some(index);
             }
+            if ui
+                .button(Text::TimelineSaveAsClip.plain())
+                .on_hover_text(Text::TimelineSaveAsClipHint.plain())
+                .clicked()
+            {
+                save_track = Some(index);
+            }
         });
     }
     if let Some(index) = remove_track {
@@ -444,7 +452,9 @@ pub(in crate::scene_editor) fn timeline_fields(
         });
     }
     lists::timeline_lists(ui, component_id, value, objects);
-    preview_edit
+    preview_edit.or_else(|| {
+        save_track.map(|track| PreviewEdit::SaveTrackAsClip(component_id.into(), track))
+    })
 }
 
 /// The settings a creator may change while playing: none of the keys.

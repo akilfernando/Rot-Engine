@@ -860,6 +860,8 @@ impl AnimationPreview {
 
 pub(in crate::scene_editor) enum PreviewEdit {
     OpenSequencer(String),
+    /// Save a Timeline's track as a new Animation Clip file: component, track.
+    SaveTrackAsClip(String, usize),
     Start(String),
     Seek(String, f64),
     Step(String, PreviewKey),
@@ -1461,6 +1463,15 @@ impl ComponentWorkspace {
         let result = match edit {
             PreviewEdit::OpenSequencer(component) => {
                 self.open_sequencer(owner, &component);
+                return;
+            }
+            PreviewEdit::SaveTrackAsClip(component, track) => {
+                let (level, message) =
+                    match self.save_timeline_track_as_clip(owner, &component, track) {
+                        Ok(source) => (crate::console::Level::Info, format!("Saved {source}.")),
+                        Err(error) => (crate::console::Level::Warning, error),
+                    };
+                self.console.push(level, "Animation", message);
                 return;
             }
             PreviewEdit::Start(component) => {

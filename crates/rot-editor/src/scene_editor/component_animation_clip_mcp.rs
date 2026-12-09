@@ -156,18 +156,104 @@ impl ComponentWorkspace {
             None => AnimationClip::default(),
         };
         let source = format!("{folder}/{name}{CLIP_EXTENSION}");
-        let root = project_directory(&self.path);
-        if root.join(&source).exists()
-            || self
-                .animation_clip_files
-                .values()
-                .any(|file| file.source == source)
-        {
+        if self.animation_clip_source_taken(&source) {
             return Err(fail(
                 "invalid_arguments",
                 format!("{source} already exists."),
             ));
         }
+        let id = self.write_new_animation_clip(folder, &source, &clip)?;
+        Ok(json!({
+            "clip_id": id,
+            "path": source,
+            "digest": self.animation_clip_files[&id].hash,
+        }))
+    }
+
+    fn animation_clip_source_taken(&self, source: &str) -> bool {
+        project_directory(&self.path).join(source).exists()
+            || project_directory(&self.path)
+                .join(format!("{source}.rotmeta"))
+                .exists()
+            || self
+                .animation_clip_files
+                .values()
+                .any(|file| file.source == source)
+    }
+
+    /// Save one Timeline track as a new clip file named for its object,
+    /// beside the other clips in Assets. Returns the file's path.
+    pub(in crate::scene_editor) fn save_timeline_track_as_clip(
+        &mut self,
+        owner: &str,
+        component: &str,
+        track: usize,
+    ) -> Result<String, String> {
+        let scene = self.session.scene();
+        let timeline = scene
+            .objects
+            .iter()
+            .find(|object| object.id == owner)
+            .and_then(|object| object.components.iter().find(|part| part.id == component))
+            .and_then(|part| match &part.kind {
+                rot_scene::component_scene::Component::Timeline(timeline) => Some(timeline),
+                _ => None,
+            })
+            .ok_or("Select a Timeline component.")?;
+        let target = &timeline
+            .tracks
+            .get(track)
+            .ok_or("That track no longer exists.")?
+            .target;
+        let object = scene
+            .objects
+            .iter()
+            .find(|object| &object.id == target)
+            .ok_or("The track's object no longer exists.")?;
+        let clip = AnimationClip::from_timeline_track(timeline, track, object);
+        clip.validate().map_err(|error| error.to_string())?;
+        let stem: String = object
+            .name
+            .trim()
+            .chars()
+            .map(|ch| {
+                if ch.is_alphanumeric() || matches!(ch, ' ' | '-' | '_') {
+                    ch
+                } else {
+                    '_'
+                }
+            })
+            .take(100)
+            .collect();
+        let stem = if stem.trim().is_empty() {
+            "Clip".to_owned()
+        } else {
+            stem.trim().to_owned()
+        };
+        let source = (1..=1000)
+            .map(|attempt| {
+                if attempt == 1 {
+                    format!("Assets/{stem}{CLIP_EXTENSION}")
+                } else {
+                    format!("Assets/{stem} {attempt}{CLIP_EXTENSION}")
+                }
+            })
+            .find(|source| !self.animation_clip_source_taken(source))
+            .ok_or("Assets already holds too many clips with that name.")?;
+        self.write_new_animation_clip("Assets", &source, &clip)
+            .map_err(|(_, message)| message)?;
+        Ok(source)
+    }
+
+    /// Write a clip to a new file with a new sidecar ID and show it at once.
+    /// Returns the clip's asset ID.
+    fn write_new_animation_clip(
+        &mut self,
+        folder: &str,
+        source: &str,
+        clip: &AnimationClip,
+    ) -> Result<String, Failure> {
+        let root = project_directory(&self.path);
         std::fs::create_dir_all(root.join(folder))
             .map_err(|error| fail("write_failed", error.to_string()))?;
         let stamp = std::time::SystemTime::now()
@@ -177,18 +263,14 @@ impl ComponentWorkspace {
         let digest = format!("{:x}", Sha256::digest(format!("{stamp}/{source}")));
         let id = format!("clip-{}", &digest[..32]);
         let bytes = clip.to_json().into_bytes();
-        rot_assets::publish_project_animation_clip(&root, &source, &id, None, Some(&bytes))
+        rot_assets::publish_project_animation_clip(&root, source, &id, None, Some(&bytes))
             .map_err(|error| fail("write_failed", error.to_string()))?;
-        self.accept_animation_clip_bytes(id.clone(), source.clone(), bytes.into());
+        self.accept_animation_clip_bytes(id.clone(), source.to_owned(), bytes.into());
         #[cfg(any(target_os = "linux", windows))]
         if let Some(Err(error)) = self.asset_watcher.as_ref().map(|worker| worker.refresh()) {
             self.asset_import_error = Some(error);
         }
-        Ok(json!({
-            "clip_id": id,
-            "path": source,
-            "digest": self.animation_clip_files[&id].hash,
-        }))
+        Ok(id)
     }
 }
 
@@ -317,5 +399,64 @@ mod tests {
         };
         assert_eq!((player.clip.as_str(), player.speed), (id.as_str(), 2.0));
         assert!(player.play_on_start && player.looping);
+    }
+
+    #[test]
+    fn save_as_animation_clip_writes_a_timeline_track_to_a_new_clip_file() {
+        let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/timeline/lift-and-door.scene.json");
+        let scene = ComponentScene::read_json(std::fs::File::open(sample).unwrap()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scene.json");
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let (component, timeline) = editor
+            .session
+            .scene()
+            .objects
+            .iter()
+            .find(|object| object.id == "director")
+            .unwrap()
+            .components
+            .iter()
+            .find_map(|part| match &part.kind {
+                Component::Timeline(timeline) => Some((part.id.clone(), timeline.clone())),
+                _ => None,
+            })
+            .unwrap();
+        let lift = timeline
+            .tracks
+            .iter()
+            .position(|track| track.target == "lift")
+            .unwrap();
+        let revision = editor.session.revision();
+        let first = editor
+            .save_timeline_track_as_clip("director", &component, lift)
+            .unwrap();
+        assert_eq!(first, "Assets/Lift.anim.json");
+        let second = editor
+            .save_timeline_track_as_clip("director", &component, lift)
+            .unwrap();
+        assert_eq!(
+            second, "Assets/Lift 2.anim.json",
+            "a taken name is not replaced"
+        );
+        // Saving changes no scene and adds no Undo step.
+        assert_eq!(editor.session.revision(), revision);
+        let bytes = std::fs::read(dir.path().join(&first)).unwrap();
+        let clip = AnimationClip::read_json(&bytes).unwrap();
+        assert_eq!(clip.keys, timeline.tracks[lift].keys);
+        assert_eq!(clip.duration, timeline.duration);
+        assert_eq!(clip.events, timeline.events);
+        assert!(dir.path().join("Assets/Lift.anim.json.rotmeta").is_file());
+        // The new clip is ready for a player's Clip list at once.
+        assert!(editor
+            .animation_clip_files
+            .values()
+            .any(|file| file.source == first));
+        assert!(editor
+            .save_timeline_track_as_clip("director", &component, 99)
+            .is_err());
     }
 }
