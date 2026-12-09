@@ -58,7 +58,7 @@ Inspector,Edit a script's exposed variables,SerializeField,Instance Editable var
 Inspector,"Edit lists, ranges, dropdowns and nested data in script fields","Lists, Range and enums","Arrays, ClampMin and enums",common,partial,"Lists, ranges as sliders and choices as dropdowns (P5B-150, 167); no nested fields"
 Inspector,Edit one field on several selected objects at once,Multi-object editing,Multi-select Details,common,partial,"Mesh Renderer, Collider, Rigid Body, Light, Audio, Particles and Script only"
 Inspector,Edit a curve value in the Inspector,AnimationCurve field,Curve Float editor,common,none,
-Inspector,Lock the Inspector to one object or open a second one,Inspector lock,Details lock and Details 2,common,none,
+Inspector,Lock the Inspector to one object or open a second one,Inspector lock,Details lock and Details 2,common,done,Padlock in the Inspector's first row (P5B-181); no second Inspector pane
 Inspector,Search the Inspector for a property by name,,Details search,advanced,none,
 Scene view,"Orbit, pan and zoom the view",Scene view navigation,Viewport navigation,common,done,
 Scene view,Fly through the scene with the mouse and keys,Flythrough mode,Fly mode,common,done,Fly Speed preference
@@ -618,7 +618,7 @@ Visual scripting,Do arithmetic and vector maths,Math nodes,Math nodes,common,don
 Visual scripting,Spawn and destroy objects,Instantiate and Destroy,Spawn Actor and Destroy Actor,common,done,Spawn and Destroy actions
 Visual scripting,"Play a sound, log text or load a scene",Audio and Scene Manager nodes,Play Sound and Open Level,common,done,"play_sound, log and load_scene actions"
 Visual scripting,Send custom events between scripts,Custom Event and Trigger Custom Event,Event Dispatcher,common,done,Emit Event and On Event; Lua host.on hears them
-Visual scripting,Read and set other components' properties,Get and Set Member nodes,Get and Set component variables,common,none,Only the listed actions; no general component access
+Visual scripting,Read and set other components' properties,Get and Set Member nodes,Get and Set component variables,common,partial,Eight fields on five components from a checked list (P5B-180); no general access
 Visual scripting,Edit logic as connected nodes on a canvas,Script Graph editor,Blueprint Editor graph,common,partial,Event and action lists; follow-ups: node canvas left out
 Visual scripting,Make reusable functions or subgraphs,Subgraph,Functions and Macros,common,none,
 Visual scripting,Call code written in the scripting language,Invoke Member nodes,BlueprintCallable functions,advanced,none,

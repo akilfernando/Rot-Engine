@@ -1991,10 +1991,17 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn inspector_panel(&mut self, ui: &mut egui::Ui, env: PaneEnv) {
+        self.inspector_contents(ui, env);
+        if self.finish_inspector_lock_click() {
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn inspector_contents(&mut self, ui: &mut egui::Ui, env: PaneEnv) {
         let ctx = ui.ctx().clone();
-        // A selected Text or Input Field lists the project's Game Fonts.
+        // An inspected Text or Input Field lists the project's Game Fonts.
         if self
-            .selected_index
+            .inspected_index
             .and_then(|index| self.session.scene().objects.get(index))
             .is_some_and(|object| {
                 object.components.iter().any(|component| {
@@ -2040,7 +2047,8 @@ impl ComponentWorkspace {
         {
             self.rebuild_draft();
         }
-        if self.asset_browser.selected.is_some() {
+        // A locked Inspector keeps its objects when an asset is clicked.
+        if self.asset_browser.selected.is_some() && !self.inspector_locked() {
             egui::ScrollArea::both()
                 .id_salt("asset_inspector")
                 .auto_shrink([false, false])
@@ -2071,7 +2079,12 @@ impl ComponentWorkspace {
             return;
         }
         if self.runtime.in_play_mode() {
+            let lock = (!self.inspected().is_empty()).then_some(self.inspector_lock.is_some());
+            let mut lock_clicked = false;
             ui.horizontal_wrapped(|ui| {
+                if let Some(locked) = lock {
+                    lock_clicked = super::inspector_lock::lock_button(ui, locked, !blocked);
+                }
                 ui.selectable_value(
                     &mut self.edit_scene_during_play,
                     false,
@@ -2083,21 +2096,22 @@ impl ComponentWorkspace {
                     Text::ComponentSceneValues.plain(),
                 );
             });
+            self.inspector_lock_clicked |= lock_clicked;
             if !self.edit_scene_during_play {
                 let frame = self.live_inspector_frame().cloned();
-                let selected_index = self.selected_index;
+                let inspected_index = self.inspected_index;
                 let outcome = egui::ScrollArea::both()
                     .id_salt("play_values")
                     .show(ui, |ui| {
                         crate::focus::scroll_focus_into_view(ui);
                         self.selected_camera_preview(ui);
-                        let authored = selected_index
+                        let authored = inspected_index
                             .and_then(|index| self.session.scene().objects.get(index));
                         component_live::show(
                             ui,
                             frame.as_ref(),
-                            &self.selection,
-                            selected_index,
+                            self.inspector_lock.as_ref().unwrap_or(&self.selection),
+                            inspected_index,
                             authored,
                             self.assets.as_ref(),
                             self.physics_settings.sorting_layers(),
@@ -2179,9 +2193,12 @@ impl ComponentWorkspace {
                     let mut transform_edit = component_inspector::TransformEdit::default();
                     let mut transform_before = None;
                     self.selected_camera_preview(ui);
+                    let locked = self.inspector_lock.is_some();
+                    let mut lock_clicked = false;
                     if let Some(draft) = &mut self.draft {
                         ui.horizontal(|ui| {
                             use crate::ui_kit::tokens::{CONTROL_HEIGHT, ICON};
+                            lock_clicked = super::inspector_lock::lock_button(ui, locked, !blocked);
                             let (rect, _) = ui.allocate_exact_size(
                                 egui::vec2(ICON, ROW_HEIGHT),
                                 egui::Sense::hover(),
@@ -2257,6 +2274,7 @@ impl ComponentWorkspace {
                             .inner;
                         submit |= transform_edit.submit;
                     }
+                    self.inspector_lock_clicked |= lock_clicked;
                     if scrub_suppressed {
                         if let (Some(draft), Some(before)) = (&mut self.draft, transform_before) {
                             draft.transform = before;
@@ -2291,7 +2309,7 @@ impl ComponentWorkspace {
                         ui.ctx().request_repaint();
                     } else if transform_edit.dragging {
                         if self.inspector_scrub.is_none() {
-                            if let Some(index) = self.selected_index {
+                            if let Some(index) = self.inspected_index {
                                 self.inspector_scrub = self.begin_inspector_scrub(vec![index]);
                             }
                         }
@@ -2299,7 +2317,7 @@ impl ComponentWorkspace {
                         if let (Some(scrub), Some(draft)) = (&mut self.inspector_scrub, &self.draft)
                         {
                             if scrub.stage(std::slice::from_ref(&draft.transform)) {
-                                if let Some(idx) = self.selected_index {
+                                if let Some(idx) = self.inspected_index {
                                     staged = Some((idx, draft.transform.clone()));
                                 }
                             }
@@ -2316,7 +2334,7 @@ impl ComponentWorkspace {
                         self.inspector_scrub = None;
                         ui.ctx().request_repaint();
                     }
-                    if self.selected_index.is_some() {
+                    if self.inspected_index.is_some() {
                         self.local_transform_menu(ui);
                         self.parent_ui(ui);
                         self.prefab_inspector(ui, blocked);
@@ -2325,7 +2343,7 @@ impl ComponentWorkspace {
                             let allow_new = self.material_controls();
                             let collider_edit = self.collider_inspector_state();
                             let driven_by_layout = self
-                                .selected_index
+                                .inspected_index
                                 .and_then(|owner| self.canvas_layout_parent(owner))
                                 .is_some();
                             let allow_mesh_reveal = !self.authored_edit_pending();

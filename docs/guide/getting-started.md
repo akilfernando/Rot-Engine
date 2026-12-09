@@ -42,6 +42,13 @@ before switching.
 
 - **Hierarchy** lists what is in the scene. **Inspector** shows the
   selected object's properties and components.
+- The padlock at the top of the **Inspector** locks it to the objects it
+  shows. While it is locked you can select other objects in the
+  **Hierarchy** or **Scene**, or click an asset, and the **Inspector** stays
+  put. Click the padlock again to follow the selection. Deleting the locked
+  objects, opening another scene, or entering or leaving Prefab Mode
+  unlocks it. While it shows an object that is not selected, buttons that
+  start a Scene tool, such as **Edit Collider**, wait until you select it.
 - **Scene** is where you edit the world. **Assets** shows the project files
   you can use, and **Console** shows messages from the editor and scripts.
 - Use **Layout** to choose the dock arrangement. **Layout → Save Layout

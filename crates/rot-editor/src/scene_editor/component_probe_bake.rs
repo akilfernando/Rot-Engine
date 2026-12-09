@@ -206,7 +206,7 @@ impl ComponentWorkspace {
         match edit {
             Edit::Bake => {
                 let Some(owner) = self
-                    .selected_index
+                    .inspected_index
                     .and_then(|row| self.session.scene().objects.get(row))
                 else {
                     return;

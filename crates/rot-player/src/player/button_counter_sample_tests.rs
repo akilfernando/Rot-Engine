@@ -115,17 +115,35 @@ fn frames() -> Vec<ActionFrame> {
         .collect()
 }
 
-/// Play the recorded frames; the door's rise before Tally loads and the
-/// Console lines.
-fn run() -> (
-    rot_app::Runtime<PlayerApp>,
-    tempfile::TempDir,
-    f32,
-    Vec<String>,
-) {
+/// The counter's drawn tint and the Sun's drawn intensity.
+fn looks(game: &rot_behavior::Runtime) -> Option<([f32; 4], f32)> {
+    let frame = game.draw_frame();
+    let tint = frame
+        .scene()
+        .objects
+        .iter()
+        .find(|object| object.id.starts_with("counter"))?
+        .color;
+    let sun = frame.hierarchy()?.lighting().light("sun-light")?.intensity;
+    Some((tint, sun))
+}
+
+/// What a run gives: the door's rise before Tally loads, the counter's
+/// tint and the Sun's intensity after each press, and the Console lines.
+struct Run {
+    runtime: rot_app::Runtime<PlayerApp>,
+    temp: tempfile::TempDir,
+    rise: f32,
+    looks: Vec<([f32; 4], f32)>,
+    logs: Vec<String>,
+}
+
+/// Play the recorded frames.
+fn run() -> Run {
     let (mut runtime, temp) = start();
     let door = runtime.app().object_translation("door").unwrap()[1];
     let mut rise = 0.0;
+    let mut seen = vec![looks(runtime.app().runtime.as_ref().unwrap()).unwrap()];
     let mut logs = Vec::new();
     for frame in frames() {
         let tick = runtime.tick();
@@ -134,31 +152,80 @@ fn run() -> (
             rise = height[1] - door;
         }
         let game = runtime.app_mut().runtime.as_mut().unwrap();
+        if game
+            .component_scene()
+            .is_some_and(|scene| scene.id == "button-counter")
+        {
+            if let Some(now) = looks(game) {
+                if seen.last() != Some(&now) {
+                    seen.push(now);
+                }
+            }
+        }
         logs.extend(game.take_script_logs().into_iter().map(|log| log.message));
     }
-    (runtime, temp, rise, logs)
+    Run {
+        runtime,
+        temp,
+        rise,
+        looks: seen,
+        logs,
+    }
 }
 
 fn start_and_play() -> (rot_app::Runtime<PlayerApp>, tempfile::TempDir) {
-    let (runtime, temp, _, _) = run();
+    let Run { runtime, temp, .. } = run();
     (runtime, temp)
 }
 
-/// The door's rise before Tally loads, the scene at the end, the count
-/// there and the Console lines.
-fn play() -> (f32, String, Option<f64>, Vec<String>) {
-    let (runtime, _temp, rise, logs) = run();
+type Played = (f32, Vec<([f32; 4], f32)>, String, Option<f64>, Vec<String>);
+
+/// The door's rise before Tally loads, the counter's looks, the scene at
+/// the end, the count there and the Console lines.
+fn play() -> Played {
+    let Run {
+        runtime,
+        rise,
+        looks,
+        logs,
+        ..
+    } = run();
     let game = runtime.app().runtime.as_ref().unwrap();
     let count = match game.game_variable("presses") {
         Some(rot_scene::game_variables::GameValue::Number(count)) => Some(*count),
         _ => None,
     };
-    (rise, runtime.app().scene_id().to_owned(), count, logs)
+    (
+        rise,
+        looks,
+        runtime.app().scene_id().to_owned(),
+        count,
+        logs,
+    )
 }
 
 #[test]
 fn button_counter_sample_counts_three_presses_opens_the_door_and_carries_the_count() {
-    let (rise, scene, count, logs) = play();
+    let (rise, looks, scene, count, logs) = play();
+    // Each press makes the counter greener (its alpha kept) and the Sun
+    // brighter: presses × 0.15 + 0.55 and presses × 0.25 + 0.85.
+    assert_eq!(looks.len(), 4, "{looks:?}");
+    for (presses, (tint, sun)) in looks.iter().enumerate() {
+        let presses = presses as f32;
+        let green = if presses == 0.0 {
+            0.55
+        } else {
+            presses * 0.15 + 0.55
+        };
+        let bright = if presses == 0.0 {
+            0.85
+        } else {
+            presses * 0.25 + 0.85
+        };
+        assert!((tint[1] - green).abs() < 1e-5, "{presses}: {tint:?}");
+        assert_eq!([tint[0], tint[2], tint[3]], [0.25, 0.85, 1.0], "{presses}");
+        assert!((sun - bright).abs() < 1e-5, "{presses}: {sun}");
+    }
     assert_eq!(
         logs,
         [
@@ -192,7 +259,7 @@ fn button_counter_sample_counts_three_presses_opens_the_door_and_carries_the_cou
     assert_eq!(count, Some(3.0));
     assert_eq!(
         play(),
-        (rise, scene, count, logs),
+        (rise, looks, scene, count, logs),
         "a second run is the same"
     );
     // A new run starts from the default.

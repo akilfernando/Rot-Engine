@@ -21,7 +21,7 @@ Game Variables belong to the project (Project Settings › Game Variables, or `p
 
 ## Values and conditions
 
-A value is a JSON number, Boolean, string or `[x, y, z]` (each item a number value); `{ "var": name }`; `{ "game": name, "type" }`; or `{ "get": "dt" | "time" | "axis" | "button", "name" }` (`axis` and `button` need an Input action `name`; `button` is true while held), or `{ "get": "index" }` inside a `repeat`: the innermost Repeat's run, counting from 1. A condition is `{ "left", "op": "==" | "!=" | "<" | "<=" | ">" | ">=", "right" }` or a Boolean value.
+A value is a JSON number, Boolean, string or `[x, y, z]` (each item a number value); `{ "var": name }`; `{ "game": name, "type" }`; or `{ "get": "dt" | "time" | "axis" | "button", "name" }` (`axis` and `button` need an Input action `name`; `button` is true while held), or `{ "get": "index" }` inside a `repeat`: the innermost Repeat's run, counting from 1; or `{ "component", "field", "target" }`, a component's property (see Component properties). A condition is `{ "left", "op": "==" | "!=" | "<" | "<=" | ">" | ">=", "right" }` or a Boolean value.
 
 ## Events
 
@@ -76,6 +76,21 @@ When a result is not a finite number (division or remainder by zero, an overflow
 | `normalize` | vector | vector | A vector in the same direction with length 1. A zero vector gives zero. | `{ "calc": "normalize", "args": [{ "var": "aim" }] }` |
 | `dot` | vector, vector | number | The dot product of two vectors. | `{ "calc": "dot", "args": [{ "var": "aim" }, [0, 1, 0]] }` |
 
+## Component properties
+
+A value can be `{ "component": type, "field": name, "target": ... }`: a property of a component on the target (`target` is optional; the script's own object by default, and the same choices as an action's `target`). `set_component_property` changes one. Only these are available; any other component or field is refused with the path to it. A read gives the value at the start of the tick, and a set shows on the next tick. A number is held to the range below, so a set never fails; Text takes any value as text, as `log` does. A colour is an `[r, g, b]` vector; setting a Mesh Renderer's tint keeps its alpha. When the target has no such component, a read gives 0, false, empty text or `[0, 0, 0]`, a set does nothing, and the Console shows one warning per script and component, such as `On Update › Set Component Property (events[0].actions[0]): Crate has no Light component`.
+
+| `component` | `field` | Type | Range | Lua |
+| --- | --- | --- | --- | --- |
+| `light` (Light) | `intensity` (Intensity) | number | 0..16 | `Light.intensity`, `:set_intensity(value)` |
+| `light` (Light) | `color` (Color) | [r, g, b] vector | 0..1 | `Light.color`, `:set_color(value)` |
+| `mesh_renderer` (Mesh Renderer) | `tint` (Tint) | [r, g, b] vector | 0..1 | `MeshRenderer.tint`, `:set_tint(value)` |
+| `audio_source` (Audio Source) | `volume` (Volume) | number | 0..1 | `AudioSource.volume`, `:set_volume(value)` |
+| `audio_source` (Audio Source) | `pitch` (Pitch) | number | 0.1..3 | `AudioSource.pitch`, `:set_pitch(value)` |
+| `audio_source` (Audio Source) | `looping` (Loop) | Boolean | — | `AudioSource.looping`, `:set_looping(value)` |
+| `ui_image` (Image) | `fill` (Fill) | number | 0..1 | `UiImage.fill`, `:set_fill(value)` |
+| `ui_text` (Text) | `text` (Text) | text | — | `UiText.text`, `:set_text(value)` |
+
 ## Actions
 
 Each action is `{ "do", ... }`.
@@ -97,6 +112,7 @@ Each action is `{ "do", ... }`.
 | `do: add` | Adds to a number or vector variable for this object. | `var`: Variable name.<br>`value`: Number or vector. | `{ "do": "add", "var": "count", "value": 1 }` |
 | `do: set_game_variable` | Sets a Game Variable, shared by every script and kept across scene loads. | `game`: Name of a Game Variable, as in Project Settings › Game Variables.<br>`value`: Number, Boolean or text of the Game Variable's type. | `{ "do": "set_game_variable", "game": "door_open", "value": true }` |
 | `do: add_game_variable` | Adds to a number Game Variable. | `game`: Name of a Game Variable, as in Project Settings › Game Variables.<br>`value`: Number. | `{ "do": "add_game_variable", "game": "presses", "value": 1 }` |
+| `do: set_component_property` | Sets a property of a component on the target, such as a Light's intensity. | `component`: Component type from the Component properties list, such as `"light"`.<br>`field`: Field of that component, such as `"intensity"`.<br>`value`: Value of the property's type; held to its range. Text takes any value.<br>`target` (optional): `"self"` (default), `"other"` in trigger and collision events, `"$current"` in a tag loop, or an object variable. | `{ "do": "set_component_property", "component": "light", "field": "intensity", "value": 2, "target": "self" }` |
 | `do: emit` | Sends a named event to every script listening for it. | `event`: Event name.<br>`payload` (optional): Any value. | `{ "do": "emit", "event": "open", "payload": 1 }` |
 | `do: if` | Runs `then` when the condition holds, otherwise `else`. | `condition`: A condition.<br>`then`: Actions.<br>`else` (optional): Actions. | `{ "do": "if", "condition": { "left": { "var": "count" }, "op": ">=", "right": 3 }, "then": [{ "do": "log", "message": "Three" }], "else": [] }` |
 | `do: for_each_tagged` | Runs the actions once for each object with the tag, in scene order. | `tag`: Text value matched exactly.<br>`actions`: Actions for each match. | `{ "do": "for_each_tagged", "tag": "gate", "actions": [{ "do": "move", "target": "$current", "by": [0, 2, 0], "per_second": false }] }` |

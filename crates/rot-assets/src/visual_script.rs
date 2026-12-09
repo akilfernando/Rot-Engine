@@ -13,6 +13,11 @@ use std::fmt::Write as _;
 #[path = "visual_script_calc.rs"]
 mod calc;
 pub use calc::{sentence, Calc, CalcOp, Shape, MAX_CALC_DEPTH};
+#[path = "visual_script_property.rs"]
+mod property;
+pub use property::{
+    component_property, properties_of, property_components, ComponentProperty, COMPONENT_PROPERTIES,
+};
 
 pub const EXTENSION: &str = ".vscript";
 /// A Target spelling that cannot be a declared variable name.
@@ -116,6 +121,10 @@ pub enum FieldKind {
     Variable(&'static [VariableType]),
     /// The name of one of the project's Game Variables.
     GameVariable,
+    /// A component's `type` from [`COMPONENT_PROPERTIES`].
+    Component,
+    /// A field of the component the node's `component` key names.
+    Property,
     /// A fixed name, such as an event name.
     Name,
     Condition,
@@ -132,6 +141,8 @@ impl FieldKind {
             Self::Text | Self::Value => Arg::Value(Expr::Text(String::new())),
             Self::Target => Arg::Name("self".into()),
             Self::Variable(_) | Self::GameVariable | Self::Name => Arg::Name(String::new()),
+            Self::Component => Arg::Name(COMPONENT_PROPERTIES[0].component.into()),
+            Self::Property => Arg::Name(COMPONENT_PROPERTIES[0].field.into()),
             Self::Condition => Arg::Condition(Condition::Compare {
                 left: Expr::Number(0.0),
                 op: Op::Eq,
@@ -516,6 +527,33 @@ pub const ACTIONS: &[Spec] = &[
         example: r#"{ "do": "add_game_variable", "game": "presses", "value": 1 }"#,
     },
     Spec {
+        name: "set_component_property",
+        title: "Set Component Property",
+        about: "Sets a property of a component on the target, such as a Light's intensity.",
+        fields: &[
+            req(
+                "component",
+                "Component",
+                FieldKind::Component,
+                "Component type from the Component properties list, such as `\"light\"`.",
+            ),
+            req(
+                "field",
+                "Property",
+                FieldKind::Property,
+                "Field of that component, such as `\"intensity\"`.",
+            ),
+            req(
+                "value",
+                "Value",
+                FieldKind::Value,
+                "Value of the property's type; held to its range. Text takes any value.",
+            ),
+            TARGET,
+        ],
+        example: r#"{ "do": "set_component_property", "component": "light", "field": "intensity", "value": 2, "target": "self" }"#,
+    },
+    Spec {
         name: "emit",
         title: "Emit Event",
         about: "Sends a named event to every script listening for it.",
@@ -693,7 +731,8 @@ pub fn reference_markdown() -> String {
          `{ \"var\": name }`; `{ \"game\": name, \"type\" }`; \
          or `{ \"get\": \"dt\" | \"time\" | \"axis\" | \"button\", \"name\" }` \
          (`axis` and `button` need an Input action `name`; `button` is true while held), \
-         or `{ \"get\": \"index\" }` inside a `repeat`: the innermost Repeat's run, counting from 1. \
+         or `{ \"get\": \"index\" }` inside a `repeat`: the innermost Repeat's run, counting from 1; \
+         or `{ \"component\", \"field\", \"target\" }`, a component's property (see Component properties). \
          A condition is `{ \"left\", \"op\": \"==\" | \"!=\" | \"<\" | \"<=\" | \">\" | \">=\", \"right\" }` \
          or a Boolean value.\n\n\
          ## Events\n\nEach event is `{ \"on\", \"actions\": [...] }`. An event with a `wait` runs its actions \
@@ -732,6 +771,7 @@ pub fn reference_markdown() -> String {
          has does not run it.\n",
     );
     calc_reference(&mut out);
+    property::reference(&mut out);
     out.push_str("\n## Actions\n\nEach action is `{ \"do\", ... }`.\n\n");
     table(&mut out, ACTIONS, "do");
     out.push_str(
@@ -827,6 +867,9 @@ pub enum Expr {
     /// `{ "game": name, "type": "number" }`. The type is one of Number,
     /// Boolean and Text, and the running game checks it.
     Game(String, VariableType),
+    /// A property of a component on an object:
+    /// `{ "component": "light", "field": "intensity", "target": "lamp" }`.
+    Property(Box<PropertyRead>),
     Get(Get),
     /// A calculation: `{ "calc": "add", "args": [a, b] }`.
     Calc(Box<Calc>),
@@ -835,6 +878,25 @@ pub enum Expr {
 impl Expr {
     pub fn vector(values: [f64; 3]) -> Self {
         Self::Vector(Box::new(values.map(Expr::Number)))
+    }
+}
+
+/// A Component Property value. The names are checked against
+/// [`COMPONENT_PROPERTIES`] when the script compiles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PropertyRead {
+    /// The component's `type`, such as `light`.
+    pub component: String,
+    /// The field, such as `intensity`.
+    pub field: String,
+    /// `self` when absent, as an action's `target`.
+    pub target: Option<String>,
+}
+
+impl PropertyRead {
+    /// The row this value reads, if its names are in the list.
+    pub fn row(&self) -> Option<&'static ComponentProperty> {
+        component_property(&self.component, &self.field)
     }
 }
 
@@ -959,6 +1021,8 @@ impl Node {
                     FieldKind::Target
                     | FieldKind::Variable(_)
                     | FieldKind::GameVariable
+                    | FieldKind::Component
+                    | FieldKind::Property
                     | FieldKind::Name,
                     Some(Arg::Name(_)),
                 )
@@ -1136,7 +1200,7 @@ fn parse_arg(
                 .ok_or_else(|| at(path, "expected a variable name in quotes"))?
                 .to_owned(),
         ),
-        FieldKind::Name => Arg::Name(
+        FieldKind::Name | FieldKind::Component | FieldKind::Property => Arg::Name(
             value
                 .as_str()
                 .ok_or_else(|| at(path, "expected a name in quotes"))?
@@ -1207,6 +1271,22 @@ fn parse_expr(path: &str, value: &Value, depth: usize) -> Result<Expr> {
                 })?;
             Expr::Game(name, ty)
         }
+        Value::Object(map) if map.contains_key("component") => {
+            known_keys(path, map, &["component", "field", "target"])?;
+            let text = |key: &str, required: bool| -> Result<Option<String>> {
+                match map.get(key) {
+                    None if !required => Ok(None),
+                    Some(Value::String(text)) => Ok(Some(text.clone())),
+                    None => Err(at(path, format!("needs \"{key}\""))),
+                    Some(_) => Err(at(&format!("{path}.{key}"), "expected a name in quotes")),
+                }
+            };
+            Expr::Property(Box::new(PropertyRead {
+                component: text("component", true)?.unwrap_or_default(),
+                field: text("field", true)?.unwrap_or_default(),
+                target: text("target", false)?,
+            }))
+        }
         Value::Object(map) if map.contains_key("get") => {
             known_keys(path, map, &["get", "name"])?;
             let name = || {
@@ -1270,7 +1350,7 @@ fn parse_expr(path: &str, value: &Value, depth: usize) -> Result<Expr> {
         Value::Object(_) => {
             return Err(at(
                 path,
-                "a value object needs \"var\", \"game\", \"get\" or \"calc\"",
+                "a value object needs \"var\", \"game\", \"component\", \"get\" or \"calc\"",
             ))
         }
         Value::Null => return Err(at(path, "null is not a value")),
@@ -1458,6 +1538,18 @@ fn write_expr(out: &mut String, expr: &Expr) {
                 json_string(name),
                 game_type_name(*ty)
             );
+        }
+        Expr::Property(read) => {
+            let _ = write!(
+                out,
+                "{{ \"component\": {}, \"field\": {}",
+                json_string(&read.component),
+                json_string(&read.field)
+            );
+            if let Some(target) = &read.target {
+                let _ = write!(out, ", \"target\": {}", json_string(target));
+            }
+            out.push_str(" }");
         }
         Expr::Get(get) => match get {
             Get::TickLength => out.push_str("{ \"get\": \"dt\" }"),
@@ -1670,6 +1762,11 @@ struct Compiler {
     games: std::cell::Cell<bool>,
     /// The action being compiled, in words: `Set Variable`.
     action: std::cell::Cell<&'static str>,
+    /// Whether the action being compiled can use `other` and `$current`,
+    /// so its values can check a Component Property's target.
+    scope: std::cell::Cell<(bool, bool)>,
+    /// Whether the Lua reads or sets a component property.
+    properties: std::cell::Cell<bool>,
 }
 
 type Result<T> = std::result::Result<T, AssetError>;
@@ -1782,6 +1879,8 @@ impl VisualScript {
             calculates: std::cell::Cell::new(false),
             games: std::cell::Cell::new(false),
             action: std::cell::Cell::new(""),
+            scope: std::cell::Cell::new((false, false)),
+            properties: std::cell::Cell::new(false),
         };
         let mut properties = String::new();
         let mut state = String::new();
@@ -1959,6 +2058,9 @@ impl VisualScript {
         }
         if compiler.games.get() {
             out.push_str(GAME_HELPER);
+        }
+        if compiler.properties.get() {
+            out.push_str(property::LUA_HELPERS);
         }
         out.push_str(
             "local function state(properties)\n    if vars == nil then\n        vars = {}\n",
@@ -2143,6 +2245,7 @@ impl Compiler {
                 self.games.set(true);
                 (format!("game(host, {}, \"{kind}\")", lua_string(&name)), ty)
             }
+            Expr::Property(read) => self.read_property(path, read)?,
             Expr::Get(Get::TickLength) => ("host.dt()".into(), Ty::Number),
             Expr::Get(Get::Time) => ("host.time()".into(), Ty::Number),
             Expr::Get(Get::Axis(action)) => {
@@ -2271,21 +2374,36 @@ impl Compiler {
     }
 
     fn target(&self, path: &str, node: &Node, scope: Scope) -> Result<Option<String>> {
-        Ok(match node.name("target") {
+        self.target_code(
+            &format!("{path}.target"),
+            node.name("target"),
+            (scope.other, scope.current),
+        )
+    }
+
+    /// The Lua for a `target` key at `path`, `None` for the script's own
+    /// object. `scope` says whether `other` and `$current` exist there.
+    fn target_code(
+        &self,
+        path: &str,
+        target: Option<&str>,
+        (other, current): (bool, bool),
+    ) -> Result<Option<String>> {
+        Ok(match target {
             None | Some("self") => None,
             Some("other") => {
-                if !scope.other {
+                if !other {
                     return Err(at(
-                        &format!("{path}.target"),
+                        path,
                         "\"other\" exists only in trigger and collision events",
                     ));
                 }
                 Some("other".into())
             }
             Some(CURRENT_OBJECT_TARGET) => {
-                if !scope.current {
+                if !current {
                     return Err(at(
-                        &format!("{path}.target"),
+                        path,
                         "Current Object exists only inside For Each Tagged Object actions",
                     ));
                 }
@@ -2294,10 +2412,10 @@ impl Compiler {
                 Some("(current.id and current)".into())
             }
             Some(value) => {
-                let (name, ty) = self.var(&format!("{path}.target"), Some(value))?;
+                let (name, ty) = self.var(path, Some(value))?;
                 if ty != Ty::Object {
                     return Err(at(
-                        &format!("{path}.target"),
+                        path,
                         format!("{name:?} is {}, not an object variable", ty.name()),
                     ));
                 }
@@ -2306,7 +2424,90 @@ impl Compiler {
         })
     }
 
+    /// The list's row for a node's or value's `component` and `field`.
+    fn property_row(
+        &self,
+        path: &str,
+        component: Option<&str>,
+        field: Option<&str>,
+    ) -> Result<&'static ComponentProperty> {
+        let component_path = format!("{path}.component");
+        let component = name(&component_path, component)?;
+        let components = property_components();
+        let Some((_, title)) = components.iter().find(|(known, _)| *known == component) else {
+            return Err(at(
+                &component_path,
+                format!(
+                    "no properties of a component {component:?}; expected one of {}",
+                    components
+                        .iter()
+                        .map(|(known, _)| *known)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ));
+        };
+        let field_path = format!("{path}.field");
+        let field = name(&field_path, field)?;
+        component_property(component, field).ok_or_else(|| {
+            at(
+                &field_path,
+                format!(
+                    "{title} has no property {field:?}; expected one of {}",
+                    properties_of(component)
+                        .map(|row| row.field)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            )
+        })
+    }
+
+    /// A Component Property value: its row's value, or the type's default
+    /// with one warning when the target lacks the component.
+    fn read_property(&self, path: &str, read: &PropertyRead) -> Result<(String, Ty)> {
+        let row = self.property_row(path, Some(&read.component), Some(&read.field))?;
+        let target = self.target_code(
+            &format!("{path}.target"),
+            read.target.as_deref(),
+            self.scope.get(),
+        )?;
+        let handle = target.unwrap_or_else(|| "host.self".into());
+        let (fallback, ty) = match row.ty {
+            VariableType::Number => ("0", Ty::Number),
+            VariableType::Boolean => ("false", Ty::Bool),
+            VariableType::Text => ("\"\"", Ty::Text),
+            _ => ("{ 0, 0, 0 }", Ty::Vector),
+        };
+        self.warns.set(true);
+        self.properties.set(true);
+        let place = format!("{} › {} ({path})", self.event, self.action.get());
+        Ok((
+            format!(
+                "property(host, {handle}, {}, {}, {fallback}, {})",
+                lua_string(row.lua_kind),
+                lua_string(row.read),
+                lua_string(&place)
+            ),
+            ty,
+        ))
+    }
+
     fn action(
+        &self,
+        out: &mut String,
+        path: &str,
+        node: &Node,
+        scope: Scope,
+        depth: usize,
+    ) -> Result<()> {
+        let outer = self.scope.replace((scope.other, scope.current));
+        let result = self.action_body(out, path, node, scope, depth);
+        self.scope.set(outer);
+        result
+    }
+
+    fn action_body(
         &self,
         out: &mut String,
         path: &str,
@@ -2497,6 +2698,42 @@ impl Compiler {
                     "{i}host.vars.set({game}, game(host, {game}, \"number\") + {value})"
                 );
             }
+            "set_component_property" => {
+                let row = self.property_row(path, node.name("component"), node.name("field"))?;
+                let value_path = field("value");
+                let expr = value("value")?;
+                let hold = |code: &str| match row.range {
+                    Some((low, high)) => format!("hold({code}, {}, {})", number(low), number(high)),
+                    None => code.to_owned(),
+                };
+                let _ = writeln!(out, "{i}do");
+                let value = match row.ty {
+                    VariableType::Text => {
+                        let (code, _) = self.value(&value_path, expr, depth)?;
+                        format!("text({code})")
+                    }
+                    VariableType::Number => {
+                        hold(&self.expect(&value_path, expr, Ty::Number, depth)?)
+                    }
+                    VariableType::Boolean => self.expect(&value_path, expr, Ty::Bool, depth)?,
+                    _ => {
+                        let code = self.expect(&value_path, expr, Ty::Vector, depth)?;
+                        let _ = writeln!(out, "{i}    local d = {code}");
+                        format!("{{ {}, {}, {} }}", hold("d[1]"), hold("d[2]"), hold("d[3]"))
+                    }
+                };
+                self.warns.set(true);
+                self.properties.set(true);
+                let place = format!("{} › {} ({path})", self.event, node.spec.title);
+                let _ = writeln!(
+                    out,
+                    "{i}    set_property(host, {handle}, {}, {}, {value}, {})",
+                    lua_string(row.lua_kind),
+                    lua_string(row.write),
+                    lua_string(&place)
+                );
+                let _ = writeln!(out, "{i}end");
+            }
             "emit" => {
                 let event = name(&field("event"), node.name("event"))?;
                 match node.arg("payload") {
@@ -2634,3 +2871,7 @@ impl Compiler {
 #[cfg(test)]
 #[path = "visual_script_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "visual_script_property_tests.rs"]
+mod property_tests;

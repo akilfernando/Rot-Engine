@@ -789,3 +789,98 @@ fn a_calculation_is_built_from_the_value_menu_and_reads_as_a_sentence() {
         "{text}"
     );
 }
+
+/// Whether the control recorded under `name` was drawn in the last frame.
+fn drawn(ctx: &egui::Context, name: &str) -> bool {
+    ctx.data(|data| data.get_temp::<egui::Id>(egui::Id::unique("visual-script-test").with(name)))
+        .is_some_and(|id| ctx.read_response(id).is_some())
+}
+
+#[test]
+fn set_component_property_and_its_value_come_from_the_list_and_warn_when_the_object_lacks_it() {
+    let ctx = egui::Context::default();
+    let mut editor = Editor::open(
+        "counter".into(),
+        "Assets/Counter.vscript".into(),
+        Ok(r#"{ "events": [] }"#.into()),
+    );
+    editor.owners = vec![Owner {
+        name: "Counter".into(),
+        components: vec!["mesh_renderer", "script"],
+    }];
+    frame(&ctx, &mut editor, Vec::new());
+    click(&ctx, &mut editor, "add-event");
+    click(&ctx, &mut editor, "add-event:start");
+    click(&ctx, &mut editor, "events[0].actions+");
+    click(
+        &ctx,
+        &mut editor,
+        "events[0].actions+set_component_property",
+    );
+    let action = "events[0].actions[0]";
+    // The new action sets a Light's Intensity to a number, and the object
+    // the script is on has no Light.
+    assert!(draft(&editor).to_json().contains(
+        r#"{ "do": "set_component_property", "component": "light", "field": "intensity", "value": 0 }"#
+    ));
+    frame(&ctx, &mut editor, Vec::new());
+    assert!(
+        drawn(&ctx, &format!("{action}.component!")),
+        "warning shown"
+    );
+    // Choosing a field retypes the value: Color is a vector.
+    click(&ctx, &mut editor, &format!("{action}.field"));
+    click(&ctx, &mut editor, &format!("{action}.field=color"));
+    assert!(draft(&editor)
+        .to_json()
+        .contains(r#""component": "light", "field": "color", "value": [0, 0, 0]"#));
+    // Choosing the Mesh Renderer chooses its Tint, a vector too, so the
+    // value stays; the object has one, so the warning goes.
+    type_into(&ctx, &mut editor, &format!("{action}.value[1]"), "1");
+    click(&ctx, &mut editor, &format!("{action}.component"));
+    click(
+        &ctx,
+        &mut editor,
+        &format!("{action}.component=mesh_renderer"),
+    );
+    frame(&ctx, &mut editor, Vec::new());
+    assert!(!drawn(&ctx, &format!("{action}.component!")), "no warning");
+    // A Log reads a component property through the value's menu.
+    click(&ctx, &mut editor, "events[0].actions+");
+    click(&ctx, &mut editor, "events[0].actions+log");
+    let message = "events[0].actions[1].message";
+    click(&ctx, &mut editor, &format!("{message}~"));
+    click(&ctx, &mut editor, &format!("{message}~Component Property"));
+    click(
+        &ctx,
+        &mut editor,
+        &format!("{message}~component:audio_source"),
+    );
+    click(
+        &ctx,
+        &mut editor,
+        &format!("{message}~property:audio_source.volume"),
+    );
+    frame(&ctx, &mut editor, Vec::new());
+    assert!(drawn(&ctx, &format!("{message}!")), "the value warns too");
+    let Some(Outcome::Save(text)) = click(&ctx, &mut editor, "save") else {
+        panic!("the script compiles: {:?}", editor.checked);
+    };
+    assert!(
+        text.contains(
+            r#"{ "do": "set_component_property", "component": "mesh_renderer", "field": "tint", "value": [0, 1, 0] }"#
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            r#"{ "do": "log", "message": { "component": "audio_source", "field": "volume" } }"#
+        ),
+        "{text}"
+    );
+    assert_eq!(component_warning("mesh_renderer", &editor.owners), None);
+    assert_eq!(
+        component_warning("audio_source", &editor.owners).as_deref(),
+        Some("Counter has no Audio Source component.")
+    );
+}

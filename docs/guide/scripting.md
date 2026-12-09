@@ -45,7 +45,9 @@ Add a field such as `target = "object"` or `projectile = "prefab"` inside
 `properties`. Drag an object from **Hierarchy** or a prefab from **Assets**
 onto the field. You can also open the field's picker and search for the
 target. Click an assigned field to reveal its target. Undo restores the
-previous value. Use **File → Save** to keep the assignment through rename,
+previous value. To fill fields on one object from several others, lock the
+**Inspector** with the padlock at its top first; then clicking or dragging
+other objects does not take the **Inspector** away. Use **File → Save** to keep the assignment through rename,
 asset moves, and reopening the scene.
 
 Use `props.target` as an Object handle or pass `props.projectile` to

@@ -72,7 +72,7 @@ impl ComponentWorkspace {
         {
             return;
         }
-        let Some(row) = self.selected_index else {
+        let Some(row) = self.inspected_index else {
             return;
         };
         let owner = &self.session.scene().objects[row];

@@ -178,7 +178,7 @@ impl ComponentWorkspace {
             return;
         }
         let Some(object) = self
-            .selected_index
+            .inspected_index
             .map(|index| &self.session.scene().objects[index])
         else {
             return;
