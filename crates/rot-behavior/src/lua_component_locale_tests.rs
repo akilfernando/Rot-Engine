@@ -263,6 +263,55 @@ fn a_saved_choice_wins_over_the_system_and_the_default() {
 }
 
 #[test]
+fn a_preview_language_wins_over_a_saved_choice_and_saves_nothing() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = SaveStore::for_game(&temp.path().canonicalize().unwrap(), "Locale").unwrap();
+    let chooser = menu(Some(
+        r#"return { on_start = function(_, _, host) host.locale.set("en") end }"#,
+    ));
+    let unset = settings(None, None);
+    let first = start(
+        &chooser,
+        localized(&unset, &[]).with_save_store(store.clone()),
+    );
+    assert!(first.flush_saves().is_empty());
+    let saved = || store.load("default").unwrap().data;
+    let before = saved();
+    assert_eq!(before["rot.settings"]["language"], "en");
+    // The preview starts in French over the saved English and writes nothing.
+    let previewed = start(
+        &menu(None),
+        localized(&unset, &["ja"])
+            .with_save_store(store.clone())
+            .with_preview_language("fr"),
+    );
+    assert_eq!(shown(&previewed), "Jouer");
+    assert!(previewed.flush_saves().is_empty());
+    assert_eq!(saved(), before);
+    // A column the table lacks leaves the normal start.
+    let unknown = start(
+        &menu(None),
+        localized(&unset, &[])
+            .with_save_store(store.clone())
+            .with_preview_language("de"),
+    );
+    assert_eq!(shown(&unknown), "Play");
+    // A script's own choice still applies and is still saved.
+    let japanese = menu(Some(
+        r#"return { on_start = function(_, _, host) host.locale.set("ja") end }"#,
+    ));
+    let chosen = start(
+        &japanese,
+        localized(&unset, &[])
+            .with_save_store(store.clone())
+            .with_preview_language("fr"),
+    );
+    assert_eq!(shown(&chosen), "プレイ");
+    assert!(chosen.flush_saves().is_empty());
+    assert_eq!(saved()["rot.settings"]["language"], "ja");
+}
+
+#[test]
 fn the_fallback_language_fills_keys_the_shown_language_lacks() {
     let scene = menu(Some(
         r#"return { on_start = function(_, _, host)

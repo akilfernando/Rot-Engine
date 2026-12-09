@@ -38,6 +38,9 @@ pub(super) struct Locale {
     fallback: Option<String>,
     /// The system's languages, read once by the host before the run.
     system: Arc<[String]>,
+    /// The editor chose the start language to preview it: the saved choice
+    /// does not replace it. A script's `host.locale.set` still does.
+    preview: bool,
     /// String problems already reported in this session. Only the Console
     /// reads it; it never changes what the game does.
     reported: Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
@@ -52,14 +55,7 @@ impl Locale {
         let fallback = self
             .fallback_language()
             .and_then(|fallback| self.tables.get(fallback));
-        self.current = match fallback {
-            Some(fallback) if fallback.keys().any(|key| !own.contains_key(key)) => {
-                let mut merged = (**fallback).clone();
-                merged.extend(own.iter().map(|(key, text)| (key.clone(), text.clone())));
-                Arc::new(merged)
-            }
-            _ => own,
-        };
+        self.current = localization::over_fallback(own, fallback.map(|table| &**table));
     }
 
     /// The fallback language while a language other than it is shown.
@@ -230,6 +226,19 @@ impl SceneSession {
         let locale = Arc::make_mut(&mut self.locale);
         if locale.tables.contains_key(language) {
             locale.language = language.to_owned();
+            locale.refresh();
+        }
+        self
+    }
+
+    /// Start in the language the editor previews, when the session's table
+    /// has it, over the system, the default and a saved choice. Nothing is
+    /// saved because of it; a script that sets a language still saves it.
+    pub fn with_preview_language(mut self, language: &str) -> Self {
+        let locale = Arc::make_mut(&mut self.locale);
+        if locale.tables.contains_key(language) {
+            locale.language = language.to_owned();
+            locale.preview = true;
             locale.refresh();
         }
         self
@@ -527,7 +536,9 @@ impl SceneFlow {
                 &mut bindings,
             );
         }
-        if let Some(language) = save_settings::language(&settings) {
+        if let Some(language) =
+            save_settings::language(&settings).filter(|_| !self.session.locale.preview)
+        {
             let locale = Arc::make_mut(&mut self.session.locale);
             if locale.tables.contains_key(language) {
                 locale.language = language.to_owned();

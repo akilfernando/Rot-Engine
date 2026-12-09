@@ -2209,6 +2209,8 @@ pub(super) struct RuntimeUi {
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     /// Mute Audio on the Game view, given to each new worker.
     audio_muted: bool,
+    /// The Game view's Language preview, given to each new Play.
+    preview_language: Option<String>,
     /// The Audio Mixer pane's Mute and Solo, given to each new worker.
     bus_monitor: rot_app::audio::BusMonitor,
     transition_source: Option<String>,
@@ -2815,6 +2817,12 @@ impl RuntimeUi {
         }
     }
 
+    /// The Game view's Language preview: the next Play starts in this column
+    /// over the saved choice. `None` is the project's normal start.
+    pub(super) fn set_preview_language(&mut self, language: Option<String>) {
+        self.preview_language = language;
+    }
+
     pub(super) fn bus_monitor(&self) -> &rot_app::audio::BusMonitor {
         &self.bus_monitor
     }
@@ -2993,6 +3001,7 @@ impl RuntimeUi {
                                 project: project.clone(),
                                 saves,
                                 strings,
+                                preview_language: self.preview_language.clone(),
                                 entries,
                                 observation,
                                 initial_file: name.to_owned(),

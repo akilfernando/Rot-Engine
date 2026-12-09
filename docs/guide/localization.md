@@ -24,8 +24,9 @@ between English and French with `host.locale.set` (see
 
 In Play and in a built game the Text shows the current language's string for
 its key. A Text with an empty or missing translation shows its authored text,
-which is also what you see while editing the scene. A Text whose text a
-script set with `set_text` keeps the script's text.
+which is also what you see while editing the scene unless you preview a
+language in the Game view (below). A Text whose text a script set with
+`set_text` keeps the script's text.
 
 ## Add languages and keys
 
@@ -76,6 +77,33 @@ The system languages are read once, when the game starts. On Linux they come
 from `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` and `LANG`. A headless run, a Play
 Check and the Build's check run use no system languages, so their results
 never depend on the machine.
+
+## Preview a language in the Game view
+
+The **Language** menu in the Game view's toolbar lists the table's columns,
+with **Project Start** first. It shows only when the project has a
+`strings.csv` with at least one language.
+
+- Choose a language and the stopped Game view shows each keyed Text in it,
+  with the fallback language under it as at runtime. **Edit Canvas** and Game
+  captures show the same. Edit a cell, choose **Refresh Table** or Undo, and
+  the view follows.
+- The next Play starts in that language, even when the play save holds
+  another choice. A script's `host.locale.set` still switches language and
+  still saves the choice.
+- **Project Start** shows the authored text while stopped, and Play starts
+  as the game would: system language, default language, then the saved
+  choice.
+
+The choice lasts until the editor closes. It writes nothing to the project,
+`strings.csv` or the play save. Play Checks, Build and the built game ignore
+it. If the chosen column is removed from the table, the menu returns to
+**Project Start**.
+
+While stopped no script has run, so a string with places or plural forms
+shows as written, such as `Bienvenue, {name}`, as a Text with no values
+shows it in Play. The Inspector still shows and edits the authored text.
+`project_localization_inspect` reports the choice as `preview_language`.
 
 ## Switch language from a script
 
@@ -130,7 +158,8 @@ An AI app can read and edit the table with two commands in `rot_tools`, in
 the same Undo history as your own edits:
 
 - `project_localization_inspect` reads the languages, the default and
-  fallback language, and the keys a page at a time. Give `key` for one
+  fallback language, the Game view's `preview_language` (`null` for
+  Project Start), and the keys a page at a time. Give `key` for one
   key's translations, or `key` and `language` for one cell. It returns the
   guards the edit command needs.
 - `project_localization_edit` adds a language, adds a key, sets a
@@ -144,9 +173,9 @@ The default language, fallback language and font list are set through
 
 ## Limits
 
-- A game can show a language chosen at runtime. The Scene view cannot: while
-  editing, a Text shows its authored text, so there is no preview of a
-  language in the editor.
+- The Scene view always shows a Text's authored text; only the Game view
+  previews a language. The preview cannot be changed during Play or set
+  through MCP, and it shows no values for places or plural forms.
 - Windows reports no system languages, so a Windows game starts in the
   default language. macOS reads the same variables as Linux and was not run.
 - Right-to-left text and shaping, and number and date formats, are not
@@ -154,8 +183,8 @@ The default language, fallback language and font list are set through
 - Fonts are one list for the whole game, not one per language. With Game
   Fonts listed, Latin text also draws in the first listed font.
 - Images and sounds cannot be swapped per language.
-- Nothing gathers the text that needs translating or tests layouts with
-  long strings.
+- Nothing gathers the text that needs translating or fills layouts with
+  generated long strings (pseudo-localization).
 - Plural rules cover 22 languages and were written from memory of the CLDR
   data, not checked against it; a native reader should check yours. A string
   taken from the fallback language uses the shown language's plural rules.

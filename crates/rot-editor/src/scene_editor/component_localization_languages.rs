@@ -9,16 +9,19 @@ use crate::{scene_editor::component_field, strings::Text, ui_kit};
 use eframe::egui;
 
 impl ComponentWorkspace {
-    /// Read the Player profile again the next time the page draws.
+    /// Read the Player profile again the next time the page draws. Undo and
+    /// Redo of a project file come here too, so the Game view's language
+    /// preview reads the table and its fallback again.
     pub(crate) fn localization_player_changed(&mut self) {
         if let Some(page) = &mut self.localization_settings {
             page.player = None;
         }
+        self.game_view.forget_language_table();
     }
 
     /// The project's default and fallback languages, or none set when the
     /// Player profile cannot be read.
-    pub(super) fn localization_languages(&self) -> rot_scene::localization::LocalizationSettings {
+    pub(crate) fn localization_languages(&self) -> rot_scene::localization::LocalizationSettings {
         self.observe_player_settings()
             .and_then(|observed| observed.raw_player_window())
             .map(|player| player.localization)

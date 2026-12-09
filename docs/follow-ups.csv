@@ -549,3 +549,6 @@ Inspector,flaw,"While locked to another object, the whole Component menu is disa
 Game view and Play,left out,"Play From Scene View hits drawn meshes, not colliders; a mesh without a collider will not hold the player and a start inside a wall is not detected",P5B-183,small,open
 Game view and Play,not verified,"Play From Scene View: a follow camera snapping to the moved target on the first frame, and a script scene reload returning to the saved start",P5B-183,small,open
 Game view and Play,left out,"Play From Scene View has no MCP route, no spawn point component and no player tag; the player keeps its saved rotation",P5B-183,package,open
+Localization,left out,"The Game view Language preview lasts the session only, is locked during Play, cannot be set through MCP, and shows places and plurals as written",P5B-184,small,open
+Localization,flaw,"With a language previewed, Edit Canvas shows the translated text while the Inspector edits the authored text",P5B-184,small,open
+Localization,not verified,"The preview Refresh Table button was checked by reading the code (the test calls the shared refresh); a strings.csv edited on disk shows only after Refresh Table or Undo",P5B-184,small,open

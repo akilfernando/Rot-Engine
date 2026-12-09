@@ -109,6 +109,7 @@ impl ComponentWorkspace {
             settings.player = None;
             self.localization_settings = Some(settings);
         }
+        self.game_view.forget_language_table();
     }
 
     fn publish_localization(
@@ -167,6 +168,9 @@ impl ComponentWorkspace {
             publish()
         }
         .map_err(|error| (failure.unwrap_or("invalid_arguments"), error.to_string()))?;
+        if changed {
+            self.game_view.forget_language_table();
+        }
         Ok(changed.then(|| StringsSnapshot {
             bytes: after,
             table: Arc::new(table),
@@ -230,6 +234,10 @@ impl ComponentWorkspace {
             "default_language": languages.start_language(&table.languages, none),
             "fallback_language": languages.fallback(&table.languages),
             "fonts": languages.fonts,
+            // The Game view's Language menu; null is Project Start.
+            "preview_language": self
+                .preview_language()
+                .filter(|choice| table.languages.iter().any(|name| name == choice)),
         });
         if let Some(key) = key {
             let cells = table.rows.get(key).ok_or_else(|| {
@@ -318,6 +326,7 @@ impl ComponentWorkspace {
         if refresh && edit.is_none() {
             settings.set_file(self.read_localization());
             settings.player = None;
+            self.game_view.forget_language_table();
         }
         if let Some(edit) = edit {
             let key = match &edit {
@@ -656,6 +665,13 @@ mod tests {
         let first = inspect(&mut editor, json!({"limit":1}));
         assert_eq!(first["result"]["languages"], json!(["en", "fr"]));
         assert_eq!(first["result"]["default_language"], "en");
+        assert_eq!(first["result"]["preview_language"], Value::Null);
+        editor.set_preview_language(Some("fr".into()));
+        assert_eq!(
+            inspect(&mut editor, json!({}))["result"]["preview_language"],
+            "fr"
+        );
+        editor.set_preview_language(None);
         assert_eq!(first["result"]["keys"], json!(["play"]));
         assert_eq!(first["result"]["next_after_key"], "play");
         let next = inspect(&mut editor, json!({"after_key":"play","limit":1}));

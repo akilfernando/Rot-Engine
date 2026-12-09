@@ -1,0 +1,269 @@
+//! The Game view's Language preview on a copy of the localization sample.
+use super::*;
+use rot_scene::component_scene::ComponentSession;
+use rot_scene::game_ui::{UiElement, UiFrame};
+use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+const SAMPLE_FILES: [&str; 4] = [
+    "menu.scene.json",
+    "strings.csv",
+    "Assets/languages.lua",
+    "Assets/languages.lua.rotmeta",
+];
+
+/// A copy of `examples/content/localization` under `target/tmp`.
+fn sample() -> (tempfile::TempDir, PathBuf) {
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&tmp).unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("game-language-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/localization");
+    fs::create_dir_all(dir.path().join("Assets")).unwrap();
+    for file in SAMPLE_FILES {
+        fs::copy(from.join(file), dir.path().join(file)).unwrap();
+    }
+    let path = dir.path().join("menu.scene.json");
+    (dir, path)
+}
+
+fn open(path: &Path) -> ComponentWorkspace {
+    ComponentWorkspace::new(path.to_owned(), ComponentSession::open(path).unwrap())
+}
+
+const SHOWN: [&str; 3] = ["play-text", "welcome-text", "coins-text"];
+const AUTHORED: [&str; 3] = ["Play", "Welcome", "Coins"];
+
+/// What a Canvas shows for each Text named in `ids`.
+fn texts(ui: &UiFrame, ids: &[&str]) -> Vec<String> {
+    ids.iter()
+        .map(|wanted| {
+            ui.plan
+                .layers
+                .iter()
+                .flat_map(|layer| &layer.rows)
+                .flat_map(|row| &row.elements)
+                .find_map(|element| match element {
+                    UiElement::Text { id, value } if id == wanted => {
+                        Some(ui.text(id, value).into_owned())
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        })
+        .collect()
+}
+
+/// The stopped Game view's Canvas as a capture takes it.
+fn stopped_canvas(editor: &mut ComponentWorkspace) -> UiFrame {
+    let layers = editor.physics_settings.sorting_layers().clone();
+    editor
+        .game_view
+        .prepare_preview(&editor.session, &layers, true);
+    let frame = editor
+        .game_capture_frame(&egui::Context::default(), [512, 512])
+        .unwrap();
+    frame.draw.ui().unwrap().clone()
+}
+
+fn stopped(editor: &mut ComponentWorkspace) -> Vec<String> {
+    texts(&stopped_canvas(editor), &SHOWN)
+}
+
+fn guarded(observed: &Value) -> Value {
+    json!({
+        "expected_session_token": observed["result"]["session_token"],
+        "expected_revision": observed["result"]["revision"]
+    })
+}
+
+#[test]
+fn the_stopped_game_view_shows_the_chosen_language_and_project_start_the_authored_text() {
+    let (_dir, path) = sample();
+    let mut editor = open(&path);
+    assert_eq!(editor.preview_languages(), ["en", "fr", "ja"]);
+    assert_eq!(editor.preview_language(), None);
+    let authored = stopped_canvas(&mut editor);
+    assert_eq!(texts(&authored, &SHOWN), AUTHORED);
+
+    editor.set_preview_language(Some("fr".into()));
+    // Placeholders and plural forms show as written, as Play shows a string
+    // that has no values.
+    let french = [
+        "Jouer",
+        "Bienvenue, {name}",
+        "{count, plural, =0 {Aucune pièce} one {# pièce} other {# pièces}}",
+    ];
+    assert_eq!(stopped(&mut editor), french);
+    // The strings the Game view gives its own Canvas, which Edit Canvas
+    // also draws.
+    let (strings, language) = editor.preview_strings().unwrap();
+    let mut canvas = authored.clone();
+    canvas.strings = strings;
+    canvas.language = language;
+    assert_eq!(texts(&canvas, &SHOWN), french);
+    assert_eq!(&*canvas.language, "fr");
+
+    editor.set_preview_language(None);
+    assert_eq!(stopped(&mut editor), AUTHORED);
+    assert!(editor.preview_strings().is_none());
+}
+
+#[test]
+fn table_edits_refresh_and_undo_update_the_stopped_view_and_a_removed_column_falls_back() {
+    let (dir, path) = sample();
+    let strings = dir.path().join("strings.csv");
+    let mut editor = open(&path);
+    editor.set_preview_language(Some("fr".into()));
+    assert_eq!(stopped(&mut editor)[0], "Jouer");
+
+    // A cell edited through the shared table edit, then undone.
+    let observed = editor.ai_command("session", "project_localization_inspect", &json!({}));
+    let mut args = guarded(&observed);
+    args["expected_table_identity"] = observed["result"]["table_identity"].clone();
+    args["edit"] = json!({
+        "action": "set_translation", "key": "menu.play", "language": "fr", "text": "Lancer"
+    });
+    let edited = editor.ai_command("session", "project_localization_edit", &args);
+    assert_eq!(edited["ok"], true, "{edited}");
+    assert_eq!(stopped(&mut editor)[0], "Lancer");
+    let observed = editor.ai_command("session", "project_localization_inspect", &json!({}));
+    let undo = editor.ai_command("session", "scene_undo", &guarded(&observed));
+    assert_eq!(undo["ok"], true, "{undo}");
+    assert_eq!(stopped(&mut editor)[0], "Jouer");
+
+    // A change made outside the editor shows after Refresh Table.
+    let table = fs::read_to_string(&strings).unwrap();
+    fs::write(&strings, table.replace("Jouer", "Démarrer")).unwrap();
+    assert_eq!(stopped(&mut editor)[0], "Jouer");
+    editor.refresh_localization_settings();
+    assert_eq!(stopped(&mut editor)[0], "Démarrer");
+
+    // The French column is removed: the choice returns to Project Start.
+    fs::write(&strings, "key,en,ja\nmenu.play,Start,プレイ\n").unwrap();
+    editor.refresh_localization_settings();
+    assert_eq!(stopped(&mut editor), AUTHORED);
+    assert_eq!(editor.preview_language(), None);
+    assert_eq!(editor.preview_languages(), ["en", "ja"]);
+}
+
+#[test]
+fn a_project_without_a_table_shows_no_language_menu() {
+    let (dir, path) = sample();
+    fs::remove_file(dir.path().join("strings.csv")).unwrap();
+    let mut editor = open(&path);
+    assert!(editor.preview_languages().is_empty());
+    assert_eq!(stopped(&mut editor), AUTHORED);
+
+    let ctx = egui::Context::default();
+    let mut drawn = Vec::new();
+    for languages in [Vec::new(), vec!["en".to_owned()]] {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let before = ui.next_widget_position();
+            assert_eq!(super::menu(ui, None, &languages, true), None);
+            drawn.push(ui.next_widget_position() != before);
+        });
+        output.textures_delta.clear();
+    }
+    assert_eq!(drawn, [false, true]);
+}
+
+/// Every file the preview must leave alone, with its bytes.
+fn project_bytes(root: &Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
+    ["strings.csv", "menu.scene.json", ".rot-project.json"]
+        .iter()
+        .map(|name| root.join(name))
+        .chain(std::iter::once(
+            root.join(".rot-cache/play-saves/default.json"),
+        ))
+        .map(|path| {
+            let bytes = fs::read(&path).ok();
+            (path, bytes)
+        })
+        .collect()
+}
+
+#[test]
+fn play_starts_in_the_preview_language_over_the_saved_choice_and_saves_nothing() {
+    let (dir, path) = sample();
+    let root = dir.path().canonicalize().unwrap();
+    let store = rot_support::save_data::SaveStore::for_editor(&root).unwrap();
+    let mut saved = rot_support::save_data::SaveMap::new();
+    saved.insert("rot.settings".into(), json!({"language": "en"}));
+    store
+        .write("default", &store.load("default").unwrap().revision, &saved)
+        .unwrap();
+
+    let mut editor = open(&path);
+    let ctx = egui::Context::default();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while editor.assets_loading() {
+        assert!(Instant::now() < deadline, "project assets did not load");
+        editor.poll_runtime(&ctx);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let frame = |editor: &mut ComponentWorkspace| {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            editor.show_workspace(ui, false);
+        });
+        output.textures_delta.clear();
+    };
+    // A new Play's language and what its keyed Play Text shows once it has
+    // drawn a tick; then Stop.
+    let inspect = |editor: &mut ComponentWorkspace| {
+        editor.ai_command("scene", "behavior_runtime_inspect", &json!({}))["result"].clone()
+    };
+    let mut last_epoch = 0;
+    let mut play = |editor: &mut ComponentWorkspace| {
+        editor.command(Action::Play);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let (epoch, shown) = loop {
+            frame(editor);
+            let shown = editor
+                .runtime
+                .displayed_frame()
+                .filter(|frame| frame.tick > 0 && frame.key.reset_epoch > last_epoch)
+                .and_then(|frame| {
+                    let ui = frame.draw_frame.as_ref()?.ui()?;
+                    Some((
+                        frame.key.reset_epoch,
+                        (ui.language.to_string(), texts(ui, &["play-text"]).remove(0)),
+                    ))
+                });
+            if let Some(shown) = shown {
+                break shown;
+            }
+            assert!(Instant::now() < deadline, "Play did not start");
+            std::thread::sleep(Duration::from_millis(2));
+        };
+        last_epoch = epoch;
+        editor.command(Action::Play);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            frame(editor);
+            let report = inspect(editor);
+            if report["visible"] == false && report["busy"] == false {
+                break;
+            }
+            assert!(Instant::now() < deadline, "Play did not stop: {report}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        shown
+    };
+
+    // Project Start: the saved English.
+    assert_eq!(play(&mut editor), ("en".into(), "Play".into()));
+    let before = project_bytes(&root);
+    assert!(before.iter().any(|(_, bytes)| bytes.is_some()));
+    editor.set_preview_language(Some("fr".into()));
+    assert_eq!(play(&mut editor), ("fr".into(), "Jouer".into()));
+    assert_eq!(project_bytes(&root), before);
+    assert_eq!(
+        store.load("default").unwrap().data["rot.settings"]["language"],
+        "en"
+    );
+}
