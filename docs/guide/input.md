@@ -67,6 +67,40 @@ action in the scene binds them.
 
 `host.gamepad_connected()` tells whether a gamepad is connected.
 
+## Several gamepads
+
+A game for two to four players on one machine reads each player's gamepad
+on its own. `host.button`, `host.axis`, `host.axis2d` and
+`host.gamepad_connected` read the keyboard, the mouse and the first
+connected gamepad only, so read every player through `host.gamepad(n)`:
+
+```lua
+local pad = host.gamepad(2)
+if pad.connected then
+    local x, y = pad:axis2d("move")
+    if pad:button("jump").pressed then
+        -- player 2 jumps
+    end
+end
+```
+
+There are four slots, numbered 1 to 4. A pad takes the lowest free slot
+when it connects and keeps it until it disconnects. If the pad in slot 1
+disconnects, the pad in slot 2 stays in slot 2, and the next pad to
+connect takes slot 1. `host.gamepad_count()` returns how many slots hold a
+pad, and `pad.changed` is true on the tick a pad connects to or disconnects
+from the slot.
+
+Each slot reads the same Input Actions from that pad's buttons, axes and
+sticks alone: keys and the mouse never reach a slot. Dead zones, Invert and
+Scale, control sets, and Hold, Tap and Double Tap work as they do for the
+other calls, and each slot waits on its own Hold. An empty slot reads every
+action at rest. All pads share the same bindings.
+
+Recorded input and Play Checks keep each slot, so a run with two players
+replays the same. The [Two Players](../../examples/content/two-players/README.md)
+sample moves two objects with two pads.
+
 ## React in a Visual Script
 
 A Visual Script can use the **On Button Pressed**, **On Button Released** and
@@ -192,7 +226,7 @@ Actions page shows the open scene's actions only.
 ## Test with Play Checks
 
 **Play Checks** can save and replay input frames, including the fractional
-mouse values. See [Play and build](play-and-build.md#run-every-play-check).
+mouse values and each gamepad slot. See [Play and build](play-and-build.md#run-every-play-check).
 
 ## Work with an AI app
 
@@ -204,8 +238,11 @@ connecting an app.
 
 ## Limits
 
-- Several gamepads for local multiplayer: Rot uses the first connected
-  controller.
+- Several gamepads: rumble and Canvas menus use the first connected pad
+  only, and the other pads' buttons still reach `host.gamepad(n)` while a
+  menu has focus. There is no join screen, no keyboard player slot and no
+  binding for one pad only. Several pads have been tested with recorded
+  input only, not with real controllers.
 - Rumble: `host.gamepad_rumble(low, high, seconds)` runs in built games and
   `rot-player` windows, not in the editor's Play view. It has not been tried
   on a real controller.

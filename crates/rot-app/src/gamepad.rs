@@ -1,18 +1,19 @@
 //! Shared desktop gamepad reader. The action accumulator applies the project
 //! dead zone so the native backend uses only the D-pad compatibility filter.
-use std::collections::VecDeque;
-
 use gilrs::{
     ev::filter::{axis_dpad_to_button, Filter},
     Axis, Button, EventType, GamepadId, Gilrs, GilrsBuilder,
 };
-use rot_scene::input::{GamepadAxis, GamepadButton, GamepadEvent, GamepadFrame};
+use rot_scene::input::{
+    GamepadAxis, GamepadButton, GamepadEvent, GamepadFrame, PadInput, PadRouter,
+};
 
 #[derive(Default)]
 pub struct Gamepads {
     backend: Option<Gilrs>,
     initialized: bool,
-    connected: VecDeque<GamepadId>,
+    /// The first pad in connection order, and every pad's slot.
+    pads: PadRouter<GamepadId>,
     /// The playing rumble; dropping it stops it.
     effect: Option<gilrs::ff::Effect>,
     rumble: crate::RumbleControl,
@@ -50,6 +51,7 @@ impl Gamepads {
     }
 
     pub fn poll(&mut self) -> GamepadFrame {
+        let mut update = GamepadFrame::default();
         if !self.initialized {
             self.initialized = true;
             self.backend = match GilrsBuilder::new()
@@ -59,7 +61,11 @@ impl Gamepads {
                 .build()
             {
                 Ok(backend) => {
-                    self.connected.extend(backend.gamepads().map(|(id, _)| id));
+                    for (id, _) in backend.gamepads() {
+                        self.pads.route(&mut update, id, PadInput::Connected);
+                    }
+                    // Pads present at start are not a change of device.
+                    update.device_changed = false;
                     Some(backend)
                 }
                 Err(error) => {
@@ -71,36 +77,26 @@ impl Gamepads {
         let Some(backend) = &mut self.backend else {
             return GamepadFrame::default();
         };
-        let mut update = GamepadFrame::default();
         while let Some(event) = backend
             .next_event()
             .filter_ev(&axis_dpad_to_button, backend)
         {
             backend.update(&event);
-            let active = self.connected.front().copied();
-            match event.event {
-                EventType::Disconnected => self.connected.retain(|&id| id != event.id),
-                EventType::Connected => {
-                    if !self.connected.contains(&event.id) {
-                        self.connected.push_back(event.id);
-                    }
-                }
-                event_type if active == Some(event.id) => {
-                    if let Some(event) = convert(event_type) {
-                        update.events.push(event);
-                    }
-                }
-                _ => {}
-            }
-            if self.connected.front().copied() != active {
+            let input = match event.event {
+                EventType::Disconnected => PadInput::Disconnected,
+                EventType::Connected => PadInput::Connected,
+                event_type => match convert(event_type) {
+                    Some(event) => PadInput::Event(event),
+                    None => continue,
+                },
+            };
+            if self.pads.route(&mut update, event.id, input) {
                 // A rumble belongs to the controller that was first.
                 self.effect = None;
-                update.device_changed = true;
-                update.events.clear();
             }
         }
         backend.inc();
-        update.connected = !self.connected.is_empty();
+        self.pads.finish(&mut update);
         update
     }
 }
@@ -162,7 +158,7 @@ impl crate::RumbleOutput for Gamepads {
         if !rumble_allowed() {
             return false;
         }
-        let (Some(backend), Some(&id)) = (&mut self.backend, self.connected.front()) else {
+        let (Some(backend), Some(id)) = (&mut self.backend, self.pads.first()) else {
             return false;
         };
         if !backend.gamepad(id).is_ff_supported() {

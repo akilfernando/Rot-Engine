@@ -59,6 +59,7 @@ had none before.
 | `content/terrain` | `terrain_sample_holds_a_ball_and_a_walking_agent_on_its_hills`; `terrain_sample_buoy_rises_and_falls_on_the_pond_waves` | |
 | `content/timeline` | `timeline_sample_raises_its_lift_and_door_and_carries_the_ball` | Editor Timeline tests (`rot-editor`) |
 | `content/two-bone-ik` | ★ `two_bone_ik_sample_keeps_the_hand_on_the_swinging_lever` | Runtime: `two_bone_ik_tests.rs` (`rot-behavior`). Skinned appearance: manual |
+| `content/two-players` | `two_players_sample_moves_each_player_with_its_own_pad_and_replays_the_same`, `two_players_sample_reads_two_pads_from_one_native_frame` | Saved Play Check: `two_players_saved_check_passes_on_current_content` (`rot-editor`). Slots: `pads_tests.rs` (`rot-scene`), `lua_gamepad_tests.rs` (`rot-behavior`). Two real pads: manual |
 | `content/vehicle` | ★ `vehicle_sample_buggy_drives_over_the_bumps_and_ramp_to_the_finish` | Runtime: `vehicle_tests.rs` (`rot-behavior`). Wheel look and keys/gamepad feel: manual |
 | `content/ui-input` | `input_sample_greets_the_typed_name_and_welcomes_on_enter` | |
 | `content/ui-layout` | `layout_sample_stacks_its_menu_and_its_icons` | |

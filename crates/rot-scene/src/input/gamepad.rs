@@ -129,11 +129,85 @@ pub enum GamepadEvent {
 
 /// Polled state of the first connected pad. A change of physical device
 /// clears only pad controls before accepting further events.
+///
+/// `slots` carry every pad by its slot (see [`super::PadSlots`]). The
+/// first pad's events are in `events` only, and its slot reads them from
+/// there after its own `events`, so whatever Canvas navigation removes
+/// from `events` never reaches that slot either.
 #[derive(Clone, Debug, Default)]
 pub struct GamepadFrame {
     pub connected: bool,
     pub device_changed: bool,
     pub events: Vec<GamepadEvent>,
+    /// The slot of the pad that `events` come from.
+    pub first_slot: Option<usize>,
+    pub slots: [PadSlotFrame; super::MAX_GAMEPADS],
+}
+
+/// One gamepad slot in a polled frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PadSlotFrame {
+    pub connected: bool,
+    /// A pad took or left the slot since the last frame.
+    pub changed: bool,
+    pub events: Vec<GamepadEvent>,
+}
+
+impl GamepadFrame {
+    /// Whether the frame changes anything a reader keeps.
+    pub fn has_changes(&self) -> bool {
+        self.device_changed
+            || !self.events.is_empty()
+            || self
+                .slots
+                .iter()
+                .any(|slot| slot.changed || !slot.events.is_empty())
+    }
+
+    /// Whether a button went down or up, or a pad came or went.
+    pub fn has_button_changes(&self) -> bool {
+        let button = |events: &[GamepadEvent]| {
+            events
+                .iter()
+                .any(|event| matches!(event, GamepadEvent::Button(..)))
+        };
+        self.device_changed
+            || button(&self.events)
+            || self
+                .slots
+                .iter()
+                .any(|slot| slot.changed || button(&slot.events))
+    }
+
+    /// Put the events of an older frame that was not delivered in front of
+    /// this one's, dropping those of a pad that has since gone.
+    pub fn absorb_older(&mut self, mut old: GamepadFrame) {
+        if self.device_changed {
+            // The old first pad's events still belong to its slot.
+            if let Some(slot) = old.first_slot {
+                let mut events = std::mem::take(&mut old.slots[slot].events);
+                events.append(&mut old.events);
+                old.slots[slot].events = events;
+            }
+        } else {
+            old.events.append(&mut self.events);
+            self.events = old.events;
+            self.device_changed = old.device_changed;
+        }
+        for (new, old) in self.slots.iter_mut().zip(old.slots) {
+            if !new.changed {
+                let mut events = old.events;
+                events.append(&mut new.events);
+                new.events = events;
+                new.changed = old.changed;
+            }
+        }
+    }
+
+    /// Which slots hold a pad.
+    pub fn slot_connections(&self) -> [bool; super::MAX_GAMEPADS] {
+        std::array::from_fn(|slot| self.slots[slot].connected)
+    }
 }
 
 /// A request to rumble the gamepad: the low-frequency (strong) and

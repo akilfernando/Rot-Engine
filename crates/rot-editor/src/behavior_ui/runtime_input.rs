@@ -27,6 +27,7 @@ pub(super) struct InputControl {
     pending_motion: Option<NativeInputFrame>,
     gamepad: Option<GamepadFrame>,
     pub(super) gamepad_connected: bool,
+    pub(super) pad_slots: [bool; rot_scene::input::MAX_GAMEPADS],
     settings: InputSettings,
     release_pointer_gesture: bool,
     help_open: bool,
@@ -130,11 +131,12 @@ impl RuntimeUi {
 
     pub(crate) fn observe_gamepad(&mut self, frame: GamepadFrame) {
         self.input_control.gamepad_connected = frame.connected;
+        self.input_control.pad_slots = frame.slot_connections();
         if let Some(worker) = &self.worker {
             worker.observe_gamepad(frame.connected);
+            worker.observe_pad_slots(self.input_control.pad_slots);
         }
-        self.input_control.gamepad =
-            (frame.device_changed || !frame.events.is_empty()).then_some(frame);
+        self.input_control.gamepad = frame.has_changes().then_some(frame);
     }
 
     /// Report the pointer in a fixed Game resolution's pixels: its pixels
@@ -462,7 +464,7 @@ impl RuntimeUi {
                         ui.label(format!("Committed preview tick {}", frame.tick));
                         if let Some(input) = frame.input.as_deref().filter(|input| {
                             input.receipt.tick == frame.tick
-                                && input.frame.0.keys().filter(|id| *id != rot_scene::input::RAW_KEYS_ID).eq(actions.keys())
+                                && input.frame.0.keys().filter(|id| !id.starts_with('$')).eq(actions.keys())
                         }) {
                             let origin = match input.receipt.origin {
                                 InputOrigin::Neutral => "neutral",
@@ -477,6 +479,7 @@ impl RuntimeUi {
                                     ActionValue::Axis1d { value } => format!("{id} · Axis {value}"),
                                     ActionValue::Axis2d { x, y } => format!("{id} · X {x:.3} · Y {y:.3}"),
                                     ActionValue::Keys(keys) => format!("{id} · {}", keys.describe()),
+                                    ActionValue::Pads(pads) => format!("{id} · {}", pads.describe()),
                                 });
                             }
                         } else {
@@ -673,13 +676,9 @@ impl RuntimeUi {
             events.motion[0] += pending.motion[0];
             events.motion[1] += pending.motion[1];
             events.scroll += pending.scroll;
-            if let Some(mut old) = pending.gamepad {
+            if let Some(old) = pending.gamepad {
                 if let Some(new) = events.gamepad.as_mut() {
-                    if !new.device_changed {
-                        old.events.append(&mut new.events);
-                        new.events = old.events;
-                        new.device_changed = old.device_changed;
-                    }
+                    new.absorb_older(old);
                 } else {
                     events.gamepad = Some(old);
                 }

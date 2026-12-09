@@ -1846,6 +1846,9 @@ fn edit_frame_action(
                 ActionValue::Keys(keys) => {
                     ui.label(keys.describe());
                 }
+                ActionValue::Pads(pads) => {
+                    ui.label(pads.describe());
+                }
             }
             !Icon::Remove
                 .button(ui, true, None, Text::RemoveAction.plain(), "")
@@ -2277,6 +2280,13 @@ mod tests {
         // by tick 120. The checked-in case is pinned to today's Rot Yard
         // content, so it runs as saved.
         saved_sample_check_passes("rot-yard", "Rot Yard", "lift.scene.json");
+    }
+
+    #[test]
+    fn two_players_saved_check_passes_on_current_content() {
+        // Recorded input for two gamepad slots, with slot 2's pad leaving
+        // and coming back, moves both players to the checked places.
+        saved_sample_check_passes("content/two-players", "Two Players", "players.scene.json");
     }
 
     #[test]
