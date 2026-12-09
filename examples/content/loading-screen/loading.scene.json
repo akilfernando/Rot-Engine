@@ -1,0 +1,428 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "loading-screen",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Main Camera",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "type": "camera",
+            "enabled": true,
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 50.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "canvas",
+        "name": "Canvas",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "canvas-ui_canvas",
+            "type": "ui_canvas",
+            "enabled": true,
+            "reference_height": 720
+          }
+        ]
+      },
+      {
+        "id": "status",
+        "name": "Status",
+        "parent": "canvas",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "status-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -300,
+              -80
+            ],
+            "offset_max": [
+              300,
+              -30
+            ]
+          },
+          {
+            "id": "status-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Loading 0%",
+            "font_size": 30
+          }
+        ]
+      },
+      {
+        "id": "bar-back",
+        "name": "Progress Back",
+        "parent": "canvas",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "bar-back-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -300,
+              -14
+            ],
+            "offset_max": [
+              300,
+              14
+            ]
+          },
+          {
+            "id": "bar-back-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.16,
+              0.17,
+              0.2,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "bar",
+        "name": "Progress Bar",
+        "parent": "bar-back",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "bar-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "bar-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.3,
+              0.62,
+              0.95,
+              1.0
+            ],
+            "fill": 0.0,
+            "fill_direction": "right"
+          }
+        ]
+      },
+      {
+        "id": "continue",
+        "name": "Continue Button",
+        "parent": "canvas",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "continue-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -110,
+              40
+            ],
+            "offset_max": [
+              110,
+              96
+            ]
+          },
+          {
+            "id": "continue-ui_image",
+            "type": "ui_image",
+            "enabled": true,
+            "color": [
+              0.28,
+              0.3,
+              0.36,
+              1.0
+            ]
+          },
+          {
+            "id": "continue-ui_button",
+            "type": "ui_button",
+            "enabled": true
+          },
+          {
+            "id": "continue-script",
+            "type": "script",
+            "enabled": true,
+            "binding": {
+              "object_id": "continue",
+              "source_id": "continue-source",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "continue-label",
+        "name": "Continue Label",
+        "parent": "continue",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "continue-label-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              1,
+              1
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "continue-label-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Continue",
+            "font_size": 26
+          }
+        ]
+      },
+      {
+        "id": "loader",
+        "name": "Loader",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "loader-script",
+            "type": "script",
+            "enabled": true,
+            "binding": {
+              "object_id": "loader",
+              "source_id": "loader-source",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      }
+    ],
+    "actions": {
+      "continue": {
+        "label": "Continue",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "enter"
+          ],
+          "mouse_buttons": [],
+          "gamepad_buttons": [
+            "south"
+          ]
+        }
+      }
+    },
+    "background": [
+      0.07,
+      0.08,
+      0.1
+    ],
+    "gameplay_camera": "camera-camera"
+  }
+}

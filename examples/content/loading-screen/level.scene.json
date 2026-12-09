@@ -1,0 +1,185 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "loading-screen-level",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Main Camera",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "type": "camera",
+            "enabled": true,
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 50.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "canvas",
+        "name": "Canvas",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "canvas-ui_canvas",
+            "type": "ui_canvas",
+            "enabled": true,
+            "reference_height": 720
+          }
+        ]
+      },
+      {
+        "id": "message",
+        "name": "Message",
+        "parent": "canvas",
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "message-ui_rect",
+            "type": "ui_rect",
+            "enabled": true,
+            "anchor_min": [
+              0.5,
+              0.5
+            ],
+            "anchor_max": [
+              0.5,
+              0.5
+            ],
+            "offset_min": [
+              -320,
+              -30
+            ],
+            "offset_max": [
+              320,
+              30
+            ]
+          },
+          {
+            "id": "message-ui_text",
+            "type": "ui_text",
+            "enabled": true,
+            "text": "Level",
+            "font_size": 32
+          }
+        ]
+      },
+      {
+        "id": "level",
+        "name": "Level",
+        "parent": null,
+        "enabled": true,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "level-script",
+            "type": "script",
+            "enabled": true,
+            "binding": {
+              "object_id": "level",
+              "source_id": "level-source",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      }
+    ],
+    "actions": {
+      "continue": {
+        "label": "Continue",
+        "kind": {
+          "type": "button",
+          "keys": [
+            "enter"
+          ],
+          "mouse_buttons": [],
+          "gamepad_buttons": [
+            "south"
+          ]
+        }
+      }
+    },
+    "background": [
+      0.18,
+      0.32,
+      0.26
+    ],
+    "gameplay_camera": "camera-camera"
+  }
+}
