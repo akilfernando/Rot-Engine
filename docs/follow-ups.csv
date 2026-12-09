@@ -523,3 +523,5 @@ Prefabs,flaw,"An object a base gains goes after a variant's or instance's other 
 Prefabs,left out,"Create Prefab Variant is in the Assets context menu on Linux only, like the other Assets file commands; MCP works everywhere",P5B-178,small,open
 Prefabs,not verified,Prefab Variants with a real AI client and by hand; checks were tests and injected events,P5B-178,small,open
 Prefabs,left out,"A variant cannot add or remove objects or components, or change lights, colliders or other fields",P5B-178,package,open
+Prefabs,flaw,"Find Uses on a base lists a placed variant root as ""Blue Stall · Scene Root · inside Blue Stall"" rather than naming it a variant",P5B-178,small,open
+Prefabs,left out,"The nested-prefabs sample variant changes tints only; the sample has no scripts, so no Script value override is shown",P5B-178,small,open

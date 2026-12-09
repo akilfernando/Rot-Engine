@@ -75,6 +75,7 @@ fn the_menu_command_and_the_mcp_action_write_a_variant_beside_its_base() {
     let (_folder, mut editor) = sample_editor();
     let root = project_directory(&editor.path).to_path_buf();
     let history = editor.session.history_position();
+    let count = editor.prefab_files.len();
     // What the name dialog's Create asks for.
     editor.asset_browser.create_variant = Some((LANTERN.into(), "Red Lantern".into()));
     editor.create_requested_prefab_variant();
@@ -118,14 +119,14 @@ fn the_menu_command_and_the_mcp_action_write_a_variant_beside_its_base() {
         .unwrap()
         .read_project_prefabs();
     assert!(issues.is_empty(), "{issues:?}");
-    assert_eq!(files.len(), 4);
+    assert_eq!(files.len(), count + 2);
     // A taken name is refused and changes nothing.
     let taken = mcp(
         &mut editor,
         json!({"action":"variant","asset_id":LANTERN,"name":"Red Lantern"}),
     );
     assert_eq!(taken["ok"], false, "{taken}");
-    assert_eq!(editor.prefab_files.len(), 4);
+    assert_eq!(editor.prefab_files.len(), count + 2);
 }
 
 #[test]

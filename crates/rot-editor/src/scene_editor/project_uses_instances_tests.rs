@@ -51,6 +51,7 @@ fn a_prefab_search_names_instances_in_scenes_nesting_prefabs_and_the_open_scene(
     let inside = vec![
         "Lantern · Market Stall · inside Market Stall".to_owned(),
         "Lantern · Market Stall · inside Market Stall".to_owned(),
+        "Lantern · Blue Stall · inside Blue Stall".to_owned(),
         "Lantern · Scene Root".to_owned(),
     ];
     assert!(
@@ -66,6 +67,16 @@ fn a_prefab_search_names_instances_in_scenes_nesting_prefabs_and_the_open_scene(
         )),
         "{rows:?}"
     );
+    // The Prefab Variant of the stall holds the stall's lantern.
+    assert!(
+        rows.contains(&(
+            FileKind::Prefab,
+            "Assets/Blue Stall.prefab",
+            0,
+            vec!["Lantern · Blue Stall · inside Market Stall".to_owned()],
+        )),
+        "{rows:?}"
+    );
     assert_eq!(summary(&found.open_instances), inside);
     let mut objects: Vec<_> = found
         .open_instances
@@ -76,13 +87,14 @@ fn a_prefab_search_names_instances_in_scenes_nesting_prefabs_and_the_open_scene(
     let mut expected = vec![
         lantern_id(&editor, "east-stall"),
         lantern_id(&editor, "west-stall"),
+        lantern_id(&editor, "north-stall"),
         "square-lantern".to_owned(),
     ];
     expected.sort();
     assert_eq!(objects, expected);
     assert!(!found.truncated);
 
-    // The stall: two instances in the scene, none inside another prefab.
+    // The stall: two instances in the scene and the Blue Stall variant.
     let found = search(&editor, STALL);
     let scene = found
         .uses
@@ -91,7 +103,12 @@ fn a_prefab_search_names_instances_in_scenes_nesting_prefabs_and_the_open_scene(
         .unwrap();
     assert_eq!(
         summary(&scene.instances),
-        ["Market Stall · Scene Root", "Market Stall · Scene Root"]
+        [
+            "Market Stall · Scene Root",
+            // The placed Prefab Variant's root is a stall too.
+            "Blue Stall · Scene Root · inside Blue Stall",
+            "Market Stall · Scene Root"
+        ]
     );
 
     // Any other asset lists no instances, as before.
@@ -269,7 +286,7 @@ fn mcp_names_overridden_parts_and_a_prefabs_instances() {
         .iter()
         .map(|item| (item["name"].clone(), item.get("inside_prefab").cloned()))
         .collect();
-    assert_eq!(names.len(), 3, "{uses}");
+    assert_eq!(names.len(), 4, "{uses}");
     assert_eq!(
         names
             .iter()
@@ -279,7 +296,7 @@ fn mcp_names_overridden_parts_and_a_prefabs_instances() {
     );
     assert_eq!(
         result["open_scene"]["instances"].as_array().unwrap().len(),
-        3
+        4
     );
     assert_eq!(
         result["open_scene"]["instances"]
