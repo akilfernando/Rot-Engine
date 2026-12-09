@@ -168,6 +168,43 @@ the event goes on after it, and the **Console** shows one warning such as
 one tick`. A **Wait** inside a loop starts the count again. Loops can be
 inside one another 8 deep, and calculations 8 deep.
 
+## Read and set component properties
+
+A script can change a component, not only its object's position.
+**Set Component Property** has a **Component** menu (Light, Mesh Renderer,
+Audio Source, Image, Text) and a **Property** menu with that component's
+fields: a Light's **Intensity** and **Color**, a Mesh Renderer's **Tint**,
+an Audio Source's **Volume**, **Pitch** and **Loop**, an Image's **Fill** and
+a Text's **Text**. Choosing a property gives **Value** its type: a number,
+a Boolean, or an `[r, g, b]` vector for a colour. A Text takes any value and
+shows it as text, as **Log** does. **Target** works as for **Move**.
+
+To read one, open a value's **⌄** menu and choose **Component Property**,
+then the component and the property. The value row has a third menu for the
+object to read from: **Self**, an Object variable, or **Other** and
+**Current Object** where they exist.
+
+- A read gives the value at the start of the tick; a set shows on the next
+  tick.
+- A number is held to the property's range, so Intensity 20 becomes 16 and
+  Pitch 5 becomes 3. Setting a Tint keeps its alpha.
+- If the object the script is on lacks the component, the row shows a
+  warning such as `Counter has no Light component.` During Play, a set on an
+  object without the component does nothing, a read gives 0, false, empty
+  text or `[0, 0, 0]`, and the **Console** shows one warning per script and
+  component.
+
+In the [Button Counter](../../examples/content/button-counter), each press
+also makes the counter greener and the Sun brighter. In the file:
+
+```json
+{ "do": "set_component_property", "component": "light", "field": "intensity", "value": 2, "target": "sun" }
+{ "do": "log", "message": { "component": "light", "field": "intensity", "target": "sun" } }
+```
+
+The list of components and fields is in the generated
+[Visual Script reference](../VISUAL-SCRIPT.md#component-properties).
+
 ## The file underneath
 
 You never need to open the file, but an AI app or a code editor can. The

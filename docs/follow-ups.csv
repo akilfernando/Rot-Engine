@@ -538,3 +538,7 @@ Particles and effects,not verified,"Noise and Sub Emitters were not tried from a
 Particles and effects,flaw,"When Play destroys a sub emitter's target, the source system's settings change, which restarts its live trails once",P5B-177,small,open
 Audio,not verified,"Nobody has listened to the Audio Mixer's Mute and Solo or watched its meters move on a real device; tests render offline and inject peaks",P5B-179,user,open
 Audio,left out,"The Audio Mixer has no bus add, rename or remove (the Audio page has them), no decibel scale, no editing during Play and no peak readout through MCP",P5B-179,small,open
+Visual scripting,left out,"UI Text set through Set Component Property is not cut to 16 KiB; a longer value stops the script with set_text's error",P5B-180,small,open
+Visual scripting,left out,"The editor warns of a missing component only for the script's own object, not for Object variables, Other or Current Object",P5B-180,small,open
+Visual scripting,not verified,"Whether a Timeline or Animation Player track on the same field overrides a Set Component Property in the same tick",P5B-180,small,open
+Visual scripting,not verified,"A Component Property read of Audio Source volume while a fade runs (the Lua getter gives the fading level)",P5B-180,small,open

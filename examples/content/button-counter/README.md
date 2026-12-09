@@ -2,7 +2,8 @@
 
 Open [Button Counter](counter.scene.json) and press **Play**. Press Space,
 click, or press the gamepad's bottom face button. Each press logs the count
-in the **Console** and makes the blue counter wider. On the third press the
+in the **Console**, makes the blue counter wider and greener and makes the
+Sun brighter. On the third press the
 door rises 2.5 units over half a second, and a second later the Tally scene
 loads. It logs `Presses carried over` and the count, and its cube is as wide
 as the counter was. The yellow Marker rises half a unit with each press.
@@ -17,7 +18,8 @@ project shares it, and it keeps its value when a scene loads another.
 Open **Counter.vscript** in **Assets**. Its **On Button Pressed** event
 reads the scene's `press` Input action. It adds 1 to `presses` with **Add to
 Game Variable**, sets the counter's scale with a calculation, `presses ×
-0.25 + 0.5`, and, when `presses` is 3, runs a **Repeat** ten times that
+0.25 + 0.5`, sets its Mesh Renderer's **Tint** and the Sun's Light
+**Intensity** with **Set Component Property**, and, when `presses` is 3, runs a **Repeat** ten times that
 moves the door up by `lift ÷ 10` and waits 0.05 seconds, then waits a
 second and loads `tally.scene.json`. **Tally.vscript** reads `presses` in
 its **On Start** event. **Marker.lua** reads `host.arrived_kept` in
