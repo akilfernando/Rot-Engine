@@ -216,9 +216,7 @@ fn probe_gallery(measure: bool) {
             }
             output.textures_delta.clear();
             drop(renderer);
-            if let Some(read) = &read
-                && index + 1 == total
-            {
+            if let (Some(read), true) = (&read, index + 1 == total) {
                 encoder.copy_texture_to_buffer(
                     texture.as_image_copy(),
                     wgpu::TexelCopyBufferInfo {
@@ -280,8 +278,16 @@ fn probe_gallery(measure: bool) {
                 let (_, elapsed) = render_gallery(width, height, ShadingMode::Lit, 10, 60);
                 let m = metrics.lock().unwrap();
                 assert_lit_configuration(&m);
-                assert_eq!(m.cpu_prepare_us.len(), elapsed.len(), "gallery {label}: CPU samples");
-                assert_eq!(m.gpu_scene_us.len(), elapsed.len(), "gallery {label}: GPU samples");
+                assert_eq!(
+                    m.cpu_prepare_us.len(),
+                    elapsed.len(),
+                    "gallery {label}: CPU samples"
+                );
+                assert_eq!(
+                    m.gpu_scene_us.len(),
+                    elapsed.len(),
+                    "gallery {label}: GPU samples"
+                );
                 let (cpu_p50, cpu_p95) = summarize_us(&m.cpu_prepare_us);
                 let (gpu_p50, gpu_p95) = summarize_us(&m.gpu_scene_us);
                 let (frame_p50, frame_p95) = summarize_us(&elapsed);
