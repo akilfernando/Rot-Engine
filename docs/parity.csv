@@ -284,7 +284,7 @@ Animation,Let the clip move the character,Apply Root Motion,Root Motion,common,p
 Animation,Attach a prop to a bone,Child of bone Transform,Sockets,common,done,Bones are Hierarchy objects under the placed model
 Animation,Edit the state machine as a node graph,Animator window,Animation Blueprint graph,common,partial,States and transitions are Inspector lists; no graph view
 Animation,Reuse clips on characters with a different skeleton,Humanoid Avatar retargeting,IK Retargeter,common,none,
-Animation,Keyframe an object's properties into a reusable clip,Animation window,,common,partial,Timeline keys poses inside one scene; no reusable clip asset
+Animation,Keyframe an object's properties into a reusable clip,Animation window,,common,done,"Animation Clip files and an Animation Player, relative to the saved pose (P5B-172); eases only, no curves"
 Animation,Bend an arm or leg to reach a target,Two Bone IK Constraint,Two Bone IK node,common,done,P5B-109
 Animation,Plant feet on uneven ground,Foot IK,Foot Placement node,advanced,none,Follow-ups row P5B-109
 Animation,Turn the head toward a target,Multi-Aim Constraint,Look At node,advanced,none,Follow-ups row P5B-109
@@ -475,7 +475,7 @@ Timeline and cinematics,Play character animation clips on a track,Animation Trac
 Timeline and cinematics,Fire events that scripts receive,Signal Track,Event Track,common,done,Events carry a number or text that on_animation_event receives (P5B-161)
 Timeline and cinematics,"Play, pause, stop and seek from script",PlayableDirector.Play,Level Sequence Player Play,common,done,Timeline API in LUA-API.md
 Timeline and cinematics,Loop a sequence or hold its last frame,Wrap Mode,Loop and When Finished,common,done,Loop flag; a one-shot stops on its last key
-Timeline and cinematics,Reuse one sequence in several scenes,Timeline asset,Level Sequence asset,common,none,Timeline is a component in the scene; follow-ups: reusable sequence assets
+Timeline and cinematics,Reuse one sequence in several scenes,Timeline asset,Level Sequence asset,common,none,A Timeline stays in its scene; an Animation Clip reuses one object's keyed motion only (P5B-172)
 Timeline and cinematics,Start a particle effect at a set time,Control Track,Niagara Track,advanced,none,
 Timeline and cinematics,Nest one sequence inside another,Control Track with a nested Timeline,Subsequence Track,advanced,none,
 Timeline and cinematics,Render a sequence to video,Recorder,Movie Render Queue,advanced,none,
