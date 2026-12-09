@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use rot_scene::component_scene::{Component, ComponentInstance, ComponentScene};
 
 use crate::lua_component_tests::{attach_file_script, empty_component_scene, simple_object};
-use crate::{Engine, Limits, Runtime, SceneRequest, SceneSession};
+use crate::{Engine, Limits, Runtime};
 
 fn keep_component(scene: &mut ComponentScene, object: &str) {
     scene

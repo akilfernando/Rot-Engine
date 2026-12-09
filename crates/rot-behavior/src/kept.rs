@@ -209,7 +209,7 @@ impl KeptObjects {
             .chain(self.sources.keys().cloned())
             .chain(self.script_files.keys().cloned())
             .collect();
-        let mut free = |used: &mut HashSet<String>| {
+        let free = |used: &mut HashSet<String>| {
             let id = (1..)
                 .map(|n| format!("file-lua-{n}"))
                 .find(|id| !used.contains(id))
@@ -418,7 +418,7 @@ fn kept_flags(scene: &ComponentScene, marked: &BTreeSet<String>) -> Vec<bool> {
         scene: &ComponentScene,
         index: &HashMap<&str, usize>,
         marked: &BTreeSet<String>,
-        flags: &mut Vec<Option<bool>>,
+        flags: &mut [Option<bool>],
     ) -> bool {
         let mut chain = Vec::new();
         let mut cursor = Some(at);

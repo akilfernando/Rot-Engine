@@ -272,8 +272,8 @@ fn kept_parent_and_child_reach_b_with_pose_velocity_and_changed_values() {
     assert_eq!(ids(&b), ["ground", "player", "lamp", "cup"]);
     let player = node(&b, "player");
     assert_eq!(player.parent, None);
-    for axis in 0..3 {
-        assert!((f64::from(player.transform.translation[axis]) - player_world[axis]).abs() < 1e-5);
+    for (carried, world) in player.transform.translation.iter().zip(player_world) {
+        assert!((f64::from(*carried) - world).abs() < 1e-5);
     }
     assert!(player.transform.translation[0] > 1.0, "the push moved it");
     assert_eq!(node(&b, "lamp").parent.as_deref(), Some("player"));
