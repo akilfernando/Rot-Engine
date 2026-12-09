@@ -538,3 +538,11 @@ Particles and effects,not verified,"Noise and Sub Emitters were not tried from a
 Particles and effects,flaw,"When Play destroys a sub emitter's target, the source system's settings change, which restarts its live trails once",P5B-177,small,open
 Audio,not verified,"Nobody has listened to the Audio Mixer's Mute and Solo or watched its meters move on a real device; tests render offline and inject peaks",P5B-179,user,open
 Audio,left out,"The Audio Mixer has no bus add, rename or remove (the Audio page has them), no decibel scale, no editing during Play and no peak readout through MCP",P5B-179,small,open
+Input,not verified,"Several gamepads were proved with supplied frames and GamepadFrames only; two real pads were never connected, on Linux or on Windows",P5B-182,hardware,open
+Input,flaw,"gilrs on Linux may give a reconnecting pad the ID of a disconnected pad with the same UUID, so two identical pads can swap slots; not tried",P5B-182,hardware,open
+Input,left out,"Canvas navigation reads the first pad only: while a menu has focus, the other pads' buttons still reach host.gamepad(n)",P5B-182,small,open
+Input,left out,"Rumble per pad: host.gamepad_rumble still rumbles the first pad only",P5B-182,small,open
+Input,flaw,"A recording or Play Check with a $pads entry does not load in a build from before P5B-182",P5B-182,small,open
+Input,left out,"Visual Scripts cannot read a gamepad slot; the Play Check frame editor and Game Controls window show $pads as text only",P5B-182,small,open
+Input,left out,"No join screen, keyboard player slot, bindings for one pad only or device prompts for several players",P5B-182,package,open
+Input,flaw,"Gamepad.changed compares connections between ticks: a pad that leaves and another that joins the same slot within one tick reads no change",P5B-182,small,open

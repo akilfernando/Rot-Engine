@@ -2283,6 +2283,13 @@ mod tests {
     }
 
     #[test]
+    fn two_players_saved_check_passes_on_current_content() {
+        // Recorded input for two gamepad slots, with slot 2's pad leaving
+        // and coming back, moves both players to the checked places.
+        saved_sample_check_passes("content/two-players", "Two Players", "players.scene.json");
+    }
+
+    #[test]
     fn result_shows_the_starting_room_when_the_replay_did_not_cross() {
         let mut host = Host::default();
         host.receipts.push_back(json!({"operation_id":"1","report":{

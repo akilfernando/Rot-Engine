@@ -62,6 +62,8 @@ mod sprite_sample_tests;
 #[cfg(test)]
 mod timeline_sample_tests;
 #[cfg(test)]
+mod two_players_sample_tests;
+#[cfg(test)]
 mod visual_script_test;
 #[cfg(test)]
 mod water_sample_tests;
