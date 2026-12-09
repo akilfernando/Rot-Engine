@@ -29,6 +29,20 @@ rain and similar effects.
 `make_textures.py` in the sample folder draws both textures with the
 Python standard library.
 
+## Look at the fireworks
+
+1. Open `fireworks.scene.json` from the same
+   [sample folder](../../examples/content/particle-collision/fireworks.scene.json).
+2. Select **Launcher**. Its rocket lives 1.1 seconds. Open **Sub
+   Emitters**: on **Death** its **Target** is **Burst**, so where the
+   rocket ends, the Particle System on **Burst** emits 80 sparks. The
+   Scene view previews the rocket and its burst together.
+3. Select **Burst**. **Play on Start** is off and it has no rate or
+   bursts of its own, so it emits only when the rocket dies. Its own
+   shape, speed, color and trails shape the sparks.
+4. Select **Smoke**. Open **Noise**: **Strength**, **Frequency** and
+   **Scroll Speed** make the smoke curl as it rises.
+
 ## Make your own effect
 
 1. Select an object and choose **Add Component → Particle System** in the
@@ -69,7 +83,27 @@ Python standard library.
    not stop particles, and the Scene preview does not collide. The
    [fountain sample](../../examples/content/particle-collision/fountain.scene.json)
    bounces sparks on a floor.
-5. Select the object to preview its particle systems in **Scene**.
+5. To make particles wander, open **Noise** and turn on **Use Noise**.
+   Particles drift through a smooth, swirling field on top of their own
+   motion: **Strength** is about how fast it pushes them, in units per
+   second, **Frequency** how many swirls fit in a unit (higher is finer),
+   and **Scroll Speed** how fast the field itself moves. The field never
+   gathers particles into clumps. It is in the system's simulation space,
+   and Strength 0 is the same as no noise.
+6. To start another effect where a particle ends, open **Sub Emitters**
+   and choose **Add Sub Emitter**. **Target** is an object; its first
+   enabled Particle System emits **Count** particles from its own shape,
+   placed where the particle died (**Trigger** **Death**) or hit a
+   collider (**Trigger** **Collision**, in Play only). Nothing carries
+   over from the particle: the target's settings decide speed, color and
+   size, so turn off its **Play on Start** and set its rate to 0 to have it
+   emit only then. A system has up to four sub emitters. A system cannot
+   target itself or a system whose sub emitters lead back to it, and an
+   object that a sub emitter targets cannot be deleted while it does.
+   Duplicating or making a prefab of both objects together keeps the copy
+   pointed at its own target.
+7. Select the object to preview its particle systems in **Scene**, with
+   the systems its sub emitters target.
    **Pause** holds the current frame and **Restart** starts the effect
    from time zero. Use **Play** to see the effect with the rest of the
    game. Temporary changes made in **Play Values** can be applied to the
@@ -130,8 +164,12 @@ landing_dust:emit(14)
 - Particles collide only in Play. The Scene preview passes through
   surfaces, and triggers do not stop particles.
 - There is no sphere cast for collision and no callback when a particle
-  hits something.
-- There are no sub-emitters.
+  hits or dies.
+- Sub emitters fire on death and collision, not on birth, and pass no
+  velocity, color or size on. In a scene, at most 4,096 deaths and hits
+  a tick fire them; the Console says once when more were left out.
+- Noise runs on the CPU, so give it to effects of thousands of particles
+  rather than hundreds of thousands.
 - Up to 4,096 particles of one system carry a trail at once; particles
   emitted while all are in use draw without one.
 - **Color over Lifetime** holds two to four keys.

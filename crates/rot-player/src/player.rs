@@ -3166,6 +3166,64 @@ mod tests {
     }
 
     #[test]
+    fn fireworks_sample_bursts_after_the_rockets_lifetime_and_repeats() {
+        use std::{fs, path::Path};
+        let example =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/particle-collision");
+        let scene = ComponentScene::read_json(
+            fs::File::open(example.join("fireworks.scene.json")).unwrap(),
+        )
+        .unwrap();
+        let dt = rot_behavior::DEFAULT_FIXED_TICK;
+        // Each tick: how many rocket, burst and smoke particles are drawn,
+        // and every particle drawn.
+        let run = || {
+            let app = PlayerApp::from_component_scene(
+                "Fireworks".into(),
+                Box::new(scene.clone()),
+                Default::default(),
+                Default::default(),
+                dt,
+            )
+            .unwrap();
+            let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+            runtime.reset().unwrap();
+            (0..120)
+                .map(|_| {
+                    runtime.step().unwrap();
+                    let game = runtime.app().runtime.as_ref().unwrap();
+                    let frame = game.draw_frame().particles().cloned().unwrap();
+                    let count = |owner: &str| {
+                        frame
+                            .systems
+                            .iter()
+                            .filter(|system| system.owner_id.as_deref() == Some(owner))
+                            .map(|system| system.count)
+                            .sum::<usize>()
+                    };
+                    (
+                        [count("launcher"), count("burst"), count("smoke")],
+                        frame.particles.clone(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let ticks = run();
+        let counts: Vec<[usize; 3]> = ticks.iter().map(|(counts, _)| *counts).collect();
+        // The rocket lives 1.1 s, 66 ticks, then bursts into 80 sparks.
+        let burst = counts
+            .iter()
+            .position(|[_, burst, _]| *burst > 0)
+            .expect("the rocket bursts");
+        assert!((64..=68).contains(&burst), "burst on tick {burst}");
+        assert!(counts[..burst].iter().all(|[rocket, ..]| *rocket == 1));
+        assert_eq!(counts[burst], [0, 80, counts[burst][2]]);
+        // The smoke rises the whole time.
+        assert!(counts[100][2] > 20, "{:?}", counts[100]);
+        assert_eq!(ticks, run(), "the same each run");
+    }
+
+    #[test]
     fn layout_sample_stacks_its_menu_and_its_icons() {
         use rot_scene::game_ui::UiRect;
         use std::{fs, path::Path};

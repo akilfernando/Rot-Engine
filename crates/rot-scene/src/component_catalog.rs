@@ -616,7 +616,9 @@ pub fn catalog() -> Value {
         "start_rotation": optional("number[2]", particle.start_rotation, "Ordered [min,max] in -36000..36000 degrees, counter-clockwise as the camera sees it"),
         "spin": optional("number[2]", particle.spin, "Ordered [min,max] in -36000..36000 degrees per second, positive counter-clockwise"),
         "random_spin_direction": optional("boolean", particle.random_spin_direction, "Half of the particles, chosen at random, spin the other way"),
-        "trail": optional("object or null", particle.trail, "{time:0.01..10 seconds default 0.25, width:0.01..10 default 0.5, fade:boolean default true}: each particle draws a camera-facing ribbon through where it was over the last time seconds, width times its size wide, in its colour and the system's blend, fading to the tail when fade is on. Up to 4096 particles of a system carry one at once. null or omitted is off.")
+        "trail": optional("object or null", particle.trail, "{time:0.01..10 seconds default 0.25, width:0.01..10 default 0.5, fade:boolean default true}: each particle draws a camera-facing ribbon through where it was over the last time seconds, width times its size wide, in its colour and the system's blend, fading to the tail when fade is on. Up to 4096 particles of a system carry one at once. null or omitted is off."),
+        "noise": optional("object or null", particle.noise, "{strength:0..1000 units per second default 1, frequency:0.001..100 swirls per unit default 0.5, scroll_speed:0..100 swirls per second default 0}: particles drift through a smooth swirling field in the simulation space, at about strength units per second, on top of their velocity, which is unchanged. Higher frequency is finer motion; scroll_speed moves the field itself. Strength 0 is the same as none. Runs in Play and the Scene preview. null or omitted is off."),
+        "sub_emitters": optional("object array", particle.sub_emitters, "Up to 4 [{trigger:death|collision default death, target: object ID, count:1..1000000 default 1}]. Where a particle dies (lifetime ends or a hit ends it) or hits a solid collider (Play only), the target object's first enabled Particle System emits count particles from its own shape and settings, placed there; nothing is inherited. The target must exist and following targets must not lead back to this system. Up to 4096 deaths and hits fire per tick in a scene.")
     });
     catalog["camera"]["view"]["third_person_follow"] = chase_camera_view_schema();
     catalog["camera"]["view"]["vertical_fov_degrees"] = optional(
@@ -795,7 +797,14 @@ mod tests {
                 pitch_variation: 0.1,
                 volume_variation: 0.2,
             }),
-            Component::ParticleSystem(crate::particles::tests::non_default_system()),
+            Component::ParticleSystem(crate::particles::ParticleSystem {
+                sub_emitters: vec![crate::particles::SubEmitter {
+                    trigger: crate::particles::SubEmitterTrigger::Collision,
+                    target: "burst".into(),
+                    count: 12,
+                }],
+                ..crate::particles::tests::non_default_system()
+            }),
             foliage,
             Component::SpriteRenderer(crate::sprite::SpriteRenderer {
                 texture: Some("image".into()),

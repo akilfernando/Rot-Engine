@@ -4345,21 +4345,28 @@ impl ComponentWorkspace {
                         && viewport_transform::surface_primary_is_plain(input)
                 });
         let authored = self.session.scene();
-        let particle_selection = self.selected_index.filter(|_| editing).and_then(|index| {
-            let object = authored.objects.get(index)?;
-            let mut ancestor = Some(index);
-            while let Some(index) = ancestor {
-                if !authored.objects[index].enabled {
-                    return None;
-                }
-                ancestor = self.parents[index];
-            }
-            Some((object, *self.preview_world.get(index)?))
-        });
+        // An object is previewed while it and its parents are enabled.
+        let parents = &self.parents;
+        let active = |index: usize| {
+            std::iter::successors(Some(index), |&index| parents.get(index).copied().flatten()).all(
+                |index| {
+                    authored
+                        .objects
+                        .get(index)
+                        .is_some_and(|object| object.enabled)
+                },
+            )
+        };
+        let particle_selection = self
+            .selected_index
+            .filter(|&index| editing && index < self.preview_world.len() && active(index));
         let particles = self.particle_preview.draw(
             ui,
             &mut surface,
+            authored,
             particle_selection,
+            &self.preview_world,
+            active,
             authored.gravity,
             blocked,
         );
