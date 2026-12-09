@@ -284,6 +284,8 @@ mod prefab_marks;
 mod prefab_overrides;
 #[path = "component_prefab_stage.rs"]
 mod prefab_stage;
+#[path = "prefab_variants.rs"]
+mod prefab_variants;
 #[path = "component_prefabs.rs"]
 mod prefabs;
 
@@ -5654,6 +5656,7 @@ impl ComponentWorkspace {
         self.show_apply_all_overrides(&ctx);
         self.show_lua_completion(&ctx);
         self.open_requested_prefab_stage(&ctx);
+        self.create_requested_prefab_variant();
         self.show_prefab_stage_exit(&ctx);
         self.asset_use_reveal = None;
         self.show_asset_uses(&ctx);

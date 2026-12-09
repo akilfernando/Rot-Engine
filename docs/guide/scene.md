@@ -357,8 +357,41 @@ objects and the Console says which prefab is missing.
 
 **Save as Prefab** on a selection that contains whole prefab instances
 keeps their links inside the new prefab. A selection whose root belongs
-to an instance is refused: unpack it first (Prefab Variants are not
-available). See `examples/content/nested-prefabs`.
+to an instance is refused: unpack it first, or make a Prefab Variant of
+its prefab. See `examples/content/nested-prefabs`.
+
+### Make a Prefab Variant
+
+A Prefab Variant takes everything from another prefab, its base, and
+keeps only the values you change: a red lantern made from Lantern.
+
+1. Right-click the base in **Assets** and choose **Create Prefab
+   Variant…**. Name it and choose **Create**. The new `.prefab` file goes
+   beside the base. Creating it is not an Undo step.
+2. Open the variant. Its root's **Prefab** section reads **Variant of**
+   and the base's name, and the root shows **Variant** in the Hierarchy.
+3. Change position, rotation, scale, tint, material, tags, layer or Script
+   values. Each shows in the **Overrides** list, where **Revert** sets it
+   back to the base's value. A variant can change these values only:
+   adding or removing objects or components is refused, naming the base.
+   Open the base for those.
+4. Choose **Save Prefab**. Place the variant like any prefab.
+
+When you save the base, the variant and every placed copy of it take the
+change and keep their own values, in one Undo step. An object the base
+gains is added after the variant's other objects under its parent.
+Removing a base object whose values a variant changes is refused, naming
+the variant. If the base changes outside the editor so that the variant
+no longer fits it, the variant keeps its saved objects and the Console
+says which variant and base; a build says the same. A deleted base works
+the same way. A variant can be the base of another variant. A base cannot
+be made a variant of its own variant: the prefab cannot contain itself.
+
+A placed variant has the usual Overrides, **Revert** and **Unpack Prefab
+Instance…**. **Apply** is not available on it: open the variant to change
+its values. In an approved AI connection, `scene_prefab` with
+`action: variant`, a base `asset_id` and an optional `name` creates the
+file and returns its `asset_id` and `source`.
 
 In an approved AI connection, `scene_prefab` with `action: open` accepts a
 prefab `asset_id` or a linked `object_id`. Inspect the active `document`

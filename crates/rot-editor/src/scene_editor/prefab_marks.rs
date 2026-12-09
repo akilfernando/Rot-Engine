@@ -33,6 +33,8 @@ pub(super) struct Mark {
     pub(super) overrides: usize,
     /// An instance inside the prefab open in Prefab Mode.
     pub(super) nested: bool,
+    /// The root of the Prefab Variant open in Prefab Mode.
+    pub(super) variant: bool,
 }
 
 /// Tracked values on one part that differ from the prefab: each transform
@@ -131,6 +133,9 @@ impl Marks {
                     asset,
                     overrides: override_count(part),
                     nested: in_prefab_mode,
+                    variant: in_prefab_mode
+                        && object == root_index
+                        && scene.objects[object].parent.is_none(),
                 });
             }
         }
@@ -161,12 +166,16 @@ impl Marks {
             Role::Root => {
                 tag.push(if source.is_none() {
                     Text::HierarchyMissingPrefabTag
+                } else if mark.variant {
+                    Text::HierarchyVariantTag
                 } else if mark.nested {
                     Text::HierarchyNestedPrefabTag
                 } else {
                     Text::HierarchyPrefabTag
                 });
-                let line = if mark.nested {
+                let line = if mark.variant {
+                    Text::HierarchyVariantRootHover
+                } else if mark.nested {
                     Text::HierarchyNestedRootHover
                 } else {
                     Text::HierarchyPrefabRootHover

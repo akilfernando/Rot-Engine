@@ -177,7 +177,19 @@ impl ComponentWorkspace {
             .refresh_links(&file.id, PrefabSource::read_json(&file.bytes)?)?;
         self.warn_prefabs(&warnings);
         let root = source.root().to_owned();
-        let host = std::mem::replace(&mut self.session, ComponentSession::prefab_draft(source));
+        let mut draft = ComponentSession::prefab_draft(source);
+        // A variant's refusals name its base.
+        if let Some(base) = draft.scene().prefabs.get(&root).map(|link| &link.asset) {
+            let name = self
+                .prefab_files
+                .get(base)
+                .map_or(base.as_str(), |file| {
+                    prefab_marks::display_name(&file.source)
+                })
+                .to_owned();
+            draft.set_variant_base_name(name);
+        }
+        let host = std::mem::replace(&mut self.session, draft);
         self.prefab_stage = Some(PrefabStage {
             file,
             host,

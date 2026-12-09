@@ -22,7 +22,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("asset_import", "Import a file from the project. Place GLB and FBX models with scene_model_place."),
     ("asset_refresh", "Reimport an asset or edit sound compression, precision and load type in one Undo."),
     ("scene_model_place", "Place a GLB with a new parent and editable lights and cameras."),
-    ("scene_prefab", "Open, save_stage or close Prefab Mode. Save, place, apply, revert or unpack in a scene."),
+    ("scene_prefab", "Open, save_stage or close Prefab Mode. Save, place, apply, revert, unpack or make a variant."),
     ("scene_mesh", "Give an object an imported mesh, or null for the built-in cube."),
     ("terrain_create", "Make a flat terrain mesh asset, or one from a height image. Give it to an object with scene_mesh."),
     ("terrain_sculpt", "Raise, lower, smooth, flatten or paint a terrain under a round brush, as one Undo step."),

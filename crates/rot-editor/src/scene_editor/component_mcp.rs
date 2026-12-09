@@ -537,6 +537,7 @@ impl ComponentWorkspace {
         let creation = matches!(op, "scene_create" | "scene_group_create");
         let prefab_fields: &[&str] = match args["action"].as_str() {
             Some("open") => &["asset_id", "object_id"],
+            Some("variant") => &["asset_id", "name"],
             Some("close") => &["disposition"],
             Some("save") => &["object_id", "source"],
             Some("place") => &["asset_id", "object_id", "parent_id", "transform"],
@@ -978,6 +979,15 @@ impl ComponentWorkspace {
                         "prefab_stage_active",
                         Text::PrefabFinishStage.plain().into(),
                     ));
+                }
+                // A new file beside the base, as the Assets menu makes it.
+                "variant" => {
+                    let base = string("asset_id")?;
+                    let name = args.get("name").map(|_| string("name")).transpose()?;
+                    let (asset, source) = self
+                        .create_prefab_variant(base, name)
+                        .map_err(stage_error)?;
+                    return Ok(json!({"asset_id":asset,"source":source,"base_asset_id":base}));
                 }
                 _ => {}
             }

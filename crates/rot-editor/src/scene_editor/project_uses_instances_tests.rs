@@ -291,3 +291,21 @@ fn mcp_names_overridden_parts_and_a_prefabs_instances() {
         1
     );
 }
+
+#[test]
+fn find_uses_on_a_base_lists_its_prefab_variant() {
+    let (_folder, mut editor) = sample_editor();
+    editor
+        .create_prefab_variant(LANTERN, Some("Red Lantern"))
+        .unwrap();
+    let found = search(&editor, LANTERN);
+    let rows: Vec<_> = found
+        .uses
+        .iter()
+        .map(|row| (row.kind, row.file.as_str(), row.count))
+        .collect();
+    assert!(
+        rows.contains(&(FileKind::Prefab, "Assets/Red Lantern.prefab", 1)),
+        "{rows:?}"
+    );
+}

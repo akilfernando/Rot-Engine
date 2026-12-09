@@ -543,6 +543,77 @@ pub(super) mod tests {
         (before.hash, before.source)
     }
 
+    pub(in crate::scene_editor) const RED: [f32; 4] = [0.9, 0.1, 0.1, 1.];
+
+    /// Write `Assets/Door.prefab` and `Assets/Red Door.prefab`, a Prefab
+    /// Variant of it whose root is red, then grow the door's panel on disk,
+    /// as an edit made after the variant was saved. Returns the variant's
+    /// resolved source as it was before the door changed.
+    pub(in crate::scene_editor) fn variant_prefabs(root: &Path) -> (String, PrefabSource) {
+        let mut demo = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        demo.objects[1].parent = Some("left".into());
+        let door = PrefabSource::from_selection(&demo, "left").unwrap();
+        let door_bytes = door.bytes().unwrap();
+        rot_assets::publish_project_prefab(
+            root,
+            "Assets/Door.prefab",
+            "door",
+            None,
+            Some(&door_bytes),
+        )
+        .unwrap();
+        let mut library = PrefabLibrary::default();
+        library.insert("door", "Assets/Door.prefab", door_bytes.clone().into());
+        let resolved = library.resolve("door").unwrap();
+        let variant = PrefabSource::variant("door", &resolved, "red-door", "Red Door").unwrap();
+        let mut draft = ComponentSession::prefab_draft(variant);
+        let mut red = draft.scene().objects[0].clone();
+        let Component::MeshRenderer { tint, .. } = &mut red.components[0].kind else {
+            unreachable!()
+        };
+        *tint = RED;
+        draft.put_object(0, red).unwrap();
+        let mut variant_bytes = Vec::new();
+        draft.scene().write_json(&mut variant_bytes).unwrap();
+        rot_assets::publish_project_prefab(
+            root,
+            "Assets/Red Door.prefab",
+            "red-door",
+            None,
+            Some(&variant_bytes),
+        )
+        .unwrap();
+        library.insert("red-door", "Assets/Red Door.prefab", variant_bytes.into());
+        let before = library.resolve("red-door").unwrap();
+
+        let mut grown = door.scene().clone();
+        grown.objects[1].transform.scale = [1., 3., 1.];
+        let mut grown_bytes = Vec::new();
+        grown.write_json(&mut grown_bytes).unwrap();
+        rot_assets::publish_project_prefab(
+            root,
+            "Assets/Door.prefab",
+            "door",
+            Some(&door_bytes),
+            Some(&grown_bytes),
+        )
+        .unwrap();
+        (before.hash, before.source)
+    }
+
+    /// Objects whose first Mesh Renderer is red.
+    pub(in crate::scene_editor) fn red_objects(scene: &ComponentScene) -> usize {
+        scene
+            .objects
+            .iter()
+            .filter(|object| {
+                object.components.iter().any(|component| {
+                    matches!(component.kind, Component::MeshRenderer { tint, .. } if tint == RED)
+                })
+            })
+            .count()
+    }
+
     pub(in crate::scene_editor) fn grown_panels(scene: &ComponentScene) -> usize {
         scene
             .objects
@@ -561,6 +632,38 @@ pub(super) mod tests {
             .unwrap();
         let root = folder.path();
         nested_prefabs(root);
+        let (pinned, spawned) = spawn(root, "house");
+        assert_eq!(pinned, BTreeSet::from(["door".into(), "house".into()]));
+        assert_eq!(spawned.objects.len(), 4, "spawner, house, door, panel");
+        assert_eq!(
+            grown_panels(&spawned),
+            1,
+            "the spawned house holds the current door"
+        );
+    }
+
+    /// A Prefab Variant spawned by Lua holds its base as it is now, and
+    /// keeps its own red.
+    #[test]
+    fn a_lua_spawn_of_a_prefab_variant_holds_the_current_base() {
+        let temporary_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        fs::create_dir_all(&temporary_root).unwrap();
+        let folder = tempfile::Builder::new()
+            .prefix("variant-spawn-")
+            .tempdir_in(temporary_root.canonicalize().unwrap())
+            .unwrap();
+        let root = folder.path();
+        variant_prefabs(root);
+        let (pinned, spawned) = spawn(root, "red-door");
+        assert_eq!(pinned, BTreeSet::from(["door".into(), "red-door".into()]));
+        assert_eq!(spawned.objects.len(), 3, "spawner, red door, panel");
+        assert_eq!(grown_panels(&spawned), 1, "the base's grown panel");
+        assert_eq!(red_objects(&spawned), 1, "the variant's red root");
+    }
+
+    /// Run one tick of a scene whose script spawns the prefab `asset`.
+    /// Returns the prefab files pinned for it and the scene after the tick.
+    fn spawn(root: &Path, asset: &str) -> (BTreeSet<String>, ComponentScene) {
         let store = AssetStore::open(root).unwrap();
 
         let mut scene =
@@ -594,7 +697,7 @@ pub(super) mod tests {
                         enabled: true,
                         properties: BTreeMap::from([(
                             "house".into(),
-                            PropertyValue::PrefabRef(Some("house".into())),
+                            PropertyValue::PrefabRef(Some(asset.into())),
                         )]),
                         state_defaults: BTreeMap::new(),
                         commands: BTreeMap::new(),
@@ -606,20 +709,13 @@ pub(super) mod tests {
 
         let prefabs = ScriptPrefabs::capture(&scene, Some(&store)).unwrap();
         prefabs.verify().unwrap();
-        let pinned: BTreeSet<_> = prefabs.files().map(|file| file.id.as_str()).collect();
-        assert_eq!(pinned, BTreeSet::from(["door", "house"]));
+        let pinned = prefabs.files().map(|file| file.id.clone()).collect();
         let authored = prefabs.authored(&scene).unwrap();
-        assert!(authored.runtime_prefabs["house"].scene().prefabs.is_empty());
+        assert!(authored.runtime_prefabs[asset].scene().prefabs.is_empty());
         let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default()).unwrap();
         let mut run = engine.reset_component(&authored, 0).unwrap();
         engine.step(&mut run).unwrap();
-        let spawned = run.component_scene().unwrap();
-        assert_eq!(spawned.objects.len(), 4, "spawner, house, door, panel");
-        assert_eq!(
-            grown_panels(spawned),
-            1,
-            "the spawned house holds the current door"
-        );
+        (pinned, run.component_scene().unwrap().clone())
     }
 
     #[test]

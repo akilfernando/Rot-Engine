@@ -519,3 +519,7 @@ Animation,left out,Save as Animation Clip saves the track as the scene holds it;
 Animation,left out,Rotation offsets are added as Euler angles; a two-axis turn on an already turned object differs from a quaternion offset,P5B-172,package,open
 Animation,flaw,"The Animation Player card's dope sheet shows the Timeline-only rows (Activation, Audio, Camera Cuts, Animations), empty",P5B-172,small,open
 Animation,left out,Play Values in the Inspector does not list an Animation Player's time or playing state during Play,P5B-172,small,open
+Prefabs,flaw,"An object a base gains goes after a variant's or instance's other objects under its parent, so sibling order can differ from the base",P5B-178,small,open
+Prefabs,left out,"Create Prefab Variant is in the Assets context menu on Linux only, like the other Assets file commands; MCP works everywhere",P5B-178,small,open
+Prefabs,not verified,Prefab Variants with a real AI client and by hand; checks were tests and injected events,P5B-178,small,open
+Prefabs,left out,"A variant cannot add or remove objects or components, or change lights, colliders or other fields",P5B-178,package,open
