@@ -1,0 +1,49 @@
+{
+  "duration": 1.0,
+  "keys": [
+    {
+      "time": 0.0,
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "ease": "smooth"
+    },
+    {
+      "time": 1.0,
+      "translation": [
+        0,
+        2.6,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "ease": "linear"
+    }
+  ],
+  "events": [
+    {
+      "time": 1.0,
+      "name": "opened"
+    }
+  ]
+}

@@ -69,7 +69,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Area | Level | Common jobs | Missing against Unity and Unreal | Planned |
 | --- | --- | --- | --- | --- |
 | Editor shell | 2 | 14 of 16 done, 1 partial | Commit, revert, diff and history in the editor; native Windows authoring and cross-platform M1 walkthrough | 5A |
-| Hierarchy | 2 | 15 of 18 done, 1 partial | Larger production hierarchies | 5A |
+| Hierarchy | 2 | 17 of 18 done, 1 partial | Larger production hierarchies | 5A |
 | Inspector | 2 | 15 of 19 done, 2 partial | Broader multi-object component editing | 5B |
 | Scene view | 2 | 16 of 17 done, 0 partial | Vertex snapping; saved views and several viewports | 5A |
 | Game view and Play | 2 | 14 of 15 done, 0 partial | Play from the Scene camera, tests written in Lua, more than one check per scene, expectations before the final tick | 5A |
@@ -82,12 +82,12 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Rendering at scale | 2 | 7 of 9 done, 1 partial | Occlusion by meshes other than large cubes, static batching, streaming, an attributed mixed-scene tail | 5A, 5B |
 | Scripting | 2 | 16 of 20 done, 4 partial | Handles to other scripts, per-frame callbacks, nested Inspector fields, completion checked in a language server | Future scripting work |
 | Physics | 2 | 14 of 17 done, 3 partial | Vehicle gears, an engine curve, anti-roll, drift tuning and wheel effects; getting up from a ragdoll, partial ragdolls, self-collision control | 5A, 5B |
-| Animation | 2 | 13 of 17 done, 3 partial | Vertical root motion, foot placement on ground, look-at and longer IK chains, retargeting, a graph view | 5B |
+| Animation | 2 | 14 of 17 done, 2 partial | Vertical root motion, foot placement on ground, look-at and longer IK chains, retargeting, a graph view | 5B |
 | Audio | 2 | 15 of 17 done, 1 partial | A parametric EQ, compression, effect timing controls, a mixer panel, and Windows listening | 5A, 5B |
 | Input | 2 | 13 of 15 done, 1 partial | Several gamepads, rumble in the editor's Play view, physical controller and Windows coverage | 5A, 5B |
 | Game UI | 2 | 17 of 18 done, 1 partial | Caret movement, selection and IME in input fields | Future UI work |
 | Cameras | 2 | 14 of 17 done, 3 partial | Cursor lock with a real mouse, camera rails and volumes | 5A, 5B |
-| Scenes and game flow | 2 | 10 of 12 done, 0 partial | Streaming (a part's assets load with the scene that refers to it), objects that survive a scene change, loading progress | 5B |
+| Scenes and game flow | 2 | 10 of 12 done, 1 partial | Streaming (a part's assets load with the scene that refers to it), kept objects whose scripts and sound carry on, loading progress | 5B |
 | Save data | 2 | 8 of 9 done, 1 partial | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
 | Particles and effects | 2 | 16 of 20 done, 2 partial | Sub-emitters, turbulence, hit events, GPU simulation | 5B |
 | Terrain, foliage, water | 2 | 13 of 16 done, 3 partial | Large worlds (a higher grid limit with chunks and level of detail), floating bodies that right themselves | 5B |
@@ -103,7 +103,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 14 of 17 done, 1 partial | A node canvas, functions, drag to reorder, breakpoints | 5B, 6 |
 | Localization | 2 | 12 of 14 done, 1 partial | Edit-mode preview of a language, the system language on Windows, right-to-left text, number and date formats | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 423 done, 64 partial and 37 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 426 done, 64 partial and 34 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine

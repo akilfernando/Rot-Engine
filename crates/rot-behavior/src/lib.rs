@@ -91,6 +91,8 @@ pub use editor_script::{
     MAX_EDITOR_SCRIPT_ARGUMENTS, MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
 };
 mod game_vars;
+mod kept;
+pub use kept::{KeptArrival, KeptObjects};
 #[cfg(test)]
 mod game_vars_tests;
 mod lua_component;
@@ -2545,6 +2547,8 @@ fn read_transform(table: &Table) -> mlua::Result<Transform> {
 #[cfg(test)]
 mod additive_scene_tests;
 #[cfg(test)]
+mod animation_player_tests;
+#[cfg(test)]
 mod audio_filter_tests;
 #[cfg(test)]
 mod group_rotation_tests;
@@ -2552,6 +2556,10 @@ mod group_rotation_tests;
 mod input_host_tests;
 #[cfg(test)]
 mod joint_motor_tests;
+#[cfg(test)]
+mod kept_carry_tests;
+#[cfg(test)]
+mod kept_tests;
 #[cfg(test)]
 mod kinematic_tests;
 #[cfg(test)]

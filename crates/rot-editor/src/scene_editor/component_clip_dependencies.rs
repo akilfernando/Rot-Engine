@@ -139,8 +139,10 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
                 .and_then(|id| outside(id, Text::VehicleWheelObject))
         }),
         Component::AudioListener
+        | Component::KeepAcrossScenes
         | Component::AudioReverbZone(_)
         | Component::PostProcessVolume(_)
+        | Component::AnimationPlayer(_)
         | Component::UiCanvas(_)
         | Component::UiRect(_)
         | Component::UiText(_)

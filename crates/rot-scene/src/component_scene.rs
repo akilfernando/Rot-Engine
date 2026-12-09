@@ -105,6 +105,10 @@ pub struct ComponentScene {
     /// Project Lua modules keyed by their exact Assets/ path.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub script_modules: BTreeMap<String, ScriptFile>,
+    /// Animation Clip files by asset ID, embedded for Play, Play Checks and
+    /// Build. A saved scene names clips by ID and holds none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub animation_clips: BTreeMap<String, crate::animation_clip::AnimationClip>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub actions: ActionMap,
     #[serde(default, skip_serializing_if = "Hud::is_default")]
@@ -651,6 +655,10 @@ impl ComponentScene {
         {
             return Err(SceneError::Invalid("script source limit exceeded".into()));
         }
+        for (id, clip) in &self.animation_clips {
+            validate_id(id)?;
+            clip.validate()?;
+        }
         for (path, file) in &self.script_modules {
             file.validate()?;
             if path != &file.path || !path.starts_with("Assets/") || !path.ends_with(".lua") {
@@ -730,9 +738,10 @@ impl ComponentScene {
                 }
                 match &component.kind {
                     Component::AudioSource(source) => source.validate(&component.id)?,
-                    Component::AudioListener => {}
+                    Component::AudioListener | Component::KeepAcrossScenes => {}
                     Component::AudioReverbZone(zone) => zone.validate(&component.id)?,
                     Component::PostProcessVolume(volume) => volume.validate(&component.id)?,
+                    Component::AnimationPlayer(player) => player.validate(&component.id)?,
                     Component::ParticleSystem(system) => system.validate(&component.id)?,
                     Component::SpriteRenderer(sprite) => sprite.validate(&component.id)?,
                     Component::NavLink(link) => link.validate(&component.id)?,
@@ -1383,6 +1392,7 @@ impl ComponentScene {
             sources: authoring.sources.clone(),
             script_files: BTreeMap::new(),
             script_modules: BTreeMap::new(),
+            animation_clips: BTreeMap::new(),
             actions: authoring.actions.clone(),
             hud: authoring.hud.clone(),
             gameplay_camera,
@@ -2329,6 +2339,9 @@ pub struct ComponentInstance {
 pub enum Component {
     AudioSource(crate::component_audio::AudioSource),
     AudioListener,
+    /// Marks an object to carry, with its children, into the next scene a
+    /// script loads. A script can also mark one with `host.keep`.
+    KeepAcrossScenes,
     ParticleSystem(crate::particles::ParticleSystem),
     SpriteRenderer(crate::sprite::SpriteRenderer),
     Tilemap(crate::tilemap::Tilemap),
@@ -2360,6 +2373,7 @@ pub enum Component {
     Vehicle(crate::vehicle::Vehicle),
     AudioReverbZone(crate::audio_zone::AudioReverbZone),
     PostProcessVolume(crate::post_volume::PostProcessVolume),
+    AnimationPlayer(crate::animation_clip::AnimationPlayer),
 
     Camera {
         view: CameraView,
@@ -4636,6 +4650,7 @@ mod tests {
             sources: BTreeMap::new(),
             script_files: BTreeMap::new(),
             script_modules: BTreeMap::new(),
+            animation_clips: BTreeMap::new(),
             actions: ActionMap::new(),
             hud: Hud::default(),
             gameplay_camera: None,
@@ -4710,6 +4725,7 @@ mod tests {
             sources: BTreeMap::new(),
             script_files: BTreeMap::new(),
             script_modules: BTreeMap::new(),
+            animation_clips: BTreeMap::new(),
             actions: ActionMap::new(),
             hud: Hud::default(),
             gameplay_camera: None,

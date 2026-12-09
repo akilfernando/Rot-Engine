@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 61 open rows of size `user` in
-[follow-ups.csv](follow-ups.csv) on 2026-12-08. They are of two kinds:
+This covers all 63 open rows of size `user` in
+[follow-ups.csv](follow-ups.csv) on 2026-12-09. They are of two kinds:
 
-- **Hands-on checks** (49 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (51 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to Q,
-  grouped so each project is opened once. About 149 minutes of checks plus
+  grouped so each project is opened once. About 155 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Decisions and supplies** (12 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
@@ -14,7 +14,7 @@ This covers all 61 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08) from the guide, the editor's strings, the samples and the
+on 2026-12-08, and I3 and I4 on 2026-12-09) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -291,6 +291,16 @@ menu, Space closes it.
 - Do: **This makes your controller vibrate.** 1. Plug in the controller. **File → Build…** to `~/rot-hands-on/builds/input-modes` and run its `application`. Press Space, then South. 2. The sample's buzz lasts 0.15 s, too short for the stop checks. In the copy's `Assets/walker.lua`, change `h.gamepad_rumble(0.2, 0.6, 0.15)` to `h.gamepad_rumble(0.2, 0.6, 5)` (5 s is the longest allowed) and build again. 3. Run it, press South, and click another window within 5 s. 4. Press South and unplug the controller within 5 s. Plug it back in. 5. Run `./application --development` in the build folder, press South and choose **Pause** on the development toolbar. **UNCONFIRMED:** how to reach **Pause** while the game has control; you may need Escape first, and Space is also the toolbar's Run/Pause key.
 - Works: Each jump gives one short buzz. The long buzz stops at once when the window loses focus, when the controller is unplugged (the game keeps running) and at **Pause**.
 - Fault: No buzz, a buzz that does not stop, a buzz that continues after the game closes, or the game stops or crashes on unplug.
+
+### I3. Input — Hold, Tap, Double Tap and processors were proved with supplied frames and the native accumulator in tests, not a real keyboard, stick or a human walkthrough (3 min)
+- Do: 1. **Play** and click **Game**. Press E briefly and let go. Then hold E for a full second. With a controller plugged in, hold West. 2. **Stop**. In **Edit → Project Settings… → Input Actions**, choose **Edit** on **Dash** and read **Interaction** and **Hold Time**. 3. Change **Interaction** to **Tap**, choose **Apply Action**, **Play**, click **Game**, press E briefly, then hold it for a second. **Stop**, set **Interaction** back to **Hold** with **Hold Time** 0.50 and **Apply Action**.
+- Works: While E is held the cube grows taller, and at half a second it moves one unit to the right once; holding on does not move it again, and it returns to its height on release. A brief press grows it slightly and does not move it. The action reads **Hold** and 0.50. As a **Tap**, the brief press moves the cube and the long hold does not.
+- Fault: A brief press dashes under **Hold**, the dash repeats while the key stays down, nothing happens at half a second, the cube stays tall after release, or **Tap** fires on a long hold.
+
+### I4. Documentation — Steps on the input and localization pages were checked against editor source and strings, not driven in the editor (3 min)
+- Do: 1. Open [Set up input](guide/input.md) and follow "Add an action and bind controls" in this project: add a Button, press **Add Key**, use **Capture** and press a key, then **Apply Action**. Undo it with Ctrl+Z. 2. Open [Translate the game](guide/localization.md) and follow "Add languages and keys" in a copy of `examples/content/localization`: **Add Language**, **Add Key**, type one translation.
+- Works: Every bold name in the steps is on screen where the page says, in that order, and each step does what the page says.
+- Fault: A control named in a step is missing, named differently or somewhere else, or a step does something other than the page says. Say which step.
 
 ## J. Graded Look copy (`~/rot-hands-on/graded-look`, open `graded.scene.json`)
 

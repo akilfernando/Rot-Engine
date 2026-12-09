@@ -225,8 +225,10 @@ impl ObjectSession {
                     | Component::UiImage(_)
                     | Component::AudioSource(_)
                     | Component::AudioListener
+                    | Component::KeepAcrossScenes
                     | Component::AudioReverbZone(_)
                     | Component::PostProcessVolume(_)
+                    | Component::AnimationPlayer(_)
                     | Component::ParticleSystem(_)
                     | Component::LineRenderer(_)
                     | Component::TrailRenderer(_)
@@ -585,8 +587,10 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::RigidBody { .. }
                 | Component::AudioSource(_)
                 | Component::AudioListener
+                | Component::KeepAcrossScenes
                 | Component::AudioReverbZone(_)
                 | Component::PostProcessVolume(_)
+                | Component::AnimationPlayer(_)
                 | Component::ParticleSystem(_)
                 | Component::LineRenderer(_)
                 | Component::TrailRenderer(_)

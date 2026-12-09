@@ -1378,6 +1378,7 @@ impl ComponentDrawPlan {
                     | Component::Skin { .. }
                     | Component::AudioSource(_)
                     | Component::AudioListener
+                    | Component::KeepAcrossScenes
                     | Component::ParticleSystem(_)
                     | Component::LineRenderer(_)
                     | Component::TrailRenderer(_)
@@ -1398,6 +1399,7 @@ impl ComponentDrawPlan {
                     | Component::AiController(_)
                     | Component::NetSync(_)
                     | Component::Timeline(_)
+                    | Component::AnimationPlayer(_)
                     | Component::UiLayout(_)
                     | Component::UiImage(_)
                     | Component::AudioReverbZone(_)

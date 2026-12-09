@@ -33,6 +33,8 @@ use rot_scene::{Primitive, SceneError, Transform};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 
+#[path = "component_animation_player.rs"]
+pub(super) mod component_animation_player;
 #[path = "component_audio.rs"]
 pub(super) mod component_audio;
 #[path = "component_markers.rs"]
@@ -106,6 +108,8 @@ pub(super) mod component_sorting_layers;
 #[path = "component_spot.rs"]
 mod component_spot;
 
+#[path = "component_hierarchy_branch.rs"]
+mod component_hierarchy_branch;
 #[path = "component_hierarchy_search.rs"]
 mod component_hierarchy_search;
 
@@ -167,6 +171,8 @@ mod component_asset_uses;
 #[path = "component_sensor.rs"]
 pub(super) mod component_sensor;
 
+#[path = "component_animation_clip_mcp.rs"]
+pub(super) mod component_animation_clip_mcp;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_import_scale.rs"]
 pub(super) mod component_import_scale;
@@ -296,6 +302,9 @@ mod component_lod_tests;
 #[cfg(test)]
 #[path = "component_recovery_tests.rs"]
 mod component_recovery_tests;
+#[cfg(test)]
+#[path = "keep_across_scenes_tests.rs"]
+mod keep_across_scenes_tests;
 #[cfg(test)]
 #[path = "nav_area_mcp_tests.rs"]
 mod nav_area_mcp_tests;
@@ -535,6 +544,8 @@ pub(super) struct ComponentWorkspace {
     scene_files: component_declared_properties::SceneFiles,
     prefab_refresh_pending: bool,
     material_files: BTreeMap<String, rot_assets::MaterialFile>,
+    /// Animation Clip files in Assets by sidecar ID.
+    animation_clip_files: BTreeMap<String, rot_assets::AnimationClipFile>,
     /// Each accepted material file resolved: instances flattened onto
     /// their parents, with effective hashes. Rebuilt with `material_files`.
     material_resolved: BTreeMap<String, rot_scene::ResolvedMaterial>,
@@ -910,6 +921,10 @@ impl ComponentWorkspace {
                 Default::default(),
             ),
         };
+        let animation_clip_files = prior
+            .as_deref_mut()
+            .map(|prior| std::mem::take(&mut prior.animation_clip_files))
+            .unwrap_or_default();
         asset_browser.selected = None;
         let fit = !session.scene().objects.is_empty();
         let (rows, parents) = hierarchy_rows(&session.scene().objects);
@@ -997,6 +1012,7 @@ impl ComponentWorkspace {
             scene_files: Default::default(),
             prefab_refresh_pending: false,
             material_files,
+            animation_clip_files,
             material_resolved,
             broken_material_files,
             applied_material_hashes,
@@ -1481,6 +1497,8 @@ impl ComponentWorkspace {
                 Ok(mut snapshot) => {
                     self.adopt_prefabs(&mut snapshot.prefabs, &mut snapshot.issues);
                     self.adopt_material_files(&mut snapshot.materials, &mut snapshot.issues);
+                    self.adopt_animation_clips(&mut snapshot.clips, &mut snapshot.issues);
+                    self.asset_browser.set_clips(&snapshot.clips);
                     self.asset_browser.refresh(
                         &snapshot.store,
                         snapshot.folders,
@@ -3696,6 +3714,10 @@ impl ComponentWorkspace {
                 self.exit_isolation();
                 return Handled::Done;
             }
+            Action::ExpandAll | Action::CollapseAll => {
+                self.set_tree_collapsed(action == Action::CollapseAll);
+                return Handled::Done;
+            }
             Action::MoveToView | Action::AlignWithView => {
                 self.move_selection_to_view(action);
                 return Handled::Done;
@@ -4032,6 +4054,12 @@ fn hierarchy_key(ui: &egui::Ui, id: egui::Id) -> Option<(egui::Key, egui::Modifi
             egui::Key::ArrowUp,
             egui::Key::ArrowDown,
         ] {
+            // Before the plain arrows: egui matches a plain arrow with Alt held.
+            if matches!(key, egui::Key::ArrowLeft | egui::Key::ArrowRight)
+                && input.consume_key(egui::Modifiers::ALT, key)
+            {
+                return Some((key, egui::Modifiers::ALT));
+            }
             if matches!(key, egui::Key::ArrowUp | egui::Key::ArrowDown)
                 && input.consume_key(egui::Modifiers::SHIFT, key)
             {
@@ -5456,6 +5484,8 @@ impl ComponentWorkspace {
                             | Action::SetGameCameraFromView
                             | Action::IsolateSelection
                             | Action::ExitIsolation
+                            | Action::ExpandAll
+                            | Action::CollapseAll
                             | Action::MoveToView
                             | Action::AlignWithView
                             | Action::FindObjects
@@ -6176,8 +6206,11 @@ mod tests {
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
         let context = egui::Context::default();
         let mut samples = Vec::with_capacity(120);
-        for workload in ["selected object", "range selection"] {
+        for workload in ["selected object", "range selection", "t:mesh search"] {
             samples.clear();
+            if workload == "t:mesh search" {
+                editor.hierarchy_search.query = "t:mesh".into();
+            }
             for frame in 0..130 {
                 let start = Instant::now();
                 if workload == "range selection" {
@@ -6211,6 +6244,8 @@ mod tests {
                 samples.len()
             );
         }
+        assert_eq!(editor.hierarchy_search.results.len(), 5_000);
+        editor.hierarchy_search.query.clear();
 
         let mut time = 0.0;
         let run = |editor: &mut ComponentWorkspace, time: &mut f64, events| {
@@ -8507,6 +8542,98 @@ mod tests {
         editor.command(Action::ToggleConsole);
         assert!(!editor.pane_visible(Pane::Console));
         run_workspace_frame(&ctx, &mut editor, &mut time, vec![]);
+    }
+
+    #[test]
+    fn a_kept_object_survives_a_reload_in_play_and_the_saved_scene_is_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scene.json");
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let owner_id = scene.objects[0].id.clone();
+        scene.script_files.insert(
+            "mover".into(),
+            rot_scene::component_scene::ScriptFile {
+                asset_id: "asset-mover".into(),
+                path: "Scripts/mover.lua".into(),
+                text: r#"
+                return {
+                    on_start = function(t, p, host)
+                        host.log(string.format("arrived %s at %g",
+                            tostring(host.arrived_kept), t.translation[2]))
+                        if host.arrived_kept then host.quit() end
+                    end,
+                    on_update = function(t, p, dt, host)
+                        t.translation[2] = 40
+                        host.reload_scene()
+                    end,
+                }
+                "#
+                .into(),
+            },
+        );
+        scene.objects[0].components.push(ComponentInstance {
+            id: "mover-keep".into(),
+            enabled: true,
+            kind: Component::KeepAcrossScenes,
+        });
+        scene.objects[0].components.push(ComponentInstance {
+            id: "mover-comp".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: rot_scene::BehaviorBinding {
+                    target: rot_scene::BindingTarget::Object(owner_id.clone()),
+                    source_id: "mover".into(),
+                    enabled: true,
+                    properties: BTreeMap::new(),
+                    state_defaults: BTreeMap::new(),
+                    commands: BTreeMap::new(),
+                },
+                source_kind: None,
+                movement: Default::default(),
+            },
+        });
+        scene.save_new(&path).unwrap();
+        let saved = std::fs::read(&path).unwrap();
+        let start_y = scene.objects[0].transform.translation[1];
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::new(scene).unwrap());
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let mut time = 0.0;
+        run_workspace_frame(&ctx, &mut editor, &mut time, vec![]);
+        editor.command(Action::Play);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while editor.console.count(crate::console::Level::Info) < 2
+            && std::time::Instant::now() < deadline
+        {
+            run_workspace_frame(&ctx, &mut editor, &mut time, vec![]);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let entries: Vec<_> = editor
+            .console
+            .entries()
+            .map(|entry| entry.text.clone())
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                format!("[{owner_id}] arrived false at {start_y}"),
+                format!("[{owner_id}] arrived true at 40"),
+            ]
+        );
+        for _ in 0..20 {
+            run_workspace_frame(&ctx, &mut editor, &mut time, vec![]);
+        }
+        assert_eq!(
+            editor.session.scene().objects[0].transform.translation[1],
+            start_y,
+            "the edited scene is the authored one after Play"
+        );
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            saved,
+            "the file is untouched"
+        );
     }
 
     #[cfg(target_os = "linux")]

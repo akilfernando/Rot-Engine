@@ -86,6 +86,17 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "animation_player",
+        headers: &[],
+        purpose: "Plays an Animation Clip file on this object, moving it from its own saved pose.",
+        fields: &[
+            f("clip", &[T::AnimationPlayerClip]),
+            f("play_on_start", &[T::TimelinePlayOnStart]),
+            f("looping", &[T::TimelineLoop]),
+            f("speed", &[T::NavSpeed]),
+        ],
+    },
+    Entry {
         key: "animator",
         headers: &[],
         purpose: "Plays the clips of a placed model, with an optional state machine, layers and root motion.",
@@ -244,6 +255,12 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("collide_connected", &[T::ComponentCollideConnected]),
             w("motor", &[T::JointMotor, T::JointMotorVelocity, T::JointMotorMaxForce], "Joint Type is Hinge or Slider"),
         ],
+    },
+    Entry {
+        key: "keep_across_scenes",
+        headers: &[],
+        purpose: "Carries this object and its children into the next scene a script loads.",
+        fields: &[],
     },
     Entry {
         key: "light",
@@ -677,6 +694,7 @@ pub(crate) fn samples() -> Vec<Component> {
     let mut samples: Vec<Component> = [
         A::AudioSource,
         A::AudioListener,
+        A::KeepAcrossScenes,
         A::ParticleSystem,
         A::SpriteRenderer,
         A::Tilemap,
@@ -717,6 +735,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::LightProbe,
         A::AudioReverbZone,
         A::PostProcessVolume,
+        A::AnimationPlayer,
     ]
     .into_iter()
     .map(|add| add.instance("sample".into()).kind)

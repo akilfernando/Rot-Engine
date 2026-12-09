@@ -29,6 +29,32 @@ the hierarchy. Scripts, animators, asset or material dependencies, named
 render textures and references to objects outside the copy block the whole
 paste. The error identifies the first object and dependency to address.
 
+### Find objects by type or tag
+
+The Hierarchy search matches names and IDs. Add a token to filter:
+
+- `t:<type>` keeps objects with a component of that type. Type the
+  Inspector name without spaces (`t:SpotLight`) or the component's wire
+  name (`t:mesh_renderer`), in any case. A type matches by its start, so
+  `t:light` finds Point, Spot and Directional Lights and Light Probes.
+- `tag:<tag>` keeps objects with that tag, in any case.
+
+Other words still match the name or ID, and an object must match every
+part, so `t:light lamp` finds lights named Lamp. When no component type
+starts with the text after `t:`, the word is searched as part of a name,
+so an object called `t:rex` is still found. The **Type** menu beside the box
+lists **All Types** and the types in the scene; choosing one writes its
+`t:` token into the box. Escape or the clear button removes it.
+
+### Expand or collapse a branch
+
+Alt+click an arrow to open or close that object and everything under it.
+With a row focused, **Alt+Right** and **Alt+Left** do the same. The row's
+context menu has **Expand Branch** and **Collapse Branch**, and
+**Object → Expand All** and **Object → Collapse All** act on the whole
+tree. They are also in the command palette and can be given a shortcut in
+**Help → Keyboard Shortcuts**.
+
 ## Position the assembly
 
 1. Select an object and choose **Move**, **Rotate**, or **Scale** on the

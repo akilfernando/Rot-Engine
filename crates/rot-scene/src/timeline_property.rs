@@ -53,7 +53,7 @@ impl TimelineValue {
         }
     }
 
-    fn fits(&self, kind: FieldKind) -> bool {
+    pub(crate) fn fits(&self, kind: FieldKind) -> bool {
         matches!(
             (self, kind),
             (Self::Toggle(_), FieldKind::Toggle)
@@ -273,6 +273,7 @@ pub fn component_type(component: &Component) -> &'static str {
     match component {
         Component::AudioSource(_) => "audio_source",
         Component::AudioListener => "audio_listener",
+        Component::KeepAcrossScenes => "keep_across_scenes",
         Component::ParticleSystem(_) => "particle_system",
         Component::SpriteRenderer(_) => "sprite_renderer",
         Component::Tilemap(_) => "tilemap",
@@ -304,6 +305,7 @@ pub fn component_type(component: &Component) -> &'static str {
         Component::Vehicle(_) => "vehicle",
         Component::AudioReverbZone(_) => "audio_reverb_zone",
         Component::PostProcessVolume(_) => "post_process_volume",
+        Component::AnimationPlayer(_) => "animation_player",
         Component::Camera { .. } => "camera",
         Component::Animator { .. } => "animator",
         Component::Script { .. } => "script",

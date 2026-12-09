@@ -1073,6 +1073,7 @@ fn build_host_table(
     host.raw_set("spawn", lua.create_function(spawn_object)?)?;
     host.raw_set("load_additive", lua.create_function(load_additive)?)?;
     host.raw_set("destroy", lua.create_function(destroy_object)?)?;
+    crate::kept::register(lua, &host)?;
     host.raw_set(
         "layer_mask",
         lua.create_function(|lua, names: Table| {
@@ -1342,22 +1343,25 @@ fn build_host_table(
         })
     })?;
     let get_globals = lua.create_function(|lua, ()| current_callback(lua)?.scene.globals(lua))?;
+    let get_arrived = lua.create_function(|lua, ()| crate::kept::arrived_kept(lua))?;
     let index_fn: Function = lua
         .load(
             r#"
-            local backing, get_self, get_globals = ...
+            local backing, get_self, get_globals, get_arrived = ...
             return function(_, k)
                 if k == "self" then
                     return get_self()
                 elseif k == "globals" then
                     return get_globals()
+                elseif k == "arrived_kept" then
+                    return get_arrived()
                 end
                 return backing[k]
             end
             "#,
         )
         .set_name("=rot_component_host_index")
-        .call((host, get_self, get_globals))?;
+        .call((host, get_self, get_globals, get_arrived))?;
     let meta = lua.create_table_with_capacity(0, 2)?;
     meta.raw_set("__index", index_fn)?;
     meta.raw_set(
@@ -2476,9 +2480,11 @@ pub(super) struct ObjectLookup {
     pub(super) nav_agents: Arc<[NavAgentSlot]>,
     nav_indices: HashMap<String, usize>,
     first_nav_indices: HashMap<usize, usize>,
+    /// Timelines and Animation Players, which share the Timeline handle.
     timelines: Vec<TimelineSlotMeta>,
     timeline_indices: HashMap<String, usize>,
     first_timeline_indices: HashMap<usize, usize>,
+    first_player_indices: HashMap<usize, usize>,
     joints: Vec<JointSlotMeta>,
     joint_indices: HashMap<String, usize>,
     first_joint_indices: HashMap<usize, usize>,
@@ -2498,6 +2504,8 @@ struct JointSlotMeta {
 struct TimelineSlotMeta {
     id: String,
     owner: usize,
+    /// An Animation Player rather than a Timeline.
+    player: bool,
     enabled: bool,
     duration: f32,
     looping: bool,
@@ -2615,6 +2623,7 @@ impl ObjectLookup {
         let mut timelines = Vec::new();
         let mut timeline_indices = HashMap::new();
         let mut first_timeline_indices = HashMap::new();
+        let mut first_player_indices = HashMap::new();
         let mut joints = Vec::new();
         let mut joint_indices = HashMap::new();
         let mut first_joint_indices = HashMap::new();
@@ -2765,11 +2774,32 @@ impl ObjectLookup {
                         timelines.push(TimelineSlotMeta {
                             id: component.id.clone(),
                             owner: index,
+                            player: false,
                             enabled: component.enabled,
                             duration: timeline.duration,
                             looping: timeline.looping,
                             speed: timeline.speed,
                             play_on_start: timeline.play_on_start,
+                        });
+                    }
+                    Component::AnimationPlayer(player) => {
+                        // A player with no clip in the scene plays nothing;
+                        // its handle still answers, with a zero duration.
+                        let duration = scene
+                            .animation_clips
+                            .get(&player.clip)
+                            .map_or(0.0, |clip| clip.duration);
+                        first_player_indices.entry(index).or_insert(timelines.len());
+                        timeline_indices.insert(component.id.clone(), timelines.len());
+                        timelines.push(TimelineSlotMeta {
+                            id: component.id.clone(),
+                            owner: index,
+                            player: true,
+                            enabled: component.enabled,
+                            duration,
+                            looping: player.looping,
+                            speed: player.speed,
+                            play_on_start: player.play_on_start,
                         });
                     }
                     Component::NavAgent(agent) => {
@@ -2844,6 +2874,7 @@ impl ObjectLookup {
             timelines,
             timeline_indices,
             first_timeline_indices,
+            first_player_indices,
             joints,
             joint_indices,
             first_joint_indices,
@@ -3086,6 +3117,10 @@ impl CallbackSnapshot {
 
     pub(super) fn active_binding_id(&self) -> &str {
         &self.active_slot().component_id
+    }
+
+    pub(super) fn active_owner_id(&self) -> &str {
+        &self.active_slot().owner_id
     }
 
     pub(super) fn owns(&self, session: &Weak<ObjectSession>) -> bool {
@@ -3936,20 +3971,36 @@ impl UserData for ObjectHandle {
                         })
                     })
                     .transpose(),
-                    b"Timeline" => component_index_for_object(
-                        owner,
-                        id,
-                        &lookup.timeline_indices,
-                        &lookup.first_timeline_indices,
-                        |idx| lookup.timelines[idx].owner,
-                    )
-                    .map(|idx| {
-                        lua.create_userdata(TimelineHandle {
-                            session: Rc::downgrade(&lookup.session),
-                            id: lookup.timelines[idx].id.clone(),
+                    name @ (b"Timeline" | b"AnimationPlayer") => {
+                        let player = name == b"AnimationPlayer";
+                        component_index_for_object(
+                            owner,
+                            id,
+                            &lookup.timeline_indices,
+                            if player {
+                                &lookup.first_player_indices
+                            } else {
+                                &lookup.first_timeline_indices
+                            },
+                            // A Timeline's ID does not open an Animation
+                            // Player's handle, nor the other way round.
+                            |idx| {
+                                let slot = &lookup.timelines[idx];
+                                if slot.player == player {
+                                    slot.owner
+                                } else {
+                                    usize::MAX
+                                }
+                            },
+                        )
+                        .map(|idx| {
+                            lua.create_userdata(TimelineHandle {
+                                session: Rc::downgrade(&lookup.session),
+                                id: lookup.timelines[idx].id.clone(),
+                            })
                         })
-                    })
-                    .transpose(),
+                        .transpose()
+                    }
                     b"NavAgent" => component_index_for_object(
                         owner,
                         id,

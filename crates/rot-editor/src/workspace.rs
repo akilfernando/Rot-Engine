@@ -175,6 +175,8 @@ pub(super) enum Action {
     ShadingCycle,
     IsolateSelection,
     ExitIsolation,
+    ExpandAll,
+    CollapseAll,
     MoveToView,
     AlignWithView,
 }
@@ -192,7 +194,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 136 + cfg!(target_os = "linux") as usize] = [
+    pub const ALL: [Self; 138 + cfg!(target_os = "linux") as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -329,6 +331,8 @@ impl Action {
         Self::ShadingCycle,
         Self::IsolateSelection,
         Self::ExitIsolation,
+        Self::ExpandAll,
+        Self::CollapseAll,
         Self::MoveToView,
         Self::AlignWithView,
     ];
@@ -471,6 +475,8 @@ impl Action {
             Self::ShadingCycle => Text::LabelShadingCycle.plain(),
             Self::IsolateSelection => Text::IsolateSelection.plain(),
             Self::ExitIsolation => Text::ExitIsolation.plain(),
+            Self::ExpandAll => Text::HierarchyExpandAll.plain(),
+            Self::CollapseAll => Text::HierarchyCollapseAll.plain(),
             Self::MoveToView => Text::MoveToView.plain(),
             Self::AlignWithView => Text::AlignWithView.plain(),
         }
@@ -613,6 +619,8 @@ impl Action {
             Self::ShadingCycle => "Cycle shading mode",
             Self::IsolateSelection => "Isolate selection",
             Self::ExitIsolation => "Exit isolation",
+            Self::ExpandAll => "Expand all",
+            Self::CollapseAll => "Collapse all",
             Self::MoveToView => "Move to view",
             Self::AlignWithView => "Align with view",
         }
@@ -1049,6 +1057,8 @@ impl Default for Preferences {
                         Action::ExitIsolation,
                         Action::MoveToView,
                         Action::AlignWithView,
+                        Action::ExpandAll,
+                        Action::CollapseAll,
                     ]
                     .into_iter()
                     .map(|action| Binding {

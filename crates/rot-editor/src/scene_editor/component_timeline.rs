@@ -25,6 +25,29 @@ pub(in crate::scene_editor) use sheet::{
 
 use super::component_animation_preview::{self, PreviewControls, PreviewEdit};
 
+/// An Animation Clip's dope sheet and preview controls on its player's
+/// card. `timeline` is the clip shown on the player's object; key edits
+/// change it in place.
+pub(in crate::scene_editor) fn clip_sheet(
+    ui: &mut egui::Ui,
+    component_id: &str,
+    timeline: &mut Timeline,
+    objects: &[ObjectNode],
+    preview: (bool, Option<PreviewControls<'_>>),
+) -> Option<PreviewEdit> {
+    let (enabled, active) = preview;
+    let (scrub, sheet_rect) = sheet::sheet(
+        ui,
+        component_id,
+        timeline,
+        objects,
+        active.map(|active| active.seconds()),
+        enabled,
+    );
+    component_animation_preview::timeline_controls(ui, component_id, enabled, active, sheet_rect)
+        .or(scrub)
+}
+
 fn ease_label(ease: TimelineEase) -> Text {
     match ease {
         TimelineEase::Linear => Text::TimelineEaseLinear,
@@ -201,6 +224,7 @@ pub(in crate::scene_editor) fn timeline_fields(
 
     let duration = value.duration;
     let mut remove_track = None;
+    let mut save_track = None;
     let taken: Vec<String> = value
         .tracks
         .iter()
@@ -348,6 +372,13 @@ pub(in crate::scene_editor) fn timeline_fields(
             if ui.button(Text::TimelineRemoveTrack.plain()).clicked() {
                 remove_track = Some(index);
             }
+            if ui
+                .button(Text::TimelineSaveAsClip.plain())
+                .on_hover_text(Text::TimelineSaveAsClipHint.plain())
+                .clicked()
+            {
+                save_track = Some(index);
+            }
         });
     }
     if let Some(index) = remove_track {
@@ -421,7 +452,9 @@ pub(in crate::scene_editor) fn timeline_fields(
         });
     }
     lists::timeline_lists(ui, component_id, value, objects);
-    preview_edit
+    preview_edit.or_else(|| {
+        save_track.map(|track| PreviewEdit::SaveTrackAsClip(component_id.into(), track))
+    })
 }
 
 /// The settings a creator may change while playing: none of the keys.

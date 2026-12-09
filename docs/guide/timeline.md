@@ -198,6 +198,68 @@ the desired seconds to read the camera IDs, blend weight and pose. Edit
 `camera_cuts` through the shared `scene_components_edit` command. Both
 editing workflows share Undo and the ordinary scene build.
 
+## Reuse motion with Animation Clips
+
+An **Animation Clip** is a file of keys, events and property tracks that
+any number of objects play, each from where it stands. Open
+`examples/content/animation-clips/clips.scene.json` as a project: two
+coins share the Spin clip, two platforms share Bob at different
+speeds, and two doors share Open. Door B opens on its own; door A
+waits until the ball lands on the yellow pad, whose script calls
+`play()` on the door's Animation Player and then places a third coin
+from `Coin.prefab`, which plays Spin too.
+
+1. In **Assets**, choose **Create → Animation Clip…**, or right-click a
+   folder and choose **Animation Clip…**. Name it; the file is
+   `<name>.anim.json`.
+2. Select an object and choose **Add Component → Animation Player**. Pick
+   the clip under **Clip**. **Play on Start**, **Loop** and **Speed** work
+   as on a Timeline.
+3. The card shows the clip's dope sheet on this object. Drag or add keys
+   there: each change rewrites the clip file as one **Edit → Undo** step,
+   and every object that plays the clip changes with it.
+4. Choose **Preview** to play the clip on this object in the Scene view
+   without Play.
+
+To turn motion you keyed on a Timeline into a clip, choose **Save as
+Animation Clip** under a track. The track's keys, the Timeline's events
+and length, and property tracks on the same object's first component of
+each kind go into `Assets/<object name>.anim.json`. The Timeline itself is
+not changed. The saved track is the one the scene holds, so let an edit
+in the card apply first.
+
+How a clip moves an object:
+
+- Each key's change since the clip's first key is added to the object's
+  saved position and rotation, and multiplies its scale. Two objects in
+  different places with the same clip each move from their own place.
+- A number that every key holds at the first key's value, such as Y in a
+  sideways slide, is never written. A script can move that number while
+  the clip plays.
+- Rotation changes are added as Euler angles. This is exact for a turn
+  about one axis; a clip that turns about two axes at once can look
+  different on an object that is already turned.
+- A property track keys the first component of its kind on the object,
+  such as its first Light. When the object has none, that track is
+  skipped with one Console warning. A player whose clip file is missing
+  plays nothing and warns once.
+- Events reach `on_animation_event` on the player's object.
+- A clip with no keys does nothing.
+- On an object whose **Net Sync** follows another game, the received pose
+  replaces the clip's.
+
+Scripts open the player with `host.self:component("AnimationPlayer")` and
+call `play`, `pause`, `stop`, `set_time` and `set_speed`, as with a
+Timeline. Play and builds read the clip files a scene and its prefabs
+name, so moving or renaming a clip in **Assets** keeps every player that
+uses it, and **Find Uses** on a clip lists them.
+
+An AI app reaches clips through `rot_tools`: `project_animation_clip_inspect`
+lists clip files or reads one, `project_animation_clip_create` writes a new
+file, and `project_animation_clip_edit` replaces a clip's content as one
+Undo step, guarded by the digest the inspect returned. It adds a player
+with `scene_components_edit` and the type `animation_player`.
+
 ## Limits
 
 - Property tracks key numbers, whole numbers, toggles and colours of the
@@ -212,6 +274,7 @@ editing workflows share Undo and the ordinary scene build.
 - An **Animations** entry needs an **Animator** with a state machine; a clip
   without a state cannot be placed.
 - An event carries a name and at most one number or text. A sequence
-  lives in its scene's Timeline component; it is not a reusable asset.
+  lives in its scene's Timeline component; an Animation Clip is the
+  reusable form for one object's keys.
 - **Record** keys object transforms only; it does not key property
   tracks or make new tracks.

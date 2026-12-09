@@ -115,10 +115,15 @@ fn frames() -> Vec<ActionFrame> {
         .collect()
 }
 
-/// The door's rise before Tally loads, the scene at the end, the count
-/// there and the Console lines.
-fn play() -> (f32, String, Option<f64>, Vec<String>) {
-    let (mut runtime, _temp) = start();
+/// Play the recorded frames; the door's rise before Tally loads and the
+/// Console lines.
+fn run() -> (
+    rot_app::Runtime<PlayerApp>,
+    tempfile::TempDir,
+    f32,
+    Vec<String>,
+) {
+    let (mut runtime, temp) = start();
     let door = runtime.app().object_translation("door").unwrap()[1];
     let mut rise = 0.0;
     let mut logs = Vec::new();
@@ -131,6 +136,18 @@ fn play() -> (f32, String, Option<f64>, Vec<String>) {
         let game = runtime.app_mut().runtime.as_mut().unwrap();
         logs.extend(game.take_script_logs().into_iter().map(|log| log.message));
     }
+    (runtime, temp, rise, logs)
+}
+
+fn start_and_play() -> (rot_app::Runtime<PlayerApp>, tempfile::TempDir) {
+    let (runtime, temp, _, _) = run();
+    (runtime, temp)
+}
+
+/// The door's rise before Tally loads, the scene at the end, the count
+/// there and the Console lines.
+fn play() -> (f32, String, Option<f64>, Vec<String>) {
+    let (runtime, _temp, rise, logs) = run();
     let game = runtime.app().runtime.as_ref().unwrap();
     let count = match game.game_variable("presses") {
         Some(rot_scene::game_variables::GameValue::Number(count)) => Some(*count),
@@ -144,8 +161,32 @@ fn button_counter_sample_counts_three_presses_opens_the_door_and_carries_the_cou
     let (rise, scene, count, logs) = play();
     assert_eq!(
         logs,
-        ["1", "2", "3", "Door open", "Presses carried over", "3"]
+        [
+            "1",
+            "2",
+            "3",
+            "Door open",
+            "Marker kept at 2.00",
+            "Presses carried over",
+            "3",
+        ]
     );
+    // The kept Marker sits in Tally beside Tally's own objects, at the
+    // height its three presses gave it.
+    let (runtime, _temp) = start_and_play();
+    let ids: Vec<_> = runtime
+        .app()
+        .runtime
+        .as_ref()
+        .unwrap()
+        .component_scene()
+        .unwrap()
+        .objects
+        .iter()
+        .map(|object| object.id.clone())
+        .collect();
+    assert_eq!(ids, ["camera", "sun", "ground", "tally", "marker"]);
+    assert_eq!(runtime.app().object_translation("marker").unwrap()[1], 2.0);
     assert!((rise - 2.5).abs() < 1e-4, "the door rose {rise}");
     assert_eq!(scene, "button-counter-tally");
     assert_eq!(count, Some(3.0));

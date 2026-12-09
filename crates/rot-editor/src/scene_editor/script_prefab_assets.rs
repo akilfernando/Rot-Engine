@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use rot_assets::{AssetStore, PrefabFile};
+use rot_scene::animation_clip::{clip_ids, AnimationClip};
 use rot_scene::component_scene::{
     Component, ComponentScene, PrefabLibrary, PrefabSource, RuntimePrefab, ScriptFile,
 };
@@ -22,6 +23,10 @@ pub(super) struct ScriptPrefabs {
     scenes: BTreeMap<String, (String, ComponentScene)>,
     /// Inner prefabs that are missing; their saved objects stay.
     warnings: Vec<String>,
+    /// Animation Clips the scene, its prefabs and its parts play, by asset
+    /// ID, with each file's hash. A clip that is missing or cannot be read
+    /// is left out; its player warns in the Console and plays nothing.
+    clips: BTreeMap<String, (String, AnimationClip)>,
 }
 
 impl ScriptPrefabs {
@@ -40,6 +45,47 @@ impl ScriptPrefabs {
     }
 
     fn capture_with(
+        scene: &ComponentScene,
+        assets: Option<&AssetStore>,
+        read_only: bool,
+    ) -> Result<Self, String> {
+        Self::capture_prefabs(scene, assets, read_only)
+            .map(|prefabs| prefabs.with_clips(scene, assets))
+    }
+
+    /// Read the Animation Clips the scene and the captured prefabs and
+    /// parts name.
+    fn with_clips(mut self, scene: &ComponentScene, assets: Option<&AssetStore>) -> Self {
+        let Some(store) = assets else {
+            return self;
+        };
+        let mut ids: BTreeSet<String> = clip_ids(&scene.objects)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        for (_, source) in self.sources.values() {
+            ids.extend(
+                clip_ids(&source.scene().objects)
+                    .into_iter()
+                    .map(str::to_owned),
+            );
+        }
+        for (_, part) in self.scenes.values() {
+            ids.extend(clip_ids(&part.objects).into_iter().map(str::to_owned));
+        }
+        if ids.is_empty() {
+            return self;
+        }
+        let (files, _) = store.read_project_animation_clips();
+        for file in files.into_iter().filter(|file| ids.contains(&file.id)) {
+            if let Ok(clip) = AnimationClip::read_json(&file.bytes) {
+                self.clips.insert(file.id, (file.hash, clip));
+            }
+        }
+        self
+    }
+
+    fn capture_prefabs(
         scene: &ComponentScene,
         assets: Option<&AssetStore>,
         read_only: bool,
@@ -134,11 +180,22 @@ impl ScriptPrefabs {
             inner,
             scenes,
             warnings,
+            clips: BTreeMap::new(),
         })
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.sources.is_empty() && self.scenes.is_empty()
+        self.sources.is_empty() && self.scenes.is_empty() && self.clips.is_empty()
+    }
+
+    /// Put the captured clips into a runtime copy of a scene. Prefabs and
+    /// parts it spawns find theirs there too.
+    fn bake_clips(&self, scene: &mut ComponentScene) {
+        scene.animation_clips.extend(
+            self.clips
+                .iter()
+                .map(|(id, (_, clip))| (id.clone(), clip.clone())),
+        );
     }
 
     pub(super) fn verify(&self) -> Result<(), String> {
@@ -165,9 +222,15 @@ impl ScriptPrefabs {
         Ok(())
     }
 
+    /// Prefab and Animation Clip files as (asset ID, content hash).
     pub(super) fn identities(&self) -> impl Iterator<Item = (&str, &str)> {
         self.files()
             .map(|file| (file.id.as_str(), file.hash.as_str()))
+            .chain(
+                self.clips
+                    .iter()
+                    .map(|(id, (hash, _))| (id.as_str(), hash.as_str())),
+            )
     }
 
     /// Missing inner prefabs of the prefabs Scripts spawn.
@@ -204,6 +267,7 @@ impl ScriptPrefabs {
 
     pub(super) fn authored(&self, scene: &ComponentScene) -> Result<ComponentScene, String> {
         let mut scene = scene.clone();
+        self.bake_clips(&mut scene);
         for (id, (_, source)) in &self.sources {
             let prefab = RuntimePrefab::new(id, source.scene().clone())
                 .map_err(|error| error.to_string())?;
@@ -224,6 +288,7 @@ impl ScriptPrefabs {
         scene: &mut ComponentScene,
         files: &BTreeMap<String, ScriptFile>,
     ) -> Result<(), String> {
+        self.bake_clips(scene);
         let bake_files = |document: &mut ComponentScene, owner: &str| {
             let scripts = document
                 .script_asset_ids()

@@ -1,0 +1,82 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "coin",
+    "objects": [
+      {
+        "id": "coin",
+        "name": "Coin",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "coin-player",
+            "enabled": true,
+            "type": "animation_player",
+            "clip": "clip-animation-clips-spin",
+            "play_on_start": true,
+            "looping": true,
+            "speed": 1.0
+          }
+        ]
+      },
+      {
+        "id": "coin-face",
+        "name": "Face",
+        "enabled": true,
+        "parent": "coin",
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.7,
+            0.7,
+            0.15
+          ]
+        },
+        "components": [
+          {
+            "id": "coin-face-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.95,
+              0.75,
+              0.2,
+              1.0
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

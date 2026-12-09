@@ -5,8 +5,8 @@ use crate::platform::watcher::{wake_channel, AssetWatcher, WakeReceiver, WakeSen
 use eframe::egui::Context;
 #[cfg(target_os = "linux")]
 use rot_assets::MATERIAL_EXTENSION;
+use rot_assets::{AnimationClipFile, AssetStore, MaterialFile, PrefabFile, ProjectFileIssue};
 use rot_assets::{AssetKind, AssetStatus};
-use rot_assets::{AssetStore, MaterialFile, PrefabFile, ProjectFileIssue};
 #[cfg(target_os = "linux")]
 use rustix::fd::OwnedFd;
 #[cfg(target_os = "linux")]
@@ -45,6 +45,7 @@ pub(super) struct Snapshot {
     pub(super) folders: Vec<PathBuf>,
     pub(super) prefabs: Vec<PrefabFile>,
     pub(super) materials: Vec<MaterialFile>,
+    pub(super) clips: Vec<AnimationClipFile>,
 }
 
 type Update = Result<Snapshot, String>;
@@ -163,6 +164,11 @@ pub(super) enum FileAction {
         template: ScriptTemplate,
     },
     CreateMaterial {
+        parent: PathBuf,
+        name: String,
+    },
+    /// An empty Animation Clip file named `<name>.anim.json`.
+    CreateAnimationClip {
         parent: PathBuf,
         name: String,
     },
@@ -462,6 +468,8 @@ fn run(
             issues.extend(prefab_issues);
             let (materials, material_issues) = store.read_project_materials();
             issues.extend(material_issues);
+            let (clips, clip_issues) = store.read_project_animation_clips();
+            issues.extend(clip_issues);
             let warning = Some(format!("Couldn't watch Assets: {error}"));
             send(Ok(Snapshot {
                 store,
@@ -470,6 +478,7 @@ fn run(
                 folders: Vec::new(),
                 prefabs,
                 materials,
+                clips,
             }));
             return Ok(());
         }
@@ -689,10 +698,11 @@ fn run(
         let write_succeeded = asset_write
             .as_ref()
             .is_some_and(|(_, outcome)| outcome.is_ok());
-        let (issues, prefabs, materials): (
+        let (issues, prefabs, materials, clips): (
             Vec<ProjectFileIssue>,
             Vec<PrefabFile>,
             Vec<MaterialFile>,
+            Vec<AnimationClipFile>,
         ) = if !paths.is_empty() || delivered.is_none() || write_succeeded {
             let mut issues =
                 store.reconcile_project_files_with_reimport(&paths, reimport.as_deref(), active);
@@ -700,18 +710,28 @@ fn run(
             issues.extend(prefab_issues);
             let (materials, material_issues) = store.read_project_materials();
             issues.extend(material_issues);
-            (issues, prefabs, materials)
+            let (clips, clip_issues) = store.read_project_animation_clips();
+            issues.extend(clip_issues);
+            (issues, prefabs, materials, clips)
         } else {
             delivered.as_ref().map_or_else(
-                || (Vec::new(), Vec::new(), Vec::new()),
-                |(_, issues, _, _, prefabs, materials): &(
+                || (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+                |(_, issues, _, _, prefabs, materials, clips): &(
                     _,
                     Vec<ProjectFileIssue>,
                     _,
                     _,
                     Vec<PrefabFile>,
                     Vec<MaterialFile>,
-                )| { (issues.clone(), prefabs.clone(), materials.clone()) },
+                    Vec<AnimationClipFile>,
+                )| {
+                    (
+                        issues.clone(),
+                        prefabs.clone(),
+                        materials.clone(),
+                        clips.clone(),
+                    )
+                },
             )
         };
         let write_warning = asset_write.as_ref().and_then(|(_, result)| {
@@ -734,6 +754,7 @@ fn run(
                 previous_folders,
                 previous_prefabs,
                 previous_materials,
+                previous_clips,
             )| {
                 previous != &state
                     || previous_issues != &issues
@@ -741,6 +762,7 @@ fn run(
                     || previous_folders != &folders
                     || previous_prefabs != &prefabs
                     || previous_materials != &materials
+                    || previous_clips != &clips
             },
         ) {
             send(Ok(Snapshot {
@@ -750,8 +772,17 @@ fn run(
                 folders: folders.clone(),
                 prefabs: prefabs.clone(),
                 materials: materials.clone(),
+                clips: clips.clone(),
             }));
-            delivered = Some((state, issues, warning, folders, prefabs, materials.clone()));
+            delivered = Some((
+                state,
+                issues,
+                warning,
+                folders,
+                prefabs,
+                materials.clone(),
+                clips,
+            ));
         }
         #[cfg(target_os = "linux")]
         if let Some((result, mut failures)) = import {
@@ -1255,6 +1286,18 @@ fn file_action(
         FileAction::CreateMaterial { parent, name } => {
             create_material(store, held_root, &parent, &name, None, active)
         }
+        FileAction::CreateAnimationClip { parent, name } => {
+            let file_name = animation_clip_filename(&name)?;
+            let bytes = rot_scene::animation_clip::AnimationClip::default().to_json();
+            create_project_text_asset(
+                store,
+                held_root,
+                &parent,
+                &file_name,
+                bytes.as_bytes(),
+                active,
+            )
+        }
         FileAction::CreateMaterialInstance {
             parent,
             name,
@@ -1389,8 +1432,10 @@ pub(super) const VISUAL_SCRIPT_TEMPLATE: &str = r#"{
 
 #[cfg(target_os = "linux")]
 pub(super) fn split_asset_filename(leaf: &str) -> Option<(&str, &str)> {
-    if let Some(stem) = leaf.strip_suffix(MATERIAL_EXTENSION) {
-        return (!stem.is_empty()).then_some((stem, &MATERIAL_EXTENSION[1..]));
+    for extension in [MATERIAL_EXTENSION, rot_assets::ANIMATION_CLIP_EXTENSION] {
+        if let Some(stem) = leaf.strip_suffix(extension) {
+            return (!stem.is_empty()).then_some((stem, &extension[1..]));
+        }
     }
     leaf.rsplit_once('.')
 }
@@ -1404,6 +1449,19 @@ pub(super) fn material_filename(input: &str) -> Result<String, String> {
         return Err("Use a name up to 120 UTF-8 bytes without control characters.".into());
     }
     Ok(format!("{stem}{MATERIAL_EXTENSION}"))
+}
+
+/// `<stem>.anim.json` for a typed clip name, with or without the extension.
+#[cfg(target_os = "linux")]
+pub(super) fn animation_clip_filename(input: &str) -> Result<String, String> {
+    let extension = rot_assets::ANIMATION_CLIP_EXTENSION;
+    let input = input.trim();
+    let stem = input.strip_suffix(extension).unwrap_or(input);
+    validate_leaf(stem)?;
+    if stem.chars().any(char::is_control) || stem.len() > 120 {
+        return Err("Use a name up to 120 UTF-8 bytes without control characters.".into());
+    }
+    Ok(format!("{stem}{extension}"))
 }
 
 #[cfg(target_os = "linux")]
@@ -1969,7 +2027,10 @@ fn movable_identity(store: &AssetStore, id: &str, source: &Path) -> Result<Optio
             .then(|| Some(model.hash.clone()))
             .ok_or_else(|| changed.into());
     }
-    if relative.ends_with(MATERIAL_EXTENSION) || relative.ends_with(".prefab") {
+    if relative.ends_with(MATERIAL_EXTENSION)
+        || relative.ends_with(".prefab")
+        || relative.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
+    {
         return Ok(None);
     }
     Err(changed.into())
@@ -3500,5 +3561,91 @@ mod tests {
             .materials
             .iter()
             .any(|file| file.id == id && file.source == "Assets/Brass.material.json"));
+    }
+
+    #[test]
+    fn create_rename_and_move_an_animation_clip_keep_its_id() {
+        assert_eq!(
+            split_asset_filename("Bob.anim.json"),
+            Some(("Bob", "anim.json"))
+        );
+        assert_eq!(animation_clip_filename("Bob").unwrap(), "Bob.anim.json");
+        assert_eq!(
+            animation_clip_filename("Bob.anim.json").unwrap(),
+            "Bob.anim.json"
+        );
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        fs::create_dir_all(root.join("Assets/Motion")).unwrap();
+        let ctx = Context::default();
+        let worker = ProjectAssets::start(root.to_owned(), &ctx).unwrap();
+        let next = || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Some(update) = worker.take_update() {
+                    break update.unwrap();
+                }
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let mut snapshot = next();
+        let act = |action, snapshot: &Snapshot| {
+            let result = worker
+                .file_action(action, snapshot.store.state_identity())
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            assert!(result.errors.is_empty(), "{:?}", result.errors);
+        };
+        act(
+            FileAction::CreateAnimationClip {
+                parent: "Assets".into(),
+                name: "Bob".into(),
+            },
+            &snapshot,
+        );
+        snapshot = next();
+        assert_eq!(snapshot.clips.len(), 1, "{:?}", snapshot.issues);
+        let id = snapshot.clips[0].id.clone();
+        assert_eq!(snapshot.clips[0].source, "Assets/Bob.anim.json");
+        assert_eq!(
+            rot_scene::animation_clip::AnimationClip::read_json(&snapshot.clips[0].bytes).unwrap(),
+            Default::default(),
+            "a new clip is empty"
+        );
+        act(
+            FileAction::Rename {
+                source: "Assets/Bob.anim.json".into(),
+                stem: "Float".into(),
+            },
+            &snapshot,
+        );
+        snapshot = next();
+        assert_eq!(
+            (
+                snapshot.clips[0].id.as_str(),
+                snapshot.clips[0].source.as_str()
+            ),
+            (id.as_str(), "Assets/Float.anim.json")
+        );
+        act(
+            FileAction::Move {
+                id: id.clone(),
+                source: "Assets/Float.anim.json".into(),
+                folder: "Assets/Motion".into(),
+            },
+            &snapshot,
+        );
+        snapshot = next();
+        assert_eq!(
+            (
+                snapshot.clips[0].id.as_str(),
+                snapshot.clips[0].source.as_str()
+            ),
+            (id.as_str(), "Assets/Motion/Float.anim.json"),
+            "a player names the clip by this ID, so it still finds it"
+        );
+        assert!(root.join("Assets/Motion/Float.anim.json.rotmeta").is_file());
     }
 }

@@ -527,7 +527,11 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   once.
 - In v23, `scene_inspect {"search":"wheel"}` finds a case-insensitive
   name or stable ID substring in Hierarchy order, including disabled or
-  hidden objects. Results include exact IDs, immediate `parent_id`, and
+  hidden objects. As in the Hierarchy search box, `t:<type>` keeps objects
+  with a component whose wire name or space-free Inspector name starts with
+  the text (`t:light`, `t:SpotLight`) and `tag:<tag>` keeps objects with
+  that tag; every part must match (`{"search":"t:collider tag:enemy door"}`).
+  A `t:` word that names no component type is plain text. Results include exact IDs, immediate `parent_id`, and
   up to four parent names in `parent_path`. Use `match_count` for the total.
   Continue with the same search and the returned `next_offset` as `offset`,
   plus `expected_session_token` and `expected_revision` from the first page.

@@ -1265,6 +1265,7 @@ impl LiveComponentPatch {
             || before.sources != after.sources
             || before.script_files != after.script_files
             || before.script_modules != after.script_modules
+            || before.animation_clips != after.animation_clips
             || before.runtime_prefabs != after.runtime_prefabs
             || before.objects.len() != after.objects.len()
         {
@@ -1977,8 +1978,10 @@ impl Engine {
                     | Component::UiCanvas(_)
                     | Component::AudioSource(_)
                     | Component::AudioListener
+                    | Component::KeepAcrossScenes
                     | Component::AudioReverbZone(_)
                     | Component::PostProcessVolume(_)
+                    | Component::AnimationPlayer(_)
                     | Component::ParticleSystem(_)
                     | Component::LineRenderer(_)
                     | Component::TrailRenderer(_)
@@ -3127,6 +3130,7 @@ impl Engine {
             self.debug_warned = Rc::default();
         }
         let mut scene_flow = super::scene_flow::SceneFlow::new(session);
+        scene_flow.seed_kept(scene);
         scene_flow.seed_post(scene.post_process.clone());
         scene_flow.seed_wind(scene.wind);
         scene_flow.seed_debug(self.debug_draw, Rc::clone(&self.debug_warned));
@@ -3943,6 +3947,10 @@ impl Engine {
                     overrides: world.layer_overrides.as_deref(),
                 },
             )? {
+                let mut physics = physics;
+                if let Some(arrival) = runtime.scene_flow.arrival.as_ref() {
+                    physics.set_component_velocities(&arrival.velocities);
+                }
                 let physics_rc = Rc::new(RefCell::new(physics));
                 if let Some(writes) = reset_writes.as_ref() {
                     let mut phys_mut = physics_rc.borrow_mut();
@@ -4805,16 +4813,12 @@ impl Engine {
             }
         }
         // Timeline events follow the Animators', on the Timeline's object.
-        for (owner, component, event) in timeline_events {
-            let object = &world.scene.objects[owner];
-            if let Component::Timeline(timeline) = &object.components[component].kind {
-                let event = &timeline.events[event];
-                animation_events.push(animator::AnimationEvent::named(
-                    &object.id,
-                    &event.name,
-                    event.value.as_ref(),
-                ));
-            }
+        for (owner, name, value) in &timeline_events {
+            animation_events.push(animator::AnimationEvent::named(
+                &world.scene.objects[*owner].id,
+                name,
+                value.as_ref(),
+            ));
         }
         let mut had_animation_event_writes = false;
         if !animation_events.is_empty() {
@@ -5618,6 +5622,7 @@ impl Engine {
         }
         if let Some(timeline) = staged_timeline {
             world_mut.timeline = timeline;
+            net_warnings.append(&mut world_mut.timeline.unlogged);
         }
         if let Some(writes) = writes.as_ref() {
             world_mut
@@ -6240,6 +6245,7 @@ mod tests {
             sources: BTreeMap::new(),
             script_files: BTreeMap::new(),
             script_modules: BTreeMap::new(),
+            animation_clips: BTreeMap::new(),
             actions: BTreeMap::new(),
             hud: Default::default(),
             gameplay_camera: None,

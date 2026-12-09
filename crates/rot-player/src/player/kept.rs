@@ -1,0 +1,71 @@
+//! Kept objects (`host.keep`, Keep Across Scenes) joining a destination the
+//! player prepared: the objects merge into its scene, and the meshes,
+//! textures, sounds and clips they use come from the running scene when the
+//! destination's package lacks them.
+use super::{PlayerApp, StartTarget};
+use rot_app::creation::{DrawDependencies, RuntimeScene};
+use rot_app::Content;
+use rot_behavior::{KeptArrival, KeptObjects, PreparedComponentScene};
+use std::sync::Arc;
+
+impl PlayerApp {
+    /// Merge `kept` into a prepared destination. An error is a refusal: the
+    /// running scene goes on.
+    pub(super) fn carry_kept(
+        &self,
+        kept: &KeptObjects,
+        target: &mut StartTarget,
+    ) -> Result<KeptArrival, String> {
+        let mut scene = target.prepared.scene().as_ref().clone();
+        let arrival = kept.carry_into(&mut scene)?;
+        let prepared =
+            PreparedComponentScene::new(Arc::new(scene), 0).map_err(|error| error.to_string())?;
+        let needs = DrawDependencies::from_components(prepared.scene())?;
+        let mut meshes = target.content.meshes().clone();
+        for id in needs.meshes.iter().chain(&needs.lod_meshes) {
+            if let (false, Some(mesh)) = (meshes.contains_key(id), self.content.meshes().get(id)) {
+                meshes.insert(id.clone(), mesh.clone());
+            }
+        }
+        let mut textures = target.content.textures().clone();
+        for id in needs.texture_roles.keys() {
+            if let (false, Some(texture)) =
+                (textures.contains_key(id), self.content.textures().get(id))
+            {
+                textures.insert(id.clone(), texture.clone());
+            }
+        }
+        for id in &prepared.scene().sound_asset_references().assets {
+            if let (false, Some(sound)) = (target.sounds.contains_key(id), self.sounds.get(id)) {
+                target.sounds.insert(id.clone(), sound.clone());
+            }
+        }
+        let clips = RuntimeScene::from_components(Box::new(prepared.scene().as_ref().clone()))?
+            .active_animation_clip_ids()?;
+        target.clips.adopt_missing(&self.clips, &clips);
+        target.content =
+            Content::from_component_frame(prepared.initial_frame().clone(), meshes, textures)?;
+        target.prepared = prepared;
+        Ok(arrival)
+    }
+
+    /// Report a refused load and go on with the running scene from
+    /// `host_tick`.
+    pub(super) fn refuse_load(&mut self, message: String, host_tick: Option<u64>) {
+        let Some(runtime) = self.runtime.as_mut() else {
+            return;
+        };
+        runtime.refuse_scene_load(message);
+        if let Some(entry) = runtime.script_logs().last() {
+            super::emit_script_entries(
+                std::slice::from_ref(entry),
+                self.script_logs_to_stderr,
+                runtime,
+            );
+        }
+        // This host step ran no tick; the next one continues the runtime.
+        if let Some(host_tick) = host_tick {
+            self.host_tick_origin = host_tick.saturating_sub(runtime.tick());
+        }
+    }
+}

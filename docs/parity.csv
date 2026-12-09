@@ -28,13 +28,13 @@ Hierarchy,Delete an object and its children,Delete,Delete,common,done,
 Hierarchy,"Copy, cut and paste objects with their children",Copy and Paste,Copy and Paste,common,done,Also into another scene; guide scene.md
 Hierarchy,Select several objects with Ctrl and Shift,Multi-selection,Multi-selection,common,done,
 Hierarchy,Find objects by name,Hierarchy search,Outliner search,common,done,component_hierarchy_search.rs
-Hierarchy,Filter the list by component or type,Search by type (t:),Type filter,common,none,Search matches name and ID only
+Hierarchy,Filter the list by component or type,Search by type (t:),Type filter,common,done,t: and tag: tokens and a Type menu in the Hierarchy search (P5B-175); a type matches by prefix
 Hierarchy,See which row belongs to the object picked in the Scene view,Selection sync,Selection sync,common,done,
 Hierarchy,Tell object types apart by icon,Hierarchy icons,Outliner type icons,common,done,
 Hierarchy,Hide objects in the editor without disabling them,Scene visibility,Visibility toggle (eye),common,done,Hide in Viewport
 Hierarchy,Stop objects from being picked in the Scene view,Scene picking toggle,Lock Actor Movement,common,done,Lock Viewport Picking
 Hierarchy,Group the selected objects under a new parent,Create Empty Parent,Group (Ctrl+G),common,done,Group Selection
-Hierarchy,Expand or collapse a whole branch at once,Alt-click foldout,,common,none,One level per click or arrow key
+Hierarchy,Expand or collapse a whole branch at once,Alt-click foldout,,common,done,"Alt+click, Alt+Right and Alt+Left, Expand All and Collapse All (P5B-175); Alt+click was not driven"
 Hierarchy,See objects created while the game runs,Hierarchy in Play Mode,Outliner during PIE,common,partial,Runtime-loaded objects are not listed (follow-ups P5B-108)
 Hierarchy,Keep very large hierarchies responsive,,,advanced,partial,Rows are virtualized; large production scenes are listed as missing
 Hierarchy,Edit several scenes loaded side by side,Multi-Scene editing,Levels window (sublevels),advanced,none,
@@ -238,7 +238,7 @@ Scripting,Turn objects on and off from script,SetActive,SetActorHiddenInGame,com
 Scripting,Wait for a time or run timed sequences,Coroutines,SetTimer and Delay,common,done,"host.start_coroutine, wait, wait_frames"
 Scripting,Send events between scripts,UnityEvent and C# events,Event Dispatchers,common,done,"host.on, host.emit"
 Scripting,Call another script's functions or read its fields directly,GetComponent<T>(),Cast To and Interfaces,common,partial,Only events and host.globals; no handle to another script instance
-Scripting,Keep a manager and its data alive across scene loads,DontDestroyOnLoad,Game Instance,common,partial,host.globals keeps plain data; objects and coroutines belong to their scene
+Scripting,Keep a manager and its data alive across scene loads,DontDestroyOnLoad,Game Instance,common,partial,Kept objects restart their scripts; data crosses in host.globals or Game Variables (P5B-176)
 Scripting,Share code between scripts in modules,Shared C# classes,Blueprint Function Library,common,done,require of project modules; LUA-API.md
 Scripting,Use vector and rotation math helpers,Vector3 and Quaternion,FVector and FRotator,common,done,vec3 and euler libraries on plain tables; no operators or quaternion type (P5B-150)
 Scripting,Run code at frame rate or after other updates,"Update, FixedUpdate, LateUpdate",Tick Groups,common,partial,on_update runs on the fixed tick only
@@ -284,7 +284,7 @@ Animation,Let the clip move the character,Apply Root Motion,Root Motion,common,p
 Animation,Attach a prop to a bone,Child of bone Transform,Sockets,common,done,Bones are Hierarchy objects under the placed model
 Animation,Edit the state machine as a node graph,Animator window,Animation Blueprint graph,common,partial,States and transitions are Inspector lists; no graph view
 Animation,Reuse clips on characters with a different skeleton,Humanoid Avatar retargeting,IK Retargeter,common,none,
-Animation,Keyframe an object's properties into a reusable clip,Animation window,,common,partial,Timeline keys poses inside one scene; no reusable clip asset
+Animation,Keyframe an object's properties into a reusable clip,Animation window,,common,done,"Animation Clip files and an Animation Player, relative to the saved pose (P5B-172); eases only, no curves"
 Animation,Bend an arm or leg to reach a target,Two Bone IK Constraint,Two Bone IK node,common,done,P5B-109
 Animation,Plant feet on uneven ground,Foot IK,Foot Placement node,advanced,none,Follow-ups row P5B-109
 Animation,Turn the head toward a target,Multi-Aim Constraint,Look At node,advanced,none,Follow-ups row P5B-109
@@ -376,14 +376,14 @@ Scenes and game flow,Choose which scenes ship and which one opens first,Build Se
 Scenes and game flow,Load another scene from script,SceneManager.LoadScene,Open Level,common,done,host.load_scene
 Scenes and game flow,Restart the current scene,SceneManager.LoadScene,Open Level,common,done,host.reload_scene
 Scenes and game flow,Keep scores and other data across scene changes,Static fields or DontDestroyOnLoad,Game Instance,common,done,host.globals; plain data only
-Scenes and game flow,Keep chosen objects alive across a scene change,DontDestroyOnLoad,Seamless Travel actor list,common,none,Listed missing in follow-ups (P5B-108)
+Scenes and game flow,Keep chosen objects alive across a scene change,DontDestroyOnLoad,Seamless Travel actor list,common,partial,host.keep and Keep Across Scenes carry objects (P5B-176); their scripts restart and their sound stops
 Scenes and game flow,Pause the game while menus keep working,Time.timeScale = 0,Set Game Paused,common,done,host.ui.pause and host.set_time_scale
 Scenes and game flow,Slow down or speed up game time,Time.timeScale,Set Global Time Dilation,common,done,host.set_time_scale
 Scenes and game flow,Wait in real time while the game is paused,WaitForSecondsRealtime,Tick Even When Paused,common,done,Unscaled waits; host.unscaled_dt
 Scenes and game flow,Quit the game from a menu,Application.Quit,Quit Game,common,done,host.quit and host.ui.quit
 Scenes and game flow,Add another scene's objects to the running one,LoadSceneMode.Additive,Load Level Instance,common,done,host.load_additive; a part may hold a UI Canvas and a Timeline (P5B-108 and 157)
 Scenes and game flow,Unload an added scene,SceneManager.UnloadSceneAsync,Unload Stream Level,common,done,host.destroy on the part's root
-Scenes and game flow,Load a scene in the background behind a loading screen,SceneManager.LoadSceneAsync,Load Stream Level (async),common,none,No progress value or background load; plan row lists loading progress missing
+Scenes and game flow,Load a scene in the background behind a loading screen,SceneManager.LoadSceneAsync,Load Stream Level (async),common,none,The windowed player decodes the next scene off the main thread; no progress value or loading screen
 Scenes and game flow,Open and edit several scenes together in the editor,Multi-Scene Editing,Levels window sublevels,advanced,none,
 Scenes and game flow,Stream parts of a large world in and out by distance,,World Partition,advanced,none,Parts are packed with the scene that loads them (P5B-108)
 Scenes and game flow,Set game rules and the player class per level,,Game Mode,advanced,none,
@@ -475,7 +475,7 @@ Timeline and cinematics,Play character animation clips on a track,Animation Trac
 Timeline and cinematics,Fire events that scripts receive,Signal Track,Event Track,common,done,Events carry a number or text that on_animation_event receives (P5B-161)
 Timeline and cinematics,"Play, pause, stop and seek from script",PlayableDirector.Play,Level Sequence Player Play,common,done,Timeline API in LUA-API.md
 Timeline and cinematics,Loop a sequence or hold its last frame,Wrap Mode,Loop and When Finished,common,done,Loop flag; a one-shot stops on its last key
-Timeline and cinematics,Reuse one sequence in several scenes,Timeline asset,Level Sequence asset,common,none,Timeline is a component in the scene; follow-ups: reusable sequence assets
+Timeline and cinematics,Reuse one sequence in several scenes,Timeline asset,Level Sequence asset,common,none,A Timeline stays in its scene; an Animation Clip reuses one object's keyed motion only (P5B-172)
 Timeline and cinematics,Start a particle effect at a set time,Control Track,Niagara Track,advanced,none,
 Timeline and cinematics,Nest one sequence inside another,Control Track with a nested Timeline,Subsequence Track,advanced,none,
 Timeline and cinematics,Render a sequence to video,Recorder,Movie Render Queue,advanced,none,

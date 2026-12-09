@@ -36,6 +36,7 @@ enum ContextAction {
     CreateFolder(PathBuf),
     CreateScript(PathBuf, ScriptTemplate),
     CreateMaterial(PathBuf),
+    CreateAnimationClip(PathBuf),
     OpenScript { id: String, source: PathBuf },
     Rename(PathBuf),
     Move { id: String, source: PathBuf },
@@ -56,6 +57,10 @@ enum FileDialog {
         /// The parent material's asset ID, for Create Material Instance.
         instance_of: Option<String>,
     },
+    AnimationClip {
+        parent: PathBuf,
+        name: String,
+    },
     Folder {
         parent: PathBuf,
         name: String,
@@ -73,7 +78,7 @@ enum FileDialog {
 }
 
 const SEARCH: &str = "v23_asset_search";
-const ASSET_TYPES: [Text; 8] = [
+const ASSET_TYPES: [Text; 9] = [
     Text::Mesh,
     Text::AssetTypeTexture,
     Text::ComponentMaterial,
@@ -81,6 +86,7 @@ const ASSET_TYPES: [Text; 8] = [
     Text::ComponentScript,
     Text::Model,
     Text::Prefab,
+    Text::AnimationClip,
     Text::AssetImportSettings,
 ];
 
@@ -305,7 +311,12 @@ pub(in crate::scene_editor) struct Browser {
     pub(super) uses_reveal: Option<(PathBuf, String)>,
     /// The selected texture's Build Format and Build Size.
     pub(super) texture_cost: Option<super::component_texture_settings::CostCache>,
+    /// Animation Clip files as (asset ID, file), listed as rows.
+    clips: Vec<(String, String)>,
 }
+
+/// The row kind of an Animation Clip file.
+pub(super) const ANIMATION_CLIP_KIND: &str = "Animation Clip";
 
 impl Default for Browser {
     fn default() -> Self {
@@ -342,11 +353,20 @@ impl Default for Browser {
             project_uses: None,
             uses_reveal: None,
             texture_cost: None,
+            clips: Vec::new(),
         }
     }
 }
 
 impl Browser {
+    /// Take the clip files of the next refresh.
+    pub(super) fn set_clips(&mut self, clips: &[rot_assets::AnimationClipFile]) {
+        self.clips = clips
+            .iter()
+            .map(|clip| (clip.id.clone(), clip.source.clone()))
+            .collect();
+    }
+
     /// The asset ID of the row for `source`, if one is listed.
     pub(super) fn row_id_for(&self, source: &str) -> Option<String> {
         self.rows
@@ -410,6 +430,16 @@ impl Browser {
             parent,
             name: String::new(),
             instance_of: None,
+        });
+    }
+
+    /// Create → Animation Clip: a name dialog for an empty clip file.
+    #[cfg(target_os = "linux")]
+    pub(super) fn open_new_animation_clip(&mut self, parent: PathBuf) {
+        self.open = true;
+        self.start_file_dialog(FileDialog::AnimationClip {
+            parent,
+            name: String::new(),
         });
     }
 
@@ -590,6 +620,7 @@ impl Browser {
                 enum NameFormat {
                     Script(PathBuf, ScriptTemplate),
                     Material(PathBuf),
+                    AnimationClip(PathBuf),
                 }
                 let name_format = match &dialog {
                     FileDialog::Script {
@@ -597,6 +628,9 @@ impl Browser {
                     } => Some(NameFormat::Script(parent.clone(), *template)),
                     FileDialog::Material { parent, .. } => {
                         Some(NameFormat::Material(parent.clone()))
+                    }
+                    FileDialog::AnimationClip { parent, .. } => {
+                        Some(NameFormat::AnimationClip(parent.clone()))
                     }
                     _ => None,
                 };
@@ -620,6 +654,11 @@ impl Browser {
                         } else {
                             Text::AssetCreateMaterial.plain()
                         },
+                        Text::ComponentCreate.plain(),
+                        Some(name),
+                    ),
+                    FileDialog::AnimationClip { name, .. } => (
+                        Text::AssetCreateAnimationClip.plain(),
                         Text::ComponentCreate.plain(),
                         Some(name),
                     ),
@@ -660,6 +699,21 @@ impl Browser {
                     let valid = match name_format {
                         Some(NameFormat::Script(parent, template)) => {
                             match script_filename(name, template) {
+                                Ok(filename) => {
+                                    ui.label(parent.join(filename).display().to_string());
+                                    true
+                                }
+                                Err(error) => {
+                                    if !name.trim().is_empty() {
+                                        ui.colored_label(ui.visuals().error_fg_color, error);
+                                    }
+                                    false
+                                }
+                            }
+                        }
+                        Some(NameFormat::AnimationClip(parent)) => {
+                            match crate::scene_editor::project_assets::animation_clip_filename(name)
+                            {
                                 Ok(filename) => {
                                     ui.label(parent.join(filename).display().to_string());
                                     true
@@ -741,6 +795,10 @@ impl Browser {
                 name,
                 instance_of: None,
             } => FileAction::CreateMaterial {
+                parent,
+                name: name.trim().to_owned(),
+            },
+            FileDialog::AnimationClip { parent, name } => FileAction::CreateAnimationClip {
                 parent,
                 name: name.trim().to_owned(),
             },
@@ -889,6 +947,9 @@ impl Browser {
             }
             row
         }));
+        self.rows.extend(self.clips.iter().map(|(id, source)| {
+            AssetRow::new(id, source, ANIMATION_CLIP_KIND, AssetStatus::Ready)
+        }));
         drop(previous_rows);
         self.issues.clear();
         for issue in issues {
@@ -997,7 +1058,9 @@ impl Browser {
                 if represented {
                     return None;
                 }
-                let kind = if source.ends_with(rot_assets::MATERIAL_EXTENSION) {
+                let kind = if source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION) {
+                    ANIMATION_CLIP_KIND
+                } else if source.ends_with(rot_assets::MATERIAL_EXTENSION) {
                     "Material"
                 } else if rot_assets::TextureSourceFormat::from_path(Path::new(source)).is_some() {
                     "Texture"
@@ -1357,6 +1420,18 @@ impl Browser {
                                     {
                                         self.context_action =
                                             Some(ContextAction::CreateMaterial(folder.clone()));
+                                        ui.close();
+                                    }
+                                    if ui
+                                        .add_enabled(
+                                            folder.starts_with("Assets"),
+                                            egui::Button::new(Text::AssetNewAnimationClip.plain()),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.context_action = Some(
+                                            ContextAction::CreateAnimationClip(folder.clone()),
+                                        );
                                         ui.close();
                                     }
                                     if ui.button(Text::AssetShowInFileManager.plain()).clicked() {
@@ -1724,6 +1799,7 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
         && (row.registered
             || row.model
             || row.source.ends_with(rot_assets::MATERIAL_EXTENSION)
+            || row.source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
             || row.source.ends_with(".prefab"));
     let action = if row.source_restore == Some(SourceRestore::Candidate)
         && ui.button(Text::AssetRestoreMissingSource.plain()).clicked()
@@ -2059,6 +2135,10 @@ impl ComponentWorkspace {
             }
             Some(ContextAction::CreateMaterial(parent)) => {
                 self.asset_browser.open_new_material(parent);
+                ctx.request_repaint();
+            }
+            Some(ContextAction::CreateAnimationClip(parent)) => {
+                self.asset_browser.open_new_animation_clip(parent);
                 ctx.request_repaint();
             }
             Some(ContextAction::OpenScript { id, source }) => {

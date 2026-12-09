@@ -15,6 +15,17 @@ Walks a Nav Agent between tagged places and switches what it does by rules, with
 | Entry State | `entry` | ID | ID of the initial state. | `"idle"` |
 | Add State, Name, Action, Target Tag, Transitions, Add Transition, Next State, Condition, Seconds, Distance | `states` | array | 1..256 states {id,name,action,transitions}. Actions {type:wait} or {type:move_to,tag}. Up to 1024 ordered transitions {target,condition}. Conditions {type:arrived}, {type:unreachable}, {type:after,seconds}, {type:target_within,tag,distance} or {type:target_outside,tag,distance}. Time and distance must be finite and nonnegative. Requires a Nav Agent on the same object. | `[{"action":{"type":"wait"},"id":"idle","name":"Idle"}]` |
 
+## Animation Player
+
+Plays an Animation Clip file on this object, moving it from its own saved pose. Inspector header: **Animation Player**. Catalog type: `animation_player`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Clip | `clip` | string | Asset ID of an Animation Clip file (Assets/<name>.anim.json; project_animation_clip_create makes one). Empty plays nothing. The clip moves this object from its saved pose: position and rotation added, scale multiplied; a number no key changes is never written, so a script may set it. Property tracks bind the first component of their kind on this object. | `""` |
+| Play On Start | `play_on_start` | boolean | Start playing when Play starts. | `true` |
+| Loop | `looping` | boolean | Wrap to the start at the end instead of holding the last pose. | `true` |
+| Speed | `speed` | number | Seconds of clip per second of game time. 0..100. Scripts use the AnimationPlayer handle. | `1.0` |
+
 ## Animator
 
 Plays the clips of a placed model, with an optional state machine, layers and root motion. Inspector header: **Animator**. Catalog type: `animator`.
@@ -218,6 +229,12 @@ Connects a Rigid Body to another body or to a point in the world. Inspector head
 | Damping (when Joint Type is Spring) | `damping` | number | 0..1000000 | `1` |
 | Collide Connected | `collide_connected` | boolean | true allows the connected bodies to collide | `false` |
 | Motor, Target Velocity, Max Force (when Joint Type is Hinge or Slider) | `motor` | object or null | {target_velocity, max_force} drives a hinge (radians per second, torque) or slider (units per second, force). A positive velocity turns or moves the owning object the positive way about or along the axis. Velocity -10000..10000; max force 0..1000000000. Scripts change it with the Joint handle's set_motor_velocity. | None |
+
+## Keep Across Scenes
+
+Carries this object and its children into the next scene a script loads. Inspector header: **Keep Across Scenes**. Catalog type: `keep_across_scenes`.
+
+It has no settings.
 
 ## Layout Group
 

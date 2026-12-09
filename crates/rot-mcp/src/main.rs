@@ -1,4 +1,5 @@
 //! Narrow MCP 2025-06-18 stdio profile. See the crate README for limits.
+mod animation_clip_tools;
 mod animation_tools;
 mod asset_reveal_tools;
 mod behavior_tools;
@@ -745,6 +746,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if localization_tools::supported(name) {
         return localization_tools::valid(name, arguments);
     }
+    if animation_clip_tools::supported(name) {
+        return animation_clip_tools::valid(name, arguments);
+    }
     if music_tools::supported(name) {
         return music_tools::valid(name, arguments);
     }
@@ -1489,7 +1493,7 @@ fn tools() -> Value {
         }
         if name == "scene_inspect" {
             properties.insert("screen_color".into(), json!({"const":true}));
-            properties.insert("search".into(), json!({"type":"string","description":"v23 name or ID substring, case-insensitive."}));
+            properties.insert("search".into(), json!({"type":"string","description":"v23 name or ID substring, case-insensitive; t:<type> and tag:<tag> filter."}));
             properties.insert("expected_session_token".into(), json!({"type":"string"}));
             properties.insert("expected_revision".into(), decimal.clone());
         }
@@ -1671,6 +1675,7 @@ fn tools() -> Value {
     tools.extend(hud_tools::list());
     tools.extend(player_view_tools::list());
     tools.extend(localization_tools::list());
+    tools.extend(animation_clip_tools::list());
     tools.extend(sorting_layer_tools::list());
     tools.extend(game_variable_tools::list());
     tools.extend(animation_tools::list());
@@ -3615,6 +3620,9 @@ mod tests {
                 "scene_player_view_set",
                 "project_localization_inspect",
                 "project_localization_edit",
+                "project_animation_clip_inspect",
+                "project_animation_clip_create",
+                "project_animation_clip_edit",
                 "project_sorting_layers_set",
                 "project_game_variables_set",
                 "scene_animation_set",

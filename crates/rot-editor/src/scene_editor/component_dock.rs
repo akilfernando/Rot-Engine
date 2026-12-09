@@ -1584,7 +1584,11 @@ impl ComponentWorkspace {
                             let disclosure = hierarchy_disclosure(ui, &object.name, collapsed);
                             if disclosure.clicked() {
                                 disclosure.request_focus();
-                                toggle = Some(index);
+                                // Alt+click opens or closes the whole branch.
+                                let alt = ui.input(|input| {
+                                    release_modifiers(input).unwrap_or(input.modifiers).alt
+                                });
+                                toggle = Some((index, alt.then_some(!collapsed)));
                             }
                             disclosure.has_focus().then_some(disclosure.id)
                         } else {
@@ -1698,12 +1702,19 @@ impl ComponentWorkspace {
                             .and_then(|id| hierarchy_key(ui, id));
                         if let Some((key, modifiers)) = tree_key {
                             let target = match key {
+                                egui::Key::ArrowLeft | egui::Key::ArrowRight if modifiers.alt => {
+                                    if has_children {
+                                        let close = key == egui::Key::ArrowLeft;
+                                        toggle = Some((index, Some(close)));
+                                    }
+                                    None
+                                }
                                 egui::Key::ArrowLeft if has_children && !collapsed => {
-                                    toggle = Some(index);
+                                    toggle = Some((index, None));
                                     None
                                 }
                                 egui::Key::ArrowRight if collapsed => {
-                                    toggle = Some(index);
+                                    toggle = Some((index, None));
                                     None
                                 }
                                 egui::Key::ArrowLeft => self.parents[index]
@@ -1744,16 +1755,7 @@ impl ComponentWorkspace {
                             clipboard_focus = Some(response.id);
                             selection_focus = Some((index, false));
                             let (pointer_modifiers, modifiers) = ui.input(|input| {
-                                let pointer_modifiers =
-                                    input.events.iter().rev().find_map(|event| match event {
-                                        egui::Event::PointerButton {
-                                            button: egui::PointerButton::Primary,
-                                            pressed: false,
-                                            modifiers,
-                                            ..
-                                        } => Some(*modifiers),
-                                        _ => None,
-                                    });
+                                let pointer_modifiers = release_modifiers(input);
                                 (
                                     pointer_modifiers,
                                     pointer_modifiers.unwrap_or(input.modifiers),
@@ -1793,6 +1795,26 @@ impl ComponentWorkspace {
                                 self.isolating(),
                             ) {
                                 isolate = Some(None);
+                            }
+                            ui.separator();
+                            for (text, key, close) in [
+                                (Text::HierarchyExpandBranch, egui::Key::ArrowRight, false),
+                                (Text::HierarchyCollapseBranch, egui::Key::ArrowLeft, true),
+                            ] {
+                                let keys = ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(
+                                    egui::Modifiers::ALT,
+                                    key,
+                                ));
+                                if ui
+                                    .add_enabled(
+                                        has_children,
+                                        egui::Button::new(text.plain()).shortcut_text(keys),
+                                    )
+                                    .clicked()
+                                {
+                                    toggle = Some((index, Some(close)));
+                                    ui.close();
+                                }
                             }
                             ui.separator();
                             if action_menu_item(
@@ -1912,8 +1934,11 @@ impl ComponentWorkspace {
         if let Some(index) = rename {
             self.begin_hierarchy_rename(index, false);
             ui.ctx().request_repaint();
-        } else if let Some(index) = toggle {
-            self.toggle_disclosure(index);
+        } else if let Some((index, branch)) = toggle {
+            match branch {
+                Some(collapsed) => self.set_branch_collapsed(index, collapsed),
+                None => self.toggle_disclosure(index),
+            }
             ui.ctx().request_repaint();
         } else if let Some((asset, parent)) = placed.filter(|_| !blocked) {
             self.place_asset(&asset, parent);
@@ -2359,6 +2384,7 @@ impl ComponentWorkspace {
                                     animation_preview,
                                     allow_animation_preview: allow_inspector_actions && !blocked,
                                     probe,
+                                    animation_clips: &self.animation_clip_files,
 
                                     reveal: self
                                         .asset_use_reveal
@@ -2429,6 +2455,15 @@ impl ComponentWorkspace {
                                 let owner = self.draft.as_ref().expect("selected draft").id.clone();
                                 self.apply_animation_preview_ui(&owner, edit);
                             }
+                            if let Some((clip, value)) = edits.animation_clip {
+                                if let Err(error) = self.edit_animation_clip(&clip, &value) {
+                                    self.console.push(
+                                        crate::console::Level::Warning,
+                                        "Animation",
+                                        error.to_string(),
+                                    );
+                                }
+                            }
                             if let Some(id) = edits.collider_fit {
                                 self.begin_collider_fit(id);
                             }
@@ -2497,6 +2532,19 @@ impl ComponentWorkspace {
             self.rebuild_draft();
         }
     }
+}
+
+/// The modifiers held when the primary button was released this frame.
+fn release_modifiers(input: &egui::InputState) -> Option<egui::Modifiers> {
+    input.events.iter().rev().find_map(|event| match event {
+        egui::Event::PointerButton {
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers,
+            ..
+        } => Some(*modifiers),
+        _ => None,
+    })
 }
 
 #[cfg(test)]

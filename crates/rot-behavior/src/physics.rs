@@ -1516,38 +1516,15 @@ impl PhysicsState {
         };
         if let Some(prev) = previous {
             next.adopt_joint_motors(prev);
-            for slot in &next.body_slots {
-                if slot.body_type == RigidBodyType::Static {
-                    continue;
-                }
-                if let Some((linvel, angvel)) = prev.component_velocities(&slot.component_id) {
-                    if let Some(body) = next.world.bodies.get_mut(slot.handle) {
-                        let axes = body.locked_axes();
-                        body.set_linvel(
-                            super::physics_lock::mask_linear(
-                                axes,
-                                Vector::new(
-                                    f64::from(linvel[0]),
-                                    f64::from(linvel[1]),
-                                    f64::from(linvel[2]),
-                                ),
-                            ),
-                            false,
-                        );
-                        body.set_angvel(
-                            super::physics_lock::mask_angular(
-                                axes,
-                                Vector::new(
-                                    f64::from(angvel[0]),
-                                    f64::from(angvel[1]),
-                                    f64::from(angvel[2]),
-                                ),
-                            ),
-                            false,
-                        );
-                    }
-                }
-            }
+            let velocities: BTreeMap<String, ([f32; 3], [f32; 3])> = next
+                .body_slots
+                .iter()
+                .filter_map(|slot| {
+                    prev.component_velocities(&slot.component_id)
+                        .map(|velocity| (slot.component_id.clone(), velocity))
+                })
+                .collect();
+            next.set_component_velocities(&velocities);
             for slot in &mut next.cc_slots {
                 if let Some(&prev_idx) = prev.component_to_cc.get(&slot.component_id) {
                     slot.grounded = prev.cc_slots[prev_idx].grounded;
@@ -1561,6 +1538,36 @@ impl PhysicsState {
             next.retain_allowed_events(scene, layers);
         }
         Ok(Some(next))
+    }
+
+    /// Give moving bodies these velocities, by Rigid Body component ID,
+    /// within their locked axes. Static bodies and unknown IDs are skipped.
+    pub(crate) fn set_component_velocities(
+        &mut self,
+        velocities: &BTreeMap<String, ([f32; 3], [f32; 3])>,
+    ) {
+        for slot in &self.body_slots {
+            if slot.body_type == RigidBodyType::Static {
+                continue;
+            }
+            let Some((linvel, angvel)) = velocities.get(&slot.component_id) else {
+                continue;
+            };
+            let Some(body) = self.world.bodies.get_mut(slot.handle) else {
+                continue;
+            };
+            let axes = body.locked_axes();
+            let vector =
+                |v: &[f32; 3]| Vector::new(f64::from(v[0]), f64::from(v[1]), f64::from(v[2]));
+            body.set_linvel(
+                super::physics_lock::mask_linear(axes, vector(linvel)),
+                false,
+            );
+            body.set_angvel(
+                super::physics_lock::mask_angular(axes, vector(angvel)),
+                false,
+            );
+        }
     }
 
     pub(crate) fn component_velocities(&self, component_id: &str) -> Option<([f32; 3], [f32; 3])> {
@@ -2361,6 +2368,7 @@ pub(crate) mod tests {
             sources: BTreeMap::new(),
             script_files: BTreeMap::new(),
             script_modules: BTreeMap::new(),
+            animation_clips: BTreeMap::new(),
             actions: ActionMap::new(),
             hud: Default::default(),
             gameplay_camera: None,

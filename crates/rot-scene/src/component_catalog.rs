@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 pub const COMPONENT_TYPES: &[&str] = &[
     "ai_controller",
+    "animation_player",
     "animator",
     "audio_listener",
     "audio_reverb_zone",
@@ -15,6 +16,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "decal",
     "foliage",
     "joint",
+    "keep_across_scenes",
     "light",
     "light_probe",
     "line_renderer",
@@ -208,6 +210,18 @@ fn nav_obstacle_entry() -> Value {
     })
 }
 
+/// The Animation Player. Kept apart so the catalog's other entries stay as
+/// they were.
+fn animation_player_entry() -> Value {
+    let player = crate::animation_clip::AnimationPlayer::default();
+    json!({
+        "clip": optional("string", "", "Asset ID of an Animation Clip file (Assets/<name>.anim.json; project_animation_clip_create makes one). Empty plays nothing. The clip moves this object from its saved pose: position and rotation added, scale multiplied; a number no key changes is never written, so a script may set it. Property tracks bind the first component of their kind on this object."),
+        "play_on_start": optional("boolean", player.play_on_start, "Start playing when Play starts."),
+        "looping": optional("boolean", player.looping, "Wrap to the start at the end instead of holding the last pose."),
+        "speed": optional("number", player.speed, "Seconds of clip per second of game time. 0..100. Scripts use the AnimationPlayer handle.")
+    })
+}
+
 /// The Timeline's keyed component fields. Kept apart so the catalog's other
 /// entries stay as they were.
 fn property_tracks_entry() -> Value {
@@ -233,6 +247,7 @@ pub fn catalog() -> Value {
     let field = crate::game_ui::UiInputField::default();
     let mut catalog = json!({
         "audio_listener": {},
+        "keep_across_scenes": {},
         "audio_source": {
             "clip": optional("ID or null", Value::Null, "Ready sound asset ID. Use expected_asset_revision to assign."),
             "bus": optional("ID", crate::audio_mixer::SFX_BUS, "Stable project audio bus ID. Missing buses route to Master."),
@@ -620,6 +635,7 @@ pub fn catalog() -> Value {
     catalog["audio_reverb_zone"] = audio_reverb_zone_entry();
     catalog["post_process_volume"] = post_process_volume_entry();
     catalog["nav_obstacle"] = nav_obstacle_entry();
+    catalog["animation_player"] = animation_player_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
         fields["id"] = required(
             "ID",
@@ -692,6 +708,7 @@ mod tests {
             Component::ReflectionProbe(_) => "reflection_probe",
             Component::LightProbe(_) => "light_probe",
             Component::AudioListener => "audio_listener",
+            Component::KeepAcrossScenes => "keep_across_scenes",
             Component::AudioSource(_) => "audio_source",
             Component::Animator { .. } => "animator",
             Component::Camera { .. } => "camera",
@@ -724,6 +741,7 @@ mod tests {
             Component::UiLayout(_) => "ui_layout",
             Component::AudioReverbZone(_) => "audio_reverb_zone",
             Component::PostProcessVolume(_) => "post_process_volume",
+            Component::AnimationPlayer(_) => "animation_player",
         };
         ComponentInstance {
             id: id.into(),
@@ -761,6 +779,7 @@ mod tests {
         let kinds = [
             ai,
             Component::AudioListener,
+            Component::KeepAcrossScenes,
             Component::AudioSource(crate::component_audio::AudioSource {
                 clip: Some("sound".into()),
                 bus: crate::audio_mixer::MUSIC_BUS.into(),
@@ -930,6 +949,12 @@ mod tests {
                 weight: 0.5,
                 priority: 7,
                 overrides: serde_json::from_value(json!({"grading": {"saturation": 0.2}})).unwrap(),
+            }),
+            Component::AnimationPlayer(crate::animation_clip::AnimationPlayer {
+                clip: "clip-spin".into(),
+                play_on_start: false,
+                looping: false,
+                speed: 2.0,
             }),
             Component::UiCanvas(Default::default()),
             Component::UiRect(crate::game_ui::UiRect {

@@ -284,6 +284,57 @@ mod tests {
     use rot_scene::{BehaviorBinding, BindingTarget, Scene, Session};
 
     #[test]
+    fn play_bakes_the_clips_its_animation_players_name_and_skips_a_missing_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let assets_dir = dir.path().join("Assets/Motion");
+        std::fs::create_dir_all(&assets_dir).unwrap();
+        let bob = r#"{"duration": 2.0, "keys": [{"time": 0.0}, {"time": 1.0, "translation": [0.0, 1.0, 0.0]}]}"#;
+        std::fs::write(assets_dir.join("Bob.anim.json"), bob).unwrap();
+        std::fs::write(assets_dir.join("Unused.anim.json"), "{}").unwrap();
+        let store = AssetStore::open(dir.path()).unwrap();
+        let (files, issues) = store.read_project_animation_clips();
+        assert!(issues.is_empty(), "{issues:?}");
+        let bob_id = files
+            .iter()
+            .find(|file| file.source.ends_with("Bob.anim.json"))
+            .unwrap()
+            .id
+            .clone();
+
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        for (object, clip) in scene.objects.iter_mut().zip([bob_id.as_str(), "clip-gone"]) {
+            object.components.push(ComponentInstance {
+                id: format!("{}-player", object.id),
+                enabled: true,
+                kind: Component::AnimationPlayer(rot_scene::animation_clip::AnimationPlayer {
+                    clip: clip.into(),
+                    ..Default::default()
+                }),
+            });
+        }
+        scene.validate().unwrap();
+        // The saved scene names clips by ID and holds none.
+        assert!(scene.animation_clips.is_empty());
+        let (baked, _) = resolved_for_play(&scene, Some(&store)).unwrap();
+        let baked = baked.expect("a scene with a clip is resolved for Play");
+        assert_eq!(
+            baked.animation_clips.keys().collect::<Vec<_>>(),
+            [&bob_id],
+            "only the clip a player names, and not the missing one"
+        );
+        assert_eq!(baked.animation_clips[&bob_id].keys.len(), 2);
+        baked.validate().unwrap();
+        // A changed clip file changes what Play gets.
+        std::fs::write(
+            assets_dir.join("Bob.anim.json"),
+            r#"{"duration": 3.0, "keys": [{"time": 0.0}]}"#,
+        )
+        .unwrap();
+        let (baked, _) = resolved_for_play(&scene, Some(&store)).unwrap();
+        assert_eq!(baked.unwrap().animation_clips[&bob_id].duration, 3.0);
+    }
+
+    #[test]
     fn file_script_cues_are_independent_and_bake_into_the_sound_closure() {
         use rot_scene::input::{ActionFrame, ActionValue, ButtonState};
         use rot_scene::{PropertyValue, SoundRef};

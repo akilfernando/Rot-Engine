@@ -33,6 +33,7 @@ fn history_edit_label(op: &str) -> Text {
         "scene_mesh" | "scene_primitive" => Text::ComponentGeometry,
         "scene_display_set" => Text::SceneDisplay,
         "project_localization_edit" => Text::LocalizationPage,
+        "project_animation_clip_edit" => Text::AnimationClip,
         "project_sorting_layers_set" => Text::SortingLayers,
         "project_game_variables_set" => Text::GameVariablesPage,
         "scene_material_set" | "scene_material_assign" | "scene_material_copy" => {
@@ -138,6 +139,8 @@ impl ComponentWorkspace {
             "script_debugger_inspect" | "script_debugger_breakpoint" | "script_debugger_resume"
         ) {
             self.ai_debugger(token, op, args)
+        } else if super::component_animation_clip_mcp::supported(op) {
+            self.animation_clip_command(token, op, args)
         } else if matches!(
             op,
             "behavior_runtime_inspect"
@@ -2909,8 +2912,10 @@ fn component_type(component: &Component) -> &'static str {
         Component::Skin { .. } => "skin",
         Component::AudioSource(_) => "audio_source",
         Component::AudioListener => "audio_listener",
+        Component::KeepAcrossScenes => "keep_across_scenes",
         Component::AudioReverbZone(_) => "audio_reverb_zone",
         Component::PostProcessVolume(_) => "post_process_volume",
+        Component::AnimationPlayer(_) => "animation_player",
         Component::ParticleSystem(_) => "particle_system",
         Component::SpriteRenderer(_) => "sprite_renderer",
         Component::Tilemap(_) => "tilemap",
