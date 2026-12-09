@@ -2555,6 +2555,8 @@ mod input_host_tests;
 #[cfg(test)]
 mod joint_motor_tests;
 #[cfg(test)]
+mod kept_carry_tests;
+#[cfg(test)]
 mod kept_tests;
 #[cfg(test)]
 mod kinematic_tests;

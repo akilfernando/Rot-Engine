@@ -121,38 +121,3 @@ fn keep_warns_at_the_call_about_a_reference_that_would_stay_behind() {
     let error = runtime.kept_objects().unwrap_err();
     assert!(error.contains("\"keeper\" refers to \"door\""), "{error}");
 }
-
-#[allow(dead_code)]
-fn load(
-    runtime: &mut Runtime,
-    destination: &ComponentScene,
-    file: &str,
-) -> Result<(Engine, Runtime), String> {
-    assert_eq!(
-        runtime.take_scene_request(),
-        Some(SceneRequest::Load(file.into()))
-    );
-    let mut scene = destination.clone();
-    let arrival = runtime.carry_kept_into(&mut scene)?;
-    let mut engine = Engine::new(Limits::default()).unwrap();
-    let next = engine
-        .reset_component_with_session(
-            &scene,
-            0,
-            false,
-            runtime.scene_session_for(file.into()).with_kept(arrival),
-        )
-        .map_err(|error| error.message)?;
-    Ok((engine, next))
-}
-
-#[allow(dead_code)]
-fn two_scene_session(a: &ComponentScene, b: &ComponentScene) -> SceneSession {
-    SceneSession::new(
-        vec![
-            ("a.scene.json".into(), a.id.clone()),
-            ("b.scene.json".into(), b.id.clone()),
-        ],
-        "a.scene.json".into(),
-    )
-}

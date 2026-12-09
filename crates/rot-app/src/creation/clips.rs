@@ -78,6 +78,28 @@ impl LoadedClips {
     pub fn get(&self, id: &str) -> Option<&Arc<Clip>> {
         self.entries.get(id).map(|entry| &entry.clip)
     }
+
+    /// Share the clips `ids` names that this load lacks from `previous`,
+    /// such as the clips objects kept across a scene change play.
+    pub fn adopt_missing<'a>(
+        &mut self,
+        previous: &LoadedClips,
+        ids: impl IntoIterator<Item = &'a String>,
+    ) {
+        for id in ids {
+            if self.entries.contains_key(id) {
+                continue;
+            }
+            if let Some(entry) = previous.entries.get(id) {
+                self.cost.decoded_bytes = self
+                    .cost
+                    .decoded_bytes
+                    .saturating_add(entry.clip.heap_bytes() as u64);
+                self.cost.reused += 1;
+                self.entries.insert(id.clone(), entry.clone());
+            }
+        }
+    }
 }
 
 /// Clips decoded elsewhere, such as from the editor's model catalog. They have

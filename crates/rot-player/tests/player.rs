@@ -687,6 +687,87 @@ fn packaged_script_load_reload_and_quit_keep_committed_session() {
 }
 
 #[test]
+fn a_built_two_scene_run_carries_a_kept_object() {
+    use rot_app::creation::{BuildScene, SceneCatalog, SCENE_CATALOG_NAME};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let target = root.join("scenes/1");
+    fs::create_dir_all(&target).unwrap();
+    write_empty_package(root, "source");
+    write_empty_package(&target, "destination");
+    write_scene_script(
+        root,
+        r#"local ticks = 0
+        return {on_update=function(o,p,dt,h)
+            ticks = ticks + 1
+            if ticks == 1 then
+                h.keep(h.find("badge"))
+                local badge = h.find("badge")
+                local pose = badge.transform
+                pose.translation = {4,5,6}
+                badge:set_transform(pose)
+            else
+                h.load_scene("level-two")
+            end
+        end}"#,
+    );
+    let path = root.join("scene.json");
+    let mut document: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    document["scene"]["objects"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "id":"badge", "name":"Badge", "enabled":true, "transform": Transform::default(),
+            "components":[]
+        }));
+    fs::write(&path, serde_json::to_vec(&document).unwrap()).unwrap();
+    write_scene_script(
+        &target,
+        r#"return {on_start=function(o,p,h)
+            local badge = h.find("badge")
+            h.log(string.format("badge %s kept %s at %g",
+                tostring(badge ~= nil), tostring(badge and h.is_kept(badge)),
+                badge and badge.transform.translation[2] or -1))
+            h.quit()
+        end}"#,
+    );
+    let catalog = SceneCatalog::new(vec![
+        BuildScene {
+            scene_id: "source".into(),
+            file: "title.scene.json".into(),
+            manifest: "app.json".into(),
+        },
+        BuildScene {
+            scene_id: "destination".into(),
+            file: "level-two.scene.json".into(),
+            manifest: "scenes/1/app.json".into(),
+        },
+    ])
+    .unwrap();
+    fs::write(
+        root.join(SCENE_CATALOG_NAME),
+        serde_json::to_vec(&catalog).unwrap(),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rot-player"))
+        .arg("--creation")
+        .arg(root.join("app.json"))
+        .args(["--headless", "--ticks", "20"])
+        .output()
+        .unwrap();
+    let logs = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{logs}");
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["scene_id"], "destination");
+    assert_eq!(
+        logs.matches("[Script][controller] badge true kept true at 5")
+            .count(),
+        1,
+        "{logs}"
+    );
+}
+
+#[test]
 fn a_headless_replay_that_outlasts_the_game_still_reports() {
     // The game reaches its goal on its third tick and then pauses in its
     // Game UI or quits; the replay supplies frames past that point.

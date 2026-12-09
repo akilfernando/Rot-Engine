@@ -36,6 +36,7 @@ mod decal_sample_tests;
 mod hud_controls;
 #[cfg(test)]
 mod input_modes_sample_tests;
+mod kept;
 #[cfg(test)]
 mod lens_sample_tests;
 #[cfg(test)]
@@ -197,6 +198,9 @@ pub struct PlayerApp {
     /// The queued or prepared load is one the session's host chose
     /// (`host.net.load_scene`): the destination keeps this driver.
     net_load: bool,
+    /// Objects the running scene keeps, taken when its load was queued and
+    /// merged into the destination once it is prepared.
+    pending_kept: Option<Arc<rot_behavior::KeptObjects>>,
 }
 
 impl PlayerApp {
@@ -283,6 +287,7 @@ impl PlayerApp {
             net: None,
             net_polled: false,
             net_load: false,
+            pending_kept: None,
         })
     }
 
@@ -494,9 +499,19 @@ impl PlayerApp {
 
     fn commit_start_transition(
         &mut self,
-        target: StartTarget,
+        mut target: StartTarget,
         host_tick: u64,
     ) -> Result<(), String> {
+        let kept = match self.pending_kept.take() {
+            Some(kept) => match self.carry_kept(&kept, &mut target) {
+                Ok(arrival) => Some(arrival),
+                Err(refusal) => {
+                    self.refuse_load(refusal, Some(host_tick));
+                    return Ok(());
+                }
+            },
+            None => None,
+        };
         let next_epoch = self
             .run_epoch
             .checked_add(1)
@@ -531,7 +546,7 @@ impl PlayerApp {
             if carried.is_some() {
                 r.net_scene_session_for(file)
             } else {
-                r.scene_session_for(file)
+                r.scene_session_for(file).with_kept(kept)
             }
         });
         candidate.script_logs_to_stderr = self.script_logs_to_stderr;
@@ -638,6 +653,18 @@ impl PlayerApp {
                             .then(|| (root.clone(), Destination::Startup(route.clone())))
                     })
                     .ok_or_else(|| format!("Missing packaged scene {file:?}"))?;
+                // A load the network session's host chose keeps nothing.
+                self.pending_kept = None;
+                if !self.net_load {
+                    match self.runtime.as_ref().map(Runtime::kept_objects) {
+                        Some(Err(refusal)) => {
+                            self.refuse_load(refusal, None);
+                            return Ok(false);
+                        }
+                        Some(Ok(kept)) => self.pending_kept = kept,
+                        None => {}
+                    }
+                }
                 self.live_step_committed();
                 if let Err(error) =
                     self.prepare_destination(destination.0, destination.1, host_tick)
@@ -1192,6 +1219,7 @@ impl Application for PlayerApp {
         self.host_tick_origin = 0;
         self.scene_switch_pending_presentation = false;
         self.pending_start = None;
+        self.pending_kept = None;
         self.audio.stop();
         self.cancel_action_input();
         self.cancel_hud_input();
