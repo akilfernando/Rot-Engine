@@ -334,6 +334,15 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(run.call_count, 1)
         self.assertEqual(run.call_args.args[0][1:4], ["test", "-p", "rot-render"])
 
+    def test_gpu_timing_mode_selects_only_the_release_frame_budget(self):
+        name = "phase3b_exit_probe::phase3b_interior_frame_budget"
+        with contextlib.redirect_stdout(io.StringIO()), patch.object(check, "cargo_binary", return_value="cargo"), patch.object(check.subprocess, "run") as run:
+            self.assertEqual(check.main(["--gpu-timing"]), 0)
+        command = run.call_args.args[0]
+        self.assertEqual(command[:7], ["cargo", "test", "--release", "-p", "rot-render", "--lib", "--locked"])
+        self.assertEqual(command[7:], ["--", name, "--exact", "--ignored", "--nocapture", "--test-threads=1"])
+        self.assertNotIn(name.split("::")[-1], check.gpu_command())
+
     def test_commands_include_doc_tests_and_fail_fast(self):
         plan = check.Plan("packages", "fixture", ("rot-cli",))
         commands = check.commands(plan)

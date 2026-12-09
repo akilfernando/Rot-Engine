@@ -259,6 +259,16 @@ bytes under the 15,000-byte cap. That trial left follow-ups for direct
 animation command advertising, operation-specific component fields and tile
 arguments. [Tool discovery trial and counts](https://github.com/akilfernando/Rot-Engine/pull/115)
 
+The catalog byte budget is enforced by Rot. The next discovery experiment is
+a bounded search in `rot_tools list` over the existing command catalog, with
+the unfiltered call kept compatible. Compare fresh Codex and Claude turns on
+direct and nested commands, measuring successful dispatch, retries and
+discovery bytes. Include prefab and Game view requests to distinguish
+discovery failures from missing command support. Keep approval and Undo on
+the existing dispatch path. Consider protocol pagination only with host
+evidence that it reduces the catalog presented to the model.
+[MCP tools specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
+
 Canopy's shared progression module was inspected and proposed for review
 by its project asset ID. In Two Rooms, docked Codex proposed one setting
 change in the module used by both rooms. After creator Apply, both rooms
