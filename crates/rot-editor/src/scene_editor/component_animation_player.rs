@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use crate::scene_editor::combo_focus::ComboFocus;
 use crate::{scene_editor::component_field, strings::Text, ui_kit};
 use eframe::egui;
-use rot_scene::animation_clip::{AnimationPlayer, CLIP_EXTENSION};
+use rot_scene::animation_clip::{AnimationClip, AnimationPlayer, CLIP_EXTENSION};
 use rot_scene::timeline::MAX_TIMELINE_SPEED;
 
 /// A clip file's name as the Assets pane shows it: the file name without
@@ -83,4 +83,33 @@ pub(in crate::scene_editor) fn settings(
         .labelled_by(id)
         .on_hover_text(Text::AnimationPlayerSpeedHint.plain());
     });
+}
+
+impl super::ComponentWorkspace {
+    /// Keep the readable clip files of an Assets snapshot; a file that does
+    /// not read as a clip is listed as an issue instead.
+    pub(super) fn adopt_animation_clips(
+        &mut self,
+        files: &mut Vec<rot_assets::AnimationClipFile>,
+        issues: &mut Vec<rot_assets::ProjectFileIssue>,
+    ) {
+        files.retain(|file| {
+            let read = AnimationClip::read_json(&file.bytes).and_then(|clip| clip.validate());
+            if let Err(error) = read {
+                issues.push(rot_assets::ProjectFileIssue {
+                    asset_id: None,
+                    texture_role: None,
+                    path: file.source.clone(),
+                    status: rot_assets::AssetStatus::Invalid,
+                    message: error.to_string(),
+                });
+                return false;
+            }
+            true
+        });
+        self.animation_clip_files = files
+            .iter()
+            .map(|file| (file.id.clone(), file.clone()))
+            .collect();
+    }
 }

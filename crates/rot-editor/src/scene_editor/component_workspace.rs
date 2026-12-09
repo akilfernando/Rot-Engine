@@ -1473,6 +1473,8 @@ impl ComponentWorkspace {
                 Ok(mut snapshot) => {
                     self.adopt_prefabs(&mut snapshot.prefabs, &mut snapshot.issues);
                     self.adopt_material_files(&mut snapshot.materials, &mut snapshot.issues);
+                    self.adopt_animation_clips(&mut snapshot.clips, &mut snapshot.issues);
+                    self.asset_browser.set_clips(&snapshot.clips);
                     self.asset_browser.refresh(
                         &snapshot.store,
                         snapshot.folders,

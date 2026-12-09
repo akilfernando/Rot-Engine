@@ -3591,7 +3591,8 @@ editor_text! {
     AnimationPlayerSpeedHint => "Seconds of clip per second of game time.",
     AnimationPlayerPreview => "Preview",
     AnimationPlayerPreviewHint => "Play the clip on this object in the Scene view without Play.",
-    AssetCreateAnimationClip => "Animation Clip",
+    AssetCreateAnimationClip => "Create Animation Clip",
+    AssetNewAnimationClip => "Animation Clip…",
     TimelineSaveAsClip => "Save as Animation Clip",
     TimelineSaveAsClipHint => "Save this track's keys as an Animation Clip file in Assets.",
     // Window requests from host.window in editor Play (P5B-148)
