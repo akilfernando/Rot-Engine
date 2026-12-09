@@ -141,6 +141,7 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
         Component::AudioListener
         | Component::AudioReverbZone(_)
         | Component::PostProcessVolume(_)
+        | Component::AnimationPlayer(_)
         | Component::UiCanvas(_)
         | Component::UiRect(_)
         | Component::UiText(_)

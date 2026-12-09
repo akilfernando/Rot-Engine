@@ -111,6 +111,7 @@ pub fn scene_part_document(
         sources: scene.sources,
         script_files: scene.script_files,
         script_modules: BTreeMap::new(),
+        animation_clips: scene.animation_clips,
         actions: BTreeMap::new(),
         hud: Default::default(),
         gameplay_camera: None,

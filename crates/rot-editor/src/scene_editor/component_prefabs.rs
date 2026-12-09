@@ -312,6 +312,8 @@ impl ComponentWorkspace {
         let mut material_published = None;
         let mut localization_published = false;
         let mut terrain_published = false;
+        let mut clip_published = None;
+        let clip_files = &self.animation_clip_files;
         #[cfg(target_os = "linux")]
         let terrain_busy = self.asset_import.is_some();
         #[cfg(not(target_os = "linux"))]
@@ -401,6 +403,26 @@ impl ComponentWorkspace {
                         terrain_published = true;
                         Ok(())
                     }
+                    ProjectFileEdit::AnimationClip {
+                        asset,
+                        path,
+                        before,
+                        after,
+                    } => {
+                        let path = clip_files
+                            .get(asset)
+                            .map_or(path.as_str(), |file| &file.source);
+                        rot_assets::publish_project_animation_clip(
+                            root,
+                            path,
+                            asset,
+                            Some(before),
+                            Some(after),
+                        )
+                        .map_err(|error| invalid(error.to_string()))?;
+                        clip_published = Some((asset.clone(), path.to_owned(), after.clone()));
+                        Ok(())
+                    }
                 }
             },
         )?;
@@ -432,6 +454,9 @@ impl ComponentWorkspace {
         }
         if terrain_published {
             self.reimport_terrain_history();
+        }
+        if let Some((asset, path, bytes)) = clip_published {
+            self.accept_animation_clip_bytes(asset, path, bytes);
         }
         Ok(revision)
     }

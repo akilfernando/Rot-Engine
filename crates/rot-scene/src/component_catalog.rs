@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 pub const COMPONENT_TYPES: &[&str] = &[
     "ai_controller",
+    "animation_player",
     "animator",
     "audio_listener",
     "audio_reverb_zone",
@@ -205,6 +206,18 @@ fn nav_obstacle_entry() -> Value {
         "radius": optional("number", obstacle.radius, "Cylinder radius, above 0 and at most 10000."),
         "height": optional("number", obstacle.height, "Cylinder height, above 0 and at most 10000."),
         "move_threshold": optional("number", obstacle.move_threshold, "0..100 scene units. During Play the ground is updated when any part of the obstacle has moved further than this since the last update; turning it on or off always updates. Removes the walkable ground under it and within an agent's radius of it, where the ground is within 0.3 of its height; agents whose route it blocks find another. Not on an object with a Nav Agent; its object's own colliders are not ground. At most 32 enabled at once. Scripts turn it on and off through the NavObstacle handle.")
+    })
+}
+
+/// The Animation Player. Kept apart so the catalog's other entries stay as
+/// they were.
+fn animation_player_entry() -> Value {
+    let player = crate::animation_clip::AnimationPlayer::default();
+    json!({
+        "clip": optional("string", "", "Asset ID of an Animation Clip file (Assets/<name>.anim.json; project_animation_clip_create makes one). Empty plays nothing. The clip moves this object from its saved pose: position and rotation added, scale multiplied; a number no key changes is never written, so a script may set it. Property tracks bind the first component of their kind on this object."),
+        "play_on_start": optional("boolean", player.play_on_start, "Start playing when Play starts."),
+        "looping": optional("boolean", player.looping, "Wrap to the start at the end instead of holding the last pose."),
+        "speed": optional("number", player.speed, "Seconds of clip per second of game time. 0..100. Scripts use the AnimationPlayer handle.")
     })
 }
 
@@ -620,6 +633,7 @@ pub fn catalog() -> Value {
     catalog["audio_reverb_zone"] = audio_reverb_zone_entry();
     catalog["post_process_volume"] = post_process_volume_entry();
     catalog["nav_obstacle"] = nav_obstacle_entry();
+    catalog["animation_player"] = animation_player_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
         fields["id"] = required(
             "ID",
@@ -724,6 +738,7 @@ mod tests {
             Component::UiLayout(_) => "ui_layout",
             Component::AudioReverbZone(_) => "audio_reverb_zone",
             Component::PostProcessVolume(_) => "post_process_volume",
+            Component::AnimationPlayer(_) => "animation_player",
         };
         ComponentInstance {
             id: id.into(),
@@ -930,6 +945,12 @@ mod tests {
                 weight: 0.5,
                 priority: 7,
                 overrides: serde_json::from_value(json!({"grading": {"saturation": 0.2}})).unwrap(),
+            }),
+            Component::AnimationPlayer(crate::animation_clip::AnimationPlayer {
+                clip: "clip-spin".into(),
+                play_on_start: false,
+                looping: false,
+                speed: 2.0,
             }),
             Component::UiCanvas(Default::default()),
             Component::UiRect(crate::game_ui::UiRect {

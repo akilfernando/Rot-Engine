@@ -2361,6 +2361,7 @@ pub(crate) mod tests {
             sources: BTreeMap::new(),
             script_files: BTreeMap::new(),
             script_modules: BTreeMap::new(),
+            animation_clips: BTreeMap::new(),
             actions: ActionMap::new(),
             hud: Default::default(),
             gameplay_camera: None,

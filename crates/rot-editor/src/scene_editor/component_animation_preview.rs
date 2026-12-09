@@ -155,6 +155,8 @@ pub(super) struct AnimationPreview {
     reveal_controls: Cell<bool>,
     /// A Timeline's keyed fields, shown on a private copy of the scene.
     values: Option<Box<Values>>,
+    /// An Animation Player's clip file (asset ID, hash) the poses came from.
+    clip_file: Option<(String, String)>,
 }
 
 /// A private copy of the scene that a Timeline's property tracks write to
@@ -386,7 +388,40 @@ impl AnimationPreview {
                 targets: &'a std::collections::BTreeMap<String, String>,
             },
         }
+        // An Animation Player previews its clip resolved on its object, as
+        // Play would run it.
+        let (player_timeline, clip_file) = match &component.kind {
+            Component::AnimationPlayer(player) => {
+                let unavailable = || {
+                    (
+                        "clip_unavailable",
+                        "Choose a readable Animation Clip to preview.".to_owned(),
+                    )
+                };
+                let file = editor
+                    .animation_clip_files
+                    .get(&player.clip)
+                    .ok_or_else(unavailable)?;
+                let clip = rot_scene::animation_clip::AnimationClip::read_json(&file.bytes)
+                    .map_err(|_| unavailable())?;
+                (
+                    Some(clip.resolve(player, owner).timeline),
+                    Some((file.id.clone(), file.hash.clone())),
+                )
+            }
+            _ => (None, None),
+        };
         let prepared = match &component.kind {
+            Component::AnimationPlayer(_) => {
+                let timeline = player_timeline.as_ref().expect("resolved above");
+                if timeline.tracks.is_empty() && timeline.property_tracks.is_empty() {
+                    return Err((
+                        "animation_disabled",
+                        "Add keys that change something to the clip to preview it.".into(),
+                    ));
+                }
+                Prepared::Timeline(timeline)
+            }
             Component::Animator {
                 binding,
                 state_machine,
@@ -453,7 +488,7 @@ impl AnimationPreview {
             _ => {
                 return Err((
                     "invalid_arguments",
-                    "Choose an Animator or a Timeline component.".into(),
+                    "Choose an Animator, Timeline or Animation Player component.".into(),
                 ))
             }
         };
@@ -672,12 +707,19 @@ impl AnimationPreview {
             adjacent: AdjacentKeys::default(),
             reveal_controls: Cell::new(false),
             values,
+            clip_file,
         })
     }
 
     fn matches(&self, editor: &ComponentWorkspace) -> bool {
         // A Timeline's poses are in the scene; only a clip depends on assets.
         self.revision == editor.session.revision()
+            && self.clip_file.as_ref().is_none_or(|(id, hash)| {
+                editor
+                    .animation_clip_files
+                    .get(id)
+                    .is_some_and(|file| &file.hash == hash)
+            })
             && (matches!(self.poses, Poses::Timeline { .. })
                 || editor
                     .assets
@@ -818,6 +860,8 @@ impl AnimationPreview {
 
 pub(in crate::scene_editor) enum PreviewEdit {
     OpenSequencer(String),
+    /// Save a Timeline's track as a new Animation Clip file: component, track.
+    SaveTrackAsClip(String, usize),
     Start(String),
     Seek(String, f64),
     Step(String, PreviewKey),
@@ -1421,6 +1465,15 @@ impl ComponentWorkspace {
                 self.open_sequencer(owner, &component);
                 return;
             }
+            PreviewEdit::SaveTrackAsClip(component, track) => {
+                let (level, message) =
+                    match self.save_timeline_track_as_clip(owner, &component, track) {
+                        Ok(source) => (crate::console::Level::Info, format!("Saved {source}.")),
+                        Err(error) => (crate::console::Level::Warning, error),
+                    };
+                self.console.push(level, "Animation", message);
+                return;
+            }
             PreviewEdit::Start(component) => {
                 let result = self.seek_animation_preview(owner, &component, 0.0);
                 if let Some(preview) = self.animation_preview.as_ref().filter(|_| result.is_ok()) {
@@ -1503,6 +1556,56 @@ mod tests {
             .position(|object| object.id == id)
             .unwrap();
         f64::from(projection.draw_matrices()[row].w_axis.y)
+    }
+
+    #[test]
+    fn an_animation_player_previews_its_clip_from_its_objects_saved_pose() {
+        let (_project, mut editor, _, _) = timeline_editor(|scene| {
+            let post = scene
+                .objects
+                .iter_mut()
+                .find(|object| object.id == "post-a")
+                .unwrap();
+            post.components
+                .push(rot_scene::component_scene::ComponentInstance {
+                    id: "post-a-player".into(),
+                    enabled: true,
+                    kind: Component::AnimationPlayer(rot_scene::animation_clip::AnimationPlayer {
+                        clip: "clip-bob".into(),
+                        ..Default::default()
+                    }),
+                });
+        });
+        // Not loaded yet: no preview.
+        assert!(editor
+            .seek_animation_preview("post-a", "post-a-player", 0.5)
+            .is_err());
+        let bytes: std::sync::Arc<[u8]> = br#"{"duration": 2.0, "keys": [{"time": 0.0, "translation": [9.0, 50.0, 9.0]}, {"time": 1.0, "translation": [9.0, 51.5, 9.0]}]}"#.as_slice().into();
+        editor.animation_clip_files.insert(
+            "clip-bob".into(),
+            rot_assets::AnimationClipFile {
+                id: "clip-bob".into(),
+                source: "Assets/Bob.anim.json".into(),
+                hash: "one".into(),
+                bytes: bytes.clone(),
+            },
+        );
+        let committed = editor.preview.as_ref().unwrap().clone();
+        let saved = height(&committed, "post-a");
+        editor
+            .seek_animation_preview("post-a", "post-a-player", 1.0)
+            .unwrap();
+        let preview = editor.current_animation_preview().unwrap();
+        // Up 1.5 from where the post stands, not at the clip's own 51.5.
+        assert!((height(&preview.projection, "post-a") - saved - 1.5).abs() < 1e-4);
+        assert!(!editor.session.is_dirty());
+        // A changed clip file ends the preview's poses.
+        editor
+            .animation_clip_files
+            .get_mut("clip-bob")
+            .unwrap()
+            .hash = "two".into();
+        assert!(editor.current_animation_preview().is_none());
     }
 
     #[test]

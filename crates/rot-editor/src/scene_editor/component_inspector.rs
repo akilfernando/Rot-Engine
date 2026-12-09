@@ -66,6 +66,7 @@ pub(super) enum AddComponent {
     Script { source: String, owner: String },
     AudioReverbZone,
     PostProcessVolume,
+    AnimationPlayer,
 }
 
 impl AddComponent {
@@ -75,6 +76,7 @@ impl AddComponent {
             Self::AudioListener => Text::AudioListener,
             Self::AudioReverbZone => Text::AudioReverbZone,
             Self::PostProcessVolume => Text::PostVolume,
+            Self::AnimationPlayer => Text::AnimationPlayer,
             Self::ParticleSystem => Text::ParticleSystem,
             Self::SpriteRenderer => Text::SpriteRenderer,
             Self::Tilemap => Text::Tilemap,
@@ -126,6 +128,7 @@ impl AddComponent {
                 Self::AudioListener => Component::AudioListener,
                 Self::AudioReverbZone => Component::AudioReverbZone(Default::default()),
                 Self::PostProcessVolume => Component::PostProcessVolume(Default::default()),
+                Self::AnimationPlayer => Component::AnimationPlayer(Default::default()),
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
                 Self::Tilemap => Component::Tilemap(Default::default()),
@@ -411,6 +414,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::AudioListener => Text::AudioListener,
         Component::AudioReverbZone(_) => Text::AudioReverbZone,
         Component::PostProcessVolume(_) => Text::PostVolume,
+        Component::AnimationPlayer(_) => Text::AnimationPlayer,
         Component::ParticleSystem(_) => Text::ParticleSystem,
         Component::SpriteRenderer(_) => Text::SpriteRenderer,
         Component::Tilemap(_) => Text::Tilemap,
@@ -505,6 +509,8 @@ pub(super) struct ComponentControls<'a> {
     pub(super) sorting_layers: &'a rot_scene::sorting_layers::SortingLayers,
     pub(super) probe: component_reflection_probe::Controls,
     pub(super) editor_script_buttons: EditorScriptButtons<'a>,
+    /// Animation Clip files in Assets by asset ID.
+    pub(super) animation_clips: &'a BTreeMap<String, rot_assets::AnimationClipFile>,
 }
 use super::component_workspace::editor_scripts::buttons::{
     self as editor_script_buttons, Buttons as EditorScriptButtons, Click as EditorScriptClick,
@@ -528,6 +534,9 @@ pub(super) struct ComponentEdits {
     pub(super) sensor_binding: Option<super::component_workspace::component_sensor::Request>,
     pub(super) reflection_probe: Option<(String, component_reflection_probe::Edit)>,
     pub(super) light_probe: Option<(String, component_reflection_probe::Edit)>,
+    /// A clip key edited on an Animation Player card.
+    pub(super) animation_clip:
+        Option<super::component_workspace::component_animation_player::ClipEdit>,
 }
 
 pub(super) fn components(
@@ -565,6 +574,7 @@ pub(super) fn components(
         sorting_layers,
         probe,
         editor_script_buttons: script_buttons,
+        animation_clips,
     } = controls;
     use super::component_workspace::component_material::{Intent, Request};
     use super::component_workspace::component_sound::Request as SoundCueRequest;
@@ -583,6 +593,7 @@ pub(super) fn components(
     let mut preview_edit = None;
     let mut reflection_probe = None;
     let mut light_probe = None;
+    let mut animation_clip = None;
     let mut submit = false;
     let mut menu = None;
     let count = draft.components.len();
@@ -629,6 +640,7 @@ pub(super) fn components(
                 | Component::AudioListener
                 | Component::AudioReverbZone(_)
                 | Component::PostProcessVolume(_)
+                | Component::AnimationPlayer(_)
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
                 | Component::Tilemap(_)
@@ -1348,6 +1360,26 @@ pub(super) fn components(
             Component::PostProcessVolume(volume) => {
                 super::component_workspace::component_post_volume::fields(ui, volume);
             }
+            Component::AnimationPlayer(player) => {
+                use super::component_workspace::component_animation_player as card;
+                card::settings(ui, &component.id, player, animation_clips);
+                // The clip's keys on this object, previewed in the Scene view.
+                let preview = (
+                    allow_animation_preview && component.enabled,
+                    animation_preview.filter(|preview| preview.component_id == component.id),
+                );
+                let (edit, clip) = card::clip_sheet(
+                    ui,
+                    &component.id,
+                    player,
+                    scene_objects.iter().find(|object| object.id == draft_id),
+                    scene_objects,
+                    animation_clips,
+                    preview,
+                );
+                preview_edit = edit.or(preview_edit.take());
+                animation_clip = clip.or(animation_clip.take());
+            }
             Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
             Component::Tilemap(value) => super::component_workspace::component_tilemap::fields(
                 ui,
@@ -1477,6 +1509,7 @@ pub(super) fn components(
         sensor_binding,
         reflection_probe,
         light_probe,
+        animation_clip,
     }
 }
 
@@ -3556,6 +3589,7 @@ impl ComponentPicker {
                 AddComponent::AiController,
                 AddComponent::NetSync,
                 AddComponent::Timeline,
+                AddComponent::AnimationPlayer,
                 AddComponent::Camera,
                 AddComponent::Light,
                 AddComponent::DirectionalLight,

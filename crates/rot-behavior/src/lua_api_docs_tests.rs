@@ -226,5 +226,16 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
     ] {
         check_userdata(super::game_ui::documentation_handle(&lua, kind)?, kind)?;
     }
+    // An AnimationPlayer is a Timeline handle: each documented Timeline
+    // member has its AnimationPlayer row.
+    for line in REFERENCE.lines() {
+        if let Some(rest) = line.strip_prefix("| `Timeline") {
+            let member = rest.split('`').next().unwrap_or_default();
+            assert!(
+                REFERENCE.contains(&format!("| `AnimationPlayer{member}`")),
+                "docs/LUA-API.md needs a signature for AnimationPlayer{member}"
+            );
+        }
+    }
     Ok(())
 }

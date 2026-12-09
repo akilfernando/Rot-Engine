@@ -143,6 +143,12 @@ impl ComponentWorkspace {
                                         .open_new_material(self.asset_browser.import_folder());
                                     ui.close();
                                 }
+                                if ui.button(Text::AssetNewAnimationClip.plain()).clicked() {
+                                    self.asset_browser.open_new_animation_clip(
+                                        self.asset_browser.import_folder(),
+                                    );
+                                    ui.close();
+                                }
                                 let parent = self.selected_material_file();
                                 if ui
                                     .add_enabled(

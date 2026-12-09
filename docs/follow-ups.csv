@@ -508,3 +508,14 @@ Assets and import,left out,"Build Format and Build Size are not shown for textur
 Hierarchy,not verified,Alt+click on a Hierarchy arrow is tested only by calling the branch function; ui_drive.py cannot inject a modifier click,P5B-175,small,open
 Hierarchy,left out,t:light also lists Light Probes (type match is by prefix); no exact-type form such as t:=light,P5B-175,small,open
 Hierarchy,not verified,Alt+Right/Left on a row not shown in ui_drive: the hidden test window is unfocused and egui rows then never hold key focus (plain arrows too),P5B-175,small,open
+Animation,not verified,A Character Controller on an object an Animation Player moves,P5B-172,small,open
+Animation,not verified,"Net Sync follower overwriting an Animation Player's pose: documented from tick order, not tested",P5B-172,small,open
+Animation,not verified,"The editor's Build of the Animation Clips sample: the rot-player test bakes clips, prefabs and scripts itself",P5B-172,small,open
+Animation,flaw,Built player and the behaviour engine differ in the last float bit of clip poses; the sample test compares within 1e-4,P5B-172,small,open
+Animation,not verified,Dragging a key on the Animation Player card's dope sheet by pointer; only the file write and Undo are tested,P5B-172,small,open
+Animation,not verified,"Editing a clip file during Play: animation_clips ends the live patch, but what Play then does was not checked",P5B-172,small,open
+Animation,left out,"Creating a clip file (Create menu, Save as Animation Clip, MCP create) is not an Undo step",P5B-172,small,open
+Animation,left out,Save as Animation Clip saves the track as the scene holds it; an Inspector edit not yet applied is not included,P5B-172,small,open
+Animation,left out,Rotation offsets are added as Euler angles; a two-axis turn on an already turned object differs from a quaternion offset,P5B-172,package,open
+Animation,flaw,"The Animation Player card's dope sheet shows the Timeline-only rows (Activation, Audio, Camera Cuts, Animations), empty",P5B-172,small,open
+Animation,left out,Play Values in the Inspector does not list an Animation Player's time or playing state during Play,P5B-172,small,open

@@ -16,10 +16,16 @@ use std::sync::Arc;
 const METADATA_EXTENSION: &str = ".rotmeta";
 pub const MAX_PROJECT_SIDECAR_BYTES: usize = 4096;
 
+#[path = "project_clips.rs"]
+mod clips;
 #[path = "project_materials.rs"]
 mod materials;
 #[path = "project_prefabs.rs"]
 mod prefabs;
+pub use clips::{
+    publish_project_animation_clip, AnimationClipFile, ANIMATION_CLIP_EXTENSION,
+    MAX_ANIMATION_CLIP_BYTES,
+};
 pub use materials::{
     publish_project_material, verify_project_material, MaterialFile, MATERIAL_EXTENSION,
 };
@@ -184,6 +190,9 @@ fn project_source_limit(source: &str) -> Option<usize> {
     }
     if source.ends_with(MATERIAL_EXTENSION) {
         return Some(materials::MAX_MATERIAL_BYTES);
+    }
+    if source.ends_with(ANIMATION_CLIP_EXTENSION) {
+        return Some(MAX_ANIMATION_CLIP_BYTES);
     }
     match Importer::from_path(source)? {
         Importer::Asset(kind) => Some(kind.source_limit(source)),
@@ -1476,6 +1485,7 @@ impl AssetStore {
                         Importer::from_path(stem).is_some()
                             || stem.ends_with(".prefab")
                             || stem.ends_with(materials::MATERIAL_EXTENSION)
+                            || stem.ends_with(ANIMATION_CLIP_EXTENSION)
                     })
                 {
                     if let Ok(entries) = load_metadata(&other) {

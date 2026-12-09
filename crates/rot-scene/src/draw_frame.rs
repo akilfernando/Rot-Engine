@@ -1398,6 +1398,7 @@ impl ComponentDrawPlan {
                     | Component::AiController(_)
                     | Component::NetSync(_)
                     | Component::Timeline(_)
+                    | Component::AnimationPlayer(_)
                     | Component::UiLayout(_)
                     | Component::UiImage(_)
                     | Component::AudioReverbZone(_)
