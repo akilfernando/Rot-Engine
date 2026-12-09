@@ -30,6 +30,8 @@ use std::sync::Arc;
 pub struct ComponentSession {
     scene: Arc<ComponentScene>,
     prefab_root: Option<String>,
+    /// How a Prefab Variant draft's refusals name its base.
+    pub(super) variant_base: Option<String>,
     revision: u64,
     state: u64,
     save_generation: u64,
@@ -499,6 +501,7 @@ impl ComponentSession {
         Ok(Self {
             scene: Arc::new(scene),
             prefab_root: None,
+            variant_base: None,
             revision: 0,
             state: 0,
             save_generation: 0,
@@ -516,6 +519,7 @@ impl ComponentSession {
         Self {
             scene,
             prefab_root: Some(root),
+            variant_base: None,
             revision: 0,
             state: 0,
             save_generation: 0,
@@ -542,13 +546,16 @@ impl ComponentSession {
 
     /// A private editable copy of the current authored scene with no file or history.
     pub fn detached_copy(&self) -> Self {
-        Self::detached(Arc::clone(&self.scene), self.prefab_root.clone())
+        let mut copy = Self::detached(Arc::clone(&self.scene), self.prefab_root.clone());
+        copy.variant_base.clone_from(&self.variant_base);
+        copy
     }
 
     fn detached(scene: Arc<ComponentScene>, prefab_root: Option<String>) -> Self {
         Self {
             scene,
             prefab_root,
+            variant_base: None,
             revision: 0,
             state: 0,
             save_generation: 0,
@@ -620,6 +627,7 @@ impl ComponentSession {
         Self {
             scene: Arc::new(scene),
             prefab_root: None,
+            variant_base: None,
             revision: 0,
             state: 0,
             save_generation: 0,
@@ -1951,6 +1959,9 @@ impl ComponentSession {
         parent: Option<String>,
     ) -> Result<u64, SceneError> {
         self.check_revision(expected)?;
+        if let Some(refusal) = self.variant_refusal() {
+            return Err(refusal);
+        }
         let current = self.prefab_objects();
         if current.contains_key(root) {
             return Err(SceneError::Invalid(format!(
@@ -2107,6 +2118,15 @@ impl ComponentSession {
             .asset
             .clone();
         let source = PrefabSource::read_json(&source_bytes)?;
+        if source.variant_base().is_some() {
+            let name = Path::new(&path_hint)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or(&path_hint);
+            return Err(SceneError::Invalid(format!(
+                "{name} is a Prefab Variant. Open {name} to change its values."
+            )));
+        }
         let hash = if source.scene().prefabs.is_empty() {
             prefab_hash(&source_bytes)
         } else {
@@ -2168,6 +2188,11 @@ impl ComponentSession {
         self.check_revision(expected_revision)?;
         if self.prefab_instance(root, source_hash)?.asset != asset {
             return Err(SceneError::Conflict);
+        }
+        if self.prefab_root.as_deref() == Some(root) {
+            return Err(SceneError::Invalid(
+                "The root of a Prefab Variant stays linked to its base.".into(),
+            ));
         }
         // All material overrides remain bound to their existing renderers.
         self.commit_with_file(
@@ -2435,10 +2460,39 @@ impl ComponentSession {
                     .map(|(index, object)| SceneChange::Replace { index, object }),
             );
         }
-        if !self.scene.prefabs.is_empty() {
+        if let Some(refusal) = self.variant_refusal() {
+            if self.changes_variant_structure(&changes) {
+                return Err(refusal);
+            }
+            let edits = self.prefab_object_edits(&changes).map_err(|_| refusal)?;
+            changes.extend(edits);
+        } else if !self.scene.prefabs.is_empty() {
             changes.extend(self.prefab_object_edits(&changes)?);
         }
         self.commit_with_file(changes, None, no_prefab_publisher)
+    }
+
+    /// Whether `changes` add or remove objects or components: what a
+    /// Prefab Variant draft refuses.
+    fn changes_variant_structure(&self, changes: &[SceneChange]) -> bool {
+        changes.iter().any(|change| match change {
+            SceneChange::Replace { index, object } => {
+                let old = &self.scene.objects[*index];
+                old.components.len() != object.components.len()
+                    || old
+                        .components
+                        .iter()
+                        .zip(&object.components)
+                        .any(|(old, new)| old.id != new.id)
+            }
+            SceneChange::Insert { .. }
+            | SceneChange::InsertCopies(_)
+            | SceneChange::InsertObjects(_)
+            | SceneChange::Remove { .. }
+            | SceneChange::RemoveCopies(_)
+            | SceneChange::RemoveObjects(_) => true,
+            _ => false,
+        })
     }
 
     fn commit_with_file(

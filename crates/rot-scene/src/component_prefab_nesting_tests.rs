@@ -402,5 +402,5 @@ fn a_selection_with_a_whole_instance_keeps_its_link() {
     assert!(PrefabSource::from_selection(scene, "gate")
         .unwrap_err()
         .to_string()
-        .contains("Prefab Variants"));
+        .contains("Unpack it to save it as a new prefab"));
 }
