@@ -366,6 +366,47 @@ pass wins. Quit takes priority. Object handles and coroutines belong to
 their scene. Keep shared scores and other plain data in `host.globals`.
 A global table can have up to 65,536 total entries and 8 MiB of string data.
 
+### Keeping objects across a scene change
+
+A kept object, with its children and components, goes into the next scene
+`host.load_scene`, `host.reload_scene` or a Visual Script **Load Scene**
+starts, like Unity's `DontDestroyOnLoad`. Use it for a score keeper or a
+player character that carries from one level to the next. The **Keep
+Across Scenes** component marks an object from the start. A scene the
+session host chooses in a network session and a Start Transition do not
+carry kept objects.
+
+| Signature | Behavior |
+| --- | --- |
+| `host.keep(object)` | Marks an Object handle from this session, and its children, to carry into the next scene. Applies with the tick; `host.is_kept` counts it at once. Logs a warning when the object could not leave its scene. |
+| `host.release(object)` | Removes the mark. A child of a kept object goes with its parent; release the parent to leave both. |
+| `host.is_kept(object)` | Returns `true` when the object or one of its parents is marked. |
+| `host.arrived_kept` | `true` in a script whose object arrived kept in this scene, from `on_start` on. |
+
+At the change the objects are copied as they are at that tick: components,
+script property values, a kept root's pose in world space and a Rigid
+Body's velocity. The scripts, modules, materials, prefabs, meshes,
+textures, sounds and animation clips they use come too. An object that
+arrived kept stays kept for the next change until it is released. Sound
+does not continue across the change: a kept Audio Source stops with the
+old scene and, with **Play On Start**, plays its clip again from the
+beginning in the new one.
+
+Scripts on a kept object start again in the new scene: `on_start` runs,
+module locals start fresh, and coroutines and `host.on` subscriptions do
+not carry. Keep data in `host.globals` or Game Variables. Rot rebuilds the
+Lua state for each scene, so unlike Unity the running script instance is
+not kept.
+
+A destination object with the ID of a kept object is not created, and
+neither are its children, so returning to the scene that first held a kept
+object leaves one copy. The load is refused, naming both objects, and the
+running scene goes on when a kept child shares its ID or a component ID
+with another destination object, when a kept object refers to an object
+that stays behind (a script property, Joint, Skin, camera target, Two Bone
+IK, Vehicle wheel, Animator or Timeline), or when it has a Net Sync. The
+refusal is a Console warning that starts `Scene load refused.`.
+
 ### Game Variables
 
 Game Variables are the project's named, typed values: Project Settings →

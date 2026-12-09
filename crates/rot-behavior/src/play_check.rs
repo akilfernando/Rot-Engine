@@ -731,17 +731,36 @@ fn install_scene_load(
             target.file
         )));
     }
-    let session = source.scene_session_for(file.clone());
+    // Kept objects join the destination as they would in Play.
+    let mut scene = target.scene.clone();
+    let kept = source
+        .carry_kept_into(&mut scene)
+        .map_err(SceneLoadFailure::Request)?;
+    let mut meshes = target.resources.meshes;
+    if kept.is_some() {
+        let missing: Vec<_> = source_engine
+            .collision_meshes
+            .iter()
+            .filter(|(id, _)| !meshes.contains_key(*id))
+            .collect();
+        if !missing.is_empty() {
+            let all = Arc::make_mut(&mut meshes);
+            for (id, mesh) in missing {
+                all.insert(id.clone(), mesh.clone());
+            }
+        }
+    }
+    let session = source.scene_session_for(file.clone()).with_kept(kept);
     let mut engine = Engine::with_cancellation(
         source_engine.limits.clone(),
         Arc::clone(&source_engine.cancel),
     )
     .map_err(SceneLoadFailure::Reset)?;
     engine.set_clips(target.clips.clone());
-    engine.set_collision_meshes(target.resources.meshes);
+    engine.set_collision_meshes(meshes);
     engine.set_sound_durations(target.resources.sound_durations);
     let next = engine
-        .reset_component_with_session(target.scene, 0, false, session)
+        .reset_component_with_session(&scene, 0, false, session)
         .map_err(SceneLoadFailure::Reset)?;
     if next.has_scene_request() {
         return Err(SceneLoadFailure::Request(format!(
@@ -1380,6 +1399,44 @@ mod tests {
         assert_eq!(continued.status, Status::Passed, "{continued:?}");
         assert_eq!(continued.completed_tick, 22);
         assert_eq!(continued.scene_load.unwrap().transition_frame, Some(21));
+    }
+
+    #[test]
+    fn routed_check_finds_a_kept_object_in_the_destination() {
+        let mut fixture = RoutedFixture::new(
+            r#"return {
+                on_start = function(_, _, host) host.keep(host.find("badge")) end,
+                on_update = function(_, _, _, host) host.load_scene("atrium") end,
+            }"#,
+            "return {on_update = function() end}",
+        );
+        let mut badge = crate::lua_component_tests::simple_object("badge", None);
+        badge.transform.translation = [2., 3., 0.];
+        fixture.source.objects.push(badge);
+        fixture.case.frames.truncate(1);
+        fixture.case.expectations.push(equal_to(
+            Selection::Translation {
+                object_id: "badge".into(),
+            },
+            StateValue::Vec3([2., 3., 0.]),
+        ));
+        let report = fixture.run();
+        assert_eq!(report.status, Status::Passed, "{report:?}");
+        assert_eq!(report.scene_load.unwrap().actual.scene_id, "atrium");
+
+        // Without the keep, the destination has no badge to examine.
+        fixture.source.objects[0].components.clear();
+        crate::lua_component_tests::attach_file_script(
+            &mut fixture.source,
+            "driver",
+            "room-script",
+            "first-room",
+            "Assets/first-room.lua",
+            r#"return {on_update = function(_, _, _, host) host.load_scene("atrium") end}"#,
+            Default::default(),
+        );
+        let report = fixture.run();
+        assert_ne!(report.status, Status::Passed, "{report:?}");
     }
 
     #[test]

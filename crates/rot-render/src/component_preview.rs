@@ -1037,6 +1037,7 @@ pub fn project_editor_keeping_lights(
                 | Component::Skin { .. }
                 | Component::AudioSource(_)
                 | Component::AudioListener
+                | Component::KeepAcrossScenes
                 | Component::AudioReverbZone(_)
                 | Component::ParticleSystem(_)
                 | Component::LineRenderer(_)

@@ -257,6 +257,12 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "keep_across_scenes",
+        headers: &[],
+        purpose: "Carries this object and its children into the next scene a script loads.",
+        fields: &[],
+    },
+    Entry {
         key: "light",
         headers: &[T::LabelCreateLight, T::LabelCreateSpotLight, T::LabelCreateDirectionalLight],
         purpose: "Lights the scene from a point, a cone or one direction, with optional shadows.",
@@ -688,6 +694,7 @@ pub(crate) fn samples() -> Vec<Component> {
     let mut samples: Vec<Component> = [
         A::AudioSource,
         A::AudioListener,
+        A::KeepAcrossScenes,
         A::ParticleSystem,
         A::SpriteRenderer,
         A::Tilemap,

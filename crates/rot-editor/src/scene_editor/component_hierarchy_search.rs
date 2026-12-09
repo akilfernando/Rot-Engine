@@ -75,6 +75,7 @@ fn addable_components() -> impl Iterator<Item = Component> {
         A::NetSync,
         A::Timeline,
         A::AnimationPlayer,
+        A::KeepAcrossScenes,
         A::MeshRenderer,
         A::Foliage,
         A::Collider,

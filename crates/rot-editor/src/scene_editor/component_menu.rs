@@ -127,6 +127,7 @@ fn reset(item: &mut ComponentInstance) {
     let kind = match &mut item.kind {
         Component::AudioSource(_) => AddComponent::AudioSource,
         Component::AudioListener => AddComponent::AudioListener,
+        Component::KeepAcrossScenes => AddComponent::KeepAcrossScenes,
         Component::AudioReverbZone(_) => AddComponent::AudioReverbZone,
         Component::PostProcessVolume(_) => AddComponent::PostProcessVolume,
         Component::AnimationPlayer(_) => AddComponent::AnimationPlayer,

@@ -210,6 +210,62 @@
             ]
           }
         ]
+      },
+      {
+        "id": "marker",
+        "name": "Marker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.5,
+            0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.4,
+            0.4,
+            0.4
+          ]
+        },
+        "components": [
+          {
+            "id": "marker-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.9,
+              0.75,
+              0.2,
+              1.0
+            ]
+          },
+          {
+            "id": "marker-keep",
+            "enabled": true,
+            "type": "keep_across_scenes"
+          },
+          {
+            "id": "marker-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "marker",
+              "source_id": "asset-adca9d5e69b1fdf1e92f735e",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
       }
     ],
     "actions": {

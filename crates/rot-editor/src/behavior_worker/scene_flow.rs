@@ -111,6 +111,21 @@ pub(super) fn handle_scene_request(
                 Ok((target, sources)) => (Ok(target), Some(sources)),
                 Err(err) => (Err(err), None),
             };
+            // Kept objects join the destination before it starts. A refusal
+            // names both objects and the running scene goes on.
+            let (target, kept) = match target {
+                Ok(target) => match carry_kept(execution, target) {
+                    Ok((target, kept)) => (Ok(target), kept),
+                    Err(refusal) => {
+                        if let Some(runtime) = execution.runtime.as_mut() {
+                            runtime.refuse_scene_load(refusal);
+                        }
+                        execution.publish_script_logs(shared, key);
+                        return None;
+                    }
+                },
+                Err(error) => (Err(error), None),
+            };
             let route = StartTransition {
                 action_id: String::new(),
                 destination_file: file,
@@ -118,7 +133,7 @@ pub(super) fn handle_scene_request(
                 observation: None,
                 sources,
             };
-            install_scene(execution, shared, repaint, route, input, false)
+            install_scene(execution, shared, repaint, route, input, false, kept)
         }
         // The session's host chose a scene: Play loads it from Scenes in
         // Build like `host.load_scene`, keeping the session. The scene open
@@ -153,9 +168,56 @@ pub(super) fn handle_scene_request(
                 observation: None,
                 sources,
             };
-            install_scene(execution, shared, repaint, route, input, true)
+            install_scene(execution, shared, repaint, route, input, true, None)
         }
     }
+}
+
+/// Merge the running scene's kept objects into a prepared destination, with
+/// the sounds and animation clips they use. An error is a refusal.
+fn carry_kept(
+    execution: &Execution,
+    target: StartTarget,
+) -> Result<(StartTarget, Option<rot_behavior::KeptArrival>), String> {
+    let Some(kept) = execution
+        .runtime
+        .as_ref()
+        .map(rot_behavior::Runtime::kept_objects)
+        .transpose()?
+        .flatten()
+    else {
+        return Ok((target, None));
+    };
+    let mut scene = target.runtime.into_scene();
+    let arrival = kept.carry_into(&mut scene)?;
+    let runtime = rot_app::creation::RuntimeScene::from_components(scene)?;
+    let assets = execution
+        .play_scenes
+        .as_ref()
+        .and_then(|scenes| scenes.assets.as_ref())
+        .map(AsRef::as_ref);
+    let mut sounds = target.sounds;
+    if sounds.is_empty() && runtime.sound_asset_references().uses_sound {
+        sounds = assets
+            .map(rot_assets::AssetStore::sound_snapshots)
+            .unwrap_or_default();
+    }
+    let mut clips = target.clips;
+    if clips.is_empty() && !runtime.active_animation_clip_ids()?.is_empty() {
+        let accepted = assets
+            .ok_or("Import the kept objects' animations.")?
+            .clip_snapshots();
+        clips = rot_behavior::decode_clips(&accepted)?;
+    }
+    Ok((
+        StartTarget {
+            runtime,
+            sounds,
+            clips,
+            meshes: target.meshes,
+        },
+        Some(arrival),
+    ))
 }
 
 pub(super) fn transition_on_press(
@@ -179,6 +241,7 @@ pub(super) fn transition_on_press(
         route,
         Some((admitted, submitted_frame_hash)),
         false,
+        None,
     )
 }
 
@@ -189,6 +252,7 @@ fn install_scene(
     route: StartTransition,
     input: ReceiptInput<'_>,
     net_load: bool,
+    kept: Option<rot_behavior::KeptArrival>,
 ) -> Option<Event> {
     let key = execution.key?;
     let verify = || {
@@ -219,7 +283,9 @@ fn install_scene(
                         if net_load {
                             source.net_scene_session_for(route.destination_file.clone())
                         } else {
-                            source.scene_session_for(route.destination_file.clone())
+                            source
+                                .scene_session_for(route.destination_file.clone())
+                                .with_kept(kept)
                         },
                     ),
                     None => engine.reset_component_with_gamepad(&scene, 0, connected),

@@ -230,6 +230,12 @@ Connects a Rigid Body to another body or to a point in the world. Inspector head
 | Collide Connected | `collide_connected` | boolean | true allows the connected bodies to collide | `false` |
 | Motor, Target Velocity, Max Force (when Joint Type is Hinge or Slider) | `motor` | object or null | {target_velocity, max_force} drives a hinge (radians per second, torque) or slider (units per second, force). A positive velocity turns or moves the owning object the positive way about or along the axis. Velocity -10000..10000; max force 0..1000000000. Scripts change it with the Joint handle's set_motor_velocity. | None |
 
+## Keep Across Scenes
+
+Carries this object and its children into the next scene a script loads. Inspector header: **Keep Across Scenes**. Catalog type: `keep_across_scenes`.
+
+It has no settings.
+
 ## Layout Group
 
 Places its children in a column, a row or a grid, and can scroll them. Inspector header: **Layout Group**. Catalog type: `ui_layout`.

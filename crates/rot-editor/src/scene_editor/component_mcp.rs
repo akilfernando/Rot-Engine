@@ -2912,6 +2912,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::Skin { .. } => "skin",
         Component::AudioSource(_) => "audio_source",
         Component::AudioListener => "audio_listener",
+        Component::KeepAcrossScenes => "keep_across_scenes",
         Component::AudioReverbZone(_) => "audio_reverb_zone",
         Component::PostProcessVolume(_) => "post_process_volume",
         Component::AnimationPlayer(_) => "animation_player",

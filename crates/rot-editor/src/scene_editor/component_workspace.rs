@@ -303,6 +303,9 @@ mod component_lod_tests;
 #[path = "component_recovery_tests.rs"]
 mod component_recovery_tests;
 #[cfg(test)]
+#[path = "keep_across_scenes_tests.rs"]
+mod keep_across_scenes_tests;
+#[cfg(test)]
 #[path = "nav_area_mcp_tests.rs"]
 mod nav_area_mcp_tests;
 #[cfg(test)]
@@ -8539,6 +8542,98 @@ mod tests {
         editor.command(Action::ToggleConsole);
         assert!(!editor.pane_visible(Pane::Console));
         run_workspace_frame(&ctx, &mut editor, &mut time, vec![]);
+    }
+
+    #[test]
+    fn a_kept_object_survives_a_reload_in_play_and_the_saved_scene_is_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scene.json");
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let owner_id = scene.objects[0].id.clone();
+        scene.script_files.insert(
+            "mover".into(),
+            rot_scene::component_scene::ScriptFile {
+                asset_id: "asset-mover".into(),
+                path: "Scripts/mover.lua".into(),
+                text: r#"
+                return {
+                    on_start = function(t, p, host)
+                        host.log(string.format("arrived %s at %g",
+                            tostring(host.arrived_kept), t.translation[2]))
+                        if host.arrived_kept then host.quit() end
+                    end,
+                    on_update = function(t, p, dt, host)
+                        t.translation[2] = 40
+                        host.reload_scene()
+                    end,
+                }
+                "#
+                .into(),
+            },
+        );
+        scene.objects[0].components.push(ComponentInstance {
+            id: "mover-keep".into(),
+            enabled: true,
+            kind: Component::KeepAcrossScenes,
+        });
+        scene.objects[0].components.push(ComponentInstance {
+            id: "mover-comp".into(),
+            enabled: true,
+            kind: Component::Script {
+                binding: rot_scene::BehaviorBinding {
+                    target: rot_scene::BindingTarget::Object(owner_id.clone()),
+                    source_id: "mover".into(),
+                    enabled: true,
+                    properties: BTreeMap::new(),
+                    state_defaults: BTreeMap::new(),
+                    commands: BTreeMap::new(),
+                },
+                source_kind: None,
+                movement: Default::default(),
+            },
+        });
+        scene.save_new(&path).unwrap();
+        let saved = std::fs::read(&path).unwrap();
+        let start_y = scene.objects[0].transform.translation[1];
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::new(scene).unwrap());
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let mut time = 0.0;
+        run_workspace_frame(&ctx, &mut editor, &mut time, vec![]);
+        editor.command(Action::Play);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while editor.console.count(crate::console::Level::Info) < 2
+            && std::time::Instant::now() < deadline
+        {
+            run_workspace_frame(&ctx, &mut editor, &mut time, vec![]);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let entries: Vec<_> = editor
+            .console
+            .entries()
+            .map(|entry| entry.text.clone())
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                format!("[{owner_id}] arrived false at {start_y}"),
+                format!("[{owner_id}] arrived true at 40"),
+            ]
+        );
+        for _ in 0..20 {
+            run_workspace_frame(&ctx, &mut editor, &mut time, vec![]);
+        }
+        assert_eq!(
+            editor.session.scene().objects[0].transform.translation[1],
+            start_y,
+            "the edited scene is the authored one after Play"
+        );
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            saved,
+            "the file is untouched"
+        );
     }
 
     #[cfg(target_os = "linux")]

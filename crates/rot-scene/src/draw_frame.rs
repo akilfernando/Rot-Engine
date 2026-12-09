@@ -1378,6 +1378,7 @@ impl ComponentDrawPlan {
                     | Component::Skin { .. }
                     | Component::AudioSource(_)
                     | Component::AudioListener
+                    | Component::KeepAcrossScenes
                     | Component::ParticleSystem(_)
                     | Component::LineRenderer(_)
                     | Component::TrailRenderer(_)
