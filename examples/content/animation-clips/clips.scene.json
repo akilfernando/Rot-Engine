@@ -1,0 +1,720 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "animation-clips",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            6,
+            16
+          ],
+          "rotation": [
+            -0.3,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            -0.6,
+            -0.5,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "intensity": 0.9,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            -0.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            20,
+            1,
+            12
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.46,
+              0.4,
+              1.0
+            ]
+          },
+          {
+            "id": "floor-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "coin-a",
+        "name": "Coin",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -6,
+            1.2,
+            2
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.7,
+            0.7,
+            0.15
+          ]
+        },
+        "components": [
+          {
+            "id": "coin-a-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.95,
+              0.75,
+              0.2,
+              1.0
+            ]
+          },
+          {
+            "id": "coin-a-player",
+            "enabled": true,
+            "type": "animation_player",
+            "clip": "clip-animation-clips-spin",
+            "play_on_start": true,
+            "looping": true,
+            "speed": 1.0
+          }
+        ]
+      },
+      {
+        "id": "coin-b",
+        "name": "Coin",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -4,
+            2.0,
+            2
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.7,
+            0.7,
+            0.15
+          ]
+        },
+        "components": [
+          {
+            "id": "coin-b-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.95,
+              0.75,
+              0.2,
+              1.0
+            ]
+          },
+          {
+            "id": "coin-b-player",
+            "enabled": true,
+            "type": "animation_player",
+            "clip": "clip-animation-clips-spin",
+            "play_on_start": true,
+            "looping": true,
+            "speed": 1.0
+          }
+        ]
+      },
+      {
+        "id": "platform-a",
+        "name": "Platform",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.5,
+            0.3,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            2.5,
+            0.4,
+            2.5
+          ]
+        },
+        "components": [
+          {
+            "id": "platform-a-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.3,
+              0.45,
+              0.8,
+              1.0
+            ]
+          },
+          {
+            "id": "platform-a-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "platform-a-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "kinematic"
+          },
+          {
+            "id": "platform-a-player",
+            "enabled": true,
+            "type": "animation_player",
+            "clip": "clip-animation-clips-bob",
+            "play_on_start": true,
+            "looping": true,
+            "speed": 1.0
+          }
+        ]
+      },
+      {
+        "id": "platform-b",
+        "name": "Platform",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.0,
+            1.0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            2.5,
+            0.4,
+            2.5
+          ]
+        },
+        "components": [
+          {
+            "id": "platform-b-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.3,
+              0.45,
+              0.8,
+              1.0
+            ]
+          },
+          {
+            "id": "platform-b-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "platform-b-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "kinematic"
+          },
+          {
+            "id": "platform-b-player",
+            "enabled": true,
+            "type": "animation_player",
+            "clip": "clip-animation-clips-bob",
+            "play_on_start": true,
+            "looping": true,
+            "speed": 1.5
+          }
+        ]
+      },
+      {
+        "id": "rider",
+        "name": "Rider",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.5,
+            1.2,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        "components": [
+          {
+            "id": "rider-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              0.85,
+              0.2,
+              0.2,
+              1.0
+            ]
+          },
+          {
+            "id": "rider-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.5
+            }
+          },
+          {
+            "id": "rider-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "linear_damping": 0.4,
+            "angular_damping": 3.0
+          }
+        ]
+      },
+      {
+        "id": "door-a",
+        "name": "Door",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            6,
+            1.5,
+            -2
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            2.4,
+            3.0,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "door-a-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.4,
+              0.3,
+              1.0
+            ]
+          },
+          {
+            "id": "door-a-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "door-a-player",
+            "enabled": true,
+            "type": "animation_player",
+            "clip": "clip-animation-clips-open",
+            "play_on_start": false,
+            "looping": false,
+            "speed": 1.0
+          }
+        ]
+      },
+      {
+        "id": "door-b",
+        "name": "Door",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            6,
+            1.5,
+            2
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            2.4,
+            3.0,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "door-b-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.4,
+              0.3,
+              1.0
+            ]
+          },
+          {
+            "id": "door-b-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "door-b-player",
+            "enabled": true,
+            "type": "animation_player",
+            "clip": "clip-animation-clips-open",
+            "play_on_start": true,
+            "looping": false,
+            "speed": 0.5
+          }
+        ]
+      },
+      {
+        "id": "pad",
+        "name": "Pad",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            6,
+            0.05,
+            -4
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            2,
+            0.1,
+            2
+          ]
+        },
+        "components": [
+          {
+            "id": "pad-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.9,
+              0.9,
+              0.3,
+              1.0
+            ]
+          },
+          {
+            "id": "pad-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "sensor",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "pad-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "pad",
+              "source_id": "asset-animation-clips-pad",
+              "enabled": true,
+              "properties": {
+                "door": {
+                  "type": "object_ref",
+                  "value": "door-a"
+                },
+                "coin": {
+                  "type": "prefab_ref",
+                  "value": "prefab-animation-clips-coin"
+                }
+              }
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "ball",
+        "name": "Ball",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            6,
+            3.0,
+            -4
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        "components": [
+          {
+            "id": "ball-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              0.2,
+              0.6,
+              0.9,
+              1.0
+            ]
+          },
+          {
+            "id": "ball-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.5
+            }
+          },
+          {
+            "id": "ball-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "linear_damping": 0.4,
+            "angular_damping": 3.0
+          }
+        ]
+      }
+    ],
+    "gameplay_camera": "camera-camera"
+  }
+}
