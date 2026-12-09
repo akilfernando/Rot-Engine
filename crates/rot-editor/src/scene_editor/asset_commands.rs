@@ -38,7 +38,10 @@ pub(super) fn asset_arguments<'a>(
         if fields.iter().any(|key| !map.contains_key(*key))
             || map.keys().any(|key| {
                 !fields.contains(&key.as_str())
-                    && !matches!(key.as_str(), "max_size" | "filter" | "edges")
+                    && !matches!(
+                        key.as_str(),
+                        "max_size" | "compression" | "filter" | "edges"
+                    )
             })
         {
             return Err(error("invalid_arguments", "Unknown or missing argument"));
@@ -217,7 +220,7 @@ pub(super) fn asset_mutation(
     })
 }
 
-/// Merge `max_size`, `filter` and `edges` into the texture's current
+/// Merge `max_size`, `compression`, `filter` and `edges` into the texture's current
 /// settings; an omitted key keeps its value.
 pub(super) fn texture_settings(
     map: &serde_json::Map<String, Value>,
@@ -235,6 +238,18 @@ pub(super) fn texture_settings(
                 )
             })?;
         settings.max_size = Some(size);
+    }
+    if let Some(value) = map.get("compression") {
+        settings.compression = match value.as_str() {
+            Some("automatic") => rot_assets::TextureCompression::Automatic,
+            Some("none") => rot_assets::TextureCompression::None,
+            _ => {
+                return Err(error(
+                    "invalid_arguments",
+                    "compression must be automatic or none",
+                ))
+            }
+        };
     }
     if let Some(value) = map.get("filter") {
         settings.filter = match value.as_str() {

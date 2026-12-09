@@ -42,7 +42,80 @@ pub(super) fn supports_role(format: TextureFormat, role: TextureRole) -> bool {
     }
 }
 
+/// The block format a build cooks for an imported texture under Automatic.
 pub(crate) fn select_format(texture: &Texture) -> Option<TextureFormat> {
+    automatic_format(texture)
+        .ok()
+        .filter(|_| texture.format.block_bytes().is_none())
+}
+
+/// Why a build keeps a texture's pixels uncompressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Uncompressed {
+    /// The texture's Compression is None.
+    Chosen,
+    /// A Data texture keeps its four channels exactly as authored.
+    Data,
+    /// HDR pixels have no block format here.
+    Hdr,
+    /// A normal map whose texels are not all unit length cannot be rebuilt
+    /// from two channels.
+    NormalNotUnitLength,
+}
+
+/// What a build does with one imported texture and what it costs on the GPU.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextureBuildCost {
+    /// The block format a build cooks; `Err` says why it ships the source.
+    pub format: Result<TextureFormat, Uncompressed>,
+    /// GPU bytes of the whole mip chain when the device takes the blocks
+    /// directly: the cooked file's block payload, or `uncompressed_bytes`
+    /// when nothing is compressed.
+    pub gpu_bytes: usize,
+    /// GPU bytes when the blocks are expanded in software instead.
+    pub uncompressed_bytes: usize,
+    /// The base size is a multiple of 4, so a device with block support can
+    /// take the blocks directly; otherwise the renderer always expands.
+    pub block_aligned: bool,
+}
+
+/// The build format and GPU size of an imported texture under its settings.
+/// The texture is the one import produced, with Max Size already applied.
+/// A Base Color or normal map is scanned once, so callers keep the result.
+pub fn texture_build_cost(
+    texture: &Texture,
+    settings: &super::TextureImportSettings,
+) -> TextureBuildCost {
+    let format = match settings.compression {
+        super::TextureCompression::None => Err(Uncompressed::Chosen),
+        super::TextureCompression::Automatic => automatic_format(texture),
+    };
+    let chain = |bytes: &dyn Fn(u32, u32) -> usize| -> usize {
+        texture
+            .mips
+            .iter()
+            .map(|mip| bytes(mip.width, mip.height))
+            .sum()
+    };
+    let uncompressed_bytes = match format.ok().and_then(expanded_channels) {
+        Some(channels) => chain(&|width, height| width as usize * height as usize * channels),
+        None => texture.payload_bytes(),
+    };
+    let gpu_bytes = match format {
+        Ok(format) if format != texture.format => {
+            chain(&|width, height| image_bytes(width, height, format).unwrap_or(0))
+        }
+        _ => texture.payload_bytes(),
+    };
+    TextureBuildCost {
+        format,
+        gpu_bytes,
+        uncompressed_bytes,
+        block_aligned: texture.width.is_multiple_of(4) && texture.height.is_multiple_of(4),
+    }
+}
+
+fn automatic_format(texture: &Texture) -> Result<TextureFormat, Uncompressed> {
     match texture.format {
         TextureFormat::Rgba8Srgb => {
             let alpha = texture.role == TextureRole::BaseColor
@@ -52,15 +125,15 @@ pub(crate) fn select_format(texture: &Texture) -> Option<TextureFormat> {
                     .0
                     .iter()
                     .any(|p| p[3] != 255);
-            Some(if alpha {
+            Ok(if alpha {
                 TextureFormat::Bc3Srgb
             } else {
                 TextureFormat::Bc1Srgb
             })
         }
-        TextureFormat::R8Unorm => Some(TextureFormat::Bc4Unorm),
+        TextureFormat::R8Unorm => Ok(TextureFormat::Bc4Unorm),
         // Data keeps its four channels exactly as authored.
-        TextureFormat::Rgba8Unorm if texture.role != TextureRole::Normal => None,
+        TextureFormat::Rgba8Unorm if texture.role != TextureRole::Normal => Err(Uncompressed::Data),
         TextureFormat::Rgba8Unorm => texture
             .mips
             .iter()
@@ -72,8 +145,14 @@ pub(crate) fn select_format(texture: &Texture) -> Option<TextureFormat> {
                     z >= 0.0 && (0.97..=1.03).contains(&(x * x + y * y + z * z))
                 })
             })
-            .then_some(TextureFormat::Bc5Unorm),
-        _ => None,
+            .then_some(TextureFormat::Bc5Unorm)
+            .ok_or(Uncompressed::NormalNotUnitLength),
+        TextureFormat::Rgba16Float => Err(Uncompressed::Hdr),
+        // Already blocks; import never makes these.
+        TextureFormat::Bc1Srgb
+        | TextureFormat::Bc3Srgb
+        | TextureFormat::Bc4Unorm
+        | TextureFormat::Bc5Unorm => Ok(texture.format),
     }
 }
 

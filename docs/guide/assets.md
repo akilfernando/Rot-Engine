@@ -96,12 +96,16 @@ object and bone keeps the axes it had in the source tool.
 ## Set a texture's size, filter and edges
 
 Select a texture in **Assets**. The **Inspector** shows its
-**Imported Size** and three settings that every material, sprite, UI image
-and particle system using it follows:
+**Imported Size**, its **Build Format** and **Build Size**, and four
+settings that every material, sprite, UI image and particle system using
+it follows:
 
 - **Max Size** limits the longest edge. Rot drops whole mip levels until
   the texture fits, so a 256 × 96 texture at 64 becomes 64 × 24 and keeps
   its shape. The built game and the editor both use the smaller texture.
+- **Compression**: **Automatic** block-compresses the texture when you
+  build the game; **None** keeps every pixel exact, for pixel art and
+  smooth gradients that compression would band or blur.
 - **Filter**: **Smooth** blends neighbouring pixels; **Pixel** keeps each
   pixel sharp, for pixel art.
 - **Edges**: **Repeat** tiles the texture; **Clamp** stretches its edge
@@ -111,6 +115,27 @@ A change re-imports only that texture and is one step in **Edit → Undo**.
 A material whose own filter is nearest or whose own edges clamp keeps its
 choice. A sprite and a particle system always clamp; a tilemap is always
 pixel-sharp and clamped.
+
+**Build Format** is what a built game gives the GPU. With **Automatic** it
+depends on the **Texture Role**:
+
+| Texture Role | Build Format |
+| --- | --- |
+| Base Color | BC1, or BC3 (with alpha) if any pixel is transparent |
+| Emissive | BC1 |
+| Roughness, Metallic, Occlusion | BC4 |
+| Normal | BC5 if every pixel is a unit-length normal, else uncompressed |
+| Data, and HDR images | Uncompressed |
+
+**Build Size** is the GPU memory of all its mip levels, with the
+uncompressed size beside it. A GPU without block compression support, or a
+texture whose width or height is not a multiple of 4, gets the
+uncompressed size instead.
+
+Play in the editor always uses the uncompressed texture, so check how
+compression looks in a built game. With **None**, the build copies the
+source file as it is. If **Max Size** is also set, the built game still
+ships the full-size file and drops the larger mip levels when it loads.
 
 ## Scale a model at import
 

@@ -285,3 +285,136 @@ fn every_sample_sidecar_and_catalog_record_saves_byte_for_byte() {
         "{identical} of {checked} byte for byte"
     );
 }
+
+#[test]
+fn compression_none_builds_to_the_source_bytes_and_automatic_stays_bc1() {
+    let (auto_dir, auto, id) = project(None);
+    let texture = auto.texture(&id).unwrap();
+    let settings = auto.asset_info(&id).unwrap().texture_settings;
+    let cost = texture_build_cost(texture, &settings);
+    assert_eq!(cost.format, Ok(TextureFormat::Bc1Srgb));
+    assert!(cost.block_aligned);
+    let cooked = cooked_bytes(auto_dir.path(), &auto, &id);
+    let decoded = cooked_texture::decode(&cooked, TextureRole::BaseColor).unwrap();
+    assert_eq!(decoded.format, TextureFormat::Bc1Srgb);
+    // The reported block bytes are the cooked payload's, and the expanded
+    // size is the imported RGBA8 chain.
+    assert_eq!(cost.gpu_bytes, decoded.payload_bytes());
+    assert_eq!(cost.uncompressed_bytes, texture.payload_bytes());
+    assert_eq!(cost.uncompressed_bytes, decoded.fallback_upload_bytes());
+    // BC1 is an eighth of RGBA8 apart from the partial blocks of small mips.
+    assert_eq!(
+        cost.gpu_bytes,
+        texture
+            .mips
+            .iter()
+            .map(|mip| mip.width.div_ceil(4) as usize * mip.height.div_ceil(4) as usize * 8)
+            .sum::<usize>()
+    );
+    assert!(cost.gpu_bytes * 7 < cost.uncompressed_bytes);
+
+    let sidecar = format!(
+        "{{\n  \"id\": \"{id}\",\n  \"texture_role\": \"base_color_srgb\",\n  \"texture_compression\": \"none\"\n}}\n"
+    );
+    let (dir, store, none_id) = project(Some(&sidecar));
+    assert_eq!(none_id, id);
+    let settings = store.asset_info(&id).unwrap().texture_settings;
+    assert_eq!(settings.compression, TextureCompression::None);
+    // Import and Play are unchanged: the same uncompressed pixels.
+    assert_eq!(store.texture(&id).unwrap(), texture);
+    let built = cooked_bytes(dir.path(), &store, &id);
+    assert_eq!(built, png(256, 96));
+    assert!(!cooked_texture::has_magic(&built));
+    let cost = texture_build_cost(store.texture(&id).unwrap(), &settings);
+    assert_eq!(cost.format, Err(Uncompressed::Chosen));
+    assert_eq!(cost.gpu_bytes, texture.payload_bytes());
+    assert_eq!(cost.uncompressed_bytes, cost.gpu_bytes);
+    // The settings a packaged player reads are the same with and without it.
+    assert!(settings.for_player().is_default());
+    let pixel = TextureImportSettings {
+        filter: TextureFilterMode::Pixel,
+        compression: TextureCompression::None,
+        ..Default::default()
+    };
+    assert_eq!(
+        serde_json::to_string(&pixel.for_player()).unwrap(),
+        serde_json::to_string(&TextureImportSettings {
+            filter: TextureFilterMode::Pixel,
+            ..Default::default()
+        })
+        .unwrap()
+    );
+}
+
+#[test]
+fn compression_writes_only_when_set_and_says_why_automatic_keeps_pixels() {
+    let (dir, mut store, id) = project(None);
+    let sidecar = dir.path().join("Assets/wall.png.rotmeta");
+    let original = fs::read(&sidecar).unwrap();
+    let registry = fs::read_to_string(dir.path().join(REGISTRY)).unwrap();
+    for (settings, field) in [
+        (
+            TextureImportSettings {
+                compression: TextureCompression::None,
+                ..Default::default()
+            },
+            true,
+        ),
+        (TextureImportSettings::default(), false),
+    ] {
+        let request = store
+            .request_at(
+                store.revision(),
+                AssetMutation::SetTextureSettings {
+                    id: id.clone(),
+                    settings,
+                },
+            )
+            .unwrap();
+        store
+            .publish_project_request(request.prepare(), || true)
+            .unwrap();
+        let written = fs::read_to_string(&sidecar).unwrap();
+        assert_eq!(
+            written.contains("\"texture_compression\": \"none\""),
+            field,
+            "{written}"
+        );
+        assert_eq!(store.asset_info(&id).unwrap().texture_settings, settings);
+        let catalog = fs::read_to_string(dir.path().join(REGISTRY)).unwrap();
+        assert_eq!(catalog.contains("\"compression\": \"none\""), field);
+    }
+    assert_eq!(fs::read(&sidecar).unwrap(), original);
+    // The catalog record is the same apart from its revision count.
+    let without_revision = |text: String| {
+        text.lines()
+            .filter(|line| !line.contains("\"revision\""))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert_eq!(
+        without_revision(fs::read_to_string(dir.path().join(REGISTRY)).unwrap()),
+        without_revision(registry)
+    );
+
+    let automatic = TextureImportSettings::default();
+    let source = png(64, 64);
+    let decode = |role| decode_texture_source(TextureSourceFormat::Png, &source, role).unwrap();
+    let data = decode(TextureRole::Data);
+    assert_eq!(
+        texture_build_cost(&data, &automatic).format,
+        Err(Uncompressed::Data)
+    );
+    let normal = decode(TextureRole::Normal);
+    assert_eq!(
+        texture_build_cost(&normal, &automatic).format,
+        Err(Uncompressed::NormalNotUnitLength)
+    );
+    let rough = decode(TextureRole::Roughness);
+    let cost = texture_build_cost(&rough, &automatic);
+    assert_eq!(cost.format, Ok(TextureFormat::Bc4Unorm));
+    // BC4 is half a byte per texel against one for R8 at the top level.
+    assert_eq!(cost.uncompressed_bytes, rough.payload_bytes());
+    assert!(cost.gpu_bytes * 2 >= cost.uncompressed_bytes);
+    assert!(cost.gpu_bytes * 2 < cost.uncompressed_bytes + 64);
+}

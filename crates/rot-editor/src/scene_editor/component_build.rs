@@ -764,6 +764,7 @@ impl BuildRequest {
                     }
                     if let Some(settings) = assets
                         .texture_settings(id)
+                        .map(rot_assets::TextureImportSettings::for_player)
                         .filter(|settings| !settings.is_default())
                     {
                         manifest.texture_settings.insert(id.into(), settings);
@@ -4125,3 +4126,7 @@ mod development_test;
 #[cfg(test)]
 #[path = "component_build/destination_test.rs"]
 mod destination_test;
+
+#[cfg(test)]
+#[path = "component_build/texture_compression_test.rs"]
+mod texture_compression_test;
