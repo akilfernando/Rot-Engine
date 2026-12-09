@@ -403,16 +403,20 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn collider_inspector_state(&self) -> InspectorState {
-        let Some(row) = self.selected_index else {
+        let Some(row) = self.inspected_index else {
             return InspectorState::default();
         };
         let blocked = self.runtime.in_play_mode() || self.authored_edit_pending();
+        // The tool edits the selected object; a locked Inspector may show another.
+        let detached = self.inspector_detached();
         let entries = self.session.scene().objects[row]
             .components
             .iter()
             .filter_map(|component| {
                 let collider = collider_component(component)?;
-                let reason = if blocked {
+                let reason = if detached {
+                    Some(Text::InspectorLockedTool)
+                } else if blocked {
                     Some(Text::ColliderFinishEdit)
                 } else {
                     self.collider_mode_reason(row, collider)

@@ -276,6 +276,8 @@ mod probe_bake;
 #[path = "component_model_placement.rs"]
 mod model_placement;
 
+#[path = "component_inspector_lock.rs"]
+mod inspector_lock;
 #[path = "lua_completion.rs"]
 pub(super) mod lua_completion;
 #[path = "prefab_marks.rs"]
@@ -295,6 +297,9 @@ mod audio_zone_mcp_tests;
 #[cfg(test)]
 #[path = "component_inspector_commit_tests.rs"]
 mod component_inspector_commit_tests;
+#[cfg(test)]
+#[path = "component_inspector_lock_tests.rs"]
+mod component_inspector_lock_tests;
 #[cfg(test)]
 #[path = "component_live_sprite_tests.rs"]
 mod component_live_sprite_tests;
@@ -686,6 +691,12 @@ pub(super) struct ComponentWorkspace {
     selection: HashSet<String>,
     selection_anchor: Option<String>,
     selected_index: Option<usize>,
+    /// The objects the Inspector stays on while the selection changes.
+    /// `None` follows the selection. Not saved.
+    inspector_lock: Option<HashSet<String>>,
+    /// The one object the Inspector shows, as `selected_index` is for the
+    /// selection. The drafts belong to it.
+    inspected_index: Option<usize>,
     selection_after_property: Option<DeferredSelection>,
     // The selected object's working copy also drives an active Transform scrub.
     // Text still being edited lives with the individual control.
@@ -1082,6 +1093,8 @@ impl ComponentWorkspace {
             },
             viewport_aspect: None,
             selected_index: None,
+            inspector_lock: None,
+            inspected_index: None,
             selection: HashSet::new(),
             selection_anchor: None,
             selection_after_property: None,
@@ -1909,20 +1922,23 @@ impl ComponentWorkspace {
             self.capture.epoch += 1;
         }
         let objects = &self.session.scene().objects;
-        self.selected_index = if self.selection.len() == 1 {
-            objects
-                .iter()
-                .position(|object| self.selection.contains(&object.id))
-        } else {
-            None
+        let single = |ids: &HashSet<String>| {
+            if ids.len() == 1 {
+                objects.iter().position(|object| ids.contains(&object.id))
+            } else {
+                None
+            }
         };
+        self.selected_index = single(&self.selection);
+        let inspected = self.inspector_lock.as_ref().unwrap_or(&self.selection);
+        self.inspected_index = single(inspected);
         self.animator_draft_revisions.clear();
-        self.draft = self.selected_index.map(|index| objects[index].clone());
-        self.multi_draft = if self.selection.len() > 1 {
+        self.draft = self.inspected_index.map(|index| objects[index].clone());
+        self.multi_draft = if inspected.len() > 1 {
             MultiInspector::new(
                 objects
                     .iter()
-                    .filter(|object| self.selection.contains(&object.id)),
+                    .filter(|object| inspected.contains(&object.id)),
             )
         } else {
             None
@@ -2135,8 +2151,20 @@ impl ComponentWorkspace {
             .collect()
     }
 
+    /// The objects the Inspector shows, in Hierarchy order.
+    fn inspected_ids(&self) -> Vec<String> {
+        let inspected = self.inspected();
+        let objects = &self.session.scene().objects;
+        self.rows
+            .iter()
+            .map(|&(index, _)| &objects[index].id)
+            .filter(|id| inspected.contains(*id))
+            .cloned()
+            .collect()
+    }
+
     fn inspector_changed(&self) -> bool {
-        self.selected_index
+        self.inspected_index
             .is_some_and(|index| self.draft.as_ref() != self.session.scene().objects.get(index))
             || self.multi_draft.as_ref().is_some_and(MultiInspector::dirty)
     }
@@ -2174,7 +2202,10 @@ impl ComponentWorkspace {
 
     fn refresh(&mut self) {
         self.collider_tool.invalidate_outlines();
-        if !self.selection.is_empty() || self.selection_anchor.is_some() {
+        if !self.selection.is_empty()
+            || self.selection_anchor.is_some()
+            || self.inspector_lock.is_some()
+        {
             let present: HashSet<_> = self
                 .session
                 .scene()
@@ -2183,6 +2214,12 @@ impl ComponentWorkspace {
                 .map(|object| &object.id)
                 .collect();
             self.selection.retain(|id| present.contains(id));
+            if let Some(lock) = &mut self.inspector_lock {
+                lock.retain(|id| present.contains(id));
+                if lock.is_empty() {
+                    self.inspector_lock = None;
+                }
+            }
             if self
                 .selection_anchor
                 .as_ref()
@@ -2372,7 +2409,7 @@ impl ComponentWorkspace {
             let rejected = self.draft.take();
             self.rebuild_draft();
             if let (Some(rejected), Some(draft)) = (
-                rejected.filter(|object| self.selection.contains(&object.id)),
+                rejected.filter(|object| self.inspected().contains(&object.id)),
                 &mut self.draft,
             ) {
                 for candidate in rejected.components {
@@ -2402,13 +2439,13 @@ impl ComponentWorkspace {
     fn inspector_change_label(&self) -> Option<Text> {
         use super::component_history_label;
         let objects = &self.session.scene().objects;
-        if let (Some(index), Some(staged)) = (self.selected_index, &self.draft) {
+        if let (Some(index), Some(staged)) = (self.inspected_index, &self.draft) {
             return component_history_label::object(&objects[index], staged);
         }
         let staged = self.multi_draft.as_ref()?;
         objects
             .iter()
-            .filter(|object| self.selection.contains(&object.id))
+            .filter(|object| self.inspected().contains(&object.id))
             .find_map(|object| {
                 let edited = staged.edit(object).ok()?;
                 component_history_label::object(object, &edited)
@@ -2417,8 +2454,9 @@ impl ComponentWorkspace {
 
     fn draft_objects(&self) -> Result<Vec<ObjectNode>, SceneError> {
         if let Some(draft) = self.draft.clone() {
-            let prior = &self.session.scene().objects
-                [self.selected_index.expect("draft requires selection")];
+            let prior = &self.session.scene().objects[self
+                .inspected_index
+                .expect("draft requires an inspected object")];
             let check_animation = || {
                 for changed in super::component_animation::changed_bindings(prior, &draft) {
                     if self.assets_loading()
@@ -2461,7 +2499,7 @@ impl ComponentWorkspace {
                 .scene()
                 .objects
                 .iter()
-                .filter(|object| self.selection.contains(&object.id))
+                .filter(|object| self.inspected().contains(&object.id))
                 .map(|object| {
                     let next = draft.edit(object)?;
                     self.validate_material_bindings(object, &next)?;
@@ -2929,6 +2967,10 @@ impl ComponentWorkspace {
 
     fn move_in_hierarchy(&mut self, hit: Option<&str>, destination: HierarchyDestination) {
         let ids = self.target_ids(hit);
+        self.move_objects_in_hierarchy(&ids, destination);
+    }
+
+    fn move_objects_in_hierarchy(&mut self, ids: &[String], destination: HierarchyDestination) {
         let ids: Vec<_> = ids.iter().map(String::as_str).collect();
         let revision = self.session.revision();
         match destination.place(&mut self.session, revision, &ids) {
@@ -2944,17 +2986,18 @@ impl ComponentWorkspace {
 
     fn parent_ui(&mut self, ui: &mut egui::Ui) {
         let scene = self.session.scene();
-        if scene.objects.len() < 2 || self.selection.is_empty() {
+        let inspected = self.inspected();
+        if scene.objects.len() < 2 || inspected.is_empty() {
             return;
         }
-        let (first, common) = if let Some(index) = self.selected_index {
+        let (first, common) = if let Some(index) = self.inspected_index {
             (self.parents[index], true)
         } else {
             let mut parents = scene
                 .objects
                 .iter()
                 .enumerate()
-                .filter(|(_, object)| self.selection.contains(&object.id))
+                .filter(|(_, object)| inspected.contains(&object.id))
                 .map(|(index, _)| self.parents[index]);
             let first = parents.next().expect("a nonempty selection");
             (first, parents.all(|parent| parent == first))
@@ -2991,7 +3034,7 @@ impl ComponentWorkspace {
                                 ui.add_space(SPACE_XS * depth.min(12) as f32);
                                 if ui
                                     .add_enabled(
-                                        !self.selection.contains(&candidate.id),
+                                        !inspected.contains(&candidate.id),
                                         egui::Button::selectable(
                                             common && first == Some(index),
                                             &candidate.name,
@@ -3010,7 +3053,9 @@ impl ComponentWorkspace {
             .response
             .labelled_by(label.id);
         if let Some(parent) = change {
-            self.move_in_hierarchy(None, HierarchyDestination::Parent(parent));
+            // The Parent row reparents what the Inspector shows.
+            let ids = self.inspected_ids();
+            self.move_objects_in_hierarchy(&ids, HierarchyDestination::Parent(parent));
         }
     }
 
@@ -3037,7 +3082,7 @@ impl ComponentWorkspace {
     ) {
         ui.label(format!(
             "{} {}",
-            self.selection.len(),
+            self.inspected().len(),
             Text::ComponentObjectsSelected.plain()
         ));
         let layer_changed = self.show_multi_object_layer(ui, blocked);
@@ -3051,10 +3096,11 @@ impl ComponentWorkspace {
             if edit.dragging || edit.released {
                 if let Some(draft) = &mut self.multi_draft {
                     let objects = &self.session.scene().objects;
+                    let inspected = self.inspector_lock.as_ref().unwrap_or(&self.selection);
                     draft.reset_transforms(
                         objects
                             .iter()
-                            .filter(|object| self.selection.contains(&object.id)),
+                            .filter(|object| inspected.contains(&object.id)),
                     );
                 }
             }
@@ -3074,10 +3120,11 @@ impl ComponentWorkspace {
             self.inspector_scrub_release = viewport_transform::PointerRelease::Pending;
             if let Some(draft) = &mut self.multi_draft {
                 let objects = &self.session.scene().objects;
+                let inspected = self.inspector_lock.as_ref().unwrap_or(&self.selection);
                 draft.reset_transforms(
                     objects
                         .iter()
-                        .filter(|object| self.selection.contains(&object.id)),
+                        .filter(|object| inspected.contains(&object.id)),
                 );
             }
             if let Some(originals) = originals {
@@ -3094,7 +3141,7 @@ impl ComponentWorkspace {
                         .iter()
                         .map(|&(index, _)| index)
                         .filter(|&index| {
-                            self.selection
+                            self.inspected()
                                 .contains(&self.session.scene().objects[index].id)
                         })
                         .collect(),
@@ -3187,7 +3234,7 @@ impl ComponentWorkspace {
             .scene()
             .objects
             .iter()
-            .filter(|object| self.selection.contains(&object.id))
+            .filter(|object| self.inspected().contains(&object.id))
             .filter_map(|object| menu.index(object).map(|index| (object, index)));
         if menu.action == component_menu::Action::OpenHelp {
             self.url_request = objects.into_iter().next().map(|(object, index)| {

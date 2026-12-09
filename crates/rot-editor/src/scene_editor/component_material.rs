@@ -266,7 +266,7 @@ impl ComponentWorkspace {
 
     pub(super) fn material_controls(&mut self) -> bool {
         self.ensure_material_prefabs();
-        self.selected_index.is_some_and(|index| {
+        self.inspected_index.is_some_and(|index| {
             !self
                 .material_usage
                 .prefab_objects
@@ -776,7 +776,7 @@ impl ComponentWorkspace {
         if self.material_draft.is_some() || self.viewport_edit_active() {
             return;
         }
-        let Some(index) = self.selected_index else {
+        let Some(index) = self.inspected_index else {
             return;
         };
         self.ensure_material_prefabs();

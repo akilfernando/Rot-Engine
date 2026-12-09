@@ -255,19 +255,33 @@ impl ComponentWorkspace {
         ui: &mut egui::Ui,
         blocked: bool,
     ) {
-        if self.can_create_foliage() {
-            ui.add_enabled_ui(!blocked, |ui| {
-                if ui_kit::button(ui, Text::FoliageCreate.plain())
-                    .on_hover_text(self.workspace.shortcut_hint(Action::CreateFoliage))
-                    .clicked()
-                {
+        // Foliage tools act on the selection; a locked Inspector may show
+        // another object, whose buttons then stay disabled.
+        let detached = self.inspector_detached();
+        let Some(row) = self.inspected_index else {
+            return;
+        };
+        let can_create = if detached {
+            !self.runtime.in_play_mode()
+                && self.foliage_object_available(row)
+                && self.foliage_terrain_mesh(row).is_some()
+        } else {
+            self.can_create_foliage()
+        };
+        if can_create {
+            ui.add_enabled_ui(!blocked && !detached, |ui| {
+                let response = ui_kit::button(ui, Text::FoliageCreate.plain())
+                    .on_hover_text(self.workspace.shortcut_hint(Action::CreateFoliage));
+                let response = if detached {
+                    response.on_disabled_hover_text(Text::InspectorLockedTool.plain())
+                } else {
+                    response
+                };
+                if response.clicked() {
                     self.command(Action::CreateFoliage);
                 }
             });
         }
-        let Some(row) = self.selected_index.filter(|_| self.selection.len() == 1) else {
-            return;
-        };
         let object = &self.session.scene().objects[row];
         let Some(part) = object
             .components
@@ -278,7 +292,12 @@ impl ComponentWorkspace {
         };
         let (owner, component) = (object.id.clone(), part.id.clone());
         let active = self.foliage_tool.owner.as_ref() == Some(&owner);
-        let available = self.can_paint_foliage();
+        let available = !detached && self.can_paint_foliage();
+        let unavailable = if detached {
+            Text::InspectorLockedTool
+        } else {
+            Text::FoliageNeedsTerrain
+        };
         ui.push_id("foliage_brush", |ui| {
             ui.add_enabled_ui(!blocked && available, |ui| {
                 let label = if active {
@@ -288,7 +307,7 @@ impl ComponentWorkspace {
                 };
                 if ui_kit::button(ui, label.plain())
                     .on_hover_text(self.workspace.shortcut_hint(Action::PaintFoliage))
-                    .on_disabled_hover_text(Text::FoliageNeedsTerrain.plain())
+                    .on_disabled_hover_text(unavailable.plain())
                     .clicked()
                 {
                     self.command(Action::PaintFoliage);

@@ -238,3 +238,29 @@ fn time_scene_switch_on_canopy_levels() {
     eprintln!("open_in_project, prefab unchanged (ms): {unchanged:.1?}");
     eprintln!("open_in_project, after a coin edit (ms): {changed:.1}");
 }
+
+#[test]
+fn prefab_mode_and_opening_a_scene_unlock_the_inspector() {
+    let folder = temporary("inspector-lock-");
+    let root = folder.path();
+    platformer(root);
+    let level_1 = root.join("level-1.scene.json");
+    let mut editor =
+        ComponentWorkspace::new(level_1.clone(), ComponentSession::open(&level_1).unwrap());
+    load_prefabs(&mut editor);
+    let first = editor.session.scene().objects[0].id.clone();
+    editor.select(Some(first.clone()));
+    assert!(editor.set_inspector_lock(true));
+
+    editor.open_prefab_stage(COIN).unwrap();
+    assert!(!editor.inspector_locked(), "entering Prefab Mode unlocks");
+    assert!(editor.set_inspector_lock(true));
+    editor.select(None);
+    editor.leave_prefab_stage().unwrap();
+    assert!(!editor.inspector_locked(), "leaving Prefab Mode unlocks");
+    assert_eq!(editor.draft.as_ref().map(|draft| &draft.id), Some(&first));
+
+    assert!(editor.set_inspector_lock(true));
+    let opened = open(root.join("level-2.scene.json"), &mut editor);
+    assert!(!opened.inspector_locked(), "another scene opens unlocked");
+}

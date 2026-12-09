@@ -326,7 +326,12 @@ impl ComponentWorkspace {
             .scene()
             .objects
             .iter()
-            .filter(|object| self.selection.contains(&object.id))
+            .filter(|object| {
+                self.inspector_lock
+                    .as_ref()
+                    .unwrap_or(&self.selection)
+                    .contains(&object.id)
+            })
             .map(|object| {
                 self.physics_settings
                     .effective_layer(object.layer_assignment())
