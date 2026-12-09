@@ -1,4 +1,11 @@
-//! Observations captured by a single Scene/Game paint callback.
+//! Observations captured by a single Scene/Game paint callback, and the
+//! frame recorder that collects them.
+
+mod recorder;
+pub use recorder::{
+    asset_breakdown, resident_bytes, Frame, Pending, Recorder, Resident, Track, BUILD_TRACKS,
+    CAPACITY, EDITOR_TRACKS,
+};
 
 use crate::Metrics;
 use std::sync::{Arc, Mutex};

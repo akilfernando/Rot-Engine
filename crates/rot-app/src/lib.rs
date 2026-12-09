@@ -377,6 +377,13 @@ pub trait Application: 'static {
     fn service_network(&mut self) -> bool {
         false
     }
+    /// The Development Build's Profiler is on: time the tick's Lua callbacks.
+    /// Off, the tick runs untimed.
+    fn set_script_timing(&mut self, _on: bool) {}
+    /// Lua time of the ticks since the last call, while timing is on.
+    fn take_script_time(&mut self) -> Option<Duration> {
+        None
+    }
     fn ui(&mut self, _ui: &mut egui::Ui) -> Result<(), String> {
         Ok(())
     }

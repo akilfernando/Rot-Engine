@@ -1,4 +1,7 @@
 //! Capture the native root frames the editor already draws.
+//!
+//! The frame ring and its chart are `rot_render::profiler::Recorder`. The
+//! editor keeps its Lua callback detail beside it, one entry per frame.
 
 mod scripts;
 pub(super) use scripts::Action as ScriptAction;
@@ -6,143 +9,122 @@ pub(super) use scripts::Action as ScriptAction;
 use crate::behavior_worker::{Frame as PlayFrame, PlayProfile};
 use crate::strings::Text;
 use eframe::egui;
-use rot_render::profiler::{AssetBytes, Gpu, Receipt, Sample};
+#[cfg(test)]
+use rot_render::profiler::{asset_breakdown, AssetBytes, Frame, Gpu, Sample, CAPACITY};
+use rot_render::profiler::{Pending, Receipt, Recorder, EDITOR_TRACKS};
 use rot_scene::component_scene::ComponentScene;
+use std::collections::VecDeque;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc,
 };
-use std::{
-    collections::VecDeque,
-    time::{Duration, Instant},
-};
+#[cfg(test)]
+use std::time::Duration;
+use std::time::Instant;
 use wgpu_hal::vulkan::rot_present;
 
-const CAPACITY: usize = 300;
 const SCRIPT_HISTORY_BYTES: usize = 16 * 1024 * 1024;
-const RSS_INTERVAL: Duration = Duration::from_millis(250);
-const MIB: f64 = 1024.0 * 1024.0;
 static SCRIPT_EPOCH: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Default)]
 pub(super) struct Profiler {
-    recording: bool,
+    recorder: Recorder,
     script_epoch: u64,
     scripts_open: bool,
     scripts: scripts::View,
     script_bytes: usize,
-    frames: VecDeque<Frame>,
-    selected: Option<u64>,
-    pending: Option<Pending>,
-    gpu_pending: Option<(u64, Receipt)>,
-    last_present: Option<Instant>,
-    resident: Option<Resident>,
+    /// Lua detail for each recorded frame, in the same order as the recorder's.
+    script_frames: VecDeque<ScriptFrame>,
+    script_pending: Option<ScriptPending>,
     /// Tests: the next `ui_for_scene` returns this, as if its button were clicked.
     #[cfg(test)]
     pub(super) click: Option<ScriptAction>,
 }
 
-struct Pending {
+/// Tests read the recorder's ring through the editor's profiler.
+#[cfg(test)]
+impl std::ops::Deref for Profiler {
+    type Target = Recorder;
+    fn deref(&self) -> &Recorder {
+        &self.recorder
+    }
+}
+
+#[cfg(test)]
+impl std::ops::DerefMut for Profiler {
+    fn deref_mut(&mut self) -> &mut Recorder {
+        &mut self.recorder
+    }
+}
+
+struct ScriptPending {
     id: u64,
-    render: Receipt,
-    resident: Option<(u64, Duration)>,
-    armed: bool,
     play: Option<scripts::Displayed>,
     extra: Option<Arc<scripts::Capture>>,
 }
 
-struct Frame {
+struct ScriptFrame {
     id: u64,
-    cpu_ms: Option<f64>,
-    present_ms: Option<f64>,
-    render: Sample,
     play: Option<scripts::Displayed>,
     extra: Option<Arc<scripts::Capture>>,
     reused_play: bool,
     skipped_ticks: u64,
     script_bytes: usize,
     script_evicted: bool,
-    resident: Option<(u64, Duration)>,
-}
-
-struct Resident {
-    time: Instant,
-    bytes: Option<u64>,
 }
 
 impl Profiler {
     fn set_recording(&mut self, recording: bool) {
-        self.recording = recording;
         self.script_epoch = if recording {
             SCRIPT_EPOCH.fetch_add(1, Ordering::Relaxed)
         } else {
             0
         };
-        if let Some(pending) = self.pending.take() {
-            if pending.extra.is_some() {
+        if let Some(pending) = self.recorder.set_recording(recording) {
+            if self
+                .script_pending
+                .as_ref()
+                .is_some_and(|script| script.id == pending.id && script.extra.is_some())
+            {
                 // Preserve an exception observed on the Pause frame itself.
                 self.finish_frame(pending, None, None);
             }
         }
-        self.gpu_pending = None;
-        self.last_present = None;
-        self.resident = None;
+        self.script_pending = None;
+        self.recorder.forget_in_flight();
         rot_present::clear();
     }
 
     pub(super) fn begin_frame(&mut self, id: u64, previous_cpu: Option<f32>) -> Option<Receipt> {
-        if !self.recording {
+        if !self.recorder.recording() {
             return None;
         }
-        if let Some(pending) = &mut self.pending {
+        if let Some(pending) = &self.recorder.pending {
             if pending.id == id {
-                pending.play = None;
+                if let Some(script) = &mut self.script_pending {
+                    script.play = None;
+                }
                 return Some(pending.render.clone());
             }
         }
-        self.collect_gpu();
-        if let Some(pending) = self.pending.take() {
+        self.recorder.collect_gpu();
+        if let Some(pending) = self.recorder.pending.take() {
             let present = rot_present::take();
             self.finish_frame(pending, previous_cpu, present);
         }
-        let render = Receipt::default();
-        self.pending = Some(Pending {
+        self.script_pending = Some(ScriptPending {
             id,
-            render: render.clone(),
-            resident: None,
-            armed: false,
             play: None,
             extra: None,
         });
-        Some(render)
+        Some(self.recorder.start_frame(id))
     }
 
     /// Called after the document's UI work, before eframe paints and presents.
     pub(super) fn arm_present(&mut self, id: u64) {
-        let Some(pending) = self
-            .pending
-            .as_mut()
-            .filter(|pending| pending.id == id && !pending.armed)
-        else {
-            return;
-        };
-        let now = Instant::now();
-        if self
-            .resident
-            .as_ref()
-            .is_none_or(|rss| now.duration_since(rss.time) >= RSS_INTERVAL)
-        {
-            self.resident = Some(Resident {
-                time: now,
-                bytes: resident_bytes(),
-            });
+        if self.recorder.arm(id, resident_bytes) {
+            rot_present::arm(id);
         }
-        pending.resident = self
-            .resident
-            .as_ref()
-            .and_then(|rss| Some((rss.bytes?, now.duration_since(rss.time))));
-        pending.armed = true;
-        rot_present::arm(id);
     }
 
     fn finish_frame(
@@ -151,58 +133,39 @@ impl Profiler {
         cpu: Option<f32>,
         present: Option<(u64, Instant)>,
     ) {
-        let present_ms = present
-            .filter(|(id, _)| *id == pending.id)
-            .and_then(|(_, time)| {
-                self.last_present
-                    .replace(time)
-                    .map(|previous| time.duration_since(previous).as_secs_f64() * 1000.0)
-            });
-        let render = pending.render.sample();
-        if render.gpu == Gpu::Pending {
-            // The renderer permits only one GPU readback in flight. The
-            // preceding receipt may have completed during this paint's prepare.
-            self.collect_gpu();
-            self.gpu_pending = Some((pending.id, pending.render));
+        let id = pending.id;
+        let script = self.script_pending.take().filter(|script| script.id == id);
+        self.recorder.finish_frame(pending, cpu, present);
+        // Keep one detail entry per recorded frame.
+        while self.script_frames.len() >= self.recorder.frames.len() {
+            let evicted = self.script_frames.pop_front().expect("detail per frame");
+            self.script_bytes -= evicted.script_bytes;
         }
-        if self.frames.len() == CAPACITY {
-            self.script_bytes -= self.frames.pop_front().expect("full history").script_bytes;
-        }
-        let reused_play = pending.play.as_ref().is_some_and(|play| {
-            self.frames
-                .back()
-                .and_then(|frame| frame.play.as_ref())
-                .is_some_and(|previous| play.same(previous))
-        });
-        let skipped_ticks = pending
-            .play
+        let (play, extra) = script.map_or((None, None), |script| (script.play, script.extra));
+        let previous = self
+            .script_frames
+            .back()
+            .and_then(|frame| frame.play.as_ref());
+        let reused_play = play
             .as_ref()
-            .zip(self.frames.back().and_then(|frame| frame.play.as_ref()))
+            .zip(previous)
+            .is_some_and(|(play, previous)| play.same(previous));
+        let skipped_ticks = play
+            .as_ref()
+            .zip(previous)
             .map_or(0, |(play, previous)| play.gap_after(previous));
-        if self.selected.is_none()
-            && pending
-                .extra
-                .as_ref()
-                .is_some_and(|sample| sample.profile.aborted)
+        if self.recorder.selected.is_none()
+            && extra.as_ref().is_some_and(|sample| sample.profile.aborted)
         {
-            self.selected = Some(pending.id);
+            self.recorder.selected = Some(id);
         }
-        let script_bytes = pending
-            .play
-            .as_ref()
-            .map_or(0, scripts::Displayed::capture_bytes)
-            + pending.extra.as_ref().map_or(0, |sample| sample.bytes);
+        let script_bytes = play.as_ref().map_or(0, scripts::Displayed::capture_bytes)
+            + extra.as_ref().map_or(0, |sample| sample.bytes);
         self.script_bytes += script_bytes;
-        self.frames.push_back(Frame {
-            id: pending.id,
-            cpu_ms: cpu
-                .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
-                .map(|seconds| f64::from(seconds) * 1000.0),
-            present_ms,
-            render,
-            resident: pending.resident,
-            play: pending.play,
-            extra: pending.extra,
+        self.script_frames.push_back(ScriptFrame {
+            id,
+            play,
+            extra,
             reused_play,
             skipped_ticks,
             script_bytes,
@@ -210,7 +173,7 @@ impl Profiler {
         });
         if self.script_bytes > SCRIPT_HISTORY_BYTES {
             for frame in self
-                .frames
+                .script_frames
                 .iter_mut()
                 .filter(|frame| frame.script_bytes != 0)
             {
@@ -226,28 +189,6 @@ impl Profiler {
                 }
             }
         }
-        if let Some(selected) = &mut self.selected {
-            *selected = (*selected).max(self.frames[0].id);
-        }
-    }
-
-    fn collect_gpu(&mut self) {
-        let Some((id, receipt)) = &self.gpu_pending else {
-            return;
-        };
-        let gpu = receipt.sample().gpu;
-        if gpu != Gpu::Pending {
-            if let Some(frame) = self.frames.iter_mut().rev().find(|frame| frame.id == *id) {
-                frame.render.gpu = gpu;
-            }
-            self.gpu_pending = None;
-        }
-    }
-
-    fn selection(&self) -> usize {
-        self.selected
-            .and_then(|selected| self.frames.iter().position(|frame| frame.id == selected))
-            .unwrap_or_else(|| self.frames.len().saturating_sub(1))
     }
 
     pub(super) fn script_epoch(&self) -> u64 {
@@ -259,7 +200,7 @@ impl Profiler {
         frame: &PlayFrame,
         find: impl Fn(&str) -> Option<super::script_assets::ProjectSource>,
     ) {
-        let Some(pending) = self.pending.as_mut() else {
+        let Some(pending) = self.script_pending.as_mut() else {
             return;
         };
         let captured = frame
@@ -267,7 +208,7 @@ impl Profiler {
             .as_ref()
             .filter(|profile| profile.epoch == self.script_epoch);
         let capture = captured.map(|profile| {
-            self.frames
+            self.script_frames
                 .back()
                 .and_then(|frame| frame.play.as_ref())
                 .and_then(|play| play.capture_for(profile))
@@ -282,7 +223,7 @@ impl Profiler {
         find: impl Fn(&str) -> Option<super::script_assets::ProjectSource>,
     ) {
         if profile.epoch == self.script_epoch {
-            if let Some(pending) = self.pending.as_mut() {
+            if let Some(pending) = self.script_pending.as_mut() {
                 pending.extra = Some(Arc::new(scripts::Capture::new(profile, find)));
             }
         }
@@ -308,36 +249,37 @@ impl Profiler {
         }
         let frame_label = ui
             .horizontal(|ui| {
-                let (button, tip) = if self.recording {
+                let recording = self.recorder.recording();
+                let (button, tip) = if recording {
                     ("Pause", "Freeze the capture")
                 } else {
                     ("Record", "Record new editor frames")
                 };
                 if ui.button(button).on_hover_text(tip).clicked() {
-                    self.set_recording(!self.recording);
+                    self.set_recording(!recording);
                 }
                 ui.selectable_value(&mut self.scripts_open, false, Text::ProfileOverview.plain());
                 ui.selectable_value(&mut self.scripts_open, true, Text::ProfileScripts.plain());
-                if self.scripts_open && !self.frames.is_empty() {
-                    let mut index = self.selection();
-                    let slider =
-                        egui::Slider::new(&mut index, 0..=self.frames.len().saturating_sub(1))
-                            .show_value(false);
+                let frames = &self.recorder.frames;
+                if self.scripts_open && !frames.is_empty() {
+                    let mut index = self.recorder.selection();
+                    let slider = egui::Slider::new(&mut index, 0..=frames.len().saturating_sub(1))
+                        .show_value(false);
                     let response = ui
                         .add(slider)
                         .on_hover_text(Text::ProfileTimelineTip.plain());
                     response.widget_info(|| {
                         egui::WidgetInfo::slider(
                             response.enabled(),
-                            self.frames[index].id as f64,
+                            frames[index].id as f64,
                             Text::ProfileTimeline.plain(),
                         )
                     });
                     if response.changed() {
-                        self.selected = Some(self.frames[index].id);
+                        self.recorder.selected = Some(frames[index].id);
                     }
                     if ui.button(Text::ProfileFollowLatest.plain()).clicked() {
-                        self.selected = None;
+                        self.recorder.selected = None;
                     }
                 }
                 ui.allocate_space(egui::vec2(
@@ -347,8 +289,8 @@ impl Profiler {
                 .1
             })
             .inner;
-        if self.frames.is_empty() {
-            ui.label(if self.recording {
+        if self.recorder.frames.is_empty() {
+            ui.label(if self.recorder.recording() {
                 "Waiting for frames"
             } else {
                 "No Frames Recorded"
@@ -356,217 +298,29 @@ impl Profiler {
             return None;
         }
         let action = if self.scripts_open {
-            let frame = &self.frames[self.selection()];
+            let index = self.recorder.selection();
+            let frame = &self.script_frames[index];
+            debug_assert_eq!(frame.id, self.recorder.frames[index].id);
             self.scripts.show(ui, frame, scene)
         } else {
-            egui::ScrollArea::vertical().show(ui, |ui| self.chart(ui));
+            egui::ScrollArea::vertical().show(ui, |ui| self.recorder.chart(ui, &EDITOR_TRACKS));
             None
         };
         self.scripts.source_window(ui.ctx());
         ui.put(
             frame_label,
-            egui::Label::new(format!("Frame {}", self.frames[self.selection()].id)),
+            egui::Label::new(format!(
+                "Frame {}",
+                self.recorder.frames[self.recorder.selection()].id
+            )),
         );
         action
-    }
-
-    fn chart(&mut self, ui: &mut egui::Ui) {
-        let row_height = ui.text_style_height(&egui::TextStyle::Body);
-        let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), row_height * TRACKS.len() as f32),
-            egui::Sense::hover(),
-        );
-        let label_width = 245.0_f32.min(rect.width() * 0.65);
-        let chart = egui::Rect::from_min_max(rect.min + egui::vec2(label_width, 0.0), rect.max);
-        let mut response = ui.interact(
-            chart,
-            ui.make_persistent_id("profiled_frame"),
-            egui::Sense::click_and_drag(),
-        );
-        let mut index = self.selection();
-        let last = self.frames.len() - 1;
-        if let Some(pointer) = response
-            .interact_pointer_pos()
-            .filter(|_| response.clicked() || response.dragged())
-        {
-            response.request_focus();
-            let ratio = (pointer.x - chart.left()) / chart.width().max(1.0);
-            index = (ratio.clamp(0.0, 1.0) * self.frames.len() as f32) as usize;
-            index = index.min(last);
-            self.selected = Some(self.frames[index].id);
-        }
-        if response.enabled() && response.has_focus() {
-            ui.memory_mut(|memory| {
-                memory.set_focus_lock_filter(
-                    response.id,
-                    egui::EventFilter {
-                        horizontal_arrows: true,
-                        ..Default::default()
-                    },
-                );
-            });
-            let previous = ui
-                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft));
-            let next = ui
-                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight));
-            let follow =
-                ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::End));
-            if previous || next || follow {
-                index = if follow {
-                    last
-                } else if previous {
-                    index.saturating_sub(1)
-                } else {
-                    (index + 1).min(last)
-                };
-                ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
-                self.selected = (!follow).then_some(self.frames[index].id);
-                response.mark_changed();
-            }
-        }
-        let frame = &self.frames[index];
-        response.widget_info(|| {
-            egui::WidgetInfo::slider(response.enabled(), frame.id as f64, "Profiled Frame")
-        });
-        let painter = ui.painter_at(chart);
-        let visuals = ui.visuals();
-        let focus_stroke = visuals.selection.stroke;
-        let color = focus_stroke.color;
-        let track_fill = visuals.faint_bg_color;
-        let cursor_stroke = visuals.widgets.noninteractive.fg_stroke;
-        let step = chart.width() / self.frames.len() as f32;
-        let cursor = chart.left() + (index as f32 + 0.5) * step;
-        for (row, (label, unit, read)) in TRACKS.iter().enumerate() {
-            let top = chart.top() + row as f32 * row_height;
-            let track = egui::Rect::from_min_size(
-                egui::pos2(chart.left(), top),
-                egui::vec2(chart.width(), row_height - 3.0),
-            );
-            painter.rect_filled(track, 0, track_fill);
-            let peak = self
-                .frames
-                .iter()
-                .filter_map(read)
-                .fold(f64::EPSILON, f64::max);
-            let mut line = Vec::new();
-            for (position, frame) in self.frames.iter().enumerate() {
-                if let Some(value) = read(frame) {
-                    let x = track.left() + (position as f32 + 0.5) * step;
-                    let y = track.bottom() - ((value / peak) as f32) * (track.height() - 2.0);
-                    line.push(egui::pos2(x, y));
-                } else {
-                    draw_line(&painter, &mut line, color);
-                }
-            }
-            draw_line(&painter, &mut line, color);
-            painter.vline(cursor, track.y_range(), cursor_stroke);
-            let value = match read(frame) {
-                Some(value) => format!("{value:.2}"),
-                None if *label == "GPU Scene" => gpu_label(
-                    frame.render.gpu,
-                    self.gpu_pending
-                        .as_ref()
-                        .is_some_and(|(id, _)| *id == frame.id),
-                )
-                .to_owned(),
-                None => "Unavailable".to_owned(),
-            };
-            let response = ui.put(
-                egui::Rect::from_min_size(
-                    egui::pos2(rect.left(), top),
-                    egui::vec2((label_width - 4.0).max(0.0), row_height),
-                ),
-                egui::Label::new(format!("{label} ({unit})  {value}"))
-                    .halign(egui::Align::Min)
-                    .truncate(),
-            );
-            if *label == "Process Resident" {
-                if let Some((_, age)) = frame.resident {
-                    response.on_hover_text(format!("Sample age {} ms", age.as_millis()));
-                }
-            } else if *label == "Tracked Assets" {
-                if let Some(assets) = &frame.render.assets {
-                    response.on_hover_text(asset_breakdown(assets));
-                }
-            }
-        }
-        if response.has_focus() {
-            painter.rect_stroke(chart, 0, focus_stroke, egui::StrokeKind::Inside);
-        }
-        response.on_hover_text("Select a Frame · Left/Right to Step · End to Follow Latest");
-    }
-}
-
-type Track = (&'static str, &'static str, fn(&Frame) -> Option<f64>);
-const TRACKS: [Track; 6] = [
-    ("CPU Work", "ms", |frame| frame.cpu_ms),
-    ("Renderer Prepare", "ms", |frame| {
-        frame.render.prepare_us.map(|us| us / 1000.0)
-    }),
-    ("Present Interval", "ms", |frame| frame.present_ms),
-    ("GPU Scene", "ms", |frame| match frame.render.gpu {
-        Gpu::MeasuredUs(us) => Some(us / 1000.0),
-        _ => None,
-    }),
-    ("Process Resident", "MiB", |frame| {
-        frame.resident.map(|(bytes, _)| bytes as f64 / MIB)
-    }),
-    ("Tracked Assets", "MiB", |frame| {
-        frame.render.asset_bytes.map(|bytes| bytes as f64 / MIB)
-    }),
-];
-
-/// Tracked Assets counts GPU memory. Mesh source bytes are what the import
-/// budget admits; uncoloured vertices take more room on the GPU.
-fn asset_breakdown(assets: &AssetBytes) -> String {
-    let mib = |bytes: u64| bytes as f64 / MIB;
-    format!(
-        "Meshes on GPU {:.2} MiB, retiring {:.2} MiB (source {:.2} MiB)\nTextures on GPU {:.2} MiB, retiring {:.2} MiB",
-        mib(assets.mesh_live),
-        mib(assets.mesh_retired),
-        mib(assets.mesh_source),
-        mib(assets.texture_live),
-        mib(assets.texture_retired),
-    )
-}
-
-fn draw_line(painter: &egui::Painter, line: &mut Vec<egui::Pos2>, color: egui::Color32) {
-    match line.len() {
-        0 => {}
-        1 => {
-            painter.circle_filled(line.pop().unwrap(), 1.5, color);
-        }
-        _ => {
-            painter.add(egui::Shape::line(
-                std::mem::take(line),
-                egui::Stroke::new(1.5, color),
-            ));
-        }
-    }
-}
-
-fn gpu_label(gpu: Gpu, waiting: bool) -> &'static str {
-    match gpu {
-        Gpu::NoScene => "No Scene Callback",
-        Gpu::Unsupported => "Unavailable",
-        Gpu::Busy => "Readback Busy",
-        Gpu::Failed => "Readback Failed",
-        Gpu::Pending if waiting => "Pending",
-        Gpu::Pending => "Unresolved at Pause",
-        Gpu::MeasuredUs(_) => unreachable!("measured GPU durations have a track value"),
     }
 }
 
 #[cfg(target_os = "linux")]
 fn resident_bytes() -> Option<u64> {
-    let status = std::fs::read_to_string("/proc/self/status").ok()?;
-    let line = status
-        .lines()
-        .find_map(|line| line.strip_prefix("VmRSS:"))?;
-    let mut fields = line.split_whitespace();
-    let kib: u64 = fields.next()?.parse().ok()?;
-    (fields.next()? == "kB").then_some(())?;
-    kib.checked_mul(1024)
+    rot_render::profiler::resident_bytes()
 }
 
 #[cfg(windows)]
@@ -750,13 +504,8 @@ mod tests {
                 assets: None,
                 gpu: Gpu::MeasuredUs(960.0 + (id % 15) as f64 * 14.0),
             },
+            lua_ms: None,
             resident: Some((140_000_000 + id % 60 * 100_000, Duration::ZERO)),
-            play: None,
-            extra: None,
-            reused_play: false,
-            skipped_ticks: 0,
-            script_bytes: 0,
-            script_evicted: false,
         };
         for recording in [false, true] {
             let ctx = egui::Context::default();
@@ -843,8 +592,10 @@ mod tests {
         profiler.set_recording(false);
         let frame = &profiler.frames[profiler.selection()];
         assert_eq!(frame.id, 5);
+        let script = &profiler.script_frames[profiler.selection()];
+        assert_eq!(script.id, 5);
         assert!(Arc::ptr_eq(
-            &frame.extra.as_ref().unwrap().profile,
+            &script.extra.as_ref().unwrap().profile,
             &receipt
         ));
         assert!(frame.cpu_ms.is_none());
