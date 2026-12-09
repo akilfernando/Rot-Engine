@@ -538,3 +538,6 @@ Particles and effects,not verified,"Noise and Sub Emitters were not tried from a
 Particles and effects,flaw,"When Play destroys a sub emitter's target, the source system's settings change, which restarts its live trails once",P5B-177,small,open
 Audio,not verified,"Nobody has listened to the Audio Mixer's Mute and Solo or watched its meters move on a real device; tests render offline and inject peaks",P5B-179,user,open
 Audio,left out,"The Audio Mixer has no bus add, rename or remove (the Audio page has them), no decibel scale, no editing during Play and no peak readout through MCP",P5B-179,small,open
+Game view and Play,left out,"Play From Scene View hits drawn meshes, not colliders; a mesh without a collider will not hold the player and a start inside a wall is not detected",P5B-183,small,open
+Game view and Play,not verified,"Play From Scene View: a follow camera snapping to the moved target on the first frame, and a script scene reload returning to the saved start",P5B-183,small,open
+Game view and Play,left out,"Play From Scene View has no MCP route, no spawn point component and no player tag; the player keeps its saved rotation",P5B-183,package,open
