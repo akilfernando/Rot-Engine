@@ -138,7 +138,7 @@ Cameras,not verified,Follow camera look was not turned by input in a built game 
 "Terrain, foliage, water",flaw,"Undo history has no cap and a terrain stroke entry holds the file twice (about 0.9 MB at 257 × 257 with layers, computed not measured)",P5B-103,small,open
 "Terrain, foliage, water",not verified,Terrain undo with a real AI client,P5B-103,small,open
 "Terrain, foliage, water",left out,"Resizing or resampling a terrain, and terrain settings in the Inspector",P5B-103,package,open
-Prefabs,left out,Prefab variants,P5B-104,package,open
+Prefabs,left out,Prefab variants,P5B-104,package,done
 Prefabs,left out,"Apply from inside Prefab Mode, and scene overrides on an inner prefab beyond an ordinary part's",P5B-104,package,open
 Prefabs,flaw,A prefab two levels up that becomes too deep after an inner edit is not caught at save; it surfaces later as a refresh error,P5B-104,small,done
 Prefabs,flaw,A build with a missing inner prefab goes ahead with the saved objects and only a Console warning,P5B-104,small,done
@@ -523,3 +523,9 @@ Scenes and game flow,left out,"A kept Audio Source stops at a scene change and, 
 Scenes and game flow,left out,A scene the network session host chooses (NetLoad) and a legacy Start Transition do not carry kept objects,P5B-176,small,open
 Scenes and game flow,not verified,"Editor Play into another Scenes in Build scene with a kept object is tested only through a reload; the load path is covered by rot-behavior, Play Check and player tests",P5B-176,small,open
 Scenes and game flow,not verified,"ui_drive Play of the Button Counter: injected Space presses did not reach the game, so the Marker arriving in Tally was not seen in the editor window",P5B-176,small,open
+Prefabs,flaw,"An object a base gains goes after a variant's or instance's other objects under its parent, so sibling order can differ from the base",P5B-178,small,open
+Prefabs,left out,"Create Prefab Variant is in the Assets context menu on Linux only, like the other Assets file commands; MCP works everywhere",P5B-178,small,open
+Prefabs,not verified,Prefab Variants with a real AI client and by hand; checks were tests and injected events,P5B-178,small,open
+Prefabs,left out,"A variant cannot add or remove objects or components, or change lights, colliders or other fields",P5B-178,package,open
+Prefabs,flaw,"Find Uses on a base lists a placed variant root as ""Blue Stall · Scene Root · inside Blue Stall"" rather than naming it a variant",P5B-178,small,open
+Prefabs,left out,"The nested-prefabs sample variant changes tints only; the sample has no scripts, so no Script value override is shown",P5B-178,small,open

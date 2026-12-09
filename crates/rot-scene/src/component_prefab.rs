@@ -1047,7 +1047,7 @@ impl PrefabSource {
             .find(|(_, link)| link.parts.values().any(|part| part.object == root))
         {
             return Err(SceneError::Invalid(format!(
-                "{} belongs to an instance of {}. Unpack it to save it as a new prefab; Prefab Variants are not available.",
+                "{} belongs to an instance of {}. Unpack it to save it as a new prefab.",
                 scene.objects[root_index].name, link.asset
             )));
         }
@@ -1206,12 +1206,8 @@ impl PrefabSource {
             })?
             .id
             .as_str();
-        if let Some(link) = scene.prefabs.get(root) {
-            return Err(invalid(format!(
-                "The prefab root is an instance of {}. Prefab Variants are not available.",
-                link.asset
-            )));
-        }
+        // A root that is itself a link makes this prefab a Prefab Variant of
+        // the linked prefab; see `component_prefab_variant.rs`.
         let ids: HashSet<_> = scene
             .objects
             .iter()

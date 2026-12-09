@@ -75,7 +75,7 @@ fn prefab_name(source: &str) -> &str {
         .unwrap_or(source)
 }
 
-fn unique_id(prefix: &str) -> String {
+pub(super) fn unique_id(prefix: &str) -> String {
     let time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
@@ -287,7 +287,7 @@ impl ComponentWorkspace {
         }
     }
 
-    fn accept_prefab_edit(&mut self, edit: PrefabFileEdit) {
+    pub(super) fn accept_prefab_edit(&mut self, edit: PrefabFileEdit) {
         if let Some(bytes) = edit.after {
             let file = PrefabFile::from_bytes(edit.asset.clone(), edit.path_hint, bytes);
             self.prefab_files.insert(edit.asset, file);
@@ -745,7 +745,14 @@ impl ComponentWorkspace {
         let file = self.prefab_files.get(&link.asset);
         ui.separator();
         ui.strong(Text::Prefab.plain());
+        // The root of the open Prefab Variant: its link is the variant.
+        let variant_root = self.session.prefab_root() == Some(root.as_str());
+        if let Some(base) = super::prefab_variants::variant_base_name(self).filter(|_| variant_root)
+        {
+            ui.label(Text::PrefabVariantOf.plain().replace("{prefab}", &base));
+        }
         if root == &object.id
+            && !variant_root
             && ui
                 .add_enabled(
                     !self.authored_edit_pending() && !self.runtime.in_play_mode(),

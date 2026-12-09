@@ -271,6 +271,132 @@ fn a_built_scene_contains_the_current_inner_prefab() {
     );
 }
 
+/// A Prefab Variant placed in a saved scene; its base changes on disk
+/// afterwards. The built scene holds the current base and the variant's red.
+#[test]
+fn a_built_scene_contains_a_prefab_variant_with_the_current_base() {
+    use crate::scene_editor::script_prefab_assets::tests::{
+        grown_panels, red_objects, variant_prefabs,
+    };
+    let temporary_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&temporary_root).unwrap();
+    let folder = tempfile::Builder::new()
+        .prefix("variant-build-")
+        .tempdir_in(temporary_root.canonicalize().unwrap())
+        .unwrap();
+    let root = folder.path().join("Project");
+    fs::create_dir(&root).unwrap();
+    let (hash, red_door) = variant_prefabs(&root);
+    let mut session = ComponentSession::new(
+        ComponentScene::from_legacy(&Session::new(Scene::empty("street")).unwrap()).unwrap(),
+    )
+    .unwrap();
+    session
+        .place_prefab(
+            0,
+            "red-door".into(),
+            hash,
+            &red_door,
+            "front",
+            Transform::default(),
+            None,
+        )
+        .unwrap();
+    assert_eq!(grown_panels(session.scene()), 0);
+    session.save(root.join("scene.json")).unwrap();
+    let player = folder.path().join(PLAYER);
+    fs::write(&player, b"test player").unwrap();
+    super::tests::executable_fixture(&player, 0o755);
+    let output = folder.path().join("Build");
+    let built = build_project(
+        &root,
+        &output,
+        false,
+        &player,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    assert!(built.warnings().is_empty(), "{:?}", built.warnings());
+    let scene = super::tests::built_scene(&output);
+    assert!(scene.prefabs.is_empty());
+    assert_eq!(scene.objects.len(), 2, "red door and panel");
+    assert_eq!(grown_panels(&scene), 1, "the base as it is now");
+    assert_eq!(red_objects(&scene), 1, "the variant's own red");
+}
+
+/// A Prefab Variant whose base lost an object the variant overrides, outside
+/// the editor: the build keeps the saved objects and names both files.
+#[test]
+fn a_build_names_a_variant_that_no_longer_follows_its_base() {
+    use crate::scene_editor::script_prefab_assets::tests::variant_prefabs;
+    let temporary_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&temporary_root).unwrap();
+    let folder = tempfile::Builder::new()
+        .prefix("variant-broken-build-")
+        .tempdir_in(temporary_root.canonicalize().unwrap())
+        .unwrap();
+    let root = folder.path().join("Project");
+    fs::create_dir(&root).unwrap();
+    let (hash, red_door) = variant_prefabs(&root);
+    let mut session = ComponentSession::new(
+        ComponentScene::from_legacy(&Session::new(Scene::empty("street")).unwrap()).unwrap(),
+    )
+    .unwrap();
+    session
+        .place_prefab(
+            0,
+            "red-door".into(),
+            hash,
+            &red_door,
+            "front",
+            Transform::default(),
+            None,
+        )
+        .unwrap();
+    session.save(root.join("scene.json")).unwrap();
+    // The door loses its root renderer, which the variant tints red.
+    let door = root.join("Assets/Door.prefab");
+    let before = fs::read(&door).unwrap();
+    let mut scene = rot_scene::component_scene::PrefabSource::read_json(&before)
+        .unwrap()
+        .scene()
+        .clone();
+    scene.objects[0].components.clear();
+    let mut after = Vec::new();
+    scene.write_json(&mut after).unwrap();
+    rot_assets::publish_project_prefab(
+        &root,
+        "Assets/Door.prefab",
+        "door",
+        Some(&before),
+        Some(&after),
+    )
+    .unwrap();
+    let player = folder.path().join(PLAYER);
+    fs::write(&player, b"test player").unwrap();
+    super::tests::executable_fixture(&player, 0o755);
+    let output = folder.path().join("Build");
+    let built = build_project(
+        &root,
+        &output,
+        false,
+        &player,
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .unwrap();
+    let warnings = built.warnings();
+    let warning = warnings
+        .iter()
+        .find(|warning| warning.contains("no longer follows"))
+        .unwrap_or_else(|| panic!("no variant warning in {warnings:?}"));
+    assert!(warning.contains("Red Door.prefab"), "{warning}");
+    assert!(warning.contains("Door.prefab"), "{warning}");
+    let scene = super::tests::built_scene(&output);
+    assert_eq!(scene.objects.len(), 2, "the variant's saved objects");
+}
+
 /// The house's door prefab is deleted after the scene was saved. The build
 /// goes ahead with the saved objects and warns, naming the prefab and the
 /// scene (P5B-125).

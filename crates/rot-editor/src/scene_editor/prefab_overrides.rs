@@ -258,9 +258,8 @@ impl ComponentWorkspace {
         let Some(link) = self.session.scene().prefabs.get(root) else {
             return Vec::new();
         };
-        let mut inner = self
-            .prefab_files
-            .get(&link.asset)
+        let file = self.prefab_files.get(&link.asset);
+        let mut inner = file
             .map(|file| inner_objects(&file.bytes))
             .unwrap_or_default();
         for asset in inner.values_mut() {
@@ -268,7 +267,18 @@ impl ComponentWorkspace {
                 *asset = super::prefab_marks::display_name(&file.source).to_owned();
             }
         }
-        rows(self.session.scene(), link, &inner)
+        let mut rows = rows(self.session.scene(), link, &inner);
+        // Apply never reaches through a Prefab Variant to its base.
+        if let Some(file) = file.filter(|file| {
+            PrefabSource::read_json(&file.bytes).is_ok_and(|source| source.variant_base().is_some())
+        }) {
+            let name = super::prefab_marks::display_name(&file.source);
+            let blocked = Text::PrefabVariantApply.plain().replace("{name}", name);
+            for row in &mut rows {
+                row.apply_blocked = Some(blocked.clone());
+            }
+        }
+        rows
     }
 
     fn cached_override_rows(&mut self, root: &str) -> Vec<Row> {

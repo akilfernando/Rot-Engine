@@ -127,7 +127,7 @@ Prefabs,Place linked instances that follow the asset,Prefab instance,Blueprint a
 Prefabs,Edit the asset in isolation,Prefab Mode,Blueprint Editor,common,done,P5B-75
 Prefabs,"See, apply or revert a change made on one instance",Overrides dropdown,Reset to Default on a property,common,done,Overrides list with Apply and Revert per value and for all; other edits are refused (P5B-145)
 Prefabs,Put one prefab inside another,Nested Prefabs,Child Actor Component,common,done,P5B-104
-Prefabs,Make a variant that inherits from a base,Prefab Variant,Child Blueprint class,common,none,
+Prefabs,Make a variant that inherits from a base,Prefab Variant,Child Blueprint class,common,partial,A variant changes eight kinds of value; it cannot add parts or change other fields (P5B-178)
 Prefabs,Break the link and keep the objects,Unpack,,common,done,
 Prefabs,Create instances from script at runtime,Instantiate,SpawnActor,common,done,Spawns a prefab subtree from Lua
 Prefabs,Tell instances and overridden objects apart in the Hierarchy,Blue icons and override marks,Outliner type column,common,done,"Italic names with Prefab, Nested Prefab, Missing Prefab and Changed text tags; no icon (P5B-145)"

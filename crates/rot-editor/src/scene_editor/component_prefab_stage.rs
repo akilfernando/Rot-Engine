@@ -177,7 +177,19 @@ impl ComponentWorkspace {
             .refresh_links(&file.id, PrefabSource::read_json(&file.bytes)?)?;
         self.warn_prefabs(&warnings);
         let root = source.root().to_owned();
-        let host = std::mem::replace(&mut self.session, ComponentSession::prefab_draft(source));
+        let mut draft = ComponentSession::prefab_draft(source);
+        // A variant's refusals name its base.
+        if let Some(base) = draft.scene().prefabs.get(&root).map(|link| &link.asset) {
+            let name = self
+                .prefab_files
+                .get(base)
+                .map_or(base.as_str(), |file| {
+                    prefab_marks::display_name(&file.source)
+                })
+                .to_owned();
+            draft.set_variant_base_name(name);
+        }
+        let host = std::mem::replace(&mut self.session, draft);
         self.prefab_stage = Some(PrefabStage {
             file,
             host,
@@ -839,8 +851,9 @@ mod tests {
     }
 
     /// `examples/content/nested-prefabs`: two Market Stalls each hold a
-    /// Lantern, and one Lantern stands alone. The saved scene is current,
-    /// and a Lantern edit reaches all three.
+    /// Lantern, one Lantern stands alone, and a Blue Stall, a Prefab Variant
+    /// of Market Stall, keeps its blue awning and pale flame. The saved
+    /// scene is current, and a Lantern edit reaches all four lanterns.
     #[test]
     fn nested_prefabs_sample_lantern_edit_reaches_both_stalls() {
         let sample =
@@ -884,6 +897,38 @@ mod tests {
             // Lantern with its Post and Flame.
             assert_eq!(scene.prefabs[root].parts.len(), 8);
         }
+        let blue = editor
+            .prefab_library()
+            .resolve("prefab-nested-blue-stall")
+            .unwrap();
+        assert!(blue.warnings.is_empty(), "{:?}", blue.warnings);
+        assert_eq!(blue.files.len(), 3, "Blue Stall, Market Stall, Lantern");
+        assert_eq!(scene.prefabs["north-stall"].source_hash, blue.hash);
+        assert_eq!(scene.prefabs["north-stall"].parts.len(), 8);
+        let tint_in = |editor: &ComponentWorkspace, name: &str| {
+            let scene = editor.session.scene();
+            let parts = &scene.prefabs["north-stall"].parts;
+            scene
+                .objects
+                .iter()
+                .filter(|object| {
+                    object.name == name && parts.values().any(|part| part.object == object.id)
+                })
+                .find_map(|object| {
+                    object
+                        .components
+                        .iter()
+                        .find_map(|component| match component.kind {
+                            rot_scene::component_scene::Component::MeshRenderer {
+                                tint, ..
+                            } => Some(tint),
+                            _ => None,
+                        })
+                })
+                .unwrap()
+        };
+        assert_eq!(tint_in(&editor, "Awning"), [0.2, 0.42, 0.85, 1.0]);
+        assert_eq!(tint_in(&editor, "Flame"), [0.6, 0.85, 1.0, 1.0]);
         #[cfg(any(target_os = "linux", windows))]
         {
             editor.prefab_refresh_pending = true;
@@ -901,7 +946,7 @@ mod tests {
                 .map(|object| object.transform.scale)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(flames(&editor).len(), 3);
+        assert_eq!(flames(&editor).len(), 4);
         editor.open_prefab_stage(LANTERN).unwrap();
         let mut flame = object(&editor, "flame").clone();
         flame.transform.scale = [3., 0.3, 3.];
@@ -911,7 +956,12 @@ mod tests {
             .unwrap();
         assert!(editor.save());
         editor.leave_prefab_stage().unwrap();
-        assert_eq!(flames(&editor), vec![[3., 0.3, 3.]; 3]);
+        assert_eq!(flames(&editor), vec![[3., 0.3, 3.]; 4]);
+        assert_eq!(
+            tint_in(&editor, "Flame"),
+            [0.6, 0.85, 1.0, 1.0],
+            "the variant keeps its flame"
+        );
         editor.command(Action::Undo);
         assert_eq!(editor.session.scene(), &scene);
     }

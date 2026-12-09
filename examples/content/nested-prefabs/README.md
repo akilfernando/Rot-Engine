@@ -21,3 +21,11 @@ Hierarchy. Move the lone Lantern's Flame and select it: the Inspector's
 **Overrides** list shows `Flame · Position` with **Apply** and **Revert**.
 Right-click `Lantern.prefab` in **Assets** and choose **Find Uses** to see
 all three lanterns, including the two that come with the stalls.
+
+**Blue Stall** at the back of the square is a Prefab Variant of Market
+Stall: it keeps everything from the stall except its blue awning and pale
+flame. Open `Blue Stall.prefab`: its root reads **Variant of Market Stall**
+and the Overrides list shows `Awning · Tint` and `Flame · Tint`. Change the
+Lantern's Flame scale and save: the Blue Stall's flame grows too and stays
+pale. To make your own, right-click `Lantern.prefab` in **Assets** and
+choose **Create Prefab Variant…**.

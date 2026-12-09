@@ -49,6 +49,16 @@ impl PrefabLibrary {
         library
     }
 
+    /// Forget one file, as when it is deleted.
+    pub fn remove(&mut self, asset: &str) {
+        self.files.remove(asset);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn files_for_tests(&self, asset: &str) -> Arc<[u8]> {
+        Arc::clone(&self.files[asset].1)
+    }
+
     pub fn contains(&self, asset: &str) -> bool {
         self.files.contains_key(asset)
     }
@@ -104,20 +114,24 @@ impl PrefabLibrary {
         resolver.file(inner, &mut stack).map(|_| ())
     }
 
-    /// Refuse saving `asset` as `bytes` when that would make a prefab that
-    /// contains it a cycle or nest deeper than the limit. The refusal names
-    /// that outer prefab. Prefabs that did not resolve before are left alone.
+    /// Refuse saving `asset` as `bytes` when a prefab that contains it, or
+    /// a Prefab Variant of it, would make a cycle, nest deeper than the
+    /// limit or no longer follow it (a removed object it overrides). The
+    /// refusal names that outer prefab. Prefabs that did not resolve before
+    /// are left alone.
     pub fn check_save(&self, asset: &str, bytes: Arc<[u8]>) -> Result<(), SceneError> {
         let before = Resolver::new(self);
-        let outers: Vec<&str> = self
+        let outers: Vec<(&str, Vec<String>)> = self
             .files
             .keys()
             .map(String::as_str)
-            .filter(|outer| {
-                *outer != asset
-                    && before
-                        .file(outer, &mut Vec::new())
-                        .is_ok_and(|entry| entry.is_some_and(|entry| entry.files.contains(asset)))
+            .filter(|outer| *outer != asset)
+            .filter_map(|outer| {
+                let entry = before.file(outer, &mut Vec::new()).ok()??;
+                entry
+                    .files
+                    .contains(asset)
+                    .then_some((outer, entry.warnings))
             })
             .collect();
         if outers.is_empty() {
@@ -125,17 +139,24 @@ impl PrefabLibrary {
         }
         let after = self.with_file(asset, self.name(asset), bytes);
         let resolver = Resolver::new(&after);
-        for outer in outers {
-            if let Err(error) = resolver.file(outer, &mut Vec::new()) {
-                let detail = match error {
-                    SceneError::Invalid(detail) => detail,
-                    other => other.to_string(),
-                };
-                return Err(SceneError::Invalid(format!(
-                    "Not saved: {} would break. {detail}",
-                    self.name(outer)
-                )));
-            }
+        for (outer, warnings) in outers {
+            let detail = match resolver.file(outer, &mut Vec::new()) {
+                Err(SceneError::Invalid(detail)) => detail,
+                Err(other) => other.to_string(),
+                Ok(entry) => match entry.and_then(|entry| {
+                    entry
+                        .warnings
+                        .into_iter()
+                        .find(|warning| !warnings.contains(warning))
+                }) {
+                    Some(warning) => warning,
+                    None => continue,
+                },
+            };
+            return Err(SceneError::Invalid(format!(
+                "Not saved: {} would break. {detail}",
+                self.name(outer)
+            )));
         }
         Ok(())
     }
@@ -282,13 +303,29 @@ impl<'a> Resolver<'a> {
                 .map_or("missing", |entry| entry.hash.as_str());
             digest.update(format!("{root} {} {hash}\n", link.asset).as_bytes());
         }
+        // Each inner prefab refreshes on its own: one that no longer fits
+        // what this file saved (a removed object it overrides) keeps the
+        // saved objects with a warning, as a missing one does.
         let mut draft = ComponentSession::prefab_draft(document.clone());
-        draft.refresh_resolved_prefabs(|asset| {
-            inner
-                .get(asset)
-                .and_then(Option::as_ref)
-                .map(|entry| (entry.hash.as_str(), &entry.source))
-        })?;
+        for (asset, entry) in &inner {
+            let Some(entry) = entry else {
+                continue;
+            };
+            let refreshed = draft.refresh_resolved_prefabs(|other| {
+                (other == *asset).then_some((entry.hash.as_str(), &entry.source))
+            });
+            if let Err(error) = refreshed {
+                let detail = match error {
+                    SceneError::Invalid(detail) => detail,
+                    other => other.to_string(),
+                };
+                warnings.push(format!(
+                    "{} no longer follows {}: {detail} Its saved objects stay as they are.",
+                    self.library.name(&outer),
+                    self.library.name(asset)
+                ));
+            }
+        }
         let source = if draft.revision() == 0 {
             document
         } else {
