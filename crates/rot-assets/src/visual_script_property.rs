@@ -215,7 +215,7 @@ pub(super) fn reference(out: &mut String) {
         };
         let range = row
             .range
-            .map_or_else(|| "".to_owned(), |(low, high)| format!("{low}..{high}"));
+            .map_or_else(|| "—".to_owned(), |(low, high)| format!("{low}..{high}"));
         let _ = writeln!(
             out,
             "| `{}` ({}) | `{}` ({}) | {ty} | {range} | `{}.{}`, `:{}(value)` |",

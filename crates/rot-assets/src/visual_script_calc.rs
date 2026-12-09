@@ -320,6 +320,18 @@ fn phrase(expr: &Expr, outer: u8, right: bool) -> String {
             phrase(&items[2], 0, false)
         ),
         Expr::Var(name) | Expr::Game(name, _) => name.clone(),
+        Expr::Property(read) => {
+            let property = read.row().map_or_else(
+                || format!("{} {}", read.component, read.field),
+                |row| format!("{} {}", row.component_title, row.label),
+            );
+            match read.target.as_deref() {
+                None | Some("self") => property,
+                Some("other") => format!("Other's {property}"),
+                Some(super::CURRENT_OBJECT_TARGET) => format!("Current Object's {property}"),
+                Some(target) => format!("{target}'s {property}"),
+            }
+        }
         Expr::Get(get) => match get {
             Get::TickLength => "Tick Length".into(),
             Get::Time => "Time".into(),
