@@ -1617,7 +1617,16 @@ impl Workspace {
                 rot_support::platform::dirs::config_dir()
                     .map(|path| path.join("rot").join("editor.json"))
             });
-        Self::at(path)
+        let mut workspace = Self::at(path);
+        workspace.mute_when_driven(std::env::var_os("ROT_EDITOR_MUTE_AUDIO").is_some());
+        workspace
+    }
+    /// `scripts/ui_drive.py` sets `ROT_EDITOR_MUTE_AUDIO`, so a hidden test
+    /// window starts with Mute Audio on and Play never reaches the speakers.
+    fn mute_when_driven(&mut self, driven: bool) {
+        if driven {
+            self.prefs.mute_game_audio = true;
+        }
     }
     fn at(path: Option<PathBuf>) -> Self {
         let mut workspace = Self {
@@ -3560,6 +3569,15 @@ mod tests {
             parsed.json_for_test(),
             Preferences::default().json_for_test()
         );
+    }
+
+    #[test]
+    fn a_driven_window_starts_with_mute_audio_on() {
+        let mut workspace = Workspace::detached();
+        workspace.mute_when_driven(false);
+        assert!(!workspace.prefs.mute_game_audio);
+        workspace.mute_when_driven(true);
+        assert!(workspace.prefs.mute_game_audio);
     }
 
     #[test]

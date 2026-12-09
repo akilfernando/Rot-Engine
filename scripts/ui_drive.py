@@ -201,14 +201,9 @@ class Editor:
         self.pid = self.sock = self.before = None
         self.actions = []
 
-    def __enter__(self):
-        for name in ("config", "cache", "state", "recovery"):
-            (self.run / name).mkdir(parents=True, exist_ok=True)
-        if self.prefs:
-            (self.run / "state/editor.json").write_bytes(Path(self.prefs).read_bytes())
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            self.port = probe.getsockname()[1]
+    def launch_env(self):
+        """The editor's private environment. Mute Audio is always on: a driven
+        window must never play through the machine's speakers."""
         env = {
             "XDG_CONFIG_HOME": str(self.run / "config"), "XDG_CACHE_HOME": str(self.run / "cache"),
             "XDG_STATE_HOME": str(self.run / "state"), "ROT_EDITOR_STATE": str(self.run / "state/editor.json"),
@@ -217,6 +212,18 @@ class Editor:
         if os.path.exists(NVIDIA_ICD):
             env["VK_DRIVER_FILES"] = NVIDIA_ICD
         env.update(self.extra_env)
+        env["ROT_EDITOR_MUTE_AUDIO"] = "1"
+        return env
+
+    def __enter__(self):
+        for name in ("config", "cache", "state", "recovery"):
+            (self.run / name).mkdir(parents=True, exist_ok=True)
+        if self.prefs:
+            (self.run / "state/editor.json").write_bytes(Path(self.prefs).read_bytes())
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+        env = self.launch_env()
         launch = {"binary": str(self.binary), "scene": str(self.scene) if self.scene else None,
                   "env": env, "cwd": str(self.scene.parent if self.scene else self.run)}
         (self.run / "launch.json").write_text(json.dumps(launch, indent=1))
