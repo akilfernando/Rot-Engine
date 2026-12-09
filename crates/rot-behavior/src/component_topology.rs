@@ -284,11 +284,17 @@ impl ObjectSession {
         }
         for object in &mut objects {
             for component in &mut object.components {
-                if let Component::Skin { joints, .. } = &mut component.kind {
-                    for joint in joints {
-                        if let Some(mapped) = id_remap.get(joint.as_str()) {
-                            joint.clone_from(mapped);
-                        }
+                let ids: Box<dyn Iterator<Item = &mut String>> = match &mut component.kind {
+                    Component::Skin { joints, .. } => Box::new(joints.iter_mut()),
+                    // A spawned rocket bursts into its own copy of the burst.
+                    Component::ParticleSystem(system) => {
+                        Box::new(system.sub_emitters.iter_mut().map(|sub| &mut sub.target))
+                    }
+                    _ => continue,
+                };
+                for id in ids {
+                    if let Some(mapped) = id_remap.get(id.as_str()) {
+                        id.clone_from(mapped);
                     }
                 }
             }
@@ -578,6 +584,10 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 Component::Script { binding, .. } => {
                     binding.properties.retain(|_, value| !matches!(value, PropertyValue::SensorRef(id) if !live.contains(id)));
                 }
+                // A destroyed target's sub emitters fire nothing more.
+                Component::ParticleSystem(system) => {
+                    system.sub_emitters.retain(|sub| live.contains(&sub.target));
+                }
                 Component::MeshRenderer { .. }
                     | Component::Foliage(_)
                 | Component::Light { .. }
@@ -587,7 +597,6 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                 | Component::AudioListener
                 | Component::AudioReverbZone(_)
                 | Component::PostProcessVolume(_)
-                | Component::ParticleSystem(_)
                 | Component::LineRenderer(_)
                 | Component::TrailRenderer(_)
                 | Component::SpriteRenderer(_)

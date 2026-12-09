@@ -154,6 +154,79 @@ pub struct ParticleSystem {
     /// Each particle draws a ribbon behind it. Absent when off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trail: Option<ParticleTrail>,
+    /// Particles drift through a moving noise field. Absent when off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub noise: Option<ParticleNoise>,
+    /// Other systems that emit where a particle of this one dies or hits.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sub_emitters: Vec<SubEmitter>,
+}
+
+/// A drift through a smooth, swirling noise field that never converges, so
+/// smoke curls and embers wander without bunching up.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ParticleNoise {
+    /// How fast the field pushes particles, in scene units per second.
+    pub strength: f32,
+    /// How many swirls fit in one scene unit; higher is finer.
+    pub frequency: f32,
+    /// How fast the field itself moves, in swirls per second.
+    pub scroll_speed: f32,
+}
+
+impl Default for ParticleNoise {
+    fn default() -> Self {
+        Self {
+            strength: 1.0,
+            frequency: 0.5,
+            scroll_speed: 0.0,
+        }
+    }
+}
+
+impl ParticleNoise {
+    /// Strengths, in scene units per second.
+    pub const STRENGTH: std::ops::RangeInclusive<f32> = 0.0..=1_000.0;
+    /// Frequencies, in swirls per scene unit.
+    pub const FREQUENCY: std::ops::RangeInclusive<f32> = 0.001..=100.0;
+    /// Scroll speeds, in swirls per second.
+    pub const SCROLL_SPEED: std::ops::RangeInclusive<f32> = 0.0..=100.0;
+}
+
+/// When a sub emitter fires.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubEmitterTrigger {
+    /// Where a particle ends: its lifetime runs out or a hit ends it.
+    #[default]
+    Death,
+    /// Where a particle hits a solid collider, in Play.
+    Collision,
+}
+
+/// Another system emits `count` particles where a particle of this one dies
+/// or hits. The target's own settings shape what it emits.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubEmitter {
+    #[serde(default)]
+    pub trigger: SubEmitterTrigger,
+    /// An object ID; its first enabled Particle System emits.
+    pub target: String,
+    #[serde(default = "one")]
+    pub count: u32,
+}
+
+fn one() -> u32 {
+    1
+}
+
+impl SubEmitter {
+    /// Sub emitters one system can have.
+    pub const MAX: usize = 4;
+    /// Particles one event can emit.
+    pub const COUNT: std::ops::RangeInclusive<u32> = 1..=MAX_COUNT;
 }
 
 /// A ribbon along where a particle has just been.
@@ -245,6 +318,8 @@ impl Default for ParticleSystem {
             spin: [0.0; 2],
             random_spin_direction: false,
             trail: None,
+            noise: None,
+            sub_emitters: Vec::new(),
         }
     }
 }
@@ -414,6 +489,26 @@ impl ParticleSystem {
                 return Err(invalid("trail width"));
             }
         }
+        if let Some(noise) = self.noise {
+            if !ParticleNoise::STRENGTH.contains(&noise.strength) {
+                return Err(invalid("noise strength"));
+            }
+            if !ParticleNoise::FREQUENCY.contains(&noise.frequency) {
+                return Err(invalid("noise frequency"));
+            }
+            if !ParticleNoise::SCROLL_SPEED.contains(&noise.scroll_speed) {
+                return Err(invalid("noise scroll speed"));
+            }
+        }
+        if self.sub_emitters.len() > SubEmitter::MAX {
+            return Err(invalid("sub emitters"));
+        }
+        for sub in &self.sub_emitters {
+            if !SubEmitter::COUNT.contains(&sub.count) {
+                return Err(invalid("sub emitter count"));
+            }
+            validate_id(&sub.target)?;
+        }
         Ok(())
     }
 
@@ -426,6 +521,88 @@ impl ParticleSystem {
     pub fn sheet_frames(&self) -> u32 {
         self.sheet_columns.clamp(1, MAX_SHEET_CELLS) * self.sheet_rows.clamp(1, MAX_SHEET_CELLS)
     }
+}
+
+/// Sub emitter targets name objects in the scene, and following them never
+/// leads back to the system that started: a system cannot target itself,
+/// directly or through others. A target names an object's first enabled
+/// Particle System; an object without one is a target that emits nothing.
+pub(crate) fn validate_sub_emitters(
+    objects: &[crate::component_scene::ObjectNode],
+    indices: &std::collections::HashMap<&str, usize>,
+) -> Result<(), SceneError> {
+    use crate::component_scene::Component;
+    fn system(component: &crate::component_scene::ComponentInstance) -> Option<&ParticleSystem> {
+        match &component.kind {
+            Component::ParticleSystem(system) => Some(system),
+            _ => None,
+        }
+    }
+    // Each object's first enabled Particle System, by component ID.
+    let first = |object: usize| {
+        objects[object]
+            .components
+            .iter()
+            .find(|component| component.enabled && system(component).is_some())
+    };
+    let mut any = false;
+    for object in objects {
+        for component in &object.components {
+            let Some(system) = system(component) else {
+                continue;
+            };
+            for sub in &system.sub_emitters {
+                any = true;
+                if !indices.contains_key(sub.target.as_str()) {
+                    return Err(SceneError::Invalid(format!(
+                        "Particle System {} sub emitter target {} is missing.",
+                        component.id, sub.target
+                    )));
+                }
+            }
+        }
+    }
+    if !any {
+        return Ok(());
+    }
+    // Follow targets from each system. At most four per system, so a walk
+    // visits each system once per start.
+    for object in objects {
+        for start in &object.components {
+            if system(start).is_none_or(|system| system.sub_emitters.is_empty()) {
+                continue;
+            }
+            let mut stack = vec![start];
+            let mut seen = std::collections::HashSet::new();
+            while let Some(component) = stack.pop() {
+                let Some(system) = system(component) else {
+                    continue;
+                };
+                for sub in &system.sub_emitters {
+                    let Some(target) = first(indices[sub.target.as_str()]) else {
+                        continue;
+                    };
+                    if target.id == start.id {
+                        return Err(SceneError::Invalid(if component.id == start.id {
+                            format!(
+                                "Particle System {} cannot be its own sub emitter.",
+                                start.id
+                            )
+                        } else {
+                            format!(
+                                "Particle System {} sub emitters lead back to it through {}.",
+                                start.id, component.id
+                            )
+                        }));
+                    }
+                    if seen.insert(target.id.as_str()) {
+                        stack.push(target);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// One immutable render snapshot. Each system owns a contiguous particle range.
@@ -503,6 +680,9 @@ pub struct DrawParticleSystem {
 mod unchanged_tests;
 
 #[cfg(test)]
+mod sub_emitter_tests;
+
+#[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use crate::component_scene::{Component, ComponentInstance, ComponentScene, ObjectNode};
@@ -563,6 +743,13 @@ pub(crate) mod tests {
                 width: 0.25,
                 fade: false,
             }),
+            noise: Some(ParticleNoise {
+                strength: 2.0,
+                frequency: 1.5,
+                scroll_speed: 0.25,
+            }),
+            // A target needs an object; see sub_emitter_tests.
+            sub_emitters: Vec::new(),
         }
     }
 

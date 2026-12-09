@@ -871,6 +871,11 @@ impl PrefabSource {
                             *id = scene_id(id)?;
                         }
                     }
+                    Component::ParticleSystem(system) => {
+                        for sub in &mut system.sub_emitters {
+                            sub.target = scene_id(&sub.target)?;
+                        }
+                    }
                     Component::Timeline(timeline) => {
                         for id in timeline.object_ids_mut() {
                             *id = instance
@@ -1247,6 +1252,17 @@ impl PrefabSource {
                 {
                     return Err(invalid(format!(
                         "Two Bone IK {} reaches for an object outside the prefab.",
+                        component.id
+                    )));
+                }
+                Component::ParticleSystem(system)
+                    if system
+                        .sub_emitters
+                        .iter()
+                        .any(|sub| !ids.contains(sub.target.as_str())) =>
+                {
+                    return Err(invalid(format!(
+                        "Particle System {} has a sub emitter outside the prefab.",
                         component.id
                     )));
                 }
