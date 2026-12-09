@@ -61,7 +61,7 @@ Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Pref
 2D,not verified,Tilemap strokes were exercised by tests only,,user,open
 2D,flaw,"Play Values shows the authored sprite Frame, not the live one",,small,done
 2D,not verified,Constrain to 2D and the Create items were not clicked natively,P5B-71,user,open
-Localization,left out,Edit-mode preview of a language; right-to-left text and shaping; number and date formats,,package,open
+Localization,left out,Right-to-left text and shaping; number and date formats,,package,open
 Localization,flaw,"With no save store, Reset returns to the first language",R-LOCALE,small,done
 Localization,not verified,The asynchronous scene load path keeps the string table,R-LOCALE,small,done
 Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,open
