@@ -747,11 +747,9 @@ impl ComponentWorkspace {
         ui.strong(Text::Prefab.plain());
         // The root of the open Prefab Variant: its link is the variant.
         let variant_root = self.session.prefab_root() == Some(root.as_str());
-        if variant_root {
-            let base = file.map_or(link.asset.as_str(), |file| {
-                super::prefab_marks::display_name(&file.source)
-            });
-            ui.label(Text::PrefabVariantOf.plain().replace("{prefab}", base));
+        if let Some(base) = super::prefab_variants::variant_base_name(self).filter(|_| variant_root)
+        {
+            ui.label(Text::PrefabVariantOf.plain().replace("{prefab}", &base));
         }
         if root == &object.id
             && !variant_root

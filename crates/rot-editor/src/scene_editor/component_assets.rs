@@ -1624,24 +1624,6 @@ impl Browser {
                                         self.open_prefab = Some(row.id.clone());
                                         ui.close();
                                     }
-                                    #[cfg(target_os = "linux")]
-                                    if prefab
-                                        && ui
-                                            .add_enabled(
-                                                row.status == AssetStatus::Ready && actions.place,
-                                                egui::Button::new(
-                                                    Text::PrefabVariantCommand.plain(),
-                                                ),
-                                            )
-                                            .clicked()
-                                    {
-                                        self.context_action =
-                                            Some(ContextAction::CreatePrefabVariant {
-                                                id: row.id.clone(),
-                                                source: row.source.clone(),
-                                            });
-                                        ui.close();
-                                    }
                                     if visual_script.is_some()
                                         && ui.button(Text::VisualScriptEdit.plain()).clicked()
                                     {
@@ -1877,6 +1859,18 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
         Some(ContextAction::File(FileAction::RestoreMissingSource {
             id: row.id.clone(),
         }))
+    } else if row.kind == "Prefab"
+        && ui
+            .add_enabled(
+                row.status == AssetStatus::Ready,
+                egui::Button::new(Text::PrefabVariantCommand.plain()),
+            )
+            .clicked()
+    {
+        Some(ContextAction::CreatePrefabVariant {
+            id: row.id.clone(),
+            source: row.source.clone(),
+        })
     } else if row.registered
         && is_script_row(row.kind)
         && ui
