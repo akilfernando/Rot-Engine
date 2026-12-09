@@ -1348,7 +1348,16 @@ pub(super) fn components(
             Component::PostProcessVolume(volume) => {
                 super::component_workspace::component_post_volume::fields(ui, volume);
             }
-            Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
+            Component::ParticleSystem(system) => component_particles::fields(
+                ui,
+                system,
+                assets,
+                component_particles::Owner {
+                    object: &draft_id,
+                    component: &component.id,
+                    objects: scene_objects,
+                },
+            ),
             Component::Tilemap(value) => super::component_workspace::component_tilemap::fields(
                 ui,
                 value,

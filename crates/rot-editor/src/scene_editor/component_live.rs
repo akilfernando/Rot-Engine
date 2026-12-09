@@ -476,7 +476,16 @@ pub(super) fn show(
                                     ui.label(foliage.placements.len().to_string());
                                 });
                             }
-                            Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
+                            Component::ParticleSystem(system) => component_particles::fields(
+                                ui,
+                                system,
+                                assets,
+                                component_particles::Owner {
+                                    object: &live.id,
+                                    component: &comp_id,
+                                    objects: frame.component_scene.as_deref().map_or(&[], |scene| scene.objects.as_slice()),
+                                },
+                            ),
                             Component::SpriteRenderer(sprite) => component_game_ui::sprite_fields(ui, sprite, assets, layers),
                             Component::Tilemap(value) => crate::scene_editor::component_workspace::component_tilemap::fields(ui, value, assets, layers),
                             Component::Water(water) => crate::scene_editor::component_workspace::component_water::fields(ui, water, false),
