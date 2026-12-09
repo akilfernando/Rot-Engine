@@ -325,7 +325,7 @@ Input,Detect whether a gamepad is connected,Gamepad.current,,common,done,host.ga
 Input,"Treat hold, tap or double tap as distinct actions",Interactions,Triggers,common,done,"Hold, Tap and Double Tap on a Button action, read as triggered and progress (P5B-164)"
 Input,"Invert, scale or reshape an input per action",Processors,Modifiers,common,done,"Invert, Scale and Dead Zone on an axis action; no response curves (P5B-164)"
 Input,Switch control sets between gameplay and menus,Action Maps,Input Mapping Contexts,common,done,An action's Control Set; host.use_only_control_set and friends (P5B-134)
-Input,Support several gamepads for local multiplayer,PlayerInputManager,Create Local Player,common,none,Rot uses the first connected controller
+Input,Support several gamepads for local multiplayer,PlayerInputManager,Create Local Player,common,partial,Four slots with host.gamepad(n); supplied frames only: two real pads never connected (P5B-182)
 Input,Rumble the gamepad,Gamepad.SetMotorSpeeds,Force Feedback Effect,common,partial,host.gamepad_rumble in built games; not in the editor's Play view; untried on a real controller (P5B-134)
 Input,Record input and replay it for tests,Input test fixture,,advanced,done,Play Checks replay input frames
 Input,Switch on-screen prompts when the player changes device,PlayerInput controls changed,Common Input,advanced,none,

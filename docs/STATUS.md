@@ -52,7 +52,7 @@ Preview assets. Profile frames and Lua.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces, pick component icons and orbit in Orthographic. Play from the Scene view.
 Mesh Renderers have LODs, generated for models, and occlusion by opaque cube walls.
 Dock Scene, Game and Camera Preview; maximize any pane and save layouts. Split, mute or fix the size of Game, show camera feeds on materials or follow targets around walls.
-Actions take Hold, Tap, Double Tap, Invert, Scale and a Dead Zone. Set export name, version, icon, window and anti-aliasing. Games open into the authored canvas.
+Actions take Hold, Tap, Double Tap, Invert, Scale and a Dead Zone; scripts read four gamepads. Set export name, version, icon, window and anti-aliasing.
 [Canopy Crossing](../examples/rot-platformer/README.md) has three courses, 30 coins and rebindable controls.
 
 [Parity scorecard](PARITY-PLAN.md#2-where-we-are).
