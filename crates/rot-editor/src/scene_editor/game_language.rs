@@ -152,6 +152,10 @@ pub(super) fn menu(
                             chosen = Some(Some(language.clone()));
                         }
                     }
+                    if chosen.is_some() {
+                        ui.close();
+                        ui.ctx().request_repaint();
+                    }
                 })
         })
         .inner;

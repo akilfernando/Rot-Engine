@@ -39,7 +39,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("scene_duplicate", "Duplicate selected subtrees as siblings in one Undo. Pass object_ids; returns old-to-new IDs."),
     ("scene_components_inspect", "Read fields, layer, foliage pages and live AI Controller state. Pass component_id for declared Lua settings."),
     ("project_audio_edit", "Edit one project mixer bus in shared Undo. Read project_audio from scene_inspect first."),
-    ("project_localization_inspect", "Read project languages, the default language, and paged keys using limit and next_after_key as after_key. Supply key to see translated languages, or key and language to read one complete cell. Returns the guards for project_localization_edit."),
+    ("project_localization_inspect", "Read project languages, the default language, the Game view's preview_language (null for Project Start), and paged keys using limit and next_after_key as after_key. Supply key to see translated languages, or key and language to read one complete cell. Returns the guards for project_localization_edit."),
     ("project_localization_edit", "Edit the project's string table immediately in shared Undo. Add a language or key, set a translation, or clear it for fallback. Supply the session, revision and exact table identity from project_localization_inspect."),
     ("project_animation_clip_inspect", "List the project's Animation Clip files with IDs and digests, or read one clip's keys, property tracks and events with clip_id. Returns the session and revision guards."),
     ("project_animation_clip_create", "Create Assets/<folder>/<name>.anim.json with optional clip content and return its clip ID. Add a player with scene_components_edit, type animation_player, clip set to that ID."),
