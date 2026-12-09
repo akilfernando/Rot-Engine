@@ -12,6 +12,8 @@ use std::sync::Arc;
 
 #[path = "component_canvas_design.rs"]
 mod canvas_design;
+#[path = "game_language.rs"]
+mod language;
 
 type GamePreview = (u64, Result<SceneDrawFrame, rot_scene::SceneError>);
 
@@ -43,6 +45,8 @@ pub(super) struct GameView {
     /// The fixed resolution last reported as too large, so the Console
     /// names it once.
     limited_resolution: Option<([u32; 2], [u32; 2])>,
+    /// The Language menu's choice, for this session only.
+    language: language::LanguagePreview,
 }
 
 impl GameView {
@@ -125,6 +129,7 @@ impl Default for GameView {
             maximized: None,
             custom_resolution: CustomResolution::default(),
             limited_resolution: None,
+            language: Default::default(),
         }
     }
 }
@@ -547,7 +552,10 @@ impl ComponentWorkspace {
         } else {
             None
         };
-        let draw = draw.clone();
+        let mut draw = draw.clone();
+        if source != GameFrameSource::Runtime {
+            self.preview_frame(&mut draw);
+        }
         let fonts = draw.ui().map(|_| self.game_project_fonts().fonts.clone());
         Ok(GameCaptureFrame {
             draw,
@@ -615,6 +623,12 @@ impl ComponentWorkspace {
             self.physics_settings.sorting_layers(),
             frame.is_none() && !directing,
         );
+        // A stopped Canvas shows the Language menu's choice.
+        let preview_strings = if frame.is_none() {
+            self.preview_strings()
+        } else {
+            None
+        };
         let timeline = if directing {
             self.sequencer.frame()
         } else {
@@ -643,7 +657,11 @@ impl ComponentWorkspace {
         if (!valid || split) && self.game_view.navigation.frame_debugger.is_some() {
             self.frame_debugger.unavailable();
         }
-        let canvas = draw.and_then(SceneDrawFrame::ui).cloned();
+        let mut canvas = draw.and_then(SceneDrawFrame::ui).cloned();
+        if let (Some(canvas), Some((strings, language))) = (canvas.as_mut(), preview_strings) {
+            canvas.strings = strings;
+            canvas.language = language;
+        }
         #[cfg(any(unix, windows))]
         if !draws_world && canvas.is_some() && ui.clip_rect().intersect(output).is_positive() {
             self.game_view.canvas_capture_layout =
@@ -973,6 +991,10 @@ impl ComponentWorkspace {
         if blocked {
             overlay.disable();
         }
+        let languages = self.preview_languages();
+        let mut language = None;
+        let language_choice = self.preview_language().map(str::to_owned);
+        let in_play = self.runtime.in_play_mode();
         let prefs = &mut self.workspace.prefs;
         let before = (
             prefs.game_size,
@@ -1012,6 +1034,7 @@ impl ComponentWorkspace {
                         response.request_focus();
                     }
                     editor_theme::paint_focus_ring(ui, &response);
+                    language = language::menu(ui, language_choice.as_deref(), &languages, !in_play);
                     let canvas = &mut self.game_view.canvas_design;
                     let edit = ui
                         .add_enabled(
@@ -1081,6 +1104,10 @@ impl ComponentWorkspace {
                 }
             })
             .response;
+        if let Some(language) = language {
+            self.set_preview_language(language);
+        }
+        let prefs = &mut self.workspace.prefs;
         if before.2 != prefs.mute_game_audio {
             self.runtime.set_game_audio_muted(prefs.mute_game_audio);
         }

@@ -2295,15 +2295,20 @@ fn process(
                         );
                         match &scenes.strings {
                             Some(table) => {
-                                session.with_string_table(table.clone()).with_localization(
-                                    &scenes
-                                        .observation
-                                        .player_window()
-                                        .map(|player| player.localization.clone())
-                                        .unwrap_or_default(),
-                                    &table.languages,
-                                    rot_support::platform::locale::system_languages(),
-                                )
+                                let session =
+                                    session.with_string_table(table.clone()).with_localization(
+                                        &scenes
+                                            .observation
+                                            .player_window()
+                                            .map(|player| player.localization.clone())
+                                            .unwrap_or_default(),
+                                        &table.languages,
+                                        rot_support::platform::locale::system_languages(),
+                                    );
+                                match &scenes.preview_language {
+                                    Some(language) => session.with_preview_language(language),
+                                    None => session,
+                                }
                             }
                             None => session,
                         }

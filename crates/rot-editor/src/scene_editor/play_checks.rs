@@ -2685,6 +2685,64 @@ mod tests {
         assert_eq!(std::fs::read(&sidecar).unwrap(), saved_case);
     }
 
+    /// The Game view's Language preview is for editor Play only: a Play
+    /// Check runs as it would with Project Start.
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn a_language_preview_does_not_reach_a_play_check() {
+        let project = suite::tests::Project::new();
+        std::fs::write(
+            project.root.join("strings.csv"),
+            "key,en,fr\nmenu.play,Play,Jouer\n",
+        )
+        .unwrap();
+        project.scene(
+            "room",
+            Some(
+                r#"return { on_update = function(_, _, _, host)
+                    if host.locale.language() == "fr" then error("the preview reached the check") end
+                end }"#,
+            ),
+        );
+        project.check("room", 2, 2.0);
+        let path = project.root.join("room.scene.json");
+        let session = rot_scene::component_scene::ComponentSession::open(&path).unwrap();
+        let mut editor = ComponentWorkspace::new(path.clone(), session);
+        let ctx = egui::Context::default();
+        assert_eq!(editor.preview_languages(), ["en", "fr"]);
+        editor.set_preview_language(Some("fr".into()));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while editor.assets_loading() {
+            assert!(Instant::now() < deadline, "project assets did not load");
+            editor.poll_runtime(&ctx);
+            thread::sleep(Duration::from_millis(2));
+        }
+        let (session, store) = editor.play_check_workspace();
+        let guards = json!({
+            "expected_session_token":"test-token",
+            "expected_revision":session.revision().to_string(),
+            "expected_asset_revision":asset_revision(store).to_string(),
+        });
+        let run = editor
+            .component_play_check_command("test-token", "play_check_start", &guards)
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while editor.play_checks.active.is_some() {
+            assert!(Instant::now() < deadline, "check worker did not finish");
+            thread::sleep(Duration::from_millis(2));
+            editor.play_checks.poll();
+        }
+        let inspected = editor
+            .component_play_check_command(
+                "test-token",
+                "play_check_inspect",
+                &json!({"operation_id": run["operation_id"], "details": true}),
+            )
+            .unwrap();
+        assert_eq!(inspected["report"]["status"], "passed", "{inspected}");
+        assert_eq!(editor.preview_language(), Some("fr"));
+    }
+
     #[test]
     fn dense_flat_check_uses_static_play_and_observes_the_last_object() {
         use rot_scene::component_scene::{ComponentScene, ComponentSession};
