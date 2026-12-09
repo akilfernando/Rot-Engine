@@ -129,15 +129,12 @@ impl RuntimeUi {
         self.input_control.native.attach_window(frame, ctx);
     }
 
-    pub(crate) fn observe_gamepad(&mut self, mut frame: GamepadFrame) {
+    pub(crate) fn observe_gamepad(&mut self, frame: GamepadFrame) {
         self.input_control.gamepad_connected = frame.connected;
         self.input_control.pad_slots = frame.slot_connections();
         if let Some(worker) = &self.worker {
             worker.observe_gamepad(frame.connected);
             worker.observe_pad_slots(self.input_control.pad_slots);
-        }
-        if let Some(older) = self.input_control.gamepad.take() {
-            frame.absorb_older(older);
         }
         self.input_control.gamepad = frame.has_changes().then_some(frame);
     }
