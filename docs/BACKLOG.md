@@ -62,6 +62,9 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-182](briefs/P5B-182.md) | Input: several gamepads | Play | in progress — Opus helper, 2026-12-09 |
 | [P5B-183](briefs/P5B-183.md) | Play from the Scene view | Editor | in progress — Opus helper, 2026-12-09 |
 | [P5B-184](briefs/P5B-184.md) | Localization: preview a language in the editor | Editor | in progress — Opus helper, 2026-12-09 |
+| [P5B-185](briefs/P5B-185.md) | Scene flow: a load behind a loading screen | Play | ready |
+| [P5B-186](briefs/P5B-186.md) | Inspector: a curve property for scripts | UX | ready |
+| [P5B-187](briefs/P5B-187.md) | Scene view: snap a vertex to a vertex | Editor | ready |
 
 ### Phase 5B — Production tools
 
