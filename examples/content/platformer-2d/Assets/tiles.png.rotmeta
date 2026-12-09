@@ -1,5 +1,6 @@
 {
   "id": "asset-7f3a2c19d84e6b05a1c97e42",
   "texture_role": "base_color_srgb",
-  "texture_filter": "pixel"
+  "texture_filter": "pixel",
+  "texture_compression": "none"
 }

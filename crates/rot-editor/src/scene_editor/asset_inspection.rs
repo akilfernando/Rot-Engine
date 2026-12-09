@@ -71,6 +71,18 @@ fn bounded_issue_text(text: &str) -> (&str, bool) {
     (&text[..end], end != text.len())
 }
 
+/// The `build_format` an AI client reads: a block format or `uncompressed`.
+pub(super) fn build_format_name(cost: &rot_assets::TextureBuildCost) -> &'static str {
+    use rot_assets::TextureFormat;
+    match cost.format {
+        Ok(TextureFormat::Bc1Srgb) => "bc1",
+        Ok(TextureFormat::Bc3Srgb) => "bc3",
+        Ok(TextureFormat::Bc4Unorm) => "bc4",
+        Ok(TextureFormat::Bc5Unorm) => "bc5",
+        Ok(_) | Err(_) => "uncompressed",
+    }
+}
+
 pub(super) fn asset_row(store: &AssetStore, info: &AssetInfo) -> Value {
     // Inspect only the bounded prefix: legacy OBJ errors can contain an
     // entire source directive. Keep the full diagnostic in the store.
@@ -94,6 +106,16 @@ pub(super) fn asset_row(store: &AssetStore, info: &AssetInfo) -> Value {
     // Written only when set, so a default asset's row is unchanged.
     if !info.texture_settings.is_default() {
         asset["texture_settings"] = json!(info.texture_settings);
+    }
+    // What a build gives a ready texture: its block format and GPU bytes
+    // when the device takes the blocks directly.
+    if let Some(texture) = store
+        .texture(&info.id)
+        .filter(|_| info.kind == rot_assets::AssetKind::Texture)
+    {
+        let cost = rot_assets::texture_build_cost(texture, &info.texture_settings);
+        asset["build_format"] = json!(build_format_name(&cost));
+        asset["build_gpu_bytes"] = json!(cost.gpu_bytes);
     }
     if let Some(scale) = info.import_scale {
         asset["import_scale"] = json!(scale.0);

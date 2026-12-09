@@ -103,6 +103,7 @@ fn metadata(id: String) -> Metadata {
         texture_max_size: None,
         texture_filter: Default::default(),
         texture_edges: Default::default(),
+        texture_compression: Default::default(),
         import_scale: None,
         lods: Vec::new(),
     }

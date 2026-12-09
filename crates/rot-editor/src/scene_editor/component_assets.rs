@@ -303,6 +303,8 @@ pub(in crate::scene_editor) struct Browser {
     /// A Find Uses row asked to open this scene and select this object.
     /// The next workspace for that scene takes it; cancelling drops it.
     pub(super) uses_reveal: Option<(PathBuf, String)>,
+    /// The selected texture's Build Format and Build Size.
+    pub(super) texture_cost: Option<super::component_texture_settings::CostCache>,
 }
 
 impl Default for Browser {
@@ -339,6 +341,7 @@ impl Default for Browser {
             #[cfg(target_os = "linux")]
             project_uses: None,
             uses_reveal: None,
+            texture_cost: None,
         }
     }
 }

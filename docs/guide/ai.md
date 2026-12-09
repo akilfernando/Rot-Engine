@@ -196,6 +196,14 @@ imported mesh reference. To generate LOD meshes for a model, send
 them); `asset_inspect` then lists each mesh's `lod_mesh_ids` under
 `mesh_lods`, ready for `lod_levels`.
 
+To change a texture's import settings, discover `asset_texture_settings`
+through `rot_tools` and send the asset ID with any of `max_size`,
+`compression` (`automatic` or `none`), `filter` and `edges`; omitted keys
+keep their values and the change is one step in **Edit → Undo**. Each
+texture row of `asset_inspect` reports `build_format` (`bc1`, `bc3`,
+`bc4`, `bc5` or `uncompressed`) and `build_gpu_bytes`, the GPU memory a
+built game uses for it. [Texture settings](assets.md#set-a-textures-size-filter-and-edges)
+
 To edit shipping settings, read `project_player` from the first
 `scene_inspect` page. Discover `project_player_edit` through `rot_tools`.
 Send the inspected session token, revision and Player fingerprint with

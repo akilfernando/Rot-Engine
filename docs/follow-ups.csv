@@ -502,3 +502,6 @@ Profiling and debugging,left out,"A built game's Profiler reads Process Resident
 Profiling and debugging,not verified,The cost of recording and drawing the built game's Profiler panel while it is on was not measured in a release build,P5B-171,small,open
 Profiling and debugging,not verified,"The built game's Profiler panel was not reviewed at 960x1080 or UI scale 1.5, and its Tab order was not walked",P5B-171,small,open
 Profiling and debugging,flaw,"In a built game Stats shows dashes for GPU and Draw Calls: the host never sets navigation.metrics (seen in the P5B-171 Development Build capture)",P5B-171,small,open
+Assets and import,flaw,"asset_inspect computes each texture row's build_format on the editor thread, scanning Base Color alpha and normal maps each call; not measured on large textures",P5B-174,small,open
+Assets and import,left out,"With Compression None and a Max Size, a build ships the full-size source and the player drops mips at load; the file is not resized",P5B-174,small,open
+Assets and import,left out,"Build Format and Build Size are not shown for textures inside a model file, which always use the default settings",P5B-174,small,open

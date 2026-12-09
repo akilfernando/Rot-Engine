@@ -222,6 +222,20 @@ pub enum TextureEdgeMode {
     Clamp,
 }
 
+/// Whether a build block-compresses the texture. Import and Play always
+/// keep uncompressed pixels.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum TextureCompression {
+    /// The block format for the texture's role, when it has one.
+    #[default]
+    Automatic,
+    /// Ship the source file; the GPU gets uncompressed pixels.
+    None,
+}
+
 /// The sampling a texture asks for. The default asks for nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TextureSampling {
@@ -245,6 +259,8 @@ pub struct TextureImportSettings {
     pub filter: TextureFilterMode,
     #[serde(default, skip_serializing_if = "is_default")]
     pub edges: TextureEdgeMode,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub compression: TextureCompression,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
@@ -270,6 +286,15 @@ impl TextureImportSettings {
                 Err(error("Max Size must be a power of two from 32 to 8192."))
             }
             _ => Ok(()),
+        }
+    }
+
+    /// The settings a packaged player reads. Compression only decides what a
+    /// build writes, so it is left out and an older player still loads them.
+    pub fn for_player(self) -> Self {
+        Self {
+            compression: TextureCompression::Automatic,
+            ..self
         }
     }
 

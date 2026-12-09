@@ -1019,11 +1019,14 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                     "expected_asset_revision",
                     "asset_id",
                 ],
-                &["max_size", "filter", "edges"],
+                &["max_size", "compression", "filter", "edges"],
             )
             && args.get("max_size").is_none_or(|size| {
                 size.as_u64()
                     .is_some_and(|size| size.is_power_of_two() && (32..=8192).contains(&size))
+            })
+            && args.get("compression").is_none_or(|compression| {
+                matches!(compression.as_str(), Some("automatic" | "none"))
             })
             && args
                 .get("filter")
@@ -1412,7 +1415,7 @@ fn tools() -> Value {
         ("scene_mesh", "Assign a registered mesh ID or null for procedural cube to one scene object; revisioned shared authored undo. A changed mesh beneath a textured material requires complete UVs; clear the material first to repair. Preview snapshot unchanged."),
         ("terrain_create", "Make a .terrain height file and import it as a mesh. With image, the file goes beside that project image and bright pixels are high ground; without one it is a flat Assets/Terrain.terrain (then Terrain 2, ...) of 129 by 129 samples, its ground a quarter of the way up so lower has room. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
         ("terrain_sculpt", "Apply a round brush stamp, or a stroke of stamps, to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. center is [x, z] in the terrain's own space, with [0, 0] its middle; stamps instead lists 1 to 256 centres applied in order as one stroke. The .terrain file is rewritten and reimported, so every object showing the mesh follows. Each call is one step in the shared Undo history, named Sculpt Terrain or Paint Terrain; scene_undo puts the file back and refuses if it changed on disk since. Returns asset_id, source, asset_revision and the new revision."),
-        ("asset_texture_settings", "Set a texture's own import settings, read back by asset_inspect: max_size (32 to 8192, a power of two; 8192 means no limit) drops whole mip levels until the longest edge fits; filter smooth or pixel; edges repeat or clamp. Omitted keys keep their values. Materials, sprites, UI images and particles that keep their default filter and edges follow the texture; a material's own Nearest or Clamp still wins. Only the texture is re-imported. One step in the shared Undo history."),
+        ("asset_texture_settings", "Set a texture's own import settings, read back by asset_inspect: max_size (32 to 8192, a power of two; 8192 means no limit) drops whole mip levels until the longest edge fits; compression automatic (a build block-compresses by role) or none (a build ships the source; for pixel art and gradients); filter smooth or pixel; edges repeat or clamp. Omitted keys keep their values. Materials, sprites, UI images and particles that keep their default filter and edges follow the texture; a material's own Nearest or Clamp still wins. Only the texture is re-imported. One step in the shared Undo history. asset_inspect reports the result as build_format and build_gpu_bytes."),
         ("asset_import_scale", "Set an OBJ's or a GLB, glTF or FBX model's Import Scale, 0.0001 to 10000 (1 is the default). Positions, node offsets, bind poses and animated translations are multiplied by it, so a skinned clip keeps its shape. Refused while the open scene uses the model's meshes. The scale is written to the sidecar and the watcher re-imports the asset. One step in the shared Undo history. For a model, lods lists up to three descending triangle ratios (0.5 keeps half) for generated LOD meshes; [] removes them. asset_inspect lists each mesh's lod_mesh_ids; put them in a Mesh Renderer's lod_levels."),
         ("asset_find_uses", "List the saved scenes, prefabs, materials and project settings that name an asset by ID or path, with a count for each, plus the open scene's count and whether it has unsaved changes. Reads files from disk without opening them in the editor; names any file it could not read; partial is true past 4096 files. For a prefab, each file and the open scene also list instances: object_id, name, parent path, and inside_prefab when another prefab brings it."),
         ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb amount or echo amount (each 0 to 1), in shared Undo. Master takes no effect. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
@@ -1531,6 +1534,7 @@ fn tools() -> Value {
         if name == "asset_texture_settings" {
             properties.insert("expected_asset_revision".into(), decimal.clone());
             properties.insert("max_size".into(), json!({"enum":[32,64,128,256,512,1024,2048,4096,8192]}));
+            properties.insert("compression".into(), json!({"enum":["automatic","none"]}));
             properties.insert("filter".into(), json!({"enum":["smooth","pixel"]}));
             properties.insert("edges".into(), json!({"enum":["repeat","clamp"]}));
             required.push("expected_asset_revision");
@@ -2835,10 +2839,16 @@ mod tests {
                 json!({"expected_asset_revision": "2", "asset_id": "a", "max_size": 64, "edges": "clamp"})
             )
         ));
+        assert!(valid_arguments(
+            "asset_texture_settings",
+            &with(json!({"expected_asset_revision": "2", "asset_id": "a", "compression": "none"}))
+        ));
         for bad in [
             json!({"expected_asset_revision": "2", "asset_id": "a", "max_size": 100}),
             json!({"expected_asset_revision": "2", "asset_id": "a", "filter": "nearest"}),
             json!({"expected_asset_revision": "2", "asset_id": "a", "edges": "mirror"}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "compression": "bc7"}),
+            json!({"expected_asset_revision": "2", "asset_id": "a", "compression": true}),
             json!({"expected_asset_revision": "2", "asset_id": "a", "texture_filter": "pixel"}),
             json!({"asset_id": "a", "filter": "pixel"}),
         ] {

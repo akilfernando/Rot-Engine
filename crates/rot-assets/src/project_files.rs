@@ -3,8 +3,8 @@ use super::{
     atomic_write, confined_path, digest, error, read_bounded, validate_id,
     validate_project_relative, validate_registry, AssetError, AssetKind, AssetMutation,
     AssetStatus, AssetStore, ImportScale, LodRatio, MeshNormalPolicy, SoundEncoding,
-    SoundImportSettings, SoundLoadType, TextureEdgeMode, TextureFilterMode, TextureImportSettings,
-    TextureRole, REGISTRY,
+    SoundImportSettings, SoundLoadType, TextureCompression, TextureEdgeMode, TextureFilterMode,
+    TextureImportSettings, TextureRole, REGISTRY,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -73,6 +73,8 @@ struct Metadata {
     texture_filter: TextureFilterMode,
     #[serde(default, skip_serializing_if = "is_default_value")]
     texture_edges: TextureEdgeMode,
+    #[serde(default, skip_serializing_if = "is_default_value")]
+    texture_compression: TextureCompression,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     import_scale: Option<ImportScale>,
     /// A model's generated LOD triangle ratios.
@@ -97,6 +99,7 @@ impl Metadata {
             max_size: self.texture_max_size,
             filter: self.texture_filter,
             edges: self.texture_edges,
+            compression: self.texture_compression,
         }
     }
 
@@ -105,6 +108,7 @@ impl Metadata {
         self.texture_max_size = settings.max_size;
         self.texture_filter = settings.filter;
         self.texture_edges = settings.edges;
+        self.texture_compression = settings.compression;
     }
 }
 
@@ -155,6 +159,7 @@ impl Importer {
             texture_max_size: None,
             texture_filter: TextureFilterMode::Smooth,
             texture_edges: TextureEdgeMode::Repeat,
+            texture_compression: TextureCompression::Automatic,
             import_scale: None,
             lods: Vec::new(),
         }
@@ -1058,6 +1063,7 @@ impl AssetStore {
                 texture_max_size: record.texture_settings.max_size,
                 texture_filter: record.texture_settings.filter,
                 texture_edges: record.texture_settings.edges,
+                texture_compression: record.texture_settings.compression,
                 import_scale: record.import_scale,
                 lods: Vec::new(),
             })
@@ -1883,6 +1889,7 @@ mod tests {
             texture_max_size: None,
             texture_filter: TextureFilterMode::Smooth,
             texture_edges: TextureEdgeMode::Repeat,
+            texture_compression: TextureCompression::Automatic,
             import_scale: None,
             lods: Vec::new(),
         };
@@ -1942,6 +1949,7 @@ mod tests {
             texture_max_size: None,
             texture_filter: TextureFilterMode::Smooth,
             texture_edges: TextureEdgeMode::Repeat,
+            texture_compression: TextureCompression::Automatic,
             import_scale: None,
             lods: Vec::new(),
         };
