@@ -509,4 +509,6 @@ Particles and effects,left out,Multi-object editing leaves out Noise and Sub Emi
 Particles and effects,left out,"Noise has one octave and drifts position only: no damping, per-axis strength, octaves, or noise on rotation and size as in Unity",P5B-177,package,open
 Particles and effects,left out,"Sub emitters have no birth trigger, no emit probability and pass no velocity, colour, size or lifetime from the parent particle",P5B-177,package,open
 Particles and effects,flaw,"The noise scroll offset wraps every 4,096 swirls (about 68 minutes at scroll speed 1), a jump in the field",P5B-177,small,open
+Particles and effects,not verified,"Not checked what the editor shows when deleting an object a sub emitter targets is refused; only the session refusal is tested",P5B-177,small,open
+Particles and effects,not verified,"Noise and Sub Emitters were not tried from a real AI client; MCP was covered by an editor command test",P5B-177,small,open
 Particles and effects,flaw,"When Play destroys a sub emitter's target, the source system's settings change, which restarts its live trails once",P5B-177,small,open

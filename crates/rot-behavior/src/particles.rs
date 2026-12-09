@@ -411,89 +411,34 @@ impl Emitter {
             (decay, (1.0 - decay) / drag, gravity / drag)
         });
         let [size_start, size_end] = self.authored.size_over_lifetime;
-        // `noise` is passed per call so that each arm below inlines a step
-        // with or without it: a system without noise pays nothing for it.
-        let mut step = |particle: &mut Particle, noise: Option<&NoiseField>| -> bool {
-            particle.age += dt;
-            let lifetime = f64::from(particle.lifetime);
-            if particle.age + lifetime * (128.0 * f64::EPSILON) >= lifetime {
-                if watch_deaths {
-                    record(SubEmitterTrigger::Death, particle.position);
-                }
-                return false;
-            }
-            let from = particle.position;
-            match dragged {
-                None => {
-                    particle.velocity += velocity_delta;
-                    particle.position += particle.velocity * motion_dt;
-                }
-                Some((decay, reach, terminal)) => {
-                    let excess = particle.velocity - terminal;
-                    particle.position += excess * reach + terminal * motion_dt;
-                    particle.velocity = excess * decay + terminal;
-                }
-            }
-            // A drift through the field, before the cast so it cannot carry
-            // a particle through a wall. Velocity is left alone.
-            if let Some(noise) = noise {
-                particle.position += noise.drift(from) * motion_dt;
-            }
-            if let Some((settings, collide)) = collision {
-                let (start, end) = match to_local {
-                    Some(_) => (
-                        pose.transform_point3(from),
-                        pose.transform_point3(particle.position),
-                    ),
-                    None if local => return particle.position.is_finite(),
-                    None => (from, particle.position),
-                };
-                // The part of the drawn billboard that collides reaches this
-                // far from the centre, so the cast runs that much further.
-                let progress = (particle.age / lifetime) as f32;
-                let radius = particle.size
-                    * (size_start + (size_end - size_start) * progress)
-                    * 0.5
-                    * settings.radius_scale;
-                let step = end - start;
-                let Some(direction) = step.try_normalize() else {
-                    return particle.position.is_finite();
-                };
-                if let Some((point, normal)) = collide(start, end + direction * radius) {
-                    // Rest where the edge meets the surface, just off it so the
-                    // next step starts outside: back along the step until the
-                    // centre is a radius from the surface, and never behind
-                    // where the step began.
-                    let facing = (-direction.dot(normal)).max(0.2);
-                    let back = ((radius + SKIN) / facing).min(point.distance(start));
-                    let rest = point - direction * back;
-                    let velocity = match to_local {
-                        Some(_) => pose.transform_vector3(particle.velocity),
-                        None => particle.velocity,
-                    };
-                    let bounced =
-                        (velocity - 2.0 * velocity.dot(normal) * normal) * settings.bounce;
-                    (particle.position, particle.velocity) = match to_local {
-                        Some(inverse) => (
-                            inverse.transform_point3(rest),
-                            inverse.transform_vector3(bounced),
-                        ),
-                        None => (rest, bounced),
-                    };
-                    if watch_hits {
-                        record(SubEmitterTrigger::Collision, particle.position);
-                    }
-                    particle.age += lifetime * f64::from(settings.lifetime_loss);
-                    if particle.age + lifetime * (128.0 * f64::EPSILON) >= lifetime {
-                        if watch_deaths {
-                            record(SubEmitterTrigger::Death, particle.position);
-                        }
-                        return false;
-                    }
-                }
-            }
-            particle.position.is_finite()
+        let stepper = Stepper {
+            dt,
+            motion_dt,
+            dragged,
+            velocity_delta,
+            collision,
+            to_local,
+            local,
+            pose,
+            size: [size_start, size_end],
+            watch_deaths,
+            watch_hits,
         };
+        // Without sub emitters to fire, the step records into nothing and
+        // compiles to the step it was before they existed.
+        if watch_deaths || watch_hits {
+            self.retain_stepped(&stepper, noise.as_ref(), &mut record);
+        } else {
+            self.retain_stepped(&stepper, noise.as_ref(), &mut |_, _| {});
+        }
+    }
+
+    fn retain_stepped(
+        &mut self,
+        stepper: &Stepper<'_>,
+        noise: Option<&NoiseField>,
+        record: &mut impl FnMut(SubEmitterTrigger, Vec3),
+    ) {
         let trailed = |trails: &mut Trails, particle: &mut Particle, alive: bool| {
             if alive {
                 trails.record(particle.trail, particle.position, particle.age);
@@ -502,17 +447,19 @@ impl Emitter {
             }
             alive
         };
-        match (&mut self.trails, noise.as_ref()) {
-            (None, None) => self.particles.retain_mut(|particle| step(particle, None)),
+        match (&mut self.trails, noise) {
+            (None, None) => self
+                .particles
+                .retain_mut(|particle| stepper.step(particle, None, record)),
             (None, Some(noise)) => self
                 .particles
-                .retain_mut(|particle| step(particle, Some(noise))),
+                .retain_mut(|particle| stepper.step(particle, Some(noise), record)),
             (Some(trails), None) => self.particles.retain_mut(|particle| {
-                let alive = step(particle, None);
+                let alive = stepper.step(particle, None, record);
                 trailed(trails, particle, alive)
             }),
             (Some(trails), Some(noise)) => self.particles.retain_mut(|particle| {
-                let alive = step(particle, Some(noise));
+                let alive = stepper.step(particle, Some(noise), record);
                 trailed(trails, particle, alive)
             }),
         }
@@ -724,6 +671,113 @@ impl Emitter {
         std::array::from_fn(|channel| {
             low.color[channel] + (high.color[channel] - low.color[channel]) * fraction
         })
+    }
+}
+
+/// One tick's settings for every particle of a system.
+struct Stepper<'a> {
+    dt: f64,
+    motion_dt: f32,
+    dragged: Option<(f32, f32, Vec3)>,
+    velocity_delta: Vec3,
+    collision: Option<(rot_scene::particles::ParticleCollision, Collide<'a>)>,
+    to_local: Option<Mat4>,
+    local: bool,
+    pose: Mat4,
+    size: [f32; 2],
+    watch_deaths: bool,
+    watch_hits: bool,
+}
+
+impl Stepper<'_> {
+    /// Steps one particle; false when it ends. `noise` is a separate
+    /// argument so each caller inlines a step with or without it, and a
+    /// system without noise pays nothing for it.
+    #[inline(always)]
+    fn step(
+        &self,
+        particle: &mut Particle,
+        noise: Option<&NoiseField>,
+        record: &mut impl FnMut(SubEmitterTrigger, Vec3),
+    ) -> bool {
+        particle.age += self.dt;
+        let lifetime = f64::from(particle.lifetime);
+        if particle.age + lifetime * (128.0 * f64::EPSILON) >= lifetime {
+            if self.watch_deaths {
+                record(SubEmitterTrigger::Death, particle.position);
+            }
+            return false;
+        }
+        let from = particle.position;
+        match self.dragged {
+            None => {
+                particle.velocity += self.velocity_delta;
+                particle.position += particle.velocity * self.motion_dt;
+            }
+            Some((decay, reach, terminal)) => {
+                let excess = particle.velocity - terminal;
+                particle.position += excess * reach + terminal * self.motion_dt;
+                particle.velocity = excess * decay + terminal;
+            }
+        }
+        // A drift through the field, before the cast so it cannot carry
+        // a particle through a wall. Velocity is left alone.
+        if let Some(noise) = noise {
+            particle.position += noise.drift(from) * self.motion_dt;
+        }
+        if let Some((settings, collide)) = self.collision {
+            let (start, end) = match self.to_local {
+                Some(_) => (
+                    self.pose.transform_point3(from),
+                    self.pose.transform_point3(particle.position),
+                ),
+                None if self.local => return particle.position.is_finite(),
+                None => (from, particle.position),
+            };
+            // The part of the drawn billboard that collides reaches this
+            // far from the centre, so the cast runs that much further.
+            let progress = (particle.age / lifetime) as f32;
+            let radius = particle.size
+                * (self.size[0] + (self.size[1] - self.size[0]) * progress)
+                * 0.5
+                * settings.radius_scale;
+            let step = end - start;
+            let Some(direction) = step.try_normalize() else {
+                return particle.position.is_finite();
+            };
+            if let Some((point, normal)) = collide(start, end + direction * radius) {
+                // Rest where the edge meets the surface, just off it so the
+                // next step starts outside: back along the step until the
+                // centre is a radius from the surface, and never behind
+                // where the step began.
+                let facing = (-direction.dot(normal)).max(0.2);
+                let back = ((radius + SKIN) / facing).min(point.distance(start));
+                let rest = point - direction * back;
+                let velocity = match self.to_local {
+                    Some(_) => self.pose.transform_vector3(particle.velocity),
+                    None => particle.velocity,
+                };
+                let bounced = (velocity - 2.0 * velocity.dot(normal) * normal) * settings.bounce;
+                (particle.position, particle.velocity) = match self.to_local {
+                    Some(inverse) => (
+                        inverse.transform_point3(rest),
+                        inverse.transform_vector3(bounced),
+                    ),
+                    None => (rest, bounced),
+                };
+                if self.watch_hits {
+                    record(SubEmitterTrigger::Collision, particle.position);
+                }
+                particle.age += lifetime * f64::from(settings.lifetime_loss);
+                if particle.age + lifetime * (128.0 * f64::EPSILON) >= lifetime {
+                    if self.watch_deaths {
+                        record(SubEmitterTrigger::Death, particle.position);
+                    }
+                    return false;
+                }
+            }
+        }
+        particle.position.is_finite()
     }
 }
 
