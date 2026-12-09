@@ -154,6 +154,8 @@ mod component_ragdoll;
 mod component_two_d;
 #[path = "component_version_control.rs"]
 mod component_version_control;
+#[path = "play_from_view.rs"]
+mod play_from_view;
 #[path = "scene_drop.rs"]
 mod scene_drop;
 #[path = "scene_isolation.rs"]
@@ -3555,6 +3557,10 @@ impl ComponentWorkspace {
                 self.toggle_mute_game_audio();
                 return Handled::Done;
             }
+            Action::PlayFromSceneView => {
+                self.play_from_scene_view();
+                return Handled::Done;
+            }
             #[cfg(any(target_os = "linux", windows))]
             Action::Export | Action::BuildAndRun => {
                 if self.session.is_dirty() {
@@ -5537,6 +5543,7 @@ impl ComponentWorkspace {
                             | Action::Play
                             | Action::Pause
                             | Action::Step
+                            | Action::PlayFromSceneView
                             | Action::MuteGameAudio
                             | Action::ShadingLit
                             | Action::ShadingUnlit
@@ -5579,6 +5586,8 @@ impl ComponentWorkspace {
                         && (action != Action::ExitIsolation || self.isolating())
                         && (!matches!(action, Action::MoveToView | Action::AlignWithView)
                             || self.view_move_refusal(action).is_none())
+                        && (action != Action::PlayFromSceneView
+                            || self.play_from_view_refusal().is_none())
                         && (action != Action::CreateRagdoll || self.ragdoll_root().is_some())
                         && (action != Action::SaveAsPrefab
                             || self.can_save_as_prefab(false) && self.selected_index.is_some())

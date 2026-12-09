@@ -108,6 +108,7 @@ impl ComponentWorkspace {
                     | Action::Play
                     | Action::Pause
                     | Action::Step
+                    | Action::PlayFromSceneView
                     | Action::FocusRuntime
                     | Action::Export
                     | Action::BuildAndRun

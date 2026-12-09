@@ -3712,6 +3712,14 @@ editor_text! {
     ViewMoveSelect => "Select an object first.",
     AlignWithViewOne => "Select one object to align with the view.",
     ViewMoveOpenScene => "Open the Scene view first.",
+    // Play From Scene View (P5B-183)
+    PlayFromSceneView => "Play From Scene View",
+    PlayFromSceneViewHint => "Start Play with the player where the Scene view is looking.",
+    PlayFromViewStopPlay => "Stop Play first.",
+    PlayFromViewRecording => "Cancel the armed Play Check recording first.",
+    PlayFromViewNothing => "Add a Character Controller or a camera to the scene first.",
+    PlayFromViewWhichPlayer => "Several Character Controllers and no camera target. The camera moved.",
+    PlayFromViewApplyKept => "Apply to Scene kept the saved start of the moved player or camera.",
     // Lua completion files (P5B-150)
     AssetLuaCompletionFiles => "Lua Completion Files",
     AssetLuaCompletionHover => "Write .luarc.json and rot-lua-api.lua for a Lua language server.",

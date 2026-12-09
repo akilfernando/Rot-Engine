@@ -2111,14 +2111,8 @@ impl ComponentWorkspace {
                     }
                 }
                 if let Some(updated_object) = outcome.apply_to_scene {
-                    let revision = self.session.revision();
-                    match self.session.put_object(revision, updated_object) {
-                        Ok(next) if next != revision => {
-                            self.refresh();
-                            ui.ctx().request_repaint();
-                        }
-                        Ok(_) => {}
-                        Err(error) => self.error = Some(error.to_string()),
+                    if self.apply_play_values(updated_object) {
+                        ui.ctx().request_repaint();
                     }
                 }
                 return;
