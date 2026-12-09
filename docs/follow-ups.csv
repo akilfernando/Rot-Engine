@@ -523,3 +523,7 @@ Scenes and game flow,left out,"A kept Audio Source stops at a scene change and, 
 Scenes and game flow,left out,A scene the network session host chooses (NetLoad) and a legacy Start Transition do not carry kept objects,P5B-176,small,open
 Scenes and game flow,not verified,"Editor Play into another Scenes in Build scene with a kept object is tested only through a reload; the load path is covered by rot-behavior, Play Check and player tests",P5B-176,small,open
 Scenes and game flow,not verified,"ui_drive Play of the Button Counter: injected Space presses did not reach the game, so the Marker arriving in Tally was not seen in the editor window",P5B-176,small,open
+Visual scripting,left out,"UI Text set through Set Component Property is not cut to 16 KiB; a longer value stops the script with set_text's error",P5B-180,small,open
+Visual scripting,left out,"The editor warns of a missing component only for the script's own object, not for Object variables, Other or Current Object",P5B-180,small,open
+Visual scripting,not verified,"Whether a Timeline or Animation Player track on the same field overrides a Set Component Property in the same tick",P5B-180,small,open
+Visual scripting,not verified,"A Component Property read of Audio Source volume while a fade runs (the Lua getter gives the fading level)",P5B-180,small,open

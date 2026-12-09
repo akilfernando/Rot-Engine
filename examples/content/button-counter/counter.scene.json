@@ -165,6 +165,10 @@
                 "door": {
                   "type": "object_ref",
                   "value": "door"
+                },
+                "sun": {
+                  "type": "object_ref",
+                  "value": "sun"
                 }
               }
             },
