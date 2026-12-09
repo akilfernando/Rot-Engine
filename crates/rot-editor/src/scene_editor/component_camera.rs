@@ -144,7 +144,7 @@ impl CameraPreview {
 
 impl ComponentWorkspace {
     pub(super) fn selected_camera_preview(&mut self, ui: &mut egui::Ui) {
-        if !self.draw_camera_preview || self.selection.len() != 1 {
+        if !self.draw_camera_preview || self.inspected().len() != 1 {
             return;
         }
         let width = ui.available_width();
@@ -163,7 +163,7 @@ impl ComponentWorkspace {
             .and_then(|frame| frame.component_scene.as_deref())
             .unwrap_or_else(|| self.session.scene());
         let Some(camera) = self
-            .selection
+            .inspected()
             .iter()
             .next()
             .and_then(|id| scene.objects.iter().find(|object| object.id == *id))

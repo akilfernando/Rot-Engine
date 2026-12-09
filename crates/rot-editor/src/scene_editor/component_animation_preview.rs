@@ -1156,7 +1156,7 @@ impl ComponentWorkspace {
     /// shown this way. Hand the result to `restore_previewed_values` once the
     /// Inspector has drawn, before anything compares the draft.
     pub(super) fn show_previewed_values(&mut self) -> Vec<ShownComponent> {
-        let Some(owner) = self.selected_index else {
+        let Some(owner) = self.inspected_index else {
             return Vec::new();
         };
         let Some(preview) = self.current_animation_preview() else {
@@ -1403,7 +1403,7 @@ impl ComponentWorkspace {
             .current_animation_preview()
             .filter(|preview| matches!(preview.poses, Poses::Timeline { .. }))?;
         let draft = self.draft.as_ref()?;
-        let committed = self.session.scene().objects.get(self.selected_index?)?;
+        let committed = self.session.scene().objects.get(self.inspected_index?)?;
         if draft.id != preview.owner_id || committed.id != draft.id {
             return None;
         }

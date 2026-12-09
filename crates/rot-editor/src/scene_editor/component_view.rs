@@ -54,26 +54,7 @@ impl Flag {
                         painter.circle_filled(c, 1.5, stroke.color);
                     }
                 }
-                Self::Locked => {
-                    let offset = if set { 0.0 } else { 1.0 };
-                    painter.add(egui::Shape::line(
-                        vec![
-                            at(-3.0, if set { 0.0 } else { -2.0 }),
-                            at(-3.0, -3.0 - offset),
-                            at(-1.5, -5.0 - offset),
-                            at(1.5, -5.0 - offset),
-                            at(3.0, -3.0 - offset),
-                            at(3.0, 0.0),
-                        ],
-                        stroke,
-                    ));
-                    painter.rect_stroke(
-                        egui::Rect::from_min_max(at(-5.0, 0.0), at(5.0, 5.0)),
-                        1.0,
-                        stroke,
-                        egui::StrokeKind::Inside,
-                    );
-                }
+                Self::Locked => paint_padlock(painter, c, stroke, set),
             }
         });
         let response = ui
@@ -94,4 +75,34 @@ impl Flag {
             .on_disabled_hover_text(label)
             .clicked()
     }
+}
+
+/// A 10×10 padlock centred on `c`: the shackle closed when `closed`, raised
+/// and open on one side otherwise. Shared by the Hierarchy's picking lock and
+/// the Inspector lock.
+pub(super) fn paint_padlock(
+    painter: &egui::Painter,
+    c: egui::Pos2,
+    stroke: egui::Stroke,
+    closed: bool,
+) {
+    let at = |x, y| c + egui::vec2(x, y);
+    let offset = if closed { 0.0 } else { 1.0 };
+    painter.add(egui::Shape::line(
+        vec![
+            at(-3.0, if closed { 0.0 } else { -2.0 }),
+            at(-3.0, -3.0 - offset),
+            at(-1.5, -5.0 - offset),
+            at(1.5, -5.0 - offset),
+            at(3.0, -3.0 - offset),
+            at(3.0, 0.0),
+        ],
+        stroke,
+    ));
+    painter.rect_stroke(
+        egui::Rect::from_min_max(at(-5.0, 0.0), at(5.0, 5.0)),
+        1.0,
+        stroke,
+        egui::StrokeKind::Inside,
+    );
 }

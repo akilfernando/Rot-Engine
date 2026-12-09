@@ -89,7 +89,7 @@ impl ComponentWorkspace {
         {
             return;
         }
-        let Some(index) = self.selected_index else {
+        let Some(index) = self.inspected_index else {
             return;
         };
         let objects = &self.session.scene().objects;

@@ -255,7 +255,10 @@ impl ComponentWorkspace {
                     self.menu_action(ui, Action::ExpandAll);
                     self.menu_action(ui, Action::CollapseAll);
                 });
-                ui.add_enabled_ui(self.can_add_components(blocked), |ui| {
+                // The Component menu acts on the selection; a locked Inspector
+                // draft may belong to another object.
+                let menu_enabled = self.can_add_components(blocked) && !self.inspector_detached();
+                ui.add_enabled_ui(menu_enabled, |ui| {
                     if let Some(kind) = self.draft.as_ref().and_then(|draft| {
                         self.component_menu_picker.show_with_label(
                             ui,

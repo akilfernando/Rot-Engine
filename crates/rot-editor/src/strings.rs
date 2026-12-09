@@ -892,6 +892,12 @@ editor_text! {
     ComponentShow => "Show in Viewport",
     ComponentLockPicking => "Lock Viewport Picking",
     ComponentUnlockPicking => "Unlock Viewport Picking",
+    // Inspector lock (P5B-181)
+    InspectorLock => "Lock Inspector",
+    InspectorUnlock => "Unlock Inspector",
+    InspectorLockHint => "Keep the Inspector on this while the selection changes.",
+    InspectorUnlockHint => "Let the Inspector follow the selection again.",
+    InspectorLockedTool => "The Inspector is locked to an unselected object. Select it to use this tool.",
     ComponentParentHidden => "Hidden by Parent",
     ComponentParentLocked => "Picking Locked by Parent",
     ComponentPlayValues => "Play Values",

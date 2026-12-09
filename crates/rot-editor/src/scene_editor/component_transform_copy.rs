@@ -82,12 +82,12 @@ impl ComponentWorkspace {
             ui.label("Values are relative to each object's parent.");
             if ui
                 .add_enabled(
-                    editable && self.selected_index.is_some(),
+                    editable && self.inspected_index.is_some(),
                     egui::Button::new("Copy Local Transform"),
                 )
                 .clicked()
             {
-                if let Some(index) = self.selected_index {
+                if let Some(index) = self.inspected_index {
                     self.local_transform_copy =
                         Some(self.session.scene().objects[index].transform.clone());
                     self.error = None;
@@ -95,7 +95,7 @@ impl ComponentWorkspace {
                 ui.close();
             }
             let paste_enabled =
-                editable && self.local_transform_copy.is_some() && !self.selection.is_empty();
+                editable && self.local_transform_copy.is_some() && !self.inspected().is_empty();
             for (label, channel) in [
                 ("Paste Position", Channels::POSITION),
                 ("Paste Rotation", Channels::ROTATION),
@@ -110,7 +110,7 @@ impl ComponentWorkspace {
                         .local_transform_copy
                         .clone()
                         .expect("paste requires a snapshot");
-                    let ids = self.target_ids(None);
+                    let ids = self.inspected_ids();
                     let ids = ids.iter().map(String::as_str).collect::<Vec<_>>();
                     self.error = self
                         .paste_local_transform(
@@ -128,7 +128,7 @@ impl ComponentWorkspace {
             ui.separator();
             if ui
                 .add_enabled(
-                    editable && !self.selection.is_empty(),
+                    editable && !self.inspected().is_empty(),
                     egui::Button::new(Text::ResetLocalTransform.plain()),
                 )
                 .clicked()
@@ -153,8 +153,9 @@ impl ComponentWorkspace {
         self.edit_local_transforms(revision, ids, Edit::Paste { source, channels }, record)
     }
 
+    /// Reset Local Transform from the Inspector: the objects it shows.
     fn reset_selected_local_transforms(&mut self) -> Result<usize, PasteError> {
-        let ids = self.target_ids(None);
+        let ids = self.inspected_ids();
         let ids = ids.iter().map(String::as_str).collect::<Vec<_>>();
         self.edit_local_transforms(self.session.revision(), &ids, Edit::Reset, true)
     }

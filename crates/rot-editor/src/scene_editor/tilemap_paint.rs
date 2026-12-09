@@ -243,7 +243,10 @@ impl ComponentWorkspace {
         ui: &mut egui::Ui,
         blocked: bool,
     ) {
-        let Some(row) = self.selected_index.filter(|_| self.selection.len() == 1) else {
+        // The brushes paint the selection; a locked Inspector may show another
+        // Tilemap, whose palette then stays disabled.
+        let detached = self.inspector_detached();
+        let Some(row) = self.inspected_index else {
             return;
         };
         let object = &self.session.scene().objects[row];
@@ -257,7 +260,7 @@ impl ComponentWorkspace {
         let tiles = tilemap.tiles();
         let (columns, rows) = (tilemap.columns.max(1), tilemap.rows.max(1));
         let texture = tilemap.texture.clone();
-        let available = !blocked && self.can_paint_tiles();
+        let available = !blocked && !detached && self.can_paint_tiles();
         self.tile_tool.tile = self.tile_tool.tile.clamp(1, tiles.min(65535) as u16);
         // Each rule tile's name and the sheet rectangle of its block.
         let rules: Vec<(String, egui::Rect)> = tilemap
@@ -292,14 +295,18 @@ impl ComponentWorkspace {
                         (Action::EraseTiles, Text::TilemapEraseHint),
                     ] {
                         let shortcut = self.workspace.shortcut_hint(action);
-                        if ui
+                        let response = ui
                             .add(
                                 egui::Button::selectable(active == Some(action), action.label())
                                     .min_size(egui::vec2(0.0, 24.0)),
                             )
-                            .on_hover_text(format!("{}\n{shortcut}", hint.plain()))
-                            .clicked()
-                        {
+                            .on_hover_text(format!("{}\n{shortcut}", hint.plain()));
+                        let response = if detached {
+                            response.on_disabled_hover_text(Text::InspectorLockedTool.plain())
+                        } else {
+                            response
+                        };
+                        if response.clicked() {
                             command = Some(action);
                         }
                     }

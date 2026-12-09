@@ -224,6 +224,8 @@ impl ComponentWorkspace {
         self.hierarchy_search_index = Default::default();
         self.hierarchy_search_reveal = None;
         self.selection_after_property = None;
+        // The lock named objects in the document just left.
+        self.inspector_lock = None;
         self.rejected_camera_output_revision = None;
         self.camera_authoring = Default::default();
         self.material_usage = Default::default();
