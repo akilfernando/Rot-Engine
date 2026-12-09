@@ -529,3 +529,7 @@ Prefabs,not verified,Prefab Variants with a real AI client and by hand; checks w
 Prefabs,left out,"A variant cannot add or remove objects or components, or change lights, colliders or other fields",P5B-178,package,open
 Prefabs,flaw,"Find Uses on a base lists a placed variant root as ""Blue Stall · Scene Root · inside Blue Stall"" rather than naming it a variant",P5B-178,small,open
 Prefabs,left out,"The nested-prefabs sample variant changes tints only; the sample has no scripts, so no Script value override is shown",P5B-178,small,open
+Inspector,not verified,"Inspector lock not tried by a human or with a real AI client; injected events, unit tests and one ui_drive capture only",P5B-181,small,open
+Inspector,not verified,Keyboard reach of the Inspector lock row not checked with tabwalk; it is a focusable button with a focus ring,P5B-181,small,open
+Inspector,left out,Inspector lock has no command or shortcut; Unity has none by default either,P5B-181,small,open
+Inspector,flaw,"While locked to another object, the whole Component menu is disabled, including Create Ragdoll for the selection",P5B-181,small,open

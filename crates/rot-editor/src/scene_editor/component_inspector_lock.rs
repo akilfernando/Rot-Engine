@@ -44,13 +44,6 @@ impl ComponentWorkspace {
         true
     }
 
-    /// Drop the lock without applying, when the document it named is gone.
-    pub(super) fn clear_inspector_lock(&mut self) {
-        if self.inspector_lock.take().is_some() {
-            self.rebuild_draft();
-        }
-    }
-
     /// One row at the top of the Inspector: the lock toggle and what the
     /// Inspector shows. Returns the lock state asked for by a click.
     pub(super) fn inspector_lock_strip(&self, ui: &mut egui::Ui, blocked: bool) -> Option<bool> {
