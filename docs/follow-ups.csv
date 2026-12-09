@@ -65,7 +65,7 @@ Localization,left out,Edit-mode preview of a language; right-to-left text and sh
 Localization,flaw,"With no save store, Reset returns to the first language",R-LOCALE,small,done
 Localization,not verified,The asynchronous scene load path keeps the string table,R-LOCALE,small,done
 Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,open
-Particles and effects,left out,Sub-emitters,"P5B-42, 43",package,open
+Particles and effects,left out,Sub-emitters,"P5B-42, 43",package,done
 Scripting,left out,"Script list properties: lists of vectors and of sounds, nested fields; MCP replaces a whole list, not one entry",P5B-150,small,open
 Physics,left out,"Joint position and spring drives, Ball joints, breakable joints",P5B-20,package,open
 Physics,flaw,"Joint Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard",,small,done

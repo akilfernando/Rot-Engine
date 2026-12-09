@@ -20,7 +20,7 @@ Phase 5B. [Active packages](BACKLOG.md#next).
 
 ## What a creator can do today
 
-Bake local HDR reflections from scene geometry. Edit prefabs in isolation, make variants and update every linked instance with one Undo step. Copy, cut and paste objects or hierarchies across scenes. Import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR, emissive and Unlit materials with a preview, lights, HDRI, fog and post-processing, with volumes that change it by area.
+Bake local HDR reflections from scene geometry. Edit prefabs in isolation, make variants and update every instance in one Undo step. Copy, cut and paste objects or hierarchies across scenes. Import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR, emissive and Unlit materials with a preview, lights, HDRI, fog and post-processing, with volumes that change it by area.
 Multi-edit Point and Spot Lights. Attach Lua 5.5.1 scripts with shared modules,
 coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
@@ -46,7 +46,7 @@ Edit Canvas HUDs in Game. Canvas controls take mouse, keys and gamepad. Sculpt t
 The Visual Script editor gives behaviour without Lua, with Game Variables shared by every script. Sprites animate from sheets with a sorting order. Animation Clips replay keyed motion on any object. `Editor/*.lua` adds Tools commands with an arguments dialog, Inspector buttons, shortcuts, Scene gizmos and a docked Script Panels pane. `host.net` hosts, joins, messages games or one object and loads a scene for all; Net Sync copies transforms and Animators and `host.net.spawn` creates a prefab in every game, with shared values. Games find local hosts. Project Settings and MCP edit translations. Build shows progress and its folder. `rot-editor --build` needs no window. Scenes in Build sets startup
 and order. Lua can load scenes, keep chosen objects across them, set time scale and carry session globals.
 Play Checks explain stale results, record Play input, replay one room load and verify Development Builds. A Development Build has Stats and a Profiler panel.
-Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses and cook FLAC. Script particles. Draw lines and trails.
+Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses and cook FLAC. Script particles with noise and sub emitters. Draw lines and trails.
 Wire animated surface colors and texture samples in Material Graph or write WGSL with its own textures and vertex movement. Performance AA preserves grading and effects.
 Preview assets. Profile frames and Lua.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces, pick component icons and orbit in Orthographic.
