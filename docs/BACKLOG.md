@@ -62,6 +62,10 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-178](briefs/P5B-178.md) | A Prefab Variant | Editor | in progress — Opus helper, 2026-12-09 |
 | [P5B-179](briefs/P5B-179.md) | An Audio Mixer pane | Play | in progress — Opus helper, 2026-12-09 |
 | [P5B-180](briefs/P5B-180.md) | Visual Script: read and set component properties | Play | ready |
+| [P5B-181](briefs/P5B-181.md) | Inspector: lock it to an object | UX | ready |
+| [P5B-182](briefs/P5B-182.md) | Input: several gamepads | Play | ready |
+| [P5B-183](briefs/P5B-183.md) | Play from the Scene view | Editor | ready |
+| [P5B-184](briefs/P5B-184.md) | Localization: preview a language in the editor | Editor | ready |
 
 ### Phase 5B — Production tools
 
