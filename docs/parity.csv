@@ -238,7 +238,7 @@ Scripting,Turn objects on and off from script,SetActive,SetActorHiddenInGame,com
 Scripting,Wait for a time or run timed sequences,Coroutines,SetTimer and Delay,common,done,"host.start_coroutine, wait, wait_frames"
 Scripting,Send events between scripts,UnityEvent and C# events,Event Dispatchers,common,done,"host.on, host.emit"
 Scripting,Call another script's functions or read its fields directly,GetComponent<T>(),Cast To and Interfaces,common,partial,Only events and host.globals; no handle to another script instance
-Scripting,Keep a manager and its data alive across scene loads,DontDestroyOnLoad,Game Instance,common,partial,host.globals keeps plain data; objects and coroutines belong to their scene
+Scripting,Keep a manager and its data alive across scene loads,DontDestroyOnLoad,Game Instance,common,partial,Kept objects restart their scripts; data crosses in host.globals or Game Variables (P5B-176)
 Scripting,Share code between scripts in modules,Shared C# classes,Blueprint Function Library,common,done,require of project modules; LUA-API.md
 Scripting,Use vector and rotation math helpers,Vector3 and Quaternion,FVector and FRotator,common,done,vec3 and euler libraries on plain tables; no operators or quaternion type (P5B-150)
 Scripting,Run code at frame rate or after other updates,"Update, FixedUpdate, LateUpdate",Tick Groups,common,partial,on_update runs on the fixed tick only
@@ -376,14 +376,14 @@ Scenes and game flow,Choose which scenes ship and which one opens first,Build Se
 Scenes and game flow,Load another scene from script,SceneManager.LoadScene,Open Level,common,done,host.load_scene
 Scenes and game flow,Restart the current scene,SceneManager.LoadScene,Open Level,common,done,host.reload_scene
 Scenes and game flow,Keep scores and other data across scene changes,Static fields or DontDestroyOnLoad,Game Instance,common,done,host.globals; plain data only
-Scenes and game flow,Keep chosen objects alive across a scene change,DontDestroyOnLoad,Seamless Travel actor list,common,none,Listed missing in follow-ups (P5B-108)
+Scenes and game flow,Keep chosen objects alive across a scene change,DontDestroyOnLoad,Seamless Travel actor list,common,partial,host.keep and Keep Across Scenes carry objects (P5B-176); their scripts restart and their sound stops
 Scenes and game flow,Pause the game while menus keep working,Time.timeScale = 0,Set Game Paused,common,done,host.ui.pause and host.set_time_scale
 Scenes and game flow,Slow down or speed up game time,Time.timeScale,Set Global Time Dilation,common,done,host.set_time_scale
 Scenes and game flow,Wait in real time while the game is paused,WaitForSecondsRealtime,Tick Even When Paused,common,done,Unscaled waits; host.unscaled_dt
 Scenes and game flow,Quit the game from a menu,Application.Quit,Quit Game,common,done,host.quit and host.ui.quit
 Scenes and game flow,Add another scene's objects to the running one,LoadSceneMode.Additive,Load Level Instance,common,done,host.load_additive; a part may hold a UI Canvas and a Timeline (P5B-108 and 157)
 Scenes and game flow,Unload an added scene,SceneManager.UnloadSceneAsync,Unload Stream Level,common,done,host.destroy on the part's root
-Scenes and game flow,Load a scene in the background behind a loading screen,SceneManager.LoadSceneAsync,Load Stream Level (async),common,none,No progress value or background load; plan row lists loading progress missing
+Scenes and game flow,Load a scene in the background behind a loading screen,SceneManager.LoadSceneAsync,Load Stream Level (async),common,none,The windowed player decodes the next scene off the main thread; no progress value or loading screen
 Scenes and game flow,Open and edit several scenes together in the editor,Multi-Scene Editing,Levels window sublevels,advanced,none,
 Scenes and game flow,Stream parts of a large world in and out by distance,,World Partition,advanced,none,Parts are packed with the scene that loads them (P5B-108)
 Scenes and game flow,Set game rules and the player class per level,,Game Mode,advanced,none,
