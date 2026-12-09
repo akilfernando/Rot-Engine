@@ -184,7 +184,7 @@ impl ComponentWorkspace {
         Ok(self.inspect_project_audio())
     }
 
-    fn publish_audio_edit(
+    pub(super) fn publish_audio_edit(
         &mut self,
         before: &AudioMixerSettings,
         edit: AudioEdit,
@@ -271,102 +271,24 @@ impl ComponentWorkspace {
                     // The bus's effects, on their own line under its name.
                     ui.horizontal(|ui| {
                         ui.add_space(EFFECTS_INDENT);
-                        {
-                            // A new filter starts at a cutoff that is clearly heard.
-                            let mut filtered = bus.low_pass_hz.is_some();
-                            if ui
-                                .checkbox(&mut filtered, Text::AudioLowPass.plain())
-                                .on_hover_text(Text::AudioLowPassHelp.plain())
-                                .changed()
-                            {
-                                edit = Some(AudioEdit::SetLowPass {
-                                    bus_id: bus.id.clone(),
-                                    cutoff_hz: filtered.then_some(1_000.0),
-                                });
-                            }
-                            let mut reverb = bus.reverb;
-                            ui.label(Text::AudioReverb.plain())
-                                .on_hover_text(Text::AudioReverbHelp.plain());
-                            component_field::number(
-                                ui,
-                                &mut reverb,
-                                Text::AudioReverb,
-                                0.01,
-                                0.0..=1.0,
-                            );
-                            if reverb != bus.reverb {
-                                edit = Some(AudioEdit::SetReverb {
-                                    bus_id: bus.id.clone(),
-                                    amount: reverb,
-                                });
-                            }
-                            let mut echo = bus.echo;
-                            ui.label(Text::AudioEcho.plain())
-                                .on_hover_text(Text::AudioEchoHelp.plain());
-                            component_field::number(
-                                ui,
-                                &mut echo,
-                                Text::AudioEcho,
-                                0.01,
-                                0.0..=1.0,
-                            );
-                            if echo != bus.echo {
-                                edit = Some(AudioEdit::SetEcho {
-                                    bus_id: bus.id.clone(),
-                                    amount: echo,
-                                });
-                            }
-                            if let Some(current) = bus.low_pass_hz {
-                                let mut cutoff = current;
-                                component_field::number_with_suffix(
-                                    ui,
-                                    &mut cutoff,
-                                    Text::AudioLowPass,
-                                    10.0,
-                                    rot_scene::audio_mixer::LOW_PASS_RANGE,
-                                    " Hz",
-                                );
-                                if cutoff != current {
-                                    edit = Some(AudioEdit::SetLowPass {
-                                        bus_id: bus.id.clone(),
-                                        cutoff_hz: Some(cutoff),
-                                    });
-                                }
-                            }
+                        for found in [
+                            filter_toggle(ui, bus, Filter::LowPass),
+                            effect_amount(ui, bus, Effect::Reverb),
+                            effect_amount(ui, bus, Effect::Echo),
+                            filter_cutoff(ui, bus, Filter::LowPass),
+                        ] {
+                            edit = found.or(edit.take());
                         }
                     });
                     // The high-pass has a line of its own, so the row above
                     // stays inside the window with both cutoffs showing.
                     ui.horizontal(|ui| {
                         ui.add_space(EFFECTS_INDENT);
-                        // A new filter starts at a cutoff that is clearly heard.
-                        let mut filtered = bus.high_pass_hz.is_some();
-                        if ui
-                            .checkbox(&mut filtered, Text::AudioHighPass.plain())
-                            .on_hover_text(Text::AudioHighPassHelp.plain())
-                            .changed()
-                        {
-                            edit = Some(AudioEdit::SetHighPass {
-                                bus_id: bus.id.clone(),
-                                cutoff_hz: filtered.then_some(300.0),
-                            });
-                        }
-                        if let Some(current) = bus.high_pass_hz {
-                            let mut cutoff = current;
-                            component_field::number_with_suffix(
-                                ui,
-                                &mut cutoff,
-                                Text::AudioHighPass,
-                                10.0,
-                                rot_scene::audio_mixer::LOW_PASS_RANGE,
-                                " Hz",
-                            );
-                            if cutoff != current {
-                                edit = Some(AudioEdit::SetHighPass {
-                                    bus_id: bus.id.clone(),
-                                    cutoff_hz: Some(cutoff),
-                                });
-                            }
+                        for found in [
+                            filter_toggle(ui, bus, Filter::HighPass),
+                            filter_cutoff(ui, bus, Filter::HighPass),
+                        ] {
+                            edit = found.or(edit.take());
                         }
                     });
                 });
@@ -398,18 +320,38 @@ impl ComponentWorkspace {
 }
 
 fn bus_volume(ui: &mut egui::Ui, name: &str, volume: f32) -> Option<f32> {
-    let id = ui.make_persistent_id("bus-volume-slider");
-    let (baseline, mut shown, mut cancelled) = ui
-        .data_mut(|data| data.remove_temp::<(f32, f32, bool)>(id))
-        .filter(|(baseline, _, _)| *baseline == volume)
-        .unwrap_or((volume, volume, false));
     ui.spacing_mut().slider_width = (ui.available_width() - 135.0).clamp(45.0, 160.0);
-    let response = ui.add(
-        egui::Slider::new(&mut shown, 0.0..=1.0)
-            .show_value(false)
-            .step_by(0.01)
-            .text(""),
-    );
+    let released = volume_fader(ui, name, volume, false).0;
+    volume_number(ui, volume).or(released)
+}
+
+/// A bus's volume as a number field; a typed value commits on Enter.
+pub(super) fn volume_number(ui: &mut egui::Ui, volume: f32) -> Option<f32> {
+    let mut typed = volume;
+    let response = component_field::number(ui, &mut typed, Text::AudioVolume, 0.01, 0.0..=1.0);
+    response.on_hover_text(Text::AudioVolume.plain());
+    (typed != volume).then_some(typed)
+}
+
+/// A bus's volume slider, `ui.spacing().slider_width` long. Dragging shows
+/// the new value and releasing commits it as one edit; Escape while the
+/// button is held puts it back. Returns the value to commit, if any.
+pub(super) fn volume_fader(
+    ui: &mut egui::Ui,
+    name: &str,
+    volume: f32,
+    vertical: bool,
+) -> (Option<f32>, egui::Response) {
+    let id = ui.make_persistent_id("bus-volume-slider");
+    let held = ui
+        .data_mut(|data| data.remove_temp::<(f32, f32, bool)>(id))
+        .filter(|(baseline, _, _)| *baseline == volume);
+    let (baseline, mut shown, mut cancelled) = held.unwrap_or((volume, volume, false));
+    let slider = egui::Slider::new(&mut shown, 0.0..=1.0)
+        .show_value(false)
+        .step_by(0.01)
+        .text("");
+    let response = ui.add(if vertical { slider.vertical() } else { slider });
     response.widget_info(|| {
         egui::WidgetInfo::slider(
             response.enabled(),
@@ -419,7 +361,10 @@ fn bus_volume(ui: &mut egui::Ui, name: &str, volume: f32) -> Option<f32> {
     });
     component_field::remember_input(&response);
     let pointer = response.is_pointer_button_down_on();
-    if pointer && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    // egui ends a drag when Escape is pressed, so a fader held on the last
+    // frame counts as held for Escape on this one.
+    if (pointer || held.is_some())
+        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
     {
         cancelled = true;
     }
@@ -435,11 +380,102 @@ fn bus_volume(ui: &mut egui::Ui, name: &str, volume: f32) -> Option<f32> {
             )
         });
     }
-    let mut typed = volume;
-    let response = component_field::number(ui, &mut typed, Text::AudioVolume, 0.01, 0.0..=1.0);
-    response.on_hover_text(Text::AudioVolume.plain());
-    if typed != volume {
-        return Some(typed);
+    let commit = (!pointer && !cancelled && shown != volume).then_some(shown);
+    (commit, response)
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Filter {
+    LowPass,
+    HighPass,
+}
+
+impl Filter {
+    fn cutoff(self, bus: &AudioBus) -> Option<f32> {
+        match self {
+            Self::LowPass => bus.low_pass_hz,
+            Self::HighPass => bus.high_pass_hz,
+        }
     }
-    (!pointer && !cancelled && shown != volume).then_some(shown)
+
+    fn edit(self, bus: &AudioBus, cutoff_hz: Option<f32>) -> AudioEdit {
+        let bus_id = bus.id.clone();
+        match self {
+            Self::LowPass => AudioEdit::SetLowPass { bus_id, cutoff_hz },
+            Self::HighPass => AudioEdit::SetHighPass { bus_id, cutoff_hz },
+        }
+    }
+
+    fn text(self) -> (Text, Text) {
+        match self {
+            Self::LowPass => (Text::AudioLowPass, Text::AudioLowPassHelp),
+            Self::HighPass => (Text::AudioHighPass, Text::AudioHighPassHelp),
+        }
+    }
+}
+
+/// A filter's on and off box. A new filter starts at a cutoff that is
+/// clearly heard.
+pub(super) fn filter_toggle(
+    ui: &mut egui::Ui,
+    bus: &AudioBus,
+    filter: Filter,
+) -> Option<AudioEdit> {
+    let (label, help) = filter.text();
+    let mut filtered = filter.cutoff(bus).is_some();
+    let start = match filter {
+        Filter::LowPass => 1_000.0,
+        Filter::HighPass => 300.0,
+    };
+    ui.checkbox(&mut filtered, label.plain())
+        .on_hover_text(help.plain())
+        .changed()
+        .then(|| filter.edit(bus, filtered.then_some(start)))
+}
+
+/// A filter's cutoff in hertz, drawn only while the filter is on.
+pub(super) fn filter_cutoff(
+    ui: &mut egui::Ui,
+    bus: &AudioBus,
+    filter: Filter,
+) -> Option<AudioEdit> {
+    let current = filter.cutoff(bus)?;
+    let mut cutoff = current;
+    component_field::number_with_suffix(
+        ui,
+        &mut cutoff,
+        filter.text().0,
+        10.0,
+        rot_scene::audio_mixer::LOW_PASS_RANGE,
+        " Hz",
+    );
+    (cutoff != current).then(|| filter.edit(bus, Some(cutoff)))
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Effect {
+    Reverb,
+    Echo,
+}
+
+/// An effect's amount from 0 to 1, with its label.
+pub(super) fn effect_amount(
+    ui: &mut egui::Ui,
+    bus: &AudioBus,
+    effect: Effect,
+) -> Option<AudioEdit> {
+    let (label, help, current) = match effect {
+        Effect::Reverb => (Text::AudioReverb, Text::AudioReverbHelp, bus.reverb),
+        Effect::Echo => (Text::AudioEcho, Text::AudioEchoHelp, bus.echo),
+    };
+    ui.label(label.plain()).on_hover_text(help.plain());
+    let mut amount = current;
+    component_field::number(ui, &mut amount, label, 0.01, 0.0..=1.0);
+    (amount != current).then(|| {
+        let bus_id = bus.id.clone();
+        match effect {
+            Effect::Reverb => AudioEdit::SetReverb { bus_id, amount },
+            Effect::Echo => AudioEdit::SetEcho { bus_id, amount },
+        }
+    })
 }

@@ -1,0 +1,404 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "particle-fireworks",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            3.0,
+            11.0
+          ],
+          "rotation": [
+            0.12,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 50.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.436332,
+            -0.436332,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "intensity": 0.3,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            16.0,
+            1.0,
+            16.0
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.25,
+              0.25,
+              0.28,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "launcher",
+        "name": "Launcher",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -1.5708,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "rocket",
+            "enabled": true,
+            "type": "particle_system",
+            "duration": 1.5,
+            "max_particles": 10,
+            "start_lifetime": [
+              1.1,
+              1.1
+            ],
+            "start_speed": [
+              7.0,
+              8.0
+            ],
+            "start_size": [
+              0.15,
+              0.15
+            ],
+            "start_color": [
+              1.0,
+              0.85,
+              0.6,
+              1.0
+            ],
+            "gravity_modifier": 0.5,
+            "simulation_space": "world",
+            "emission_rate": 0.0,
+            "bursts": [
+              {
+                "time": 0.0,
+                "count": 1
+              }
+            ],
+            "shape": {
+              "type": "cone",
+              "angle_degrees": 8.0,
+              "radius": 0.0
+            },
+            "texture": "asset-9d27e4a0b6c35f18e072a4d9",
+            "blend": "additive",
+            "trail": {
+              "time": 0.3,
+              "width": 0.6
+            },
+            "sub_emitters": [
+              {
+                "trigger": "death",
+                "target": "burst",
+                "count": 80
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "burst",
+        "name": "Burst",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "burst-sparks",
+            "enabled": true,
+            "type": "particle_system",
+            "play_on_start": false,
+            "max_particles": 400,
+            "start_lifetime": [
+              1.0,
+              1.6
+            ],
+            "start_speed": [
+              2.5,
+              4.0
+            ],
+            "start_size": [
+              0.12,
+              0.18
+            ],
+            "start_color": [
+              1.0,
+              0.45,
+              0.8,
+              1.0
+            ],
+            "gravity_modifier": 0.4,
+            "drag": 1.2,
+            "simulation_space": "world",
+            "emission_rate": 0.0,
+            "shape": {
+              "type": "sphere",
+              "radius": 0.05
+            },
+            "color_over_lifetime": [
+              {
+                "time": 0.0,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              },
+              {
+                "time": 0.7,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  0.8
+                ]
+              },
+              {
+                "time": 1.0,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  0.0
+                ]
+              }
+            ],
+            "texture": "asset-9d27e4a0b6c35f18e072a4d9",
+            "blend": "additive",
+            "trail": {
+              "time": 0.2,
+              "width": 0.4
+            }
+          }
+        ]
+      },
+      {
+        "id": "smoke",
+        "name": "Smoke",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.5,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -1.5708,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "smoke-plume",
+            "enabled": true,
+            "type": "particle_system",
+            "max_particles": 200,
+            "start_lifetime": [
+              3.0,
+              4.0
+            ],
+            "start_speed": [
+              0.2,
+              0.4
+            ],
+            "start_size": [
+              0.3,
+              0.5
+            ],
+            "start_color": [
+              0.7,
+              0.7,
+              0.72,
+              0.6
+            ],
+            "force": [
+              0.0,
+              0.0,
+              0.5
+            ],
+            "drag": 0.5,
+            "emission_rate": 20.0,
+            "shape": {
+              "type": "cone",
+              "angle_degrees": 15.0,
+              "radius": 0.2
+            },
+            "color_over_lifetime": [
+              {
+                "time": 0.0,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ]
+              },
+              {
+                "time": 0.7,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  0.8
+                ]
+              },
+              {
+                "time": 1.0,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  0.0
+                ]
+              }
+            ],
+            "size_over_lifetime": [
+              0.6,
+              2.5
+            ],
+            "noise": {
+              "strength": 0.8,
+              "frequency": 0.7,
+              "scroll_speed": 0.4
+            }
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.03,
+      0.04,
+      0.07
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.08
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

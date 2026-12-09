@@ -4,9 +4,11 @@ use crate::scene_editor::combo_focus::ComboFocus;
 use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_assets::AssetStore;
+use rot_scene::component_scene::ObjectNode;
 use rot_scene::particles::{
-    Burst, ColorKey, ParticleBlend, ParticleCollision, ParticleShape, ParticleSystem,
-    ParticleTrail, SheetMode, SimulationSpace, MAX_DEGREES, MAX_SHEET_CELLS, SHEET_FRAME_RATE,
+    Burst, ColorKey, ParticleBlend, ParticleCollision, ParticleNoise, ParticleShape,
+    ParticleSystem, ParticleTrail, SheetMode, SimulationSpace, SubEmitter, SubEmitterTrigger,
+    MAX_DEGREES, MAX_SHEET_CELLS, SHEET_FRAME_RATE,
 };
 use std::ops::RangeInclusive;
 
@@ -73,12 +75,13 @@ impl MultiFields {
         self.edits != 0
     }
 
+    /// Noise and Sub Emitters are left out across several systems.
     pub(in crate::scene_editor) fn show(
         &mut self,
         ui: &mut egui::Ui,
         assets: Option<&AssetStore>,
     ) -> bool {
-        let changed = draw_fields(ui, &mut self.values, self.mixed & !self.edits, assets);
+        let changed = draw_fields(ui, &mut self.values, self.mixed & !self.edits, assets, None);
         self.edits |= changed;
         changed != 0
     }
@@ -88,12 +91,21 @@ impl MultiFields {
     }
 }
 
+/// The system being edited, for the Sub Emitters target picker.
+#[derive(Clone, Copy)]
+pub(in crate::scene_editor) struct Owner<'a> {
+    pub object: &'a str,
+    pub component: &'a str,
+    pub objects: &'a [ObjectNode],
+}
+
 pub(in crate::scene_editor) fn fields(
     ui: &mut egui::Ui,
     value: &mut ParticleSystem,
     assets: Option<&AssetStore>,
+    owner: Owner<'_>,
 ) {
-    draw_fields(ui, value, 0, assets);
+    draw_fields(ui, value, 0, assets, Some(owner));
 }
 
 fn draw_fields(
@@ -101,6 +113,7 @@ fn draw_fields(
     value: &mut ParticleSystem,
     mixed: u32,
     assets: Option<&AssetStore>,
+    owner: Option<Owner<'_>>,
 ) -> u32 {
     use Property::*;
     let mixed = |property: Property| mixed & property.bit() != 0;
@@ -386,7 +399,168 @@ fn draw_fields(
             ui.label(egui::RichText::new(Text::ParticleCollisionHint.plain()).weak());
         }
     });
+    if let Some(owner) = owner {
+        ui_kit::section(ui, Text::ParticleNoise.plain(), false, |ui| {
+            noise(ui, value)
+        });
+        ui_kit::section(ui, Text::ParticleSubEmitters.plain(), false, |ui| {
+            sub_emitters(ui, &mut value.sub_emitters, owner)
+        });
+    }
     edits
+}
+
+/// The Noise switch and, while on, its strength, frequency and scroll speed.
+fn noise(ui: &mut egui::Ui, value: &mut ParticleSystem) {
+    let mut on = value.noise.is_some();
+    if checkbox(ui, Text::ParticleNoiseEnabled, &mut on, false) {
+        value.noise = on.then(ParticleNoise::default);
+    }
+    let Some(noise) = &mut value.noise else {
+        return;
+    };
+    for (label, hint, field, limits, suffix) in [
+        (
+            Text::ParticleNoiseStrength,
+            Text::ParticleNoiseStrengthHint,
+            &mut noise.strength,
+            ParticleNoise::STRENGTH,
+            " /s",
+        ),
+        (
+            Text::ParticleNoiseFrequency,
+            Text::ParticleNoiseFrequencyHint,
+            &mut noise.frequency,
+            ParticleNoise::FREQUENCY,
+            "",
+        ),
+        (
+            Text::ParticleNoiseScroll,
+            Text::ParticleNoiseScrollHint,
+            &mut noise.scroll_speed,
+            ParticleNoise::SCROLL_SPEED,
+            " /s",
+        ),
+    ] {
+        hinted(ui, hint, |ui| {
+            number(ui, label, field, 0.01, limits, false, suffix)
+        });
+    }
+}
+
+/// One row group per sub emitter: Trigger, Target and Count, then Add.
+fn sub_emitters(ui: &mut egui::Ui, values: &mut Vec<SubEmitter>, owner: Owner<'_>) {
+    use rot_scene::component_scene::Component;
+    // Objects other than this one that hold a Particle System.
+    let choices: Vec<&ObjectNode> = owner
+        .objects
+        .iter()
+        .filter(|object| {
+            object.id != owner.object
+                && object
+                    .components
+                    .iter()
+                    .any(|component| matches!(component.kind, Component::ParticleSystem(_)))
+        })
+        .collect();
+    let mut remove = None;
+    for (index, sub) in values.iter_mut().enumerate() {
+        ui.push_id(("sub-emitter", index), |ui| {
+            choice(
+                ui,
+                Text::ParticleSubTrigger,
+                &mut sub.trigger,
+                false,
+                &[
+                    (SubEmitterTrigger::Death, Text::ParticleSubDeath),
+                    (SubEmitterTrigger::Collision, Text::ParticleCollision),
+                ],
+            );
+            target_field(
+                ui,
+                &format!("sub-emitter-target-{}-{index}", owner.component),
+                &mut sub.target,
+                &choices,
+            );
+            let mut count = sub.count as i32;
+            if number(
+                ui,
+                Text::ParticleCount,
+                &mut count,
+                1.0,
+                1..=LIMIT as i32,
+                false,
+                "",
+            ) {
+                sub.count = count as u32;
+            }
+            if ui_kit::button(ui, Text::ParticleRemoveSubEmitter.plain()).clicked() {
+                remove = Some(index);
+            }
+        });
+    }
+    if let Some(index) = remove {
+        values.remove(index);
+        component_field::note(ui, Text::ParticleSubEmitters);
+    }
+    if values
+        .iter()
+        .any(|sub| sub.trigger == SubEmitterTrigger::Collision)
+    {
+        ui.label(egui::RichText::new(Text::ParticleSubCollisionHint.plain()).weak());
+    }
+    match choices.first() {
+        None => {
+            ui.label(egui::RichText::new(Text::ParticleSubNoTargets.plain()).weak());
+        }
+        Some(first) if values.len() < SubEmitter::MAX => {
+            if ui_kit::button(ui, Text::ParticleAddSubEmitter.plain()).clicked() {
+                values.push(SubEmitter {
+                    trigger: SubEmitterTrigger::Death,
+                    target: first.id.clone(),
+                    count: 30,
+                });
+                component_field::note(ui, Text::ParticleSubEmitters);
+            }
+        }
+        Some(_) => {}
+    }
+}
+
+/// Picks the object whose Particle System a sub emitter fires.
+fn target_field(ui: &mut egui::Ui, salt: &str, value: &mut String, choices: &[&ObjectNode]) {
+    let label = Text::ParticleSubTarget;
+    let name = |id: &str| {
+        choices
+            .iter()
+            .find(|object| object.id == id)
+            .map_or_else(|| id.to_owned(), |object| object.name.clone())
+    };
+    ui_kit::property_row_with_label(ui, label.plain(), |ui, row| {
+        let focus = ComboFocus::capture(ui, salt);
+        let mut picked = false;
+        let response = egui::ComboBox::from_id_salt(salt)
+            .width(ui.available_width())
+            .wrap_mode(egui::TextWrapMode::Truncate)
+            .selected_text(name(value))
+            .show_ui(ui, |ui| {
+                for object in choices {
+                    let selected = *value == object.id;
+                    if ui.selectable_label(selected, &object.name).clicked() {
+                        if !selected {
+                            component_field::note(ui, label);
+                            value.clone_from(&object.id);
+                        }
+                        picked = true;
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .labelled_by(row)
+            .on_hover_text(Text::ParticleSubTargetHint.plain());
+        focus.restore(ui, &response, picked);
+    });
 }
 
 /// Shows `hint` when the pointer rests anywhere on the rows `add` draws.
@@ -906,35 +1080,49 @@ impl ScenePreview {
         self.current = None;
     }
 
+    /// Previews the selected object's systems and the systems their sub
+    /// emitters target. `worlds` holds every object's world pose and
+    /// `active` says whether an object is enabled with its parents.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw(
         &mut self,
         ui: &mut egui::Ui,
         surface: &mut rot_render::ViewportSurface,
-        selected: Option<(&rot_scene::component_scene::ObjectNode, glam::DMat4)>,
+        scene: &rot_scene::component_scene::ComponentScene,
+        selected: Option<usize>,
+        worlds: &[glam::DMat4],
+        active: impl Fn(usize) -> bool,
         gravity: Option<[f32; 3]>,
         blocked: bool,
     ) -> Option<std::sync::Arc<rot_scene::particles::ParticleFrame>> {
         use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_S};
         use std::time::{Duration, Instant};
 
-        let Some((owner, pose)) = selected else {
+        let Some(index) = selected.filter(|&index| index < scene.objects.len()) else {
             self.clear();
             return None;
         };
+        let owner = &scene.objects[index];
         let now = Instant::now();
         if self.current.as_ref().is_none_or(|current| {
-            current.owner != owner.id || !current.runtime.matches(&owner.components)
+            current.owner != owner.id || !current.runtime.matches_object(scene, index, &active)
         }) {
             self.current =
-                rot_behavior::ParticlePreview::new(&owner.components).map(|runtime| Preview {
-                    owner: owner.id.clone(),
-                    runtime,
-                    last: now,
-                    accumulator: 0.0,
-                    playing: true,
+                rot_behavior::ParticlePreview::for_object(scene, index, &active).map(|runtime| {
+                    Preview {
+                        owner: owner.id.clone(),
+                        runtime,
+                        last: now,
+                        accumulator: 0.0,
+                        playing: true,
+                    }
                 });
         }
         let current = self.current.as_mut()?;
+        let mut poses = Vec::with_capacity(current.runtime.objects().len());
+        for &object in current.runtime.objects() {
+            poses.push(*worlds.get(object)?);
+        }
         let rect = surface.rect;
         if !rect.is_positive() {
             return None;
@@ -979,14 +1167,14 @@ impl ScenePreview {
             .pointer_hover_pos()
             .is_some_and(|pointer| shown.response.rect.contains(pointer));
         const STEP: f64 = 1.0 / 60.0;
-        let mut frame = current.runtime.advance(pose, gravity, 0.0);
+        let mut frame = current.runtime.advance_objects(&poses, gravity, 0.0);
         if current.playing && current.runtime.active() {
             current.accumulator += now
                 .duration_since(current.last)
                 .as_secs_f64()
                 .min(4.0 * STEP);
             while current.accumulator >= STEP {
-                frame = current.runtime.advance(pose, gravity, STEP);
+                frame = current.runtime.advance_objects(&poses, gravity, STEP);
                 current.accumulator -= STEP;
             }
             if current.runtime.active() {

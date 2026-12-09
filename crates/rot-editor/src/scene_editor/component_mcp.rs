@@ -5565,6 +5565,123 @@ mod tests {
     }
 
     #[test]
+    fn a_rocket_with_noise_and_a_burst_is_built_through_mcp_with_one_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("scene.json");
+        let mut legacy = Scene::empty("fireworks");
+        for id in ["rocket", "burst"] {
+            legacy.objects.push(rot_scene::Object::cube(id, None));
+        }
+        let mut scene = ComponentScene::from_legacy(&Session::new(legacy).unwrap()).unwrap();
+        let burst = scene
+            .objects
+            .iter()
+            .position(|object| object.id == "burst")
+            .unwrap();
+        scene.objects[burst].components.push(
+            serde_json::from_value(
+                json!({"id":"burst-system", "enabled":true, "type":"particle_system"}),
+            )
+            .unwrap(),
+        );
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let rocket = json!({
+            "id":"rocket-system", "enabled":true, "type":"particle_system",
+            "noise":{"strength":2.0, "scroll_speed":0.5},
+            "sub_emitters":[{"target":"burst", "count":40}]
+        });
+        let edit = |editor: &mut ComponentWorkspace, object: &str, component: &Value| {
+            editor.ai_command(
+                "session",
+                "scene_components_edit",
+                &json!({
+                    "expected_session_token":"session",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "edits":[{"operation":"add", "object_id":object, "component":component}]
+                }),
+            )
+        };
+        let revision = editor.session.revision();
+        for (field, invalid) in [
+            ("noise", json!({"strength":-1.0})),
+            ("noise", json!({"frequency":0.0})),
+            ("noise", json!({"scroll_speed":500.0})),
+            ("noise", json!({"octaves":3})),
+            ("sub_emitters", json!([{"target":"missing"}])),
+            ("sub_emitters", json!([{"target":"rocket"}])),
+            ("sub_emitters", json!([{"target":"burst", "count":0}])),
+            (
+                "sub_emitters",
+                json!([{"target":"burst", "trigger":"birth"}]),
+            ),
+            (
+                "sub_emitters",
+                json!([{"target":"burst", "inherit_color":true}]),
+            ),
+            (
+                "sub_emitters",
+                Value::Array(vec![json!({"target":"burst"}); 5]),
+            ),
+        ] {
+            let mut component = rocket.clone();
+            component[field] = invalid.clone();
+            let refused = edit(&mut editor, "rocket", &component);
+            assert_eq!(refused["ok"], false, "{field} {invalid}: {refused}");
+        }
+        assert_eq!(editor.session.revision(), revision);
+
+        let added = edit(&mut editor, "rocket", &rocket);
+        assert_eq!(added["ok"], true, "{added}");
+        let stored = editor
+            .inspect_components(&json!({"object_id":"rocket", "component_id":"rocket-system"}))
+            .unwrap()["component"]
+            .clone();
+        assert_eq!(
+            stored["noise"],
+            json!({"strength":2.0, "frequency":0.5, "scroll_speed":0.5}),
+            "unset noise fields take their defaults"
+        );
+        assert_eq!(
+            stored["sub_emitters"],
+            json!([{"trigger":"death", "target":"burst", "count":40}])
+        );
+        // The burst cannot target the rocket back: that is a cycle.
+        let refused = editor.ai_command(
+            "session",
+            "scene_components_edit",
+            &json!({
+                "expected_session_token":"session",
+                "expected_revision":editor.session.revision().to_string(),
+                "edits":[{"operation":"replace", "object_id":"burst", "component":
+                    {"id":"burst-system", "enabled":true, "type":"particle_system",
+                     "sub_emitters":[{"target":"rocket"}]}}]
+            }),
+        );
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert!(refused.to_string().contains("lead back"), "{refused}");
+
+        editor.command(Action::Undo);
+        assert_eq!(editor.session.scene(), &scene, "one Undo step");
+        editor.command(Action::Redo);
+        assert!(editor.save());
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("\"sub_emitters\""), "{saved}");
+        assert_eq!(
+            ComponentSession::open(&path).unwrap().scene(),
+            editor.session.scene()
+        );
+        let catalog = rot_scene::component_catalog::catalog();
+        for field in ["noise", "sub_emitters"] {
+            assert!(catalog["particle_system"][field].is_object(), "{field}");
+        }
+        assert!(catalog["particle_system"]["sub_emitters"]
+            .to_string()
+            .contains("collision"));
+    }
+
+    #[test]
     fn script_numbers_are_guarded_per_component_and_share_history() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("scene.json");

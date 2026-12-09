@@ -1513,6 +1513,10 @@ impl ComponentSession {
                         Component::Vehicle(vehicle) => {
                             crate::vehicle::wheel_objects_mut(vehicle).for_each(remap)
                         }
+                        Component::ParticleSystem(system) => system
+                            .sub_emitters
+                            .iter_mut()
+                            .for_each(|sub| remap(&mut sub.target)),
                         _ => {}
                     }
                 }

@@ -1,4 +1,6 @@
 use super::gain::{BusGainBuilder, Curve, GainSound, LevelControl};
+use super::meter::{BusMeterBuilder, Peak};
+use super::BusMonitor;
 use super::{OutputStatus, PlaybackGuard, MAX_ACTIVE_VOICES};
 use crate::audio::device::OutputStream;
 use glam::{Mat3, Quat, Vec3};
@@ -350,6 +352,12 @@ struct BusTrack {
     volume: BusVolume,
     effects: BusEffects,
     paused: bool,
+    /// The editor's Mute and Solo for this bus: a gain after the bus volume
+    /// that a build never changes from 1.
+    monitor: Arc<LevelControl>,
+    heard: bool,
+    /// The bus's peak after its volume and Mute or Solo.
+    meter: Arc<Peak>,
 }
 
 /// How long a bus takes to reach a plain new volume, so it does not click.
@@ -414,7 +422,12 @@ const ECHO_FEEDBACK_DB: f32 = -7.0;
 
 /// A bus track with its filters, its echo and its reverb, each unheard
 /// until the bus asks for it.
-fn bus_track_builder(gain: &Arc<LevelControl>, effects: BusEffects) -> (TrackBuilder, BusHandles) {
+fn bus_track_builder(
+    gain: &Arc<LevelControl>,
+    monitor: &Arc<LevelControl>,
+    meter: &Arc<Peak>,
+    effects: BusEffects,
+) -> (TrackBuilder, BusHandles) {
     let low_pass = effects.low_pass;
     let high_pass = effects.high_pass;
     let mut builder = TrackBuilder::new()
@@ -446,8 +459,11 @@ fn bus_track_builder(gain: &Arc<LevelControl>, effects: BusEffects) -> (TrackBui
             .mix(Mix(effects.echo)),
     );
     let reverb = builder.add_effect(ReverbBuilder::new().mix(Mix(effects.reverb)));
-    // Last, so the bus volume and its fades scale what the effects give.
+    // After the effects, so the bus volume and its fades scale what they
+    // give; then Mute and Solo, and the meter last.
     builder.add_effect(BusGainBuilder(Arc::clone(gain)));
+    builder.add_effect(BusGainBuilder(Arc::clone(monitor)));
+    builder.add_effect(BusMeterBuilder(Arc::clone(meter)));
     (
         builder,
         BusHandles {
@@ -466,7 +482,9 @@ impl BusTrack {
         volume: BusVolume,
         effects: BusEffects,
         paused: bool,
+        monitor: (Arc<LevelControl>, bool, Arc<Peak>),
     ) -> Self {
+        let (monitor, heard, meter) = monitor;
         let mut bus = Self {
             track,
             handles,
@@ -474,6 +492,9 @@ impl BusTrack {
             volume,
             effects,
             paused: false,
+            monitor,
+            heard,
+            meter,
         };
         bus.configure(effects, paused);
         bus
@@ -641,6 +662,10 @@ pub(super) struct Device<B: Backend = OutputStream> {
     /// Mute Audio, its own gain after Master's on the main track.
     mute: Arc<LevelControl>,
     muted: bool,
+    /// Master's peak, after Master volume and before Mute Audio.
+    master_meter: Arc<Peak>,
+    /// The editor's Mute and Solo per bus.
+    monitor: BusMonitor,
     /// Whether Master has heard the mixer yet.
     master_heard: bool,
     /// The reverb Audio Reverb Zones give buses at the listener, for buses
@@ -682,8 +707,10 @@ impl<B: Backend> Device<B> {
         // let a new voice start even when a stopped voice is still retiring.
         let master = BusVolume::new(1.0, 1.0, None);
         let mute = LevelControl::new(1.0);
+        let master_meter = Peak::new();
         let mut main_track_builder = MainTrackBuilder::new().sound_capacity(0);
         main_track_builder.add_effect(BusGainBuilder(Arc::clone(&master.gain)));
+        main_track_builder.add_effect(BusMeterBuilder(Arc::clone(&master_meter)));
         main_track_builder.add_effect(BusGainBuilder(Arc::clone(&mute)));
         let mut settings = AudioManagerSettings {
             backend_settings: settings,
@@ -706,6 +733,8 @@ impl<B: Backend> Device<B> {
             master,
             mute,
             muted: false,
+            master_meter,
+            monitor: BusMonitor::default(),
             master_heard: false,
             zones: BTreeMap::new(),
             mixer: Arc::default(),
@@ -781,6 +810,36 @@ impl<B: Backend> Device<B> {
         }
     }
 
+    /// The editor's Mute and Solo. A bus that stops or starts being heard
+    /// ramps over the time a plain bus volume change takes.
+    pub(super) fn set_monitor(&mut self, monitor: &BusMonitor) {
+        if &self.monitor == monitor {
+            return;
+        }
+        self.monitor = monitor.clone();
+        for (id, bus) in &mut self.buses {
+            let heard = monitor.heard(id);
+            if bus.heard != heard {
+                bus.heard = heard;
+                let level = if heard { 1.0 } else { 0.0 };
+                bus.monitor.ramp(level, BUS_VOLUME_SECONDS, Curve::Linear);
+            }
+        }
+    }
+
+    /// The peak of Master and of each bus with a track since the last read,
+    /// by bus ID. A bus with no voices has no track and is left out.
+    pub(super) fn peaks(&self) -> BTreeMap<String, f32> {
+        let mut peaks: BTreeMap<String, f32> = self
+            .buses
+            .iter()
+            .filter(|(id, _)| id.as_str() != MASTER_BUS)
+            .map(|(id, bus)| (id.clone(), bus.meter.take()))
+            .collect();
+        peaks.insert(MASTER_BUS.into(), self.master_meter.take());
+        peaks
+    }
+
     /// Each zoned bus's reverb for the frame and listener now.
     fn zone_reverbs(&self) -> BTreeMap<String, f32> {
         let zones = self.frame.as_deref().map_or(&[][..], |frame| &frame.zones);
@@ -813,14 +872,24 @@ impl<B: Backend> Device<B> {
         let (level, volume, fade) = bus_target(&self.mixer, id);
         let volume = BusVolume::new(level, volume, fade.as_ref());
         let effects = zoned_effects(&self.mixer, &self.zones, id);
-        let (builder, handles) = bus_track_builder(&volume.gain, effects);
+        let heard = self.monitor.heard(id);
+        let monitor = LevelControl::new(if heard { 1.0 } else { 0.0 });
+        let meter = Peak::new();
+        let (builder, handles) = bus_track_builder(&volume.gain, &monitor, &meter, effects);
         let Ok(track) = self.manager.add_sub_track(builder) else {
             return false;
         };
         let paused = bus_paused(self.hard_paused, self.game_paused, id);
         self.buses.insert(
             id.into(),
-            BusTrack::new(track, handles, volume, effects, paused),
+            BusTrack::new(
+                track,
+                handles,
+                volume,
+                effects,
+                paused,
+                (monitor, heard, meter),
+            ),
         );
         true
     }
@@ -1857,4 +1926,6 @@ mod tests {
     mod zones;
 
     mod mute;
+
+    mod meter;
 }

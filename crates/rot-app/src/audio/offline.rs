@@ -90,6 +90,14 @@ impl Sink {
         each!(self, device => device.set_muted(muted, immediately))
     }
 
+    pub(super) fn set_monitor(&mut self, monitor: &super::BusMonitor) {
+        each!(self, device => device.set_monitor(monitor))
+    }
+
+    pub(super) fn peaks(&self) -> std::collections::BTreeMap<String, f32> {
+        each!(self, device => device.peaks())
+    }
+
     pub(super) fn frame(&mut self, frame: Option<&Arc<AudioFrame>>, listener: Option<AudioPose>) {
         each!(self, device => device.frame(frame, listener))
     }

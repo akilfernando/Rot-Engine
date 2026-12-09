@@ -11,6 +11,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ui_drive
 
 
+class EditorEnvironmentTests(unittest.TestCase):
+    def test_a_driven_editor_always_starts_with_mute_audio_on(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            binary = folder / "test-editor"
+            binary.write_bytes(b"")
+            editor = ui_drive.Editor(binary, folder / "artifacts", env={"ROT_EDITOR_MUTE_AUDIO": ""})
+            editor.port = 1
+            env = editor.launch_env()
+            self.assertEqual(env["ROT_EDITOR_MUTE_AUDIO"], "1")
+            self.assertEqual(env["ROT_EDITOR_STATE"], str(editor.run / "state/editor.json"))
+
+
 @unittest.skipUnless(sys.platform.startswith("linux"), "uses Linux process executable identity")
 class EditorCleanupTests(unittest.TestCase):
     def test_cleanup_after_executable_replacement_only_stops_original(self):

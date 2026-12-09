@@ -83,6 +83,8 @@ pub(super) mod component_collider;
 #[path = "component_collider_fit.rs"]
 mod component_collider_fit;
 
+#[path = "audio_mixer_pane.rs"]
+mod audio_mixer_pane;
 #[path = "component_audio_settings.rs"]
 mod component_audio_settings;
 #[path = "component_build_scenes.rs"]
@@ -621,6 +623,8 @@ pub(super) struct ComponentWorkspace {
     player_settings: Option<Result<component_player::PlayerSettings, String>>,
     build_scenes_settings: Option<Result<component_build_scenes::BuildScenesSettings, String>>,
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
+    /// Window → Audio Mixer.
+    audio_mixer: audio_mixer_pane::MixerPane,
     /// Project Settings → Game Variables, and the Visual Script menus.
     game_variables: component_game_variables::GameVariablesPage,
     localization_settings: Option<component_localization::LocalizationSettings>,
@@ -969,6 +973,7 @@ impl ComponentWorkspace {
             isolation: None,
             palette: None,
             editor_scripts: Default::default(),
+            audio_mixer: Default::default(),
             project_settings: None,
             startup_settings: None,
             player_settings: None,
@@ -3610,6 +3615,10 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::ScriptPanels);
                 return Handled::Done;
             }
+            Action::ToggleAudioMixer => {
+                self.toggle_pane(Pane::AudioMixer);
+                return Handled::Done;
+            }
             Action::ToggleFrameDebugger => {
                 self.toggle_pane(Pane::FrameDebugger);
                 return Handled::Done;
@@ -4345,21 +4354,28 @@ impl ComponentWorkspace {
                         && viewport_transform::surface_primary_is_plain(input)
                 });
         let authored = self.session.scene();
-        let particle_selection = self.selected_index.filter(|_| editing).and_then(|index| {
-            let object = authored.objects.get(index)?;
-            let mut ancestor = Some(index);
-            while let Some(index) = ancestor {
-                if !authored.objects[index].enabled {
-                    return None;
-                }
-                ancestor = self.parents[index];
-            }
-            Some((object, *self.preview_world.get(index)?))
-        });
+        // An object is previewed while it and its parents are enabled.
+        let parents = &self.parents;
+        let active = |index: usize| {
+            std::iter::successors(Some(index), |&index| parents.get(index).copied().flatten()).all(
+                |index| {
+                    authored
+                        .objects
+                        .get(index)
+                        .is_some_and(|object| object.enabled)
+                },
+            )
+        };
+        let particle_selection = self
+            .selected_index
+            .filter(|&index| editing && index < self.preview_world.len() && active(index));
         let particles = self.particle_preview.draw(
             ui,
             &mut surface,
+            authored,
             particle_selection,
+            &self.preview_world,
+            active,
             authored.gravity,
             blocked,
         );
@@ -5502,6 +5518,7 @@ impl ComponentWorkspace {
                             | Action::ToggleProfiler
                             | Action::ToggleTimeline
                             | Action::ToggleScriptPanels
+                            | Action::ToggleAudioMixer
                             | Action::ToggleFrameDebugger
                             | Action::ToggleUndoHistory
                             | Action::Preferences

@@ -692,6 +692,7 @@ impl ComponentScene {
             .map(|(index, object)| (object.id.as_str(), index))
             .collect();
         prefab::validate_instances(self, &object_indices)?;
+        crate::particles::validate_sub_emitters(&self.objects, &object_indices)?;
         for (id, prefab) in &self.runtime_prefabs {
             validate_id(id)?;
             prefab.validate()?;

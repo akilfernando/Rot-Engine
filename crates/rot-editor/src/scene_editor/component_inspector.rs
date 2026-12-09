@@ -1385,7 +1385,16 @@ pub(super) fn components(
                 preview_edit = edit.or(preview_edit.take());
                 animation_clip = clip.or(animation_clip.take());
             }
-            Component::ParticleSystem(system) => component_particles::fields(ui, system, assets),
+            Component::ParticleSystem(system) => component_particles::fields(
+                ui,
+                system,
+                assets,
+                component_particles::Owner {
+                    object: &draft_id,
+                    component: &component.id,
+                    objects: scene_objects,
+                },
+            ),
             Component::Tilemap(value) => super::component_workspace::component_tilemap::fields(
                 ui,
                 value,

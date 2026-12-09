@@ -4121,6 +4121,9 @@ impl Engine {
             if let Some(presentation) = presentation {
                 presentation.commit(&mut runtime.draw_frame, world_mut, None);
             }
+            // Cleared first, so a particle warning from this tick reaches
+            // the Console.
+            runtime.script_logs.clear();
             world_mut.publish_particles(
                 &mut runtime.draw_frame,
                 &mut runtime.script_logs,
@@ -4144,7 +4147,6 @@ impl Engine {
             runtime.scene_flow.publish_post(&mut runtime.draw_frame);
             runtime.audio_batch = None;
             runtime.query_observations.clear();
-            runtime.script_logs.clear();
             runtime.tick = next;
             runtime.scene_flow.advance(dt);
             runtime.commit_revision = commit_revision;

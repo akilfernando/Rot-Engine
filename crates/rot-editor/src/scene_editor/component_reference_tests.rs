@@ -385,6 +385,8 @@ pub(crate) const ENTRIES: &[Entry] = &[
             w("spin", &[T::ParticleSpin, T::ParticleMin, T::ParticleMax], MAIN),
             w("random_spin_direction", &[T::ParticleSpinDirection], MAIN),
             w("trail", &[T::ParticleTrails, T::ParticleTrailTime, T::ParticleTrailWidth, T::ParticleTrailFade], RENDERER),
+            w("noise", &[T::ParticleNoiseEnabled, T::ParticleNoiseStrength, T::ParticleNoiseFrequency, T::ParticleNoiseScroll], "the Noise section is open"),
+            w("sub_emitters", &[T::ParticleAddSubEmitter, T::ParticleSubTrigger, T::ParticleSubDeath, T::ParticleCollision, T::ParticleSubTarget, T::ParticleCount], "the Sub Emitters section is open"),
         ],
     },
     Entry {
@@ -1028,6 +1030,9 @@ const SAMPLE_OBJECTS: &[(&str, &str)] = &[
     ("Floor", "particle-collision/fountain.scene.json"),
     ("Flame", "particle-collision/brazier.scene.json"),
     ("Sparks", "particle-collision/brazier.scene.json"),
+    ("Launcher", "particle-collision/fireworks.scene.json"),
+    ("Burst", "particle-collision/fireworks.scene.json"),
+    ("Smoke", "particle-collision/fireworks.scene.json"),
     ("Level", "platformer-2d/platformer.scene.json"),
     ("Runner", "platformer-2d/platformer.scene.json"),
     ("Ledge", "platformer-2d/platformer.scene.json"),

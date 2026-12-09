@@ -1,7 +1,7 @@
 area,kind,item,from,size,status
 Audio,left out,"Reverb size and decay, echo time and feedback controls",,package,open
 Audio,left out,A parametric EQ and effects on the Master bus,,package,open
-Audio,left out,A mixer panel and mixer snapshots,,package,open
+Audio,left out,Mixer snapshots,,package,open
 Audio,not verified,"Nobody has listened to bus effects; tests measure rendered audio only, and no build with one was captured",,user,open
 Shaders,left out,"Animate Materials in the Game view's edit preview, and remembering the setting",,small,open
 Shaders,left out,Emission on Unlit materials,,small,open
@@ -65,7 +65,7 @@ Localization,left out,Edit-mode preview of a language; right-to-left text and sh
 Localization,flaw,"With no save store, Reset returns to the first language",R-LOCALE,small,done
 Localization,not verified,The asynchronous scene load path keeps the string table,R-LOCALE,small,done
 Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,open
-Particles and effects,left out,Sub-emitters,"P5B-42, 43",package,open
+Particles and effects,left out,Sub-emitters,"P5B-42, 43",package,done
 Scripting,left out,"Script list properties: lists of vectors and of sounds, nested fields; MCP replaces a whole list, not one entry",P5B-150,small,open
 Physics,left out,"Joint position and spring drives, Ball joints, breakable joints",P5B-20,package,open
 Physics,flaw,"Joint Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard",,small,done
@@ -529,3 +529,12 @@ Prefabs,not verified,Prefab Variants with a real AI client and by hand; checks w
 Prefabs,left out,"A variant cannot add or remove objects or components, or change lights, colliders or other fields",P5B-178,package,open
 Prefabs,flaw,"Find Uses on a base lists a placed variant root as ""Blue Stall · Scene Root · inside Blue Stall"" rather than naming it a variant",P5B-178,small,open
 Prefabs,left out,"The nested-prefabs sample variant changes tints only; the sample has no scripts, so no Script value override is shown",P5B-178,small,open
+Particles and effects,left out,Multi-object editing leaves out Noise and Sub Emitters; the Inspector shows both for one Particle System at a time,P5B-177,small,open
+Particles and effects,left out,"Noise has one octave and drifts position only: no damping, per-axis strength, octaves, or noise on rotation and size as in Unity",P5B-177,package,open
+Particles and effects,left out,"Sub emitters have no birth trigger, no emit probability and pass no velocity, colour, size or lifetime from the parent particle",P5B-177,package,open
+Particles and effects,flaw,"The noise scroll offset wraps every 4,096 swirls (about 68 minutes at scroll speed 1), a jump in the field",P5B-177,small,open
+Particles and effects,not verified,"Not checked what the editor shows when deleting an object a sub emitter targets is refused; only the session refusal is tested",P5B-177,small,open
+Particles and effects,not verified,"Noise and Sub Emitters were not tried from a real AI client; MCP was covered by an editor command test",P5B-177,small,open
+Particles and effects,flaw,"When Play destroys a sub emitter's target, the source system's settings change, which restarts its live trails once",P5B-177,small,open
+Audio,not verified,"Nobody has listened to the Audio Mixer's Mute and Solo or watched its meters move on a real device; tests render offline and inject peaks",P5B-179,user,open
+Audio,left out,"The Audio Mixer has no bus add, rename or remove (the Audio page has them), no decibel scale, no editing during Play and no peak readout through MCP",P5B-179,small,open

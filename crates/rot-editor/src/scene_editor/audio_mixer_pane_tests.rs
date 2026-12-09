@@ -1,0 +1,328 @@
+//! Window → Audio Mixer: the pane in old layouts, a fader edit and its Undo,
+//! live values and peaks from Play, Mute and Solo reaching Play, and no idle
+//! repaint. No test opens an audio device.
+use super::super::component_audio_settings::AudioEdit;
+use super::super::component_dock::{default_tree, load_layouts, side_by_side_tree, Pane};
+use super::super::ComponentWorkspace;
+use crate::workspace::{Action, Workspace};
+use eframe::egui;
+use rot_scene::component_scene::{ComponentScene, ComponentSession};
+use rot_scene::{Scene, Session};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// Sets Music to 0.3 when Play starts, as a game's options menu would.
+const QUIET_MUSIC: &str = r#"return {
+    on_start = function(_, _, host)
+        host.audio.set_bus_volume("Music", 0.3)
+    end,
+}"#;
+
+fn project(script: bool) -> (tempfile::TempDir, ComponentWorkspace) {
+    let folder = tempfile::tempdir().unwrap();
+    let mut legacy = Scene::empty("mixer");
+    legacy
+        .objects
+        .push(rot_scene::Object::cube("speaker", None));
+    let mut scene = ComponentScene::from_legacy(&Session::new(legacy).unwrap()).unwrap();
+    if script {
+        std::fs::write(folder.path().join("quiet.lua"), QUIET_MUSIC).unwrap();
+        let id = scene.objects[0].id.clone();
+        scene.objects[0].components.push(
+            serde_json::from_value(serde_json::json!({
+                "id":"quiet-script","enabled":true,"type":"script","source_kind":"asset",
+                "binding":{"object_id":id,"enabled":true,"source_id":"quiet","properties":{}}
+            }))
+            .unwrap(),
+        );
+    }
+    let path = folder.path().join("scene.scene.json");
+    scene.save_new(&path).unwrap();
+    let mut editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+    editor.adopt_workspace(Workspace::at_for_test(folder.path().join("editor.json")));
+    if script {
+        let mut store = rot_assets::AssetStore::open(folder.path()).unwrap();
+        store.import("quiet", "quiet.lua").unwrap();
+        editor.assets = Some(store);
+    }
+    (folder, editor)
+}
+
+/// The project file's bytes, or none before it is written.
+fn project_bytes(folder: &Path) -> Option<Vec<u8>> {
+    std::fs::read_dir(folder)
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".rot-project.json")
+        })
+        .map(|entry| std::fs::read(entry.path()).unwrap())
+}
+
+fn music_volume(editor: &ComponentWorkspace) -> f32 {
+    editor
+        .audio_settings
+        .buses
+        .iter()
+        .find(|bus| bus.id == "music")
+        .unwrap()
+        .volume
+}
+
+/// Frames of the pane alone.
+struct PaneFrames {
+    ctx: egui::Context,
+    time: f64,
+}
+
+impl PaneFrames {
+    fn new() -> Self {
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        Self { ctx, time: 0.0 }
+    }
+
+    /// One frame; returns how soon it asked to be drawn again.
+    fn frame(&mut self, editor: &mut ComponentWorkspace, events: Vec<egui::Event>) -> Duration {
+        self.time += 1.0 / 60.0;
+        let mut output = self.ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 520.0),
+                )),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            },
+            |ui| editor.audio_mixer_pane(ui, false),
+        );
+        output.textures_delta.clear();
+        output.viewport_output[&egui::ViewportId::ROOT].repaint_delay
+    }
+
+    fn response(&self, id: egui::Id) -> egui::Response {
+        self.ctx.read_response(id).expect("drawn last frame")
+    }
+
+    fn click(&mut self, editor: &mut ComponentWorkspace, id: egui::Id) {
+        let pos = self.response(id).rect.center();
+        self.frame(editor, vec![egui::Event::PointerMoved(pos)]);
+        self.frame(editor, vec![button(pos, true)]);
+        self.frame(editor, vec![button(pos, false)]);
+        self.frame(editor, vec![]);
+    }
+
+    /// Drag a fader from its middle to `share` of its length from the top,
+    /// optionally pressing Escape before letting go.
+    fn drag(&mut self, editor: &mut ComponentWorkspace, id: egui::Id, share: f32, escape: bool) {
+        let rect = self.response(id).rect;
+        let from = rect.center();
+        let to = egui::pos2(from.x, rect.top() + rect.height() * share);
+        self.frame(editor, vec![egui::Event::PointerMoved(from)]);
+        self.frame(editor, vec![button(from, true)]);
+        self.frame(editor, vec![egui::Event::PointerMoved(to)]);
+        if escape {
+            let key = |pressed| egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: Some(egui::Key::Escape),
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            self.frame(editor, vec![key(true), key(false)]);
+        }
+        self.frame(editor, vec![button(to, false)]);
+        self.frame(editor, vec![]);
+    }
+}
+
+fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+#[test]
+fn an_old_layout_file_loads_with_the_mixer_hidden_and_the_window_item_shows_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let layout = folder.path().join("layout.json");
+    let mut default = default_tree();
+    let mut side_by_side = side_by_side_tree();
+    for tree in [&mut default, &mut side_by_side] {
+        let tile = tree.tiles.find_pane(&Pane::AudioMixer).unwrap();
+        tree.remove_recursively(tile);
+        assert!(tree.tiles.find_pane(&Pane::AudioMixer).is_none());
+    }
+    let saved = serde_json::json!({
+        "format": "rot-editor-layout", "version": 1, "active": "default",
+        "layouts": { "default": default, "side_by_side": side_by_side },
+    });
+    std::fs::write(&layout, saved.to_string()).unwrap();
+    let (layouts, warning) = load_layouts(Some(&layout));
+    assert!(warning.is_none() && layouts.loaded, "{warning:?}");
+    for tree in [layouts.default, layouts.side_by_side] {
+        let tile = tree.tiles.find_pane(&Pane::AudioMixer).unwrap();
+        assert!(!tree.is_visible(tile));
+    }
+
+    let (_folder, mut editor) = project(false);
+    assert!(!editor.pane_visible(Pane::AudioMixer));
+    editor.command(Action::ToggleAudioMixer);
+    assert!(editor.pane_visible(Pane::AudioMixer));
+    editor.command(Action::ToggleAudioMixer);
+    assert!(!editor.pane_visible(Pane::AudioMixer));
+}
+
+#[test]
+fn a_fader_release_is_the_audio_page_edit_as_one_undo_step() {
+    let (folder, mut editor) = project(false);
+    let mut pane = PaneFrames::new();
+    pane.frame(&mut editor, vec![]);
+    pane.frame(&mut editor, vec![]);
+    let order: Vec<_> = editor.audio_mixer.drawn.keys().cloned().collect();
+    assert!(order.iter().any(|id| id == "master") && order.len() >= 4);
+    let original = project_bytes(folder.path());
+    let steps = editor.session.history_position();
+    let fader = editor.audio_mixer.drawn["music"].fader;
+    assert!(pane.response(fader).enabled());
+
+    // Escape while dragging puts the fader back and edits nothing.
+    pane.drag(&mut editor, fader, 0.6, true);
+    assert_eq!(music_volume(&editor), 1.0);
+    assert_eq!(editor.session.history_position(), steps);
+    assert_eq!(project_bytes(folder.path()), original);
+
+    // Released, the drag is one edit.
+    pane.drag(&mut editor, fader, 0.6, false);
+    let volume = music_volume(&editor);
+    assert!(volume > 0.2 && volume < 0.6, "{volume}");
+    assert_eq!(editor.session.history_position().0, steps.0 + 1);
+    let edited = project_bytes(folder.path()).expect("the project file is written");
+
+    // The Audio page's edit of the same value writes the same bytes.
+    let (other, mut page) = project(false);
+    let before = page.audio_settings.clone();
+    page.publish_audio_edit(
+        &before,
+        AudioEdit::SetVolume {
+            bus_id: "music".into(),
+            volume,
+        },
+    )
+    .unwrap();
+    assert_eq!(project_bytes(other.path()).unwrap(), edited);
+
+    editor.command(Action::Undo);
+    assert_eq!(music_volume(&editor), 1.0);
+    assert_eq!(editor.session.history_position().0, steps.0);
+    // Undo puts the project file back as it was, here by removing the file
+    // the edit created.
+    assert_eq!(project_bytes(folder.path()), original);
+    editor.command(Action::Redo);
+    assert_eq!(project_bytes(folder.path()).unwrap(), edited);
+}
+
+#[test]
+fn the_mixer_asks_for_no_repaint_while_stopped() {
+    let (_folder, mut editor) = project(false);
+    let mut pane = PaneFrames::new();
+    for _ in 0..4 {
+        pane.frame(&mut editor, vec![]);
+    }
+    for _ in 0..4 {
+        assert_eq!(pane.frame(&mut editor, vec![]), Duration::MAX);
+    }
+}
+
+#[test]
+fn play_shows_script_volumes_and_peaks_read_only_and_solo_reaches_play() {
+    let (_folder, mut editor) = project(true);
+    // The editor's own frames poll Play; the pane is drawn in its own context.
+    let ctx = egui::Context::default();
+    crate::editor_theme::configure(&ctx);
+    let mut time = 0.0;
+    let mut workspace_frame = |editor: &mut ComponentWorkspace| {
+        time += 1.0 / 60.0;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            },
+            |ui| {
+                editor.show_workspace(ui, false);
+            },
+        );
+        output.textures_delta.clear();
+    };
+    let mut pane = PaneFrames::new();
+    workspace_frame(&mut editor);
+    editor.command(Action::Play);
+    workspace_frame(&mut editor);
+    // Play opens no device here; these stand in for what one would play.
+    editor
+        .runtime
+        .inject_audio_peaks([("master".to_owned(), 0.5), ("music".to_owned(), 0.5)].into());
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        workspace_frame(&mut editor);
+        pane.frame(&mut editor, vec![]);
+        let drawn = editor.audio_mixer.drawn.get("music").copied();
+        if drawn.is_some_and(|drawn| (drawn.volume - 0.3).abs() < 1e-4 && drawn.meter > 0.0) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "Play did not show Music at 0.3");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let music = editor.audio_mixer.drawn["music"];
+    assert!((music.meter - 0.5).abs() < 1e-4, "{music:?}");
+    assert_eq!(editor.audio_mixer.drawn["sfx"].meter, 0.0);
+    // The authored value is unchanged, and the fader cannot change it.
+    assert_eq!(music_volume(&editor), 1.0);
+    assert!(!pane.response(music.fader).enabled());
+
+    // Solo on Music reaches the running Play; Mute stays usable too.
+    assert!(pane.response(music.mute).enabled());
+    pane.click(&mut editor, music.solo.unwrap());
+    let expected = rot_app::audio::BusMonitor {
+        soloed: ["music".to_owned()].into(),
+        ..Default::default()
+    };
+    assert_eq!(editor.runtime.bus_monitor(), &expected);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while editor.runtime.bus_monitor_in_play() != Some(expected.clone()) {
+        workspace_frame(&mut editor);
+        assert!(Instant::now() < deadline, "Solo did not reach Play");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+
+    // With no new peaks the meter falls a fixed step per Play frame.
+    editor
+        .runtime
+        .inject_audio_peaks([("music".to_owned(), 0.0)].into());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        workspace_frame(&mut editor);
+        pane.frame(&mut editor, vec![]);
+        let meter = editor.audio_mixer.drawn["music"].meter;
+        if meter < 0.45 {
+            assert!(meter > 0.0 || editor.audio_mixer.meters.is_empty());
+            break;
+        }
+        assert!(Instant::now() < deadline, "the meter did not fall: {meter}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}

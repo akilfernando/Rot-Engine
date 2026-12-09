@@ -19,7 +19,7 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use rot_app::audio::{MixSnapshot, Output as AudioOutput, OutputStatus, Sounds};
+use rot_app::audio::{BusMonitor, MixSnapshot, Output as AudioOutput, OutputStatus, Sounds};
 use rot_app::creation::RuntimeScene;
 use rot_behavior::debug::{
     Breakpoint, DebugError, DebugHandle, DebugRunId, DebugSession, Resume, StopId, StopSnapshot,
@@ -65,6 +65,9 @@ pub(super) struct Frame {
     pub audio_enabled: bool,
     pub audio_sources:
         Option<Arc<std::collections::BTreeMap<String, rot_behavior::AudioSourceSnapshot>>>,
+    /// The live mixer and each bus's peak since the last frame, for the
+    /// Audio Mixer pane.
+    pub audio_mix: Option<Arc<AudioMix>>,
     pub component_scene: Option<Arc<ComponentScene>>,
     pub component_transforms: Option<Arc<Vec<Transform>>>,
     pub component_world_matrices: Option<Arc<Vec<glam::DMat4>>>,
@@ -114,6 +117,15 @@ impl Frame {
         self.resolved_transform_camera
     }
 }
+/// The mixer as the game has it now, with script changes and fades, and
+/// the peak each bus played since the previous frame (empty when Play makes
+/// no sound).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct AudioMix {
+    pub mixer: Arc<rot_scene::audio_mixer::AudioMixerState>,
+    pub peaks: std::collections::BTreeMap<String, f32>,
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct AudioReport {
     pub status: OutputStatus,
@@ -123,6 +135,9 @@ pub(super) struct AudioReport {
     /// worker's flag.
     #[cfg(test)]
     pub muted: bool,
+    /// The Mute and Solo applied to the output.
+    #[cfg(test)]
+    pub monitor: BusMonitor,
 }
 
 #[derive(Clone, Debug)]
@@ -570,6 +585,11 @@ struct Shared {
     gamepad_connected: AtomicBool,
     /// Mute Audio on the Game view.
     audio_muted: AtomicBool,
+    /// The Audio Mixer pane's Mute and Solo.
+    audio_monitor: Mutex<BusMonitor>,
+    /// Peaks a headless test plays in place of an audio device.
+    #[cfg(test)]
+    test_peaks: Mutex<Option<std::collections::BTreeMap<String, f32>>>,
     /// The Game view's size in pixels, width high and height low; 0 for none.
     game_screen: AtomicU64,
     capture_active: AtomicBool,
@@ -719,6 +739,9 @@ impl Worker {
             input_enabled: AtomicBool::new(false),
             gamepad_connected: AtomicBool::new(false),
             audio_muted: AtomicBool::new(false),
+            audio_monitor: Mutex::default(),
+            #[cfg(test)]
+            test_peaks: Mutex::default(),
             game_screen: AtomicU64::new(0),
             capture_active: AtomicBool::new(false),
             input_settings: Mutex::default(),
@@ -872,6 +895,35 @@ impl Worker {
     #[cfg(test)]
     pub fn audio_muted(&self) -> bool {
         self.shared.audio_muted.load(Ordering::Relaxed)
+    }
+
+    /// The Audio Mixer pane's Mute and Solo: only what is heard changes.
+    pub fn set_audio_monitor(&self, monitor: BusMonitor) {
+        *self
+            .shared
+            .audio_monitor
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = monitor;
+    }
+
+    #[cfg(test)]
+    pub fn audio_monitor(&self) -> BusMonitor {
+        self.shared
+            .audio_monitor
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    /// Have Play report these peaks, as a device would, in a test that
+    /// opens none.
+    #[cfg(test)]
+    pub fn inject_audio_peaks(&self, peaks: std::collections::BTreeMap<String, f32>) {
+        *self
+            .shared
+            .test_peaks
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(peaks);
     }
 
     /// Record the Game view's pixel size for Lua's screen conversions.
@@ -1530,6 +1582,9 @@ impl Execution {
         }
         self.audio
             .set_muted(shared.audio_muted.load(Ordering::Relaxed));
+        if let Ok(monitor) = shared.audio_monitor.try_lock() {
+            self.audio.set_monitor(&monitor);
+        }
         let commit = if let Some(runtime) = &self.runtime {
             self.audio.frame(runtime.draw_frame(), Instant::now());
             self.audio.set_mixer(
@@ -1580,6 +1635,8 @@ impl Execution {
             committed_mix,
             #[cfg(test)]
             muted: self.audio.muted(),
+            #[cfg(test)]
+            monitor: self.audio.monitor().clone(),
         };
         *slot = Some((key, report));
     }
@@ -1816,6 +1873,10 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
                 .draw_frame()
                 .audio()
                 .map(|_| Arc::new(runtime.audio_source_snapshots())),
+            audio_mix: Some(Arc::new(AudioMix {
+                mixer: Arc::clone(runtime.audio_mixer()),
+                peaks: audio_peaks(shared, &execution.audio),
+            })),
             component_scene: runtime.component_scene_snapshot(),
             component_transforms: runtime.component_transform_snapshot(),
             component_world_matrices: runtime.world_matrix_snapshot(),
@@ -1864,6 +1925,21 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
         },
         repaint,
     );
+}
+
+/// Each bus's peak since the last frame; reading resets them.
+fn audio_peaks(shared: &Shared, audio: &AudioOutput) -> std::collections::BTreeMap<String, f32> {
+    #[cfg(test)]
+    if let Some(peaks) = shared
+        .test_peaks
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+    {
+        return peaks;
+    }
+    let _ = shared;
+    audio.peaks()
 }
 
 fn publish_frame(shared: &Shared, frame: Frame, repaint: &Option<Repaint>) {
@@ -2101,6 +2177,12 @@ fn finish_reset(
                 execution
                     .audio
                     .set_muted(shared.audio_muted.load(Ordering::Relaxed));
+                execution.audio.set_monitor(
+                    &shared
+                        .audio_monitor
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner()),
+                );
                 execution.audio.pause(true);
                 if let Some(runtime) = &execution.runtime {
                     execution.audio.set_mixer(

@@ -337,6 +337,7 @@ mod tests {
                 draw_frame: None,
                 audio_enabled: false,
                 audio_sources: None,
+                audio_mix: None,
                 component_scene: None,
                 component_transforms: None,
                 component_world_matrices: None,

@@ -1036,7 +1036,9 @@ callback commits, and the getter reads the state at callback start.
 The system's Max Particles and the scene-wide safety ceiling of 1,000,000
 live particles apply to both scripted and automatic emission. Emission
 time and particle ages use scaled simulation time. Explicit calls can
-emit during a paused UI callback.
+emit during a paused UI callback. Particles a script emits fire the
+system's sub emitters like any others; scripts get no callback when a
+particle dies or hits.
 
 ### Line Renderer
 

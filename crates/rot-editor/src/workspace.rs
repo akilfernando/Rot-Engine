@@ -138,6 +138,7 @@ pub(super) enum Action {
     ToggleFrameDebugger,
     ToggleTimeline,
     ToggleScriptPanels,
+    ToggleAudioMixer,
     #[cfg(target_os = "linux")]
     ToggleAgent,
     ToggleUndoHistory,
@@ -194,7 +195,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 138 + cfg!(target_os = "linux") as usize] = [
+    pub const ALL: [Self; 139 + cfg!(target_os = "linux") as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -294,6 +295,7 @@ impl Action {
         Self::ToggleFrameDebugger,
         Self::ToggleTimeline,
         Self::ToggleScriptPanels,
+        Self::ToggleAudioMixer,
         #[cfg(target_os = "linux")]
         Self::ToggleAgent,
         Self::ToggleUndoHistory,
@@ -438,6 +440,7 @@ impl Action {
             Self::ToggleFrameDebugger => Text::LabelToggleFrameDebugger.plain(),
             Self::ToggleTimeline => Text::SequencerTitle.plain(),
             Self::ToggleScriptPanels => Text::ScriptPanelsTitle.plain(),
+            Self::ToggleAudioMixer => Text::AudioMixerTitle.plain(),
             #[cfg(target_os = "linux")]
             Self::ToggleAgent => Text::AgentPanelTitle.plain(),
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
@@ -582,6 +585,7 @@ impl Action {
             Self::ToggleFrameDebugger => "Toggle Frame Debugger",
             Self::ToggleTimeline => "Toggle Timeline",
             Self::ToggleScriptPanels => "Toggle Script Panels",
+            Self::ToggleAudioMixer => "Toggle Audio Mixer",
             #[cfg(target_os = "linux")]
             Self::ToggleAgent => "Toggle Agent",
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
@@ -1028,6 +1032,7 @@ impl Default for Preferences {
                         Action::ToggleFrameDebugger,
                         Action::ToggleTimeline,
                         Action::ToggleScriptPanels,
+                        Action::ToggleAudioMixer,
                         #[cfg(target_os = "linux")]
                         Action::ToggleAgent,
                         Action::ToggleUndoHistory,
@@ -1612,7 +1617,16 @@ impl Workspace {
                 rot_support::platform::dirs::config_dir()
                     .map(|path| path.join("rot").join("editor.json"))
             });
-        Self::at(path)
+        let mut workspace = Self::at(path);
+        workspace.mute_when_driven(std::env::var_os("ROT_EDITOR_MUTE_AUDIO").is_some());
+        workspace
+    }
+    /// `scripts/ui_drive.py` sets `ROT_EDITOR_MUTE_AUDIO`, so a hidden test
+    /// window starts with Mute Audio on and Play never reaches the speakers.
+    fn mute_when_driven(&mut self, driven: bool) {
+        if driven {
+            self.prefs.mute_game_audio = true;
+        }
     }
     fn at(path: Option<PathBuf>) -> Self {
         let mut workspace = Self {
@@ -3555,6 +3569,15 @@ mod tests {
             parsed.json_for_test(),
             Preferences::default().json_for_test()
         );
+    }
+
+    #[test]
+    fn a_driven_window_starts_with_mute_audio_on() {
+        let mut workspace = Workspace::detached();
+        workspace.mute_when_driven(false);
+        assert!(!workspace.prefs.mute_game_audio);
+        workspace.mute_when_driven(true);
+        assert!(workspace.prefs.mute_game_audio);
     }
 
     #[test]

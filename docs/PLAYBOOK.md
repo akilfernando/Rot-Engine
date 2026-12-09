@@ -354,7 +354,8 @@ next package.
   with that exact label (use `LABEL#2`); menu items' labels include their
   shortcut text. Pointer drags use `down:`, `move:` and `up:`; the
   window is never focused, so code that cancels on `!input.focused`
-  cancels every injected drag.
+  cancels every injected drag. The driver starts the editor with Mute Audio
+  on, so Play makes no sound; leave it on.
   The Inspector's text fields keep a typed draft only while the window
   is focused (`Response::has_focus`), so the hidden window cannot type
   into them; test typing with a focused `egui` context, as
