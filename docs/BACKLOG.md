@@ -60,6 +60,8 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-177](briefs/P5B-177.md) | Particles: Noise and Sub Emitters | Look | in progress — Opus helper, 2026-12-09 |
 | [P5B-178](briefs/P5B-178.md) | A Prefab Variant | Editor | in progress — Opus helper, 2026-12-09 |
+| [P5B-179](briefs/P5B-179.md) | An Audio Mixer pane | Play | in progress — Opus helper, 2026-12-09 |
+| [P5B-180](briefs/P5B-180.md) | Visual Script: read and set component properties | Play | ready |
 
 ### Phase 5B — Production tools
 
