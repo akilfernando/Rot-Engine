@@ -390,7 +390,7 @@ impl ComponentWorkspace {
             .add_enabled_ui(!blocked, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_XXS;
-                    let combo_width = (ui.available_width() * 0.35).clamp(56.0, 110.0);
+                    let combo_width = (ui.available_width() * 0.4).clamp(92.0, 120.0);
                     let (_, icon) = ui.allocate_space(egui::vec2(14.0, CONTROL_HEIGHT));
                     let center = icon.center() - egui::vec2(1.0, 1.0);
                     let stroke = egui::Stroke::new(1.25, ui.visuals().weak_text_color());
@@ -467,7 +467,7 @@ impl ComponentWorkspace {
                                 }
                             }
                         });
-                    focus.restore(ui, &combo.response, chosen.is_some());
+                    focus.restore(ui, &combo.response, false);
                     let response = combo
                         .response
                         .on_hover_text(Text::HierarchyTypeFilter.plain());
@@ -475,7 +475,10 @@ impl ComponentWorkspace {
                         search.focused_control = Some(response.id);
                     }
                     if let Some(name) = chosen {
+                        // The token lands in the box, which takes the keys:
+                        // Escape clears, arrows and Enter pick a result.
                         search.query = with_type_filter(&search.query, name);
+                        edit.request_focus();
                     }
                     (edit, chosen.is_some())
                 })

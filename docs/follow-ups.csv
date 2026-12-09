@@ -502,3 +502,6 @@ Profiling and debugging,left out,"A built game's Profiler reads Process Resident
 Profiling and debugging,not verified,The cost of recording and drawing the built game's Profiler panel while it is on was not measured in a release build,P5B-171,small,open
 Profiling and debugging,not verified,"The built game's Profiler panel was not reviewed at 960x1080 or UI scale 1.5, and its Tab order was not walked",P5B-171,small,open
 Profiling and debugging,flaw,"In a built game Stats shows dashes for GPU and Draw Calls: the host never sets navigation.metrics (seen in the P5B-171 Development Build capture)",P5B-171,small,open
+Hierarchy,not verified,Alt+click on a Hierarchy arrow is tested only by calling the branch function; ui_drive.py cannot inject a modifier click,P5B-175,small,open
+Hierarchy,left out,t:light also lists Light Probes (type match is by prefix); no exact-type form such as t:=light,P5B-175,small,open
+Hierarchy,not verified,Alt+Right/Left on a row not shown in ui_drive: the hidden test window is unfocused and egui rows then never hold key focus (plain arrows too),P5B-175,small,open
