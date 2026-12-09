@@ -2207,6 +2207,8 @@ pub(super) struct RuntimeUi {
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
     /// Mute Audio on the Game view, given to each new worker.
     audio_muted: bool,
+    /// The Audio Mixer pane's Mute and Solo, given to each new worker.
+    bus_monitor: rot_app::audio::BusMonitor,
     transition_source: Option<String>,
     project_sources: crate::scene_editor::script_assets::ProjectSources,
     /// Clips decoded for Play, kept until their assets change.
@@ -2808,6 +2810,41 @@ impl RuntimeUi {
         }
     }
 
+    pub(super) fn bus_monitor(&self) -> &rot_app::audio::BusMonitor {
+        &self.bus_monitor
+    }
+
+    /// The Audio Mixer pane's Mute and Solo: change what Play lets through
+    /// from now on, without changing any volume.
+    pub(super) fn set_bus_monitor(&mut self, monitor: rot_app::audio::BusMonitor) {
+        if self.bus_monitor == monitor {
+            return;
+        }
+        if let Some(worker) = &self.worker {
+            worker.set_audio_monitor(monitor.clone());
+        }
+        self.bus_monitor = monitor;
+    }
+
+    /// The Mute and Solo the running Play's worker has, and its audio
+    /// output too when the scene uses sound.
+    #[cfg(test)]
+    pub(super) fn bus_monitor_in_play(&self) -> Option<rot_app::audio::BusMonitor> {
+        let worker = self.worker.as_ref()?;
+        let monitor = worker.audio_monitor();
+        match worker.audio_report(worker.current_key()) {
+            Some(report) if report.monitor != monitor => None,
+            _ => Some(monitor),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn inject_audio_peaks(&self, peaks: std::collections::BTreeMap<String, f32>) {
+        if let Some(worker) = &self.worker {
+            worker.inject_audio_peaks(peaks);
+        }
+    }
+
     pub(super) fn set_audio_settings(
         &mut self,
         settings: rot_scene::audio_mixer::AudioMixerSettings,
@@ -2855,6 +2892,7 @@ impl RuntimeUi {
             worker.configure_physics_debug(self.physics_debug_epoch);
             worker.observe_gamepad(self.input_control.gamepad_connected);
             worker.set_audio_muted(self.audio_muted);
+            worker.set_audio_monitor(self.bus_monitor.clone());
             self.worker = Some(worker);
         }
         Ok(())
@@ -5100,6 +5138,7 @@ mod tests {
                 draw_frame: None,
                 audio_enabled: false,
                 audio_sources: None,
+                audio_mix: None,
                 component_scene: None,
                 component_transforms: None,
                 component_world_matrices: None,
@@ -5154,6 +5193,7 @@ mod tests {
             draw_frame: None,
             audio_enabled: false,
             audio_sources: None,
+            audio_mix: None,
             component_scene: None,
             component_transforms: None,
             component_world_matrices: None,
@@ -5200,6 +5240,7 @@ mod tests {
             draw_frame: None,
             audio_enabled: false,
             audio_sources: None,
+            audio_mix: None,
             component_scene: None,
             component_transforms: None,
             component_world_matrices: None,
