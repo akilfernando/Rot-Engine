@@ -169,6 +169,7 @@ On the creator's shared laptop, Codex and Claude use the same local Cargo profil
 | --- | --- | --- |
 | Gate: format, Clippy, affected tests, Markdown | `python3 scripts/check.py --base <trunk>` | Before every merge. Without `--base` it checks only uncommitted changes. |
 | GPU probes | `python3 scripts/check.py --gpu` | When you change `rot-render`, a shader, or what goes into a draw frame. Needs the Vulkan GPU. |
+| Gallery frame budget | `python3 scripts/check.py --gpu-timing` | When checking Gallery frame cost. Prebuild and run on a quiet reference GPU as described in [TESTING](TESTING.md#gallery-frame-budget). |
 | One test while iterating | `cargo test -p <crate> <name>` | While the behavior is changing |
 | See and drive the editor | `cargo build -p rot-editor --features inspection` then `python3 scripts/ui_drive.py --help` | Every UI change. View the PNGs. |
 | Keyboard reach | `python3 scripts/ui_drive.py … tabwalk:200` on a small scene | Every new panel or dialog |

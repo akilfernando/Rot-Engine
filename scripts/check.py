@@ -186,8 +186,8 @@ BRIEF_BYTE_LIMIT = 6_000
 
 # Offscreen Vulkan probes in rot-render. They need a GPU, so the ordinary gate
 # and hosted CI skip them. Run in a debug build: overflow checks are on.
-# Every `#[ignore]` GPU test is listed except the manual Khronos sample gate
-# (needs ROT_KHRONOS_DIR); a name filter is a substring match.
+# The release timing gate and the manual Khronos sample gate are selected
+# separately. A name filter here is a substring match.
 GPU_PROBES = (
     "gpu_probe",
     "phase3b_interior_exit_gate_probe",
@@ -415,6 +415,14 @@ def gpu_command():
     return ["cargo", "test", "-p", "rot-render", "--locked", "--", "--ignored", "--test-threads=1", *GPU_PROBES]
 
 
+def gpu_timing_command():
+    return [
+        "cargo", "test", "--release", "-p", "rot-render", "--lib", "--locked", "--",
+        "phase3b_exit_probe::phase3b_interior_frame_budget", "--exact", "--ignored",
+        "--nocapture", "--test-threads=1",
+    ]
+
+
 def commands(plan):
     if plan.scope in ("none", "docs"):
         return []
@@ -438,13 +446,15 @@ def main(argv=None):
     parser.add_argument("--full", action="store_true", help="run all workspace checks")
     parser.add_argument("--dry-run", action="store_true", help="print checks without executing them")
     parser.add_argument("--ci-setup", action="store_true", help="print docs or rust setup scope without invoking Cargo")
-    parser.add_argument("--gpu", action="store_true", help="run only the offscreen Vulkan probes in rot-render (needs a GPU)")
+    gpu_modes = parser.add_mutually_exclusive_group()
+    gpu_modes.add_argument("--gpu", action="store_true", help="run only the offscreen Vulkan correctness probes in rot-render")
+    gpu_modes.add_argument("--gpu-timing", action="store_true", help="run only the release Gallery frame budget on a quiet reference GPU")
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parent.parent
     started = time.monotonic()
     try:
-        if args.gpu:
-            command = gpu_command()
+        if args.gpu or args.gpu_timing:
+            command = gpu_timing_command() if args.gpu_timing else gpu_command()
             print("Check: " + " ".join(command), flush=True)
             if not args.dry_run:
                 subprocess.run([cargo_binary(), *command[1:]], cwd=root, check=True)

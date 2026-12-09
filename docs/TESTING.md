@@ -44,6 +44,9 @@ python3 scripts/check.py --full
 # Offscreen Vulkan probes in rot-render, in a debug build; needs a GPU
 python3 scripts/check.py --gpu
 
+# Gallery frame budget in release, on a quiet RTX 4060
+python3 scripts/check.py --gpu-timing
+
 # Runner regression checks when selection/execution tooling changes
 python3 -m unittest discover -s scripts/tests -v
 ```
@@ -102,6 +105,21 @@ scene transactions that scale with selection size. Carry a benchmark over
 to an unchanged path only when it provides a control. An idle benchmark
 needs an idle risk such as a new repaint, poll or scan. Confirm that both
 timed cases still produce the expected result.
+
+### Gallery frame budget
+
+The offscreen Vulkan suite checks the Gallery's rendered colors, effects and
+debug views. Run its 16.67 ms timing check separately when assessing Gallery
+frame cost. Build with
+`cargo test --release --locked -p rot-render --lib --no-run` before the quiet
+interval. On the reference RTX 4060, let builds, other probes and GPU workloads
+finish, then run `python3 scripts/check.py --gpu-timing`. Keep the adapter and
+per-batch output with the revision. At each resolution the runner warms up 10
+frames and measures 60 in each of three batches. At least two batches must
+meet both the frame median and the sum of the CPU prepare and GPU scene p95
+limits. Attribute timings from a shared or busy machine to that run's
+conditions. If a quiet candidate fails, measure its base with the same release
+profile, Vulkan device and workload before attributing the failure to the diff.
 
 ## Feedback budgets and suite growth
 
