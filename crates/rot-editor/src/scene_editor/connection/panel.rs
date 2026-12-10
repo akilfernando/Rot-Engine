@@ -193,7 +193,7 @@ mod tests {
     use crate::scene_editor::agent_panel::{
         AssetAttachmentCategory, AssetAttachmentKey, AssetReference,
     };
-    use rot_assets::{AssetStore, PrefabFile};
+    use rot_assets::{AssetStore, MaterialFile, PrefabFile};
     use rot_scene::component_scene::{ComponentScene, PrefabSource};
     use std::collections::BTreeMap;
 
@@ -216,6 +216,7 @@ mod tests {
             AssetReference::find(
                 Some(&store),
                 &BTreeMap::new(),
+                None,
                 "rail",
                 AssetAttachmentCategory::Imported,
             )
@@ -306,6 +307,70 @@ mod tests {
         let component = host.editor.component.as_mut().unwrap();
         component.test_adopt_prefabs(Vec::new());
         assert_eq!(send(&mut host), changed());
+        assert!(host.bridge.is_none());
+        assert!(host.editor.agent_panel_document.is_none());
+    }
+
+    #[test]
+    fn material_attachment_rechecks_source_and_resolution_before_provider_start() {
+        let mut host = super::super::tests::host("panel-material-replaced");
+        host.editor.ai_listen = true;
+        let id = "material-fixture";
+        let material = |source: &str, bytes: &[u8]| {
+            MaterialFile::from_bytes(id.into(), source.into(), bytes.into())
+        };
+        let solid = include_bytes!(
+            "../../../../../examples/content/material-instances/Assets/Materials/Painted Metal.material.json"
+        );
+        let broken_instance = include_bytes!(
+            "../../../../../examples/content/material-instances/Assets/Materials/Worn Red.material.json"
+        );
+        let source = "Assets/Paint.material.json";
+        let component = host.editor.component.as_mut().unwrap();
+        component.ai_workspace().prefs.allow_ai_connections = true;
+        let store = AssetStore::open(component.ai_document().0.parent().unwrap()).unwrap();
+        *component.test_parts().1 = Some(store);
+        assert!(component
+            .test_adopt_materials(vec![material(source, solid)])
+            .is_empty());
+        let attachment = AssetAttachment::from_reference(
+            component
+                .agent_asset_reference(id, AssetAttachmentCategory::Material)
+                .unwrap(),
+        );
+        assert!(component.agent_panel.attach_asset(attachment.key.clone()));
+        let ctx = egui::Context::default();
+        let send = |host: &mut Host| {
+            host.start_panel_turn(
+                &ctx,
+                Provider::Codex,
+                "Apply my material".into(),
+                Some(&attachment),
+                None,
+            )
+        };
+        assert_eq!(
+            send(&mut host),
+            Err("Install Codex and sign in first.".into())
+        );
+        let changed = || Err(Text::AgentAssetChanged.plain().into());
+        for (files, broken) in [
+            (
+                vec![material("Assets/Moved/Paint.material.json", solid)],
+                false,
+            ),
+            (vec![material(source, broken_instance)], true),
+            (vec![], false),
+        ] {
+            let issues = host
+                .editor
+                .component
+                .as_mut()
+                .unwrap()
+                .test_adopt_materials(files);
+            assert_eq!(!issues.is_empty(), broken);
+            assert_eq!(send(&mut host), changed());
+        }
         assert!(host.bridge.is_none());
         assert!(host.editor.agent_panel_document.is_none());
     }

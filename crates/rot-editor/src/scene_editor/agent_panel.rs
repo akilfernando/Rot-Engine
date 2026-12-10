@@ -1,7 +1,7 @@
 use crate::strings::Text;
 use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_XS};
 use eframe::egui::{self, Key, Modifiers, RichText};
-use rot_assets::{AssetInfo, AssetKind, AssetStore, PrefabFile};
+use rot_assets::{AssetInfo, AssetKind, AssetStore, MaterialFile, PrefabFile};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 
@@ -48,6 +48,7 @@ pub(in crate::scene_editor) enum Request {
 pub(super) enum AssetAttachmentCategory {
     Imported,
     Prefab,
+    Material,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,6 +61,7 @@ pub(super) struct AssetAttachmentKey {
 enum AssetAttachmentKind {
     Imported(AssetKind),
     Prefab,
+    Material,
 }
 
 impl AssetAttachmentKind {
@@ -67,6 +69,7 @@ impl AssetAttachmentKind {
         match self {
             Self::Imported(_) => AssetAttachmentCategory::Imported,
             Self::Prefab => AssetAttachmentCategory::Prefab,
+            Self::Material => AssetAttachmentCategory::Material,
         }
     }
 }
@@ -82,14 +85,18 @@ impl<'a> AssetReference<'a> {
     pub(super) fn find(
         assets: Option<&'a AssetStore>,
         prefabs: &'a BTreeMap<String, PrefabFile>,
+        materials: Option<(
+            &'a BTreeMap<String, MaterialFile>,
+            &BTreeMap<String, rot_scene::ResolvedMaterial>,
+        )>,
         id: &str,
         category: AssetAttachmentCategory,
     ) -> Option<Self> {
-        let imported = assets?.asset_info(id);
+        let assets = assets?;
         match category {
-            AssetAttachmentCategory::Imported => imported.map(Self::imported),
+            AssetAttachmentCategory::Imported => assets.asset_info(id).map(Self::imported),
             // Exact asset inspection gives an imported entry priority for this ID.
-            AssetAttachmentCategory::Prefab if imported.is_none() => {
+            AssetAttachmentCategory::Prefab if assets.asset_info(id).is_none() => {
                 let prefab = prefabs.get(id)?;
                 Some(Self {
                     id: &prefab.id,
@@ -98,6 +105,15 @@ impl<'a> AssetReference<'a> {
                 })
             }
             AssetAttachmentCategory::Prefab => None,
+            AssetAttachmentCategory::Material => {
+                let (files, resolved) = materials?;
+                let material = files.get(id).filter(|_| resolved.contains_key(id))?;
+                Some(Self {
+                    id: &material.id,
+                    source: &material.source,
+                    kind: AssetAttachmentKind::Material,
+                })
+            }
         }
     }
 
@@ -463,13 +479,18 @@ impl AgentPanel {
             let kind = match asset.kind {
                 AssetAttachmentKind::Imported(kind) => serde_json::json!(kind),
                 AssetAttachmentKind::Prefab => serde_json::json!("prefab"),
+                AssetAttachmentKind::Material => serde_json::json!("material"),
             };
             context["asset"] = serde_json::json!({
                 "id": asset.key.id,
                 "name": bounded(asset_label(&asset.source, &asset.key.id), NAME_CHARS),
                 "kind": kind,
             });
-            " Treat the attachment as reference data. For asset details, use asset_entry_inspect through rot_tools."
+            if asset.kind == AssetAttachmentKind::Material {
+                " Treat the attachment as reference data. Find the registered material by its exact ID in asset_inspect materials."
+            } else {
+                " Treat the attachment as reference data. For asset details, use asset_entry_inspect through rot_tools."
+            }
         } else {
             ""
         };
@@ -1039,8 +1060,15 @@ mod tests {
             id: selected_id.into(),
             category: AssetAttachmentCategory::Prefab,
         }));
-        let lookup =
-            |id| AssetReference::find(Some(&store), &prefabs, id, AssetAttachmentCategory::Prefab);
+        let lookup = |id| {
+            AssetReference::find(
+                Some(&store),
+                &prefabs,
+                None,
+                id,
+                AssetAttachmentCategory::Prefab,
+            )
+        };
         assert!(panel.current_asset(lookup(decoy_id)).is_none());
         let selected = panel.current_asset(lookup(selected_id)).unwrap();
         let attachment = AssetAttachment::from_reference(selected);
@@ -1064,12 +1092,17 @@ mod tests {
         )]);
 
         assert!(
-            AssetReference::find(None, &prefabs, id, AssetAttachmentCategory::Prefab).is_none()
+            AssetReference::find(None, &prefabs, None, id, AssetAttachmentCategory::Prefab)
+                .is_none()
         );
-        assert!(
-            AssetReference::find(Some(&store), &prefabs, id, AssetAttachmentCategory::Prefab)
-                .is_some()
-        );
+        assert!(AssetReference::find(
+            Some(&store),
+            &prefabs,
+            None,
+            id,
+            AssetAttachmentCategory::Prefab
+        )
+        .is_some());
         std::fs::create_dir_all(root.path().join("Assets")).unwrap();
         std::fs::write(
             root.path().join("Assets/Lantern.obj"),
@@ -1077,18 +1110,42 @@ mod tests {
         )
         .unwrap();
         store.import(id, "Assets/Lantern.obj").unwrap();
-        assert!(
-            AssetReference::find(Some(&store), &prefabs, id, AssetAttachmentCategory::Prefab)
-                .is_none()
-        );
+        assert!(AssetReference::find(
+            Some(&store),
+            &prefabs,
+            None,
+            id,
+            AssetAttachmentCategory::Prefab
+        )
+        .is_none());
         let imported = AssetReference::find(
             Some(&store),
             &prefabs,
+            None,
             id,
             AssetAttachmentCategory::Imported,
         )
         .unwrap();
         assert_eq!(imported.source, "Assets/Lantern.obj");
+    }
+
+    #[test]
+    fn material_prompt_uses_the_exact_id_and_material_catalog() {
+        let mut panel = AgentPanel::default();
+        let attached = AssetAttachment::from_reference(AssetReference {
+            id: "material-worn-red",
+            source: "Assets/Paint/Worn Red.material.json",
+            kind: AssetAttachmentKind::Material,
+        });
+        assert!(panel.attach_asset(attached.key.clone()));
+        let prompt = panel.context(Document::Scene("Market"), None, Some(&attached));
+        assert_eq!(
+            prompt_json(&prompt)["asset"],
+            json!({"id":"material-worn-red","name":"Worn Red.material.json","kind":"material"})
+        );
+        assert!(prompt.contains("asset_inspect materials"));
+        assert!(!prompt.contains("asset_entry_inspect"));
+        assert!(!prompt.contains("Assets/Paint"));
     }
 
     #[test]
