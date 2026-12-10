@@ -207,7 +207,7 @@ Post-processing,Blur what is out of focus,Depth of Field,Depth of Field,common,d
 Post-processing,Blur fast motion,Motion Blur,Motion Blur,common,none,
 Post-processing,Add distance and height fog,Fog,Exponential Height Fog,common,done,Linear and exponential with height; guide/look.md
 Post-processing,Change post-processing by area of the level,Volume,Post Process Volume,common,done,"A box or Global volume with Blend Distance, Weight and Priority; not anti-aliasing or the lookup (P5B-165)"
-Post-processing,Give one camera its own post-processing,Camera Volume Mask,Camera Post Process Settings,common,none,Per-camera lens settings are a P5B-107 follow-up
+Post-processing,Give one camera its own post-processing,Camera Volume Mask,Camera Post Process Settings,common,done,"Camera Post-Processing: Scene, Off or Own values; no own anti-aliasing or lookup table (P5B-188)"
 Post-processing,Change post-processing from script,Volume weight and profile,Set Post Process Settings,common,done,"host.post.get and set, numbers blending over game time; not the table's texture (P5B-139)"
 Post-processing,Add chromatic aberration,Chromatic Aberration,Chromatic Aberration,common,done,"Chromatic Aberration 0 to 1, zero at the centre (P5B-139)"
 Post-processing,Add film grain,Film Grain,Film Grain,common,done,"Film Grain and Grain Size, moving on the game clock (P5B-139)"
@@ -620,7 +620,7 @@ Visual scripting,"Play a sound, log text or load a scene",Audio and Scene Manage
 Visual scripting,Send custom events between scripts,Custom Event and Trigger Custom Event,Event Dispatcher,common,done,Emit Event and On Event; Lua host.on hears them
 Visual scripting,Read and set other components' properties,Get and Set Member nodes,Get and Set component variables,common,partial,Eight fields on five components from a checked list (P5B-180); no general access
 Visual scripting,Edit logic as connected nodes on a canvas,Script Graph editor,Blueprint Editor graph,common,partial,Event and action lists; follow-ups: node canvas left out
-Visual scripting,Make reusable functions or subgraphs,Subgraph,Functions and Macros,common,none,
+Visual scripting,Make reusable functions or subgraphs,Subgraph,Functions and Macros,common,done,"Functions with typed inputs in one file; no return values or sharing between files (P5B-189)"
 Visual scripting,Call code written in the scripting language,Invoke Member nodes,BlueprintCallable functions,advanced,none,
 Visual scripting,Step through a running script with breakpoints,Live graph debugging,Blueprint Debugger breakpoints,advanced,none,follow-ups: breakpoints on actions left out
 Visual scripting,Build a state machine visually,State Graph,State Tree,advanced,none,
