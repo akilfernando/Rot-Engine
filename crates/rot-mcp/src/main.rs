@@ -46,7 +46,7 @@ const INSTRUCTIONS: &str = concat!(
     "If the save outcome is unknown, inspect the receipt before taking further action. ",
     "Use rot_tools action list with arguments.query (for example prefab uses or game camera) to find commands. Describe any command with rot_tools. Call advertised matches directly and additional commands through rot_tools. List without arguments for all extras and reference topics. ",
     "Through rot_tools, use project_localization_inspect and project_localization_edit for translations, scene_animation_set for clips, and scene_timeline_shot_inspect for camera blends. ",
-    "Describe scene_components_edit for each edit's arguments, including paint_tiles. Describe topic:components with arguments.type (e.g. collider) for one component's fields, defaults and bounds. ",
+    "For Add, describe topic:components with arguments.type (e.g. collider) for fields and a direct Add template. For other edits, describe scene_components_edit with arguments.operation (e.g. paint_tiles). ",
     "Describe topic:editor_context for shared state, topic:lua_api for the paged Lua guide with section offsets, or topic:visual_script for graphs. ",
     "If several editors are open, call project_list and project_connect first."
 );
@@ -1798,7 +1798,7 @@ fn listed() -> Value {
             object.insert("annotations".into(), json!({"readOnlyHint":true}));
         }
         let description = match name.as_str() {
-            "scene_components_edit" => "Use rot_tools describe with arguments.operation for exact fields, then call scene_components_edit directly to edit components, foliage or tiles.",
+            "scene_components_edit" => "For Add, describe topic:components with arguments.type. For other edits, use rot_tools describe with arguments.operation. Call scene_components_edit directly.",
             "scene_prefab" => "Prefab Mode and edits. Describe variants via rot_tools with arguments.action set to variant.",
             _ => tool_description(&name),
         };

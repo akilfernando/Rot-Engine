@@ -322,8 +322,10 @@ archive, and any warnings. [Build options](play-and-build.md#package-the-game-on
 
 For a point light, camera or box trigger, create an empty object with
 `scene_group_create` and omit `member_ids`. Add its component with
-`scene_components_edit`. To see only the add fields, describe that tool
-with `rot_tools` and set `arguments.operation` to `add`. Verify the
+`scene_components_edit`. Describe `topic:components` with
+`rot_tools` and set `arguments.type` to the wire type, such as
+`collider`. The reply gives the fields and a direct Add template.
+Fill it using the scene guards and target object ID, then verify the
 object with `scene_components_inspect`. To create a visible primitive,
 use `scene_create`. Its default mesh is a cube.
 

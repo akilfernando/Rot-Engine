@@ -147,7 +147,23 @@ fn describe_components(args: &Map<String, Value>) -> Option<Value> {
         }
         let fields = catalog().as_object_mut()?.remove(kind)?;
         return Some(json!({"ok":true,"result":{
-            "name":COMPONENT_TOPIC,"components":{(kind):fields}
+            "name":COMPONENT_TOPIC,"components":{(kind):fields},
+            "add":{
+                "tool":"scene_components_edit",
+                "arguments_template":{
+                    "expected_session_token":"<session_token from scene_inspect>",
+                    "expected_revision":"<revision from scene_inspect>",
+                    "edits":[{
+                        "operation":"add",
+                        "object_id":"<target object ID>",
+                        "component":{"id":"<new component ID>","enabled":true,"type":kind}
+                    }]
+                },
+                "instructions":concat!(
+                    "Fill the placeholders and required fields from this component's definition, then call the tool directly. ",
+                    "For an imported asset reference, pass the current asset_inspect asset_revision as expected_asset_revision."
+                )
+            }
         }}));
     }
     Some(json!({"ok":true,"result":{
@@ -1017,11 +1033,36 @@ mod tests {
             let result = scoped(json!({"type":kind}));
             let fields = &full["result"]["components"][kind];
             assert!(fields.is_object());
+            assert_eq!(result["ok"], true);
+            assert_eq!(result["result"]["name"], COMPONENT_TOPIC);
+            assert_eq!(result["result"]["components"], json!({(kind):fields}));
+            let add = &result["result"]["add"];
+            assert_eq!(add["tool"], "scene_components_edit");
+            assert_eq!(add["arguments_template"]["edits"][0]["operation"], "add");
             assert_eq!(
-                result,
-                json!({"ok":true,"result":{"name":COMPONENT_TOPIC,"components":{(kind):fields}}})
+                add["arguments_template"]["edits"][0]["component"]["type"],
+                kind
             );
         }
+        assert!(full["result"].get("add").is_none());
+
+        let collider = scoped(json!({"type":"collider"}));
+        let mut arguments = collider["result"]["add"]["arguments_template"].clone();
+        arguments["expected_session_token"] = json!("project-scene");
+        arguments["expected_revision"] = json!("7");
+        arguments["edits"][0]["object_id"] = json!("gate-trigger");
+        let component = arguments["edits"][0]["component"].as_object_mut().unwrap();
+        component.insert("id".into(), json!("gate-sensor"));
+        component.insert("role".into(), json!("sensor"));
+        component.insert("offset".into(), json!([0, 1, 0]));
+        component.insert(
+            "shape".into(),
+            json!({"type":"box","half_extents":[1, 1, 0.5]}),
+        );
+        assert!(super::super::component_tools::valid(
+            "scene_components_edit",
+            &arguments
+        ));
 
         let unknown = scoped(json!({"type":"box_collider"}));
         assert_eq!(unknown["error"]["code"], "unknown_component_type");
