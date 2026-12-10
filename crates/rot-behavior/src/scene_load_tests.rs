@@ -46,7 +46,9 @@ fn start(scene: &ComponentScene) -> (Engine, Runtime) {
 }
 
 /// Each tick's logged lines and the tick a scene request arrived at.
-fn run(scene: &ComponentScene, ticks: u64) -> (Vec<(u64, String)>, Option<(u64, SceneRequest)>) {
+type Ran = (Vec<(u64, String)>, Option<(u64, SceneRequest)>);
+
+fn run(scene: &ComponentScene, ticks: u64) -> Ran {
     let (mut engine, mut runtime) = start(scene);
     let mut logs = Vec::new();
     for _ in 0..ticks {
