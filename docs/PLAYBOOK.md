@@ -112,7 +112,7 @@ If you catch yourself doing one of these, stop and do the thing on the right.
 | Write a paragraph in BACKLOG or STATUS | One status phrase. The detail goes in the commit message. |
 | Commit code with an empty message body | Write what changed, the commands you ran and their results. |
 | Write hash manifests, receipts, audit folders or "evidence" documents | Put the commands you ran and their result in the commit message. |
-| Add a new scene or catalog format version or capability flag | Add an optional field with a default. See [A2](PARITY-PLAN.md#4-architecture-decisions). |
+| Change a scene or catalog format | Choose the simplest shape for the current format and update the bundled examples and fixtures. See [A2](ARCHITECTURE.md#7-decisions). |
 | Add a refusal for content you do not support yet | Import what you can, show one warning in the Console, keep going. |
 | Add a fixed limit a normal project could hit | Use a generous safety limit. See [A12](PARITY-PLAN.md#4-architecture-decisions). |
 | Add helper text to explain a control | Rename or redesign the control. Use a tooltip if detail is still needed. |

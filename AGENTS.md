@@ -89,6 +89,9 @@ These are confirmed by the user. Do not trade them away.
   (2026-12-04). It is opt-out: a plain interface must be available.
 - Spend effort on features and fixes that change the product. Do not build
   elaborate supporting process.
+- Compatibility with previously created Rot projects is optional during
+  current development (2026-12-10). Choose the clean design and update
+  bundled examples and fixtures with any format change.
 - Breadth first (2026-11-23, reaffirmed 2026-12-02). Bring a missing or
   prototype area to a sufficient state, then move to the next
   underdeveloped area. Do not chain refinements of an area that is already

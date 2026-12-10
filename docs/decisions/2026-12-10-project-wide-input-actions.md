@@ -1,8 +1,9 @@
 # One Input Actions map per project
 
-**Decided by the user on 2026-12-10.** New projects will use one
-project-wide Input Actions map by default. Existing projects can adopt it
-through an explicit preview of their current scene maps and conflicts.
+**Decided by the user on 2026-12-10.** Use one project-wide Input Actions
+map. The user subsequently confirmed that development may break support
+for previously created projects. The first package can adopt the shared
+map directly and update the bundled scenes and projects.
 
 ## Proposed implementation
 
@@ -12,10 +13,6 @@ through an explicit preview of their current scene maps and conflicts.
 - Resolve one effective map for Play and Build. Loading, adding or
   unloading a scene uses the same map. Keep the saved rebinding checks
   against the authored definition and pin the effective map in Play Checks.
-- Keep existing projects in scene mode until the creator adopts the project
-  map. Fold identical definitions and show divergent definitions alongside
-  their source scenes. Preview the scope, including any scenes the tool
-  cannot inspect. Apply after the creator resolves conflicts.
 
 ## Acceptance
 
@@ -23,5 +20,4 @@ Edit one binding in a two-level project. Save and reopen, verify Undo and
 one MCP edit, then exercise the binding across replacement and additive
 scene loads in Play and a relocated build. Verify that an unchanged action
 keeps its saved rebind and that editing the effective map makes the affected
-Play Check stale. Verify that cancelling a migration preview leaves the
-source scenes and project as they were.
+Play Check stale. Verify the bundled examples that use Input Actions.
