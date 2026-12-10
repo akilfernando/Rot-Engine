@@ -293,7 +293,12 @@ fn an_input_reads_out_by_name_in_a_calculation() {
 
 #[test]
 fn the_button_counter_runs_its_function_from_two_events() {
-    let json = include_str!("../../../examples/content/button-counter/Assets/Counter.vscript");
+    let json = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/content/button-counter/Assets/Counter.vscript"
+    ))
+    .unwrap();
+    let json = json.as_str();
     let script = VisualScript::parse(json).unwrap();
     // The sample is written in the editor's own layout.
     assert_eq!(script.to_json(), json);
