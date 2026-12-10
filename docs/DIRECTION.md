@@ -682,6 +682,15 @@ Native Save kept the requested Light and position. A private stdio
 check described all 34 advertised commands before editor connection.
 [Detailed command lookup trial](https://github.com/akilfernando/Rot-Engine/pull/169)
 
+In two matched Box Collider trials, docked Codex and Claude Code Sonnet
+requested one Collider definition. The reply fell from 147,906 to
+3,052 JSON bytes, and both added the sensor on their first Add. The
+native saves verified the 2×2×1 box at (2, 1, 0). Sonnet's baseline
+needed two Add retries. Its serial candidate repeat completed in five
+calls with zero refusals. Both clients reported the role and shape.
+The full reference matched its baseline byte for byte.
+[Single-component lookup trial](https://github.com/akilfernando/Rot-Engine/pull/170)
+
 Try both exercises with creators who prefer the editor alone and creators
 who normally use an agent. Use fresh projects and the same creative brief.
 Watch where people lose time, abandon an idea or have to redo work between

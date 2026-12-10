@@ -589,5 +589,6 @@ AI workflow,not verified,The native Build trial used the Build Folder field. The
 AI workflow,flaw,Opening Prefab Mode from Agent hid the pane and stopped the turn. A fresh prefab-scoped turn is unavailable.,P5B-AI-CANOPY-UPDATE,package,done
 AI workflow,flaw,Codex left a default mesh on a new point light in Canopy. The creator removed it before replay.,P5B-AI-CANOPY-UPDATE,small,done
 AI workflow,flaw,rot_tools describe refused scene_create and scene_group_create in real Codex creation turns.,P5B-AI-EMPTY-OBJECTS,small,done
-AI workflow,flaw,Claude Code Sonnet needed two retries to add a Box Collider sensor after creating the empty object.,P5B-AI-EMPTY-OBJECTS,small,open
-AI workflow,flaw,One component definition is returned with the full 147907-byte topic:components catalog.,P5B-AI-DIRECT-DESCRIBE,small,open
+AI workflow,flaw,Claude Code Sonnet needed two retries to add a Box Collider sensor after creating the empty object.,P5B-AI-EMPTY-OBJECTS,small,done
+AI workflow,flaw,One component definition is returned with the full 147907-byte topic:components catalog.,P5B-AI-DIRECT-DESCRIBE,small,done
+AI workflow,flaw,Codex read the 46748-byte unfiltered component edit schema after its focused Collider lookup.,P5B-AI-COMPONENT-REFERENCE,small,open
