@@ -185,6 +185,8 @@ The default language, fallback language and font list are set through
 - Images and sounds cannot be swapped per language.
 - Nothing gathers the text that needs translating or fills layouts with
   generated long strings (pseudo-localization).
-- Plural rules cover 22 languages and were written from memory of the CLDR
-  data, not checked against it; a native reader should check yours. A string
-  taken from the fallback language uses the shown language's plural rules.
+- The whole-number plural rules for 22 languages were checked against
+  [Unicode CLDR 49](https://www.unicode.org/cldr/charts/49/supplemental/language_plural_rules.html).
+  Vietnamese uses `one` for 0 and 1. The Portuguese rule for 0 depends on
+  the locale. A string taken from the fallback language uses the shown
+  language's plural rules.

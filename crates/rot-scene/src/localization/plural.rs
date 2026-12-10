@@ -1,5 +1,5 @@
 //! Plural categories for whole numbers, written in code for the languages in
-//! [`PLURAL_LANGUAGES`] from the CLDR cardinal rules. A language not in the
+//! [`PLURAL_LANGUAGES`] from the CLDR 49 cardinal rules. A language not in the
 //! list uses `other` for every number.
 use super::LanguageTag;
 
@@ -40,7 +40,7 @@ impl PluralCategory {
 }
 
 /// The languages with plural rules, by language code. Brazilian and European
-/// Portuguese differ: `pt-PT` has its own rule.
+/// Portuguese differ. Some locales inherit the `pt-PT` rule.
 pub const PLURAL_LANGUAGES: &[&str] = &[
     "ar", "cs", "de", "en", "es", "fi", "fr", "id", "it", "ja", "ko", "nl", "pl", "pt", "ru", "sk",
     "sv", "th", "tr", "uk", "vi", "zh",
@@ -79,14 +79,34 @@ pub fn category(language: &str, number: i64) -> PluralCategory {
             _ if million => Many,
             _ => Other,
         },
-        "pt" if tag.region.as_deref() == Some("PT") => match i {
+        "pt" => match i {
             1 => One,
+            // CLDR 49 parentLocales resolves these regions through pt-PT.
+            0 if !matches!(
+                tag.region.as_deref(),
+                Some(
+                    "PT" | "AO"
+                        | "CH"
+                        | "CV"
+                        | "FR"
+                        | "GQ"
+                        | "GW"
+                        | "LU"
+                        | "MO"
+                        | "MZ"
+                        | "ST"
+                        | "TL"
+                )
+            ) =>
+            {
+                One
+            }
             _ if million => Many,
             _ => Other,
         },
-        "pt" => match i {
+        // one: i = 0 or n = 1.
+        "vi" => match i {
             0 | 1 => One,
-            _ if million => Many,
             _ => Other,
         },
         // one: n = 1 (es) or i = 1 and v = 0 (it); many: a million.
@@ -133,7 +153,7 @@ pub fn category(language: &str, number: i64) -> PluralCategory {
             _ => Other,
         },
         // Every number is other.
-        "ja" | "zh" | "ko" | "id" | "th" | "vi" => Other,
+        "ja" | "zh" | "ko" | "id" | "th" => Other,
         _ => Other,
     }
 }
@@ -288,7 +308,8 @@ mod tests {
             ("ko", &[(0, Other), (1, Other), (2, Other)]),
             ("id", &[(1, Other)]),
             ("th", &[(1, Other)]),
-            ("vi", &[(1, Other)]),
+            ("vi", &[(0, One), (1, One), (-1, One), (2, Other)]),
+            ("vi-VN", &[(0, One), (1_000_000, Other)]),
             // Not in the list, or not a tag: other.
             ("xx", &[(0, Other), (1, Other)]),
             ("English", &[(1, Other)]),
@@ -309,6 +330,19 @@ mod tests {
             );
         }
         assert_eq!(category("en", i64::MIN), Other);
+    }
+
+    #[test]
+    fn portuguese_locales_with_the_pt_pt_parent_use_its_cardinal_rule() {
+        for language in [
+            "pt-AO", "pt-CH", "pt-CV", "pt-FR", "pt-GQ", "pt-GW", "pt-LU", "pt-MO", "pt-MZ",
+            "pt-ST", "pt-TL",
+        ] {
+            for (number, expected) in [(0, Other), (1, One), (1_000_000, Many)] {
+                assert_eq!(category(language, number), expected, "{language} {number}");
+            }
+        }
+        assert_eq!(category("PT_latn_ao.UTF-8", 0), Other);
     }
 
     #[test]

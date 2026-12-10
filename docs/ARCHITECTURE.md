@@ -364,8 +364,8 @@ These still compile and must not be extended. New work never depends on them.
 
 ## 6. Rules that follow from this
 
-- Scene, prefab and material files change by adding optional fields. No new
-  format version for a feature.
+- Keep one current format per file type. Update bundled projects and fixtures
+  with format changes.
 - No `_ =>` arm on a match over `Component` or `Action`. Let the compiler list
   what a new variant must handle.
 - Limits are generous safety limits on untrusted input, not design limits.
@@ -388,10 +388,10 @@ of components. Use a closed Rust enum of component types with serde tags,
 not a general ECS; the runtime keeps its own flat arrays for speed.
 
 **A2. One evolving text format.** Scene, prefab and material files are
-readable, diff-friendly text with stable ordering. One format with a version
-number that the editor upgrades in place on open. Features add optional
-fields; they do not add versions. Undo history is never written into scene
-files.
+readable, diff-friendly text with stable ordering. During current
+development, the user allows changes that break compatibility with older
+projects (2026-12-10). Choose the simplest current format and update the
+bundled projects and fixtures. Undo history stays in the session.
 
 **A3. Files-first projects.** A project is a folder. Its `Assets/` folder is
 the source of truth. Each asset gets a stable id and import settings in a

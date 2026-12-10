@@ -64,7 +64,7 @@ Formatting uses ordinary `cargo fmt` for the full virtual workspace (which has n
 | Change | Additional evidence, when applicable |
 | --- | --- |
 | Arithmetic or simulation ordering | Invariants, boundary/overflow cases, fixed input replay; release-profile test when optimization/overflow semantics are relevant |
-| Serialization, save formats, migrations | Roundtrip plus old-version fixtures and failure atomicity; corrupt/truncated inputs; keep only supported-version fixtures |
+| Serialization, save formats, migrations | Roundtrip current data, failure atomicity and corrupt or truncated inputs. Use older fixtures for versions the change explicitly supports. |
 | Commands, undo, MCP and permissions | Valid/invalid transactions, stale revisions, authorization boundaries, bounded output; one small transport smoke for changed wire behavior |
 | Unsafe code, FFI, resource ownership | Targeted safety review and relevant sanitizer/Miri checks where supported; Miri does not validate Vulkan driver behavior |
 | Concurrency | Adversarial ordering or model checking where feasible, bounded stress; repeated success alone does not prove race freedom |
