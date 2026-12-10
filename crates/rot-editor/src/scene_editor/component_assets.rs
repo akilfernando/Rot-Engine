@@ -1,6 +1,8 @@
 //! File-backed Assets panel for the component workspace.
 #[cfg(target_os = "linux")]
-use super::super::agent_panel::{AssetAttachmentCategory, AssetAttachmentKey, AssetReference};
+use super::super::agent_panel::{
+    AssetAttachmentCategory, AssetAttachmentKey, AssetReference, MaterialAttachmentCatalog,
+};
 use super::super::asset_inspection::{import_issue_text, ImportIssue};
 use super::super::asset_thumbnails::{Recipe, TextureRevisions, Thumbnails};
 use super::super::assets_browser::asset_glyph;
@@ -202,6 +204,12 @@ impl AssetRow {
             Some(AssetAttachmentCategory::Imported)
         } else if self.registered && self.kind == "Prefab" {
             Some(AssetAttachmentCategory::Prefab)
+        } else if self.registered
+            && self.kind == "Material"
+            && self.status == AssetStatus::Ready
+            && !self.broken_instance
+        {
+            Some(AssetAttachmentCategory::Material)
         } else {
             None
         }
@@ -333,9 +341,9 @@ pub(in crate::scene_editor) struct Browser {
     move_folders: Vec<PathBuf>,
     rows: Vec<AssetRow>,
     by_id: HashMap<String, usize>,
-    /// ID-only selection cannot distinguish a prefab from another row with that ID.
+    /// ID-only selection cannot distinguish a prefab or material from another row with that ID.
     #[cfg(target_os = "linux")]
-    ambiguous_agent_prefabs: BTreeSet<String>,
+    ambiguous_agent_assets: BTreeSet<String>,
     model_mesh_labels: HashMap<String, String>,
     visible: Vec<usize>,
     thumbnails: Thumbnails,
@@ -384,7 +392,7 @@ impl Default for Browser {
             rows: Vec::new(),
             by_id: HashMap::new(),
             #[cfg(target_os = "linux")]
-            ambiguous_agent_prefabs: BTreeSet::new(),
+            ambiguous_agent_assets: BTreeSet::new(),
             model_mesh_labels: HashMap::new(),
             visible: Vec::new(),
             thumbnails: Thumbnails::default(),
@@ -1203,16 +1211,16 @@ impl Browser {
             .collect();
         self.by_id.clear();
         #[cfg(target_os = "linux")]
-        self.ambiguous_agent_prefabs.clear();
+        self.ambiguous_agent_assets.clear();
         for (index, row) in self.rows.iter().enumerate() {
             let _previous = self.by_id.insert(row.id.clone(), index);
             #[cfg(target_os = "linux")]
             if _previous.is_some_and(|previous| {
-                row.agent_attachment_category() == Some(AssetAttachmentCategory::Prefab)
-                    || self.rows[previous].agent_attachment_category()
-                        == Some(AssetAttachmentCategory::Prefab)
+                [row, &self.rows[previous]].into_iter().any(|candidate| {
+                    candidate.registered && matches!(candidate.kind, "Prefab" | "Material")
+                })
             }) {
-                self.ambiguous_agent_prefabs.insert(row.id.clone());
+                self.ambiguous_agent_assets.insert(row.id.clone());
             }
             folders.extend(row.folder.ancestors().map(Path::to_path_buf));
             *names.entry(row.source.clone()).or_insert(0) += 1;
@@ -1728,7 +1736,7 @@ impl Browser {
     #[cfg(target_os = "linux")]
     pub(super) fn selected_agent_asset(&self) -> Option<(&str, AssetAttachmentCategory)> {
         let id = self.selected.as_ref()?;
-        if self.ambiguous_agent_prefabs.contains(id) {
+        if self.ambiguous_agent_assets.contains(id) {
             return None;
         }
         let row = self.rows.get(*self.by_id.get(id)?)?;
@@ -2260,7 +2268,16 @@ impl ComponentWorkspace {
         id: &str,
         category: AssetAttachmentCategory,
     ) -> Option<AssetReference<'_>> {
-        AssetReference::find(self.assets.as_ref(), &self.prefab_files, id, category)
+        AssetReference::find(
+            self.assets.as_ref(),
+            &self.prefab_files,
+            Some(MaterialAttachmentCatalog {
+                files: &self.material_files,
+                resolved: &self.material_resolved,
+            }),
+            id,
+            category,
+        )
     }
 
     #[cfg(target_os = "linux")]
@@ -3119,6 +3136,65 @@ mod tests {
         assert!(ambiguous.selected_agent_asset().is_none());
         assert_eq!(editor.session.scene(), &scene);
         assert_eq!(editor.session.revision(), 0);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn agent_material_attachment_keeps_clicked_id_and_rejects_ambiguous_selection() {
+        use crate::workspace::Action;
+
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let mut store = rot_assets::AssetStore::open(root).unwrap();
+        fs::create_dir_all(root.join("Assets")).unwrap();
+        fs::write(
+            root.join("Assets/Rail.obj"),
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+        )
+        .unwrap();
+        store.import("shared", "Assets/Rail.obj").unwrap();
+        let path = root.join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let material = |id: &str, directory: &str| {
+            MaterialFile::from_bytes(
+                id.into(),
+                format!("Assets/{directory}/Painted Metal.material.json"),
+                include_bytes!("../../../../examples/content/material-instances/Assets/Materials/Painted Metal.material.json")
+                    .as_slice().into(),
+            )
+        };
+        let mut materials = vec![
+            material("metal-a", "A"),
+            material("metal-b", "B"),
+            material("shared", "Shared"),
+        ];
+        let mut issues = Vec::new();
+        editor.adopt_material_files(&mut materials, &mut issues);
+        assert!(issues.is_empty());
+        editor
+            .asset_browser
+            .refresh(&store, Vec::new(), &issues, &[], &materials);
+        editor.assets = Some(store);
+
+        editor.asset_browser.selected = Some("metal-a".into());
+        editor.asset_browser.context_action =
+            Some(ContextAction::AttachToAgent(AssetAttachmentKey {
+                id: "metal-b".into(),
+                category: AssetAttachmentCategory::Material,
+            }));
+        editor.asset_context_frame(&egui::Context::default(), false);
+        assert_eq!(editor.agent_panel.attached_asset_id(), Some("metal-b"));
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some("metal-a"));
+
+        editor.command(Action::AttachAssetToAgent);
+        assert_eq!(editor.agent_panel.attached_asset_id(), Some("metal-a"));
+        editor.asset_browser.selected = Some("shared".into());
+        assert!(editor.asset_browser.selected_agent_asset().is_none());
+        assert!(!editor.can_attach_selected_asset_to_agent());
+        assert_eq!(editor.session.scene(), &scene);
     }
 
     #[test]

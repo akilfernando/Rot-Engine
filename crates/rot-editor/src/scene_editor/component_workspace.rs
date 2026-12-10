@@ -858,6 +858,16 @@ impl ComponentWorkspace {
         assert!(issues.is_empty(), "{issues:?}");
     }
 
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn test_adopt_materials(
+        &mut self,
+        mut files: Vec<rot_assets::MaterialFile>,
+    ) -> Vec<rot_assets::ProjectFileIssue> {
+        let mut issues = Vec::new();
+        self.adopt_material_files(&mut files, &mut issues);
+        issues
+    }
+
     pub(super) fn open_in_project(
         path: PathBuf,
         session: ComponentSession,
@@ -1342,7 +1352,7 @@ impl ComponentWorkspace {
             self.agent_panel
                 .observe_saved_conversation(self.startup_project.as_ref().ok(), key);
         }
-        use super::agent_panel::{AssetReference, Document};
+        use super::agent_panel::{AssetReference, Document, MaterialAttachmentCatalog};
         let document = if let Some(stage) = &self.prefab_stage {
             Document::Prefab(stage.name())
         } else {
@@ -1377,6 +1387,10 @@ impl ComponentWorkspace {
             AssetReference::find(
                 self.assets.as_ref(),
                 &self.prefab_files,
+                Some(MaterialAttachmentCatalog {
+                    files: &self.material_files,
+                    resolved: &self.material_resolved,
+                }),
                 &key.id,
                 key.category,
             )
