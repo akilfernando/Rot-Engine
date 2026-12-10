@@ -552,7 +552,7 @@ Extensibility,Give a custom command a keyboard shortcut,Shortcut attribute,,comm
 Extensibility,Add buttons to an object's Inspector that run editor code,ContextMenu attribute,CallInEditor,common,done,Only on objects carrying a named Script; editor-scripts.md
 Extensibility,Open a dockable custom tool window,EditorWindow,Editor Utility Widget,common,partial,"Script Panels show fields, buttons and report lines only; no free layout"
 Extensibility,Reload editor scripts after editing them,Domain reload,,common,done,Reloads about a second after a save; a broken save keeps the last version (P5B-136)
-Extensibility,Draw a custom Inspector layout for a component,Custom Editor,Details Customization,common,none,
+Extensibility,Draw a custom Inspector layout for a component,Custom Editor,Details Customization,common,partial,"A script lists groups, tooltips and show-if rows; no custom drawing, labels or notes (P5B-190)"
 Extensibility,Draw handles and gizmos in the Scene view from editor code,Handles and OnDrawGizmos,Component Visualizer,common,partial,"Editor scripts draw lines, boxes, spheres and labels by Script; no handles that edit values (P5B-160)"
 Extensibility,Create or change asset files from an editor script,AssetDatabase,Editor Asset Library,common,partial,"Text files and prefabs only; no materials, binary files, delete or move (P5B-136)"
 Extensibility,Export a folder of assets as one package file,Export Package,Migrate,common,partial,Assets used from outside the folder are left out; Linux only (P5B-54)
