@@ -1049,6 +1049,40 @@ fn post_volumes_sample_changes_the_look_as_the_camera_enters_the_hall() {
 }
 
 #[test]
+fn camera_looks_sample_greys_the_right_view_and_keeps_the_left() {
+    let run = play("camera-looks", "split.scene.json");
+    let frame = game(&run).draw_frame();
+    let base = frame.post_process();
+    assert_eq!(base.unwrap().grading.saturation, 1.1);
+    let looks = frame.hierarchy().unwrap().camera_looks();
+    // What each split view draws, resolved as the renderer does for it.
+    let look = |camera: &str| {
+        let post = rot_scene::camera_post::look_of(looks, camera);
+        rot_scene::camera_post::resolve_view(base, &[], None, post)
+            .unwrap_or_else(|| base.cloned().unwrap())
+    };
+    assert_eq!(&*frame.active_camera().unwrap().component_id, "left-camera");
+    let left = look("left-camera");
+    let right = look("right-camera");
+    assert_eq!(left.grading.saturation, 1.1, "the left view is the scene's");
+    assert_eq!(right.grading.saturation, 0.0, "the right view is grey");
+    assert_eq!(
+        right.grading.vignette, 0.1,
+        "unticked values are the scene's"
+    );
+    let outputs: Vec<_> = frame
+        .camera_outputs()
+        .iter()
+        .map(|output| &*output.component_id)
+        .collect();
+    assert_eq!(
+        outputs,
+        ["right-camera"],
+        "the right view is a split region"
+    );
+}
+
+#[test]
 fn graded_look_sample_grades_the_frame_and_fades_its_colour() {
     let mut run = play_with("graded-look", "graded.scene.json", |_| {});
     // The scene's lookup table is an imported Linear data strip the

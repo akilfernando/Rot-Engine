@@ -560,3 +560,7 @@ Input,flaw,"A recording or Play Check with a $pads entry does not load in a buil
 Input,left out,"Visual Scripts cannot read a gamepad slot; the Play Check frame editor and Game Controls window show $pads as text only",P5B-182,small,open
 Input,left out,"No join screen, keyboard player slot, bindings for one pad only or device prompts for several players",P5B-182,package,open
 Input,flaw,"Gamepad.changed compares connections between ticks: a pad that leaves and another that joins the same slot within one tick reads no change",P5B-182,small,open
+Post-processing,not verified,"Frame cost of four split-screen views each on a camera Own look was not measured",P5B-188,hardware,open
+Cameras,left out,"A camera Post-Processing look does not blend across a camera blend: it switches when the blend starts. No Lua Camera:set_post",P5B-188,package,open
+Post-processing,left out,"A camera Own look cannot set anti-aliasing or a lookup table, ignore volumes or take a weight; a render texture camera skips lookup, grain and aberration",P5B-188,package,open
+Cameras,left out,"Camera Post-Processing has no multi-object editing and no prefab override row",P5B-188,small,open
