@@ -59,6 +59,7 @@ had none before.
 | `content/script-layout` | `script_layout_sample_drones_walk_and_fly_and_replay_the_same` | Layout parsing and Play ignoring it: `script_layout_tests.rs` (`rot-behavior`). Groups, tips, conditions and MCP rows: `script_layout_tests.rs` (`rot-editor`). Tooltips seen by a person: manual |
 | `content/shutter-puzzle` | `shutter_puzzle_sensor_lifts_the_three_shutters_in_order` (`rot-behavior`) | |
 | `content/signal-run` | ★ `signal_run_sample_directs_its_cameras_at_each_cue` | Editor preview at cue times: `timeline_shot_inspection_follows_a_guarded_cut_edit_and_undo` (`rot-editor`) |
+| `content/stacked-floors` | `stacked_floors_sample_walks_under_the_bridge_crosses_it_and_climbs_to_the_upper_floor` (also runs its saved Play Check); `stacked_floors_saved_check_passes_on_current_content` (`rot-editor`) | Walkable Ground on both levels: `scripts/ui_drive.py` screenshot (P5B-193) |
 | `content/sprites` | `sheet_sample_plays_its_runner_and_keeps_the_frame_over_the_disc` | Overlap scene: `the_sprites_sample_draws_two_blended_sprites_with_the_disc_in_front` (`rot-scene`) |
 | `content/terrain` | `terrain_sample_holds_a_ball_and_a_walking_agent_on_its_hills`; `terrain_sample_buoy_rises_and_falls_on_the_pond_waves` | |
 | `content/timeline` | `timeline_sample_raises_its_lift_and_door_and_carries_the_ball` | Editor Timeline tests (`rot-editor`) |

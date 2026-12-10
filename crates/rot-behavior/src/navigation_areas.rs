@@ -386,23 +386,26 @@ impl NavGrid {
             }
             for z in z0 as usize..=z1 as usize {
                 for x in x0 as usize..=x1 as usize {
-                    let Some(height) = self.height_at((x, z)) else {
-                        continue;
-                    };
                     let [px, pz] = self.center((x, z));
-                    let offset = area.offset(DVec3::new(px, height, pz));
-                    if offset.y.abs() > STEP {
-                        continue;
-                    }
-                    let index = z * self.width + x;
-                    if area.blocked {
-                        if offset.x.hypot(offset.z) <= reach + 1e-9 {
-                            blocked[index] = true;
+                    // Each span of the column, by its own height: an area
+                    // on a deck leaves the ground below alone.
+                    for index in self.spans(z * self.width + x) {
+                        let Some(height) = self.node_height(index) else {
+                            continue;
+                        };
+                        let offset = area.offset(DVec3::new(px, height, pz));
+                        if offset.y.abs() > STEP {
+                            continue;
                         }
-                    } else if offset.x.hypot(offset.z) <= 1e-9
-                        && (costs[index].is_nan() || area.cost > costs[index])
-                    {
-                        costs[index] = area.cost;
+                        if area.blocked {
+                            if offset.x.hypot(offset.z) <= reach + 1e-9 {
+                                blocked[index] = true;
+                            }
+                        } else if offset.x.hypot(offset.z) <= 1e-9
+                            && (costs[index].is_nan() || area.cost > costs[index])
+                        {
+                            costs[index] = area.cost;
+                        }
                     }
                 }
             }
@@ -640,9 +643,10 @@ impl NavGrid {
     /// Whether an agent at `from` can still walk straight through each of
     /// `points` in turn on this ground.
     pub(super) fn passes(&self, from: [f64; 3], points: &[[f64; 3]]) -> bool {
+        // The span each point is on, by its height.
         let walkable = |point: &[f64; 3]| {
-            self.cell_of(point[0], point[2])
-                .filter(|&cell| self.height_at(cell).is_some())
+            let cell = self.cell_of(point[0], point[2])?;
+            self.span_at(self.index(cell), point[1])
         };
         let Some(mut at) = walkable(&from) else {
             return false;
@@ -670,6 +674,8 @@ impl NavGrid {
             width: self.width,
             depth: self.depth,
             heights: self.heights.clone(),
+            below: self.below.clone(),
+            columns: self.columns.clone(),
             climb: self.climb,
             regions: self.regions.clone(),
             links: None,
@@ -868,23 +874,24 @@ mod tests {
 
     /// The weighted cost of the route the search finds.
     fn route_cost(grid: &NavGrid, from: [f64; 3], to: [f64; 3]) -> f64 {
-        let start = grid.standing_cell(from).unwrap();
-        let goal = grid.cell_of(to[0], to[2]).unwrap();
-        let Searched::Found((cells, _)) =
+        let start = grid.standing_node(from).unwrap();
+        let goal = grid.index(grid.cell_of(to[0], to[2]).unwrap());
+        let Searched::Found((nodes, _)) =
             grid.search_within::<false>(start, goal, usize::MAX, &mut 0)
         else {
             panic!("no route");
         };
-        cells
+        nodes
             .windows(2)
             .map(|pair| {
-                let diagonal = pair[0].0 != pair[1].0 && pair[0].1 != pair[1].1;
+                let (a, b) = (grid.node_cell(pair[0]), grid.node_cell(pair[1]));
+                let diagonal = a.0 != b.0 && a.1 != b.1;
                 let length = if diagonal {
                     std::f64::consts::SQRT_2
                 } else {
                     1.0
                 };
-                let ends = grid.cost_at(grid.index(pair[0])) + grid.cost_at(grid.index(pair[1]));
+                let ends = grid.cost_at(pair[0]) + grid.cost_at(pair[1]);
                 length * 0.5 * f64::from(ends)
             })
             .sum()

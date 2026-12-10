@@ -1555,7 +1555,7 @@ A Hinge or Slider joint with **Motor** ticked drives itself at a target velocity
 
 ### NavAgent
 
-A Nav Agent walks its object to a destination across the ground, around fixed colliders. The ground is the highest fixed, solid surface under each point, sampled when an agent first asks for a path. Colliders on a Dynamic or Kinematic body, sensors, and the agent's own colliders are not obstacles. A request takes effect in the tick that makes it; `status` and the other fields show the result from the next callback on. The agent turns so that its +Z axis faces its motion, unless it has a parent. With Avoid Other Agents on, it steps round other agents that also have it on, and one stopped by a crowd within 2 units of its destination reports `"arrived"`.
+A Nav Agent walks its object to a destination across the ground, around fixed colliders. The ground is every fixed, solid surface an agent can stand on with at least 2 units of clear height above it: the top of a bridge and the floor under it, a roof and the room below, sampled when an agent first asks for a path. Floors are joined by ramps and stairs an agent can walk up, as on one floor. An agent follows the floor it is on, and agents more than 2 units apart in height do not step round each other. Colliders on a Dynamic or Kinematic body, sensors, and the agent's own colliders are not obstacles. A request takes effect in the tick that makes it; `status` and the other fields show the result from the next callback on. The agent turns so that its +Z axis faces its motion, unless it has a parent. With Avoid Other Agents on, it steps round other agents that also have it on, and one stopped by a crowd within 2 units of its destination reports `"arrived"`.
 
 | Signature | Behavior and limits |
 | --- | --- |
@@ -1565,7 +1565,7 @@ A Nav Agent walks its object to a destination across the ground, around fixed co
 | `NavAgent.speed` | Units per second: the authored Speed, or the value from `set_speed`. |
 | `NavAgent.stopping_distance` | Authored Stopping Distance. |
 | `NavAgent.enabled` | Authored component enabled flag. A disabled agent keeps its path and does not move. |
-| `NavAgent:set_destination(position)` | Finds a path to a finite world position `{x, y, z}` and starts walking. Height is ignored. A point off the walkable ground takes the nearest walkable point within 2 units that the agent can reach. Requires a writable pose. |
+| `NavAgent:set_destination(position)` | Finds a path to a finite world position `{x, y, z}` and starts walking. Height chooses the floor: the highest ground at or below 0.3 units above the point, or else the ground nearest its height. A point off the walkable ground takes the nearest walkable point within 2 units that the agent can reach. Requires a writable pose. |
 | `NavAgent:stop()` | Drops the path and the destination. |
 | `NavAgent:set_speed(speed)` | Sets the speed for this Play session, in `[0, 1000]`. |
 
@@ -1585,7 +1585,8 @@ change nothing, so they are safe to call every tick.
 
 Points are `{x, y, z}` tables of finite numbers within 1,000,000 of 0.
 `from` is where an agent stands: ground more than 0.3 units above it is not
-used. `options` is `{ radius = r }` (0.05 to 100) or `{ agent = nav_agent }`
+used, so its height chooses the floor. `to` chooses its floor by height as
+`set_destination` does. `options` is `{ radius = r }` (0.05 to 100) or `{ agent = nav_agent }`
 to use that NavAgent's Radius and Slope Limit; without options the default
 agent's are used (0.4 and 45 degrees). A bad argument raises an error that
 names it.
