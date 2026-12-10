@@ -122,6 +122,44 @@ fn describe_authoring_guides(args: &Map<String, Value>) -> Option<Value> {
     }}))
 }
 
+fn describe_components(args: &Map<String, Value>) -> Option<Value> {
+    use rot_scene::component_catalog::{catalog, COMPONENT_TYPES};
+
+    if args["action"] != "describe" || !exact_keys(args, &["action", "name"], &["arguments"]) {
+        return None;
+    }
+    if let Some(arguments) = args.get("arguments") {
+        let options = arguments.as_object()?;
+        if !exact_keys(options, &["type"], &[]) {
+            return None;
+        }
+        let kind = options["type"]
+            .as_str()
+            .filter(|kind| !kind.trim().is_empty())?;
+        if !COMPONENT_TYPES.contains(&kind) {
+            return Some(domain_error(
+                "unknown_component_type",
+                &format!(
+                    "Choose an exact component type from this list. {}.",
+                    COMPONENT_TYPES.join(", ")
+                ),
+            ));
+        }
+        let fields = catalog().as_object_mut()?.remove(kind)?;
+        return Some(json!({"ok":true,"result":{
+            "name":COMPONENT_TOPIC,"components":{(kind):fields}
+        }}));
+    }
+    Some(json!({"ok":true,"result":{
+        "name":COMPONENT_TOPIC,"components":catalog(),
+        "object_fields":{
+            "tags":{"kind":"array of unique names","default":[],"edit":"scene_components_edit set_tags"},
+            "layer":{"kind":"collision layer name","default":"Default","edit":"scene_components_edit set_layer",
+                     "choices":"scene_inspect project_physics.layer_names"}
+        }
+    }}))
+}
+
 fn describe_lua_reference(args: &Map<String, Value>) -> Option<Value> {
     if !exact_keys(args, &["action", "name"], &["arguments"]) || args["action"] != "describe" {
         return None;
@@ -259,7 +297,7 @@ pub(super) fn handle(
         return json!({"ok":true,"result":{"tools":entries,"topics":[
             {"name":EDITOR_CONTEXT_TOPIC,"description":"Where to inspect selection, authored and live state, diagnostics and saved results during shared editing."},
             {"name":LUA_TOPIC,"description":"Lua callbacks, host API and handles. Pass a section offset or next_offset as arguments.offset to describe."},
-            {"name":COMPONENT_TOPIC,"description":"Component wire types, fields, defaults and ranges."},
+            {"name":COMPONENT_TOPIC,"description":"Component wire types, fields, defaults and ranges. Pass arguments.type for one component."},
             {"name":VISUAL_SCRIPT_TOPIC,"description":".vscript events, actions and the source review workflow."},
             {"name":HARBOR_BELL_LIGHTING_TOPIC,"description":"Compare cool overcast and warm low sun in Harbor Bell, then tune stone roughness."},
             {"name":WALK_CONTROLLER_TOPIC,"description":"Create a Walk Controller in Basic 3D, then bind controls, fit collision and test a third-person route."},
@@ -286,10 +324,17 @@ pub(super) fn handle(
             )
         });
     }
+    if name == COMPONENT_TOPIC {
+        return describe_components(map).unwrap_or_else(|| {
+            domain_error(
+                "invalid_arguments",
+                "Describe topic:components with an optional arguments.type such as collider.",
+            )
+        });
+    }
     if matches!(
         name,
-        COMPONENT_TOPIC
-            | VISUAL_SCRIPT_TOPIC
+        VISUAL_SCRIPT_TOPIC
             | EDITOR_CONTEXT_TOPIC
             | HARBOR_BELL_LIGHTING_TOPIC
             | WALK_CONTROLLER_TOPIC
@@ -317,16 +362,9 @@ pub(super) fn handle(
         } else if name == HARBOR_BELL_LIGHTING_TOPIC {
             json!({"name":name,"format":"markdown",
                 "content":include_str!("../../../docs/guide/harbor-bell-lighting.md")})
-        } else if name == WALK_CONTROLLER_TOPIC {
+        } else {
             json!({"name":name,"format":"markdown",
                 "content":include_str!("../../../docs/guide/walk-controller.md")})
-        } else {
-            json!({"name":name,"components":rot_scene::component_catalog::catalog(),
-            "object_fields":{
-                "tags":{"kind":"array of unique names","default":[],"edit":"scene_components_edit set_tags"},
-                "layer":{"kind":"collision layer name","default":"Default","edit":"scene_components_edit set_layer",
-                         "choices":"scene_inspect project_physics.layer_names"}
-            }})
         };
         return json!({"ok":true,"result":result});
     }
@@ -840,6 +878,49 @@ mod tests {
                 }]
             })
         ));
+    }
+
+    #[test]
+    fn describes_one_component_from_the_same_local_catalog() {
+        let mut server = super::super::tests::ready();
+        let mut local = |_: &str, _: &Value| panic!("the component reference must stay local");
+        let full = handle(
+            &mut server,
+            &json!({"action":"describe","name":COMPONENT_TOPIC}),
+            &mut local,
+        );
+        assert!(full["result"]["object_fields"]["layer"].is_object());
+        let mut scoped = |arguments: Value| {
+            handle(
+                &mut server,
+                &json!({"action":"describe","name":COMPONENT_TOPIC,"arguments":arguments}),
+                &mut local,
+            )
+        };
+        for kind in ["collider", "light", "camera"] {
+            let result = scoped(json!({"type":kind}));
+            let fields = &full["result"]["components"][kind];
+            assert!(fields.is_object());
+            assert_eq!(
+                result,
+                json!({"ok":true,"result":{"name":COMPONENT_TOPIC,"components":{(kind):fields}}})
+            );
+        }
+
+        let unknown = scoped(json!({"type":"box_collider"}));
+        assert_eq!(unknown["error"]["code"], "unknown_component_type");
+        assert!(unknown["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("collider"));
+        for malformed in [
+            json!({}),
+            json!({"type":" "}),
+            json!({"type":3}),
+            json!({"type":"collider","offset":0}),
+        ] {
+            assert_eq!(scoped(malformed)["error"]["code"], "invalid_arguments");
+        }
     }
 
     #[test]
