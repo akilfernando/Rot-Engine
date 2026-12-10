@@ -81,14 +81,16 @@ pub(super) struct AssetReference<'a> {
     kind: AssetAttachmentKind,
 }
 
+pub(super) struct MaterialAttachmentCatalog<'a> {
+    pub(super) files: &'a BTreeMap<String, MaterialFile>,
+    pub(super) resolved: &'a BTreeMap<String, rot_scene::ResolvedMaterial>,
+}
+
 impl<'a> AssetReference<'a> {
     pub(super) fn find(
         assets: Option<&'a AssetStore>,
         prefabs: &'a BTreeMap<String, PrefabFile>,
-        materials: Option<(
-            &'a BTreeMap<String, MaterialFile>,
-            &BTreeMap<String, rot_scene::ResolvedMaterial>,
-        )>,
+        materials: Option<MaterialAttachmentCatalog<'a>>,
         id: &str,
         category: AssetAttachmentCategory,
     ) -> Option<Self> {
@@ -106,8 +108,11 @@ impl<'a> AssetReference<'a> {
             }
             AssetAttachmentCategory::Prefab => None,
             AssetAttachmentCategory::Material => {
-                let (files, resolved) = materials?;
-                let material = files.get(id).filter(|_| resolved.contains_key(id))?;
+                let materials = materials?;
+                let material = materials
+                    .files
+                    .get(id)
+                    .filter(|_| materials.resolved.contains_key(id))?;
                 Some(Self {
                     id: &material.id,
                     source: &material.source,

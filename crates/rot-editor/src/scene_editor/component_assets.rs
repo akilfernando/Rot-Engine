@@ -1,6 +1,8 @@
 //! File-backed Assets panel for the component workspace.
 #[cfg(target_os = "linux")]
-use super::super::agent_panel::{AssetAttachmentCategory, AssetAttachmentKey, AssetReference};
+use super::super::agent_panel::{
+    AssetAttachmentCategory, AssetAttachmentKey, AssetReference, MaterialAttachmentCatalog,
+};
 use super::super::asset_inspection::{import_issue_text, ImportIssue};
 use super::super::asset_thumbnails::{Recipe, TextureRevisions, Thumbnails};
 use super::super::assets_browser::asset_glyph;
@@ -2269,7 +2271,10 @@ impl ComponentWorkspace {
         AssetReference::find(
             self.assets.as_ref(),
             &self.prefab_files,
-            Some((&self.material_files, &self.material_resolved)),
+            Some(MaterialAttachmentCatalog {
+                files: &self.material_files,
+                resolved: &self.material_resolved,
+            }),
             id,
             category,
         )

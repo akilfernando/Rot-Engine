@@ -1352,7 +1352,7 @@ impl ComponentWorkspace {
             self.agent_panel
                 .observe_saved_conversation(self.startup_project.as_ref().ok(), key);
         }
-        use super::agent_panel::{AssetReference, Document};
+        use super::agent_panel::{AssetReference, Document, MaterialAttachmentCatalog};
         let document = if let Some(stage) = &self.prefab_stage {
             Document::Prefab(stage.name())
         } else {
@@ -1387,7 +1387,10 @@ impl ComponentWorkspace {
             AssetReference::find(
                 self.assets.as_ref(),
                 &self.prefab_files,
-                Some((&self.material_files, &self.material_resolved)),
+                Some(MaterialAttachmentCatalog {
+                    files: &self.material_files,
+                    resolved: &self.material_resolved,
+                }),
                 &key.id,
                 key.category,
             )
