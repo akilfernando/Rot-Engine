@@ -42,6 +42,8 @@ mod kept;
 #[cfg(test)]
 mod lens_sample_tests;
 #[cfg(test)]
+mod loading_screen_sample_tests;
+#[cfg(test)]
 mod material_instance_sample_tests;
 #[cfg(test)]
 mod material_shader_sample_tests;
@@ -57,6 +59,7 @@ mod platformer_2d_tests;
 mod reference_sample_tests;
 #[cfg(test)]
 mod ribbon_sample_tests;
+mod scene_load;
 #[cfg(test)]
 mod sprite_sample_tests;
 #[cfg(test)]
@@ -96,6 +99,19 @@ impl StartTarget {
         dt: Duration,
         previous: &rot_app::creation::LoadedClips,
     ) -> Result<Self, String> {
+        Self::load_counting(root, route, dt, previous, &Default::default())
+    }
+
+    /// [`Self::load`], adding one to `stages` as each of its
+    /// [`rot_behavior::SCENE_LOAD_STAGES`] stages finishes.
+    fn load_counting(
+        root: &ResourceRoot,
+        route: &Destination,
+        dt: Duration,
+        previous: &rot_app::creation::LoadedClips,
+        stages: &std::sync::atomic::AtomicU8,
+    ) -> Result<Self, String> {
+        let done = || stages.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let (resources, manifest, runtime_scene) = match route {
             Destination::Startup(route) => route.load_destination(root)?,
             Destination::Listed(entry) => entry.load_destination(root)?,
@@ -103,14 +119,20 @@ impl StartTarget {
         if manifest.tick_duration() != dt {
             return Err("Start Transition scenes require the same fixed tick duration.".into());
         }
+        done();
         let meshes = manifest.load_meshes(&resources)?;
+        done();
         let textures = manifest.load_textures(&resources)?;
+        done();
         let sounds = manifest.load_sounds(&resources)?;
+        done();
         let clips = manifest.load_clips(&resources, previous)?;
+        done();
         let prepared = PreparedComponentScene::new(Arc::from(runtime_scene.into_scene()), 0)
             .map_err(|error| error.to_string())?;
         let content =
             Content::from_component_frame(prepared.initial_frame().clone(), meshes, textures)?;
+        done();
         Ok(Self {
             file: match route {
                 Destination::Listed(entry) => Some(entry.file.clone()),
@@ -207,6 +229,9 @@ pub struct PlayerApp {
     /// Objects the running scene keeps, taken when its load was queued and
     /// merged into the destination once it is prepared.
     pending_kept: Option<Arc<rot_behavior::KeptObjects>>,
+    /// A script's `host.load_scene_async` being prepared on a thread while
+    /// the scene plays.
+    preparing: Option<scene_load::Preparing>,
 }
 
 impl PlayerApp {
@@ -295,6 +320,7 @@ impl PlayerApp {
             net_polled: false,
             net_load: false,
             pending_kept: None,
+            preparing: None,
         })
     }
 
@@ -640,27 +666,38 @@ impl PlayerApp {
         }
     }
 
+    /// Where a listed scene's package is.
+    fn destination(&self, file: &str) -> Result<(ResourceRoot, Destination), String> {
+        self.catalog
+            .as_ref()
+            .and_then(|(root, catalog)| {
+                let entry = catalog.scenes.iter().find(|entry| entry.file == file)?;
+                Some((root.clone(), Destination::Listed(entry.clone())))
+            })
+            .or_else(|| {
+                // Older Start Button targets may exist outside an explicit build list.
+                // They can reload themselves without exposing an unlisted load alias.
+                let (root, route) = self.start_transition.as_ref()?;
+                (route.target_scene_id == self.prepared.scene().id
+                    && file == self.prepared.scene().id)
+                    .then(|| (root.clone(), Destination::Startup(route.clone())))
+            })
+            .ok_or_else(|| format!("Missing packaged scene {file:?}"))
+    }
+
     fn consume_scene_request(&mut self, host_tick: u64) -> Result<bool, String> {
+        let activated = self
+            .runtime
+            .as_ref()
+            .and_then(Runtime::activated_scene_load);
         self.collect_scene_request();
+        if let Some(target) = self.take_prepared(activated) {
+            return self.switch_to_prepared(target, host_tick);
+        }
         match self.queued_load.take() {
             None => Ok(self.quit),
             Some(file) => {
-                let destination = self
-                    .catalog
-                    .as_ref()
-                    .and_then(|(root, catalog)| {
-                        let entry = catalog.scenes.iter().find(|entry| entry.file == file)?;
-                        Some((root.clone(), Destination::Listed(entry.clone())))
-                    })
-                    .or_else(|| {
-                        // Older Start Button targets may exist outside an explicit build list.
-                        // They can reload themselves without exposing an unlisted load alias.
-                        let (root, route) = self.start_transition.as_ref()?;
-                        (route.target_scene_id == self.prepared.scene().id
-                            && file == self.prepared.scene().id)
-                            .then(|| (root.clone(), Destination::Startup(route.clone())))
-                    })
-                    .ok_or_else(|| format!("Missing packaged scene {file:?}"))?;
+                let destination = self.destination(&file)?;
                 // A load the network session's host chose keeps nothing.
                 self.pending_kept = None;
                 if !self.net_load {
@@ -1229,6 +1266,7 @@ impl Application for PlayerApp {
         self.scene_switch_pending_presentation = false;
         self.pending_start = None;
         self.pending_kept = None;
+        self.preparing = None;
         self.audio.stop();
         self.cancel_action_input();
         self.cancel_hud_input();
@@ -1717,6 +1755,7 @@ impl Application for PlayerApp {
         }) {
             return self.start_transition(step.tick);
         }
+        self.report_scene_load();
         let runtime = self.runtime.as_mut().ok_or("Reset before running")?;
         if let Some(net) = &mut self.net {
             runtime.set_net_inbox(net.poll());

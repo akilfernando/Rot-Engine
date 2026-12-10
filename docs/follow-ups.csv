@@ -560,3 +560,5 @@ Input,flaw,"A recording or Play Check with a $pads entry does not load in a buil
 Input,left out,"Visual Scripts cannot read a gamepad slot; the Play Check frame editor and Game Controls window show $pads as text only",P5B-182,small,open
 Input,left out,"No join screen, keyboard player slot, bindings for one pad only or device prompts for several players",P5B-182,package,open
 Input,flaw,"Gamepad.changed compares connections between ticks: a pad that leaves and another that joins the same slot within one tick reads no change",P5B-182,small,open
+Scenes and game flow,not verified,"How long a real async scene load takes in a built game, and whether the switch still hitches on GPU upload; no timing was taken",P5B-185,hardware,open
+Scenes and game flow,flaw,"With activate = false, destroying the only script that calls host.activate_scene leaves the ready load waiting for the rest of the scene",P5B-185,small,open

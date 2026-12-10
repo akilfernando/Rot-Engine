@@ -1,0 +1,20 @@
+{
+  "startup_scene": {
+    "file": "loading.scene.json",
+    "scene_id": "loading-screen"
+  },
+  "scenes_in_build": [
+    {
+      "file": "loading.scene.json",
+      "scene_id": "loading-screen"
+    },
+    {
+      "file": "level.scene.json",
+      "scene_id": "loading-screen-level"
+    }
+  ],
+  "player": {
+    "title": "Loading Screen",
+    "product_version": "1.0.0"
+  }
+}

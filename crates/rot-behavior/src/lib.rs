@@ -70,7 +70,7 @@ pub use animator::{AnimatorRuntimeSnapshot, LiveAnimatorParamPatch, RuntimeParam
 mod component_runtime;
 mod debug_draw;
 mod scene_flow;
-pub use scene_flow::{saved_window, SceneRequest, SceneSession};
+pub use scene_flow::{saved_window, SceneLoad, SceneRequest, SceneSession, SCENE_LOAD_STAGES};
 mod runtime_camera;
 mod runtime_chase_camera;
 mod runtime_look_at;
@@ -451,6 +451,7 @@ impl Runtime {
     /// wins over both.
     pub fn take_scene_request(&mut self) -> Option<SceneRequest> {
         let request = self.scene_flow.request.take();
+        self.scene_flow.clear_activated_load();
         match self.scene_flow.net.take_load() {
             Some(scene) if request != Some(SceneRequest::Quit) => {
                 Some(SceneRequest::NetLoad(scene))
@@ -2646,6 +2647,8 @@ mod physics_lock_tests;
 mod ragdoll_tests;
 #[cfg(test)]
 mod root_motion_tests;
+#[cfg(test)]
+mod scene_load_tests;
 #[cfg(test)]
 mod source_fade_tests;
 #[cfg(test)]
