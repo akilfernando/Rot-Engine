@@ -874,6 +874,7 @@ mod tests {
                         primary,
                         order: 0,
                     }),
+                    post_processing: Default::default(),
                 },
             ));
         }
@@ -965,6 +966,7 @@ mod tests {
                         primary,
                         order: 0,
                     }),
+                    post_processing: Default::default(),
                 },
             ));
         }

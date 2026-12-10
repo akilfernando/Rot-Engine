@@ -83,6 +83,7 @@ mod tests {
                 )),
                 priority: 0,
                 output: None,
+                post_processing: Default::default(),
             },
         ));
         scene.materials.insert(

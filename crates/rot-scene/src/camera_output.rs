@@ -247,6 +247,7 @@ mod tests {
             view: CameraView::transform_perspective(45.0),
             priority: 0,
             output,
+            post_processing: Default::default(),
         }
     }
 

@@ -562,6 +562,7 @@ impl ComponentScene {
                     view,
                     priority,
                     output,
+                    ..
                 } = &component.kind
                 else {
                     continue;
@@ -879,9 +880,15 @@ impl ComponentScene {
                             )));
                         }
                     }
-                    Component::Camera { view, output, .. } => {
+                    Component::Camera {
+                        view,
+                        output,
+                        post_processing,
+                        ..
+                    } => {
                         has_camera_outputs |= output.is_some();
                         view.validate_settings()?;
+                        post_processing.validate(&component.id)?;
                         if view
                             .followed_target()
                             .is_some_and(|id| !object_indices.contains_key(id))
@@ -1373,6 +1380,7 @@ impl ComponentScene {
                         priority: 0,
                         output: None,
                         view: view.clone().into(),
+                        post_processing: Default::default(),
                     },
                 }],
             });
@@ -2384,6 +2392,12 @@ pub enum Component {
         priority: i32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         output: Option<CameraOutput>,
+        /// Scene, Off, or Own values over the scene's look.
+        #[serde(
+            default,
+            skip_serializing_if = "crate::camera_post::CameraPostProcessing::is_scene"
+        )]
+        post_processing: crate::camera_post::CameraPostProcessing,
     },
     Animator {
         binding: AnimationBinding,
@@ -4336,6 +4350,7 @@ mod tests {
                 view: view.into(),
                 priority: 0,
                 output: None,
+                post_processing: Default::default(),
             }
         );
         let mut json = Vec::new();

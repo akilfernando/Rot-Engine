@@ -605,6 +605,7 @@ impl ComponentWorkspace {
                     view,
                     priority: 0,
                     output: None,
+                    post_processing: Default::default(),
                 },
             }],
         };
@@ -1151,6 +1152,7 @@ mod tests {
                     vertical_fov_degrees: 45.0,
                 }
                 .into(),
+                post_processing: Default::default(),
             },
         };
         scene.gameplay_camera = Some(camera.id.clone());

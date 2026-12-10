@@ -79,6 +79,7 @@ pub(super) fn camera_2d_object(id: String, component_id: String, name: &str) -> 
                 priority: 0,
                 output: None,
                 view: CameraView::Transform(TransformLens::Orthographic(lens)),
+                post_processing: Default::default(),
             },
         }],
     }

@@ -3002,6 +3002,7 @@ mod tests {
                 view: rot_scene::component_scene::CameraView::transform_perspective(40.0),
                 priority: 0,
                 output: None,
+                post_processing: Default::default(),
             },
         });
         let mut editor = rig.editor_with(scene);

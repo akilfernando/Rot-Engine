@@ -218,6 +218,7 @@ impl AddComponent {
                     priority: 0,
                     output: None,
                     view: CameraView::transform_perspective(45.0),
+                    post_processing: Default::default(),
                 },
                 Self::Script { source, owner } => Component::Script {
                     binding: BehaviorBinding {
@@ -997,6 +998,7 @@ pub(super) fn components(
                 view,
                 priority,
                 output,
+                ..
             } => {
                 submit |= camera_priority_field(ui, priority);
                 let (changed, reveal) = super::component_workspace::component_camera::output_fields(

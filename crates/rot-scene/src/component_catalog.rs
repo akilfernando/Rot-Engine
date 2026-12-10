@@ -1045,6 +1045,7 @@ mod tests {
                     order: -1,
                 }),
                 view: CameraView::transform_perspective(60.),
+                post_processing: Default::default(),
             },
             Component::CharacterController {
                 radius: 0.5,

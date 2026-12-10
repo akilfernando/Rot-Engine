@@ -289,6 +289,7 @@ impl ComponentWorkspace {
                         view,
                         priority: 0,
                         output: None,
+                        post_processing: Default::default(),
                     },
                 });
             }

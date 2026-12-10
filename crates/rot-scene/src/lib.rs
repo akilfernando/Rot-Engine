@@ -59,6 +59,7 @@ mod authoring;
 pub mod blend_space;
 pub mod camera_look_at;
 pub mod camera_output;
+pub mod camera_post;
 pub mod camera_screen;
 pub mod camera_shake;
 mod chase_camera;
