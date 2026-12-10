@@ -142,8 +142,10 @@ input as Lua's `host.button`, so a replay or Play Check runs them the same
 way, and a button in a control set that is off does not fire.
 
 The event adds 1 to the `presses` Game Variable with **Add to Game
-Variable** and sets the counter's scale to `presses × 0.25
-+ 0.5`. To build a value like that, open the value's **⌄** menu and choose
+Variable** and runs the `show_presses` function, which sets the counter's
+scale to `count × 0.25 + 0.5` (see
+[Run the same actions from several events](#run-the-same-actions-from-several-events)).
+To build a value like that, open the value's **⌄** menu and choose
 **Calculate**, then an operation such as **Add**. The value becomes the
 operation's first operand, and the calculation reads in place, in brackets,
 as `presses × 0.25 + 0.5` does: each operand is a field with its own **⌄** menu,
@@ -204,6 +206,49 @@ also makes the counter greener and the Sun brighter. In the file:
 
 The list of components and fields is in the generated
 [Visual Script reference](../VISUAL-SCRIPT.md#component-properties).
+
+## Run the same actions from several events
+
+A function is a named list of actions inside the script, like a Unity
+subgraph or an Unreal Blueprint function. Write the actions once and run
+them from any event, or from another function.
+
+In the [Button Counter](../../examples/content/button-counter), the
+`show_presses` function sets the counter's scale and tint and the Sun's
+intensity from its `count` input. **On Start** runs it with `presses`, which
+is 0 when Play starts, and **On Button Pressed** runs it again after each
+press.
+
+1. Under **Functions**, choose **Add Function** and type its **Name**.
+2. **Add Input** adds a row with a name and a **Type**: Number, Boolean,
+   Text or Vector. **×** removes it.
+3. Add its actions with **Add Action**, as in an event. Inside a function,
+   a value's **⌄** menu has **Function Input**, which reads one of its
+   inputs.
+4. In an event, choose **Add Action → Run Function**, pick the function and
+   set a value for each input. Each value row is named by its input.
+
+- The event goes on when the function ends. If the function waits, the
+  event waits with it.
+- Each run has its own inputs, so two events can run the same function at
+  the same time with different values.
+- A function has no return value. To pass a result back, set a variable.
+- Renaming a function or an input updates every **Run Function** and
+  **Function Input** that uses it; one **Undo** step undoes both. Adding an
+  input gives each **Run Function** a value for it.
+- Removing a function that is still run greys out **Save**, with a reason
+  such as `On Start › Run Function › Function: no function named "bump"`.
+- A function cannot run itself, directly or through another function.
+- A script has at most 32 functions, each with at most 8 inputs. Names
+  follow the variable name rule.
+- Loop steps inside a function count towards the 10000-step limit of the
+  event that runs it. Only the first loop to reach the limit warns, and a
+  warning inside a function names it, such as `Function spin › While
+  (functions[0].actions[0]): stopped after 10000 loop steps in one tick`.
+- A function that waits and runs every tick starts a new wait each tick,
+  as a waiting event does; a script can have at most 64 waits running.
+
+Functions belong to one script; another script cannot run them.
 
 ## The file underneath
 
@@ -274,11 +319,26 @@ The counter's button event, loop and calculations are written:
 { "calc": "divide", "args": [{ "var": "lift" }, 10] }
 ```
 
+Functions go between `variables` and `events`, and an input is read with
+`{ "input": name }`:
+
+```json
+"functions": [
+  {
+    "name": "show_presses",
+    "inputs": [{ "name": "count", "type": "number" }],
+    "actions": [{ "do": "log", "message": { "input": "count" } }]
+  }
+]
+{ "do": "run_function", "function": "show_presses", "inputs": [{ "name": "count", "value": 3 }] }
+```
+
 A file that uses these needs this version of the editor. An older editor
 refuses it by name and marks the asset invalid rather than guessing: for
 example `events[0].on: unknown event "button_pressed"`, `unknown action
-"repeat"`, or for a calculation `...value: a value object needs "var" or
-"get"`. Files without them load, run and save exactly as before.
+"repeat"`, for a calculation `...value: a value object needs "var" or
+"get"`, or for functions `file.functions: unknown key`. Files without them
+load, run and save exactly as before.
 
 If a file edited by hand has a mistake, such as a misspelled key, the
 **Console** shows one line with its place, for example

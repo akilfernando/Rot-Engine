@@ -565,3 +565,7 @@ Scenes and game flow,flaw,"With activate = false, destroying the only script tha
 Scenes and game flow,left out,"The editor shows nothing for a pending async scene load: no Console line or Play Values entry until the switch",P5B-185,small,open
 Scenes and game flow,flaw,"The Loading Screen sample's Game view background is grey in editor Play, not the scene's authored dark colour; not looked into",P5B-185,small,open
 Scenes and game flow,not verified,"A click on the Loading Screen sample's Continue button could not be injected in the hidden test window; the switch was driven by the continue action",P5B-185,small,open
+Visual scripting,not verified,"Whether Function Input, Inputs and Add Input read clearly beside Input Action in the Visual Script dialog; a wording judgement for a person",P5B-189,small,open
+Visual scripting,left out,"Functions shared between scripts, return values, local variables, recursion and object, sound or prefab inputs",P5B-189,package,open
+Visual scripting,flaw,"Only in a file with functions does just the first loop to reach the 10000-step limit warn; files without functions warn once per loop place",P5B-189,small,open
+Visual scripting,flaw,"A drawn Run Function that lacks a value for an input gets the input default in the draft, so a hand-edited file shows as changed",P5B-189,small,open

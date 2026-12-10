@@ -290,3 +290,18 @@ fn an_input_reads_out_by_name_in_a_calculation() {
     }));
     assert_eq!(sentence(&expr), "count × 2");
 }
+
+#[test]
+fn the_button_counter_runs_its_function_from_two_events() {
+    let json = include_str!("../../../examples/content/button-counter/Assets/Counter.vscript");
+    let script = VisualScript::parse(json).unwrap();
+    // The sample is written in the editor's own layout.
+    assert_eq!(script.to_json(), json);
+    let lua = compile(json).unwrap();
+    assert_eq!(lua.matches("fns.show_presses = function").count(), 1);
+    assert_eq!(
+        lua.matches("fns.show_presses(host, v, ").count(),
+        2,
+        "{lua}"
+    );
+}

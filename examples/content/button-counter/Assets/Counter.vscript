@@ -4,16 +4,31 @@
     { "name": "door", "type": "object" },
     { "name": "sun", "type": "object" }
   ],
+  "functions": [
+    {
+      "name": "show_presses",
+      "inputs": [{ "name": "count", "type": "number" }],
+      "actions": [
+        { "do": "set_scale", "value": [{ "calc": "add", "args": [{ "calc": "multiply", "args": [{ "input": "count" }, 0.25] }, 0.5] }, 0.5, 0.5] },
+        { "do": "set_component_property", "component": "mesh_renderer", "field": "tint", "value": [0.25, { "calc": "add", "args": [{ "calc": "multiply", "args": [{ "input": "count" }, 0.15] }, 0.55] }, 0.85] },
+        { "do": "set_component_property", "component": "light", "field": "intensity", "value": { "calc": "add", "args": [{ "calc": "multiply", "args": [{ "input": "count" }, 0.25] }, 0.85] }, "target": "sun" }
+      ]
+    }
+  ],
   "events": [
+    {
+      "on": "start",
+      "actions": [
+        { "do": "run_function", "function": "show_presses", "inputs": [{ "name": "count", "value": { "game": "presses", "type": "number" } }] }
+      ]
+    },
     {
       "on": "button_pressed",
       "action": "press",
       "actions": [
         { "do": "add_game_variable", "game": "presses", "value": 1 },
         { "do": "log", "message": { "game": "presses", "type": "number" } },
-        { "do": "set_scale", "value": [{ "calc": "add", "args": [{ "calc": "multiply", "args": [{ "game": "presses", "type": "number" }, 0.25] }, 0.5] }, 0.5, 0.5] },
-        { "do": "set_component_property", "component": "mesh_renderer", "field": "tint", "value": [0.25, { "calc": "add", "args": [{ "calc": "multiply", "args": [{ "game": "presses", "type": "number" }, 0.15] }, 0.55] }, 0.85] },
-        { "do": "set_component_property", "component": "light", "field": "intensity", "value": { "calc": "add", "args": [{ "calc": "multiply", "args": [{ "game": "presses", "type": "number" }, 0.25] }, 0.85] }, "target": "sun" },
+        { "do": "run_function", "function": "show_presses", "inputs": [{ "name": "count", "value": { "game": "presses", "type": "number" } }] },
         {
           "do": "if",
           "condition": { "left": { "game": "presses", "type": "number" }, "op": "==", "right": 3 },
