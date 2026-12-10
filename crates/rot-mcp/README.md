@@ -61,6 +61,10 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
 - Call `rot_tools` with `{"action":"list"}` to see additional editor commands
   and reference topics. Use `describe` with `topic:components` for component
   fields, defaults and ranges, or `topic:lua_api` for the Lua reference.
+- The first Lua reference reply includes section titles and byte offsets.
+  To open a section or continue reading, pass its `offset` or the reply's
+  `next_offset` as `arguments.offset` in another `describe` call. A null
+  `next_offset` marks the end of the reference.
 - For a task, call `rot_tools` with
   `{"action":"list","arguments":{"query":"prefab uses"}}`. Search matches
   all words against command names and summaries, ignores case and returns
