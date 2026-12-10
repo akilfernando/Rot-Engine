@@ -15,6 +15,8 @@ const WALK_CONTROLLER_TOPIC: &str = "topic:walk_controller";
 const HARBOR_BELL_LIGHTING_TOPIC: &str = "topic:harbor_bell_lighting";
 const CAMERA_FRAMING_TOPIC: &str = "topic:camera_framing";
 const AUTHORING_GUIDES_TOPIC: &str = "topic:authoring_guides";
+const COMMAND_QUERY_LIMIT: usize = 120;
+const COMMAND_MATCH_LIMIT: usize = 12;
 
 pub(super) fn explicit_scene_guards(name: &str) -> bool {
     matches!(
@@ -117,6 +119,62 @@ fn describe_authoring_guides(args: &Map<String, Value>) -> Option<Value> {
     }}))
 }
 
+fn search_commands(arguments: &Value) -> Option<Value> {
+    fn words(text: &str) -> impl Iterator<Item = &str> {
+        text.split(|character: char| !character.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+    }
+
+    let arguments = arguments.as_object()?;
+    if !exact_keys(arguments, &["query"], &[]) {
+        return None;
+    }
+    let query = arguments["query"].as_str()?;
+    if query.chars().take(COMMAND_QUERY_LIMIT + 1).count() > COMMAND_QUERY_LIMIT {
+        return None;
+    }
+    let query = query.trim().to_lowercase();
+    let terms: Vec<_> = words(&query).collect();
+    if terms.is_empty() {
+        return None;
+    }
+    let matches = |word: &str, term: &str| {
+        word == term
+            || (term.len() > 2 && word.strip_suffix('s') == Some(term))
+            || (word.len() > 2 && term.strip_suffix('s') == Some(word))
+    };
+    let mut ranked = Vec::new();
+    for tool in tool_definitions() {
+        let name = tool["name"].as_str().unwrap();
+        let description = tool_description(name);
+        let name_matches = |term| words(name).any(|word| matches(word, term));
+        let rank = if name == query {
+            0
+        } else if terms.iter().all(|&term| name_matches(term)) {
+            1
+        } else {
+            let summary = description.to_lowercase();
+            if !terms
+                .iter()
+                .all(|&term| name_matches(term) || words(&summary).any(|word| matches(word, term)))
+            {
+                continue;
+            }
+            2
+        };
+        ranked.push((rank, name, description));
+    }
+    ranked.sort_unstable();
+    let tools: Vec<_> = ranked
+        .iter()
+        .take(COMMAND_MATCH_LIMIT)
+        .map(|&(_, name, description)| {
+            json!({"name":name,"description":description,"advertised":advertised(name)})
+        })
+        .collect();
+    Some(json!({"ok":true,"result":{"tools":tools,"match_count":ranked.len()}}))
+}
+
 pub(super) fn handle(
     server: &mut Server,
     args: &Value,
@@ -131,7 +189,15 @@ pub(super) fn handle(
     let Some(map) = args.as_object() else {
         return invalid();
     };
-    if args["action"] == "list" && exact_keys(map, &["action"], &[]) {
+    if args["action"] == "list" && exact_keys(map, &["action"], &["arguments"]) {
+        if let Some(arguments) = args.get("arguments") {
+            return search_commands(arguments).unwrap_or_else(|| {
+                domain_error(
+                    "invalid_arguments",
+                    &format!("Use list with arguments.query containing 1 to {COMMAND_QUERY_LIMIT} characters and at least one word."),
+                )
+            });
+        }
         let entries: Vec<_> = tool_definitions()
             .iter()
             .map(|tool| tool["name"].as_str().unwrap())
@@ -271,6 +337,64 @@ pub(super) fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_search_is_local_ranked_bounded_and_explicit_about_routes() {
+        let mut server = super::super::tests::ready();
+        let mut no_editor = |_: &str, _: &Value| panic!("catalog searches must not open a bridge");
+        let mut search = |query: Value| {
+            handle(
+                &mut server,
+                &json!({"action":"list","arguments":{"query":query}}),
+                &mut no_editor,
+            )
+        };
+        let direct = search(json!("  SCENE_PREFAB  "));
+        assert_eq!(direct["result"]["tools"][0]["name"], "scene_prefab");
+        assert_eq!(direct["result"]["tools"][0]["advertised"], true);
+        let uses = search(json!("Prefab USES"));
+        assert_eq!(uses["result"]["tools"][0]["name"], "asset_find_uses");
+        assert_eq!(uses["result"]["tools"][0]["advertised"], false);
+        let game = search(json!("game camera"));
+        assert!(game["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["name"] == "player_view_inspect"));
+
+        let broad = search(json!("scene"));
+        assert_eq!(
+            broad["result"]["tools"].as_array().unwrap().len(),
+            COMMAND_MATCH_LIMIT
+        );
+        assert!(broad["result"]["match_count"].as_u64().unwrap() > COMMAND_MATCH_LIMIT as u64);
+        assert_eq!(search(json!("Scene")), broad);
+        assert_eq!(
+            search(json!("scene no-such-rot-command"))["result"],
+            json!({"tools":[],"match_count":0})
+        );
+        for invalid in [
+            json!(" "),
+            json!("---"),
+            json!("a".repeat(COMMAND_QUERY_LIMIT + 1)),
+            json!(23),
+        ] {
+            assert_eq!(search(invalid)["error"]["code"], "invalid_arguments");
+        }
+        for invalid in [json!({}), json!({"query":"prefab","offset":0}), Value::Null] {
+            let response = handle(
+                &mut server,
+                &json!({"action":"list","arguments":invalid}),
+                &mut no_editor,
+            );
+            assert_eq!(response["error"]["code"], "invalid_arguments");
+        }
+        let catalog = handle(&mut server, &json!({"action":"list"}), &mut no_editor);
+        let tools = catalog["result"]["tools"].as_array().unwrap();
+        assert!(tools.iter().any(|entry| entry["name"] == "asset_find_uses"));
+        assert!(!tools.iter().any(|entry| entry["name"] == "scene_prefab"));
+        assert!(catalog["result"]["topics"].is_array());
+    }
 
     #[test]
     fn describes_advertised_component_inspection_without_calling_the_editor() {

@@ -178,6 +178,10 @@ ID contains `door`. [Find objects by type or tag](scene.md#find-objects-by-type-
    requests.
 3. Use **File → Save** when you want to keep the current scene.
 
+The app can search Rot's command catalog with
+`rot_tools` and `{"action":"list","arguments":{"query":"prefab uses"}}`.
+It gets a short list and the call route for each match.
+
 To try a gameplay iteration, open Level 1 of a disposable copy of Canopy
 Crossing. Ask your app to find the Player's Script, read its current jump
 height and raise it a little. Try the jump yourself, then tune the same
