@@ -630,6 +630,170 @@ fn graph_maths_cases() -> Vec<MathsCase> {
     ]
 }
 
+/// How the probe's two planes are drawn: PBR under a sun with the left
+/// plane's roughness and metallic, else Lit or Unlit; what the right plane
+/// carries; and the U and V of its two readings.
+struct PlaneCase<'a> {
+    pbr: Option<[f32; 2]>,
+    lit: bool,
+    extra: &'a Extra,
+    sample_uvs: [f32; 2],
+    sample_vs: [f32; 2],
+}
+
+/// The left plane's centre and the right plane's two readings with
+/// `source`, waiting for its compile; the time the first frame took, the
+/// pipeline variants built and the reading before the compile finished.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn render_planes(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    context: &egui::Context,
+    resources: &mut egui_wgpu::CallbackResources,
+    hdr_samples: u32,
+    display: DisplayProfile,
+    source: Option<&str>,
+    seconds: f32,
+    case: PlaneCase,
+) -> (
+    [u8; 3],
+    [u8; 3],
+    [u8; 3],
+    std::time::Duration,
+    Option<usize>,
+    Option<[u8; 3]>,
+) {
+    let (groups, camera, view, projection) = if let Some([roughness, metallic]) = case.pbr {
+        draws_pair(
+            source,
+            (MaterialResponse::Dielectric { roughness }, metallic),
+            (MaterialResponse::Dielectric { roughness: 0.5 }, 0.),
+        )
+    } else {
+        let response = if case.lit {
+            MaterialResponse::LegacyDiffuse
+        } else {
+            MaterialResponse::Unlit
+        };
+        draws_extra(source, (response, 0.), (response, 0.), case.extra)
+    };
+    let groups_for_time = groups.clone();
+    // One frame of the scene, with the time it took.
+    let frame = |resources: &mut egui_wgpu::CallbackResources| {
+        context
+            .run_pass(egui::RawInput::default(), |_| {})
+            .drop_without_applying_deltas();
+        material_probe::complete_submitted_assets(device, queue, &context, resources);
+        let callback = SceneCallback {
+            fixed_size: None,
+            particles: None,
+            background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
+            skin_matrices: Vec::new(),
+            sky: None,
+            sky_image: None,
+            reflection_probes: Default::default(),
+            light_probes: Default::default(),
+            fog: None,
+            post_process: Some(PostProcess {
+                grading: ColorGradingSettings {
+                    tonemapper: Tonemapper::None,
+                    ..Default::default()
+                },
+                anti_aliasing: AntiAliasing::Off,
+                ..Default::default()
+            }),
+            post_extras: Default::default(),
+            shading_mode: ShadingMode::Lit,
+            screen_color: None,
+            inv_camera: (projection * view).inverse().to_cols_array(),
+            show_editor_grid: false,
+            groups: groups.clone(),
+            camera: (projection * view).to_cols_array(),
+            cluster_camera: ClusterCamera::from_matrices(view, projection),
+            camera_view: view.to_cols_array(),
+            camera_projection: projection.to_cols_array(),
+            camera_eye_mode: camera.eye_mode(),
+            display,
+            lighting: {
+                let authored = if case.pbr.is_some() {
+                    let mut sun = rot_scene::Light::directional(None);
+                    sun.transform = rot_scene::Transform::default();
+                    sun.intensity = 1.;
+                    Lighting::Authored {
+                        ambient: rot_scene::Ambient {
+                            color: [1.; 3],
+                            intensity: 0.05,
+                        },
+                        lights: BTreeMap::from([("sun".into(), sun)]),
+                    }
+                } else {
+                    Lighting::default()
+                };
+                let mut lighting = PackedLighting::try_pack(&authored).unwrap();
+                material_shader::set_time(&mut lighting, &groups_for_time, seconds);
+                lighting
+            },
+            size: egui::vec2(SIZE[0] as f32, SIZE[1] as f32),
+            cpu_us: 0.,
+            culled_objects: 0,
+            shadow: None,
+            context: context.clone(),
+            receipt: FrameReceipt::default(),
+            prepared: std::sync::atomic::AtomicBool::new(false),
+            debug_lines: None,
+            quality: Default::default(),
+            shadow_distance: None,
+            wind: [0.0; 4],
+        };
+        let started = std::time::Instant::now();
+        let pixels = selection_probe::render(device, queue, resources, &callback, COLOR);
+        (pixels, started.elapsed())
+    };
+    let (mut pixels, took) = frame(resources);
+    let at_uv = |pixels: &[u8], center: f32, u: f32, v: f32| {
+        let world = Vec3::new(
+            center + (2. * u - 1.) * HALF_WIDTH,
+            (2. * v - 1.) * HALF_WIDTH,
+            0.5,
+        );
+        let ndc = (projection * view).project_point3(world);
+        let x = ((ndc.x * 0.5 + 0.5) * SIZE[0] as f32) as usize;
+        let y = ((0.5 - ndc.y * 0.5) * SIZE[1] as f32) as usize;
+        let offset = (y * SIZE[0] as usize + x) * 4;
+        <[u8; 3]>::try_from(&pixels[offset..offset + 3]).unwrap()
+    };
+    let at = |pixels: &[u8], center: f32, u: f32| at_uv(pixels, center, u, 0.5);
+    let [v0, v1] = case.sample_vs;
+    // A new function compiles on a worker: that frame draws the plain
+    // material. Wait for the worker, then draw the frame that shows it.
+    let early = at(&pixels, CENTER, 0.25);
+    let waited = resources
+        .get_mut::<Resources>()
+        .unwrap()
+        .surface_banks
+        .finish_pending();
+    if waited {
+        pixels = frame(resources).0;
+    }
+    // How many pipeline variants this function's bank has compiled.
+    let built = source.and_then(|source| {
+        resources
+            .get::<Resources>()
+            .unwrap()
+            .surface_banks
+            .get(hdr_samples, source)
+            .map(ScenePipelines::built_variant_count)
+    });
+    (
+        at(&pixels, -CENTER, 0.5),
+        at_uv(&pixels, CENTER, case.sample_uvs[0], v0),
+        at_uv(&pixels, CENTER, case.sample_uvs[1], v1),
+        took,
+        built,
+        waited.then_some(early),
+    )
+}
+
 pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u32) {
     let mut r = Resources::new(device, queue, COLOR, 1);
     r.enable_hdr(device, hdr_samples);
@@ -651,134 +815,22 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     // The V of each right-plane sample; 0.5 is world height 0.
     let sample_vs = std::cell::Cell::new([0.5_f32, 0.5]);
     let mut render_at = |display, source: Option<&str>, seconds: f32| {
-        let (groups, camera, view, projection) = if let Some([roughness, metallic]) = pbr.get() {
-            draws_pair(
-                source,
-                (MaterialResponse::Dielectric { roughness }, metallic),
-                (MaterialResponse::Dielectric { roughness: 0.5 }, 0.),
-            )
-        } else {
-            let response = if lit.get() {
-                MaterialResponse::LegacyDiffuse
-            } else {
-                MaterialResponse::Unlit
-            };
-            draws_extra(source, (response, 0.), (response, 0.), &extra.borrow())
-        };
-        let groups_for_time = groups.clone();
-        // One frame of the scene, with the time it took.
-        let frame = |resources: &mut egui_wgpu::CallbackResources| {
-            context
-                .run_pass(egui::RawInput::default(), |_| {})
-                .drop_without_applying_deltas();
-            material_probe::complete_submitted_assets(device, queue, &context, resources);
-            let callback = SceneCallback {
-                fixed_size: None,
-                particles: None,
-                background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
-                skin_matrices: Vec::new(),
-                sky: None,
-                sky_image: None,
-                reflection_probes: Default::default(),
-                light_probes: Default::default(),
-                fog: None,
-                post_process: Some(PostProcess {
-                    grading: ColorGradingSettings {
-                        tonemapper: Tonemapper::None,
-                        ..Default::default()
-                    },
-                    anti_aliasing: AntiAliasing::Off,
-                    ..Default::default()
-                }),
-                post_extras: Default::default(),
-                shading_mode: ShadingMode::Lit,
-                screen_color: None,
-                inv_camera: (projection * view).inverse().to_cols_array(),
-                show_editor_grid: false,
-                groups: groups.clone(),
-                camera: (projection * view).to_cols_array(),
-                cluster_camera: ClusterCamera::from_matrices(view, projection),
-                camera_view: view.to_cols_array(),
-                camera_projection: projection.to_cols_array(),
-                camera_eye_mode: camera.eye_mode(),
-                display,
-                lighting: {
-                    let authored = if pbr.get().is_some() {
-                        let mut sun = rot_scene::Light::directional(None);
-                        sun.transform = rot_scene::Transform::default();
-                        sun.intensity = 1.;
-                        Lighting::Authored {
-                            ambient: rot_scene::Ambient {
-                                color: [1.; 3],
-                                intensity: 0.05,
-                            },
-                            lights: BTreeMap::from([("sun".into(), sun)]),
-                        }
-                    } else {
-                        Lighting::default()
-                    };
-                    let mut lighting = PackedLighting::try_pack(&authored).unwrap();
-                    material_shader::set_time(&mut lighting, &groups_for_time, seconds);
-                    lighting
-                },
-                size: egui::vec2(SIZE[0] as f32, SIZE[1] as f32),
-                cpu_us: 0.,
-                culled_objects: 0,
-                shadow: None,
-                context: context.clone(),
-                receipt: FrameReceipt::default(),
-                prepared: std::sync::atomic::AtomicBool::new(false),
-                debug_lines: None,
-                quality: Default::default(),
-                shadow_distance: None,
-                wind: [0.0; 4],
-            };
-            let started = std::time::Instant::now();
-            let pixels = selection_probe::render(device, queue, resources, &callback, COLOR);
-            (pixels, started.elapsed())
-        };
-        let (mut pixels, took) = frame(&mut resources);
-        let at_uv = |pixels: &[u8], center: f32, u: f32, v: f32| {
-            let world = Vec3::new(
-                center + (2. * u - 1.) * HALF_WIDTH,
-                (2. * v - 1.) * HALF_WIDTH,
-                0.5,
-            );
-            let ndc = (projection * view).project_point3(world);
-            let x = ((ndc.x * 0.5 + 0.5) * SIZE[0] as f32) as usize;
-            let y = ((0.5 - ndc.y * 0.5) * SIZE[1] as f32) as usize;
-            let offset = (y * SIZE[0] as usize + x) * 4;
-            <[u8; 3]>::try_from(&pixels[offset..offset + 3]).unwrap()
-        };
-        let at = |pixels: &[u8], center: f32, u: f32| at_uv(pixels, center, u, 0.5);
-        let [v0, v1] = sample_vs.get();
-        // A new function compiles on a worker: that frame draws the plain
-        // material. Wait for the worker, then draw the frame that shows it.
-        let early = at(&pixels, CENTER, 0.25);
-        let waited = resources
-            .get_mut::<Resources>()
-            .unwrap()
-            .surface_banks
-            .finish_pending();
-        if waited {
-            pixels = frame(&mut resources).0;
-        }
-        // How many pipeline variants this function's bank has compiled.
-        let built = source.and_then(|source| {
-            resources
-                .get::<Resources>()
-                .unwrap()
-                .surface_banks
-                .get(hdr_samples, source)
-                .map(ScenePipelines::built_variant_count)
-        });
-        (
-            at(&pixels, -CENTER, 0.5),
-            at_uv(&pixels, CENTER, sample_uvs.get()[0], v0),
-            at_uv(&pixels, CENTER, sample_uvs.get()[1], v1),
-            took,
-            built,
-            waited.then_some(early),
+        render_planes(
+            device,
+            queue,
+            &context,
+            &mut resources,
+            hdr_samples,
+            display,
+            source,
+            seconds,
+            PlaneCase {
+                pbr: pbr.get(),
+                lit: lit.get(),
+                extra: &extra.borrow(),
+                sample_uvs: sample_uvs.get(),
+                sample_vs: sample_vs.get(),
+            },
         )
     };
     let mut render = |display, source: Option<&str>| render_at(display, source, 0.0);
@@ -1349,5 +1401,176 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
         "GPU probe: material surface function passed; the frame that starts a new function's compile {:.1} ms, a later frame {:.1} ms",
         first.as_secs_f64() * 1e3,
         second.as_secs_f64() * 1e3
+    );
+}
+
+/// The editor's Node Preview evaluator agrees with the shader: each maths
+/// case and each Sample Texture case, read back at its two samples on the
+/// right plane, matches the value the CPU evaluator gives the node feeding
+/// Output's Color at the same UV, world position and time. Readings and
+/// predictions are sRGB bytes; they agree within 3 of 255 in each channel.
+/// No sample sits on a Step or Fract edge.
+#[test]
+#[ignore = "requires a Vulkan device; root runs for rendering changes"]
+fn material_graph_preview_gpu_probe() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::VULKAN,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter =
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .expect("Vulkan adapter");
+    let descriptor = wgpu::DeviceDescriptor {
+        required_features: adapter.features()
+            & (wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+                | wgpu::Features::POLYGON_MODE_LINE),
+        ..Default::default()
+    };
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&descriptor)).expect("Vulkan device");
+    let Some(hdr_samples) = supported_hdr_samples(&adapter, &device, 1) else {
+        eprintln!("GPU probe: HDR format unavailable; graph preview cases skipped");
+        return;
+    };
+    let mut r = Resources::new(&device, &queue, COLOR, 1);
+    r.enable_hdr(&device, hdr_samples);
+    let mut resources = egui_wgpu::CallbackResources::default();
+    resources.insert(r);
+    let context = egui::Context::default();
+    let hdr = DisplayProfile::SurfaceHdr { exposure_stops: 0. };
+    // Both readings of `source` on the right plane at `uvs` (U, and V up
+    // the plane), after the frame that may compile it and upload textures.
+    let mut read = |source: &str, seconds: f32, extra: &Extra, uvs: [[f32; 2]; 2]| {
+        let mut draw = || {
+            render_planes(
+                &device,
+                &queue,
+                &context,
+                &mut resources,
+                hdr_samples,
+                hdr,
+                Some(source),
+                seconds,
+                PlaneCase {
+                    pbr: None,
+                    lit: false,
+                    extra,
+                    sample_uvs: uvs.map(|[u, _]| u),
+                    sample_vs: uvs.map(|[_, v]| v),
+                },
+            )
+        };
+        draw();
+        let (_, left, right, _, _, _) = draw();
+        [left, right]
+    };
+    // What the evaluator gives at the same samples. The graph's UV has V
+    // flipped from the mesh's, as `surface.wgsl` passes it; the plane is
+    // at z 0.5 and its world X and Y follow the samples as `at_uv` reads.
+    let predict =
+        |nodes: &[(&'static str, rot_scene::MaterialNodeKind)],
+         seconds: f32,
+         uvs: [[f32; 2]; 2],
+         sample: &dyn Fn(rot_scene::MaterialTextureSlot, [f32; 2]) -> [f32; 4]| {
+            let graph = rot_scene::MaterialGraph {
+                nodes: nodes
+                    .iter()
+                    .map(|(id, kind)| rot_scene::MaterialNode {
+                        id: (*id).into(),
+                        position: [0.0; 2],
+                        kind: kind.clone(),
+                    })
+                    .collect(),
+            };
+            let colour = graph
+                .nodes
+                .iter()
+                .find_map(|node| node.kind.input(rot_scene::MaterialPort::Color))
+                .expect("the Output's Color is connected");
+            let index = graph
+                .nodes
+                .iter()
+                .position(|node| node.id == colour)
+                .unwrap();
+            let evaluator = graph.node_evaluator(index).unwrap();
+            let parameters = BTreeMap::new();
+            let inputs = rot_scene::MaterialInputs {
+                base: TINT,
+                parameters: &parameters,
+                sample,
+            };
+            uvs.map(|[u, v]| {
+                let at = rot_scene::MaterialPoint {
+                    uv: [u, 1.0 - v],
+                    world: [
+                        CENTER + (2. * u - 1.) * HALF_WIDTH,
+                        (2. * v - 1.) * HALF_WIDTH,
+                        0.5,
+                    ],
+                    time: seconds,
+                    facing: 1.0,
+                };
+                let value = evaluator.evaluate(&at, &inputs, &mut Vec::new());
+                let channels = value.channels();
+                std::array::from_fn(|channel| {
+                    let linear = channels[channel.min(channels.len() - 1)];
+                    egui::ecolor::gamma_u8_from_linear_f32(linear.clamp(0.0, 1.0))
+                })
+            })
+        };
+    let difference = |a: [[u8; 3]; 2], b: [[u8; 3]; 2]| {
+        a.iter()
+            .flatten()
+            .zip(b.iter().flatten())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap_or(0)
+    };
+    let white = |_: rot_scene::MaterialTextureSlot, _: [f32; 2]| [1.0_f32; 4];
+    let mut worst = 0;
+    let mut reads = Vec::new();
+    for case in graph_maths_cases() {
+        let source = graph_source(case.nodes.clone());
+        let gpu = read(&source, case.time, &Extra::default(), case.uvs);
+        let cpu = predict(&case.nodes, case.time, case.uvs, &white);
+        let off = difference(gpu, cpu);
+        assert!(off <= 3, "{}: GPU {gpu:?}, CPU {cpu:?}", case.name);
+        worst = worst.max(off);
+        reads.push((case.name, gpu));
+    }
+    // The Sample Texture cases on a two-texel Data row sampled nearest
+    // with Repeat: the CPU side reads the same texels.
+    use rot_assets::TextureRole::Data;
+    let halves = row_texture(Data, [[51, 51, 51, 255], [204, 204, 204, 255]]);
+    let gamma = egui::ecolor::gamma_u8_from_linear_f32;
+    let uvs = [[0.25, 0.5], [0.75, 0.5]];
+    for (nodes, _, slots, _) in graph_sample_cases(&halves, [[gamma(0.2); 3], [gamma(0.8); 3]]) {
+        let source = graph_source(nodes.clone());
+        let extra = Extra {
+            shader_textures: slots.clone(),
+            ..Default::default()
+        };
+        let gpu = read(&source, 0.0, &extra, uvs);
+        let sample = |slot: rot_scene::MaterialTextureSlot, [u, v]: [f32; 2]| {
+            let Some(texture) = slots.get(slot.index()).cloned().flatten() else {
+                return [1.0; 4];
+            };
+            assert_eq!(texture.role, Data, "the sampler reads linear bytes");
+            let mip = &texture.mips[0];
+            let (width, height) = (mip.width as i64, mip.height as i64);
+            let x = ((u * width as f32).floor() as i64).rem_euclid(width);
+            let y = ((v * height as f32).floor() as i64).rem_euclid(height);
+            let at = ((y * width + x) * 4) as usize;
+            std::array::from_fn(|channel| f32::from(mip.bytes[at + channel]) / 255.0)
+        };
+        let cpu = predict(&nodes, 0.0, uvs, &sample);
+        let off = difference(gpu, cpu);
+        assert!(off <= 3, "{source}: GPU {gpu:?}, CPU {cpu:?}");
+        worst = worst.max(off);
+        reads.push(("sample texture", gpu));
+    }
+    eprintln!(
+        "GPU probe: graph node preview matched the shader within {worst} of 255 (limit 3) over {} cases: {reads:?}",
+        reads.len()
     );
 }
