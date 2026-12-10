@@ -608,3 +608,8 @@ Timeline and cinematics,not verified,"A kept object (Keep Across Scenes) whose T
 Timeline and cinematics,not verified,What Undo shows when two open documents write the same Timeline file and the byte guard refuses stale bytes,P5B-192,small,open
 Timeline and cinematics,not verified,A Timeline file changed on disk during Play does not reach the running game until Play restarts; not tested,P5B-192,small,open
 Timeline and cinematics,left out,Assets has no Create menu item for an empty Timeline file; files come from Save as Timeline File or MCP,P5B-192,small,open
+Input,not verified,The Input Actions page was captured in each scene of a two-scene project from two editor launches; switching scenes inside one session was not driven,P5B-194,small,open
+Input,not verified,"A moved build's project actions were checked through rot-app's loader in rot-editor tests; the rot-player binary was not run on a moved build",P5B-194,small,open
+Input,flaw,"ui_drive.py's disposable copy leaves out .rot-project.json, so a copied scene shows no project actions; use --in-place on a fixture",P5B-194,small,open
+Scenes and game flow,left out,Scenes saved with their own actions before P5B-194 do not open until the actions are moved to .rot-project.json by hand,P5B-194,small,open
+Input,flaw,Scenes converted from the legacy Authoring format still copy that format's actions into the scene; that path was not changed,P5B-194,small,open

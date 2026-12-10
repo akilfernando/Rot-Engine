@@ -41,8 +41,7 @@ fn material_instances_sample_draws_the_resolved_copies_of_its_instance_files() {
         library.insert(&file.id, &file.source, &file.bytes, Some(&file.hash));
     }
     let mut scene =
-        ComponentScene::read_json(fs::File::open(example.join("instances.scene.json")).unwrap())
-            .unwrap();
+        ComponentScene::read_project_scene(&example.join("instances.scene.json")).unwrap();
     // The scene's copies are the material files resolved onto their
     // parents. The parent is kept because a script property names it.
     assert_eq!(scene.materials.len(), 4);

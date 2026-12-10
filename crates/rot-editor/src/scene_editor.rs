@@ -1166,6 +1166,21 @@ fn copy_canopy_sample(source: &std::path::Path, target: &std::path::Path) -> std
     Ok(())
 }
 
+/// Save a test scene as a project scene: its `actions` go to the folder's
+/// `.rot-project.json` and the scene file is written without them.
+#[cfg(test)]
+fn save_scene_in_project(
+    scene: &rot_scene::component_scene::ComponentScene,
+    path: &std::path::Path,
+) {
+    if !scene.actions.is_empty() {
+        rot_scene::input::write_project_actions(path.parent().unwrap(), &scene.actions).unwrap();
+    }
+    let mut scene = scene.clone();
+    scene.actions.clear();
+    scene.save_new(path).unwrap();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1188,11 +1203,7 @@ mod tests {
         let mut title = session(&source, "title");
         session(&destination, "rail");
         title
-            .set_action(
-                title.revision(),
-                "unsaved",
-                Some(rot_scene::input::ActionDefinition::default()),
-            )
+            .set_shadow_distance(title.revision(), Some(42.0))
             .unwrap();
         let prior_revision = title.revision();
 
@@ -1240,11 +1251,13 @@ mod tests {
             (destination.as_path(), "rail", 0)
         );
         assert!(!original.live() && !original.draining());
-        assert!(ComponentSession::open(&source)
-            .unwrap()
-            .scene()
-            .actions
-            .is_empty());
+        assert_eq!(
+            ComponentSession::open(&source)
+                .unwrap()
+                .scene()
+                .shadow_distance,
+            None
+        );
     }
 
     #[test]

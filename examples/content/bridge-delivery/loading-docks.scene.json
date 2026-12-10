@@ -2150,32 +2150,6 @@
           "type": "unlit"
         }
       }
-    },
-    "actions": {
-      "call_carrier": {
-        "label": "Call Carrier",
-        "kind": {
-          "type": "button",
-          "keys": [
-            "space"
-          ],
-          "gamepad_buttons": [
-            "south"
-          ]
-        }
-      },
-      "send_back": {
-        "label": "Send Back",
-        "kind": {
-          "type": "button",
-          "keys": [
-            "r"
-          ],
-          "gamepad_buttons": [
-            "east"
-          ]
-        }
-      }
     }
   }
 }

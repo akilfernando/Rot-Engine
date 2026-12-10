@@ -284,6 +284,7 @@ impl ComponentWorkspace {
                         .as_ref()
                         .ok()
                         .map(|project| (project, self.path.as_path())),
+                    &self.input_action_map,
                 ),
                 RUNTIME_GENERATION,
                 self.assets.as_ref(),
@@ -341,7 +342,7 @@ impl ComponentWorkspace {
                 .map_or(Some(0), decimal)
                 .and_then(|offset| usize::try_from(offset).ok())
                 .ok_or_else(invalid)?;
-            let actions = &self.session.scene().actions;
+            let actions = &self.input_action_map;
             let items: Vec<_> = actions
                 .iter()
                 .skip(offset)
@@ -634,9 +635,7 @@ impl ComponentWorkspace {
                 .filter(|id| rot_scene::validate_id(id).is_ok())
                 .ok_or_else(invalid)?;
             let definition = self
-                .session
-                .scene()
-                .actions
+                .input_action_map
                 .get(id)
                 .ok_or(("action_not_found", "This action no longer exists.".into()))?;
             return Ok(crate::input_ui::with_binding_warnings(
@@ -698,16 +697,22 @@ impl ComponentWorkspace {
                 })
                 .transpose()
                 .map_err(|error| ("invalid_arguments", error.to_string()))?;
+            if !self.input_actions_available() {
+                return Err((
+                    "project_unavailable",
+                    Text::InputActionsNeedProject.plain().into(),
+                ));
+            }
             let next = self
-                .session
-                .set_action(revision, id, definition)
+                .set_input_action(revision, id, definition)
                 .map_err(|error| ("invalid_arguments", error.to_string()))?;
             if next != revision {
                 self.refresh();
             }
             return Ok(crate::input_ui::with_binding_warnings(
-                json!({"action_id":id,"changed":next != revision,"dirty":self.session.is_dirty()}),
-                self.session.scene().actions.get(id),
+                json!({"action_id":id,"changed":next != revision,"revision":next.to_string(),
+                    "dirty":self.session.is_dirty()}),
+                self.input_action_map.get(id),
             ));
         }
 
@@ -1589,7 +1594,7 @@ impl ComponentWorkspace {
             if let Some(looping) = looping {
                 binding.looping = looping;
             }
-            let actions = &self.session.scene().actions;
+            let actions = &self.input_action_map;
             if let Some(start) = start {
                 start
                     .validate_action(actions, owner)
@@ -2327,7 +2332,7 @@ impl ComponentWorkspace {
                     start_playback,
                     *playback_speed,
                     state_machine.as_ref(),
-                    &self.session.scene().actions,
+                    &self.input_action_map,
                     id,
                 );
                 response["animation"]["root_motion"] = json!(root_motion);
@@ -2656,7 +2661,7 @@ impl ComponentWorkspace {
                                 && prior.look_pitch_action == view.look_pitch_action)
                     });
                     if !unchanged {
-                        view.validate_look_actions(&self.session.scene().actions, &component.id)
+                        view.validate_look_actions(&self.input_action_map, &component.id)
                             .map_err(|error| ("invalid_arguments", error.to_string()))?;
                     }
                 }
@@ -2696,7 +2701,7 @@ impl ComponentWorkspace {
                     });
                     if !unchanged {
                         start_playback
-                            .validate_action(&self.session.scene().actions, &object.id)
+                            .validate_action(&self.input_action_map, &object.id)
                             .map_err(|error| ("invalid_animation", error.to_string()))?;
                     }
                 }
@@ -5858,16 +5863,18 @@ mod tests {
     fn f11_binding_warnings_preserve_and_repair_saved_button_and_axis_definitions() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("keys.scene");
-        let mut scene =
+        let scene =
             ComponentScene::from_legacy(&Session::new(Scene::empty("keys")).unwrap()).unwrap();
         let button = json!({"kind":{"type":"button","keys":["f11","f12"]}});
         let axis = json!({"kind":{"type":"axis1d","negative":["a"],"positive":["f11"]}});
+        let mut actions = rot_scene::input::ActionMap::new();
         for (id, definition) in [("button", &button), ("axis", &axis)] {
-            scene.actions.insert(
+            actions.insert(
                 id.into(),
                 serde_json::from_value(definition.clone()).unwrap(),
             );
         }
+        rot_scene::input::write_project_actions(directory.path(), &actions).unwrap();
         scene.save_new(&path).unwrap();
         let mut editor =
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
@@ -5897,7 +5904,7 @@ mod tests {
             // Reopen to exercise existing storage and restore the local revision.
             assert!(editor.save());
             editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
-            assert_eq!(editor.session.scene().actions, scene.actions);
+            assert_eq!(editor.input_action_map, actions);
         }
         let repaired = cmd(
             &mut editor,
@@ -5954,23 +5961,28 @@ mod tests {
         );
         let removed = command(&mut editor, "behavior_action_remove", exact("1"));
         assert_eq!(removed["result"]["revision"], "2", "{removed}");
-        assert_eq!(
-            command(&mut editor, "behavior_action_set", edit("2", "a", "l"))["error"]["code"],
-            "invalid_arguments"
-        );
+        // A removed ID can be used again; the project map holds no reserve.
+        let recreated = command(&mut editor, "behavior_action_set", edit("2", "a", "l"));
+        assert_eq!(recreated["result"]["changed"], true, "{recreated}");
         editor.command(Action::Undo);
-        assert_eq!(
-            command(&mut editor, "behavior_action", exact("3"))["result"]["definition"],
-            edit("3", "a", "d")["definition"]
-        );
+        assert!(editor.input_action_map.is_empty());
+        editor.command(Action::Undo);
+        let first: rot_scene::input::ActionDefinition =
+            serde_json::from_value(edit("0", "a", "d")["definition"].clone()).unwrap();
+        assert_eq!(editor.input_action_map["move"], first);
         editor.command(Action::Redo);
-        assert!(editor.session.scene().actions.is_empty());
+        assert!(editor.input_action_map.is_empty());
         editor.command(Action::Undo);
         assert!(editor.save());
         assert_eq!(
-            ComponentSession::open(&path).unwrap().scene().actions,
-            editor.session.scene().actions
+            rot_scene::input::read_project_actions(directory.path()).unwrap(),
+            editor.input_action_map
         );
+        assert!(ComponentSession::open(&path)
+            .unwrap()
+            .scene()
+            .actions
+            .is_empty());
     }
 
     #[test]

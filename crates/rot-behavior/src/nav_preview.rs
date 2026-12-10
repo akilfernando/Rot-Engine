@@ -310,8 +310,7 @@ mod tests {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/content")
             .join(folder);
-        let mut scene =
-            ComponentScene::read_json(std::fs::File::open(folder.join(file)).unwrap()).unwrap();
+        let mut scene = ComponentScene::read_project_scene(&folder.join(file)).unwrap();
         let sources = scene
             .script_asset_ids()
             .into_iter()

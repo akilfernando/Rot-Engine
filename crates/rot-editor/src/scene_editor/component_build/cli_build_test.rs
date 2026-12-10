@@ -500,3 +500,76 @@ fn a_build_of_the_button_counter_carries_its_game_variable_defaults() {
         assert_eq!(loaded.game_variables.len(), 1);
     }
 }
+
+/// Input Actions belong to the project (P5B-194): every built scene of
+/// Canopy Crossing carries the project's map, a moved build reads it with the
+/// player's loader and the binding drives the action, and a binding changed
+/// in the project is in the next build rather than a cached cook.
+#[test]
+fn a_build_gives_every_scene_the_projects_input_actions() {
+    use rot_scene::input::{ActionValue, InputKey, KeyEventAccumulator};
+    let scratch = tempfile::tempdir().unwrap();
+    let player = player_fixture(scratch.path());
+    let project = canopy(scratch.path());
+    let built_scenes = |destination: &Path| -> Vec<ComponentScene> {
+        tree(destination)
+            .into_keys()
+            .filter(|path| path.file_name().is_some_and(|name| name == "app.json"))
+            .map(|path| {
+                let root =
+                    rot_app::ResourceRoot::new(destination.join(path.parent().unwrap())).unwrap();
+                rot_app::creation::CreationManifest::load(&root)
+                    .unwrap()
+                    .load_runtime_scene(&root)
+                    .unwrap()
+                    .into_scene()
+                    .as_ref()
+                    .clone()
+            })
+            .collect()
+    };
+    let jumps = |scene: &ComponentScene, key: InputKey| {
+        let mut keys = KeyEventAccumulator::new(scene.actions.clone()).unwrap();
+        keys.key_event(key, true);
+        matches!(keys.take_snapshot().get("jump"), Some(ActionValue::Button(state)) if state.pressed)
+    };
+
+    let first = scratch.path().join("First");
+    assert_eq!(
+        headless(&project, &first, false, &player).unwrap().scenes,
+        4
+    );
+    let moved = scratch.path().join("Moved");
+    fs::rename(&first, &moved).unwrap();
+    let mut actions = rot_scene::input::read_project_actions(&project).unwrap();
+    let scenes = built_scenes(&moved);
+    assert_eq!(scenes.len(), 4);
+    for scene in &scenes {
+        assert_eq!(scene.actions, actions, "{}", scene.id);
+        assert!(jumps(scene, InputKey::Space), "{}", scene.id);
+    }
+
+    // Rebind Jump to W in the project only; no scene file changes.
+    let ids: Vec<_> = scenes.iter().map(|scene| scene.id.clone()).collect();
+    actions.get_mut("jump").unwrap().kind = rot_scene::input::ActionKind::Button {
+        keys: vec![InputKey::W],
+        mouse_buttons: vec![],
+        gamepad_buttons: vec![],
+    };
+    rot_scene::input::write_project_actions(&project, &actions).unwrap();
+    let second = scratch.path().join("Second");
+    headless(&project, &second, false, &player).unwrap();
+    let scenes = built_scenes(&second);
+    assert_eq!(
+        scenes
+            .iter()
+            .map(|scene| scene.id.clone())
+            .collect::<Vec<_>>(),
+        ids
+    );
+    for scene in &scenes {
+        assert_eq!(scene.actions, actions, "{}", scene.id);
+        assert!(jumps(scene, InputKey::W), "{}", scene.id);
+        assert!(!jumps(scene, InputKey::Space), "{}", scene.id);
+    }
+}

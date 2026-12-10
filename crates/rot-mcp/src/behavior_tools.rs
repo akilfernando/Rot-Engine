@@ -1,10 +1,10 @@
 //! Bounded data authoring only; execution remains an editor-owned asynchronous workflow.
 use serde_json::{json, Map, Value};
 const TOOLS: &[(&str, &str, &[&str])] = &[
-    ("behavior_inspect","Page through full action definitions with binding warnings, at most 16 rows.",&["kind"]),
-    ("behavior_action","Read one complete authored action definition under current scene session/revision authority, with any Linux player F11 conflict.",&["action_id"]),
-    ("behavior_action_set","Replace/upsert a complete authored action definition. At most 256 actions and 16 total keys per action. Left/right Shift, Ctrl, and Alt can be bound individually. Button actions accept mouse_buttons and gamepad_buttons. Axes accept mouse, sensitivity and a gamepad axis. 2D axes (axis2d) accept up, down, left and right keys, a stick and mouse motion. Buttons accept an interaction (hold, tap, double_tap); axes accept processors. Cross-action key sharing is allowed. Repeated/opposite keys and reserved Escape/Tab reject. F11 is preserved with a warning because the Linux player consumes it for fullscreen. Shared Undo, clean human drafts required; live runtime map stays immutable until Reset.",&["action_id","definition"]),
-    ("behavior_action_remove","Remove one authored action definition through shared Undo. Reversible action IDs remain reserved; Undo restores them. Existing script references remain available for repair; no live runtime map mutation.",&["action_id"]),
+    ("behavior_inspect","Page through the project's action definitions with binding warnings, at most 16 rows.",&["kind"]),
+    ("behavior_action","Read one complete project action definition under current session/revision authority, with any Linux player F11 conflict.",&["action_id"]),
+    ("behavior_action_set","Replace/upsert a complete authored action definition. At most 256 actions and 16 total keys per action. Left/right Shift, Ctrl, and Alt can be bound individually. Button actions accept mouse_buttons and gamepad_buttons. Axes accept mouse, sensitivity and a gamepad axis. 2D axes (axis2d) accept up, down, left and right keys, a stick and mouse motion. Buttons accept an interaction (hold, tap, double_tap); axes accept processors. Cross-action key sharing is allowed. Repeated/opposite keys and reserved Escape/Tab reject. F11 is preserved with a warning because the Linux player consumes it for fullscreen. Edits the project map in .rot-project.json as one shared Undo step; the scene is unchanged. Clean human drafts required; live runtime map stays immutable until Reset.",&["action_id","definition"]),
+    ("behavior_action_remove","Remove one project action definition through shared Undo; Undo restores it. Existing script references remain available for repair; no live runtime map mutation.",&["action_id"]),
 ];
 pub fn supported(name: &str) -> bool {
     TOOLS.iter().any(|t| t.0 == name)

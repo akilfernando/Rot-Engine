@@ -1543,7 +1543,7 @@ mod tests {
         use rot_scene::component_scene::{ComponentScene, ComponentSession};
         let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/content/timeline/lift-and-door.scene.json");
-        let mut scene = ComponentScene::read_json(std::fs::File::open(sample).unwrap()).unwrap();
+        let mut scene = ComponentScene::read_project_scene(&sample).unwrap();
         let mut rider = scene
             .objects
             .iter()

@@ -34,9 +34,7 @@ fn material_shader_sample_flag_sways_between_two_frames_of_play() {
     copy_dir(&example.join("Assets"), &temp.path().join("Assets"));
     let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
     assert!(issues.is_empty(), "{issues:?}");
-    let scene =
-        ComponentScene::read_json(fs::File::open(example.join("crates.scene.json")).unwrap())
-            .unwrap();
+    let scene = ComponentScene::read_project_scene(&example.join("crates.scene.json")).unwrap();
     let source = include_str!("../../../../examples/content/material-shader/sway.wgsl");
     assert!(source.contains("fn vertex_offset("));
     let dt = rot_behavior::DEFAULT_FIXED_TICK;

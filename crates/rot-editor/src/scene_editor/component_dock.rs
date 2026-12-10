@@ -2381,7 +2381,7 @@ impl ComponentWorkspace {
                                     link_bindings,
                                     property_metadata: &property_metadata,
                                     references: &references,
-                                    actions: &self.session.scene().actions,
+                                    actions: &self.input_action_map,
                                     scene_objects: &self.session.scene().objects,
                                     driven_by_layout,
                                     asset_browser: &self.asset_browser,
@@ -2609,7 +2609,7 @@ mod tests {
         pub(super) fn editor_with(&self, scene: ComponentScene) -> ComponentWorkspace {
             let path = self.dir.path().join("scene.scene.json");
             let _ = std::fs::remove_file(&path);
-            scene.save_new(&path).unwrap();
+            crate::scene_editor::save_scene_in_project(&scene, &path);
             let mut editor =
                 ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
             editor.adopt_workspace(Workspace::at_for_test(self.state()));

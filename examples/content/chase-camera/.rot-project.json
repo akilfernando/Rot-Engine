@@ -1,0 +1,26 @@
+{
+  "actions": {
+    "look_x": {
+      "label": "Look X",
+      "kind": {
+        "type": "axis1d",
+        "negative": [],
+        "positive": [],
+        "mouse": "x",
+        "gamepad": "right_x",
+        "sensitivity": 0.075
+      }
+    },
+    "look_y": {
+      "label": "Look Y",
+      "kind": {
+        "type": "axis1d",
+        "negative": [],
+        "positive": [],
+        "mouse": "y",
+        "gamepad": "right_y",
+        "sensitivity": 0.075
+      }
+    }
+  }
+}

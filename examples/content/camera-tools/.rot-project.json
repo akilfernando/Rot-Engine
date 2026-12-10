@@ -1,0 +1,32 @@
+{
+  "actions": {
+    "click": {
+      "label": "Click",
+      "kind": {
+        "type": "button",
+        "keys": [],
+        "mouse_buttons": [
+          "left"
+        ]
+      }
+    },
+    "comfort": {
+      "label": "Shake On or Off",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "c"
+        ]
+      }
+    },
+    "shake": {
+      "label": "Shake",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "space"
+        ]
+      }
+    }
+  }
+}

@@ -165,6 +165,13 @@ The editor's Play and the shipped player run the same runtime.
   resolves Button hit targets and focus before the native gameplay latch.
   Button, menu and binding events use the behavior transaction in
   `rot-behavior/src/component_ui.rs` without advancing the simulation clock.
+- **Input Actions** belong to the project: `.rot-project.json` `actions`,
+  read with `Observation::input_actions` (`scene_editor/project_startup.rs`)
+  or `rot_scene::input::read_project_actions` in tests and tools. A saved
+  scene holds none. The page and the `behavior_action*` tools edit the map in
+  `scene_editor/component_input_actions.rs` as one project-file Undo step.
+  `ComponentScene.actions` is only the runtime copy that Play, Play Checks
+  and Build fill from the project map; the cook cache pins it.
 - **Gamepads:** `rot-app/src/gamepad.rs` polls gilrs and routes events
   with `PadRouter` (`rot-scene/src/input/pads.rs`): the first pad feeds
   `GamepadFrame.events` for the existing reads, Canvas navigation and

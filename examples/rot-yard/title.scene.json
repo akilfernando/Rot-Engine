@@ -159,17 +159,6 @@
         }
       }
     },
-    "actions": {
-      "start": {
-        "label": "Start",
-        "kind": {
-          "type": "button",
-          "keys": [
-            "enter"
-          ]
-        }
-      }
-    },
     "hud": {
       "enabled": true,
       "panels": [

@@ -6073,8 +6073,7 @@ mod tests {
         }
         let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
-        let mut scene =
-            ComponentScene::read_json(std::fs::File::open(example.join(scene)).unwrap()).unwrap();
+        let mut scene = ComponentScene::read_project_scene(&example.join(scene)).unwrap();
         let sources = scene
             .script_asset_ids()
             .into_iter()

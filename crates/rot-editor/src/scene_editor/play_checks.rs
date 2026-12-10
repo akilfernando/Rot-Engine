@@ -154,6 +154,9 @@ pub(super) struct CheckResources {
     /// The project's Game Variables, part of the identity; a run starts at
     /// their defaults.
     game_variables: Arc<[rot_scene::game_variables::GameVariable]>,
+    /// The project's Input Actions, part of the identity; every scene the
+    /// check runs gets them.
+    actions: Arc<rot_scene::input::ActionMap>,
 }
 
 type ScriptSources = BTreeMap<String, rot_scene::component_scene::ScriptFile>;
@@ -165,6 +168,15 @@ impl CheckResources {
     ) -> Self {
         self.game_variables = variables.into();
         self
+    }
+
+    pub(super) fn with_actions(mut self, actions: &rot_scene::input::ActionMap) -> Self {
+        self.actions = Arc::new(actions.clone());
+        self
+    }
+
+    pub(super) fn actions(&self) -> &rot_scene::input::ActionMap {
+        &self.actions
     }
 
     pub(super) fn identity(
@@ -194,7 +206,7 @@ impl CheckResources {
         };
         let identity = CheckIdentity::for_saved_scene(
             saved.sha256(),
-            &saved.scene().actions,
+            &self.actions,
             check::component_resource_identity(hash, physics, &self.game_variables)?,
             rot_behavior::DEFAULT_FIXED_TICK.as_nanos() as u64,
         )?;
@@ -377,6 +389,7 @@ fn collect_check_assets(
         meshes: Arc::new(meshes),
         sound_durations,
         game_variables: Arc::default(),
+        actions: Arc::default(),
     })
 }
 impl Drop for Host {
@@ -633,13 +646,16 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
     let prepare = || {
         let project = snapshot.project.as_ref().map_err(Clone::clone)?;
         let physics = Arc::new(project.read_physics_settings()?);
-        let game_variables = project.observe()?.game_variables()?;
+        let observed = project.observe()?;
+        let game_variables = observed.game_variables()?;
+        let actions = observed.input_actions()?;
         let resources = if target.is_some() {
             scene_load_assets(snapshot.saved.scene(), snapshot.store())
         } else {
             component_check_assets(snapshot.saved.scene(), snapshot.store())
         }?
-        .with_game_variables(&game_variables);
+        .with_game_variables(&game_variables)
+        .with_actions(&actions);
         let (identity, scripts) = resources.identity(&snapshot.saved, &physics)?;
         Ok((project, physics, resources, identity, scripts))
     };
@@ -710,13 +726,19 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
         }
         Work::Run => {
             let case = loaded.expect("read saved case");
-            let runtime = component_check_runtime(&snapshot.saved, scripts, &resources.prefabs)?;
+            let runtime = component_check_runtime(
+                &snapshot.saved,
+                scripts,
+                &resources.prefabs,
+                resources.actions(),
+            )?;
             let clips = resources.clips(&runtime)?;
             let report = if let Some(mut load) = load {
                 let target = component_check_runtime(
                     &load.target,
                     std::mem::take(&mut load.scripts),
                     &load.resources.prefabs,
+                    resources.actions(),
                 )?;
                 let target_clips = load.resources.clips(&target)?;
                 let mut report = check::run_component_with_scene_load(
@@ -864,8 +886,10 @@ pub(super) fn component_check_runtime(
     pin: &SavedComponentPin,
     scripts: ScriptSources,
     prefabs: &ScriptPrefabs,
+    actions: &rot_scene::input::ActionMap,
 ) -> Result<RuntimeScene, String> {
     let mut scene = pin.scene().clone();
+    scene.actions.clone_from(actions);
     prefabs.bake(&mut scene, &scripts)?;
     super::script_assets::bake_verified_files(&mut scene, scripts)
         .map_err(|error| error.to_string())?;
@@ -1056,12 +1080,10 @@ impl ComponentWorkspace {
                 .map(|project| project.root().to_owned())
                 .map_err(|_| Text::PlayChecksNoProject.plain().to_owned())
         });
-        host.show(
-            ctx,
-            session.path(),
-            &session.scene().actions,
-            |needs_assets| self.check_snapshot(needs_assets),
-        );
+        let actions = self.input_action_map.clone();
+        host.show(ctx, session.path(), &actions, |needs_assets| {
+            self.check_snapshot(needs_assets)
+        });
         self.play_checks = host;
     }
 }
@@ -2954,7 +2976,7 @@ mod tests {
             action_id: "open-gate".into(),
         };
         let path = root.path().join("gate.scene.json");
-        scene.save_new(&path).unwrap();
+        crate::scene_editor::save_scene_in_project(&scene, &path);
         let mut editor =
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
 
@@ -3015,7 +3037,10 @@ mod tests {
             )]));
         }
         let (session, _) = editor.play_check_workspace();
-        assert_eq!(session.scene(), &scene);
+        // The scene's actions were saved to the project, not the scene.
+        let mut saved = scene.clone();
+        saved.actions.clear();
+        assert_eq!(session.scene(), &saved);
         assert!(!session.is_dirty());
     }
 
@@ -3229,10 +3254,11 @@ mod tests {
                 },
             },
         });
-        scene.actions = serde_json::from_value(json!({
+        let actions: rot_scene::input::ActionMap = serde_json::from_value(json!({
             "drive":{"kind":{"type":"axis1d","negative":["a"],"positive":["d"]}}
         }))
         .unwrap();
+        rot_scene::input::write_project_actions(root.path(), &actions).unwrap();
         scene.save_new(&path).unwrap();
         let mut session = ComponentSession::open(&path).unwrap();
         let snapshot = |session: &ComponentSession, store: &rot_assets::AssetStore| Snapshot {
@@ -3290,6 +3316,22 @@ mod tests {
         assert_eq!(report.completed_tick, 30);
         assert_eq!(session.revision(), initial_revision);
         assert_eq!(std::fs::read(&path).unwrap(), initial_doc);
+
+        // Any change to the project's Input Actions makes the check stale
+        // and names the input map (P5B-194); putting it back clears it.
+        let mut rebound = actions.clone();
+        rebound.get_mut("drive").unwrap().label = Some("Drive".into());
+        rot_scene::input::write_project_actions(root.path(), &rebound).unwrap();
+        let Completion::Refused { status, diagnostic } = run(&session, &store, Work::Run) else {
+            panic!("expected a stale check");
+        };
+        assert_eq!(status, "stale");
+        assert!(diagnostic.contains("input map"), "{diagnostic}");
+        rot_scene::input::write_project_actions(root.path(), &actions).unwrap();
+        assert!(matches!(
+            run(&session, &store, Work::Run),
+            Completion::Ran(report) if report.status == check::Status::Passed
+        ));
 
         write_lua(2);
         assert!(matches!(

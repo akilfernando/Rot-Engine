@@ -638,45 +638,6 @@
       0.72,
       0.86
     ],
-    "actions": {
-      "move_x": {
-        "label": "Move X",
-        "kind": {
-          "type": "axis1d",
-          "negative": [
-            "a",
-            "arrow_left"
-          ],
-          "positive": [
-            "d",
-            "arrow_right"
-          ],
-          "gamepad": "left_x"
-        }
-      },
-      "jump": {
-        "label": "Jump",
-        "kind": {
-          "type": "button",
-          "keys": [
-            "space"
-          ],
-          "gamepad_buttons": [
-            "south"
-          ]
-        }
-      },
-      "drop": {
-        "label": "Drop",
-        "kind": {
-          "type": "button",
-          "keys": [
-            "s",
-            "arrow_down"
-          ]
-        }
-      }
-    },
     "gameplay_camera": "camera-camera"
   }
 }

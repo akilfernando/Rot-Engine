@@ -1,5 +1,5 @@
 //! 2D actions and control sets defined through MCP alone, on the editor's
-//! shared history, saved and reopened.
+//! shared history, saved to the project and reopened.
 use super::super::ComponentWorkspace;
 use rot_scene::component_scene::{ComponentScene, ComponentSession};
 use rot_scene::input::ActionKind;
@@ -16,6 +16,11 @@ fn open(directory: &tempfile::TempDir) -> (std::path::PathBuf, ComponentWorkspac
     }
     let editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
     (path, editor)
+}
+
+/// Input Actions are saved in the project's settings file (P5B-194).
+fn project_file(scene: &std::path::Path) -> std::path::PathBuf {
+    scene.with_file_name(rot_scene::input::PROJECT_SETTINGS_FILE)
 }
 
 #[test]
@@ -47,14 +52,14 @@ fn mcp_alone_defines_a_2d_action_that_saves_and_reopens() {
     assert!(editor.save());
     let (_, reopened) = open(&directory);
     assert!(matches!(
-        reopened.session.scene().actions["move"].kind,
+        reopened.input_action_map["move"].kind,
         ActionKind::Axis2d {
             mouse: true,
             stick: Some(rot_scene::input::GamepadStick::Left),
             ..
         }
     ));
-    assert!(std::fs::read_to_string(path)
+    assert!(std::fs::read_to_string(project_file(&path))
         .unwrap()
         .contains("\"axis2d\""));
 }
@@ -89,10 +94,12 @@ fn mcp_alone_puts_actions_in_a_control_set_that_saves_and_reopens() {
     assert_eq!(bad["error"]["code"], "invalid_arguments", "{bad}");
     assert!(editor.save());
     let (_, reopened) = open(&directory);
-    let actions = &reopened.session.scene().actions;
+    let actions = &reopened.input_action_map;
     assert_eq!(actions["move"].set.as_deref(), Some("walk"));
     assert_eq!(actions["confirm"].set.as_deref(), Some("menu"));
-    assert!(std::fs::read_to_string(path).unwrap().contains("\"set\""));
+    assert!(std::fs::read_to_string(project_file(&path))
+        .unwrap()
+        .contains("\"set\""));
 }
 
 #[test]
@@ -136,10 +143,10 @@ fn mcp_alone_sets_a_hold_and_processors_that_save_reopen_and_undo() {
         "{bad}"
     );
     assert!(editor.save());
-    let text = std::fs::read_to_string(&path).unwrap();
+    let text = std::fs::read_to_string(project_file(&path)).unwrap();
     assert!(text.contains("\"interaction\"") && text.contains("\"processors\""));
     let (_, mut reopened) = open(&directory);
-    let actions = &reopened.session.scene().actions;
+    let actions = &reopened.input_action_map;
     assert_eq!(
         actions["charge"].interaction.map(|value| value.seconds),
         Some(0.5)
@@ -152,9 +159,7 @@ fn mcp_alone_sets_a_hold_and_processors_that_save_reopen_and_undo() {
         &json!({"expected_session_token":"session","expected_revision":"2"}),
     );
     assert_eq!(undo["ok"], true, "{undo}");
-    assert!(!editor.session.scene().actions.contains_key("look"));
-    assert!(editor.session.scene().actions["charge"]
-        .interaction
-        .is_some());
+    assert!(!editor.input_action_map.contains_key("look"));
+    assert!(editor.input_action_map["charge"].interaction.is_some());
     let _ = &mut reopened;
 }

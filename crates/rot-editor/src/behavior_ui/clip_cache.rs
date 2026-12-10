@@ -128,7 +128,7 @@ mod tests {
                 runtime
                     .reset_source(
                         &ctx,
-                        RuntimeSource::Components(&session, None),
+                        RuntimeSource::Components(&session, None, &Default::default()),
                         run,
                         Some(assets),
                     )

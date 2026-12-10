@@ -42,9 +42,11 @@ fn scenes_with_particles_save_the_same_bytes_as_before() {
     assert_eq!(prints, SAVED, "{prints:#018x?}");
 }
 
+/// The three levels were re-recorded when their Input Actions moved to the
+/// project (P5B-194); nothing else in them changed.
 const SAVED: [u64; 4] = [
     0xa339c0f1208c6646,
-    0xca2ebffefb034139,
-    0xb66dcb41f9345646,
-    0xcdfdcfb64fc7798b,
+    0x7d0e21b33e30d1d8,
+    0x088472ef0e8e357d,
+    0xe9f593934a26bd06,
 ];

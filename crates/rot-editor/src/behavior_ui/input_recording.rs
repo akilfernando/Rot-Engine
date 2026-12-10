@@ -97,7 +97,7 @@ impl RuntimeUi {
         else {
             unreachable!()
         };
-        let eligible = matches!(source, RuntimeSource::Components(session, _) if
+        let eligible = matches!(source, RuntimeSource::Components(session, ..) if
             session.path() == Some(arm.path.as_path()) && !session.is_dirty())
             && source.revision() == arm.revision
             && assets.map(rot_assets::AssetStore::revision) == arm.assets;

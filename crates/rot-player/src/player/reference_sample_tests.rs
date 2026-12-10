@@ -42,8 +42,7 @@ fn play_with(folder: &str, scene: &str, configure: impl FnOnce(&mut PlayerApp)) 
     let example = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/content")
         .join(folder);
-    let mut scene =
-        ComponentScene::read_json(fs::File::open(example.join(scene)).unwrap()).unwrap();
+    let mut scene = ComponentScene::read_project_scene(&example.join(scene)).unwrap();
     let mut app = if example.join("Assets").is_dir() {
         let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
         fs::create_dir_all(&tmp).unwrap();
@@ -687,10 +686,8 @@ fn root_motion_directions_sample_blends_on_two_parameters_with_breathing_added()
     // Leaning forward at (0, 1) and back at (0, -1) differ; the hips, outside
     // the Breathe mask, never take Breathe's 0.2 m rise.
     let torso = |sample: &[rot_scene::Transform]| {
-        let scene = ComponentScene::read_json(
-            fs::File::open(example.join("directions.scene.json")).unwrap(),
-        )
-        .unwrap();
+        let scene =
+            ComponentScene::read_project_scene(&example.join("directions.scene.json")).unwrap();
         let at = |id: &str| scene.objects.iter().position(|o| o.id == id).unwrap();
         (
             sample[at("walker-rig-torso")].rotation[0],

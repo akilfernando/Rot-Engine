@@ -1,0 +1,19 @@
+{
+  "actions": {
+    "move_x": {
+      "label": "Move Sideways",
+      "kind": {
+        "type": "axis1d",
+        "negative": [
+          "a",
+          "arrow_left"
+        ],
+        "positive": [
+          "d",
+          "arrow_right"
+        ],
+        "gamepad": "left_x"
+      }
+    }
+  }
+}
