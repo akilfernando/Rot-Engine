@@ -20,9 +20,7 @@ fn decals_sample_draws_its_arrows_and_scorch_with_their_textures() {
     }
     let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
     assert!(issues.is_empty(), "{issues:?}");
-    let scene =
-        ComponentScene::read_json(fs::File::open(example.join("decals.scene.json")).unwrap())
-            .unwrap();
+    let scene = ComponentScene::read_project_scene(&example.join("decals.scene.json")).unwrap();
     let decals: Vec<(String, Decal)> = scene
         .objects
         .iter()

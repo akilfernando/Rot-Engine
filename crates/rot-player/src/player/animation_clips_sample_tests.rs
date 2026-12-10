@@ -30,9 +30,7 @@ fn baked() -> (tempfile::TempDir, rot_assets::AssetStore, ComponentScene) {
     copy_dir(&example.join("Assets"), &temp.path().join("Assets"));
     let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
     assert!(issues.is_empty(), "{issues:?}");
-    let mut scene =
-        ComponentScene::read_json(fs::File::open(example.join("clips.scene.json")).unwrap())
-            .unwrap();
+    let mut scene = ComponentScene::read_project_scene(&example.join("clips.scene.json")).unwrap();
     let sources = scene
         .script_asset_ids()
         .into_iter()

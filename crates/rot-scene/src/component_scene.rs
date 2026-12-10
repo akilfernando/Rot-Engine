@@ -1874,7 +1874,9 @@ impl ComponentScene {
                 || path.display().to_string(),
                 |name| name.to_string_lossy().into_owned(),
             );
-            return Err(SceneError::Invalid(crate::input::scene_actions_refusal(&file)));
+            return Err(SceneError::Invalid(crate::input::scene_actions_refusal(
+                &file,
+            )));
         }
         scene.actions = crate::input::read_project_actions(
             path.parent().unwrap_or_else(|| std::path::Path::new(".")),

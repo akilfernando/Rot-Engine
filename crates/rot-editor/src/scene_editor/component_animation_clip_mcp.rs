@@ -405,7 +405,7 @@ mod tests {
     fn save_as_animation_clip_writes_a_timeline_track_to_a_new_clip_file() {
         let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/content/timeline/lift-and-door.scene.json");
-        let scene = ComponentScene::read_json(std::fs::File::open(sample).unwrap()).unwrap();
+        let scene = ComponentScene::read_project_scene(&sample).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("scene.json");
         scene.save_new(&path).unwrap();

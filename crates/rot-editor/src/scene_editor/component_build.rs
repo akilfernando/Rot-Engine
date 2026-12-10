@@ -3137,7 +3137,7 @@ f 1 2 3
             &component.kind,
             Component::Script { binding, source_kind: Some(ScriptSourceKind::Asset), .. }
                 if binding.source_id == "spin" && binding.object_id() == Some("placed-spinner"))));
-        scene.save_new(&path).unwrap();
+        crate::scene_editor::save_scene_in_project(&scene, &path);
         let authored = fs::read_to_string(&path).unwrap();
         assert_eq!(authored.matches("\"movement\"").count(), 1);
         assert!(authored.contains("kinematic_sphere"));
@@ -3182,7 +3182,7 @@ f 1 2 3
             .contains("exact move_and_slide translation"));
         assert_eq!(runtime.tick(), 1);
         assert_eq!(runtime.component_transforms().unwrap()[1], moved);
-        assert_eq!(ComponentScene::open(path).unwrap(), scene);
+        assert_eq!(ComponentScene::read_project_scene(&path).unwrap(), scene);
 
         let mut persistent_kinematic = baked;
         persistent_kinematic

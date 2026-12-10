@@ -1878,8 +1878,7 @@ mod tests {
         let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
         let mut scene =
-            ComponentScene::read_json(fs::File::open(example.join("level-1.scene.json")).unwrap())
-                .unwrap();
+            ComponentScene::read_project_scene(&example.join("level-1.scene.json")).unwrap();
         prepare(&mut scene);
         if !with_markers {
             let machine = scene
@@ -2160,10 +2159,8 @@ mod tests {
         }
         let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
-        let mut scene = ComponentScene::read_json(
-            fs::File::open(example.join("name-entry.scene.json")).unwrap(),
-        )
-        .unwrap();
+        let mut scene =
+            ComponentScene::read_project_scene(&example.join("name-entry.scene.json")).unwrap();
         let sources = scene
             .script_asset_ids()
             .into_iter()
@@ -2254,8 +2251,7 @@ mod tests {
         let (assets, issues) = rot_assets::AssetStore::open_project(project).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
         let mut scene =
-            ComponentScene::read_json(fs::File::open(example.join("menu.scene.json")).unwrap())
-                .unwrap();
+            ComponentScene::read_project_scene(&example.join("menu.scene.json")).unwrap();
         let sources = scene
             .script_asset_ids()
             .into_iter()
@@ -2596,10 +2592,8 @@ mod tests {
         use rot_scene::input::{GamepadAxis, GamepadEvent};
         let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/content/chase-camera");
-        let mut scene = ComponentScene::read_json(
-            std::fs::File::open(example.join("cart-course.scene.json")).unwrap(),
-        )
-        .unwrap();
+        let mut scene =
+            ComponentScene::read_project_scene(&example.join("cart-course.scene.json")).unwrap();
         let id = "chase-cursor-lock".to_owned();
         let file = ScriptFile {
             asset_id: id.clone(),
@@ -2762,8 +2756,7 @@ mod tests {
         let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
         let mut scene =
-            ComponentScene::read_json(fs::File::open(example.join("options.scene.json")).unwrap())
-                .unwrap();
+            ComponentScene::read_project_scene(&example.join("options.scene.json")).unwrap();
         let sources = scene
             .script_asset_ids()
             .into_iter()
@@ -2853,8 +2846,7 @@ mod tests {
         let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
         let mut scene =
-            ComponentScene::read_json(fs::File::open(example.join("options.scene.json")).unwrap())
-                .unwrap();
+            ComponentScene::read_project_scene(&example.join("options.scene.json")).unwrap();
         let sources = scene
             .script_asset_ids()
             .into_iter()
@@ -2991,10 +2983,8 @@ mod tests {
         }
         let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
-        let mut scene = ComponentScene::read_json(
-            fs::File::open(example.join("save-list.scene.json")).unwrap(),
-        )
-        .unwrap();
+        let mut scene =
+            ComponentScene::read_project_scene(&example.join("save-list.scene.json")).unwrap();
         let sources = scene
             .script_asset_ids()
             .into_iter()
@@ -3116,12 +3106,11 @@ mod tests {
 
     #[test]
     fn collision_sample_keeps_its_sparks_above_the_floor() {
-        use std::{fs, path::Path};
+        use std::path::Path;
         let example =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/particle-collision");
         let scene =
-            ComponentScene::read_json(fs::File::open(example.join("fountain.scene.json")).unwrap())
-                .unwrap();
+            ComponentScene::read_project_scene(&example.join("fountain.scene.json")).unwrap();
         let dt = rot_behavior::DEFAULT_FIXED_TICK;
         let app = PlayerApp::from_component_scene(
             "Fountain".into(),
@@ -3162,12 +3151,11 @@ mod tests {
 
     #[test]
     fn brazier_sample_plays_its_flame_sheet_and_spins_trailed_sparks() {
-        use std::{collections::BTreeSet, fs, path::Path};
+        use std::{collections::BTreeSet, path::Path};
         let example =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/particle-collision");
         let scene =
-            ComponentScene::read_json(fs::File::open(example.join("brazier.scene.json")).unwrap())
-                .unwrap();
+            ComponentScene::read_project_scene(&example.join("brazier.scene.json")).unwrap();
         let dt = rot_behavior::DEFAULT_FIXED_TICK;
         let run = || {
             let app = PlayerApp::from_component_scene(
@@ -3224,13 +3212,11 @@ mod tests {
 
     #[test]
     fn fireworks_sample_bursts_after_the_rockets_lifetime_and_repeats() {
-        use std::{fs, path::Path};
+        use std::path::Path;
         let example =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/particle-collision");
-        let scene = ComponentScene::read_json(
-            fs::File::open(example.join("fireworks.scene.json")).unwrap(),
-        )
-        .unwrap();
+        let scene =
+            ComponentScene::read_project_scene(&example.join("fireworks.scene.json")).unwrap();
         let dt = rot_behavior::DEFAULT_FIXED_TICK;
         // Each tick: how many rocket, burst and smoke particles are drawn,
         // and every particle drawn.
@@ -3283,12 +3269,10 @@ mod tests {
     #[test]
     fn layout_sample_stacks_its_menu_and_its_icons() {
         use rot_scene::game_ui::UiRect;
-        use std::{fs, path::Path};
+        use std::path::Path;
         let example =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/ui-layout");
-        let scene =
-            ComponentScene::read_json(fs::File::open(example.join("menu.scene.json")).unwrap())
-                .unwrap();
+        let scene = ComponentScene::read_project_scene(&example.join("menu.scene.json")).unwrap();
         let dt = rot_behavior::DEFAULT_FIXED_TICK;
         let app = PlayerApp::from_component_scene(
             "Layout".into(),
@@ -3379,10 +3363,9 @@ mod tests {
         }
         let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
-        let mut scene = ComponentScene::read_json(
-            fs::File::open(example.join("wheel-and-piston.scene.json")).unwrap(),
-        )
-        .unwrap();
+        let mut scene =
+            ComponentScene::read_project_scene(&example.join("wheel-and-piston.scene.json"))
+                .unwrap();
         let sources = scene
             .script_asset_ids()
             .into_iter()
@@ -3489,8 +3472,7 @@ mod tests {
             north * (1.0 - fz) + south * fz
         };
         let mut scene =
-            ComponentScene::read_json(fs::File::open(example.join("hills.scene.json")).unwrap())
-                .unwrap();
+            ComponentScene::read_project_scene(&example.join("hills.scene.json")).unwrap();
         // Rock (layer 2) repeats at a quarter of the ground's Tiling.
         let ground_material = &scene.materials["ground"];
         assert_eq!(
@@ -3582,8 +3564,7 @@ mod tests {
         let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
         let mut scene =
-            ComponentScene::read_json(fs::File::open(example.join("patrol.scene.json")).unwrap())
-                .unwrap();
+            ComponentScene::read_project_scene(&example.join("patrol.scene.json")).unwrap();
         let sources = scene
             .script_asset_ids()
             .into_iter()
@@ -3993,8 +3974,7 @@ mod tests {
         let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rot-platformer");
         let physics = canopy_physics(&example);
         let mut title =
-            ComponentScene::read_json(fs::File::open(example.join("title.scene.json")).unwrap())
-                .unwrap();
+            ComponentScene::read_project_scene(&example.join("title.scene.json")).unwrap();
         let script = |id: &str, path: &str| ScriptFile {
             asset_id: id.into(),
             path: path.into(),

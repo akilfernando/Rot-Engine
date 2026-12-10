@@ -50,9 +50,7 @@ pub fn read_project_actions(directory: &Path) -> Result<ActionMap, String> {
     let path = directory.join(PROJECT_SETTINGS_FILE);
     let file = match std::fs::File::open(&path) {
         Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(ActionMap::new())
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(ActionMap::new()),
         Err(error) => return Err(format!("{PROJECT_SETTINGS_FILE}: {error}")),
     };
     let mut bytes = Vec::new();

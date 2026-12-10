@@ -1081,12 +1081,9 @@ impl ComponentWorkspace {
                 .map_err(|_| Text::PlayChecksNoProject.plain().to_owned())
         });
         let actions = self.input_action_map.clone();
-        host.show(
-            ctx,
-            session.path(),
-            &actions,
-            |needs_assets| self.check_snapshot(needs_assets),
-        );
+        host.show(ctx, session.path(), &actions, |needs_assets| {
+            self.check_snapshot(needs_assets)
+        });
         self.play_checks = host;
     }
 }
@@ -2907,7 +2904,7 @@ mod tests {
             action_id: "open-gate".into(),
         };
         let path = root.path().join("gate.scene.json");
-        scene.save_new(&path).unwrap();
+        crate::scene_editor::save_scene_in_project(&scene, &path);
         let mut editor =
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
 
@@ -2968,7 +2965,10 @@ mod tests {
             )]));
         }
         let (session, _) = editor.play_check_workspace();
-        assert_eq!(session.scene(), &scene);
+        // The scene's actions were saved to the project, not the scene.
+        let mut saved = scene.clone();
+        saved.actions.clear();
+        assert_eq!(session.scene(), &saved);
         assert!(!session.is_dirty());
     }
 
@@ -3182,10 +3182,11 @@ mod tests {
                 },
             },
         });
-        scene.actions = serde_json::from_value(json!({
+        let actions: rot_scene::input::ActionMap = serde_json::from_value(json!({
             "drive":{"kind":{"type":"axis1d","negative":["a"],"positive":["d"]}}
         }))
         .unwrap();
+        rot_scene::input::write_project_actions(root.path(), &actions).unwrap();
         scene.save_new(&path).unwrap();
         let mut session = ComponentSession::open(&path).unwrap();
         let snapshot = |session: &ComponentSession, store: &rot_assets::AssetStore| Snapshot {
@@ -3243,6 +3244,22 @@ mod tests {
         assert_eq!(report.completed_tick, 30);
         assert_eq!(session.revision(), initial_revision);
         assert_eq!(std::fs::read(&path).unwrap(), initial_doc);
+
+        // Any change to the project's Input Actions makes the check stale
+        // and names the input map (P5B-194); putting it back clears it.
+        let mut rebound = actions.clone();
+        rebound.get_mut("drive").unwrap().label = Some("Drive".into());
+        rot_scene::input::write_project_actions(root.path(), &rebound).unwrap();
+        let Completion::Refused { status, diagnostic } = run(&session, &store, Work::Run) else {
+            panic!("expected a stale check");
+        };
+        assert_eq!(status, "stale");
+        assert!(diagnostic.contains("input map"), "{diagnostic}");
+        rot_scene::input::write_project_actions(root.path(), &actions).unwrap();
+        assert!(matches!(
+            run(&session, &store, Work::Run),
+            Completion::Ran(report) if report.status == check::Status::Passed
+        ));
 
         write_lua(2);
         assert!(matches!(

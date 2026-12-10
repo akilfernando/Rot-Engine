@@ -22,9 +22,7 @@ fn terrain_sample() -> (rot_app::Runtime<PlayerApp>, Transform, Water) {
     }
     let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
     assert!(issues.is_empty(), "{issues:?}");
-    let mut scene =
-        ComponentScene::read_json(fs::File::open(example.join("hills.scene.json")).unwrap())
-            .unwrap();
+    let mut scene = ComponentScene::read_project_scene(&example.join("hills.scene.json")).unwrap();
     let (pond, water) = scene
         .objects
         .iter()

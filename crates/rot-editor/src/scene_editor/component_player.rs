@@ -50,9 +50,8 @@ pub(super) fn publish_history(
             .map_err(SceneError::Invalid)?;
         return Ok(HistoryChange::Other);
     }
-    if let Ok(before) = serde_json::from_slice::<
-        super::component_input_actions::InputActionsProfile,
-    >(&edit.before)
+    if let Ok(before) =
+        serde_json::from_slice::<super::component_input_actions::InputActionsProfile>(&edit.before)
     {
         let after: super::component_input_actions::InputActionsProfile =
             serde_json::from_slice(&edit.after)

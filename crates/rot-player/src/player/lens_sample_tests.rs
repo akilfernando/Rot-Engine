@@ -2,13 +2,13 @@
 //! the frame the renderer draws.
 use super::PlayerApp;
 use rot_scene::component_scene::ComponentScene;
-use std::{fs, path::Path};
+use std::path::Path;
 
 #[test]
 fn lens_sample_draws_with_depth_of_field_and_auto_exposure() {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/lens/lens.scene.json");
-    let scene = ComponentScene::read_json(fs::File::open(path).unwrap()).unwrap();
+    let scene = ComponentScene::read_project_scene(&path).unwrap();
     let post = scene
         .post_process
         .clone()

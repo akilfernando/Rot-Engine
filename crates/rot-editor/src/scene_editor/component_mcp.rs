@@ -5855,16 +5855,18 @@ mod tests {
     fn f11_binding_warnings_preserve_and_repair_saved_button_and_axis_definitions() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("keys.scene");
-        let mut scene =
+        let scene =
             ComponentScene::from_legacy(&Session::new(Scene::empty("keys")).unwrap()).unwrap();
         let button = json!({"kind":{"type":"button","keys":["f11","f12"]}});
         let axis = json!({"kind":{"type":"axis1d","negative":["a"],"positive":["f11"]}});
+        let mut actions = rot_scene::input::ActionMap::new();
         for (id, definition) in [("button", &button), ("axis", &axis)] {
-            scene.actions.insert(
+            actions.insert(
                 id.into(),
                 serde_json::from_value(definition.clone()).unwrap(),
             );
         }
+        rot_scene::input::write_project_actions(directory.path(), &actions).unwrap();
         scene.save_new(&path).unwrap();
         let mut editor =
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
@@ -5894,7 +5896,7 @@ mod tests {
             // Reopen to exercise existing storage and restore the local revision.
             assert!(editor.save());
             editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
-            assert_eq!(editor.session.scene().actions, scene.actions);
+            assert_eq!(editor.input_action_map, actions);
         }
         let repaired = cmd(
             &mut editor,
@@ -5951,23 +5953,28 @@ mod tests {
         );
         let removed = command(&mut editor, "behavior_action_remove", exact("1"));
         assert_eq!(removed["result"]["revision"], "2", "{removed}");
-        assert_eq!(
-            command(&mut editor, "behavior_action_set", edit("2", "a", "l"))["error"]["code"],
-            "invalid_arguments"
-        );
+        // A removed ID can be used again; the project map holds no reserve.
+        let recreated = command(&mut editor, "behavior_action_set", edit("2", "a", "l"));
+        assert_eq!(recreated["result"]["changed"], true, "{recreated}");
         editor.command(Action::Undo);
-        assert_eq!(
-            command(&mut editor, "behavior_action", exact("3"))["result"]["definition"],
-            edit("3", "a", "d")["definition"]
-        );
+        assert!(editor.input_action_map.is_empty());
+        editor.command(Action::Undo);
+        let first: rot_scene::input::ActionDefinition =
+            serde_json::from_value(edit("0", "a", "d")["definition"].clone()).unwrap();
+        assert_eq!(editor.input_action_map["move"], first);
         editor.command(Action::Redo);
-        assert!(editor.session.scene().actions.is_empty());
+        assert!(editor.input_action_map.is_empty());
         editor.command(Action::Undo);
         assert!(editor.save());
         assert_eq!(
-            ComponentSession::open(&path).unwrap().scene().actions,
-            editor.session.scene().actions
+            rot_scene::input::read_project_actions(directory.path()).unwrap(),
+            editor.input_action_map
         );
+        assert!(ComponentSession::open(&path)
+            .unwrap()
+            .scene()
+            .actions
+            .is_empty());
     }
 
     #[test]

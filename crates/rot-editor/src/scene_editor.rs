@@ -1156,6 +1156,21 @@ fn copy_canopy_sample(source: &std::path::Path, target: &std::path::Path) -> std
     Ok(())
 }
 
+/// Save a test scene as a project scene: its `actions` go to the folder's
+/// `.rot-project.json` and the scene file is written without them.
+#[cfg(test)]
+fn save_scene_in_project(
+    scene: &rot_scene::component_scene::ComponentScene,
+    path: &std::path::Path,
+) {
+    if !scene.actions.is_empty() {
+        rot_scene::input::write_project_actions(path.parent().unwrap(), &scene.actions).unwrap();
+    }
+    let mut scene = scene.clone();
+    scene.actions.clear();
+    scene.save_new(path).unwrap();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

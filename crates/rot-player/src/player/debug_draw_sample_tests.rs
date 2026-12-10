@@ -22,8 +22,7 @@ fn start(debug_draw: bool) -> rot_app::Runtime<PlayerApp> {
     let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
     assert!(issues.is_empty(), "{issues:?}");
     let mut scene =
-        ComponentScene::read_json(fs::File::open(example.join("scanner.scene.json")).unwrap())
-            .unwrap();
+        ComponentScene::read_project_scene(&example.join("scanner.scene.json")).unwrap();
     let sources = scene
         .script_asset_ids()
         .into_iter()

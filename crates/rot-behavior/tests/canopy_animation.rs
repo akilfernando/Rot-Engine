@@ -21,9 +21,7 @@ fn canopy_runner_clips_keep_relaxed_idle_and_alternating_stride() {
     let clips = decode_clips(exported.clips()).unwrap();
 
     // Sample the same hierarchy, skin and target mapping the game uses.
-    let mut rig =
-        ComponentScene::read_json(fs::File::open(project.join("level-1.scene.json")).unwrap())
-            .unwrap();
+    let mut rig = ComponentScene::read_project_scene(&project.join("level-1.scene.json")).unwrap();
     rig.objects
         .retain(|object| object.id.starts_with("runner-rig"));
     rig.prefabs.clear();

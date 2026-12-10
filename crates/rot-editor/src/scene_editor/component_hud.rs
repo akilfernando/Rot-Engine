@@ -710,7 +710,9 @@ impl ComponentWorkspace {
                     .find(|previous| previous.id == label.id)
             });
             if previous.and_then(|row| row.source.action_id()) != label.source.action_id() {
-                label.source.validate_action_target(&self.input_action_map)?;
+                label
+                    .source
+                    .validate_action_target(&self.input_action_map)?;
             }
         }
         Ok(())

@@ -579,9 +579,10 @@ impl ComponentSession {
         };
         let scene = ComponentScene::read_json(&mut input)?;
         if !scene.actions.is_empty() {
-            let file = path
-                .file_name()
-                .map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+            let file = path.file_name().map_or_else(
+                || path.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            );
             return Err(SceneError::Invalid(input::scene_actions_refusal(&file)));
         }
         let bytes = input.file.stream_position()?;

@@ -2975,25 +2975,17 @@ mod tests {
             .remove_physics_layer(&physics, 31, |_, publish| publish())
             .unwrap();
         let refreshed_after_removal = refreshed.refresh_route_inputs(&removed).unwrap().unwrap();
-        assert!(refreshed_after_removal
-            .load_transition()
-            .unwrap()
-            .is_some());
+        assert!(refreshed_after_removal.load_transition().unwrap().is_some());
         refreshed_after_removal
             .replace_physics_settings(&removed, physics.clone())
             .unwrap();
         let refreshed_after_undo = refreshed.refresh_route_inputs(&physics).unwrap().unwrap();
-        assert!(refreshed_after_undo
-            .load_transition()
-            .unwrap()
-            .is_some());
+        assert!(refreshed_after_undo.load_transition().unwrap().is_some());
 
         fs::remove_file(&target_path).unwrap();
         assert!(configured.refresh_route_inputs(&physics).is_err());
         symlink(&source_path, &target_path).unwrap();
-        assert!(refreshed_after_undo
-            .load_transition()
-            .is_err());
+        assert!(refreshed_after_undo.load_transition().is_err());
         fs::remove_file(&source_path).unwrap();
         let (_, file, result) = project
             .observe()

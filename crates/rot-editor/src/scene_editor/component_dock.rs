@@ -2607,7 +2607,7 @@ mod tests {
         pub(super) fn editor_with(&self, scene: ComponentScene) -> ComponentWorkspace {
             let path = self.dir.path().join("scene.scene.json");
             let _ = std::fs::remove_file(&path);
-            scene.save_new(&path).unwrap();
+            crate::scene_editor::save_scene_in_project(&scene, &path);
             let mut editor =
                 ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
             editor.adopt_workspace(Workspace::at_for_test(self.state()));
