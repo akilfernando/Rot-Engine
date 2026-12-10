@@ -78,6 +78,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-COMPONENT-REFERENCE](briefs/P5B-AI-COMPONENT-REFERENCE.md) | Look up the fields for a single component type | in progress — Sol, 2026-12-10 |
 
 ### Authoring guidance rollout
 
