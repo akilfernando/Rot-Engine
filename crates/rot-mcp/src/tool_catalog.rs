@@ -375,7 +375,7 @@ pub(super) fn handle(
             }
             json!({"ok":true,"result":{
                 "name":name,"description":tool_description(name),"inputSchema":schema,
-                "annotations":tool["annotations"]
+                "annotations":tool["annotations"],"advertised":advertised(name)
             }})
         }
         Some("call")
@@ -580,6 +580,7 @@ mod tests {
             )
         };
         let primitive = describe("scene_create");
+        assert_eq!(primitive["result"]["advertised"], true);
         let schema = &primitive["result"]["inputSchema"];
         assert_eq!(schema["required"], json!(["object_id", "name"]));
         assert!(schema["properties"]["primitive"]["enum"]
@@ -1051,6 +1052,7 @@ mod tests {
             &mut local,
         );
         assert_eq!(description["result"]["inputSchema"]["required"], json!([]));
+        assert_eq!(description["result"]["advertised"], false);
         let primitive = invoke(
             &mut server,
             "rot_tools",
