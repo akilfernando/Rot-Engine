@@ -36,6 +36,8 @@ impl SavedSceneKey {
 pub(super) struct SavedConversation {
     provider: Option<Provider>,
     draft: String,
+    #[serde(skip)]
+    asset_attachment: Option<String>,
     recent: VecDeque<SavedTurn>,
 }
 
@@ -82,7 +84,9 @@ impl SavedTurn {
 
 impl AgentPanel {
     pub(in crate::scene_editor) fn has_scene_conversations(&self) -> bool {
-        !self.scene_conversations.is_empty() || self.has_current_conversation()
+        !self.scene_conversations.is_empty()
+            || self.has_current_conversation()
+            || self.asset_attachment.is_some()
     }
 
     fn has_current_conversation(&self) -> bool {
@@ -98,6 +102,7 @@ impl AgentPanel {
 
     fn restore_conversation(&mut self, saved: SavedConversation) {
         self.selected_provider = saved.provider;
+        self.asset_attachment = saved.asset_attachment;
         self.draft = saved.draft;
         self.recent = saved.recent.into_iter().map(SavedTurn::restore).collect();
         self.conversation_state.keep_in_memory = true;
@@ -124,9 +129,17 @@ impl AgentPanel {
             observed.conversation
         });
         match conversation {
-            Ok(Some(saved)) if !self.has_current_conversation() => self.restore_conversation(saved),
-            Ok(_) => {}
+            Ok(Some(saved)) => self.restore_observed_conversation(saved),
+            Ok(None) => {}
             Err(error) => self.conversation_state.feedback = Some(Err(error)),
+        }
+    }
+
+    fn restore_observed_conversation(&mut self, mut saved: SavedConversation) {
+        if !self.has_current_conversation() {
+            // A creator can attach an asset before first opening this saved chat.
+            saved.asset_attachment = self.asset_attachment.take();
+            self.restore_conversation(saved);
         }
     }
 
@@ -161,6 +174,7 @@ impl AgentPanel {
                 let saved = SavedConversation {
                     provider: self.selected_provider,
                     draft: self.draft.clone(),
+                    asset_attachment: None,
                     recent: self
                         .recent
                         .iter()
@@ -197,7 +211,8 @@ impl AgentPanel {
         leaving: Option<SavedSceneKey>,
         arriving: SavedSceneKey,
     ) -> Self {
-        let leaving = leaving.filter(|_| self.has_current_conversation());
+        let leaving =
+            leaving.filter(|_| self.has_current_conversation() || self.asset_attachment.is_some());
         // Dropping Running cancels supervision of the old document's provider.
         let interrupted = self.active.take().map(|Active { turn, .. }| SavedTurn {
             provider: turn.provider,
@@ -223,6 +238,7 @@ impl AgentPanel {
             let saved = SavedConversation {
                 provider: self.selected_provider,
                 draft: mem::take(&mut self.draft),
+                asset_attachment: self.asset_attachment.take(),
                 recent,
             };
             scene_conversations.retain(|(key, _)| key.file != leaving.file);
@@ -293,10 +309,34 @@ mod tests {
                 events,
                 ..Default::default()
             },
-            |ui| panel.show(ui, Document::Scene("Room"), None, true, true),
+            |ui| panel.show(ui, Document::Scene("Room"), None, None, true, true),
         );
         output.textures_delta.clear();
         output.shapes
+    }
+
+    #[test]
+    fn asset_attachment_follows_its_in_memory_scene_conversation() {
+        let lift = || key("lift.scene.json", "lift", 1);
+        let river = || key("river.scene.json", "river", 1);
+        let mut panel = AgentPanel::default();
+        assert!(panel.attach_asset("gate-latch".into()));
+        assert!(panel.has_scene_conversations());
+        let mut sibling = panel.for_sibling_scene(Some(lift()), river());
+        assert!(sibling.attached_asset_id().is_none());
+        let restored = sibling.for_sibling_scene(Some(river()), lift());
+        assert_eq!(restored.attached_asset_id(), Some("gate-latch"));
+
+        let saved = SavedConversation {
+            provider: None,
+            draft: "Review the scene".into(),
+            asset_attachment: restored.asset_attachment,
+            recent: VecDeque::new(),
+        };
+        let disk = serde_json::to_value(&saved).unwrap();
+        assert!(disk.get("asset_attachment").is_none());
+        let restored: SavedConversation = serde_json::from_value(disk).unwrap();
+        assert!(restored.asset_attachment.is_none());
     }
 
     #[test]
@@ -307,6 +347,7 @@ mod tests {
         panel.restore_conversation(SavedConversation {
             provider: None,
             draft: "Draft checkpoint".into(),
+            asset_attachment: None,
             recent: VecDeque::new(),
         });
         panel.draft.clear();
@@ -359,6 +400,7 @@ mod tests {
             request: Some(Request::Send {
                 provider: Provider::ClaudeCode,
                 prompt: "Queued send".into(),
+                asset: None,
             }),
             ..Default::default()
         };
@@ -450,7 +492,7 @@ mod tests {
         };
         assert_eq!(captures(&panel), ["Capture the fade"]);
         assert!(!panel
-            .context(Document::Scene("Lift.rot"), None)
+            .context(Document::Scene("Lift.rot"), None, None)
             .contains("image_base64"));
 
         let mut panel = panel.for_sibling_scene(Some(lift()), river());
@@ -604,7 +646,7 @@ mod tests {
         assert!(restored.recent[0].game_capture.is_none());
         assert!(
             restored
-                .context(Document::Scene("Lift.rot"), None)
+                .context(Document::Scene("Lift.rot"), None, None)
                 .contains(
                     r#""recent":[{"request":"Make room for the new lift","status":"stopped"}]"#,
                 )

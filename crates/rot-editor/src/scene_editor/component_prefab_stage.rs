@@ -53,6 +53,11 @@ impl ComponentWorkspace {
                 } else {
                     self.can_open_prefab_stage()
                 },
+            #[cfg(target_os = "linux")]
+            attach_agent_shortcut: (!blocked
+                && self.assets.is_some()
+                && self.agent_panel.active_app().is_none())
+            .then(|| self.workspace.shortcut_hint(Action::AttachAssetToAgent)),
         }
     }
 
@@ -228,6 +233,8 @@ impl ComponentWorkspace {
 
     fn reset_prefab_document_views(&mut self) {
         self.document_epoch = self.document_epoch.wrapping_add(1);
+        #[cfg(target_os = "linux")]
+        self.asset_browser.clear_pending_agent_attachment();
         self.hierarchy_search_index = Default::default();
         self.hierarchy_search_reveal = None;
         self.selection_after_property = None;

@@ -33,6 +33,7 @@ pub(super) const SCRIPT_CREATION_ENTRIES: [(Text, ScriptTemplate); 3] = [
 enum ContextAction {
     File(FileAction),
     Reveal(PathBuf),
+    AttachToAgent(String),
     CreateFolder(PathBuf),
     CreateScript(PathBuf, ScriptTemplate),
     CreateMaterial(PathBuf),
@@ -147,6 +148,8 @@ struct AssetRow {
     /// opens, to choose another parent.
     broken_instance: bool,
     registered: bool,
+    #[cfg(target_os = "linux")]
+    store_entry: bool,
     status: AssetStatus,
     diagnostic: Option<Arc<str>>,
     last_good_available: bool,
@@ -179,6 +182,8 @@ impl AssetRow {
             model: false,
             broken_instance: false,
             registered: true,
+            #[cfg(target_os = "linux")]
+            store_entry: false,
             status,
             diagnostic: None,
             last_good_available: false,
@@ -929,6 +934,10 @@ impl Browser {
                 AssetKind::Script => Text::ComponentScript.plain(),
             };
             let mut row = AssetRow::new(&info.id, &info.source, kind, info.status.clone());
+            #[cfg(target_os = "linux")]
+            {
+                row.store_entry = true;
+            }
             row.thumbnail = Recipe::asset(assets, info);
             row.diagnostic = info.diagnostic.as_deref().map(diagnostic);
             row.settings = match (info.mesh_normal_policy, info.texture_role) {
@@ -1643,7 +1652,24 @@ impl Browser {
                                         ui.close();
                                     }
                                     #[cfg(target_os = "linux")]
-                                    if let Some(action) = file_actions(ui, row) {
+                                    if row.store_entry
+                                        && ui
+                                            .add_enabled(
+                                                actions.attach_agent_shortcut.is_some(),
+                                                egui::Button::new(Text::AgentAttachAsset.plain())
+                                                    .shortcut_text(
+                                                        actions
+                                                            .attach_agent_shortcut
+                                                            .as_deref()
+                                                            .unwrap_or_default(),
+                                                    ),
+                                            )
+                                            .clicked()
+                                    {
+                                        self.context_action =
+                                            Some(ContextAction::AttachToAgent(row.id.clone()));
+                                        ui.close();
+                                    } else if let Some(action) = file_actions(ui, row) {
                                         self.context_action = Some(action);
                                     }
                                 });
@@ -1663,6 +1689,19 @@ impl Browser {
 
     pub(super) fn has_thumbnail_demand(&self) -> bool {
         self.thumbnails.has_demand
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn selected_agent_asset(&self) -> Option<&str> {
+        let row = self.rows.get(*self.by_id.get(self.selected.as_ref()?)?)?;
+        row.store_entry.then_some(row.id.as_str())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn clear_pending_agent_attachment(&mut self) {
+        if matches!(self.context_action, Some(ContextAction::AttachToAgent(_))) {
+            self.context_action = None;
+        }
     }
 
     pub(super) fn selected_usage_asset(&self) -> Option<(&str, AssetKind)> {
@@ -1835,6 +1874,8 @@ pub(super) struct BrowserActions {
     pub(super) prefabs: bool,
     /// Placing a prefab, also inside an open prefab.
     pub(super) place_prefabs: bool,
+    #[cfg(target_os = "linux")]
+    pub(super) attach_agent_shortcut: Option<String>,
 }
 
 #[cfg(target_os = "linux")]
@@ -2176,6 +2217,40 @@ impl ComponentWorkspace {
     }
 
     #[cfg(target_os = "linux")]
+    pub(in crate::scene_editor) fn agent_asset_info(
+        &self,
+        id: &str,
+    ) -> Option<&rot_assets::AssetInfo> {
+        self.assets.as_ref()?.asset_info(id)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn can_attach_selected_asset_to_agent(&self) -> bool {
+        !self.authored_edit_pending()
+            && self.agent_panel.active_app().is_none()
+            && self
+                .asset_browser
+                .selected_agent_asset()
+                .is_some_and(|id| self.agent_asset_info(id).is_some())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn attach_asset_to_agent(&mut self, id: Option<String>) {
+        if self.authored_edit_pending() {
+            return;
+        }
+        let Some(id) = id.filter(|id| self.agent_asset_info(id).is_some()) else {
+            self.error = Some(Text::AgentChooseAsset.plain().into());
+            return;
+        };
+        if !self.agent_panel.attach_asset(id) {
+            self.error = Some(Text::AgentPanelAlreadyRunning.plain().into());
+            return;
+        }
+        self.show_pane(super::Pane::Agent, true);
+    }
+
+    #[cfg(target_os = "linux")]
     pub(super) fn asset_context_frame(&mut self, ctx: &egui::Context, blocked: bool) {
         if blocked {
             self.asset_browser.context_action = None;
@@ -2186,6 +2261,10 @@ impl ComponentWorkspace {
             self.submit_asset_action(catalog, action);
         }
         match self.asset_browser.context_action.take() {
+            Some(ContextAction::AttachToAgent(id)) => {
+                self.attach_asset_to_agent(Some(id));
+                ctx.request_repaint();
+            }
             Some(ContextAction::CreateFolder(parent)) => {
                 self.asset_browser.start_file_dialog(FileDialog::Folder {
                     parent,
@@ -2844,6 +2923,8 @@ mod tests {
                             place: false,
                             prefabs: false,
                             place_prefabs: false,
+                            #[cfg(target_os = "linux")]
+                            attach_agent_shortcut: None,
                         },
                     );
                 },
@@ -2894,6 +2975,69 @@ mod tests {
         browser.filter();
         assert_eq!(visible(&browser).len(), 3);
         assert_eq!(browser.selected.as_deref(), Some("nested-script"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn agent_asset_entry_points_keep_the_clicked_id_in_its_document() {
+        use crate::workspace::Action;
+        use rot_scene::component_scene::PrefabSource;
+
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let mut store = rot_assets::AssetStore::open(root).unwrap();
+        for (folder, id) in [("A", "rail-a"), ("B", "rail-b")] {
+            let source = format!("Assets/{folder}/Rail.obj");
+            fs::create_dir_all(root.join("Assets").join(folder)).unwrap();
+            fs::write(root.join(&source), "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+            store.import(id, &source).unwrap();
+        }
+        let path = root.join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let prefab_id = "fixture-prefab";
+        let prefab_source = "Assets/Fixture.prefab";
+        let bytes = PrefabSource::from_selection(&scene, &scene.objects[0].id)
+            .unwrap()
+            .bytes()
+            .unwrap();
+        rot_assets::publish_project_prefab(root, prefab_source, prefab_id, None, Some(&bytes))
+            .unwrap();
+        let prefab = PrefabFile::from_bytes(prefab_id.into(), prefab_source.into(), bytes.into());
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor
+            .asset_browser
+            .refresh(&store, Vec::new(), &[], std::slice::from_ref(&prefab), &[]);
+        editor.assets = Some(store);
+        editor.prefab_files.insert(prefab_id.into(), prefab);
+
+        let ctx = egui::Context::default();
+        editor.asset_browser.selected = Some("rail-a".into());
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent("rail-b".into()));
+        editor.asset_context_frame(&ctx, false);
+        assert_eq!(editor.agent_panel.attached_asset_id(), Some("rail-b"));
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some("rail-a"));
+        assert!(editor.agent_panel_visible());
+
+        editor.command(Action::AttachAssetToAgent);
+        assert_eq!(editor.agent_panel.attached_asset_id(), Some("rail-a"));
+        editor.asset_browser.selected = Some(prefab_id.into());
+        editor.command(Action::AttachAssetToAgent);
+        assert_eq!(editor.agent_panel.attached_asset_id(), Some("rail-a"));
+
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent("rail-b".into()));
+        editor.open_prefab_stage(prefab_id).unwrap();
+        editor.asset_context_frame(&ctx, false);
+        assert_eq!(editor.agent_panel.attached_asset_id(), None);
+
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent("rail-b".into()));
+        editor.leave_prefab_stage().unwrap();
+        editor.asset_context_frame(&ctx, false);
+        assert_eq!(editor.agent_panel.attached_asset_id(), Some("rail-a"));
+        assert!(editor.agent_panel.take_request().is_none());
+        assert_eq!(editor.session.scene(), &scene);
+        assert_eq!(editor.session.revision(), 0);
     }
 
     #[test]
@@ -2995,6 +3139,8 @@ mod tests {
                                 place: false,
                                 prefabs: false,
                                 place_prefabs: false,
+                                #[cfg(target_os = "linux")]
+                                attach_agent_shortcut: None,
                             },
                         )
                         .0;

@@ -143,6 +143,8 @@ pub(super) enum Action {
     ToggleAudioMixer,
     #[cfg(target_os = "linux")]
     ToggleAgent,
+    #[cfg(target_os = "linux")]
+    AttachAssetToAgent,
     ToggleUndoHistory,
     AiConnection,
     PlayChecks,
@@ -197,7 +199,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 141 + cfg!(target_os = "linux") as usize] = [
+    pub const ALL: [Self; 141 + 2 * cfg!(target_os = "linux") as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -302,6 +304,8 @@ impl Action {
         Self::ToggleAudioMixer,
         #[cfg(target_os = "linux")]
         Self::ToggleAgent,
+        #[cfg(target_os = "linux")]
+        Self::AttachAssetToAgent,
         Self::ToggleUndoHistory,
         Self::AiConnection,
         Self::PlayChecks,
@@ -449,6 +453,8 @@ impl Action {
             Self::ToggleAudioMixer => Text::AudioMixerTitle.plain(),
             #[cfg(target_os = "linux")]
             Self::ToggleAgent => Text::AgentPanelTitle.plain(),
+            #[cfg(target_os = "linux")]
+            Self::AttachAssetToAgent => Text::AgentAttachAsset.plain(),
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => Text::LabelAiConnection.plain(),
             Self::PlayChecks => Text::LabelPlayChecks.plain(),
@@ -596,6 +602,8 @@ impl Action {
             Self::ToggleAudioMixer => "Toggle Audio Mixer",
             #[cfg(target_os = "linux")]
             Self::ToggleAgent => "Toggle Agent",
+            #[cfg(target_os = "linux")]
+            Self::AttachAssetToAgent => "Attach Asset to Agent",
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => "AI connection",
             Self::PlayChecks => "Play checks",
@@ -1045,6 +1053,8 @@ impl Default for Preferences {
                         Action::ToggleAudioMixer,
                         #[cfg(target_os = "linux")]
                         Action::ToggleAgent,
+                        #[cfg(target_os = "linux")]
+                        Action::AttachAssetToAgent,
                         Action::ToggleUndoHistory,
                         Action::AiConnection,
                         Action::PlayChecks,
@@ -2182,12 +2192,20 @@ impl Workspace {
                 );
             let palette_from_row =
                 component_hierarchy && !text_focused && binding.action == Action::CommandPalette;
+            #[cfg(target_os = "linux")]
+            let attach_from_control = component_hierarchy
+                && !text_focused
+                && binding.action == Action::AttachAssetToAgent
+                && !egui::Popup::is_any_open(ctx);
+            #[cfg(not(target_os = "linux"))]
+            let attach_from_control = false;
             if widget_focused
                 && !focus_search
                 && !save_variant
                 && !save_from_control
                 && !history_from_control
                 && !palette_from_row
+                && !attach_from_control
                 && !(object_action && object_clipboard)
                 && !matches!(
                     binding.action,
