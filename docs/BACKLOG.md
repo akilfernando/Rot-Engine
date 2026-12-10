@@ -78,6 +78,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-PREFAB-DRAFT](briefs/P5B-AGENT-PREFAB-DRAFT.md) | Start a freshly approved Agent turn in Prefab Mode and return to the scene conversation | in progress — Sol, 2026-12-10 |
 
 ### Authoring guidance rollout
 
