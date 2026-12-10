@@ -424,6 +424,7 @@ mod tests {
         SavedConversation {
             provider: Some(Provider::ClaudeCode),
             draft: "What about the Sliding Gate?".into(),
+            asset_attachment: None,
             recent: VecDeque::from([super::super::SavedTurn {
                 provider: Provider::Codex,
                 prompt: "Find the lift".into(),
@@ -431,6 +432,20 @@ mod tests {
                 game_capture: None,
             }]),
         }
+    }
+
+    #[test]
+    fn opening_saved_chat_with_a_new_attachment_keeps_its_text_and_attachment() {
+        let (_root, store, key) = fixture();
+        let saved = snapshot();
+        store.save(&key, &saved, None).unwrap();
+        let mut panel = super::super::AgentPanel::default();
+        assert!(panel.attach_asset("gate-latch".into()));
+        let restored = store.load(&key).unwrap().conversation.unwrap().unwrap();
+        panel.restore_observed_conversation(restored);
+        assert_eq!(panel.draft, saved.draft);
+        assert_eq!(panel.selected_provider, saved.provider);
+        assert_eq!(panel.attached_asset_id(), Some("gate-latch"));
     }
 
     #[test]

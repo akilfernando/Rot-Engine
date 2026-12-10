@@ -1,6 +1,6 @@
 //! Route editor-hosted turns through the same named approval and request queue.
 use super::*;
-use crate::scene_editor::agent_panel::{Provider, Request, TurnConfig};
+use crate::scene_editor::agent_panel::{AssetAttachment, Provider, Request, TurnConfig};
 
 impl Host {
     pub(in crate::scene_editor) fn tick_agent_panel(&mut self, ctx: &egui::Context) {
@@ -30,8 +30,12 @@ impl Host {
             Some(Request::Conversation(action)) if component.agent_panel_visible() => {
                 component.manage_saved_conversation(action);
             }
-            Some(Request::Send { provider, prompt }) if component.agent_panel_visible() => {
-                if let Err(error) = self.start_panel_turn(ctx, provider, prompt) {
+            Some(Request::Send {
+                provider,
+                prompt,
+                asset,
+            }) if component.agent_panel_visible() => {
+                if let Err(error) = self.start_panel_turn(ctx, provider, prompt, asset.as_ref()) {
                     self.editor
                         .component
                         .as_mut()
@@ -76,6 +80,7 @@ impl Host {
         ctx: &egui::Context,
         provider: Provider,
         prompt: String,
+        asset: Option<&AssetAttachment>,
     ) -> Result<(), String> {
         let component = self.editor.component.as_ref().unwrap();
         if !component.ai_listening_allowed() {
@@ -86,6 +91,15 @@ impl Host {
         }
         if self.editor.recovery_transition.is_some() || self.editor.close_in_progress() {
             return Err("Wait for the editor to finish changing documents.".into());
+        }
+        if component.agent_panel.attached_asset_id() != asset.map(|asset| asset.id.as_str())
+            || asset.is_some_and(|asset| {
+                component
+                    .agent_asset_info(&asset.id)
+                    .is_none_or(|current| !asset.matches(current))
+            })
+        {
+            return Err(Text::AgentAssetChanged.plain().into());
         }
         let executable = component
             .agent_panel
@@ -173,6 +187,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_removed_attachment_refuses_send_before_starting_the_provider() {
+        let mut host = super::super::tests::host("panel-asset-removed");
+        host.editor.ai_listen = true;
+        let component = host.editor.component.as_mut().unwrap();
+        component.ai_workspace().prefs.allow_ai_connections = true;
+        let asset = serde_json::from_value(serde_json::json!({
+            "id":"gate-latch",
+            "source":"Assets/Gate Latch.wav",
+            "kind":"sound",
+            "status":"ready"
+        }))
+        .unwrap();
+        assert!(component.agent_panel.attach_asset("gate-latch".into()));
+        let attachment = AssetAttachment::from_info(&asset);
+        assert_eq!(
+            host.start_panel_turn(
+                &egui::Context::default(),
+                Provider::Codex,
+                "Use the attached asset".into(),
+                Some(&attachment),
+            ),
+            Err(Text::AgentAssetChanged.plain().into())
+        );
+        assert_eq!(
+            host.start_panel_turn(
+                &egui::Context::default(),
+                Provider::Codex,
+                "Send without any asset".into(),
+                None,
+            ),
+            Err(Text::AgentAssetChanged.plain().into())
+        );
+        assert!(host.bridge.is_none());
+        assert!(host.editor.agent_panel_document.is_none());
+    }
+
+    #[test]
     fn sending_cannot_reenable_external_listening() {
         let mut host = super::super::tests::host("panel-off");
         host.editor.ai_listen = false;
@@ -184,7 +235,12 @@ mod tests {
             .prefs
             .allow_ai_connections = true;
         assert_eq!(
-            host.start_panel_turn(&egui::Context::default(), Provider::Codex, "Test".into()),
+            host.start_panel_turn(
+                &egui::Context::default(),
+                Provider::Codex,
+                "Test".into(),
+                None
+            ),
             Err("Choose Start Listening in AI Connection first.".into())
         );
         assert!(host.bridge.is_none());

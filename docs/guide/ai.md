@@ -22,6 +22,18 @@ Select one or more objects in Hierarchy and enable **Attach selection**.
 Agent can include up to 16 visible, enabled objects from a group and
 shows when the selection exceeds that limit.
 
+To give Agent an exact project asset, right-click a registered mesh,
+texture, sound or script in Assets and choose **Attach to Agent**.
+You can also select it and use the command palette. To include a
+Hierarchy object as well, select it and enable **Attach selection**.
+The asset stays named in your conversation while the editor is open.
+Use **Remove Asset Attachment** to clear it or to send after the asset
+leaves the catalog.
+
+Sending a prompt shares the asset's name, type and ID with the provider
+you chose. **Allow Once** gives the provider access to project reads and
+edits through Rot MCP.
+
 Type a request and press Enter or choose **Send**. Shift+Enter adds a line.
 When Rot asks for project access, choose **Allow Once** or **Deny**. Each
 turn uses the selected provider's existing sign-in and talks to the scene

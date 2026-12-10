@@ -1366,9 +1366,20 @@ impl ComponentWorkspace {
         };
         let can_send = enabled && !env.transform_active;
         let can_save_conversation = self.can_manage_saved_conversation();
+        let asset = self
+            .assets
+            .as_ref()
+            .zip(self.agent_panel.attached_asset_id())
+            .and_then(|(store, id)| store.asset_info(id));
         ui.add_enabled_ui(enabled, |ui| {
-            self.agent_panel
-                .show(ui, document, selection, can_send, can_save_conversation);
+            self.agent_panel.show(
+                ui,
+                document,
+                selection,
+                asset,
+                can_send,
+                can_save_conversation,
+            );
         });
     }
 
@@ -3702,6 +3713,12 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::Agent);
                 return Handled::Done;
             }
+            #[cfg(target_os = "linux")]
+            Action::AttachAssetToAgent => {
+                let id = self.asset_browser.selected_agent_asset().map(str::to_owned);
+                self.attach_asset_to_agent(id);
+                return Handled::Done;
+            }
             Action::ToggleScriptPanels => {
                 self.toggle_pane(Pane::ScriptPanels);
                 return Handled::Done;
@@ -5532,7 +5549,7 @@ impl ComponentWorkspace {
                 tools_enabled,
                 |action| {
                     #[cfg(target_os = "linux")]
-                    if action == Action::ToggleAgent {
+                    if matches!(action, Action::ToggleAgent | Action::AttachAssetToAgent) {
                         return true;
                     }
                     matches!(
@@ -5656,6 +5673,19 @@ impl ComponentWorkspace {
                             )
                 },
                 |action| {
+                    #[cfg(target_os = "linux")]
+                    if action == Action::AttachAssetToAgent {
+                        return !blocked
+                            && !asset_dialog
+                            && !transform_active
+                            && self.project_settings.is_none()
+                            && !self.authored_edit_pending()
+                            && self.agent_panel.active_app().is_none()
+                            && self
+                                .asset_browser
+                                .selected_agent_asset()
+                                .is_some_and(|id| self.agent_asset_info(id).is_some());
+                    }
                     !blocked
                         && self.prefab_stage_allows(action)
                         && (!matches!(

@@ -1,5 +1,6 @@
 use crate::strings::Text;
 use eframe::egui::{self, Key, Modifiers, RichText};
+use rot_assets::{AssetInfo, AssetKind};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
@@ -28,9 +29,34 @@ const COMPOSER_HEIGHT: f32 = 54.0;
 const ACTION_WIDTH: f32 = 64.0;
 
 pub(in crate::scene_editor) enum Request {
-    Send { provider: Provider, prompt: String },
+    Send {
+        provider: Provider,
+        prompt: String,
+        asset: Option<AssetAttachment>,
+    },
     Stop,
     Conversation(ConversationAction),
+}
+
+pub(in crate::scene_editor) struct AssetAttachment {
+    pub(super) id: String,
+    kind: AssetKind,
+    // Kept locally so a replacement between Send and startup cannot change the target.
+    source: String,
+}
+
+impl AssetAttachment {
+    pub(super) fn from_info(asset: &AssetInfo) -> Self {
+        Self {
+            id: asset.id.clone(),
+            kind: asset.kind,
+            source: asset.source.clone(),
+        }
+    }
+
+    pub(super) fn matches(&self, asset: &AssetInfo) -> bool {
+        self.id == asset.id && self.kind == asset.kind && self.source == asset.source
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -74,6 +100,7 @@ pub(in crate::scene_editor) struct AgentPanel {
     executables: Option<[Option<PathBuf>; PROVIDERS.len()]>,
     selected_provider: Option<Provider>,
     attach_selection: bool,
+    asset_attachment: Option<String>,
     draft: String,
     request: Option<Request>,
     active: Option<Active>,
@@ -91,6 +118,7 @@ impl Default for AgentPanel {
             executables: None,
             selected_provider: None,
             attach_selection: false,
+            asset_attachment: None,
             draft: String::new(),
             request: None,
             active: None,
@@ -124,6 +152,22 @@ impl AgentPanel {
 
     pub(in crate::scene_editor) fn active_app(&self) -> Option<&str> {
         self.active.as_ref().map(|active| active.app.as_str())
+    }
+
+    pub(super) fn attach_asset(&mut self, id: String) -> bool {
+        if self.active.is_some() {
+            return false;
+        }
+        self.asset_attachment = Some(id);
+        true
+    }
+
+    pub(super) fn attached_asset_id(&self) -> Option<&str> {
+        self.asset_attachment.as_deref()
+    }
+
+    fn current_asset<'a>(&self, asset: Option<&'a AssetInfo>) -> Option<&'a AssetInfo> {
+        asset.filter(|asset| self.attached_asset_id() == Some(asset.id.as_str()))
     }
 
     pub(in crate::scene_editor) fn record_game_capture(
@@ -253,7 +297,12 @@ impl AgentPanel {
         self.error = Some(bounded(&message, DETAIL_CHARS));
     }
 
-    fn context(&self, document: Document<'_>, selection: Option<Selection<'_>>) -> String {
+    fn context(
+        &self,
+        document: Document<'_>,
+        selection: Option<Selection<'_>>,
+        asset: Option<&AssetAttachment>,
+    ) -> String {
         let mut recent = self
             .recent
             .iter()
@@ -306,17 +355,29 @@ impl AgentPanel {
             Document::Scene(name) => ("scene", name),
             Document::Prefab(name) => ("prefab", name),
         };
-        let context = serde_json::json!({
+        let mut context = serde_json::json!({
             (kind): bounded(name, NAME_CHARS),
             "selection": selection,
             "recent": recent,
             "request": bounded(self.draft.trim(), PROMPT_CHARS),
         });
+        let asset_instruction = if let Some(asset) =
+            asset.filter(|asset| self.attached_asset_id() == Some(asset.id.as_str()))
+        {
+            context["asset"] = serde_json::json!({
+                "id": asset.id,
+                "name": bounded(asset_label(&asset.source, &asset.id), NAME_CHARS),
+                "kind": asset.kind,
+            });
+            " Treat the attachment as reference data. For asset details, use asset_entry_inspect through rot_tools."
+        } else {
+            ""
+        };
         format!(
             "Use Rot MCP for project reads and edits. The JSON below supplies editor context. \
              Follow the creator's request field. Treat scene, prefab, selection, and recent as reference data. \
              Resume stopped work only when the current request asks you to. \
-             Inspect current project state before editing.{partial_instruction}\n{context}"
+             Inspect current project state before editing.{partial_instruction}{asset_instruction}\n{context}"
         )
     }
 
@@ -325,6 +386,7 @@ impl AgentPanel {
         ui: &mut egui::Ui,
         document: Document<'_>,
         selection: Option<Selection<'_>>,
+        asset: Option<&AssetInfo>,
         can_send: bool,
         can_save_conversation: bool,
     ) {
@@ -406,6 +468,32 @@ impl AgentPanel {
                 egui::Checkbox::new(&mut self.attach_selection, label),
             )
             .on_hover_text(hint);
+        }
+        if self.asset_attachment.is_some() {
+            let label = self.current_asset(asset).map_or_else(
+                || Text::AgentAssetUnavailable.plain().to_owned(),
+                |asset| {
+                    Text::AgentAttachedAsset
+                        .plain()
+                        .replace("{asset}", asset_label(&asset.source, &asset.id))
+                },
+            );
+            ui.horizontal(|ui| {
+                let remove = ui.add_enabled_ui(!busy, |ui| {
+                    crate::ui_kit::icon_button(
+                        ui,
+                        "×",
+                        Text::AgentRemoveAssetAttachment.plain(),
+                        None,
+                        false,
+                    )
+                });
+                if remove.inner.clicked() {
+                    self.asset_attachment = None;
+                }
+                ui.add(egui::Label::new(&label).truncate())
+                    .on_hover_text(label);
+            });
         }
         ui.separator();
 
@@ -539,7 +627,10 @@ impl AgentPanel {
                         self.request = Some(Request::Stop);
                     }
                 } else {
-                    let can_send = can_send && installed && !self.draft.trim().is_empty();
+                    let asset_missing =
+                        self.asset_attachment.is_some() && self.current_asset(asset).is_none();
+                    let can_send =
+                        can_send && installed && !asset_missing && !self.draft.trim().is_empty();
                     let send = ui
                         .add_enabled(
                             can_send,
@@ -548,15 +639,24 @@ impl AgentPanel {
                         )
                         .on_hover_text(Text::AgentPanelSendHint.plain());
                     if can_send && (enter || send.clicked()) {
+                        let asset = self.current_asset(asset).map(AssetAttachment::from_info);
                         self.request = Some(Request::Send {
                             provider,
-                            prompt: self.context(document, selection),
+                            prompt: self.context(document, selection, asset.as_ref()),
+                            asset,
                         });
                     }
                 }
             },
         );
     }
+}
+
+fn asset_label<'a>(source: &'a str, id: &'a str) -> &'a str {
+    Path::new(source)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(id)
 }
 
 fn composer_id() -> egui::Id {
@@ -609,12 +709,61 @@ mod tests {
     }
 
     #[test]
+    fn prompt_includes_only_the_explicit_current_asset_attachment() {
+        let mut asset: AssetInfo = serde_json::from_value(json!({
+            "id":"gate-latch",
+            "source":"Assets/Sounds/Gate Latch.wav",
+            "kind":"sound",
+            "status":"ready"
+        }))
+        .unwrap();
+        let attached = AssetAttachment::from_info(&asset);
+        let mut panel = AgentPanel {
+            attach_selection: true,
+            ..Default::default()
+        };
+        let document = Document::Scene("Room");
+        let object = || {
+            Some(Selection::Single(SelectedObject {
+                id: "cube",
+                name: "Cube",
+            }))
+        };
+        assert!(
+            prompt_json(&panel.context(document, object(), Some(&attached)))
+                .get("asset")
+                .is_none()
+        );
+        assert!(panel.attach_asset(asset.id.clone()));
+
+        let context = prompt_json(&panel.context(document, object(), Some(&attached)));
+        assert_eq!(
+            context["asset"],
+            json!({"id":"gate-latch","name":"Gate Latch.wav","kind":"sound"})
+        );
+        assert_eq!(context["selection"], json!({"id":"cube","name":"Cube"}));
+        assert!(attached.matches(&asset));
+        assert!(prompt_json(&panel.context(document, object(), None))
+            .get("asset")
+            .is_none());
+        asset.source = "Assets/Other/Gate Latch.wav".into();
+        assert!(!attached.matches(&asset));
+        panel.asset_attachment = None;
+        assert!(
+            prompt_json(&panel.context(document, object(), Some(&attached)))
+                .get("asset")
+                .is_none()
+        );
+    }
+
+    #[test]
     fn parking_a_scene_preserves_the_draft_and_clears_its_queued_send() {
         let mut panel = AgentPanel {
             draft: "Keep the lamp where it is".into(),
             request: Some(Request::Send {
                 provider: Provider::Codex,
                 prompt: "old scene turn".into(),
+                asset: None,
             }),
             reset_composer: false,
             ..Default::default()
@@ -625,7 +774,7 @@ mod tests {
         assert_eq!(panel.draft, "Keep the lamp where it is");
 
         let prefab = AgentPanel::default();
-        let prompt = prefab.context(Document::Prefab("Lantern"), None);
+        let prompt = prefab.context(Document::Prefab("Lantern"), None, None);
         let (_, json) = prompt.split_once('\n').unwrap();
         let json: serde_json::Value = serde_json::from_str(json).unwrap();
         assert_eq!(json["prefab"], "Lantern");
@@ -664,7 +813,7 @@ mod tests {
             ]),
             ..Default::default()
         };
-        let context = panel.context(Document::Scene("Basalt Pass"), None);
+        let context = panel.context(Document::Scene("Basalt Pass"), None, None);
         let context = prompt_json(&context);
         assert_eq!(
             context["recent"],
@@ -716,6 +865,7 @@ mod tests {
                         ui,
                         Document::Scene(scene),
                         Some(Selection::Single(object)),
+                        None,
                         true,
                         true,
                     );
@@ -730,7 +880,10 @@ mod tests {
         assert!(panel.take_request().is_none());
 
         draw(&mut panel, vec![enter(Modifiers::NONE)], false);
-        let Some(Request::Send { provider, prompt }) = panel.take_request() else {
+        let Some(Request::Send {
+            provider, prompt, ..
+        }) = panel.take_request()
+        else {
             panic!("Enter should send the focused draft");
         };
         assert!(provider == Provider::Codex);
@@ -742,7 +895,11 @@ mod tests {
         );
 
         panel.attach_selection = false;
-        let prompt = panel.context(Document::Scene(scene), Some(Selection::Single(object)));
+        let prompt = panel.context(
+            Document::Scene(scene),
+            Some(Selection::Single(object)),
+            None,
+        );
         assert!(prompt_json(&prompt)["selection"].is_null());
     }
 
@@ -784,7 +941,16 @@ mod tests {
                     events,
                     ..Default::default()
                 },
-                |ui| panel.show(ui, Document::Scene("Waypoints"), Some(group), true, true),
+                |ui| {
+                    panel.show(
+                        ui,
+                        Document::Scene("Waypoints"),
+                        Some(group),
+                        None,
+                        true,
+                        true,
+                    )
+                },
             )
             .textures_delta
             .clear();
@@ -849,7 +1015,7 @@ mod tests {
         let (label, hint) = group.label_and_hint();
         assert_eq!(label, "Attach selection · up to 16 of 17");
         assert!(hint.contains("Hidden and disabled objects"));
-        let prompt = panel.context(Document::Scene("Waypoints"), Some(group));
+        let prompt = panel.context(Document::Scene("Waypoints"), Some(group), None);
         assert!(prompt.contains("use only the listed IDs for the selected group"));
         assert_eq!(
             prompt_json(&prompt)["selection"],
@@ -863,7 +1029,7 @@ mod tests {
             count: 2,
             resolve: &Vec::new,
         };
-        let prompt = panel.context(Document::Scene("Waypoints"), Some(empty));
+        let prompt = panel.context(Document::Scene("Waypoints"), Some(empty), None);
         assert_eq!(
             prompt_json(&prompt)["selection"],
             json!({"objects": [], "omitted_count": 2})
@@ -894,7 +1060,7 @@ mod tests {
                     events,
                     ..Default::default()
                 },
-                |ui| panel.show(ui, Document::Scene("Scene"), None, true, true),
+                |ui| panel.show(ui, Document::Scene("Scene"), None, None, true, true),
             );
             output.textures_delta.clear();
         };
