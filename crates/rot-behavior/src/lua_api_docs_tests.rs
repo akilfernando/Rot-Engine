@@ -213,6 +213,12 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         })?,
         "Vehicle",
     )?;
+    check_userdata(
+        lua.create_userdata(crate::lua_curve::CurveHandle(
+            rot_scene::CurvePreset::Linear.curve(),
+        ))?,
+        "Curve",
+    )?;
     for kind in [
         "UiText",
         "UiImage",

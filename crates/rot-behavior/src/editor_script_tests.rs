@@ -348,6 +348,10 @@ fn a_bad_table_names_its_field_and_limits_hold() {
             "argument \"offset\" needs",
         ),
         ("arguments = { big = 1/0 }", "argument \"big\""),
+        (
+            "arguments = { jump = { curve = \"linear\" } }",
+            "argument \"jump\" is a curve; editor script arguments cannot be curves",
+        ),
         (too_many_arguments.as_str(), "argument limit exceeded"),
         ("inspector = true", "inspector needs a table"),
         ("inspector = { buttons = { \"Open\" } }", "inspector.script"),
@@ -424,6 +428,10 @@ fn run_receives_arguments_and_context_and_one_parameter_runs_still_work() {
         vec![("text".to_owned(), PropertyValue::Text(long))],
         vec![("n".to_owned(), PropertyValue::Number(f64::NAN))],
         vec![("bad name".to_owned(), PropertyValue::Number(1.0))],
+        vec![(
+            "jump".to_owned(),
+            PropertyValue::Curve(rot_scene::CurvePreset::Linear.curve()),
+        )],
         (0..=MAX_EDITOR_SCRIPT_ARGUMENTS)
             .map(|index| (format!("a{index}"), PropertyValue::Number(1.0)))
             .collect(),

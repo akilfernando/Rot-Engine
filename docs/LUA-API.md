@@ -173,6 +173,40 @@ A reference to an object that is later deleted keeps its ID: in Lua it
 is a handle whose `id` and `name` are `nil`. Kinematic Sphere Sensor References remain available to
 `host.sensor_crossing`.
 
+### Curves
+
+A table with a `curve` key declares a curve, like Unity's
+`AnimationCurve`. Name a preset, or list 1 to 64 keys as
+`{ time, value, ease }`:
+
+```lua
+properties = {
+    fade = { curve = "ease_out" },
+    jump = { curve = { { 0, 0, "ease_out" }, { 0.4, 2, "ease_in" }, { 1, 0 } } },
+},
+```
+
+The presets `linear`, `ease_in`, `ease_out` and `ease_in_out` rise from
+0 at time 0 to 1 at time 1; `constant` is 1 throughout. Key times must
+rise from key to key and every number must be finite. A key's ease shapes
+the stretch to the next key: `linear` (the default when left out),
+`ease_in` (t²), `ease_out`, `smooth` (3t² − 2t³) or `step`, which holds the
+value until the next key. Before the first key and after the last the
+curve holds the end values. Any other key in the table, an unknown
+preset or ease, or a bad key refuses the declaration with the property's
+name. In the Inspector the row shows the curve's shape; clicking it opens
+an editor for its keys. A saved value of another kind is ignored and the
+declared curve applies.
+
+| Member | Description |
+| --- | --- |
+| `Curve:evaluate(t)` | The value at time `t`, a number. |
+| `Curve.duration` | The last key's time. Read only. |
+
+A curve holds its own copy of the keys, so a script may keep it in a
+module local. Editor script arguments cannot be curves; an editor script's
+gizmos read a Script's curve as Play does.
+
 A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets, the [`vec3` and `euler`](#vector-and-rotation-maths) libraries and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert` and `error`.
 
 ## Project modules and random numbers

@@ -96,6 +96,7 @@ pub use kept::{KeptArrival, KeptObjects};
 #[cfg(test)]
 mod game_vars_tests;
 mod lua_component;
+mod lua_curve;
 mod lua_debug_draw;
 mod lua_json;
 mod lua_locale;
@@ -2478,6 +2479,9 @@ fn property_value(lua: &Lua, property: &PropertyValue) -> mlua::Result<Value> {
         }
         PropertyValue::NumberList(entries) => {
             Value::Table(lua.create_sequence_from(entries.iter().copied())?)
+        }
+        PropertyValue::Curve(curve) => {
+            Value::UserData(lua.create_userdata(lua_curve::CurveHandle(curve.clone()))?)
         }
         // Scripts receive handles from build_props_table; this is the
         // plain form: IDs, and `false` for an empty entry.

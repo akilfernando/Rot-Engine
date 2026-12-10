@@ -67,6 +67,8 @@ pub mod component_audio;
 pub mod component_catalog;
 pub mod component_scene;
 pub mod cooked_scene;
+mod curve;
+pub use curve::{Curve, CurveEase, CurveKey, CurvePreset, MAX_CURVE_KEYS};
 pub mod debug_draw;
 pub mod decal;
 pub mod foliage;
