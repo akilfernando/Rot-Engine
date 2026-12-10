@@ -546,3 +546,5 @@ Inspector,not verified,"Inspector lock not tried by a human or with a real AI cl
 Inspector,not verified,Keyboard reach of the Inspector lock row not checked with tabwalk; it is a focusable button with a focus ring,P5B-181,small,open
 Inspector,left out,Inspector lock has no command or shortcut; Unity has none by default either,P5B-181,small,open
 Inspector,flaw,"While locked to another object, the whole Component menu is disabled, including Create Ragdoll for the selection",P5B-181,small,open
+Scene view,left out,"Vertex snap is an armed mode (Shift+V), not Unity's hold-V; no edge, face or pivot snap; no MCP route; skinned, foliage, tilemap, decal and water vertices not offered",P5B-187,package,open
+Scene view,not verified,Nobody has dragged a vertex onto a vertex by hand; the drag is covered by in-process injected-event tests only,P5B-187,user,open

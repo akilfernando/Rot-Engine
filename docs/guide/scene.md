@@ -71,7 +71,17 @@ tree. They are also in the command palette and can be given a shortcut in
    visible surface. The selected geometry rests against that surface, and
    **Undo** restores the entire selection in one step. Press **Escape** to
    cancel while dragging, or release over empty space.
-5. To bring an object to the part of the scene you are looking at, choose
+5. To line objects up corner to corner, choose **Snap Vertex to Vertex**
+   in **Snap** or the viewport's **Tools** menu, or press **Shift+V**.
+   The vertex of the selection nearest the pointer shows as a handle.
+   Drag it onto a vertex of another object and release: the selection
+   moves so the two vertices meet, as one Undo step. Vertices of Mesh
+   Renderers (built-in shapes, imported meshes at the level of detail on
+   screen, and the Cube's corners) and of sprites count; skinned meshes,
+   foliage, tilemaps, decals, water and locked objects do not. In 2D each object keeps
+   its depth. Release away from a vertex to try again, or press
+   **Escape** to stop.
+6. To bring an object to the part of the scene you are looking at, choose
    **Object → Move to View** or **View Presets → Move to View**. The
    selection keeps its rotation and scale, and its center lands on the
    point the Scene view orbits. **Align with View** also gives one object

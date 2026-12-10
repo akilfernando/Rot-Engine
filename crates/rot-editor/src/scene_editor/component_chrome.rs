@@ -705,6 +705,8 @@ impl ComponentWorkspace {
                 ui.add(egui::Label::new(egui::RichText::new(recording).small()).truncate());
             } else if self.transform_tool.surface_armed {
                 ui.label(Text::SurfaceSnapArmed.plain());
+            } else if self.transform_tool.vertex_armed {
+                ui.label(Text::VertexSnapArmed.plain());
             } else if self
                 .prefab_feedback
                 .as_ref()
@@ -845,9 +847,10 @@ pub(super) fn viewport_tool_menu(
             }
         }
         ui.separator();
-        let action = Action::SnapSelectionToSurface;
-        if action_menu_item(ui, workspace, action, surface_enabled) {
-            *tool = Some(action);
+        for action in [Action::SnapSelectionToSurface, Action::SnapVertexToVertex] {
+            if action_menu_item(ui, workspace, action, surface_enabled) {
+                *tool = Some(action);
+            }
         }
         let action = Action::SculptTerrain;
         if action_menu_item(ui, workspace, action, sculpt_enabled) {
