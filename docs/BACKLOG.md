@@ -78,6 +78,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-EMPTY-OBJECTS](briefs/P5B-AI-EMPTY-OBJECTS.md) | Make the existing component-free object route discoverable for lights and triggers | in progress — Sol, 2026-12-10 |
 
 ### Authoring guidance rollout
 
