@@ -329,6 +329,57 @@ Open [Guard Patrol](../../examples/content/guard-patrol/guard-patrol.scene.json)
 to watch a guard patrol two markers and pursue a visitor around the wall.
 The sample uses a Timeline for the visitor and can build from a fresh copy.
 
+## Give an agent a behavior tree
+
+A **Behavior Tree** does the same job as an AI Controller in another
+shape, like Unity's Behavior graphs or Unreal's Behavior Tree with a
+Blackboard. Use an AI Controller for a few states that hand over to each
+other on clear events. Use a Behavior Tree when the agent should always
+do the most important thing it can, such as "chase what you can see,
+otherwise patrol", or when it needs to remember values. An object has one
+or the other, and either needs a **Nav Agent**.
+
+1. Select the guard and choose **Add Component → Behavior Tree**. Rot adds
+   a **Nav Agent** in the same Undo step if the guard needs one.
+2. Under **Blackboard**, use **Add Key** for each value the tree keeps,
+   give it a **Key Name** and choose its **Type**: Number, Boolean, Text,
+   Vector or Object.
+3. Under **Tree**, choose the root's **Node** and use **Add Node**, **Move
+   Up**, **Move Down** and **Remove Node** to build the list. Children are
+   indented under their Selector or Sequence. Each change is one Undo step.
+4. Press **Play** and select the guard. **Play Values → Behavior Tree**
+   shows the **Running Node** by its path, such as `root.children[0]`, and
+   each key's value.
+
+Each tick the tree runs from the root:
+
+| Node | What it does |
+| --- | --- |
+| **Selector** | Tries its children from the top and stops at the first that does not fail. A higher child takes over from a lower one that is running. |
+| **Sequence** | Runs its children in order and stops at the first that does not succeed. On the next tick it carries on with the child that was running, and checks the conditions above it again. |
+| **Target Within** | Succeeds when the nearest object with the **Target Tag** is within the **Distance**. |
+| **Can See** | As Target Within, and one ray from the agent to that object hits nothing else first. The agent's own colliders and those of the object and its children do not block it. **Store In** puts the object in an Object key. |
+| **Blackboard Is Set** | Succeeds when the **Key** has a value. An Object key whose object is inactive counts as unset. |
+| **Move To Tag** | Walks to the nearest object with the tag. It runs until the agent arrives, then succeeds; it fails when there is no such object or no path. |
+| **Move To** | Walks to the object or position in an Object or Vector **Key**, as Move To Tag. |
+| **Wait** | Runs for the **Seconds** of scaled game time, then succeeds. |
+| **Set Blackboard** | Sets the **Key** to the **Value**, or clears it with **Clear Key**, and succeeds. |
+
+A Move To that loses to a higher branch stops the agent on that tick,
+unless the new branch sends it somewhere else in the same tick. Like an AI
+Controller, a moving target's path is refreshed when it shifts at least
+0.25 units, up to four times a second. A tree is at most 256 nodes and 32
+levels deep. A refusal names the node by its path.
+
+A script reads and writes the blackboard through
+[`host.self:component("BehaviorTree")`](../LUA-API.md#behaviortree):
+`get(key)` and `set(key, value)`. Scripts run before the tree, so the
+tree reads a value a script set in the same tick.
+
+Open [Guard Patrol Tree](../../examples/content/guard-patrol/guard-patrol-tree.scene.json)
+to watch a guard patrol two posts, chase a visitor it can see and go back
+to its posts when the wall hides it.
+
 ## Control which layers collide
 
 1. Open **Edit → Project Settings → Physics** and name the layers you need.

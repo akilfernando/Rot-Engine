@@ -269,6 +269,85 @@ fn guard_patrol_sample_pursues_the_visitor_and_returns_to_patrol() {
 }
 
 #[test]
+fn guard_patrol_tree_sample_chases_what_it_sees_and_loses_it_behind_the_wall() {
+    const CHASE: &str = "root.children[0].children[1]";
+    let walk = || {
+        let mut run = play("guard-patrol", "guard-patrol-tree.scene.json");
+        let mut path = Vec::new();
+        for _ in 0..ticks(20.0) {
+            run.step().unwrap();
+            let state = game(&run).behavior_tree_states().remove("guard-tree");
+            path.push((at(&run, "guard"), state.unwrap().running));
+        }
+        path
+    };
+    let path = walk();
+    let at_second = |seconds: f64| &path[ticks(seconds) as usize - 1];
+    let chasing = |running: &Option<String>| running.as_deref() == Some(CHASE);
+    for (position, _) in &path {
+        let [x, _, z] = *position;
+        assert!(
+            !(x.abs() < 0.75 && (z - 1.0).abs() < 3.25),
+            "the guard went through the wall at {x},{z}"
+        );
+    }
+    // README: the guard patrols the posts, chases the visitor once it
+    // steps out at about seven seconds, and loses it behind the wall.
+    let patrol = |seconds: f64| {
+        let running = at_second(seconds).1.as_deref().unwrap_or_default();
+        assert!(
+            running.starts_with("root.children[1]"),
+            "{seconds} s: {running}"
+        );
+    };
+    patrol(1.0);
+    patrol(6.0);
+    let first = path
+        .iter()
+        .position(|(_, running)| chasing(running))
+        .unwrap();
+    assert!(
+        (ticks(6.6) as usize..ticks(8.0) as usize).contains(&first),
+        "the chase began at tick {first}"
+    );
+    let [x, _, z] = at_second(10.0).0;
+    assert!(
+        (x + 2.0).hypot(z + 6.5) < 1.0,
+        "beside the visitor at {x},{z}"
+    );
+    let hidden = ticks(10.3) as usize..ticks(15.0) as usize;
+    assert!(
+        path[hidden].iter().all(|(_, running)| !chasing(running)),
+        "the wall hides the visitor"
+    );
+    patrol(14.0);
+    assert_eq!(walk(), path, "a second run is identical");
+
+    // The saved Play Check passes on this scene.
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/guard-patrol");
+    let case = rot_behavior::play_check::PlayCheck::decode(
+        &fs::read(example.join("guard-patrol-tree.scene.play-check.json")).unwrap(),
+    )
+    .unwrap();
+    let scene = ComponentScene::read_json(
+        fs::File::open(example.join("guard-patrol-tree.scene.json")).unwrap(),
+    )
+    .unwrap();
+    let report = rot_behavior::play_check::run_component(
+        &scene,
+        &case,
+        case.identity.clone(),
+        &Default::default(),
+        Default::default(),
+    );
+    assert_eq!(
+        report.status,
+        rot_behavior::play_check::Status::Passed,
+        "{report:?}"
+    );
+}
+
+#[test]
 fn ui_slider_sample_shows_and_applies_the_music_volume() {
     let mut run = play("ui-slider", "slider.scene.json");
     let music = |run: &Run| {
