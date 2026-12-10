@@ -76,7 +76,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Assets and import | 2 | 14 of 17 done, 2 partial | FBX blend shapes and text files, and FBX from Maya, 3ds Max or Mixamo (unverified); morph targets, a second UV set, named compression formats, rescaling placed models | 5A, 5B |
 | Prefabs | 2 | 9 of 10 done, 1 partial | Variants that add parts or change other fields, added or removed components as overrides, scene overrides on an inner prefab | 5B |
 | Materials | 2 | 14 of 15 done, 1 partial | Decals beyond base colour, changing maps or the shader from a script, and the remaining glTF material extensions | 5B |
-| Shaders | 2 | 9 of 17 done, 6 partial | A normal output, noise and subgraphs in the graph, node previews, and per-camera shader settings | 5B |
+| Shaders | 2 | 10 of 17 done, 6 partial | A normal output, noise and subgraphs in the graph, a preview on every node, and per-camera shader settings | 5B |
 | Lighting and shadows | 2 | 13 of 15 done, 1 partial | Baked lightmaps, probe grids and more than one bounce, area lights | 5B |
 | Post-processing | 2 | 16 of 18 done, 0 partial | Motion blur, TAA; bokeh shapes and exposure metering choices; a camera's own anti-aliasing | 5B |
 | Rendering at scale | 2 | 7 of 9 done, 1 partial | Occlusion by meshes other than large cubes, static batching, streaming, an attributed mixed-scene tail | 5A, 5B |
@@ -103,7 +103,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 15 of 17 done, 2 partial | A node canvas, drag to reorder, breakpoints, more component properties; functions shared between files | 5B, 6 |
 | Localization | 2 | 13 of 14 done, 1 partial | The system language on Windows, right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 437 done, 68 partial and 19 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 438 done, 68 partial and 18 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine

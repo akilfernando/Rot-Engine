@@ -166,7 +166,7 @@ Shaders,Add a rim light that depends on view angle,Fresnel Effect,Fresnel,common
 Shaders,Generate procedural noise,Simple Noise and Gradient Noise,Noise,common,partial,No noise node; hand-written hash in WGSL or a noise texture (P5B-99)
 Shaders,Soften edges or tint by depth behind a surface,Scene Depth,SceneDepth,common,done,scene_depth in WGSL for Blend materials; water uses it
 Shaders,Write a full-screen effect shader,Fullscreen Shader Graph,Post Process Material,common,partial,"Screen Color Shader edits one pixel's color; no neighbors, depth or passes"
-Shaders,See a node's output while building the graph,Node previews,Node previews,common,none,
+Shaders,See a node's output while building the graph,Node previews,Node previews,common,done,Node Preview shows the selected node as an image with its range; no swatch on each card (P5B-191)
 Shaders,See compile errors and apply changes live,Shader compile errors,Apply and Stats,common,done,Compile and Apply keeps the last good shader; guide/look.md
 Shaders,Reuse a group of nodes across materials,Sub Graph,Material Function,common,none,Follow-up P5B-99
 Shaders,Set one shader value for every material at once,Shader.SetGlobalFloat,Material Parameter Collection,advanced,none,

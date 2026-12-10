@@ -47,7 +47,7 @@ The Visual Script editor gives behaviour without Lua, with functions, Game Varia
 and order. Lua can load scenes behind a loading screen, keep chosen objects across them, set time scale and carry session globals.
 Play Checks explain stale results, record Play input, replay one room load and verify Development Builds. A Development Build has Stats and a Profiler panel.
 Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses in a mixer pane and cook FLAC. Script particles with noise and sub emitters. Draw lines and trails.
-Wire animated surface colors and texture samples in Material Graph or write WGSL with its own textures and vertex movement. Performance AA preserves grading and effects.
+Wire animated colors and texture samples in Material Graph with node previews or write WGSL with its own textures and vertex movement. Performance AA preserves grading and effects.
 Preview assets. Profile frames and Lua.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces and vertices, pick component icons and orbit in Orthographic. Play from the Scene view.
 Mesh Renderers have LODs, generated for models, and occlusion by opaque cube walls.
