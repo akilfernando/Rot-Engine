@@ -259,14 +259,19 @@ bytes under the 15,000-byte cap. That trial left follow-ups for direct
 animation command advertising, operation-specific component fields and tile
 arguments. [Tool discovery trial and counts](https://github.com/akilfernando/Rot-Engine/pull/115)
 
-The catalog byte budget is enforced by Rot. The next discovery experiment is
-a bounded search in `rot_tools list` over the existing command catalog, with
-the unfiltered call kept compatible. Compare fresh Codex and Claude turns on
-direct and nested commands, measuring successful dispatch, retries and
-discovery bytes. Include prefab and Game view requests to distinguish
-discovery failures from missing command support. Keep approval and Undo on
-the existing dispatch path. Consider protocol pagination only with host
-evidence that it reduces the catalog presented to the model.
+Fresh Codex and Claude Code turns found Lantern's four uses and the
+Game camera through a focused `rot_tools list` query. Across those four
+requests, discovery replies fell from 126,366 to 6,282 bytes. The same
+clients created a direct Prefab Variant on both adapters after retrying
+arguments. The six requests completed on both adapters. The candidate
+made 38 calls with seven refusals, compared with 33 calls and five
+refusals before. The unfiltered catalog was identical, and 34 advertised
+tools fit in 14,439 bytes after the gamepad schema landed. With AI disabled, the editor showed the same
+uses and camera and created a linked variant.
+[Command search trial](https://github.com/akilfernando/Rot-Engine/pull/162)
+
+Consider protocol pagination if host evidence shows that it reduces the
+catalog presented to the model.
 [MCP tools specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
 
 Canopy's shared progression module was inspected and proposed for review
