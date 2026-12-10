@@ -295,6 +295,18 @@ Build controls show progress and let you cancel. Ask an approved app to
 read the exact request ID to see its outcome, the published folder or
 archive, and any warnings. [Build options](play-and-build.md#package-the-game-on-linux-or-windows)
 
+## Create a light or trigger
+
+For a point light, camera or box trigger, create an empty object with
+`scene_group_create` and omit `member_ids`. Add its component with
+`scene_components_edit`. To see only the add fields, describe that tool
+with `rot_tools` and set `arguments.operation` to `add`. Verify the
+object with `scene_components_inspect`. To create a visible primitive,
+use `scene_create`. Its default mesh is a cube.
+
+In the editor, choose **Object → Create Empty**, then **Add Component**
+in the Inspector. [Component reference](components.md)
+
 ## Make a first mechanic
 
 Ask the app to make the Basic 3D cube turn while you hold a button. With
