@@ -337,9 +337,17 @@ refuse it with `unsupported_platform`.
 The [Walk Controller exercise](walk-controller.md) covers the native editor
 and the guarded MCP route from fresh Basic 3D to a playable controller.
 
+## Apply a shared prefab value
+
+In the Agent pane, ask the app to edit the linked object in the open
+scene and apply the relevant prefab override. Applying a tint to Coin
+this way updates the shared Coin and its linked instances. Prefab Mode
+temporarily hides the docked Agent. Use an external AI app to edit the
+prefab stage.
+
 ## Put a prefab inside a prefab
 
-Ask the app to open a prefab and place another one inside it, for example
+Ask the external app to open a prefab and place another one inside it, for example
 "open the House prefab and put the Door prefab by its front wall". The app
 calls `scene_prefab` with `action: open`, then `action: place` with the
 inner prefab's `asset_id` and the open prefab's session token and
