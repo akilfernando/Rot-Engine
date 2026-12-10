@@ -62,7 +62,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-194](briefs/P5B-194.md) | Input: one Input Actions map for the project | Play | in progress — Opus helper, 2026-12-10 |
 | [P5B-195](briefs/P5B-195.md) | AI: a behaviour tree with a blackboard | World | in progress — Opus helper, 2026-12-10 |
 | [P5B-196](briefs/P5B-196.md) | Rendering at scale: combine static meshes | Look | ready |
-| [P5B-197](briefs/P5B-197.md) | Post-processing: motion blur from the camera | Look | ready |
+| [P5B-197](briefs/P5B-197.md) | Post-processing: motion blur from the camera | Look | in progress — Opus helper, 2026-12-10 |
 
 ### Phase 5B — Production tools
 
