@@ -1665,7 +1665,7 @@ fn tools() -> Value {
         "name":"asset_entry_inspect",
         "inputSchema":object_schema(json!({
             "asset_id":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$",
-                "description":"Exact registered ID from the assets page of asset_inspect."}
+                "description":"Exact registered ID from the assets or prefabs page of asset_inspect."}
         }), vec!["asset_id"]),
         "annotations":{"readOnlyHint":true,"openWorldHint":false}
     }));
