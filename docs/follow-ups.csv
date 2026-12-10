@@ -578,3 +578,7 @@ Post-processing,not verified,"Frame cost of four split-screen views each on a ca
 Cameras,left out,"A camera Post-Processing look does not blend across a camera blend: it switches when the blend starts. No Lua Camera:set_post",P5B-188,package,open
 Post-processing,left out,"A camera Own look cannot set anti-aliasing or a lookup table, ignore volumes or take a weight; a render texture camera skips lookup, grain and aberration",P5B-188,package,open
 Cameras,left out,"Camera Post-Processing has no multi-object editing and no prefab override row",P5B-188,small,open
+Visual scripting,not verified,"Whether Function Input, Inputs and Add Input read clearly beside Input Action in the Visual Script dialog; a wording judgement for a person",P5B-189,small,open
+Visual scripting,left out,"Functions shared between scripts, return values, local variables, recursion and object, sound or prefab inputs",P5B-189,package,open
+Visual scripting,flaw,"Only in a file with functions does just the first loop to reach the 10000-step limit warn; files without functions warn once per loop place",P5B-189,small,open
+Visual scripting,flaw,"A drawn Run Function that lacks a value for an input gets the input default in the draft, so a hand-edited file shows as changed",P5B-189,small,open

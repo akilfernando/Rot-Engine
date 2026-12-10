@@ -2674,6 +2674,8 @@ mod vehicle_tests;
 #[cfg(test)]
 mod visual_script_flow_tests;
 #[cfg(test)]
+mod visual_script_function_tests;
+#[cfg(test)]
 mod visual_script_property_tests;
 #[cfg(test)]
 mod visual_script_tests;

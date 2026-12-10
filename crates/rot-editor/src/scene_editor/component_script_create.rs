@@ -547,6 +547,146 @@ mod tests {
         assert_eq!(identity(&twin_file), twin_identity);
     }
 
+    /// A Visual Script with a function, made by an AI app with create, then
+    /// replace and propose; a call to a missing function is refused with
+    /// its path and leaves the file as it was.
+    #[test]
+    fn create_replace_and_propose_accept_a_function_and_refuse_a_missing_one() {
+        use crate::scene_editor::project_assets::ReviewedScriptKind;
+        const WITH_FUNCTION: &str = r#"{
+  "functions": [
+    {
+      "name": "bump",
+      "inputs": [{ "name": "by", "type": "number" }],
+      "actions": [
+        { "do": "move", "by": [{ "input": "by" }, 0, 0], "per_second": false }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "on": "start",
+      "actions": [
+        { "do": "run_function", "function": "bump", "inputs": [{ "name": "by", "value": 1 }] }
+      ]
+    }
+  ]
+}
+"#;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        fs::create_dir_all(root.join("Assets")).unwrap();
+        let path = root.join("scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("functions")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let ctx = egui::Context::default();
+        let deadline = limit();
+        while editor.assets_loading() {
+            assert!(Instant::now() < deadline, "assets never loaded");
+            editor.poll_assets(&ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let args = guards(&editor, "Mover");
+        let made = call(&mut editor, &ctx, &args);
+        assert_eq!(made["ok"], true, "{made}");
+        let id = made["result"]["asset_id"].as_str().unwrap().to_owned();
+        let file = root.join("Assets/Mover.vscript");
+        let replace = |editor: &mut ComponentWorkspace, text: &str| {
+            let pinned = editor
+                .inspect_visual_script_source("test-token", &json!({"asset_id": id}))["result"]
+                .clone();
+            let (lease, mut reply, _origin) =
+                crate::bridge::owned_test_lease_from_app(limit(), Some("claude-code"));
+            editor.dispatch_visual_script_replace(
+                "test-token",
+                &json!({
+                    "asset_id": id,
+                    "expected_session_token": "test-token",
+                    "expected_revision": editor.session.revision().to_string(),
+                    "expected_asset_revision": pinned["asset_revision"],
+                    "expected_source_digest": pinned["source_digest"],
+                    "text": text,
+                }),
+                lease,
+            );
+            let deadline = limit();
+            loop {
+                if let Some(answer) = reply() {
+                    break answer;
+                }
+                assert!(Instant::now() < deadline, "replace never answered");
+                editor.poll_visual_script_write(&ctx);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let replaced = replace(&mut editor, WITH_FUNCTION);
+        assert_eq!(replaced["ok"], true, "{replaced}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), WITH_FUNCTION);
+        let missing = WITH_FUNCTION.replace(r#""function": "bump""#, r#""function": "jump""#);
+        let refused = replace(&mut editor, &missing);
+        assert_eq!(refused["ok"], false, "{refused}");
+        let message = refused["error"]["message"].as_str().unwrap_or_default();
+        assert!(
+            message.contains("events[0].actions[0].function: no function named \"jump\""),
+            "{refused}"
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), WITH_FUNCTION);
+
+        // A proposal with a function is checked and waits for review; one
+        // with a missing function is refused with the same path.
+        let propose = |editor: &mut ComponentWorkspace, text: &str| {
+            let pinned = editor
+                .inspect_visual_script_source("test-token", &json!({"asset_id": id}))["result"]
+                .clone();
+            let (lease, mut reply, _origin) =
+                crate::bridge::owned_test_lease_from_app(limit(), Some("claude-code"));
+            editor.dispatch_script_proposal(
+                ReviewedScriptKind::VisualScript,
+                &ctx,
+                "test-token",
+                &json!({
+                    "asset_id": id,
+                    "expected_session_token": "test-token",
+                    "expected_revision": editor.session.revision().to_string(),
+                    "expected_asset_revision": pinned["asset_revision"],
+                    "expected_source_digest": pinned["source_digest"],
+                    "text": text,
+                }),
+                lease,
+            );
+            let deadline = limit();
+            loop {
+                if let Some(answer) = reply() {
+                    break answer;
+                }
+                assert!(Instant::now() < deadline, "proposal never answered");
+                editor.poll_script_review(&ctx, false);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let twice = WITH_FUNCTION.replace(r#""value": 1"#, r#""value": 2"#);
+        let proposed = propose(&mut editor, &twice);
+        assert_eq!(
+            proposed["result"]["status"], "awaiting_review",
+            "{proposed}"
+        );
+        editor.clear_script_review();
+        let refused = propose(&mut editor, &missing);
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("events[0].actions[0].function: no function named \"jump\""),
+            "{refused}"
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), WITH_FUNCTION);
+    }
+
     #[test]
     fn creation_folders_stay_inside_assets() {
         assert_eq!(creation_folder(None).unwrap(), Path::new("Assets"));

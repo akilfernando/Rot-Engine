@@ -15,11 +15,14 @@ The count is the `presses` Game Variable, listed in **Edit › Project
 Settings… › Game Variables** with a default of 0. Every script in the
 project shares it, and it keeps its value when a scene loads another.
 
-Open **Counter.vscript** in **Assets**. Its **On Button Pressed** event
-reads the scene's `press` Input action. It adds 1 to `presses` with **Add to
-Game Variable**, sets the counter's scale with a calculation, `presses ×
-0.25 + 0.5`, sets its Mesh Renderer's **Tint** and the Sun's Light
-**Intensity** with **Set Component Property**, and, when `presses` is 3, runs a **Repeat** ten times that
+Open **Counter.vscript** in **Assets**. Its `show_presses` function, under
+**Functions**, takes a `count` input. It sets the counter's scale with a
+calculation, `count × 0.25 + 0.5`, and sets its Mesh Renderer's **Tint** and
+the Sun's Light **Intensity** with **Set Component Property**. **On Start**
+runs it with `presses`, which is 0 when Play starts. The **On Button
+Pressed** event reads the scene's `press` Input action. It adds 1 to
+`presses` with **Add to Game Variable**, runs `show_presses` with the new
+count, and, when `presses` is 3, runs a **Repeat** ten times that
 moves the door up by `lift ÷ 10` and waits 0.05 seconds, then waits a
 second and loads `tally.scene.json`. **Tally.vscript** reads `presses` in
 its **On Start** event. **Marker.lua** reads `host.arrived_kept` in

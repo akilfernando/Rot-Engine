@@ -206,7 +206,7 @@ fn take_logs(runtime: &mut crate::Runtime, into: &mut Vec<String>) {
     );
 }
 
-fn run_logged(scene: &ComponentScene, ticks: usize) -> ([f32; 3], Vec<String>) {
+pub(crate) fn run_logged(scene: &ComponentScene, ticks: usize) -> ([f32; 3], Vec<String>) {
     let mut engine = Engine::new(Limits::default()).unwrap();
     let mut runtime = engine.reset_component(scene, 0).unwrap();
     let mut logs = Vec::new();
@@ -220,7 +220,7 @@ fn run_logged(scene: &ComponentScene, ticks: usize) -> ([f32; 3], Vec<String>) {
     (runtime.object_translation("subject").unwrap(), logs)
 }
 
-fn subject_with(json: &str) -> ComponentScene {
+pub(crate) fn subject_with(json: &str) -> ComponentScene {
     let mut scene = empty_component_scene("loops");
     scene.objects.push(simple_object("subject", None));
     attach_visual(&mut scene, "subject", json);

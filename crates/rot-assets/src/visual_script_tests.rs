@@ -1,7 +1,13 @@
 use super::*;
 
+/// The function the `run_function` example runs.
+const EXAMPLE_FUNCTIONS: &str = r#"[{ "name": "show_presses", "inputs": [{ "name": "count", "type": "number" }],
+    "actions": [{ "do": "log", "message": { "input": "count" } }] }]"#;
+
 fn with_example_variables(events: &str) -> String {
-    format!(r#"{{ "variables": {EXAMPLE_VARIABLES}, "events": [{events}] }}"#)
+    format!(
+        r#"{{ "variables": {EXAMPLE_VARIABLES}, "functions": {EXAMPLE_FUNCTIONS}, "events": [{events}] }}"#
+    )
 }
 
 fn failure(json: &str) -> String {

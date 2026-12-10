@@ -11,8 +11,9 @@ use crate::{editor_theme, strings::Text, ui_kit};
 use eframe::egui;
 use rot_assets::visual_script::{
     component_property, properties_of, property_components, Arg, Calc, CalcOp, Condition, Expr,
-    FieldKind, Get, Node, Op, PropertyRead, Shape, Spec, Variable, VariableType, VariableValue,
-    VisualScript, ACTIONS, CURRENT_OBJECT_TARGET, EVENTS,
+    FieldKind, Function, FunctionInput, Get, InputValue, Node, Op, PropertyRead, Shape, Spec,
+    Variable, VariableType, VariableValue, VisualScript, ACTIONS, CURRENT_OBJECT_TARGET, EVENTS,
+    MAX_FUNCTIONS, MAX_INPUTS,
 };
 use rot_scene::game_variables::{GameVariable, GameVariableType};
 use std::collections::VecDeque;
@@ -727,6 +728,45 @@ struct Cx<'a> {
     scope: ActionScope,
     /// The node's `component`, for its Property menu.
     component: Option<&'a str>,
+    /// The file's functions, for Run Function.
+    functions: &'a [Signature],
+    /// The inputs of the function being drawn; `None` in an event.
+    function_inputs: Option<&'a [FunctionInput]>,
+}
+
+/// A function's name and inputs, as Run Function sees them this frame.
+#[derive(Clone, Debug, PartialEq)]
+struct Signature {
+    name: String,
+    inputs: Vec<FunctionInput>,
+}
+
+/// A change to a function's name or inputs, applied after the lists are
+/// drawn to every Run Function and Function Input that uses it, so the
+/// change and its uses are one Undo step.
+#[derive(Clone, Debug, PartialEq)]
+enum SignatureEdit {
+    Renamed {
+        from: String,
+        to: String,
+    },
+    InputRenamed {
+        function: String,
+        from: String,
+        to: String,
+    },
+    InputAdded {
+        function: String,
+        input: FunctionInput,
+    },
+    InputRemoved {
+        function: String,
+        name: String,
+    },
+    InputRetyped {
+        function: String,
+        input: FunctionInput,
+    },
 }
 
 /// The Visual Script type a Game Variable's values have.
@@ -820,10 +860,21 @@ fn script_ui(
     games: &[GameVariable],
     owners: &[Owner],
 ) {
-    let VisualScript { variables, events } = draft;
+    let VisualScript {
+        variables,
+        functions,
+        events,
+    } = draft;
     ui_kit::section(ui, Text::VisualScriptVariables.plain(), true, |ui| {
         variables_ui(ui, variables, first_frame)
     });
+    let signatures: Vec<Signature> = functions
+        .iter()
+        .map(|function| Signature {
+            name: function.name.clone(),
+            inputs: function.inputs.clone(),
+        })
+        .collect();
     let cx = Cx {
         variables,
         inputs,
@@ -832,10 +883,396 @@ fn script_ui(
         owners,
         scope: ActionScope::default(),
         component: None,
+        functions: &signatures,
+        function_inputs: None,
     };
+    let mut edits = Vec::new();
+    ui_kit::section(ui, Text::VisualScriptFunctions.plain(), true, |ui| {
+        functions_ui(ui, functions, &cx, &mut edits)
+    });
     ui_kit::section(ui, Text::VisualScriptEvents.plain(), true, |ui| {
         events_ui(ui, events, &cx)
     });
+    for edit in edits {
+        apply_signature_edit(draft, &edit);
+    }
+}
+
+fn function_title(function: &Function, index: usize) -> String {
+    if function.name.is_empty() {
+        Text::VisualScriptFunctionRow
+            .plain()
+            .replace("{number}", &(index + 1).to_string())
+    } else {
+        function.name.clone()
+    }
+}
+
+/// Each function: its name, its inputs and its actions.
+fn functions_ui(
+    ui: &mut egui::Ui,
+    functions: &mut Vec<Function>,
+    cx: &Cx,
+    edits: &mut Vec<SignatureEdit>,
+) {
+    let count = functions.len();
+    let mut change = None;
+    for (index, function) in functions.iter_mut().enumerate() {
+        let path = format!("functions[{index}]");
+        let id = ui.make_persistent_id(&path);
+        let title = function_title(function, index);
+        let header =
+            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
+                .show_header(ui, |ui| {
+                    ui.label(egui::RichText::new(&title).font(ui_kit::semibold(TEXT_TITLE)));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if let Some(action) = row_menu(
+                            ui,
+                            Text::VisualScriptFunctionOptions,
+                            index > 0,
+                            index + 1 < count,
+                        ) {
+                            change = Some((index, action));
+                        }
+                    });
+                });
+        let (toggle, _, _) = header.body(|ui| {
+            let Function {
+                name,
+                inputs,
+                actions,
+            } = function;
+            ui_kit::property_row_with_label(ui, Text::VisualScriptName.plain(), |ui, label| {
+                let before = name.clone();
+                let width = ui.available_width();
+                let field = component_field::text_with_id(ui, id.with("name"), name, |edit| {
+                    edit.desired_width(width).char_limit(64)
+                })
+                .labelled_by(label);
+                #[cfg(test)]
+                remember(ui, &format!("{path}.name"), field.id);
+                let _ = field;
+                if *name != before {
+                    edits.push(SignatureEdit::Renamed {
+                        from: before,
+                        to: name.clone(),
+                    });
+                }
+            });
+            inputs_ui(ui, &path, name, inputs, edits);
+            ui.label(
+                egui::RichText::new(Text::VisualScriptActions.plain())
+                    .color(ui_kit::colors(ui).secondary),
+            );
+            let here = Cx {
+                function_inputs: Some(inputs),
+                ..*cx
+            };
+            actions_ui(
+                ui,
+                &format!("{path}.actions"),
+                actions,
+                &here,
+                ActionScope::default(),
+            );
+        });
+        toggle.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::DisclosureTriangle, toggle.enabled(), &title)
+        });
+    }
+    apply(functions, change);
+    ui.add_space(SPACE_XS);
+    let add = ui
+        .add_enabled_ui(functions.len() < MAX_FUNCTIONS, |ui| {
+            ui_kit::button(ui, Text::VisualScriptAddFunction.plain())
+        })
+        .inner;
+    #[cfg(test)]
+    remember(ui, "add-function", add.id);
+    if add.clicked() {
+        let taken = |name: &str| functions.iter().any(|function| function.name == name);
+        let name = (1..)
+            .map(|number| format!("function{number}"))
+            .find(|name| !taken(name))
+            .unwrap_or_default();
+        functions.push(Function {
+            name,
+            inputs: Vec::new(),
+            actions: Vec::new(),
+        });
+    }
+}
+
+/// A function's inputs: a name and a type each.
+fn inputs_ui(
+    ui: &mut egui::Ui,
+    path: &str,
+    function: &str,
+    inputs: &mut Vec<FunctionInput>,
+    edits: &mut Vec<SignatureEdit>,
+) {
+    let mut remove = None;
+    let width = ui.available_width();
+    let (name_width, type_width) = (width * 0.4, width * 0.25);
+    let header = ui
+        .horizontal(|ui| {
+            let label = |ui: &mut egui::Ui, text: Text, width: f32| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(width, ui_kit::tokens::ROW_HEIGHT),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_min_width(width);
+                        ui.label(
+                            egui::RichText::new(text.plain()).color(ui_kit::colors(ui).secondary),
+                        )
+                        .id
+                    },
+                )
+                .inner
+            };
+            if inputs.is_empty() {
+                [label(ui, Text::VisualScriptInputs, width), egui::Id::NULL]
+            } else {
+                [
+                    label(ui, Text::VisualScriptInputs, name_width - SPACE_S),
+                    label(ui, Text::VisualScriptType, type_width - SPACE_S),
+                ]
+            }
+        })
+        .inner;
+    for (index, input) in inputs.iter_mut().enumerate() {
+        let id = ui.make_persistent_id((path, "input", index));
+        ui.horizontal(|ui| {
+            ui.set_min_height(ui_kit::tokens::ROW_HEIGHT);
+            let before = input.name.clone();
+            let name =
+                component_field::text_with_id(ui, id.with("name"), &mut input.name, |edit| {
+                    edit.desired_width(name_width - SPACE_S).char_limit(64)
+                })
+                .labelled_by(header[0]);
+            #[cfg(test)]
+            remember(ui, &format!("{path}.inputs[{index}].name"), name.id);
+            let _ = name;
+            if input.name != before {
+                edits.push(SignatureEdit::InputRenamed {
+                    function: function.to_owned(),
+                    from: before,
+                    to: input.name.clone(),
+                });
+            }
+            let mut chosen = input.ty;
+            let combo = egui::ComboBox::from_id_salt(id.with("type"))
+                .width(type_width - SPACE_S)
+                .selected_text(type_text(input.ty).plain())
+                .show_ui(ui, |ui| {
+                    for option in VariableType::INPUTS {
+                        let item =
+                            ui.selectable_value(&mut chosen, *option, type_text(*option).plain());
+                        #[cfg(test)]
+                        remember(
+                            ui,
+                            &format!("{path}.inputs[{index}].type={}", option.file_name()),
+                            item.id,
+                        );
+                        let _ = item;
+                    }
+                })
+                .response
+                .labelled_by(header[1]);
+            #[cfg(test)]
+            remember(ui, &format!("{path}.inputs[{index}].type"), combo.id);
+            let _ = combo;
+            if chosen != input.ty {
+                input.ty = chosen;
+                edits.push(SignatureEdit::InputRetyped {
+                    function: function.to_owned(),
+                    input: input.clone(),
+                });
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui_kit::icon_button(ui, "×", Text::VisualScriptRemoveInput.plain(), None, false)
+                    .clicked()
+                {
+                    remove = Some(index);
+                }
+            });
+        });
+    }
+    if let Some(index) = remove {
+        let input = inputs.remove(index);
+        edits.push(SignatureEdit::InputRemoved {
+            function: function.to_owned(),
+            name: input.name,
+        });
+    }
+    let add = ui
+        .add_enabled_ui(inputs.len() < MAX_INPUTS, |ui| {
+            ui_kit::button(ui, Text::VisualScriptAddInput.plain())
+        })
+        .inner;
+    #[cfg(test)]
+    remember(ui, &format!("{path}.inputs+"), add.id);
+    if add.clicked() {
+        let taken = |name: &str| inputs.iter().any(|input| input.name == name);
+        let name = (1..)
+            .map(|number| format!("input{number}"))
+            .find(|name| !taken(name))
+            .unwrap_or_default();
+        let input = FunctionInput {
+            name,
+            ty: VariableType::Number,
+        };
+        inputs.push(input.clone());
+        edits.push(SignatureEdit::InputAdded {
+            function: function.to_owned(),
+            input,
+        });
+    }
+}
+
+/// Every action in the lists and inside them.
+fn each_node(nodes: &mut [Node], visit: &mut dyn FnMut(&mut Node)) {
+    for node in nodes {
+        visit(node);
+        for arg in node.args.iter_mut().flatten() {
+            if let Arg::Actions(children) = arg {
+                each_node(children, visit);
+            }
+        }
+    }
+}
+
+/// Every value a node holds, and the values inside them.
+fn each_expr(node: &mut Node, visit: &mut dyn FnMut(&mut Expr)) {
+    fn walk(expr: &mut Expr, visit: &mut dyn FnMut(&mut Expr)) {
+        visit(expr);
+        match expr {
+            Expr::Vector(items) => items.iter_mut().for_each(|item| walk(item, visit)),
+            Expr::Calc(calc) => calc.args.iter_mut().for_each(|arg| walk(arg, visit)),
+            _ => {}
+        }
+    }
+    for arg in node.args.iter_mut().flatten() {
+        match arg {
+            Arg::Value(expr) | Arg::Condition(Condition::Value(expr)) => walk(expr, visit),
+            Arg::Condition(Condition::Compare { left, right, .. }) => {
+                walk(left, visit);
+                walk(right, visit);
+            }
+            Arg::Inputs(list) => list
+                .iter_mut()
+                .for_each(|given| walk(&mut given.value, visit)),
+            Arg::Name(_) | Arg::Actions(_) => {}
+        }
+    }
+}
+
+/// The `inputs` of a Run Function action of `function`, if it is one.
+fn call_inputs<'a>(node: &'a mut Node, function: &str) -> Option<&'a mut Option<Arg>> {
+    if node.spec.name != "run_function"
+        || !matches!(node.arg("function"), Some(Arg::Name(name)) if name == function)
+    {
+        return None;
+    }
+    let index = node
+        .spec
+        .fields
+        .iter()
+        .position(|field| field.key == "inputs")?;
+    node.args.get_mut(index)
+}
+
+/// Make every use of a function or input follow a change to it.
+fn apply_signature_edit(script: &mut VisualScript, edit: &SignatureEdit) {
+    let mut every_node = |visit: &mut dyn FnMut(&mut Node)| {
+        each_node(&mut script.events, visit);
+        for function in &mut script.functions {
+            each_node(&mut function.actions, visit);
+        }
+    };
+    match edit {
+        SignatureEdit::Renamed { from, to } => every_node(&mut |node| {
+            if node.spec.name != "run_function" {
+                return;
+            }
+            let index = node
+                .spec
+                .fields
+                .iter()
+                .position(|field| field.key == "function");
+            if let Some(Some(Arg::Name(name))) = index.and_then(|index| node.args.get_mut(index)) {
+                if name == from {
+                    name.clone_from(to);
+                }
+            }
+        }),
+        SignatureEdit::InputRenamed { function, from, to } => {
+            every_node(&mut |node| {
+                if let Some(Some(Arg::Inputs(list))) = call_inputs(node, function) {
+                    for given in list.iter_mut().filter(|given| given.name == *from) {
+                        given.name.clone_from(to);
+                    }
+                }
+            });
+            if let Some(owner) = script
+                .functions
+                .iter_mut()
+                .find(|known| known.name == *function)
+            {
+                each_node(&mut owner.actions, &mut |node| {
+                    each_expr(node, &mut |expr| {
+                        if matches!(expr, Expr::Input(name) if name == from) {
+                            *expr = Expr::Input(to.clone());
+                        }
+                    })
+                });
+            }
+        }
+        SignatureEdit::InputAdded { function, input } => every_node(&mut |node| {
+            if let Some(arg) = call_inputs(node, function) {
+                if !matches!(arg, Some(Arg::Inputs(_))) {
+                    *arg = Some(Arg::Inputs(Vec::new()));
+                }
+                let Some(Arg::Inputs(list)) = arg else {
+                    return;
+                };
+                if !list.iter().any(|given| given.name == input.name) {
+                    list.push(InputValue {
+                        name: input.name.clone(),
+                        value: input_default(input.ty),
+                    });
+                }
+            }
+        }),
+        SignatureEdit::InputRemoved { function, name } => every_node(&mut |node| {
+            if let Some(Some(Arg::Inputs(list))) = call_inputs(node, function) {
+                list.retain(|given| given.name != *name);
+            }
+        }),
+        SignatureEdit::InputRetyped { function, input } => every_node(&mut |node| {
+            if let Some(Some(Arg::Inputs(list))) = call_inputs(node, function) {
+                for given in list.iter_mut().filter(|given| given.name == input.name) {
+                    given.value = input_default(input.ty);
+                }
+            }
+        }),
+    }
+}
+
+/// A new value for an input of this type.
+fn input_default(ty: VariableType) -> Expr {
+    ty.default_expr().unwrap_or(Expr::Number(0.0))
+}
+
+/// The control kind for a value of this type.
+fn type_kind(ty: VariableType) -> FieldKind {
+    match ty {
+        VariableType::Number => FieldKind::Number,
+        VariableType::Boolean => FieldKind::Bool,
+        VariableType::Text => FieldKind::Text,
+        VariableType::Vector => FieldKind::Vector,
+        _ => FieldKind::Value,
+    }
 }
 
 fn variables_ui(ui: &mut egui::Ui, variables: &mut Vec<Variable>, first_frame: bool) {
@@ -1063,11 +1500,39 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: Act
         ..*cx
     };
     let cx = &here;
+    let called_before = node_name(node, "function");
     for (index, field) in spec.fields.iter().enumerate() {
         if field.kind == FieldKind::Actions {
             continue;
         }
         let path = format!("{path}.{}", field.key);
+        if field.kind == FieldKind::Inputs {
+            let called = node_name(node, "function");
+            let signature = cx
+                .functions
+                .iter()
+                .find(|signature| Some(&signature.name) == called.as_ref());
+            let arg = &mut node.args[index];
+            // Choosing another function gives its inputs, each at its type's default.
+            if called != called_before {
+                *arg = signature
+                    .filter(|signature| !signature.inputs.is_empty())
+                    .map(|signature| {
+                        Arg::Inputs(
+                            signature
+                                .inputs
+                                .iter()
+                                .map(|input| InputValue {
+                                    name: input.name.clone(),
+                                    value: input_default(input.ty),
+                                })
+                                .collect(),
+                        )
+                    });
+            }
+            call_inputs_ui(ui, &path, arg, signature, cx);
+            continue;
+        }
         let arg = &mut node.args[index];
         let value_type = match field.kind {
             // Text takes any value, as the Log action does.
@@ -1259,7 +1724,7 @@ fn actions_ui(ui: &mut egui::Ui, path: &str, list: &mut Vec<Node>, cx: &Cx, scop
             #[cfg(test)]
             remember(ui, &format!("{path}+{}", spec.name), item.id);
             if item.clicked() {
-                list.push(new_action(spec, cx.variables, cx.games));
+                list.push(new_action(spec, cx.variables, cx.games, cx.functions));
                 ui.close();
             }
         }
@@ -1269,10 +1734,35 @@ fn actions_ui(ui: &mut egui::Ui, path: &str, list: &mut Vec<Node>, cx: &Cx, scop
     let _ = add;
 }
 
-/// A new action naming the first variable it can use.
-fn new_action(spec: &'static Spec, variables: &[Variable], games: &[GameVariable]) -> Node {
+/// A new action naming the first variable, Game Variable or function it
+/// can use; Run Function gives each input its type's default.
+fn new_action(
+    spec: &'static Spec,
+    variables: &[Variable],
+    games: &[GameVariable],
+    functions: &[Signature],
+) -> Node {
     let mut node = Node::new(spec);
     for (field, arg) in spec.fields.iter().zip(&mut node.args) {
+        if let (FieldKind::Function, Some(Arg::Name(name)), Some(first)) =
+            (field.kind, arg.as_mut(), functions.first())
+        {
+            name.clone_from(&first.name);
+        }
+        if let (FieldKind::Inputs, Some(first)) = (field.kind, functions.first()) {
+            if !first.inputs.is_empty() {
+                *arg = Some(Arg::Inputs(
+                    first
+                        .inputs
+                        .iter()
+                        .map(|input| InputValue {
+                            name: input.name.clone(),
+                            value: input_default(input.ty),
+                        })
+                        .collect(),
+                ));
+            }
+        }
         if let (FieldKind::Variable(types), Some(Arg::Name(name))) = (field.kind, arg.as_mut()) {
             if let Some(variable) = variables
                 .iter()
@@ -1300,6 +1790,113 @@ fn new_action(spec: &'static Spec, variables: &[Variable], games: &[GameVariable
         }
     }
     node
+}
+
+/// Run Function's inputs: one row per input of the function, named by the
+/// input. A value the function has no input for can be removed.
+fn call_inputs_ui(
+    ui: &mut egui::Ui,
+    path: &str,
+    arg: &mut Option<Arg>,
+    signature: Option<&Signature>,
+    cx: &Cx,
+) {
+    let Some(signature) = signature else {
+        return;
+    };
+    let present = arg.is_some();
+    let mut list = match arg.take() {
+        Some(Arg::Inputs(list)) => list,
+        _ => Vec::new(),
+    };
+    // An input the call lacks shows at its type's default.
+    for input in &signature.inputs {
+        if !list.iter().any(|given| given.name == input.name) {
+            list.push(InputValue {
+                name: input.name.clone(),
+                value: input_default(input.ty),
+            });
+        }
+    }
+    let mut remove = None;
+    for (index, given) in list.iter_mut().enumerate() {
+        let value_path = format!("{path}[{index}].value");
+        let input = signature
+            .inputs
+            .iter()
+            .find(|input| input.name == given.name);
+        ui_kit::property_row_with_label(ui, &given.name, |ui, label| {
+            ui.push_id(&value_path, |ui| match input {
+                Some(input) => {
+                    value_ui(
+                        ui,
+                        &value_path,
+                        &mut given.value,
+                        type_kind(input.ty),
+                        cx,
+                        label,
+                    );
+                }
+                None => {
+                    ui.label(
+                        egui::RichText::new(Text::VisualScriptNotAnInput.plain())
+                            .color(ui_kit::colors(ui).secondary),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui_kit::icon_button(
+                            ui,
+                            "×",
+                            Text::VisualScriptRemoveValue.plain(),
+                            None,
+                            false,
+                        )
+                        .clicked()
+                        {
+                            remove = Some(index);
+                        }
+                    });
+                }
+            });
+        });
+    }
+    if let Some(index) = remove {
+        list.remove(index);
+    }
+    if present || !list.is_empty() {
+        *arg = Some(Arg::Inputs(list));
+    }
+}
+
+/// The file's functions, by name.
+fn function_combo(ui: &mut egui::Ui, path: &str, name: &mut String, cx: &Cx, label: egui::Id) {
+    let selected = if name.is_empty() {
+        Text::VisualScriptNone.plain()
+    } else {
+        name.as_str()
+    };
+    let mut chosen = name.clone();
+    let response = egui::ComboBox::from_id_salt("function")
+        .width(ui.available_width())
+        .selected_text(selected)
+        .show_ui(ui, |ui| {
+            if cx.functions.is_empty() {
+                ui.weak(Text::VisualScriptNoFunctions.plain());
+            }
+            for function in cx.functions {
+                let item = ui.selectable_value(&mut chosen, function.name.clone(), &function.name);
+                #[cfg(test)]
+                remember(ui, &format!("{path}={}", function.name), item.id);
+                let _ = item;
+            }
+        })
+        .response
+        .labelled_by(label);
+    #[cfg(test)]
+    remember(ui, path, response.id);
+    let _ = (response, path);
+    if chosen != *name {
+        *name = chosen;
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1468,7 +2065,15 @@ fn arg_ui(
             };
             condition_ui(ui, path, condition, cx, label);
         }
-        FieldKind::Actions => {}
+        FieldKind::Function => {
+            let Some(Arg::Name(name)) = arg else {
+                *arg = Some(kind.default_arg());
+                return;
+            };
+            function_combo(ui, path, name, cx, label);
+        }
+        // Drawn by `fields_ui`, which knows the function.
+        FieldKind::Actions | FieldKind::Inputs => {}
     }
 }
 
@@ -1753,6 +2358,37 @@ fn value_row(
                 Expr::Var(name) => {
                     variable_combo(ui, "var", name, value_types(kind), cx.variables, label);
                 }
+                Expr::Input(name) => {
+                    let types = value_types(kind);
+                    let selected = if name.is_empty() {
+                        Text::VisualScriptNone.plain().to_owned()
+                    } else {
+                        name.clone()
+                    };
+                    let mut chosen = name.clone();
+                    let response = egui::ComboBox::from_id_salt("input")
+                        .width((ui.available_width() - menu_width).max(80.0))
+                        .selected_text(selected)
+                        .show_ui(ui, |ui| {
+                            for input in cx
+                                .function_inputs
+                                .unwrap_or_default()
+                                .iter()
+                                .filter(|input| types.contains(&input.ty))
+                            {
+                                ui.selectable_value(&mut chosen, input.name.clone(), &input.name);
+                            }
+                        })
+                        .response
+                        .labelled_by(label)
+                        .on_hover_text(Text::VisualScriptFunctionInput.plain());
+                    #[cfg(test)]
+                    remember(ui, &format!("{path}.input"), response.id);
+                    let _ = response;
+                    if chosen != *name {
+                        *name = chosen;
+                    }
+                }
                 Expr::Get(Get::TickLength) => {
                     ui.label(Text::VisualScriptTickLength.plain());
                 }
@@ -1913,6 +2549,7 @@ fn value_menu(
         Expr::Get(Get::Index) => 9,
         Expr::Calc(_) => 10,
         Expr::Property(_) => 12,
+        Expr::Input(_) => 13,
     };
     let same = |candidate: &Expr| form(candidate) == form(expr);
     let types = value_types(kind);
@@ -1946,6 +2583,29 @@ fn value_menu(
                 remember(ui, &format!("{path}~Variable"), menu.response.id);
                 let _ = menu;
             });
+            // Inside a function only: the value of one of its inputs.
+            if let Some(inputs) = cx.function_inputs {
+                let usable: Vec<&FunctionInput> = inputs
+                    .iter()
+                    .filter(|input| types.contains(&input.ty))
+                    .collect();
+                ui.add_enabled_ui(!usable.is_empty(), |ui| {
+                    let menu = ui.menu_button(Text::VisualScriptFunctionInput.plain(), |ui| {
+                        for input in &usable {
+                            let selected = matches!(expr, Expr::Input(name) if *name == input.name);
+                            let item = ui.selectable_label(selected, &input.name);
+                            #[cfg(test)]
+                            remember(ui, &format!("{path}~input:{}", input.name), item.id);
+                            if item.clicked() && !selected {
+                                chosen = Some(Expr::Input(input.name.clone()));
+                            }
+                        }
+                    });
+                    #[cfg(test)]
+                    remember(ui, &format!("{path}~Function Input"), menu.response.id);
+                    let _ = menu;
+                });
+            }
             let games: Vec<&GameVariable> = cx
                 .games
                 .iter()
@@ -2024,7 +2684,7 @@ fn value_menu(
                 }
             }
             if let Some(op) = calculate_menu(ui, path, kind) {
-                chosen = Some(new_calc(op, expr, kind, cx.variables));
+                chosen = Some(new_calc(op, expr, kind, cx));
             }
             if chosen.is_some() {
                 ui.close();
@@ -2068,18 +2728,27 @@ fn calculate_menu(ui: &mut egui::Ui, path: &str, kind: FieldKind) -> Option<Calc
 }
 
 /// Whether a value is a number or a vector, as far as the editor can tell.
-fn shape(expr: &Expr, variables: &[Variable]) -> Shape {
+fn shape(expr: &Expr, cx: &Cx) -> Shape {
     match expr {
         Expr::Vector(_) => Shape::Vector,
-        Expr::Var(name) => match variables.iter().find(|variable| variable.name == *name) {
+        Expr::Var(name) => match cx.variables.iter().find(|variable| variable.name == *name) {
             Some(variable) if variable.value.ty() == VariableType::Vector => Shape::Vector,
+            _ => Shape::Number,
+        },
+        Expr::Input(name) => match cx
+            .function_inputs
+            .unwrap_or_default()
+            .iter()
+            .find(|input| input.name == *name)
+        {
+            Some(input) if input.ty == VariableType::Vector => Shape::Vector,
             _ => Shape::Number,
         },
         Expr::Calc(calc) => {
             let first = calc
                 .args
                 .first()
-                .map_or(Shape::Number, |arg| shape(arg, variables));
+                .map_or(Shape::Number, |arg| shape(arg, cx));
             calc.op.operands(first).1
         }
         Expr::Property(read) if read.row().is_some_and(|row| row.ty == VariableType::Vector) => {
@@ -2111,7 +2780,7 @@ fn first_shape(op: CalcOp, result: Option<Shape>) -> Shape {
 }
 
 /// A new calculation that keeps the value as its first operand when it fits.
-fn new_calc(op: CalcOp, expr: &Expr, kind: FieldKind, variables: &[Variable]) -> Expr {
+fn new_calc(op: CalcOp, expr: &Expr, kind: FieldKind, cx: &Cx) -> Expr {
     let first = first_shape(op, calc_result(kind).flatten());
     let takes = op.operands(first).0;
     let keep = !matches!(
@@ -2121,7 +2790,10 @@ fn new_calc(op: CalcOp, expr: &Expr, kind: FieldKind, variables: &[Variable]) ->
         && !matches!(expr, Expr::Property(read) if read.row().is_none_or(|row| {
             !matches!(row.ty, VariableType::Number | VariableType::Vector)
         }))
-        && shape(expr, variables) == first;
+        && !matches!(expr, Expr::Input(name) if !cx.function_inputs.unwrap_or_default().iter().any(|input| {
+            input.name == *name && matches!(input.ty, VariableType::Number | VariableType::Vector)
+        }))
+        && shape(expr, cx) == first;
     let args = takes
         .iter()
         .enumerate()
@@ -2154,7 +2826,7 @@ fn calc_ui(ui: &mut egui::Ui, path: &str, calc: &mut Calc, cx: &Cx, label: egui:
     let first = calc
         .args
         .first()
-        .map_or(Shape::Number, |arg| shape(arg, cx.variables));
+        .map_or(Shape::Number, |arg| shape(arg, cx));
     let (takes, result) = calc.op.operands(first);
     let infix = takes.len() == 2
         && matches!(
@@ -2231,7 +2903,7 @@ fn calc_ui(ui: &mut egui::Ui, path: &str, calc: &mut Calc, cx: &Cx, label: egui:
             .iter()
             .enumerate()
             .map(|(index, &want)| match old.get(index) {
-                Some(arg) if shape(arg, cx.variables) == want => arg.clone(),
+                Some(arg) if shape(arg, cx) == want => arg.clone(),
                 _ => operand(chosen, index, want),
             })
             .collect();
@@ -2331,16 +3003,21 @@ fn op_combo(ui: &mut egui::Ui, chosen: &mut Option<Op>) {
 }
 
 /// The compiler's message with its place in words: `On Start › Wait ›
-/// Seconds: …` instead of `events[0].actions[1].seconds: …`.
+/// Seconds: …` instead of `events[0].actions[1].seconds: …`, and
+/// `Function show_presses › Wait › Seconds: …` inside a function.
 fn describe(script: &VisualScript, message: &str) -> String {
     let Some((path, rest)) = message.split_once(": ") else {
         return message.to_owned();
     };
-    if !(path.starts_with("events[") || path.starts_with("variables[")) {
+    if !["events[", "variables[", "functions["]
+        .iter()
+        .any(|start| path.starts_with(start))
+    {
         return message.to_owned();
     }
     let mut words: Vec<String> = Vec::new();
     let mut node: Option<&Node> = None;
+    let mut function: Option<&Function> = None;
     for part in path.split('.') {
         let (key, index) = match part.split_once('[') {
             Some((key, rest)) => (
@@ -2361,9 +3038,34 @@ fn describe(script: &VisualScript, message: &str) -> String {
                         .replace("{number}", &number),
                 });
             }
+            ("functions", Some(index), _) => {
+                function = script.functions.get(index);
+                words.push(match function {
+                    Some(function) if !function.name.is_empty() => Text::VisualScriptFunctionNamed
+                        .plain()
+                        .replace("{name}", &function.name),
+                    _ => Text::VisualScriptFunctionRow
+                        .plain()
+                        .replace("{number}", &(index + 1).to_string()),
+                });
+            }
             ("events", Some(index), _) => {
                 node = script.events.get(index);
                 words.push(node.map_or_else(String::new, event_title));
+            }
+            ("actions", Some(index), None) if function.is_some() => {
+                node = function.and_then(|function| function.actions.get(index));
+                words.extend(node.map(|node| node.spec.title.to_owned()));
+            }
+            ("inputs", Some(index), None) if function.is_some() => {
+                words.push(
+                    match function.and_then(|function| function.inputs.get(index)) {
+                        Some(input) if !input.name.is_empty() => input.name.clone(),
+                        _ => Text::VisualScriptInputRow
+                            .plain()
+                            .replace("{number}", &(index + 1).to_string()),
+                    },
+                );
             }
             (key, index, Some(current)) => {
                 let field = current.spec.fields.iter().find(|field| field.key == key);
@@ -2374,6 +3076,11 @@ fn describe(script: &VisualScript, message: &str) -> String {
                         }
                         node = list.get(index);
                         words.extend(node.map(|node| node.spec.title.to_owned()));
+                    }
+                    // A Run Function value is named by its input.
+                    (Some(Arg::Inputs(list)), Some(index)) => {
+                        words.extend(list.get(index).map(|given| given.name.clone()));
+                        break;
                     }
                     _ => {
                         words.extend(field.map(|field| field.label.to_owned()));

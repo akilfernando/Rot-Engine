@@ -28,6 +28,10 @@ const MAX_DEPTH: usize = 32;
 pub const MAX_LOOP_STEPS: usize = 10_000;
 /// At most this many Repeat and While actions inside one another.
 pub const MAX_LOOP_DEPTH: usize = 8;
+/// At most this many functions in one file.
+pub const MAX_FUNCTIONS: usize = 32;
+/// At most this many inputs on one function.
+pub const MAX_INPUTS: usize = 8;
 const MAX_NAME_BYTES: usize = 128;
 const HEADER: &str = "-- Generated from a .vscript file. Edit the .vscript file.\n";
 
@@ -90,6 +94,23 @@ impl VariableType {
         }
     }
 
+    /// The types a function's input can have.
+    pub const INPUTS: &'static [Self] = &[Self::Number, Self::Boolean, Self::Text, Self::Vector];
+
+    /// The type's name in the file: `number`, `boolean`, `text`, `vector`,
+    /// `object`, `sound` or `prefab`.
+    pub fn file_name(self) -> &'static str {
+        match self {
+            Self::Number => "number",
+            Self::Boolean => "boolean",
+            Self::Text => "text",
+            Self::Vector => "vector",
+            Self::Object => "object",
+            Self::Sound => "sound",
+            Self::Prefab => "prefab",
+        }
+    }
+
     /// A value of this type, for a key that takes this variable's value.
     pub fn default_expr(self) -> Option<Expr> {
         Some(match self {
@@ -129,6 +150,11 @@ pub enum FieldKind {
     Name,
     Condition,
     Actions,
+    /// The name of one of the file's functions.
+    Function,
+    /// One value per input of the function the node's `function` key
+    /// names: `[{ "name", "value" }]`.
+    Inputs,
 }
 
 impl FieldKind {
@@ -140,7 +166,10 @@ impl FieldKind {
             Self::Bool => Arg::Value(Expr::Bool(true)),
             Self::Text | Self::Value => Arg::Value(Expr::Text(String::new())),
             Self::Target => Arg::Name("self".into()),
-            Self::Variable(_) | Self::GameVariable | Self::Name => Arg::Name(String::new()),
+            Self::Variable(_) | Self::GameVariable | Self::Name | Self::Function => {
+                Arg::Name(String::new())
+            }
+            Self::Inputs => Arg::Inputs(Vec::new()),
             Self::Component => Arg::Name(COMPONENT_PROPERTIES[0].component.into()),
             Self::Property => Arg::Name(COMPONENT_PROPERTIES[0].field.into()),
             Self::Condition => Arg::Condition(Condition::Compare {
@@ -634,6 +663,26 @@ pub const ACTIONS: &[Spec] = &[
         ],
         example: r#"{ "do": "while", "condition": { "left": { "var": "count" }, "op": "<", "right": 3 }, "actions": [{ "do": "add", "var": "count", "value": 1 }] }"#,
     },
+    Spec {
+        name: "run_function",
+        title: "Run Function",
+        about: "Runs one of this file's functions, then goes on when it ends.",
+        fields: &[
+            req(
+                "function",
+                "Function",
+                FieldKind::Function,
+                "Name of a function in `functions`.",
+            ),
+            opt(
+                "inputs",
+                "Inputs",
+                FieldKind::Inputs,
+                "One `{ \"name\", \"value\" }` per input of the function, each value of the input's type.",
+            ),
+        ],
+        example: r#"{ "do": "run_function", "function": "show_presses", "inputs": [{ "name": "count", "value": 3 }] }"#,
+    },
 ];
 
 /// The Calculations section of the reference: one row and example per operation.
@@ -715,6 +764,19 @@ pub fn reference_markdown() -> String {
          `{ \"name\", \"type\" }` with `object`, `sound` or `prefab` declares an empty reference. \
          Names are letters, digits and `_`. Variables appear in the Script Inspector, where each object can \
          override them. `set` and `add` change this object's copy during Play.\n\n\
+         ## Functions\n\n\
+         `functions`, between `variables` and `events`, lists actions to run from several places:\n\n\
+         ```json\n\"functions\": [{ \"name\": \"show_presses\", \"inputs\": [{ \"name\": \"count\", \"type\": \"number\" }],\n  \
+         \"actions\": [{ \"do\": \"log\", \"message\": { \"input\": \"count\" } }] }]\n```\n\n\
+         `run_function` runs one and the event goes on when it ends. Each input is `{ \"name\", \"type\" }` \
+         with `number`, `boolean`, `text` or `vector`; a call gives every input a value of its type, and \
+         `{ \"input\": name }` reads it inside that function only. Each run has its own inputs. Names follow \
+         the variable name rule. A file has at most 32 functions, each with at most 8 inputs. A function \
+         cannot run itself, directly or through another function. There are no return values: a function \
+         changes variables. A function that waits makes the event that runs it a coroutine. Loop steps \
+         count towards the limit of the event that runs the function; in a file with functions, only the \
+         first loop to reach the limit warns. Warnings name the place as `Function show_presses › ...`. \
+         An editor from before functions refuses a file that has them.\n\n\
          ## Game Variables\n\n\
          Game Variables belong to the project (Project Settings › Game Variables, or \
          `project_game_variables_set`), not to one script: every Visual Script and Lua script \
@@ -732,6 +794,7 @@ pub fn reference_markdown() -> String {
          or `{ \"get\": \"dt\" | \"time\" | \"axis\" | \"button\", \"name\" }` \
          (`axis` and `button` need an Input action `name`; `button` is true while held), \
          or `{ \"get\": \"index\" }` inside a `repeat`: the innermost Repeat's run, counting from 1; \
+         or `{ \"input\": name }` inside a function: that run's value for the input; \
          or `{ \"component\", \"field\", \"target\" }`, a component's property (see Component properties). \
          A condition is `{ \"left\", \"op\": \"==\" | \"!=\" | \"<\" | \"<=\" | \">\" | \">=\", \"right\" }` \
          or a Boolean value.\n\n\
@@ -800,8 +863,33 @@ pub fn reference_markdown() -> String {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VisualScript {
     pub variables: Vec<Variable>,
+    /// Actions with typed inputs that `run_function` runs.
+    pub functions: Vec<Function>,
     /// Nodes whose spec is in [`EVENTS`].
     pub events: Vec<Node>,
+}
+
+/// A named list of actions with typed inputs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Function {
+    pub name: String,
+    pub inputs: Vec<FunctionInput>,
+    pub actions: Vec<Node>,
+}
+
+/// One input of a function: `{ "name": "count", "type": "number" }`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FunctionInput {
+    pub name: String,
+    /// Number, Boolean, Text or Vector.
+    pub ty: VariableType,
+}
+
+/// One input's value in a `run_function` action: `{ "name", "value" }`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InputValue {
+    pub name: String,
+    pub value: Expr,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -853,6 +941,8 @@ pub enum Arg {
     Name(String),
     Condition(Condition),
     Actions(Vec<Node>),
+    /// The Inputs key of `run_function`.
+    Inputs(Vec<InputValue>),
 }
 
 /// A value: a literal, a variable or something read from the game.
@@ -873,6 +963,9 @@ pub enum Expr {
     Get(Get),
     /// A calculation: `{ "calc": "add", "args": [a, b] }`.
     Calc(Box<Calc>),
+    /// The value of an input of the function the value is in:
+    /// `{ "input": "count" }`.
+    Input(String),
 }
 
 impl Expr {
@@ -1023,11 +1116,13 @@ impl Node {
                     | FieldKind::GameVariable
                     | FieldKind::Component
                     | FieldKind::Property
-                    | FieldKind::Name,
+                    | FieldKind::Name
+                    | FieldKind::Function,
                     Some(Arg::Name(_)),
                 )
                 | (FieldKind::Condition, Some(Arg::Condition(_)))
-                | (FieldKind::Actions, Some(Arg::Actions(_))) => true,
+                | (FieldKind::Actions, Some(Arg::Actions(_)))
+                | (FieldKind::Inputs, Some(Arg::Inputs(_))) => true,
                 _ => false,
             };
             if !fits {
@@ -1052,13 +1147,20 @@ impl VisualScript {
         let root: Value = serde_json::from_str(json)
             .map_err(|failure| error(format!("not valid JSON: {failure}")))?;
         let root = object("file", &root)?;
-        known_keys("file", root, &["variables", "events"])?;
+        known_keys("file", root, &["variables", "functions", "events"])?;
         let mut script = Self::default();
         if let Some(variables) = root.get("variables") {
             for (index, variable) in array("variables", variables)?.iter().enumerate() {
                 script
                     .variables
                     .push(parse_variable(&format!("variables[{index}]"), variable)?);
+            }
+        }
+        if let Some(functions) = root.get("functions") {
+            for (index, function) in array("functions", functions)?.iter().enumerate() {
+                script
+                    .functions
+                    .push(parse_function(&format!("functions[{index}]"), function)?);
             }
         }
         let events = root
@@ -1124,6 +1226,63 @@ fn parse_variable(path: &str, value: &Value) -> Result<Variable> {
         _ => return Err(at(path, "needs either \"value\" or \"type\"")),
     };
     Ok(Variable { name, value })
+}
+
+fn parse_function(path: &str, value: &Value) -> Result<Function> {
+    let map = object(path, value)?;
+    known_keys(path, map, &["name", "inputs", "actions"])?;
+    let name = map
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            at(
+                &format!("{path}.name"),
+                "expected a function name in quotes",
+            )
+        })?
+        .to_owned();
+    let mut inputs = Vec::new();
+    if let Some(list) = map.get("inputs") {
+        for (index, input) in array(&format!("{path}.inputs"), list)?.iter().enumerate() {
+            let path = format!("{path}.inputs[{index}]");
+            let input = object(&path, input)?;
+            known_keys(&path, input, &["name", "type"])?;
+            let name = input
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or_else(|| at(&format!("{path}.name"), "expected an input name in quotes"))?
+                .to_owned();
+            let ty = input
+                .get("type")
+                .and_then(Value::as_str)
+                .and_then(|name| {
+                    VariableType::INPUTS
+                        .iter()
+                        .copied()
+                        .find(|ty| ty.file_name() == name)
+                })
+                .ok_or_else(|| {
+                    at(
+                        &format!("{path}.type"),
+                        "expected \"number\", \"boolean\", \"text\" or \"vector\"",
+                    )
+                })?;
+            inputs.push(FunctionInput { name, ty });
+        }
+    }
+    let actions = map
+        .get("actions")
+        .ok_or_else(|| at(path, "a function needs \"actions\""))?;
+    let actions = array(&format!("{path}.actions"), actions)?
+        .iter()
+        .enumerate()
+        .map(|(index, action)| parse_node(&format!("{path}.actions[{index}]"), action, "do", 0))
+        .collect::<Result<_>>()?;
+    Ok(Function {
+        name,
+        inputs,
+        actions,
+    })
 }
 
 /// An event (`head` is `on`) or an action (`do`) at this action depth.
@@ -1200,11 +1359,36 @@ fn parse_arg(
                 .ok_or_else(|| at(path, "expected a variable name in quotes"))?
                 .to_owned(),
         ),
-        FieldKind::Name | FieldKind::Component | FieldKind::Property => Arg::Name(
-            value
-                .as_str()
-                .ok_or_else(|| at(path, "expected a name in quotes"))?
-                .to_owned(),
+        FieldKind::Name | FieldKind::Component | FieldKind::Property | FieldKind::Function => {
+            Arg::Name(
+                value
+                    .as_str()
+                    .ok_or_else(|| at(path, "expected a name in quotes"))?
+                    .to_owned(),
+            )
+        }
+        FieldKind::Inputs => Arg::Inputs(
+            array(path, value)?
+                .iter()
+                .enumerate()
+                .map(|(index, input)| {
+                    let path = format!("{path}[{index}]");
+                    let map = object(&path, input)?;
+                    known_keys(&path, map, &["name", "value"])?;
+                    let name = map
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| {
+                            at(&format!("{path}.name"), "expected an input name in quotes")
+                        })?
+                        .to_owned();
+                    let value = map
+                        .get("value")
+                        .ok_or_else(|| at(&path, "needs \"value\""))?;
+                    let value = parse_expr(&format!("{path}.value"), value, depth + 1)?;
+                    Ok(InputValue { name, value })
+                })
+                .collect::<Result<_>>()?,
         ),
         FieldKind::Condition => Arg::Condition(parse_condition(path, value)?),
         FieldKind::Actions => Arg::Actions(
@@ -1244,6 +1428,17 @@ fn parse_expr(path: &str, value: &Value, depth: usize) -> Result<Expr> {
                     .as_str()
                     .ok_or_else(|| {
                         at(&format!("{path}.var"), "expected a variable name in quotes")
+                    })?
+                    .to_owned(),
+            )
+        }
+        Value::Object(map) if map.contains_key("input") => {
+            known_keys(path, map, &["input"])?;
+            Expr::Input(
+                map["input"]
+                    .as_str()
+                    .ok_or_else(|| {
+                        at(&format!("{path}.input"), "expected an input name in quotes")
                     })?
                     .to_owned(),
             )
@@ -1347,12 +1542,10 @@ fn parse_expr(path: &str, value: &Value, depth: usize) -> Result<Expr> {
                 .collect::<Result<_>>()?;
             Expr::Calc(Box::new(Calc { op, args }))
         }
-        Value::Object(_) => {
-            return Err(at(
-                path,
-                "a value object needs \"var\", \"game\", \"component\", \"get\" or \"calc\"",
-            ))
-        }
+        Value::Object(_) => return Err(at(
+            path,
+            "a value object needs \"var\", \"game\", \"component\", \"get\", \"calc\" or \"input\"",
+        )),
         Value::Null => return Err(at(path, "null is not a value")),
     })
 }
@@ -1441,6 +1634,39 @@ impl VisualScript {
             }
             out.push_str("  ],\n");
         }
+        if !self.functions.is_empty() {
+            out.push_str("  \"functions\": [\n");
+            for (index, function) in self.functions.iter().enumerate() {
+                let _ = write!(
+                    out,
+                    "    {{\n      \"name\": {},\n",
+                    json_string(&function.name)
+                );
+                if !function.inputs.is_empty() {
+                    out.push_str("      \"inputs\": [");
+                    for (number, input) in function.inputs.iter().enumerate() {
+                        if number > 0 {
+                            out.push_str(", ");
+                        }
+                        let _ = write!(
+                            out,
+                            "{{ \"name\": {}, \"type\": \"{}\" }}",
+                            json_string(&input.name),
+                            input.ty.file_name()
+                        );
+                    }
+                    out.push_str("],\n");
+                }
+                out.push_str("      \"actions\": ");
+                write_nodes(&mut out, &function.actions, 3, "do");
+                out.push_str(if index + 1 < self.functions.len() {
+                    "\n    },\n"
+                } else {
+                    "\n    }\n"
+                });
+            }
+            out.push_str("  ],\n");
+        }
         out.push_str("  \"events\": ");
         write_nodes(&mut out, &self.events, 1, "on");
         out.push_str("\n}\n");
@@ -1506,6 +1732,22 @@ fn write_node(out: &mut String, node: &Node, level: usize, head: &str) {
                 out.push_str(" }");
             }
             Arg::Actions(actions) => write_nodes(out, actions, level + 1, "do"),
+            Arg::Inputs(inputs) => {
+                out.push('[');
+                for (index, input) in inputs.iter().enumerate() {
+                    if index > 0 {
+                        out.push_str(", ");
+                    }
+                    let _ = write!(
+                        out,
+                        "{{ \"name\": {}, \"value\": ",
+                        json_string(&input.name)
+                    );
+                    write_expr(out, &input.value);
+                    out.push_str(" }");
+                }
+                out.push(']');
+            }
         }
     }
     out.push_str(&close);
@@ -1530,6 +1772,9 @@ fn write_expr(out: &mut String, expr: &Expr) {
         }
         Expr::Var(name) => {
             let _ = write!(out, "{{ \"var\": {} }}", json_string(name));
+        }
+        Expr::Input(name) => {
+            let _ = write!(out, "{{ \"input\": {} }}", json_string(name));
         }
         Expr::Game(name, ty) => {
             let _ = write!(
@@ -1767,6 +2012,34 @@ struct Compiler {
     scope: std::cell::Cell<(bool, bool)>,
     /// Whether the Lua reads or sets a component property.
     properties: std::cell::Cell<bool>,
+    /// The file's functions, for `run_function`.
+    functions: Vec<FunctionInfo>,
+    /// The inputs of the function being compiled; `None` in an event.
+    inputs: Option<Vec<(String, Ty)>>,
+}
+
+/// What a `run_function` action needs to know about a function.
+struct FunctionInfo {
+    name: String,
+    inputs: Vec<(String, Ty)>,
+    /// Whether it waits, itself or in a function it runs.
+    waits: bool,
+    /// Whether it loops, itself or in a function it runs.
+    loops: bool,
+}
+
+impl From<VariableType> for Ty {
+    fn from(ty: VariableType) -> Self {
+        match ty {
+            VariableType::Number => Ty::Number,
+            VariableType::Boolean => Ty::Bool,
+            VariableType::Text => Ty::Text,
+            VariableType::Vector => Ty::Vector,
+            VariableType::Object => Ty::Object,
+            VariableType::Sound => Ty::Sound,
+            VariableType::Prefab => Ty::Prefab,
+        }
+    }
 }
 
 type Result<T> = std::result::Result<T, AssetError>;
@@ -1881,6 +2154,8 @@ impl VisualScript {
             action: std::cell::Cell::new(""),
             scope: std::cell::Cell::new((false, false)),
             properties: std::cell::Cell::new(false),
+            functions: Vec::new(),
+            inputs: None,
         };
         let mut properties = String::new();
         let mut state = String::new();
@@ -1903,6 +2178,8 @@ impl VisualScript {
             let _ = writeln!(state, "        vars.{name} = {copy}");
             compiler.vars.push((name, ty));
         }
+        compiler.functions = self.function_signatures()?;
+        let functions = compiler.compile_functions(&self.functions)?;
         // One Lua callback per event kind, in a fixed order.
         const CALLBACKS: &[(&str, &str, &str)] = &[
             ("start", "on_start", "transform, properties, host"),
@@ -1947,7 +2224,7 @@ impl VisualScript {
             }
             event.check(&path, "on")?;
             let actions = event.actions("actions").unwrap_or_default();
-            let waits = waits(actions);
+            let waits = waits(actions, &compiler.functions);
             let mut body = String::new();
             let _ = writeln!(body, "        -- {path}: on {on}");
             let (target, indent, scope) = match on {
@@ -2012,7 +2289,7 @@ impl VisualScript {
                 let _ = writeln!(body, "{}host.start_coroutine(function()", pad(indent));
                 scope.indent = indent + 1;
             }
-            if loops(actions) {
+            if loops(actions, &compiler.functions) {
                 let _ = writeln!(body, "{}local steps = 0", pad(scope.indent));
                 scope.counted = true;
             }
@@ -2062,6 +2339,7 @@ impl VisualScript {
         if compiler.properties.get() {
             out.push_str(property::LUA_HELPERS);
         }
+        out.push_str(&functions);
         out.push_str(
             "local function state(properties)\n    if vars == nil then\n        vars = {}\n",
         );
@@ -2160,27 +2438,201 @@ fn game_name(path: &str, name: Option<&str>) -> Result<String> {
     variable_name(path, name)
 }
 
-/// Whether any action in the list, or inside one, is a loop.
-fn loops(actions: &[Node]) -> bool {
-    actions.iter().any(|action| {
-        matches!(action.spec.name, "repeat" | "while")
-            || action
-                .args
-                .iter()
-                .flatten()
-                .any(|arg| matches!(arg, Arg::Actions(children) if loops(children)))
+/// Whether any action in the list, or inside one, is a loop or runs a
+/// function that loops.
+fn loops(actions: &[Node], functions: &[FunctionInfo]) -> bool {
+    finds(
+        actions,
+        functions,
+        &|name| matches!(name, "repeat" | "while"),
+        &|function| function.loops,
+    )
+}
+
+/// Whether any action in the list, or inside one, waits or runs a function
+/// that waits.
+fn waits(actions: &[Node], functions: &[FunctionInfo]) -> bool {
+    finds(actions, functions, &|name| name == "wait", &|function| {
+        function.waits
     })
 }
 
-fn waits(actions: &[Node]) -> bool {
-    actions.iter().any(|action| {
-        action.spec.name == "wait"
-            || action
-                .args
-                .iter()
-                .flatten()
-                .any(|arg| matches!(arg, Arg::Actions(children) if waits(children)))
+fn finds(
+    actions: &[Node],
+    functions: &[FunctionInfo],
+    action: &dyn Fn(&str) -> bool,
+    function: &dyn Fn(&FunctionInfo) -> bool,
+) -> bool {
+    actions.iter().any(|node| {
+        action(node.spec.name)
+            || (node.spec.name == "run_function"
+                && functions
+                    .iter()
+                    .find(|info| Some(info.name.as_str()) == node.name("function"))
+                    .is_some_and(function))
+            || node.args.iter().flatten().any(|arg| {
+                matches!(arg, Arg::Actions(children) if finds(children, functions, action, function))
+            })
     })
+}
+
+/// Every `run_function` in the list or inside one: the function it names
+/// and the action's path.
+fn calls<'a>(actions: &'a [Node], path: &str, out: &mut Vec<(&'a str, String)>) {
+    for (index, node) in actions.iter().enumerate() {
+        let here = format!("{path}[{index}]");
+        if node.spec.name == "run_function" {
+            if let Some(name) = node.name("function") {
+                out.push((name, here.clone()));
+            }
+        }
+        for (field, arg) in node.spec.fields.iter().zip(&node.args) {
+            if let Some(Arg::Actions(children)) = arg {
+                calls(children, &format!("{here}.{}", field.key), out);
+            }
+        }
+    }
+}
+
+impl VisualScript {
+    /// Each function's name and inputs, checked, then whether each waits
+    /// and loops. A function that runs itself, directly or through
+    /// another, is refused at the call that closes the cycle.
+    fn function_signatures(&self) -> Result<Vec<FunctionInfo>> {
+        if self.functions.len() > MAX_FUNCTIONS {
+            return Err(at(
+                &format!("functions[{MAX_FUNCTIONS}]"),
+                format!("a file has at most {MAX_FUNCTIONS} functions"),
+            ));
+        }
+        let mut infos: Vec<FunctionInfo> = Vec::with_capacity(self.functions.len());
+        for (index, function) in self.functions.iter().enumerate() {
+            let path = format!("functions[{index}]");
+            let name = variable_name(&format!("{path}.name"), &function.name)?;
+            if infos.iter().any(|info| info.name == name) {
+                return Err(at(
+                    &format!("{path}.name"),
+                    format!("{name:?} is declared twice"),
+                ));
+            }
+            if function.inputs.len() > MAX_INPUTS {
+                return Err(at(
+                    &format!("{path}.inputs[{MAX_INPUTS}]"),
+                    format!("a function has at most {MAX_INPUTS} inputs"),
+                ));
+            }
+            let mut inputs: Vec<(String, Ty)> = Vec::with_capacity(function.inputs.len());
+            for (number, input) in function.inputs.iter().enumerate() {
+                let path = format!("{path}.inputs[{number}]");
+                let input_name = variable_name(&format!("{path}.name"), &input.name)?;
+                if inputs.iter().any(|(known, _)| *known == input_name) {
+                    return Err(at(
+                        &format!("{path}.name"),
+                        format!("{input_name:?} is declared twice"),
+                    ));
+                }
+                if !VariableType::INPUTS.contains(&input.ty) {
+                    return Err(at(
+                        &format!("{path}.type"),
+                        "an input is a number, Boolean, text or vector",
+                    ));
+                }
+                inputs.push((input_name, input.ty.into()));
+            }
+            infos.push(FunctionInfo {
+                name,
+                inputs,
+                waits: false,
+                loops: false,
+            });
+        }
+        self.refuse_cycles()?;
+        // Without cycles, each pass settles at least one more level of calls.
+        for _ in 0..=self.functions.len() {
+            let mut changed = false;
+            for (index, function) in self.functions.iter().enumerate() {
+                let waits = waits(&function.actions, &infos);
+                let loops = loops(&function.actions, &infos);
+                let info = &mut infos[index];
+                changed |= info.waits != waits || info.loops != loops;
+                info.waits = waits;
+                info.loops = loops;
+            }
+            if !changed {
+                break;
+            }
+        }
+        Ok(infos)
+    }
+
+    fn refuse_cycles(&self) -> Result<()> {
+        let edges: Vec<Vec<(usize, String)>> = self
+            .functions
+            .iter()
+            .enumerate()
+            .map(|(index, function)| {
+                let mut found = Vec::new();
+                calls(
+                    &function.actions,
+                    &format!("functions[{index}].actions"),
+                    &mut found,
+                );
+                found
+                    .into_iter()
+                    .filter_map(|(name, path)| {
+                        self.functions
+                            .iter()
+                            .position(|function| function.name == name)
+                            .map(|callee| (callee, path))
+                    })
+                    .collect()
+            })
+            .collect();
+        // 0: not seen, 1: on the current chain, 2: done.
+        let mut state = vec![0u8; self.functions.len()];
+        let mut chain = Vec::new();
+        fn visit(
+            node: usize,
+            script: &VisualScript,
+            edges: &[Vec<(usize, String)>],
+            state: &mut [u8],
+            chain: &mut Vec<usize>,
+        ) -> Result<()> {
+            state[node] = 1;
+            chain.push(node);
+            for (callee, path) in &edges[node] {
+                match state[*callee] {
+                    1 => {
+                        let start = chain.iter().position(|known| known == callee).unwrap_or(0);
+                        let names = chain[start..]
+                            .iter()
+                            .chain(std::iter::once(callee))
+                            .map(|index| script.functions[*index].name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" › ");
+                        return Err(at(
+                            &format!("{path}.function"),
+                            format!(
+                                "runs {:?} again ({names}); a function cannot run itself, directly or through another",
+                                script.functions[*callee].name
+                            ),
+                        ));
+                    }
+                    0 => visit(*callee, script, edges, state, chain)?,
+                    _ => {}
+                }
+            }
+            chain.pop();
+            state[node] = 2;
+            Ok(())
+        }
+        for node in 0..self.functions.len() {
+            if state[node] == 0 {
+                visit(node, self, &edges, &mut state, &mut chain)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 fn expr<'a>(path: &str, arg: Option<&'a Arg>) -> Result<&'a Expr> {
@@ -2191,6 +2643,117 @@ fn expr<'a>(path: &str, arg: Option<&'a Arg>) -> Result<&'a Expr> {
 }
 
 impl Compiler {
+    /// Each function once, as `fns.name = function(host, v, steps, in_a)`.
+    /// A run passes the event's loop step count and gets it back, so the
+    /// event and the functions it runs share one limit.
+    fn compile_functions(&mut self, functions: &[Function]) -> Result<String> {
+        if functions.is_empty() {
+            return Ok(String::new());
+        }
+        let mut out = String::from("local fns = {}\n");
+        for (index, function) in functions.iter().enumerate() {
+            let path = format!("functions[{index}]");
+            let inputs = self.functions[index].inputs.clone();
+            let name = self.functions[index].name.clone();
+            let mut parameters = String::from("host, v, steps");
+            for (input, _) in &inputs {
+                let _ = write!(parameters, ", in_{input}");
+            }
+            let _ = writeln!(out, "-- {path}: {name}");
+            let _ = writeln!(out, "fns.{name} = function({parameters})");
+            self.event = format!("Function {name}");
+            self.inputs = Some(inputs);
+            let scope = Scope {
+                counted: true,
+                ..Scope::new(false, 1)
+            };
+            for (number, action) in function.actions.iter().enumerate() {
+                let action_path = format!("{path}.actions[{number}]");
+                let _ = writeln!(out, "    -- {action_path}");
+                self.action(&mut out, &action_path, action, scope, 0)?;
+            }
+            out.push_str("    return steps\nend\n");
+        }
+        self.inputs = None;
+        Ok(out)
+    }
+
+    /// A `run_function` action: one value of the right type per input.
+    fn run_function(
+        &self,
+        out: &mut String,
+        path: &str,
+        node: &Node,
+        scope: Scope,
+        depth: usize,
+    ) -> Result<()> {
+        let function_path = format!("{path}.function");
+        let name = name(&function_path, node.name("function"))?;
+        let Some(function) = self.functions.iter().find(|info| info.name == name) else {
+            return Err(at(
+                &function_path,
+                format!("no function named {name:?}; add it under functions"),
+            ));
+        };
+        let given: &[InputValue] = match node.arg("inputs") {
+            Some(Arg::Inputs(given)) => given,
+            _ => &[],
+        };
+        for (index, input) in given.iter().enumerate() {
+            let input_path = format!("{path}.inputs[{index}].name");
+            if given[..index].iter().any(|known| known.name == input.name) {
+                return Err(at(&input_path, format!("{:?} is given twice", input.name)));
+            }
+            if !function
+                .inputs
+                .iter()
+                .any(|(known, _)| *known == input.name)
+            {
+                let expected = if function.inputs.is_empty() {
+                    "it has no inputs".to_owned()
+                } else {
+                    format!(
+                        "expected {}",
+                        function
+                            .inputs
+                            .iter()
+                            .map(|(known, _)| known.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                };
+                return Err(at(
+                    &input_path,
+                    format!("{name:?} has no input {:?}; {expected}", input.name),
+                ));
+            }
+        }
+        let steps = if scope.counted { "steps" } else { "0" };
+        let mut arguments = format!("host, v, {steps}");
+        for (input, ty) in &function.inputs {
+            let Some(index) = given.iter().position(|known| known.name == *input) else {
+                return Err(at(
+                    &format!("{path}.inputs"),
+                    format!("needs a value for the input {input:?}"),
+                ));
+            };
+            let code = self.expect(
+                &format!("{path}.inputs[{index}].value"),
+                &given[index].value,
+                *ty,
+                depth,
+            )?;
+            let _ = write!(arguments, ", {code}");
+        }
+        let i = pad(scope.indent);
+        if scope.counted {
+            let _ = writeln!(out, "{i}steps = fns.{name}({arguments})");
+        } else {
+            let _ = writeln!(out, "{i}fns.{name}({arguments})");
+        }
+        Ok(())
+    }
+
     fn var(&self, path: &str, name: Option<&str>) -> Result<(String, Ty)> {
         let name = name.ok_or_else(|| at(path, "expected a variable name in quotes"))?;
         self.vars
@@ -2246,6 +2809,18 @@ impl Compiler {
                 (format!("game(host, {}, \"{kind}\")", lua_string(&name)), ty)
             }
             Expr::Property(read) => self.read_property(path, read)?,
+            Expr::Input(input) => {
+                let Some(inputs) = &self.inputs else {
+                    return Err(at(path, "an input exists only inside its function"));
+                };
+                let Some((known, ty)) = inputs.iter().find(|(known, _)| known == input) else {
+                    return Err(at(
+                        &format!("{path}.input"),
+                        format!("this function has no input {input:?}"),
+                    ));
+                };
+                (format!("in_{known}"), *ty)
+            }
             Expr::Get(Get::TickLength) => ("host.dt()".into(), Ty::Number),
             Expr::Get(Get::Time) => ("host.time()".into(), Ty::Number),
             Expr::Get(Get::Axis(action)) => {
@@ -2831,12 +3406,21 @@ impl Compiler {
                 let message =
                     format!("{place}: stopped after {MAX_LOOP_STEPS} loop steps in one tick");
                 let _ = writeln!(out, "{i}    if steps >= {MAX_LOOP_STEPS} then");
-                let _ = writeln!(
-                    out,
-                    "{i}        warn_once(host, {}, {})",
+                let warn = format!(
+                    "warn_once(host, {}, {})",
                     lua_string(path),
                     lua_string(&message)
                 );
+                if self.functions.is_empty() {
+                    let _ = writeln!(out, "{i}        {warn}");
+                } else {
+                    // Only the first loop to reach the limit warns, so a
+                    // loop that runs a looping function stops quietly.
+                    let _ = writeln!(out, "{i}        if steps == {MAX_LOOP_STEPS} then");
+                    let _ = writeln!(out, "{i}            {warn}");
+                    let _ = writeln!(out, "{i}            steps = {}", MAX_LOOP_STEPS + 1);
+                    let _ = writeln!(out, "{i}        end");
+                }
                 let _ = writeln!(out, "{i}        break");
                 let _ = writeln!(out, "{i}    end");
                 let _ = writeln!(out, "{i}    steps = steps + 1");
@@ -2862,6 +3446,7 @@ impl Compiler {
                 result?;
                 let _ = writeln!(out, "{i}end");
             }
+            "run_function" => self.run_function(out, path, node, scope, depth)?,
             _ => unreachable!("every action in ACTIONS is compiled"),
         }
         Ok(())
@@ -2875,3 +3460,7 @@ mod tests;
 #[cfg(test)]
 #[path = "visual_script_property_tests.rs"]
 mod property_tests;
+
+#[cfg(test)]
+#[path = "visual_script_function_tests.rs"]
+mod function_tests;
