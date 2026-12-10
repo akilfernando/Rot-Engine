@@ -110,6 +110,7 @@ pub(in crate::scene_editor) fn find_executable(name: &str) -> Option<PathBuf> {
 
 pub(in crate::scene_editor) struct TurnConfig {
     pub(in crate::scene_editor) provider: Provider,
+    pub(in crate::scene_editor) model: Option<String>,
     pub(in crate::scene_editor) executable: PathBuf,
     pub(in crate::scene_editor) mcp: PathBuf,
     pub(in crate::scene_editor) cwd: PathBuf,
@@ -145,6 +146,8 @@ impl TurnConfig {
             .stderr(Stdio::piped());
 
         let mcp_args = json!(["--panel", &self.app]);
+        // Keep the value in its own fixed option even if it starts with a dash.
+        let model = self.model.as_ref().map(|name| format!("--model={name}"));
         match self.provider {
             Provider::Codex => {
                 let mcp = format!(
@@ -174,8 +177,9 @@ impl TurnConfig {
                         "--skip-git-repo-check",
                         "--sandbox",
                         "read-only",
-                        "-",
-                    ]);
+                    ])
+                    .args(model)
+                    .arg("-");
             }
             Provider::ClaudeCode => {
                 let mcp = json!({
@@ -219,7 +223,8 @@ impl TurnConfig {
                         "--verbose",
                         "--include-partial-messages",
                         "--no-session-persistence",
-                    ]);
+                    ])
+                    .args(model);
             }
         }
         Ok(command)
@@ -736,6 +741,7 @@ mod tests {
     fn config(provider: Provider) -> TurnConfig {
         TurnConfig {
             provider,
+            model: None,
             executable: PathBuf::from("/local/bin").join(provider.command_name()),
             mcp: PathBuf::from("/Rot Tools/rot-mcp"),
             cwd: PathBuf::from("/"),
@@ -757,6 +763,9 @@ mod tests {
                 .map(|arg| arg.to_str().unwrap())
                 .collect();
             let joined = args.join(" ");
+            assert!(!args
+                .iter()
+                .any(|arg| *arg == "--model" || arg.starts_with("--model=")));
             assert!(!joined.contains(&config.token));
             assert!(!joined.contains(&config.prompt));
             assert!(!joined.contains("/run/rot/locator"));
@@ -809,6 +818,35 @@ mod tests {
                     assert_eq!(mcp.len(), 1);
                     assert_eq!(mcp["rot"]["env"][TOKEN], "${ROT_MCP_PANEL_TOKEN}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn model_override_adds_one_argument_without_changing_other_launch_options() {
+        for (provider, name) in [
+            (Provider::Codex, "gpt-6.2-sol"),
+            (Provider::ClaudeCode, "sonnet"),
+        ] {
+            let mut config = config(provider);
+            let baseline = config.command().unwrap();
+            for model in [name, "--tools Bash --no-sandbox"] {
+                config.model = Some(model.into());
+                let command = config.command().unwrap();
+                let mut expected: Vec<_> = baseline.get_args().collect();
+                let index = match provider {
+                    Provider::Codex => expected.len() - 1,
+                    Provider::ClaudeCode => expected.len(),
+                };
+                let model = format!("--model={model}");
+                expected.insert(index, model.as_ref());
+                assert_eq!(command.get_args().collect::<Vec<_>>(), expected);
+                assert_eq!(command.get_program(), baseline.get_program());
+                assert_eq!(command.get_current_dir(), baseline.get_current_dir());
+                assert_eq!(
+                    command.get_envs().collect::<Vec<_>>(),
+                    baseline.get_envs().collect::<Vec<_>>()
+                );
             }
         }
     }

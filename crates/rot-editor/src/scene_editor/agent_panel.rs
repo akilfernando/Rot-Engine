@@ -6,12 +6,14 @@ use std::path::{Path, PathBuf};
 
 mod conversation;
 mod game_capture;
+mod model;
 pub(in crate::scene_editor) mod process;
 mod reply;
 pub(super) mod selection;
 pub(in crate::scene_editor) use conversation::{ConversationAction, SavedSceneKey};
 use conversation::{ConversationState, SavedConversation};
 use game_capture::{CaptureView, GameCapture};
+use model::ModelDraft;
 use process::Running;
 pub(in crate::scene_editor) use process::{find_executable, Provider, TurnConfig};
 use reply::FormattedReply;
@@ -33,6 +35,7 @@ pub(in crate::scene_editor) enum Request {
         provider: Provider,
         prompt: String,
         asset: Option<AssetAttachment>,
+        model: Option<String>,
     },
     Stop,
     Conversation(ConversationAction),
@@ -99,6 +102,8 @@ struct Active {
 pub(in crate::scene_editor) struct AgentPanel {
     executables: Option<[Option<PathBuf>; PROVIDERS.len()]>,
     selected_provider: Option<Provider>,
+    model_overrides: [Option<String>; PROVIDERS.len()],
+    model_dialog: Option<ModelDraft>,
     attach_selection: bool,
     asset_attachment: Option<String>,
     draft: String,
@@ -117,6 +122,8 @@ impl Default for AgentPanel {
         Self {
             executables: None,
             selected_provider: None,
+            model_overrides: Default::default(),
+            model_dialog: None,
             attach_selection: false,
             asset_attachment: None,
             draft: String::new(),
@@ -132,11 +139,17 @@ impl Default for AgentPanel {
     }
 }
 
+fn provider_index(provider: Provider) -> usize {
+    match provider {
+        Provider::Codex => 0,
+        Provider::ClaudeCode => 1,
+    }
+}
+
 impl AgentPanel {
     pub(in crate::scene_editor) fn provider_path(&self, provider: Provider) -> Option<&Path> {
         let executables = self.executables.as_ref()?;
-        let index = PROVIDERS.iter().position(|known| *known == provider)?;
-        executables[index].as_deref()
+        executables[provider_index(provider)].as_deref()
     }
 
     fn default_provider(&self) -> Provider {
@@ -243,6 +256,7 @@ impl AgentPanel {
 
     pub(super) fn park_document(&mut self) {
         self.request = None;
+        self.model_dialog = None;
         if let Some(Active { mut turn, .. }) = self.active.take() {
             // Dropping Running cancels the worker. Retain only the creator's request.
             turn.reply.clear();
@@ -417,6 +431,16 @@ impl AgentPanel {
                                 self.selected_provider = Some(choice);
                             }
                         }
+                        ui.separator();
+                        if ui
+                            .button(Text::AgentModelCommand.plain())
+                            .on_hover_text(Text::AgentModelCommandHint.plain())
+                            .clicked()
+                        {
+                            self.open_model_dialog(provider);
+                            ui.close();
+                            ui.ctx().request_repaint();
+                        }
                     })
                     .response
                     .on_hover_text(Text::AgentPanelProvider.plain());
@@ -461,6 +485,11 @@ impl AgentPanel {
             ui.add(egui::Label::new(RichText::new(&label).weak()).truncate())
                 .on_hover_text(label);
         });
+        if let Some(model) = self.model_override(provider) {
+            let label = Text::AgentModelActive.plain().replace("{model}", model);
+            ui.add(egui::Label::new(RichText::new(&label).weak()).truncate())
+                .on_hover_text(label);
+        }
         if let Some(selection) = selection {
             let (label, hint) = selection.label_and_hint();
             ui.add_enabled(
@@ -644,6 +673,7 @@ impl AgentPanel {
                             provider,
                             prompt: self.context(document, selection, asset.as_ref()),
                             asset,
+                            model: self.model_override(provider).map(str::to_owned),
                         });
                     }
                 }
@@ -764,6 +794,7 @@ mod tests {
                 provider: Provider::Codex,
                 prompt: "old scene turn".into(),
                 asset: None,
+                model: None,
             }),
             reset_composer: false,
             ..Default::default()
@@ -879,14 +910,19 @@ mod tests {
         assert_eq!(panel.draft.matches('\n').count(), 1);
         assert!(panel.take_request().is_none());
 
+        panel.model_overrides[provider_index(Provider::Codex)] = Some("gpt-example".into());
         draw(&mut panel, vec![enter(Modifiers::NONE)], false);
         let Some(Request::Send {
-            provider, prompt, ..
+            provider,
+            prompt,
+            model,
+            ..
         }) = panel.take_request()
         else {
             panic!("Enter should send the focused draft");
         };
         assert!(provider == Provider::Codex);
+        assert_eq!(model.as_deref(), Some("gpt-example"));
         let context = prompt_json(&prompt);
         assert_eq!(context["scene"], scene);
         assert_eq!(

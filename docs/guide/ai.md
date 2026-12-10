@@ -18,6 +18,9 @@ On Linux, install and sign in to Codex or Claude Code in a terminal. Enable
 **Allow AI Apps to Connect** and start listening under **AI Connection**.
 Open **Window → Agent** and choose a provider. The panel names the open
 scene or prefab.
+Open **Model…** in the provider menu to use a model supported by that
+provider for this conversation. For example, enter `sonnet` for Claude
+Code. Apply an empty Model field to use the provider default.
 Select one or more objects in Hierarchy and enable **Attach selection**.
 Agent can include up to 16 visible, enabled objects from a group and
 shows when the selection exceeds that limit.
