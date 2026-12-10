@@ -398,6 +398,15 @@ requested the successful creation received the exact scene and needed
 fresh approval to inspect it.
 [One AI-requested New Project form](https://github.com/akilfernando/Rot-Engine/pull/137)
 
+With an idle Linux Hub open, an external Codex request opened New Project
+in the same window. The creator made Frost Garden after that turn ended.
+A fresh Codex turn found the exact scene in the original editor process
+and read it after Allow Once. The Basic 3D scene matched an untouched
+fixture. In separate stdio trials the second app received Busy, a manual
+draft kept its own creation result, and disabling AI before confirmation
+prevented the requested project from being written.
+[Reuse an idle Project Hub](https://github.com/akilfernando/Rot-Engine/pull/173)
+
 In Rot Yard, docked Codex requested a build and the creator chose
 Development Build and the destination. The relocated player's
 `--play-check` reported the saved gate position at tick 120, matching

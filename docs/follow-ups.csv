@@ -411,7 +411,7 @@ Game UI,not verified,"Nobody has opened a Dropdown or watched a panel slide in o
 Game UI,left out,"Dropdown: one choice only, no search or images. Sliced Image: edges and middle stretch, not tile; no pixels-per-unit. Timed UI changes have no delay or sequence; scripts cannot read or set Font",P5B-152,small,open
 Game UI,not verified,"A Font per Text was tested with egui's built-in fonts only, since no font may be committed; no real font file was chosen on a Text, and no built game was run with the new UI",P5B-152,small,open
 Editor shell,flaw,"scripts/ui_drive.py's staged project copy leaves out the Assets folder of asset-based projects, so textures and scripts are missing unless a helper copies the project itself",P5B-152,small,open
-AI workflow,left out,Reuse an idle Project Hub for a local AI New Project request,P5B-AI-ONE-NEW-PROJECT,package,open
+AI workflow,left out,Reuse an idle Project Hub for a local AI New Project request,P5B-AI-ONE-NEW-PROJECT,package,done
 Inspector,flaw,Waypoints Script reference rows truncate the four Post names in the roughly 400 px Inspector,P5B-AI-LUA-LIST-EDIT-GUIDANCE,small,done
 Inspector,flaw,Script reference rows at roughly 300 px still show short prefixes and need hover for the full target name,P5B-AI-REFERENCE-LIST-READABILITY,small,open
 AI workflow,flaw,Flaky under load: conflict_never_reads_back_and_mismatched_readback_fails_closed (connection/worker.rs) failed once; likely ETXTBSY on a fresh script,BACKLOG inbox,small,open
