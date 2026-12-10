@@ -29,7 +29,7 @@ fields from nine actions, even for this single reusable-content task.
 
 1. Record the exact unfiltered schema, compact list size and a cold
    plain variant request in the current clients before comparing the
-   candidate. Use a disposable copy of Canopy Crossing with Lantern.
+   candidate. Use a disposable copy of Nested Prefabs with Lantern.
 2. Accept only `arguments.action` equal to `variant` with
    `rot_tools describe` for `scene_prefab`. Project the payload from its
    existing definition. Keep the direct-call flag, exact required and
@@ -60,4 +60,4 @@ fields from nine actions, even for this single reusable-content task.
 Selectors for the other prefab actions, changes to variant creation or
 native asset controls, and new MCP commands.
 
-Sample: Canopy Crossing and the Lantern prefab.
+Sample: Nested Prefabs and the Lantern prefab.
