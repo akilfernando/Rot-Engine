@@ -884,3 +884,218 @@ fn set_component_property_and_its_value_come_from_the_list_and_warn_when_the_obj
         Some("Counter has no Audio Source component.")
     );
 }
+
+/// The actions of event `index` in the draft.
+fn event_actions(editor: &Editor, index: usize) -> &[Node] {
+    match draft(editor).events[index].arg("actions") {
+        Some(Arg::Actions(actions)) => actions,
+        _ => panic!("event {index} has actions"),
+    }
+}
+
+#[test]
+fn a_function_is_added_and_run_from_two_events_and_reopens_equal() {
+    let ctx = egui::Context::default();
+    let source =
+        r#"{ "events": [{ "on": "start", "actions": [] }, { "on": "click", "actions": [] }] }"#;
+    let mut editor = Editor::open(
+        "door".into(),
+        "Assets/Door.vscript".into(),
+        Ok(source.into()),
+    );
+    frame(&ctx, &mut editor, Vec::new());
+    click(&ctx, &mut editor, "add-function");
+    assert_eq!(draft(&editor).functions[0].name, "function1");
+    type_into(&ctx, &mut editor, "functions[0].name", "bump");
+    click(&ctx, &mut editor, "functions[0].inputs+");
+    type_into(&ctx, &mut editor, "functions[0].inputs[0].name", "by");
+    click(&ctx, &mut editor, "functions[0].actions+");
+    click(&ctx, &mut editor, "functions[0].actions+move");
+    // The Function Input menu is offered inside the function.
+    let x = "functions[0].actions[0].by[0]";
+    click(&ctx, &mut editor, &format!("{x}~"));
+    click(&ctx, &mut editor, &format!("{x}~Function Input"));
+    click(&ctx, &mut editor, &format!("{x}~input:by"));
+    // Run Function from both events, each with its own value.
+    for (event, value) in [(0, "1"), (1, "3")] {
+        click(&ctx, &mut editor, &format!("events[{event}].actions+"));
+        click(
+            &ctx,
+            &mut editor,
+            &format!("events[{event}].actions+run_function"),
+        );
+        let run = &event_actions(&editor, event)[0];
+        assert_eq!(run.arg("function"), Some(&Arg::Name("bump".into())));
+        type_into(
+            &ctx,
+            &mut editor,
+            &format!("events[{event}].actions[0].inputs[0].value"),
+            value,
+        );
+    }
+    // An event has no Function Input in its menus.
+    let value = "events[0].actions[0].inputs[0].value";
+    click(&ctx, &mut editor, &format!("{value}~"));
+    assert!(drawn(&ctx, &format!("{value}~Variable")));
+    assert!(!drawn(&ctx, &format!("{value}~Function Input")));
+    click(&ctx, &mut editor, &format!("{value}~"));
+    let Some(Outcome::Save(text)) = click(&ctx, &mut editor, "save") else {
+        panic!("the function and its calls compile: {:?}", editor.check());
+    };
+    assert_eq!(
+        text,
+        r#"{
+  "functions": [
+    {
+      "name": "bump",
+      "inputs": [{ "name": "by", "type": "number" }],
+      "actions": [
+        { "do": "move", "by": [{ "input": "by" }, 0, 0] }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "on": "start",
+      "actions": [
+        { "do": "run_function", "function": "bump", "inputs": [{ "name": "by", "value": 1 }] }
+      ]
+    },
+    {
+      "on": "click",
+      "actions": [
+        { "do": "run_function", "function": "bump", "inputs": [{ "name": "by", "value": 3 }] }
+      ]
+    }
+  ]
+}
+"#
+    );
+    assert!(compile(&text).is_ok());
+    let mut reopened = Editor::open(
+        "door".into(),
+        "Assets/Door.vscript".into(),
+        Ok(text.clone()),
+    );
+    assert_eq!(reopened.check().unwrap(), (text.clone(), None));
+    // Drawing the reopened file changes nothing.
+    let other = egui::Context::default();
+    frame(&other, &mut reopened, Vec::new());
+    frame(&other, &mut reopened, Vec::new());
+    assert_eq!(draft(&reopened).to_json(), text);
+}
+
+const CALLED: &str = r#"{ "functions": [{ "name": "bump", "inputs": [{ "name": "by", "type": "number" }],
+        "actions": [{ "do": "move", "by": [{ "input": "by" }, 0, 0] }] }],
+    "events": [
+        { "on": "start", "actions": [{ "do": "run_function", "function": "bump", "inputs": [{ "name": "by", "value": "three" }] }] },
+        { "on": "click", "actions": [{ "do": "run_function", "function": "bump", "inputs": [{ "name": "by", "value": 2 }] }] }
+    ] }"#;
+
+#[test]
+fn a_wrong_input_type_or_a_deleted_function_disables_save_with_the_place_in_words() {
+    let ctx = egui::Context::default();
+    let mut editor = Editor::open(
+        "door".into(),
+        "Assets/Door.vscript".into(),
+        Ok(CALLED.into()),
+    );
+    frame(&ctx, &mut editor, Vec::new());
+    let message = editor.check().unwrap().1.unwrap();
+    assert_eq!(
+        message,
+        "On Start › Run Function › by: expected a number, found text"
+    );
+    assert_eq!(click(&ctx, &mut editor, "save"), None);
+    assert!(!ctx.read_response(control(&ctx, "save")).unwrap().enabled());
+    // A mistake inside the function is named by the function.
+    let fixed = CALLED.replace(r#""value": "three""#, r#""value": 3"#);
+    let inside = fixed.replace(
+        r#""by": [{ "input": "by" }, 0, 0]"#,
+        r#""by": [{ "input": "speed" }, 0, 0]"#,
+    );
+    let mut editor = Editor::open("door".into(), "Assets/Door.vscript".into(), Ok(inside));
+    assert_eq!(
+        editor.check().unwrap().1.unwrap(),
+        "Function bump › Move › By: this function has no input \"speed\""
+    );
+    // Removing a function that is still run leaves a clear error.
+    let mut editor = Editor::open("door".into(), "Assets/Door.vscript".into(), Ok(fixed));
+    frame(&ctx, &mut editor, Vec::new());
+    assert_eq!(editor.check().unwrap().1, None);
+    editor.draft.as_mut().unwrap().functions.clear();
+    frame(&ctx, &mut editor, Vec::new());
+    let message = editor.check().unwrap().1.unwrap();
+    assert!(
+        message.starts_with("On Start › Run Function › Function: no function named \"bump\""),
+        "{message}"
+    );
+    assert_eq!(click(&ctx, &mut editor, "save"), None);
+    assert!(!ctx.read_response(control(&ctx, "save")).unwrap().enabled());
+}
+
+#[test]
+fn renaming_a_function_or_an_input_updates_its_uses_in_one_undo_step() {
+    let ctx = egui::Context::default();
+    let source = CALLED.replace(r#""value": "three""#, r#""value": 1"#);
+    let mut editor = Editor::open(
+        "door".into(),
+        "Assets/Door.vscript".into(),
+        Ok(source.clone()),
+    );
+    let opened = draft(&editor).to_json();
+    frame(&ctx, &mut editor, Vec::new());
+    let calls = |editor: &Editor| {
+        (0..2)
+            .map(|event| {
+                let run = &event_actions(editor, event)[0];
+                let Some(Arg::Name(function)) = run.arg("function") else {
+                    panic!("{run:?}");
+                };
+                let Some(Arg::Inputs(inputs)) = run.arg("inputs") else {
+                    panic!("{run:?}");
+                };
+                format!("{function}({})", inputs[0].name)
+            })
+            .collect::<Vec<_>>()
+    };
+    type_into(&ctx, &mut editor, "functions[0].name", "push");
+    assert_eq!(draft(&editor).functions[0].name, "push");
+    assert_eq!(calls(&editor), ["push(by)", "push(by)"]);
+    type_into(&ctx, &mut editor, "functions[0].inputs[0].name", "amount");
+    assert_eq!(calls(&editor), ["push(amount)", "push(amount)"]);
+    let renamed = draft(&editor).to_json();
+    assert!(renamed.contains(r#"{ "input": "amount" }"#), "{renamed}");
+    assert_eq!(
+        editor.check().unwrap().1,
+        None,
+        "the renamed script compiles"
+    );
+    // One Undo undoes the input rename with its uses, the next the function's.
+    let undo = |ctx: &egui::Context, editor: &mut Editor| {
+        frame(ctx, editor, vec![key(egui::Key::Z, egui::Modifiers::CTRL)]);
+    };
+    undo(&ctx, &mut editor);
+    assert_eq!(calls(&editor), ["push(by)", "push(by)"]);
+    assert!(draft(&editor).to_json().contains(r#"{ "input": "by" }"#));
+    undo(&ctx, &mut editor);
+    assert_eq!(calls(&editor), ["bump(by)", "bump(by)"]);
+    assert_eq!(draft(&editor).to_json(), opened);
+    frame(
+        &ctx,
+        &mut editor,
+        vec![key(
+            egui::Key::Z,
+            egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+        )],
+    );
+    assert_eq!(calls(&editor), ["push(by)", "push(by)"]);
+    // Adding an input gives each call a value for it.
+    click(&ctx, &mut editor, "functions[0].inputs+");
+    let Some(Arg::Inputs(inputs)) = event_actions(&editor, 1)[0].arg("inputs") else {
+        panic!("inputs");
+    };
+    assert_eq!(inputs.len(), 2);
+    assert_eq!(inputs[1].name, "input1");
+    assert_eq!(editor.check().unwrap().1, None);
+}
