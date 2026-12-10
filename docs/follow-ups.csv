@@ -620,3 +620,4 @@ Navigation and AI,left out,"Behavior Tree blackboard start values can be set onl
 Navigation and AI,flaw,"A Behavior Tree Move To an object succeeds on arrival, so a chase beside its target sends the destination again every other tick and Running Node shows None on those ticks",P5B-195,small,open
 Navigation and AI,left out,"A Sequence re-checks only its direct condition children above the running child; a nested Selector or Sequence above it is not run again",P5B-195,small,open
 Navigation and AI,not verified,Behavior Tree authoring was not tried from a real AI client; only the editor's MCP command path ran in tests,P5B-195,small,open
+AI workflow,flaw,Agent pane test stale_save_cannot_replace_a_later_publication_or_recreate_a_forgotten_record failed once on hosted Linux (PR #166 run) and passed in four local gates,CI 2026-12-10,small,open
