@@ -2604,6 +2604,9 @@ fn a_typed_inspector_name_survives_the_window_losing_focus() {
 #[path = "component_reference_render_tests.rs"]
 mod component_reference_render;
 
+#[path = "camera_post_tests.rs"]
+mod camera_post;
+
 fn look_at_rig(prefix: &str) -> Rig {
     let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
     std::fs::create_dir_all(&tmp).unwrap();

@@ -2563,6 +2563,8 @@ impl ComponentWorkspace {
                     &changed[index],
                     fields,
                 );
+                let kept_look =
+                    super::component_post_volume::camera_post_to_keep(&changed[index], fields);
                 action.apply(
                     &mut changed[index],
                     fields.get("movement").is_some(),
@@ -2575,6 +2577,9 @@ impl ComponentWorkspace {
                         &id,
                         mode,
                     );
+                }
+                if let Some((id, post)) = kept_look {
+                    super::component_post_volume::keep_camera_post(&mut changed[index], &id, post);
                 }
             }
         }

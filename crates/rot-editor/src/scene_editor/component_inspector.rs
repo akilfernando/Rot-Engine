@@ -998,7 +998,7 @@ pub(super) fn components(
                 view,
                 priority,
                 output,
-                ..
+                post_processing,
             } => {
                 submit |= camera_priority_field(ui, priority);
                 let (changed, reveal) = super::component_workspace::component_camera::output_fields(
@@ -1012,6 +1012,11 @@ pub(super) fn components(
                     script_reveal = reveal;
                 }
                 submit |= super::component_chase_camera::view_fields(ui, view, references, actions);
+                super::component_workspace::component_post_volume::camera_fields(
+                    ui,
+                    post_processing,
+                    output.as_ref(),
+                );
             }
             Component::ReflectionProbe(value) => {
                 let (changed, edit) = component_reflection_probe::fields(
