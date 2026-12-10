@@ -128,9 +128,10 @@ pub use material_asset::{
     MaterialSource, MAX_SHADER_PARAMETER_NAME_BYTES, MAX_SHADER_PARAMETER_VALUES,
 };
 pub use material_graph::{
-    MaterialGraph, MaterialGraphError, MaterialNode, MaterialNodeKind, MaterialPort,
-    MaterialTextureChannel, MaterialTextureSlot, MaterialValueType, PublishedMaterialGraph,
-    DEFAULT_FRESNEL_POWER, MAX_MATERIAL_GRAPH_NODES, MAX_MATERIAL_GRAPH_PARAMETERS,
+    MaterialGraph, MaterialGraphError, MaterialInputs, MaterialNode, MaterialNodeKind,
+    MaterialPoint, MaterialPort, MaterialTextureChannel, MaterialTextureSlot, MaterialValue,
+    MaterialValueType, NodeEvaluator, NodeSwatch, PublishedMaterialGraph, DEFAULT_FRESNEL_POWER,
+    MAX_MATERIAL_GRAPH_NODES, MAX_MATERIAL_GRAPH_PARAMETERS,
 };
 pub use material_instance::{
     material_dependents, InstanceOrigin, MaterialDocument, MaterialInstance, MaterialLibrary,
