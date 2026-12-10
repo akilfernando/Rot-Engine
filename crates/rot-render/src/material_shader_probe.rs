@@ -683,7 +683,7 @@ fn render_planes(
         context
             .run_pass(egui::RawInput::default(), |_| {})
             .drop_without_applying_deltas();
-        material_probe::complete_submitted_assets(device, queue, &context, resources);
+        material_probe::complete_submitted_assets(device, queue, context, resources);
         let callback = SceneCallback {
             fixed_size: None,
             particles: None,
