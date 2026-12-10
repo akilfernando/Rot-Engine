@@ -61,7 +61,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-186](briefs/P5B-186.md) | Inspector: a curve property for scripts | UX | in progress — Opus helper, 2026-12-09 |
 | [P5B-187](briefs/P5B-187.md) | Scene view: snap a vertex to a vertex | Editor | in progress — Opus helper, 2026-12-09 |
-| [P5B-188](briefs/P5B-188.md) | Post-processing: a camera with its own look | Look | ready |
+| [P5B-188](briefs/P5B-188.md) | Post-processing: a camera with its own look | Look | in progress — Opus helper, 2026-12-10 |
 | [P5B-189](briefs/P5B-189.md) | Visual Script: functions | Play | ready |
 | [P5B-190](briefs/P5B-190.md) | Extensibility: a layout for a script's Inspector fields | Tools | ready — after P5B-186 |
 
