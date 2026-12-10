@@ -502,6 +502,16 @@ Undo restored the scene bytes. App-scoped checks reached the attachment
 through the palette and a remapped shortcut, and removed it at 960×900.
 [Agent asset attachment trial](https://github.com/akilfernando/Rot-Engine/pull/171)
 
+In the Linux dock, choosing `sonnet` started Claude Code on
+`claude-sonnet-5-5`. One Allow Once preceded three successful scene
+reads. Codex accepted an explicit `gpt-6.2-sol` and read the same scene
+with its own Allow Once. Both trials left the scene file byte-identical.
+In a two-scene trial each scene kept its provider choice while the editor
+stayed open. A fresh editor restored the saved draft with the provider
+default. Enter applied or cleared the choice, and the Model field,
+Cancel and Apply were reachable in order at 960×1080.
+[Agent model choice trial](https://github.com/akilfernando/Rot-Engine/pull/172)
+
 Completed replies render closed code blocks in the same selectable
 transcript as the explanation. A live Codex reply with Lua and JSON was
 checked for wrapping, scrolling and selection in narrow and wide docks.

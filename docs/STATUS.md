@@ -29,7 +29,7 @@ in the Linux editor or through MCP, then bind inputs and tune speed and framing.
 Export for Windows and Linux.
 On Linux, [Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs
 Codex or Claude Code in scenes and prefabs with object and asset attachments.
-Approve each turn. Save scene chats. Scene and Undo History name the app.
+Choose a model, approve turns and save chats. Scene and Undo History name the app.
 Approved apps can start Play in place, read bus reverb targets and capture
 stopped or paused Game and Canvas-only menus. Docked replies show the frame.
 On Linux, apps can create Lua starters and propose Lua or Visual Script
