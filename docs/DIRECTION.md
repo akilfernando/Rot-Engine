@@ -494,6 +494,14 @@ stayed unchanged. Group attachments include up to 16 visible, enabled
 objects. The final tooltip was checked without sending another turn.
 [Agent group attachments](https://github.com/akilfernando/Rot-Engine/pull/142)
 
+In a Linux dock trial, the creator attached Gate Latch from Assets and
+then selected Cube. With one Allow Once, Codex used the exact registered
+sound ID despite a similarly named asset. Seven calls added one Audio
+Source with Play On Start off. Native Save verified the reference and
+Undo restored the scene bytes. App-scoped checks reached the attachment
+through the palette and a remapped shortcut, and removed it at 960×900.
+[Agent asset attachment trial](https://github.com/akilfernando/Rot-Engine/pull/171)
+
 Completed replies render closed code blocks in the same selectable
 transcript as the explanation. A live Codex reply with Lua and JSON was
 checked for wrapping, scrolling and selection in narrow and wide docks.

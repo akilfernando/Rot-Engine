@@ -592,3 +592,4 @@ AI workflow,flaw,rot_tools describe refused scene_create and scene_group_create 
 AI workflow,flaw,Claude Code Sonnet needed two retries to add a Box Collider sensor after creating the empty object.,P5B-AI-EMPTY-OBJECTS,small,done
 AI workflow,flaw,One component definition is returned with the full 147907-byte topic:components catalog.,P5B-AI-DIRECT-DESCRIBE,small,done
 AI workflow,flaw,Codex read the 46748-byte unfiltered component edit schema after its focused Collider lookup.,P5B-AI-COMPONENT-REFERENCE,small,open
+AI workflow,left out,Attach to Agent for models materials prefabs and animation clips.,P5B-AGENT-ASSET-CONTEXT,small,open
