@@ -305,7 +305,8 @@ object with `scene_components_inspect`. To create a visible primitive,
 use `scene_create`. Its default mesh is a cube.
 
 In the editor, choose **Object → Create Empty**, then **Add Component**
-in the Inspector. [Component reference](components.md)
+in the Inspector. Choose **Light** to add a Point Light.
+[Component reference](components.md)
 
 ## Make a first mechanic
 
