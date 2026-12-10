@@ -841,3 +841,6 @@ mod area_tests;
 
 #[path = "navigation_obstacle_tests.rs"]
 mod obstacle_tests;
+
+#[path = "navigation_layer_tests.rs"]
+mod layer_tests;
