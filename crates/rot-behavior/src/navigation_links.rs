@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 use rot_scene::component_scene::{Component, ComponentScene};
 use rot_scene::navigation::NavLink;
 
-use super::{Arc, Cell, DMat4, NavCommand, NavGrid, NonZeroU64, Searched, STEP};
+use super::{Arc, DMat4, NavCommand, NavGrid, Node, NonZeroU64, Searched, STEP};
 
 const POSITION_EPSILON: f64 = 1e-6;
 
@@ -79,7 +79,7 @@ impl<'a> NavLinkSlot<'a> {
             .ok_or(InvalidTransform)?;
         let grid = grid.ok_or(UnboundBoth)?;
         match (grid.link_endpoint(start), grid.link_endpoint(end)) {
-            (Some(start), Some(end)) if start.cell != end.cell => Ok([start, end]),
+            (Some(start), Some(end)) if start.node != end.node => Ok([start, end]),
             (Some(_), Some(_)) => Err(SameCell),
             (None, None) => Err(UnboundBoth),
             (None, Some(_)) => Err(UnboundStart),
@@ -90,7 +90,7 @@ impl<'a> NavLinkSlot<'a> {
 
 #[derive(Clone, Copy)]
 struct Endpoint {
-    cell: Cell,
+    node: Node,
     point: [f64; 3],
 }
 
@@ -106,7 +106,7 @@ struct Crossing {
 #[derive(Debug)]
 pub(super) struct DirectedLink {
     from: usize,
-    pub(super) to: Cell,
+    pub(super) to: Node,
     pub(super) cost: f64,
     crossing: Crossing,
 }
@@ -140,13 +140,21 @@ impl GridLinks {
 }
 
 impl NavGrid {
+    /// The span an endpoint binds to: the one in its cell within a step of
+    /// its height, the nearest on ground with lower spans.
     fn link_endpoint(&self, [x, y, z]: [f64; 3]) -> Option<Endpoint> {
-        let cell = self.cell_of(x, z)?;
-        let height = self.height_at(cell)?;
-        ((height - y).abs() <= STEP).then_some(Endpoint {
-            cell,
+        let node = self.step_to(y, self.index(self.cell_of(x, z)?), STEP)?;
+        let height = self.node_height(node)?;
+        Some(Endpoint {
+            node,
             point: [x, height, z],
         })
+    }
+
+    /// The ground height a link endpoint at `point` binds to.
+    #[cfg(test)]
+    pub(super) fn link_endpoint_height(&self, point: [f64; 3]) -> Option<f64> {
+        self.link_endpoint(point).map(|endpoint| endpoint.point[1])
     }
 
     pub(crate) fn bind_links(&mut self, slots: &[NavLinkSlot<'_>]) {
@@ -166,19 +174,19 @@ impl NavGrid {
                 let length = horizontal_distance(from.point, to.point);
                 // Travel from and back to the cell centres through the
                 // authored anchors. Euclidean centre distance is a lower bound.
-                let cost = (horizontal_distance(self.cell_point(from.cell), from.point)
+                let cost = (horizontal_distance(self.cell_point(from.node), from.point)
                     + length
-                    + horizontal_distance(to.point, self.cell_point(to.cell)))
+                    + horizontal_distance(to.point, self.cell_point(to.node)))
                     / self.cell;
-                let from_index = self.index(from.cell);
+                let from_index = from.node;
                 let from_region = self.regions[from_index];
-                let to_region = self.regions[self.index(to.cell)];
+                let to_region = self.regions[to.node];
                 if from_region != to_region {
                     regions.entry(from_region).or_default().push(to_region);
                 }
                 edges.push(DirectedLink {
                     from: from_index,
-                    to: to.cell,
+                    to: to.node,
                     cost,
                     crossing: Crossing {
                         id: Arc::clone(&id),
@@ -225,12 +233,12 @@ impl NavGrid {
         limit: usize,
         work: &mut usize,
     ) -> Plan {
-        let Some(from) = self.standing_cell(start) else {
+        let Some(from) = self.standing_node(start) else {
             return Plan::NoGround;
         };
         let Some(links) = &self.links else {
-            let region = self.regions[self.index(from)];
-            let Some(to) = self.goal_cell(goal, |target| target == region) else {
+            let region = self.regions[from];
+            let Some(to) = self.goal_node(goal, |target| target == region) else {
                 return Plan::Unreachable;
             };
             return match self.search_within::<false>(from, to, limit, work) {
@@ -252,8 +260,8 @@ impl NavGrid {
                 Searched::Failed => Plan::Unreachable,
             };
         };
-        let reachable = links.reachable(self.regions[self.index(from)]);
-        let Some(to) = self.goal_cell(goal, |region| reachable.contains(&region)) else {
+        let reachable = links.reachable(self.regions[from]);
+        let Some(to) = self.goal_node(goal, |region| reachable.contains(&region)) else {
             return Plan::Unreachable;
         };
         let ((cells, incoming), end, goal, complete) =
@@ -277,13 +285,13 @@ impl NavGrid {
     /// Whether an agent standing at `start` has a route to `goal`, by the
     /// connected stretches of ground and the links between them alone.
     pub(super) fn reaches(&self, start: [f64; 3], goal: [f64; 3]) -> Option<bool> {
-        let from = self.standing_cell(start)?;
-        let region = self.regions[self.index(from)];
+        let from = self.standing_node(start)?;
+        let region = self.regions[from];
         Some(match &self.links {
-            None => self.goal_cell(goal, |target| target == region).is_some(),
+            None => self.goal_node(goal, |target| target == region).is_some(),
             Some(links) => {
                 let reachable = links.reachable(region);
-                self.goal_cell(goal, |target| reachable.contains(&target))
+                self.goal_node(goal, |target| reachable.contains(&target))
                     .is_some()
             }
         })
@@ -292,9 +300,9 @@ impl NavGrid {
     fn linked_route(
         &self,
         links: &GridLinks,
-        cells: &[Cell],
+        cells: &[Node],
         incoming: Vec<Option<usize>>,
-        to: Cell,
+        to: Node,
         goal: [f64; 3],
     ) -> NavRoute {
         let mut segments = Vec::new();

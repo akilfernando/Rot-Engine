@@ -350,7 +350,7 @@ fn a_destination_set_in_on_start_is_followed() {
     assert!((at[0] - 3.9).abs() < 0.01 && at[2] == -5.0, "{at:?}");
 }
 
-fn bench_level() -> ComponentScene {
+pub(crate) fn bench_level() -> ComponentScene {
     let mut scene = base_scene();
     scene.objects.push(box_object(
         "floor",

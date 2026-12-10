@@ -653,6 +653,97 @@ mod tests {
         );
     }
 
+    /// The Hills terrain mesh the terrain sample's ground collider uses.
+    fn hills_meshes() -> CollisionMeshes {
+        let folder =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/terrain/Assets");
+        let terrain =
+            rot_assets::Terrain::parse(&std::fs::read(folder.join("Hills.terrain")).unwrap())
+                .unwrap()
+                .to_mesh()
+                .unwrap();
+        Arc::new(BTreeMap::from([(
+            "asset-850675f0a4e4d6050474811c".to_owned(),
+            Arc::new(terrain),
+        )]))
+    }
+
+    /// The old single-ray bake and the layered bake give bit-equal ground,
+    /// no lower spans and the same connected stretches on the navigation
+    /// benchmark level and on every sample scene with Nav Agents, for each
+    /// agent size in the scene.
+    #[test]
+    fn the_layered_bake_equals_the_single_ray_bake_on_the_samples_and_the_benchmark() {
+        let read = |folder: &str, file: &str| {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../examples/content")
+                .join(folder)
+                .join(file);
+            ComponentScene::read_json(std::fs::File::open(path).unwrap()).unwrap()
+        };
+        let none = CollisionMeshes::default();
+        let scenes = [
+            (
+                "benchmark",
+                crate::navigation_tests::bench_level(),
+                none.clone(),
+            ),
+            ("patrol", sample(), none.clone()),
+            (
+                "slow-ground",
+                read("navigation", "slow-ground.scene.json"),
+                none.clone(),
+            ),
+            (
+                "sliding-gate",
+                read("navigation", "sliding-gate.scene.json"),
+                none.clone(),
+            ),
+            (
+                "guard-patrol",
+                read("guard-patrol", "guard-patrol.scene.json"),
+                none.clone(),
+            ),
+            (
+                "loading-docks",
+                read("bridge-delivery", "loading-docks.scene.json"),
+                none,
+            ),
+            ("hills", read("terrain", "hills.scene.json"), hills_meshes()),
+        ];
+        for (name, scene, meshes) in scenes {
+            let Authored {
+                hierarchy, physics, ..
+            } = authored(&scene, &meshes, &|| Ok(())).unwrap();
+            let physics = physics.unwrap();
+            let mut agents = vec![NavAgent::default()];
+            let mut owners = Vec::new();
+            for (owner, object) in scene.objects.iter().enumerate() {
+                for component in &object.components {
+                    if let Component::NavAgent(agent) = &component.kind {
+                        owners.push(owner);
+                        agents.push(agent.clone());
+                    }
+                }
+            }
+            let slots = NavAreaSlot::collect(&scene);
+            let skip = skipped(
+                owners.into_iter().chain(obstacle_owners(&slots)),
+                &hierarchy.parents,
+            );
+            for agent in &agents {
+                let single = NavGrid::bake_from_single_ray(&physics, &skip, agent).unwrap();
+                let layered = NavGrid::bake_from(&physics, &skip, agent, None).unwrap();
+                assert_eq!(layered.lower_spans(), 0, "{name}");
+                assert!(
+                    single.same_ground(&layered),
+                    "{name}: radius {}",
+                    agent.radius
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_set_cancel_flag_returns_early() {
         let scene = sample();

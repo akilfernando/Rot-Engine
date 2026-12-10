@@ -335,15 +335,15 @@ impl NavGrid {
         *work += 1;
         if let Some(height) = self
             .cell_of(x, z)
-            .and_then(|cell| self.height_at(cell))
-            .filter(|height| (height - y).abs() <= STEP)
+            .and_then(|cell| self.step_to(y, self.index(cell), STEP))
+            .and_then(|node| self.node_height(node))
         {
             return Some([x, height, z]);
         }
         let cx = ((x - self.min[0]) / self.cell).floor() as i64;
         let cz = ((z - self.min[1]) / self.cell).floor() as i64;
         let reach = (max_distance / self.cell).ceil() as i64;
-        let mut best: Option<((usize, usize), f64)> = None;
+        let mut best: Option<(usize, f64)> = None;
         for ring in 0..=reach {
             // Every cell of a later ring is at least this far away.
             if best.is_some_and(|(_, distance)| (ring - 1) as f64 * self.cell > distance) {
@@ -361,13 +361,16 @@ impl NavGrid {
                         && (nz as usize) < self.depth;
                     if inside {
                         let cell = (nx as usize, nz as usize);
-                        if let Some(height) = self.height_at(cell) {
-                            let [px, pz] = self.center(cell);
+                        let [px, pz] = self.center(cell);
+                        for node in self.spans(self.index(cell)) {
+                            let Some(height) = self.node_height(node) else {
+                                continue;
+                            };
                             let distance = ((px - x).hypot(pz - z)).hypot(height - y);
                             if distance <= max_distance
                                 && best.is_none_or(|(_, nearest)| distance < nearest)
                             {
-                                best = Some((cell, distance));
+                                best = Some((node, distance));
                             }
                         }
                     }
