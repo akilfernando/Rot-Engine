@@ -61,6 +61,13 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
 - Call `rot_tools` with `{"action":"list"}` to see additional editor commands
   and reference topics. Use `describe` with `topic:components` for component
   fields, defaults and ranges, or `topic:lua_api` for the Lua reference.
+- For a task, call `rot_tools` with
+  `{"action":"list","arguments":{"query":"prefab uses"}}`. Search matches
+  all words against command names and summaries, ignores case and returns
+  up to 12 commands with a total match count. Narrow the query when there
+  are more matches. Call entries with `advertised:true` directly. For
+  other entries, use `rot_tools` with `action:"describe"` to see the inputs
+  and `action:"call"` to run the command.
 - `scene_inspect` lists objects 16 at a time; follow `next_offset`.
 - Call `project_scene_list` through `rot_tools` with empty arguments to
   list the connected project's saved scenes. Each record includes its
