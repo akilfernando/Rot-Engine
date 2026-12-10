@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-COMMAND-SEARCH](briefs/P5B-AI-COMMAND-SEARCH.md) | Find relevant MCP commands without reading the whole catalog | in progress — Sol, 2026-12-10 |
 
 ### Authoring guidance rollout
 
