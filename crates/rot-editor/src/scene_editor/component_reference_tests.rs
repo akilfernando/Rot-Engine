@@ -149,6 +149,15 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "behavior_tree",
+        headers: &[],
+        purpose: "Runs a Nav Agent by a tree of Selector and Sequence nodes over a blackboard, with no script.",
+        fields: &[
+            f("blackboard", &[T::BtBlackboard, T::BtAddKey]),
+            f("root", &[T::BtTree, T::BtNode, T::BtAddNode, T::BtRemoveNode, T::AiSeconds]),
+        ],
+    },
+    Entry {
         key: "camera",
         headers: &[],
         purpose: "Shows the scene from this object in Game, a part of it, or a render texture.",
@@ -724,6 +733,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::NavArea,
         A::NavObstacle,
         A::AiController,
+        A::BehaviorTree,
         A::NetSync,
         A::Timeline,
         A::MeshRenderer,

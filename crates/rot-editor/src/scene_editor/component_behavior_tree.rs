@@ -1,0 +1,462 @@
+//! The Behavior Tree card: blackboard rows, then the tree as an indented
+//! list. Each change is one Inspector edit and one Undo step.
+use super::component_ai_controller::{
+    list_actions, number, picker, tag_picker, visible_field_width, ListEdit, Tags,
+};
+use super::component_field;
+use crate::{strings::Text, ui_kit};
+use eframe::egui;
+use rot_scene::{
+    behavior_tree::{
+        BehaviorTree, BlackboardEntry, BlackboardType, BlackboardValue, BtNode, MAX_DEPTH,
+        MAX_KEYS, MAX_NODES,
+    },
+    component_scene::ObjectNode,
+};
+
+pub(in crate::scene_editor) fn fields(
+    ui: &mut egui::Ui,
+    tree: &mut BehaviorTree,
+    objects: &[ObjectNode],
+    owner: &str,
+) {
+    let tags = Tags { objects, owner };
+    blackboard(ui, tree);
+    ui.separator();
+    ui.strong(Text::BtTree.plain())
+        .on_hover_text(Text::BtTreeHelp.plain());
+    let mut count = 0;
+    tree.root.walk("root", 1, &mut |_, _, _| count += 1);
+    let context = Context {
+        tags: &tags,
+        keys: &tree.blackboard,
+        room: count < MAX_NODES,
+    };
+    node(ui, &mut tree.root, "root", 1, &context);
+}
+
+/// What every node row needs to know about the rest of the card.
+struct Context<'a> {
+    tags: &'a Tags<'a>,
+    keys: &'a [BlackboardEntry],
+    room: bool,
+}
+
+impl Context<'_> {
+    fn keys_of(&self, kinds: &[BlackboardType]) -> Vec<&str> {
+        self.keys
+            .iter()
+            .filter(|entry| kinds.is_empty() || kinds.contains(&entry.kind))
+            .map(|entry| entry.name.as_str())
+            .collect()
+    }
+}
+
+fn type_label(kind: BlackboardType) -> Text {
+    match kind {
+        BlackboardType::Number => Text::BtNumber,
+        BlackboardType::Boolean => Text::BtBoolean,
+        BlackboardType::Text => Text::BtTextKey,
+        BlackboardType::Vector => Text::BtVector,
+        BlackboardType::Object => Text::BtObject,
+    }
+}
+
+fn uses(node: &BtNode, key: &str) -> bool {
+    let mut used = false;
+    node.walk("root", 1, &mut |node, _, _| {
+        used |= match node {
+            BtNode::CanSee { store, .. } => store.as_deref() == Some(key),
+            BtNode::BlackboardIsSet { key: name }
+            | BtNode::MoveTo { key: name }
+            | BtNode::SetBlackboard { key: name, .. } => name == key,
+            _ => false,
+        };
+    });
+    used
+}
+
+fn rename(node: &mut BtNode, from: &str, to: &str) {
+    match node {
+        BtNode::CanSee {
+            store: Some(name), ..
+        }
+        | BtNode::BlackboardIsSet { key: name }
+        | BtNode::MoveTo { key: name }
+        | BtNode::SetBlackboard { key: name, .. }
+            if name == from =>
+        {
+            to.clone_into(name);
+        }
+        _ => {}
+    }
+    if let Some(children) = node.children_mut() {
+        for child in children {
+            rename(child, from, to);
+        }
+    }
+}
+
+fn blackboard(ui: &mut egui::Ui, tree: &mut BehaviorTree) {
+    ui.strong(Text::BtBlackboard.plain())
+        .on_hover_text(Text::BtBlackboardHelp.plain());
+    let mut remove = None;
+    let mut renamed = None;
+    for (index, entry) in tree.blackboard.iter_mut().enumerate() {
+        let used = uses(&tree.root, &entry.name);
+        ui.push_id(("key", index), |ui| {
+            ui_kit::property_row_with_label(ui, Text::BtKeyName.plain(), |ui, label| {
+                let before = entry.name.clone();
+                let width = visible_field_width(ui);
+                let response =
+                    component_field::text(ui, &mut entry.name, |edit| edit.desired_width(width))
+                        .labelled_by(label)
+                        .on_hover_text(Text::BtKeyNameHelp.plain());
+                crate::editor_theme::paint_focus_ring(ui, &response);
+                #[cfg(test)]
+                component_field::remember_test_field(ui, Text::BtKeyName, response.id);
+                if entry.name != before {
+                    renamed = Some((before, entry.name.clone()));
+                    component_field::note(ui, Text::BtKeyName);
+                }
+            });
+            let selected = type_label(entry.kind).plain();
+            let response = ui
+                .add_enabled_ui(!used, |ui| {
+                    if let Some(kind) = picker(
+                        ui,
+                        Text::BtKeyType,
+                        selected,
+                        BlackboardType::ALL
+                            .into_iter()
+                            .map(|kind| (kind, type_label(kind).plain())),
+                    ) {
+                        entry.kind = kind;
+                        entry.value = None;
+                    }
+                })
+                .response;
+            if used {
+                response.on_hover_text(Text::BtKeyInUse.plain());
+            }
+            let response = ui
+                .add_enabled(!used, egui::Button::new(Text::BtRemoveKey.plain()))
+                .on_hover_text(Text::BtRemoveKey.plain())
+                .on_disabled_hover_text(Text::BtKeyInUse.plain());
+            crate::editor_theme::paint_focus_ring(ui, &response);
+            if response.clicked() {
+                remove = Some(index);
+            }
+        });
+    }
+    if let Some((from, to)) = renamed {
+        rename(&mut tree.root, &from, &to);
+    }
+    if let Some(index) = remove {
+        tree.blackboard.remove(index);
+        component_field::note(ui, Text::BtRemoveKey);
+    }
+    if ui
+        .add_enabled(
+            tree.blackboard.len() < MAX_KEYS,
+            egui::Button::new(Text::BtAddKey.plain()),
+        )
+        .on_hover_text(Text::BtAddKey.plain())
+        .on_disabled_hover_text(Text::BtKeyLimit.plain())
+        .clicked()
+    {
+        let name = (1..)
+            .map(|index| format!("key-{index}"))
+            .find(|name| tree.key(name).is_none())
+            .expect("a free key name");
+        tree.blackboard.push(BlackboardEntry {
+            name,
+            kind: BlackboardType::Number,
+            value: None,
+        });
+        component_field::note(ui, Text::BtAddKey);
+    }
+}
+
+fn node_label(node: &BtNode) -> Text {
+    match node {
+        BtNode::Selector { .. } => Text::BtSelector,
+        BtNode::Sequence { .. } => Text::BtSequence,
+        BtNode::TargetWithin { .. } => Text::AiTargetWithin,
+        BtNode::CanSee { .. } => Text::BtCanSee,
+        BtNode::BlackboardIsSet { .. } => Text::BtBlackboardIsSet,
+        BtNode::MoveToTag { .. } => Text::BtMoveToTag,
+        BtNode::MoveTo { .. } => Text::AiMoveTo,
+        BtNode::Wait { .. } => Text::AiWait,
+        BtNode::SetBlackboard { .. } => Text::BtSetBlackboard,
+    }
+}
+
+/// A new node of the chosen kind. Composites start with one Wait so the
+/// tree stays valid; a composite keeps the children it had.
+fn replacement(choice: Text, old: &mut BtNode, context: &Context<'_>) -> BtNode {
+    let children = old
+        .children_mut()
+        .map(std::mem::take)
+        .filter(|children| !children.is_empty())
+        .unwrap_or_else(|| vec![BtNode::Wait { seconds: 1.0 }]);
+    let tag = || context.tags.default_tag();
+    let key = |kinds: &[BlackboardType]| context.keys_of(kinds)[0].to_owned();
+    match choice {
+        Text::BtSelector => BtNode::Selector { children },
+        Text::BtSequence => BtNode::Sequence { children },
+        Text::AiTargetWithin => BtNode::TargetWithin {
+            tag: tag(),
+            distance: 5.0,
+        },
+        Text::BtCanSee => BtNode::CanSee {
+            tag: tag(),
+            distance: 10.0,
+            store: None,
+        },
+        Text::BtBlackboardIsSet => BtNode::BlackboardIsSet { key: key(&[]) },
+        Text::BtMoveToTag => BtNode::MoveToTag { tag: tag() },
+        Text::AiMoveTo => BtNode::MoveTo {
+            key: key(&[BlackboardType::Object, BlackboardType::Vector]),
+        },
+        Text::BtSetBlackboard => {
+            let key = context.keys[0].clone();
+            BtNode::SetBlackboard {
+                value: Some(key.kind.sample()),
+                key: key.name,
+            }
+        }
+        _ => BtNode::Wait { seconds: 1.0 },
+    }
+}
+
+fn node(
+    ui: &mut egui::Ui,
+    node_value: &mut BtNode,
+    path: &str,
+    depth: usize,
+    context: &Context<'_>,
+) {
+    ui.push_id(path, |ui| {
+        let selected = node_label(node_value);
+        let mut options = vec![
+            Text::BtSelector,
+            Text::BtSequence,
+            Text::AiTargetWithin,
+            Text::BtCanSee,
+        ];
+        if !context.keys.is_empty() {
+            options.push(Text::BtBlackboardIsSet);
+        }
+        options.push(Text::BtMoveToTag);
+        if !context
+            .keys_of(&[BlackboardType::Object, BlackboardType::Vector])
+            .is_empty()
+        {
+            options.push(Text::AiMoveTo);
+        }
+        options.push(Text::AiWait);
+        if !context.keys.is_empty() {
+            options.push(Text::BtSetBlackboard);
+        }
+        if let Some(choice) = picker(
+            ui,
+            Text::BtNode,
+            selected.plain(),
+            options.into_iter().map(|label| (label, label.plain())),
+        ) {
+            *node_value = replacement(choice, node_value, context);
+        }
+        node_fields(ui, node_value, context);
+        let child_depth = depth + 1;
+        let Some(children) = node_value.children_mut() else {
+            return;
+        };
+        let help = if selected == Text::BtSelector {
+            Text::BtSelectorHelp
+        } else {
+            Text::BtSequenceHelp
+        };
+        ui.weak(help.plain());
+        let mut operation = None;
+        ui.indent("children", |ui| {
+            let count = children.len();
+            for (index, child) in children.iter_mut().enumerate() {
+                let child_path = format!("{path}.children[{index}]");
+                ui.separator();
+                node(ui, child, &child_path, child_depth, context);
+                if let Some(edit) = list_actions(ui, index, count, count > 1, Text::BtRemoveNode) {
+                    operation = Some((index, edit));
+                }
+            }
+            let room = context.room && child_depth <= MAX_DEPTH;
+            if ui
+                .add_enabled(room, egui::Button::new(Text::BtAddNode.plain()))
+                .on_hover_text(Text::BtAddNode.plain())
+                .on_disabled_hover_text(Text::BtNodeLimit.plain())
+                .clicked()
+            {
+                children.push(BtNode::Wait { seconds: 1.0 });
+                component_field::note(ui, Text::BtAddNode);
+            }
+        });
+        if let Some((index, edit)) = operation {
+            match edit {
+                ListEdit::Move(to) => children.swap(index, to),
+                ListEdit::Remove => {
+                    children.remove(index);
+                }
+            }
+            component_field::note(ui, Text::BtNode);
+        }
+    });
+}
+
+fn key_picker(ui: &mut egui::Ui, property: Text, key: &mut String, options: &[&str]) {
+    if let Some(chosen) = picker(ui, property, key, options.iter().map(|name| (*name, *name))) {
+        chosen.clone_into(key);
+    }
+}
+
+fn node_fields(ui: &mut egui::Ui, node: &mut BtNode, context: &Context<'_>) {
+    match node {
+        BtNode::Selector { .. } | BtNode::Sequence { .. } => {}
+        BtNode::TargetWithin { tag, distance } => {
+            tag_picker(ui, tag, context.tags);
+            number(ui, Text::AiDistance, distance);
+        }
+        BtNode::CanSee {
+            tag,
+            distance,
+            store,
+        } => {
+            tag_picker(ui, tag, context.tags);
+            number(ui, Text::AiDistance, distance);
+            let objects = context.keys_of(&[BlackboardType::Object]);
+            let none = Text::BtNoStore.plain();
+            let selected = store.as_deref().unwrap_or(none);
+            if let Some(chosen) = picker(
+                ui,
+                Text::BtStoreIn,
+                selected,
+                std::iter::once((None, none))
+                    .chain(objects.iter().map(|name| (Some(*name), *name))),
+            ) {
+                *store = chosen.map(str::to_owned);
+            }
+        }
+        BtNode::BlackboardIsSet { key } => key_picker(ui, Text::BtKey, key, &context.keys_of(&[])),
+        BtNode::MoveToTag { tag } => tag_picker(ui, tag, context.tags),
+        BtNode::MoveTo { key } => key_picker(
+            ui,
+            Text::BtKey,
+            key,
+            &context.keys_of(&[BlackboardType::Object, BlackboardType::Vector]),
+        ),
+        BtNode::Wait { seconds } => number(ui, Text::AiSeconds, seconds),
+        BtNode::SetBlackboard { key, value } => {
+            let before = key.clone();
+            key_picker(ui, Text::BtKey, key, &context.keys_of(&[]));
+            let kind = context
+                .keys
+                .iter()
+                .find(|entry| entry.name == *key)
+                .map(|entry| entry.kind);
+            if *key != before {
+                *value = kind.map(BlackboardType::sample);
+            }
+            let mut clear = value.is_none();
+            ui_kit::property_row_with_label(ui, Text::BtClearKey.plain(), |ui, label| {
+                if ui
+                    .checkbox(&mut clear, "")
+                    .labelled_by(label)
+                    .on_hover_text(Text::BtClearKey.plain())
+                    .changed()
+                {
+                    *value = if clear {
+                        None
+                    } else {
+                        kind.map(BlackboardType::sample)
+                    };
+                    component_field::note(ui, Text::BtClearKey);
+                }
+            });
+            if let Some(value) = value {
+                value_field(ui, value);
+            }
+        }
+    }
+}
+
+fn value_field(ui: &mut egui::Ui, value: &mut BlackboardValue) {
+    let property = Text::BtValue;
+    ui_kit::property_row_with_label(ui, property.plain(), |ui, label| match value {
+        BlackboardValue::Boolean(on) => {
+            if ui.checkbox(on, "").labelled_by(label).changed() {
+                component_field::note(ui, property);
+            }
+        }
+        BlackboardValue::Number(number) => {
+            component_field::number(ui, number, property, 0.1, f64::MIN..=f64::MAX)
+                .labelled_by(label);
+        }
+        BlackboardValue::Vector(vector) => {
+            for axis in vector {
+                component_field::number(ui, axis, property, 0.1, f64::MIN..=f64::MAX)
+                    .labelled_by(label);
+            }
+        }
+        BlackboardValue::Text(text) => {
+            let before = text.clone();
+            let width = visible_field_width(ui);
+            component_field::text(ui, text, |edit| edit.desired_width(width)).labelled_by(label);
+            if *text != before {
+                component_field::note(ui, property);
+            }
+        }
+    });
+}
+
+pub(in crate::scene_editor) fn play_values(
+    ui: &mut egui::Ui,
+    tree: &BehaviorTree,
+    state: Option<&rot_behavior::BehaviorTreeSnapshot>,
+) {
+    let running = state.and_then(|state| state.running.as_deref());
+    ui_kit::property_row(ui, Text::BtRunningNode.plain(), |ui| {
+        let label = match running {
+            Some(path) => {
+                let kind = tree
+                    .root
+                    .at_path(path)
+                    .map_or(Text::BtNode, node_label)
+                    .plain();
+                format!("{kind} ({path})")
+            }
+            None => Text::BtNothingRunning.plain().to_owned(),
+        };
+        ui.add(egui::Label::new(&label).truncate())
+            .on_hover_text(label);
+    });
+    for (index, entry) in tree.blackboard.iter().enumerate() {
+        let value = state
+            .and_then(|state| state.blackboard.get(index))
+            .filter(|(name, _, _)| *name == entry.name)
+            .and_then(|(_, _, value)| value.as_ref());
+        ui_kit::property_row(ui, &entry.name, |ui| {
+            let text = value.map_or_else(|| Text::BtUnset.plain().to_owned(), show);
+            ui.add(egui::Label::new(&text).truncate())
+                .on_hover_text(text);
+        });
+    }
+}
+
+/// A blackboard value as Play Values shows it.
+pub(in crate::scene_editor) fn show(value: &BlackboardValue) -> String {
+    match value {
+        BlackboardValue::Boolean(value) => value.to_string(),
+        BlackboardValue::Number(value) => format!("{value:.3}"),
+        BlackboardValue::Vector([x, y, z]) => format!("{x:.2}, {y:.2}, {z:.2}"),
+        BlackboardValue::Text(text) => text.clone(),
+    }
+}

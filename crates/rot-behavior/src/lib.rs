@@ -122,6 +122,8 @@ pub use script_properties::{
     MAX_LAYOUT_ROWS, MAX_LAYOUT_TIP_BYTES, MAX_PROPERTY_OPTIONS,
 };
 mod ai_controller;
+mod behavior_tree;
+pub use behavior_tree::BehaviorTreeSnapshot;
 mod control_sets;
 mod interactions;
 pub mod nav_preview;

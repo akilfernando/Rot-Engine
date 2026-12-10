@@ -298,6 +298,7 @@ pub fn component_type(component: &Component) -> &'static str {
         Component::NavArea(_) => "nav_area",
         Component::NavObstacle(_) => "nav_obstacle",
         Component::AiController(_) => "ai_controller",
+        Component::BehaviorTree(_) => "behavior_tree",
         Component::NetSync(_) => "net_sync",
         Component::Timeline(_) => "timeline",
         Component::Foliage(_) => "foliage",

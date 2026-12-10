@@ -19,6 +19,7 @@ mod component_animation;
 mod component_animator_blend_pad;
 mod component_animator_layers;
 mod component_animator_motion;
+mod component_behavior_tree;
 #[cfg(any(target_os = "linux", windows))]
 mod component_build;
 #[cfg(any(target_os = "linux", windows))]

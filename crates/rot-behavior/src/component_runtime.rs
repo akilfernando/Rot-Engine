@@ -157,6 +157,15 @@ impl Runtime {
             .map_or_else(BTreeMap::new, |world| world.ai.snapshots())
     }
 
+    /// Running node and blackboard of each active Behavior Tree in Play.
+    pub fn behavior_tree_states(&self) -> BTreeMap<String, crate::BehaviorTreeSnapshot> {
+        self.component_world
+            .as_ref()
+            .map_or_else(BTreeMap::new, |world| {
+                world.ai.trees.snapshots(&world.scene)
+            })
+    }
+
     /// Live snapshot of all enabled `Animator` components for `Play Values` inspection.
     pub fn animator_snapshots(&self) -> Vec<AnimatorRuntimeSnapshot> {
         let Some(world) = &self.component_world else {
@@ -1972,6 +1981,7 @@ impl Engine {
                     | Component::NavObstacle(_)
                     | Component::TwoBoneIk(_)
                     | Component::AiController(_)
+                    | Component::BehaviorTree(_)
                     | Component::NetSync(_)
                     | Component::Timeline(_)
                     | Component::UiLayout(_)
@@ -2271,7 +2281,9 @@ impl Engine {
                 || patch.components.iter().any(|(_, component)| {
                     matches!(
                         component.kind,
-                        Component::AiController(_) | Component::NavAgent(_)
+                        Component::AiController(_)
+                            | Component::BehaviorTree(_)
+                            | Component::NavAgent(_)
                     )
                 });
             if ai_metadata_changed {
@@ -2712,6 +2724,7 @@ impl Engine {
                 ribbon_states: world.particles.ribbon_states(),
                 sprite_states: world.sprites.states(),
                 two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
+                blackboards: Arc::clone(world.ai.trees.boards()),
                 nav: Arc::clone(&world.nav.states),
                 nav_queries: crate::navigation::NavQueries::for_world(world),
                 timelines: Arc::clone(&world.timeline.states),
@@ -3522,6 +3535,7 @@ impl Engine {
                         ribbon_states: particles.ribbon_states(),
                         sprite_states: sprites.states(),
                         two_bone_ik_weights: Arc::default(),
+                        blackboards: Arc::default(),
                         nav: Arc::default(),
                         nav_queries: crate::navigation::NavQueries::not_ready(),
                         timelines: Arc::default(),
@@ -3757,7 +3771,10 @@ impl Engine {
             || NavAgentSlot::collect(scene),
             |modules| Arc::clone(&modules.borrow().lookup.nav_agents),
         );
-        let ai = AiRuntime::new(scene, &nav_agents);
+        let mut ai = AiRuntime::new(scene, &nav_agents);
+        if let Some(writes) = reset_writes.as_ref() {
+            ai.trees.apply(&writes.blackboard);
+        }
         let camera_switch = reset_writes
             .as_ref()
             .and_then(|writes| writes.cameras.switch.as_ref());
@@ -4616,6 +4633,7 @@ impl Engine {
                     ribbon_states: world.particles.ribbon_states(),
                     sprite_states: world.sprites.states(),
                     two_bone_ik_weights: Arc::clone(world.two_bone_ik.weights()),
+                    blackboards: Arc::clone(world.ai.trees.boards()),
                     nav: Arc::clone(&world.nav.states),
                     nav_queries: Rc::clone(&nav_queries),
                     timelines: Arc::clone(&world.timeline.states),
@@ -5231,12 +5249,20 @@ impl Engine {
                 }
                 point
             };
+            let physics = world.physics.as_ref().map(|physics| physics.borrow());
             world.ai.stage(
                 &world.nav,
                 time,
                 NonZeroU64::new(next).expect("simulation ticks start at one"),
                 controller_enabled,
                 position,
+                super::ai_controller::TreeInputs {
+                    physics: physics.as_deref(),
+                    parents: &world.hierarchy.parents,
+                    writes: writes
+                        .as_ref()
+                        .map_or(&[], |writes| writes.blackboard.as_slice()),
+                },
             )
         } else {
             AiStage::default()

@@ -800,7 +800,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -1743,6 +1743,21 @@ does nothing and scripts may move the bones.
 | --- | --- |
 | `TwoBoneIk.weight` | How far the bones reach for the target: `0` keeps the animated pose, `1` reaches it. Reads include a weight set earlier in the same tick. Assign a number in `[0, 1]`; it lasts for the Play session. |
 | `TwoBoneIk.target` | The Object the end bone reaches for, or `nil` when none is set. Read only. |
+
+### BehaviorTree
+
+Use `host.self:component("BehaviorTree")` on an agent that carries a
+[Behavior Tree](guide/physics.md#give-an-agent-a-behavior-tree). Scripts
+run before the tree in each tick, so a value a script sets is read by the
+tree in the same tick. Values a script sets are staged with the tick; a
+rejected tick discards them. They last until changed, and Reset restores
+the authored values. A key that is not declared, or a value of the wrong
+type, raises an error naming the key.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `BehaviorTree:get(key)` | The key's value: a number, a Boolean, a string, an `{x, y, z}` table for a vector, an Object for an object key, or `nil` when unset. Reads include a value set earlier in the same tick. |
+| `BehaviorTree:set(key, value)` | Sets the key to a value of its declared type: a finite number, a Boolean, a string of at most 1024 bytes, three finite numbers `{x, y, z}`, or an Object from this Play session. `nil` clears it. |
 
 ### Vehicle
 

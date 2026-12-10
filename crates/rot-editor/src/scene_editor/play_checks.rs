@@ -2384,6 +2384,17 @@ mod tests {
     }
 
     #[test]
+    fn guard_patrol_tree_saved_check_passes_on_current_content() {
+        // Twelve seconds with no input: the Behavior Tree guard has chased
+        // the visitor, lost it behind the wall and is back on patrol.
+        saved_sample_check_passes(
+            "content/guard-patrol",
+            "Guard Patrol",
+            "guard-patrol-tree.scene.json",
+        );
+    }
+
+    #[test]
     fn result_shows_the_starting_room_when_the_replay_did_not_cross() {
         let mut host = Host::default();
         host.receipts.push_back(json!({"operation_id":"1","report":{

@@ -16,6 +16,7 @@ pub(super) const REFERENCE_URL: &str = concat!(
 pub(super) const fn type_key(component: &Component) -> &'static str {
     match component {
         Component::AiController(_) => "ai_controller",
+        Component::BehaviorTree(_) => "behavior_tree",
         Component::Animator { .. } => "animator",
         Component::AudioListener => "audio_listener",
         Component::KeepAcrossScenes => "keep_across_scenes",

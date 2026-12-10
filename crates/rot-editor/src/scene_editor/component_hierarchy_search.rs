@@ -72,6 +72,7 @@ fn addable_components() -> impl Iterator<Item = Component> {
         A::NavArea,
         A::NavObstacle,
         A::AiController,
+        A::BehaviorTree,
         A::NetSync,
         A::Timeline,
         A::AnimationPlayer,

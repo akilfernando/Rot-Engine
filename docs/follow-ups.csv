@@ -616,3 +616,7 @@ Input,flaw,Scenes converted from the legacy Authoring format still copy that for
 AI workflow,flaw,rot_tools describe refused scene_create and scene_group_create in real Codex creation turns.,P5B-AI-EMPTY-OBJECTS,small,done
 AI workflow,flaw,Claude Code Sonnet needed two retries to add a Box Collider sensor after creating the empty object.,P5B-AI-EMPTY-OBJECTS,small,open
 AI workflow,flaw,One component definition is returned with the full 147907-byte topic:components catalog.,P5B-AI-DIRECT-DESCRIBE,small,open
+Navigation and AI,left out,"Behavior Tree blackboard start values can be set only through MCP or the scene file; the Inspector card has no field for them",P5B-195,small,open
+Navigation and AI,flaw,"A Behavior Tree Move To an object succeeds on arrival, so a chase beside its target sends the destination again every other tick and Running Node shows None on those ticks",P5B-195,small,open
+Navigation and AI,left out,"A Sequence re-checks only its direct condition children above the running child; a nested Selector or Sequence above it is not run again",P5B-195,small,open
+Navigation and AI,not verified,Behavior Tree authoring was not tried from a real AI client; only the editor's MCP command path ran in tests,P5B-195,small,open
