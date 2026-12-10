@@ -79,6 +79,8 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 | Package | Outcome | Status |
 | --- | --- | --- |
 
+| [P5B-AGENT-COMPACT-TRANSCRIPT](briefs/P5B-AGENT-COMPACT-TRANSCRIPT.md) | Keep replies readable in a short Agent dock | in progress — Sol, 2026-12-11 |
+
 ### Authoring guidance rollout
 
 Phase 5B. The creator assigned rollout leadership to a separate Sol session.
