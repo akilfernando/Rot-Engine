@@ -10,8 +10,8 @@ asset attached and reach the composer without expanding the pane.
 
 In the verified Nested Prefabs turn at 1280×800, the default Agent dock
 showed only a clipped line of the completed reply when both context
-controls were visible. The creator had to enlarge the dock to read the
-variant receipt and return to the same scene.
+controls were visible. The layout makes the saved variant's receipt
+hard to read beside the scene.
 
 ## Facts
 

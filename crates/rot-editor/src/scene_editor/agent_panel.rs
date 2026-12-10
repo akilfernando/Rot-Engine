@@ -1,4 +1,5 @@
 use crate::strings::Text;
+use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_XS};
 use eframe::egui::{self, Key, Modifiers, RichText};
 use rot_assets::{AssetInfo, AssetKind, AssetStore, PrefabFile};
 use std::collections::{BTreeMap, VecDeque};
@@ -27,7 +28,9 @@ const REPLY_CHARS: usize = 6_000;
 const CONTEXT_CHARS: usize = 900;
 const DETAIL_CHARS: usize = 1_000;
 const NAME_CHARS: usize = 160;
+const COMPACT_DOCK_HEIGHT: f32 = 8.0 * CONTROL_HEIGHT;
 const COMPOSER_HEIGHT: f32 = 54.0;
+const COMPACT_COMPOSER_HEIGHT: f32 = CONTROL_HEIGHT + SPACE_XS;
 const ACTION_WIDTH: f32 = 64.0;
 
 pub(in crate::scene_editor) enum Request {
@@ -495,6 +498,12 @@ impl AgentPanel {
             .selected_provider
             .unwrap_or_else(|| self.default_provider());
         let busy = self.active.is_some();
+        let compact = ui.available_height() < COMPACT_DOCK_HEIGHT;
+        let composer_height = if compact {
+            COMPACT_COMPOSER_HEIGHT
+        } else {
+            COMPOSER_HEIGHT
+        };
 
         ui.horizontal(|ui| {
             ui.add_enabled_ui(!busy, |ui| {
@@ -564,55 +573,45 @@ impl AgentPanel {
                 });
                 crate::editor_theme::paint_focus_ring(ui, &menu.response);
             }
-            let label = document.label();
+            let mut label = document.label();
+            if let Some(model) = self.model_override(provider).filter(|_| compact) {
+                label.push_str(" · ");
+                label.push_str(&Text::AgentModelActive.plain().replace("{model}", model));
+            }
             ui.add(egui::Label::new(RichText::new(&label).weak()).truncate())
                 .on_hover_text(label);
         });
-        if let Some(model) = self.model_override(provider) {
+        if let Some(model) = self.model_override(provider).filter(|_| !compact) {
             let label = Text::AgentModelActive.plain().replace("{model}", model);
             ui.add(egui::Label::new(RichText::new(&label).weak()).truncate())
                 .on_hover_text(label);
         }
-        if let Some(selection) = selection {
-            let (label, hint) = selection.label_and_hint();
-            ui.add_enabled(
-                !busy,
-                egui::Checkbox::new(&mut self.attach_selection, label),
-            )
-            .on_hover_text(hint);
-        }
-        if self.asset_attachment.is_some() {
-            let label = self.current_asset(asset).map_or_else(
-                || Text::AgentAssetUnavailable.plain().to_owned(),
-                |asset| {
-                    Text::AgentAttachedAsset
-                        .plain()
-                        .replace("{asset}", asset_label(asset.source, asset.id))
-                },
-            );
+        if let Some(selection) = selection.filter(|_| compact && self.asset_attachment.is_some()) {
+            // Let both attachment controls share a row and keep long object
+            // names from taking the width needed to remove the attached asset.
             ui.horizontal(|ui| {
-                let remove = ui.add_enabled_ui(!busy, |ui| {
-                    crate::ui_kit::icon_button(
-                        ui,
-                        "×",
-                        Text::AgentRemoveAssetAttachment.plain(),
-                        None,
-                        false,
-                    )
+                let selection_width = ui.available_width() / 2.0;
+                ui.scope(|ui| {
+                    ui.set_max_width(selection_width);
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                    self.show_selection_attachment(ui, selection, busy);
                 });
-                if remove.inner.clicked() {
-                    self.asset_attachment = None;
-                }
-                ui.add(egui::Label::new(&label).truncate())
-                    .on_hover_text(label);
+                self.show_asset_attachment(ui, asset, busy);
             });
+        } else {
+            if let Some(selection) = selection {
+                self.show_selection_attachment(ui, selection, busy);
+            }
+            if self.asset_attachment.is_some() {
+                ui.horizontal(|ui| self.show_asset_attachment(ui, asset, busy));
+            }
         }
         ui.separator();
 
         let installed = self.provider_path(provider).is_some();
         // Leave room for the composer and its action even when the dock is short.
         let transcript_height =
-            (ui.available_height() - COMPOSER_HEIGHT - ui.spacing().item_spacing.y).max(20.0);
+            (ui.available_height() - composer_height - ui.spacing().item_spacing.y).max(0.0);
         let thumbnail_height = (transcript_height * 0.55).clamp(12.0, 56.0);
         egui::ScrollArea::vertical()
             .id_salt("agent_transcript")
@@ -678,7 +677,7 @@ impl AgentPanel {
             ui.memory_mut(|memory| memory.surrender_focus(prompt_id));
         }
         ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), COMPOSER_HEIGHT),
+            egui::vec2(ui.available_width(), composer_height),
             egui::Layout::left_to_right(egui::Align::Min),
             |ui| {
                 let prompt_width =
@@ -686,7 +685,7 @@ impl AgentPanel {
                 let enter = egui::ScrollArea::vertical()
                     .id_salt("agent_prompt_scroll")
                     .max_width(prompt_width)
-                    .max_height(COMPOSER_HEIGHT)
+                    .max_height(composer_height)
                     .min_scrolled_height(0.0)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
@@ -696,7 +695,7 @@ impl AgentPanel {
                             egui::TextEdit::multiline(&mut self.draft)
                                 .id(prompt_id)
                                 .hint_text(Text::AgentPanelPrompt.plain())
-                                .desired_rows(2)
+                                .desired_rows(if compact { 1 } else { 2 })
                                 .desired_width(f32::INFINITY)
                                 .char_limit(PROMPT_CHARS)
                                 .return_key(egui::KeyboardShortcut::new(
@@ -765,6 +764,53 @@ impl AgentPanel {
             },
         );
     }
+
+    fn show_selection_attachment(
+        &mut self,
+        ui: &mut egui::Ui,
+        selection: Selection<'_>,
+        busy: bool,
+    ) {
+        let (label, hint) = selection.label_and_hint();
+        let toggle = ui
+            .add_enabled(
+                !busy,
+                egui::Checkbox::new(&mut self.attach_selection, label),
+            )
+            .on_hover_text(hint);
+        crate::editor_theme::paint_focus_ring(ui, &toggle);
+    }
+
+    fn show_asset_attachment(
+        &mut self,
+        ui: &mut egui::Ui,
+        asset: Option<AssetReference<'_>>,
+        busy: bool,
+    ) {
+        let label = self.current_asset(asset).map_or_else(
+            || Text::AgentAssetUnavailable.plain().to_owned(),
+            |asset| {
+                Text::AgentAttachedAsset
+                    .plain()
+                    .replace("{asset}", asset_label(asset.source, asset.id))
+            },
+        );
+        let remove = ui.add_enabled_ui(!busy, |ui| {
+            crate::ui_kit::icon_button(
+                ui,
+                "×",
+                Text::AgentRemoveAssetAttachment.plain(),
+                None,
+                false,
+            )
+        });
+        crate::editor_theme::paint_focus_ring(ui, &remove.inner);
+        if remove.inner.clicked() {
+            self.asset_attachment = None;
+        }
+        ui.add(egui::Label::new(&label).truncate())
+            .on_hover_text(label);
+    }
 }
 
 fn asset_label<'a>(source: &'a str, id: &'a str) -> &'a str {
@@ -821,6 +867,105 @@ mod tests {
     fn prompt_json(prompt: &str) -> Value {
         let (_, json) = prompt.split_once('\n').unwrap();
         serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn short_dock_keeps_reply_and_attachment_controls_visible() {
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let asset = AssetReference {
+            id: "prefab-lantern",
+            source: "Assets/Lantern.prefab",
+            kind: AssetAttachmentKind::Prefab,
+        };
+        let long_name = "Long name in the scene ".repeat(8);
+        let selection = Selection::Single(SelectedObject {
+            id: "selected",
+            name: &long_name,
+        });
+        let reply = (1..=10)
+            .map(|line| format!("Variant receipt line {line}."))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut panel = AgentPanel {
+            executables: Some([Some("/test/codex".into()), None]),
+            recent: VecDeque::from([Turn {
+                provider: Provider::Codex,
+                prompt: "Create a linked variant".into(),
+                reply: reply.clone(),
+                outcome: Some(Outcome::Complete(FormattedReply::parse(&reply))),
+                game_capture: None,
+            }]),
+            ..Default::default()
+        };
+        panel.model_overrides[provider_index(Provider::Codex)] = Some("gpt-example".into());
+        assert!(panel.attach_asset(AssetAttachment::from_reference(asset).key));
+        let draw = |panel: &mut AgentPanel, height, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(580.0, height),
+                    )),
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    panel.show(
+                        ui,
+                        Document::Scene("Market"),
+                        Some(selection),
+                        Some(asset),
+                        true,
+                        true,
+                    );
+                },
+            );
+            output.textures_delta.clear();
+            output.shapes
+        };
+        let visible_texts = |shapes: &[egui::epaint::ClippedShape]| {
+            let mut seen = Vec::new();
+            for shape in shapes {
+                let egui::Shape::Text(text) = &shape.shape else {
+                    continue;
+                };
+                for row in &text.galley.rows {
+                    if shape
+                        .clip_rect
+                        .contains_rect(row.rect().translate(text.pos.to_vec2()))
+                    {
+                        seen.push(row.text());
+                    }
+                }
+            }
+            seen
+        };
+
+        draw(&mut panel, 174.0, vec![]);
+        let seen = visible_texts(&draw(&mut panel, 174.0, vec![]));
+        assert!(
+            seen.iter()
+                .filter(|line| line.starts_with("Variant receipt line"))
+                .count()
+                >= 3,
+            "{seen:?}"
+        );
+        for height in [174.0, 118.0] {
+            let seen = visible_texts(&draw(&mut panel, height, vec![]));
+            for label in ["gpt-example", "Attach selection", "Lantern.prefab", "Send"] {
+                assert!(seen.iter().any(|line| line.contains(label)), "{seen:?}");
+            }
+        }
+
+        ctx.memory_mut(|memory| memory.request_focus(composer_id()));
+        draw(&mut panel, 118.0, vec![egui::Event::Text("Review".into())]);
+        draw(&mut panel, 118.0, vec![enter(Modifiers::SHIFT)]);
+        assert_eq!(panel.draft, "Review\n");
+        assert!(panel.take_request().is_none());
+        draw(&mut panel, 118.0, vec![enter(Modifiers::NONE)]);
+        assert!(matches!(panel.take_request(), Some(Request::Send { .. })));
     }
 
     #[test]
