@@ -61,7 +61,8 @@ impl TexturePackets {
                         excluded_objects,
                         particles: draw.prepared.and(draw.particles),
                         ..draw
-                    },
+                    }
+                    .for_camera(Some(&output.component_id)),
                     meshes,
                     textures,
                     &navigation,

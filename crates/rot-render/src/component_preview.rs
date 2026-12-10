@@ -50,6 +50,9 @@ pub struct ComponentPreview {
     /// Enabled Post Process Volumes, resolved for the Scene view's camera
     /// when it draws; none in a scene without one.
     post_volumes: Option<Box<PreviewVolumes>>,
+    /// Cameras whose Post-processing is not Scene, for the camera feeds the
+    /// Scene view shows; the Scene view's own camera never takes one.
+    camera_looks: Option<Arc<[rot_scene::camera_post::CameraLook]>>,
     unpickable: BTreeSet<String>,
     light_budget_exceeded: bool,
     /// Sorting Orders other than 0, as in the Play draw plan.
@@ -430,6 +433,8 @@ impl ComponentPreview {
                 .post_volumes
                 .as_deref()
                 .map_or(&[], |volumes| volumes.frames.as_slice()),
+            camera_looks: self.camera_looks.as_deref().unwrap_or_default(),
+            camera_post: None,
             debug_shapes: None,
         }
     }
@@ -1128,6 +1133,7 @@ pub fn project_editor_keeping_lights(
                     owners: post_volume_owners,
                 })
             }),
+            camera_looks: rot_scene::camera_post::camera_looks(component_scene),
             unpickable,
             light_budget_exceeded,
             sprites: rot_scene::sprite::SpriteFrame::with_material_orders(
@@ -1537,6 +1543,8 @@ mod tests {
             wind: Default::default(),
             post_process: None,
             post_volumes: &[],
+            camera_looks: &[],
+            camera_post: None,
             debug_shapes: None,
         };
         let meshes = BTreeMap::new();

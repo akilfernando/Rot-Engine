@@ -1,32 +1,46 @@
-//! Post Process Volumes resolved for one view's camera.
+//! Post Process Volumes and the camera's own Post-processing, resolved for
+//! one view.
 use glam::Mat4;
 
 use crate::DrawScene;
 
-/// The post-processing a view with this view matrix draws, when a volume
-/// reaches its camera: the frame's own (the scene's, or what a script set)
-/// with the volumes applied. None leaves the frame's own untouched.
+/// The post-processing a view with this view matrix draws: the frame's own
+/// (the scene's, or what a script set), then the volumes that reach its
+/// camera, then its camera's Post-processing choice
+/// (`rot_scene::camera_post::resolve_view`). None leaves the frame's own
+/// untouched.
 ///
 /// The eye comes from the view matrix because a camera's drawn pose is only
 /// final here, after blends and shake; an orthographic camera's packed eye
 /// is a direction, not a position.
 pub(crate) fn for_view(draw: &DrawScene<'_>, view: Mat4) -> Option<rot_scene::PostProcess> {
-    if draw.post_volumes.is_empty() {
+    if draw.post_volumes.is_empty() && draw.camera_post.is_none() {
         return None;
     }
     let eye = view.inverse().w_axis.truncate().as_dvec3();
-    if !eye.is_finite() {
-        return None;
-    }
-    let default;
-    let base = match draw.post_process {
-        Some(post) => post,
-        None => {
-            default = rot_scene::PostProcess::default();
-            &default
-        }
-    };
-    rot_scene::post_volume::resolve(base, draw.post_volumes, eye)
+    rot_scene::camera_post::resolve_view(
+        draw.post_process,
+        draw.post_volumes,
+        eye.is_finite().then_some(eye),
+        draw.camera_post,
+    )
+}
+
+/// [`for_view`] for a single viewport: a camera's own Post-processing
+/// applies only where the view draws the game, so the Scene view never
+/// takes it, whichever camera is active.
+pub(crate) fn for_single_view(
+    draw: DrawScene<'_>,
+    navigation: &crate::NavigationOptions,
+    view: Mat4,
+) -> Option<rot_scene::PostProcess> {
+    for_view(
+        &DrawScene {
+            camera_post: draw.camera_post.filter(|_| navigation.player_view),
+            ..draw
+        },
+        view,
+    )
 }
 
 #[cfg(test)]

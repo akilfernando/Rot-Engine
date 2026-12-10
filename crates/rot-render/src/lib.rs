@@ -2,6 +2,8 @@
 mod asset_gpu;
 pub mod benchmark;
 #[cfg(test)]
+mod camera_post_tests;
+#[cfg(test)]
 mod camera_screen_tests;
 mod cluster_gpu;
 pub mod component_preview;
@@ -1606,6 +1608,11 @@ struct DrawScene<'a> {
     /// Post Process Volumes; each view resolves them over `post_process`
     /// for its own camera (`post_volumes::for_view`).
     post_volumes: &'a [rot_scene::post_volume::VolumeFrame],
+    /// Cameras whose Post-processing is not Scene, sorted by ID.
+    camera_looks: &'a [rot_scene::camera_post::CameraLook],
+    /// The Post-processing choice of the camera this view draws; None for
+    /// the Scene view and for a camera that follows the scene.
+    camera_post: Option<&'a rot_scene::camera_post::CameraPostProcessing>,
     /// Shapes a running game's scripts drew with `host.debug`.
     debug_shapes: Option<&'a Arc<rot_scene::debug_draw::DebugShapes>>,
 }
@@ -1635,6 +1642,8 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             wind: scene.wind.unwrap_or_default(),
             post_process: scene.post_process.as_ref(),
             post_volumes: &[],
+            camera_looks: &[],
+            camera_post: None,
             debug_shapes: None,
         }
     }
@@ -1673,9 +1682,35 @@ impl<'a> DrawScene<'a> {
             wind: frame.wind(),
             post_process: frame.post_process(),
             post_volumes: prepared.map_or(&[], rot_scene::HierarchyDraw::post_volumes),
+            camera_looks: prepared.map_or(&[], rot_scene::HierarchyDraw::camera_looks),
             camera_outputs: frame.camera_outputs(),
             debug_shapes: frame.debug_shapes().filter(|shapes| !shapes.is_empty()),
             ..frame.scene().into()
+        }
+    }
+
+    /// A committed frame as one viewport draws it: with the surface's
+    /// camera pose, if it set one, and the Post-processing choice of the
+    /// camera the surface names, or else of the frame's active camera.
+    fn for_viewport(frame: &'a rot_scene::SceneDrawFrame, surface: &ViewportSurface) -> Self {
+        Self {
+            transform_camera: surface.transform_camera.or(frame.transform_camera()),
+            ..Self::from_frame(frame)
+        }
+        .for_camera(surface.view_camera.as_deref().or_else(|| {
+            frame
+                .active_camera()
+                .map(|camera| camera.component_id.as_ref())
+        }))
+    }
+
+    /// This draw as the camera with this component ID sees it: with its
+    /// Post-processing choice, when that is not Scene.
+    fn for_camera(self, camera: Option<&str>) -> Self {
+        Self {
+            camera_post: camera
+                .and_then(|id| rot_scene::camera_post::look_of(self.camera_looks, id)),
+            ..self
         }
     }
 
@@ -2090,6 +2125,9 @@ pub struct ViewportSurface {
     allow_solid_sdr: bool,
     preview_particles: Option<Arc<rot_scene::particles::ParticleFrame>>,
     transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
+    /// The Camera component a player view draws, for its Post-processing;
+    /// the frame's active camera when unset.
+    view_camera: Option<String>,
     camera_id: egui::Id,
     error_id: egui::Id,
     camera: Camera,
@@ -2507,6 +2545,7 @@ pub fn allocate_viewport_with_menus(
         allow_solid_sdr: false,
         preview_particles: None,
         transform_camera: None,
+        view_camera: None,
         camera_id,
         error_id,
         camera,
@@ -2842,6 +2881,12 @@ impl ViewportSurface {
     ) {
         self.transform_camera = camera;
     }
+
+    /// The Camera component this player view draws, such as the camera
+    /// Camera Preview shows, so its Post-processing applies.
+    pub fn set_view_camera(&mut self, camera: Option<&str>) {
+        self.view_camera = camera.map(str::to_owned);
+    }
 }
 
 /// Finish an allocated viewport after the host has registered overlay ownership.
@@ -2903,10 +2948,7 @@ fn render_viewport_draw_frame_to(
 ) -> ViewportInteraction {
     render_draw_scene_to(
         ui,
-        DrawScene {
-            transform_camera: surface.transform_camera.or(frame.transform_camera()),
-            ..DrawScene::from_frame(frame)
-        },
+        DrawScene::for_viewport(frame, &surface),
         selected,
         meshes,
         textures,
@@ -3384,7 +3426,7 @@ fn render_draw_scene_to(
         material_shader::set_view_time(&mut lighting, &groups, navigation, &draw);
         // Volumes resolve for this view only; `draw` keeps the frame's own
         // settings so camera feeds above resolve for their own cameras.
-        let view_post = post_volumes::for_view(&draw, view);
+        let view_post = post_volumes::for_single_view(draw, navigation, view);
         let post = view_post.as_ref().or(draw.post_process);
         let callback = Arc::new(SceneCallback {
             receipt: receipt.clone(),
