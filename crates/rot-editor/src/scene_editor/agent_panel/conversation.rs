@@ -265,7 +265,9 @@ fn conversation_store(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene_editor::agent_panel::{game_capture::test_receipt, Request, TurnConfig};
+    use crate::scene_editor::agent_panel::{
+        game_capture::test_receipt, Document, Request, TurnConfig,
+    };
     use eframe::egui;
 
     fn key(file: &str, id: &str, revision: u8) -> SavedSceneKey {
@@ -291,7 +293,7 @@ mod tests {
                 events,
                 ..Default::default()
             },
-            |ui| panel.show(ui, "Room", None, true, true),
+            |ui| panel.show(ui, Document::Scene("Room"), None, true, true),
         );
         output.textures_delta.clear();
         output.shapes
@@ -447,7 +449,9 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(captures(&panel), ["Capture the fade"]);
-        assert!(!panel.context("Lift.rot", None).contains("image_base64"));
+        assert!(!panel
+            .context(Document::Scene("Lift.rot"), None)
+            .contains("image_base64"));
 
         let mut panel = panel.for_sibling_scene(Some(lift()), river());
         assert!(captures(&panel).is_empty());
@@ -599,9 +603,11 @@ mod tests {
         assert!(restored.recent[0].reply.is_empty());
         assert!(restored.recent[0].game_capture.is_none());
         assert!(
-            restored.context("Lift.rot", None).contains(
-                r#""recent":[{"request":"Make room for the new lift","status":"stopped"}]"#,
-            )
+            restored
+                .context(Document::Scene("Lift.rot"), None)
+                .contains(
+                    r#""recent":[{"request":"Make room for the new lift","status":"stopped"}]"#,
+                )
         );
     }
 }
