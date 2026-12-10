@@ -584,3 +584,7 @@ Visual scripting,flaw,"Only in a file with functions does just the first loop to
 Visual scripting,flaw,"A drawn Run Function that lacks a value for an input gets the input default in the draft, so a hand-edited file shows as changed",P5B-189,small,open
 Post-processing,flaw,"Over MCP an unknown camera post_processing choice is refused with the general component message and not by name",P5B-188,small,open
 Visual scripting,not verified,"Tab reach was not walked on the Visual Script Functions section; the tab-reach test uses a file without functions",P5B-189,small,open
+Shaders,left out,"Node Preview samples one texture mip (64 px edge) at UV 0 to 1; material UV tiling, offset and per-pixel mip choice are not applied",P5B-191,small,open
+Shaders,left out,"Node Preview reads Base Color as the tint on every Output path; on Emission, Roughness, Metallic and Opacity paths the GPU base differs",P5B-191,small,open
+Shaders,not verified,"Node Preview decodes a slot texture by its own role (sRGB unless Data); only Data textures were compared with the GPU",P5B-191,small,open
+Shaders,not verified,No human walkthrough of Node Preview; only injected ui_drive input and in-process tests,P5B-191,user,open
