@@ -285,6 +285,16 @@ tools fit in 14,439 bytes after the gamepad schema landed. With AI disabled, the
 uses and camera and created a linked variant.
 [Command search trial](https://github.com/akilfernando/Rot-Engine/pull/162)
 
+In a fresh Nested Prefabs trial, Codex and Claude Code both tried the
+variant selector. The baseline refused it and returned 5,720 bytes on
+the subsequent full Describe. Each candidate received 1,942 bytes on the
+first Describe. Both cold candidate turns stopped while approval was
+pending. After a follow-up and native Allow Once, each wrote a valid
+Evening Lantern variant on its first direct call. The original scene and
+asset files were byte-identical. The native Assets menu also made the
+linked variant with AI connections disabled.
+[Focused Prefab Variant inputs](https://github.com/akilfernando/Rot-Engine/pull/174)
+
 Consider protocol pagination if host evidence shows that it reduces the
 catalog presented to the model.
 [MCP tools specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
