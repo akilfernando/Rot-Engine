@@ -187,6 +187,7 @@ Crossing. Ask your app to find the Player's Script, read its current jump
 height and raise it a little. Try the jump yourself, then tune the same
 property in the Inspector. The next request should use that latest value.
 The app can discover the component and Lua references with `rot_tools`.
+It can jump to a Lua reference section using the offset in the first reply.
 [Canopy's player](../../examples/rot-platformer/Assets/player.lua)
 
 For new behavior, an MCP-only client can create a Visual Script, edit its
