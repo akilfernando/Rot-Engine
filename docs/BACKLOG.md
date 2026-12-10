@@ -78,6 +78,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-DIRECT-DESCRIBE](briefs/P5B-AI-DIRECT-DESCRIBE.md) | Look up the exact input fields of an advertised command before editing | in progress — Sol, 2026-12-10 |
 
 ### Authoring guidance rollout
 
