@@ -640,6 +640,18 @@ and give another player an updated build. This exercises a real content
 library and existing gameplay. Report it separately from starting a game.
 [Canopy and its controls](../examples/rot-platformer/README.md)
 
+In an app-scoped Linux trial, docked Codex raised Canopy's first-course
+jump from 1.2844 to 1.35 and added a warm point light at Fern Ledge. The
+creator removed the light's default mesh in the Inspector. Opening the
+shared Coin in Prefab Mode stopped the docked turn. A fresh turn in
+Level 1 changed a Coin Mesh tint and applied that one override to the
+shared Coin. The Fern Ravine Inspector showed the inherited tint with
+AI disabled. All 30 linked coins carried it in the relocated release.
+The original 268-frame flag replay passed in the editor and the relocated
+build after refreshing the saved check identity. The relocated title
+started Level 1, and the flag unlocked Fern Ravine.
+[Canopy Crossing](../examples/rot-platformer/README.md)
+
 Try both exercises with creators who prefer the editor alone and creators
 who normally use an agent. Use fresh projects and the same creative brief.
 Watch where people lose time, abandon an idea or have to redo work between
