@@ -79,6 +79,8 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 | Package | Outcome | Status |
 | --- | --- | --- |
 
+| [P5B-AI-COMPONENT-ADD-HELP](briefs/P5B-AI-COMPONENT-ADD-HELP.md) | Show a direct Add in the component reference | in progress — Sol, 2026-12-11 |
+
 ### Authoring guidance rollout
 
 Phase 5B. The creator assigned rollout leadership to a separate Sol session.
