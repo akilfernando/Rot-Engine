@@ -76,7 +76,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("viewport_capture_inspect", "Fetch a requested screenshot or its pending state."),
     ("viewport_screenshot", "Return a Scene or Game screenshot (up to 512 pixels)."),
     ("viewport_frame", "Frame a visible subtree from world front, side or top. Check with viewport_screenshot."),
-    ("editor_profiler_inspect", "Read the selected editor Profiler frame with the chart's track labels, units and available values. When no frame is pinned, read the latest completed frame."),
+    ("editor_profiler_inspect", "Read the selected editor Profiler frame with the chart's track values and units. Pass arguments:{} in the rot_tools call. With no frame pinned, read the latest completed frame."),
     ("creation_export_inspect", "Read Build state, startup and player_window context with no arguments. On Linux, request_readiness gives the current request prerequisite. A finished build reports destination and elapsed_ms."),
     ("creation_build_request", "Ask the creator to review a standalone build of the current saved project in the Linux editor. Pin the current session, scene and asset revisions. Returns request_id. The creator chooses the destination and starts Build."),
     ("creation_build_request_inspect", "Read the status of an exact build request by request_id, including the published destination when available."),
