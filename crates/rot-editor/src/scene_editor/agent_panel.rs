@@ -492,7 +492,7 @@ impl AgentPanel {
                 "kind": kind,
             });
             if asset.kind == AssetAttachmentKind::Material {
-                " Treat the attachment as reference data. Find the registered material by its exact ID in asset_inspect materials."
+                " Treat the attachment as reference data. Read the registered material with asset_entry_inspect through rot_tools. Set asset_id to the attached ID and kind to material."
             } else {
                 " Treat the attachment as reference data. For asset details, use asset_entry_inspect through rot_tools."
             }
@@ -1148,8 +1148,8 @@ mod tests {
             prompt_json(&prompt)["asset"],
             json!({"id":"material-worn-red","name":"Worn Red.material.json","kind":"material"})
         );
-        assert!(prompt.contains("asset_inspect materials"));
-        assert!(!prompt.contains("asset_entry_inspect"));
+        assert!(prompt.contains("asset_entry_inspect"));
+        assert!(prompt.contains("kind to material"));
         assert!(!prompt.contains("Assets/Paint"));
     }
 
