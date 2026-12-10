@@ -8,6 +8,8 @@ use rot_support::authoring_guides::{search, QUERY_LIMIT};
 use serde_json::{json, Map, Value};
 
 const LUA_TOPIC: &str = "topic:lua_api";
+const LUA_REFERENCE: &str = include_str!("../../../docs/LUA-API.md");
+const LUA_PAGE_BYTES: usize = 8 * 1024;
 const COMPONENT_TOPIC: &str = "topic:components";
 const VISUAL_SCRIPT_TOPIC: &str = "topic:visual_script";
 const EDITOR_CONTEXT_TOPIC: &str = "topic:editor_context";
@@ -119,6 +121,55 @@ fn describe_authoring_guides(args: &Map<String, Value>) -> Option<Value> {
     }}))
 }
 
+fn describe_lua_reference(args: &Map<String, Value>) -> Option<Value> {
+    if !exact_keys(args, &["action", "name"], &["arguments"]) || args["action"] != "describe" {
+        return None;
+    }
+    let offset = match args.get("arguments") {
+        None => 0,
+        Some(arguments) => {
+            let options = arguments
+                .as_object()
+                .filter(|options| exact_keys(options, &[], &["offset"]))?;
+            options
+                .get("offset")
+                .map_or(Some(0), |value| usize::try_from(value.as_u64()?).ok())?
+        }
+    };
+    if offset >= LUA_REFERENCE.len() || !LUA_REFERENCE.is_char_boundary(offset) {
+        return None;
+    }
+    let mut end = (offset + LUA_PAGE_BYTES).min(LUA_REFERENCE.len());
+    if end < LUA_REFERENCE.len() {
+        while !LUA_REFERENCE.is_char_boundary(end) {
+            end -= 1;
+        }
+        if let Some(newline) = LUA_REFERENCE[offset..end].rfind('\n') {
+            end = offset + newline + 1;
+        }
+    }
+    let mut result = json!({
+        "name": LUA_TOPIC, "format": "markdown", "content": &LUA_REFERENCE[offset..end],
+        "offset": offset, "next_offset": (end < LUA_REFERENCE.len()).then_some(end),
+    });
+    if offset == 0 {
+        let mut offset = 0;
+        let sections: Vec<_> = LUA_REFERENCE
+            .split_inclusive('\n')
+            .filter_map(|line| {
+                let start = offset;
+                offset += line.len();
+                let title = line
+                    .strip_prefix("## ")
+                    .or_else(|| line.strip_prefix("### "))?;
+                Some(json!({"title":title.trim_end(),"offset":start}))
+            })
+            .collect();
+        result["sections"] = json!(sections);
+    }
+    Some(json!({"ok":true,"result":result}))
+}
+
 fn search_commands(arguments: &Value) -> Option<Value> {
     fn words(text: &str) -> impl Iterator<Item = &str> {
         text.split(|character: char| !character.is_alphanumeric())
@@ -206,7 +257,7 @@ pub(super) fn handle(
             .collect();
         return json!({"ok":true,"result":{"tools":entries,"topics":[
             {"name":EDITOR_CONTEXT_TOPIC,"description":"Where to inspect selection, authored and live state, diagnostics and saved results during shared editing."},
-            {"name":LUA_TOPIC,"description":"Lua callbacks, host API and handles."},
+            {"name":LUA_TOPIC,"description":"Lua callbacks, host API and handles. Pass a section offset or next_offset as arguments.offset to describe."},
             {"name":COMPONENT_TOPIC,"description":"Component wire types, fields, defaults and ranges."},
             {"name":VISUAL_SCRIPT_TOPIC,"description":".vscript events, actions and the source review workflow."},
             {"name":HARBOR_BELL_LIGHTING_TOPIC,"description":"Compare cool overcast and warm low sun in Harbor Bell, then tune stone roughness."},
@@ -218,6 +269,14 @@ pub(super) fn handle(
     let Some(name) = args["name"].as_str() else {
         return invalid();
     };
+    if name == LUA_TOPIC {
+        return describe_lua_reference(map).unwrap_or_else(|| {
+            domain_error(
+                "invalid_arguments",
+                "Describe topic:lua_api with an optional arguments.offset from the Lua reference.",
+            )
+        });
+    }
     if name == AUTHORING_GUIDES_TOPIC {
         return describe_authoring_guides(map).unwrap_or_else(|| {
             domain_error(
@@ -228,8 +287,7 @@ pub(super) fn handle(
     }
     if matches!(
         name,
-        LUA_TOPIC
-            | COMPONENT_TOPIC
+        COMPONENT_TOPIC
             | VISUAL_SCRIPT_TOPIC
             | EDITOR_CONTEXT_TOPIC
             | HARBOR_BELL_LIGHTING_TOPIC
@@ -239,10 +297,7 @@ pub(super) fn handle(
         if args["action"] != "describe" || !exact_keys(map, &["action", "name"], &[]) {
             return invalid();
         }
-        let result = if name == LUA_TOPIC {
-            json!({"name":name,"format":"markdown",
-                "content":include_str!("../../../docs/LUA-API.md")})
-        } else if name == VISUAL_SCRIPT_TOPIC {
+        let result = if name == VISUAL_SCRIPT_TOPIC {
             json!({"name":name,"format":"markdown","content":concat!(
                 "To propose a change for review in the Linux editor, find the asset ID with ",
                 "`asset_inspect` and read its original JSON with `visual_script_source_inspect`. ",
@@ -337,6 +392,88 @@ pub(super) fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lua_reference_is_complete_and_keeps_stdio_open() {
+        let mut requests = vec![
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                "protocolVersion":super::super::PROTOCOL,"capabilities":{},
+                "clientInfo":{"name":"Lua reference regression","version":"1"}
+            }}),
+            json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        ];
+        let describe = |offset| {
+            let mut args = json!({"action":"describe","name":LUA_TOPIC});
+            if let Some(offset) = offset {
+                args["arguments"] = json!({"offset":offset});
+            }
+            args
+        };
+        let mut offset = None;
+        loop {
+            let args = describe(offset);
+            let page = describe_lua_reference(args.as_object().unwrap()).unwrap();
+            requests.push(
+                json!({"jsonrpc":"2.0","id":requests.len(),"method":"tools/call",
+                "params":{"name":"rot_tools","arguments":args}}),
+            );
+            let next_offset = page["result"]["next_offset"].as_u64();
+            if let Some(next) = next_offset {
+                assert!(next > offset.unwrap_or(0) && next < LUA_REFERENCE.len() as u64);
+            } else {
+                break;
+            }
+            offset = next_offset;
+        }
+        let page_count = requests.len() - 2;
+        let invalid_offset = LUA_REFERENCE
+            .bytes()
+            .position(|byte| byte & 0xc0 == 0x80)
+            .unwrap() as u64;
+        requests.push(json!({"jsonrpc":"2.0","id":500,"method":"tools/call",
+            "params":{"name":"rot_tools","arguments":describe(Some(invalid_offset))}}));
+        requests.push(json!({"jsonrpc":"2.0","id":501,"method":"ping"}));
+
+        let input = requests
+            .iter()
+            .map(|request| format!("{request}\n"))
+            .collect::<String>();
+        let mut output = Vec::new();
+        super::super::run(
+            &mut std::io::Cursor::new(input),
+            &mut output,
+            None,
+            super::super::Adapter::default(),
+        )
+        .unwrap();
+        let replies: Vec<Value> = std::str::from_utf8(&output)
+            .unwrap()
+            .lines()
+            .map(|frame| {
+                assert!(frame.len() < super::super::MAX_OUTPUT);
+                serde_json::from_str(frame).unwrap()
+            })
+            .collect();
+        assert_eq!(replies.len(), page_count + 3);
+        let reconstructed = replies[1..=page_count]
+            .iter()
+            .map(|reply| {
+                let page = &reply["result"]["structuredContent"]["result"];
+                let content = page["content"].as_str().unwrap();
+                assert!(content.len() <= LUA_PAGE_BYTES);
+                content
+            })
+            .collect::<String>();
+        assert_eq!(reconstructed, LUA_REFERENCE);
+        assert_eq!(
+            replies[page_count + 1]["result"]["structuredContent"]["error"]["code"],
+            "invalid_arguments"
+        );
+        assert_eq!(
+            replies.last().unwrap(),
+            &json!({"jsonrpc":"2.0","id":501,"result":{}})
+        );
+    }
 
     #[test]
     fn command_search_is_local_ranked_bounded_and_explicit_about_routes() {
@@ -580,8 +717,23 @@ mod tests {
         );
         let lua = catalog(json!({"action":"describe","name":LUA_TOPIC}));
         assert_eq!(lua["result"]["format"], "markdown");
-        let reference = lua["result"]["content"].as_str().unwrap();
-        assert!(reference.contains("`host.raycast("));
+        let sections = lua["result"]["sections"].as_array().unwrap();
+        let section = |title: &str| {
+            sections
+                .iter()
+                .find(|section| section["title"] == title)
+                .unwrap()["offset"]
+                .clone()
+        };
+        let scene_api = catalog(json!({"action":"describe","name":LUA_TOPIC,
+            "arguments":{"offset":section("Scenes and time scale")}}));
+        assert!(scene_api["result"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("`host.load_scene("));
+        let attach_api = catalog(json!({"action":"describe","name":LUA_TOPIC,
+            "arguments":{"offset":section("Attach a file through MCP")}}));
+        let reference = attach_api["result"]["content"].as_str().unwrap();
         let (_, example) = reference.split_once("```json\n").unwrap();
         let (example, _) = example.split_once("\n```").unwrap();
         let attach: Value = serde_json::from_str(example).unwrap();
