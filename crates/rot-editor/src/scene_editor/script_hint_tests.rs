@@ -13,18 +13,28 @@ const SCRIPT: &str = r#"return {
     on_update = function() end,
 }"#;
 
-struct Rig {
+pub(super) struct Rig {
     _dir: tempfile::TempDir,
-    editor: ComponentWorkspace,
-    ctx: egui::Context,
+    pub(super) editor: ComponentWorkspace,
+    pub(super) ctx: egui::Context,
     time: f64,
-    owner: String,
+    pub(super) owner: String,
 }
 
 impl Rig {
     /// A scene whose first object has the script above with `saved` as its
     /// saved properties, selected in the Inspector.
     fn new(saved: Value) -> Self {
+        Self::with_script(SCRIPT, saved, |_| {})
+    }
+
+    /// The same with another script, and a last change to the scene before
+    /// it is saved and opened.
+    pub(super) fn with_script(
+        script: &str,
+        saved: Value,
+        change: impl FnOnce(&mut ComponentScene),
+    ) -> Self {
         let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
         std::fs::create_dir_all(&tmp).unwrap();
         let dir = tempfile::Builder::new()
@@ -32,7 +42,7 @@ impl Rig {
             .tempdir_in(tmp.canonicalize().unwrap())
             .unwrap();
         std::fs::create_dir(dir.path().join("Assets")).unwrap();
-        std::fs::write(dir.path().join("Assets/hinted.lua"), SCRIPT).unwrap();
+        std::fs::write(dir.path().join("Assets/hinted.lua"), script).unwrap();
         let (assets, issues) = rot_assets::AssetStore::open_project(dir.path()).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
         let script = assets.infos().next().unwrap().id.clone();
@@ -51,6 +61,7 @@ impl Rig {
             }))
             .unwrap(),
         );
+        change(&mut scene);
         scene.save_new(&path).unwrap();
         let ctx = egui::Context::default();
         crate::editor_theme::configure(&ctx);
@@ -71,7 +82,7 @@ impl Rig {
         rig
     }
 
-    fn frame(&mut self, events: Vec<egui::Event>) -> Vec<egui::epaint::ClippedShape> {
+    pub(super) fn frame(&mut self, events: Vec<egui::Event>) -> Vec<egui::epaint::ClippedShape> {
         self.time += 0.02;
         let mut output = self.ctx.run_ui(
             egui::RawInput {
@@ -92,7 +103,7 @@ impl Rig {
         output.shapes
     }
 
-    fn key(&mut self, key: egui::Key) {
+    pub(super) fn key(&mut self, key: egui::Key) {
         self.frame(
             [true, false]
                 .into_iter()
@@ -107,7 +118,7 @@ impl Rig {
         );
     }
 
-    fn pointer(&mut self, pos: egui::Pos2, pressed: bool) {
+    pub(super) fn pointer(&mut self, pos: egui::Pos2, pressed: bool) {
         self.frame(vec![
             egui::Event::PointerMoved(pos),
             egui::Event::PointerButton {
@@ -119,13 +130,13 @@ impl Rig {
         ]);
     }
 
-    fn rect(&self, field: Text) -> egui::Rect {
+    pub(super) fn rect(&self, field: Text) -> egui::Rect {
         let id = component_field::test_field(&self.ctx, field)
             .unwrap_or_else(|| panic!("Missing {}", field.plain()));
         self.ctx.read_response(id).unwrap().rect
     }
 
-    fn saved(&self) -> BTreeMap<String, PropertyValue> {
+    pub(super) fn saved(&self) -> BTreeMap<String, PropertyValue> {
         let Component::Script { binding, .. } =
             &self.editor.session.scene().objects[0].components[0].kind
         else {
@@ -134,7 +145,7 @@ impl Rig {
         binding.properties.clone()
     }
 
-    fn mcp(&mut self, edit: Value) -> Value {
+    pub(super) fn mcp(&mut self, edit: Value) -> Value {
         let mut edit = edit;
         edit["object_id"] = json!(self.owner);
         edit["component_id"] = json!("hinted");
@@ -150,7 +161,7 @@ impl Rig {
         )
     }
 
-    fn rows(&mut self) -> Vec<Value> {
+    pub(super) fn rows(&mut self) -> Vec<Value> {
         let owner = self.owner.clone();
         let detail = self.editor.ai_command(
             "session",
@@ -165,7 +176,7 @@ impl Rig {
     }
 }
 
-fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, egui::Rect)> {
+pub(super) fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, egui::Rect)> {
     shapes
         .iter()
         .filter_map(|shape| match &shape.shape {

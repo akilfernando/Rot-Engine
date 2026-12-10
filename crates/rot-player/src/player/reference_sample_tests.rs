@@ -1484,3 +1484,50 @@ fn curves_sample_platform_follows_its_lift_curve_and_replays_the_same() {
     assert!((at_seconds(6.0) - 2.0).abs() < 1e-4);
     assert_eq!(ride(), heights, "a second run is identical");
 }
+
+#[test]
+fn script_layout_sample_drones_walk_and_fly_and_replay_the_same() {
+    // README: both drones go four metres right at two metres a second, wait
+    // half a second and come back; the Flyer does it a metre and a half up,
+    // bobbing, and logs "Flyer turned" at each end. The layout changes only
+    // the Inspector.
+    let fly = || {
+        let mut run = play("script-layout", "drones.scene.json");
+        let (walker, flyer) = (at(&run, "walker"), at(&run, "flyer"));
+        let mut path = Vec::new();
+        let mut said = Vec::new();
+        for _ in 0..ticks(6.0) {
+            run.step().unwrap();
+            said.extend(game(&run).script_logs().iter().map(|e| e.message.clone()));
+            let (w, f) = (at(&run, "walker"), at(&run, "flyer"));
+            path.push((
+                [w[0] - walker[0], w[1] - walker[1]],
+                [f[0] - flyer[0], f[1] - flyer[1]],
+            ));
+        }
+        (path, said)
+    };
+    let (path, said) = fly();
+    let at_seconds = |seconds: f64| path[ticks(seconds) as usize - 1];
+    for (seconds, x) in [(1.0, 2.0), (2.25, 4.0), (3.5, 2.0), (4.75, 0.0)] {
+        let (walker, flyer) = at_seconds(seconds);
+        assert!(
+            (walker[0] - x).abs() < 0.05,
+            "walker at {seconds} s: {walker:?}"
+        );
+        assert!(
+            (flyer[0] - x).abs() < 0.05,
+            "flyer at {seconds} s: {flyer:?}"
+        );
+    }
+    for (walker, flyer) in &path {
+        assert_eq!(walker[1], 0.0, "the walker stays on the ground");
+        assert!(
+            (1.29..=1.71).contains(&flyer[1]),
+            "flyer height {}",
+            flyer[1]
+        );
+    }
+    assert_eq!(said, ["Flyer turned", "Flyer turned"]);
+    assert_eq!(fly(), (path, said), "a second run is identical");
+}

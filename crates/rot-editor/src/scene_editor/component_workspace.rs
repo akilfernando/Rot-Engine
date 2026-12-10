@@ -209,6 +209,9 @@ pub(super) mod component_declared_properties;
 #[path = "script_curve_field.rs"]
 pub(super) mod script_curve_field;
 
+#[path = "script_layout_mcp.rs"]
+mod script_layout_mcp;
+
 #[path = "component_sound.rs"]
 pub(super) mod component_sound;
 
@@ -337,6 +340,9 @@ mod script_curve_tests;
 #[cfg(test)]
 #[path = "script_hint_tests.rs"]
 mod script_hint_tests;
+#[cfg(test)]
+#[path = "script_layout_tests.rs"]
+mod script_layout_tests;
 
 const RUNTIME_GENERATION: u64 = 1;
 

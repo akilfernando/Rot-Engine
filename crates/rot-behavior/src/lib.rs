@@ -117,8 +117,9 @@ mod save_settings;
 pub mod script_profile;
 mod script_properties;
 pub use script_properties::{
-    fitted_property, inspect_script_properties, PropertyHint, PropertyHints, ScriptProperties,
-    MAX_PROPERTY_OPTIONS,
+    fitted_property, inspect_script_properties, LayoutGroup, LayoutRow, PropertyHint,
+    PropertyHints, PropertyLayout, ScriptProperties, ShowIf, MAX_LAYOUT_HEADING_CHARS,
+    MAX_LAYOUT_ROWS, MAX_LAYOUT_TIP_BYTES, MAX_PROPERTY_OPTIONS,
 };
 mod ai_controller;
 mod control_sets;

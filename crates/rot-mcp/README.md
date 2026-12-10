@@ -722,7 +722,11 @@ Use `set_script_text` for a string or `set_script_reference` with
 `prefab`, or `sound`), and the stable target ID in `value`. Pass `null`
 to clear the override. Asset, prefab, and sound assignments also need
 `expected_asset_revision` from Assets. Component detail exposes declared
-defaults and effective values in `script_properties`. Use `set_tags`
+defaults and effective values in `script_properties`, in the Inspector's
+order. When the script declares a `layout`, rows add `group`, `tooltip`,
+and `show_if` with `shown` (whether the Inspector draws the row now); a
+hidden row can still be set. A bad layout is reported as
+`script_layout_warning`. Use `set_tags`
 with `object_id` and the complete `tags` array.
 
 Use `value: null` to remove the number. A number-only change requires no asset

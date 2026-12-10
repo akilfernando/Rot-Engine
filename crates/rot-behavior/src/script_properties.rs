@@ -10,6 +10,13 @@ use rot_scene::{PropertyValue, SoundRef};
 
 use crate::{Diagnostic, DiagnosticCode, Engine, Limits, Phase};
 
+#[path = "script_layout.rs"]
+mod script_layout;
+pub use script_layout::{
+    LayoutGroup, LayoutRow, PropertyLayout, ShowIf, MAX_LAYOUT_HEADING_CHARS, MAX_LAYOUT_ROWS,
+    MAX_LAYOUT_TIP_BYTES,
+};
+
 /// What a declaration adds to its default value: a range for a number or a
 /// set of options for a text. It is read from the script and never saved.
 #[derive(Clone, Debug, PartialEq)]
@@ -91,11 +98,42 @@ pub fn fitted_property<'a>(
 pub struct ScriptProperties {
     pub fields: Vec<(String, PropertyValue)>,
     pub hints: PropertyHints,
+    /// The module's `layout` list, when it has a valid one.
+    pub layout: Option<PropertyLayout>,
+    /// Why the module's `layout` was set aside; the fields then show in
+    /// declaration order.
+    pub layout_warning: Option<String>,
 }
 
 impl ScriptProperties {
     pub fn hint(&self, name: &str) -> Option<&PropertyHint> {
         self.hints.get(name)
+    }
+
+    /// The fields in the order the Inspector draws them, with their layout
+    /// row when the script has a layout.
+    pub fn rows(&self) -> Vec<(usize, Option<&LayoutRow>)> {
+        match &self.layout {
+            Some(layout) => layout
+                .rows
+                .iter()
+                .map(|row| (row.field, Some(row)))
+                .collect(),
+            None => (0..self.fields.len()).map(|field| (field, None)).collect(),
+        }
+    }
+
+    /// Whether a row's condition, if any, holds for these saved values.
+    pub fn shown(&self, row: &LayoutRow, saved: &BTreeMap<String, PropertyValue>) -> bool {
+        self.condition(row)
+            .is_none_or(|show_if| show_if.holds(&self.fields, &self.hints, saved))
+    }
+
+    /// The condition that applies to a row: its own or its group's.
+    pub fn condition<'a>(&'a self, row: &'a LayoutRow) -> Option<&'a ShowIf> {
+        self.layout
+            .as_ref()
+            .and_then(|layout| layout.condition(row))
     }
 }
 
@@ -457,7 +495,7 @@ pub fn inspect_script_properties(
     engine.project_modules.borrow_mut().files = modules;
     engine.begin()?;
     let main = engine.compile_lua(&file.asset_id, &file.text)?;
-    let evaluate = || -> mlua::Result<Option<Defaults>> {
+    let evaluate = || -> mlua::Result<Option<ScriptProperties>> {
         let environment = engine.component_cache.new_environment(&engine.lua)?;
         crate::lua_modules::install_require(
             &engine.lua,
@@ -468,16 +506,25 @@ pub fn inspect_script_properties(
         )?;
         main.set_environment(environment)?;
         let module = main.call::<Table>(())?;
-        defaults(&module)
+        let Some(defaults) = defaults(&module)? else {
+            return Ok(None);
+        };
+        let fields = ordered(&engine.lua, &file.text, "properties", defaults.values);
+        // A bad layout never hides a field: the fields keep their
+        // declaration order and the problem is reported beside them.
+        let (layout, layout_warning) =
+            match script_layout::layout(&module, &fields, &defaults.hints) {
+                Ok(layout) => (layout, None),
+                Err(warning) => (None, Some(warning)),
+            };
+        Ok(Some(ScriptProperties {
+            fields,
+            hints: defaults.hints,
+            layout,
+            layout_warning,
+        }))
     };
-    evaluate()
-        .map(|defaults| {
-            defaults.map(|defaults| ScriptProperties {
-                fields: ordered(&engine.lua, &file.text, "properties", defaults.values),
-                hints: defaults.hints,
-            })
-        })
-        .map_err(|error| engine.error(error, Phase::Module, DiagnosticCode::Runtime))
+    evaluate().map_err(|error| engine.error(error, Phase::Module, DiagnosticCode::Runtime))
 }
 
 /// The fields in the order the `key = { ... }` literal in `source` writes
@@ -611,6 +658,10 @@ mod list_tests;
 #[cfg(test)]
 #[path = "script_curve_tests.rs"]
 mod curve_tests;
+
+#[cfg(test)]
+#[path = "script_layout_tests.rs"]
+mod layout_tests;
 
 #[cfg(test)]
 mod tests {

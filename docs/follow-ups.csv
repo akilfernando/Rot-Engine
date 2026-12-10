@@ -586,3 +586,7 @@ Post-processing,flaw,"Over MCP an unknown camera post_processing choice is refus
 Visual scripting,not verified,"Tab reach was not walked on the Visual Script Functions section; the tab-reach test uses a file without functions",P5B-189,small,open
 AI workflow,flaw,Three Lua reference requests were refused before the Basalt crossing got a valid page. Compare a section selector.,P5B-AI-BASALT-RELEASE,small,open
 AI workflow,not verified,The native Build trial used the Build Folder field. The Linux portal chooser is unverified.,P5B-AI-BASALT-RELEASE,small,open
+Inspector,not verified,Script layout tooltips shown only to a pointer hover in a unit rig; not seen in a window and not shown on keyboard focus,P5B-190,small,open
+Inspector,not verified,Script layout groups and conditions not tried by a human or with a real AI client; unit-rig events and one ui_drive run only,P5B-190,small,open
+Inspector,left out,A row whose show_if field is drawn below it shows or hides one frame after the change rather than in the same frame,P5B-190,small,open
+Scripting,left out,"Script layout: no display labels, notes, nested groups, and/or conditions, read-only fields, layouts for editor-script arguments or multi-selection",P5B-190,package,open

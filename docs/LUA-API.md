@@ -207,6 +207,42 @@ A curve holds its own copy of the keys, so a script may keep it in a
 module local. Editor script arguments cannot be curves; an editor script's
 gizmos read a Script's curve as Play does.
 
+### Inspector layout
+
+A `layout` list beside `properties` sets how the Inspector shows them,
+like Unity's `[Header]` and `[Tooltip]` or Unreal's categories and
+`EditCondition`. Play does not read it.
+
+```lua
+layout = {
+    { group = "Motion" },
+    "speed",
+    { "mode", tip = "How the walker travels." },
+    { group = "Flying", open = false, show_if = { mode = "fly" } },
+    "fly_height",
+},
+```
+
+Rows are drawn in list order. A row is a property name, a table with the
+name first and a `tip`, or a group heading, which owns the rows after it up
+to the next heading. A heading folds; `open = false` starts it folded, and
+folding it later is not saved. A tip is the property label's hover text.
+`show_if` holds one pair: a declared Boolean, text or number property and
+a value of the same kind. The row, or every row of the group, is drawn only
+while that property has the value; a hidden field keeps its saved value and
+the script still reads it. Properties the list leaves out follow in
+declaration order outside any group.
+
+A heading is 1 to 40 characters and a tip 1 to 256 bytes, neither with
+control characters, and no property or heading appears twice. A condition
+must be able to hold: inside the property's range or among its options.
+A row cannot depend on itself, a row in a group with a condition cannot add
+its own, and a group cannot hide the property its condition reads. A bad
+layout hides nothing: the Inspector shows every property in declaration
+order with one warning line naming the row, and MCP returns the same line
+as `script_layout_warning`. MCP property rows add `group`, `tooltip`,
+`show_if` and `shown` when the layout declares them.
+
 A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets, the [`vec3` and `euler`](#vector-and-rotation-maths) libraries and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert` and `error`.
 
 ## Project modules and random numbers
