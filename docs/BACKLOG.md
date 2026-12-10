@@ -60,9 +60,9 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-190](briefs/P5B-190.md) | Extensibility: a layout for a script's Inspector fields | Tools | in progress — Opus helper, 2026-12-10 |
-| [P5B-191](briefs/P5B-191.md) | Material Graph: see a node's output | Look | ready |
+| [P5B-191](briefs/P5B-191.md) | Material Graph: see a node's output | Look | in progress — Opus helper, 2026-12-10 |
 | [P5B-192](briefs/P5B-192.md) | Timeline: one sequence file used in several scenes | Play | ready |
-| [P5B-193](briefs/P5B-193.md) | Navigation: ground under roofs and across bridges | World | ready |
+| [P5B-193](briefs/P5B-193.md) | Navigation: ground under roofs and across bridges | World | in progress — Opus helper, 2026-12-10 |
 
 ### Phase 5B — Production tools
 
