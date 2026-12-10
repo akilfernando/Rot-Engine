@@ -73,6 +73,11 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   are more matches. Call entries with `advertised:true` directly. For
   other entries, use `rot_tools` with `action:"describe"` to see the inputs
   and `action:"call"` to run the command.
+- To make a linked Prefab Variant, read the base prefab ID from
+  `asset_inspect` and use `rot_tools` with
+  `{"action":"describe","name":"scene_prefab","arguments":{"action":"variant"}}`.
+  Call `scene_prefab` directly with `action:"variant"`, the base `asset_id`,
+  and an optional `name`.
 - `scene_inspect` lists objects 16 at a time; follow `next_offset`.
 - Call `project_scene_list` through `rot_tools` with empty arguments to
   list the connected project's saved scenes. Each record includes its
