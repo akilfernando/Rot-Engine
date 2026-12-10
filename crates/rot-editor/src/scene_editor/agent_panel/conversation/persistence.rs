@@ -437,11 +437,16 @@ mod tests {
 
     #[test]
     fn opening_saved_chat_with_a_new_attachment_keeps_its_text_and_attachment() {
+        use crate::scene_editor::agent_panel::{AssetAttachmentCategory, AssetAttachmentKey};
+
         let (_root, store, key) = fixture();
         let saved = snapshot();
         store.save(&key, &saved, None).unwrap();
         let mut panel = super::super::AgentPanel::default();
-        assert!(panel.attach_asset("gate-latch".into()));
+        assert!(panel.attach_asset(AssetAttachmentKey {
+            id: "gate-latch".into(),
+            category: AssetAttachmentCategory::Imported,
+        }));
         let restored = store.load(&key).unwrap().conversation.unwrap().unwrap();
         panel.restore_observed_conversation(restored);
         assert_eq!(panel.draft, saved.draft);

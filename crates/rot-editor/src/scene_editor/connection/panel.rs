@@ -96,10 +96,10 @@ impl Host {
         if self.editor.recovery_transition.is_some() || self.editor.close_in_progress() {
             return Err("Wait for the editor to finish changing documents.".into());
         }
-        if component.agent_panel.attached_asset_id() != asset.map(|asset| asset.id.as_str())
+        if component.agent_panel.attached_asset_key() != asset.map(|asset| &asset.key)
             || asset.is_some_and(|asset| {
                 component
-                    .agent_asset_info(&asset.id)
+                    .agent_asset_reference(&asset.key.id, asset.key.category)
                     .is_none_or(|current| !asset.matches(current))
             })
         {
@@ -190,6 +190,12 @@ impl Host {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene_editor::agent_panel::{
+        AssetAttachmentCategory, AssetAttachmentKey, AssetReference,
+    };
+    use rot_assets::{AssetStore, PrefabFile};
+    use rot_scene::component_scene::{ComponentScene, PrefabSource};
+    use std::collections::BTreeMap;
 
     #[test]
     fn a_removed_attachment_refuses_send_before_starting_the_provider() {
@@ -197,15 +203,25 @@ mod tests {
         host.editor.ai_listen = true;
         let component = host.editor.component.as_mut().unwrap();
         component.ai_workspace().prefs.allow_ai_connections = true;
-        let asset = serde_json::from_value(serde_json::json!({
-            "id":"gate-latch",
-            "source":"Assets/Gate Latch.wav",
-            "kind":"sound",
-            "status":"ready"
-        }))
+        let root = component.ai_document().0.parent().unwrap();
+        std::fs::create_dir_all(root.join("Assets")).unwrap();
+        std::fs::write(
+            root.join("Assets/Rail.obj"),
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+        )
         .unwrap();
-        assert!(component.agent_panel.attach_asset("gate-latch".into()));
-        let attachment = AssetAttachment::from_info(&asset);
+        let mut store = AssetStore::open(root).unwrap();
+        store.import("rail", "Assets/Rail.obj").unwrap();
+        let attachment = AssetAttachment::from_reference(
+            AssetReference::find(
+                Some(&store),
+                &BTreeMap::new(),
+                "rail",
+                AssetAttachmentCategory::Imported,
+            )
+            .unwrap(),
+        );
+        assert!(component.agent_panel.attach_asset(attachment.key.clone()));
         assert_eq!(
             host.start_panel_turn(
                 &egui::Context::default(),
@@ -226,6 +242,70 @@ mod tests {
             ),
             Err(Text::AgentAssetChanged.plain().into())
         );
+        assert!(host.bridge.is_none());
+        assert!(host.editor.agent_panel_document.is_none());
+    }
+
+    #[test]
+    fn prefab_attachment_is_rechecked_before_any_provider_or_bridge_start() {
+        let mut host = super::super::tests::host("panel-prefab-replaced");
+        host.editor.ai_listen = true;
+        let id = "fixture-prefab";
+        let scene = ComponentScene::from_legacy(
+            &rot_scene::Session::new(rot_scene::Scene::demo()).unwrap(),
+        )
+        .unwrap();
+        let bytes = PrefabSource::from_selection(&scene, &scene.objects[0].id)
+            .unwrap()
+            .bytes()
+            .unwrap();
+        let file =
+            |source: &str| PrefabFile::from_bytes(id.into(), source.into(), bytes.clone().into());
+
+        let component = host.editor.component.as_mut().unwrap();
+        component.ai_workspace().prefs.allow_ai_connections = true;
+        let store = AssetStore::open(component.ai_document().0.parent().unwrap()).unwrap();
+        *component.test_parts().1 = Some(store);
+        component.test_adopt_prefabs(vec![file("Assets/Lantern.prefab")]);
+
+        let attachment = AssetAttachment::from_reference(
+            component
+                .agent_asset_reference(id, AssetAttachmentCategory::Prefab)
+                .unwrap(),
+        );
+        assert!(component.agent_panel.attach_asset(attachment.key.clone()));
+        let ctx = egui::Context::default();
+        let send = |host: &mut Host| {
+            host.start_panel_turn(
+                &ctx,
+                Provider::Codex,
+                "Use the attached prefab".into(),
+                Some(&attachment),
+                None,
+            )
+        };
+        // The provider cache has never been initialized in this test.
+        assert_eq!(
+            send(&mut host),
+            Err("Install Codex and sign in first.".into())
+        );
+
+        let component = host.editor.component.as_mut().unwrap();
+        assert!(component.agent_panel.attach_asset(AssetAttachmentKey {
+            id: id.into(),
+            category: AssetAttachmentCategory::Imported,
+        }));
+        let changed = || Err(Text::AgentAssetChanged.plain().into());
+        assert_eq!(send(&mut host), changed());
+
+        let component = host.editor.component.as_mut().unwrap();
+        assert!(component.agent_panel.attach_asset(attachment.key.clone()));
+        component.test_adopt_prefabs(vec![file("Assets/Replacement/Lantern.prefab")]);
+        assert_eq!(send(&mut host), changed());
+
+        let component = host.editor.component.as_mut().unwrap();
+        component.test_adopt_prefabs(Vec::new());
+        assert_eq!(send(&mut host), changed());
         assert!(host.bridge.is_none());
         assert!(host.editor.agent_panel_document.is_none());
     }

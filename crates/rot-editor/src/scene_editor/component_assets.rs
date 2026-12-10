@@ -1,4 +1,6 @@
 //! File-backed Assets panel for the component workspace.
+#[cfg(target_os = "linux")]
+use super::super::agent_panel::{AssetAttachmentCategory, AssetAttachmentKey, AssetReference};
 use super::super::asset_inspection::{import_issue_text, ImportIssue};
 use super::super::asset_thumbnails::{Recipe, TextureRevisions, Thumbnails};
 use super::super::assets_browser::asset_glyph;
@@ -33,7 +35,7 @@ pub(super) const SCRIPT_CREATION_ENTRIES: [(Text, ScriptTemplate); 3] = [
 enum ContextAction {
     File(FileAction),
     Reveal(PathBuf),
-    AttachToAgent(String),
+    AttachToAgent(AssetAttachmentKey),
     CreateFolder(PathBuf),
     CreateScript(PathBuf, ScriptTemplate),
     CreateMaterial(PathBuf),
@@ -194,6 +196,17 @@ impl AssetRow {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    fn agent_attachment_category(&self) -> Option<AssetAttachmentCategory> {
+        if self.store_entry {
+            Some(AssetAttachmentCategory::Imported)
+        } else if self.registered && self.kind == "Prefab" {
+            Some(AssetAttachmentCategory::Prefab)
+        } else {
+            None
+        }
+    }
+
     /// The tooltip: kind, import status, source and any Git status.
     fn details_text(&self) -> String {
         let mut details = format!("{} · {}\n{}", self.kind, self.status_label(), self.source);
@@ -320,6 +333,9 @@ pub(in crate::scene_editor) struct Browser {
     move_folders: Vec<PathBuf>,
     rows: Vec<AssetRow>,
     by_id: HashMap<String, usize>,
+    /// ID-only selection cannot distinguish a prefab from another row with that ID.
+    #[cfg(target_os = "linux")]
+    ambiguous_agent_prefabs: BTreeSet<String>,
     model_mesh_labels: HashMap<String, String>,
     visible: Vec<usize>,
     thumbnails: Thumbnails,
@@ -367,6 +383,8 @@ impl Default for Browser {
             move_folders: Vec::new(),
             rows: Vec::new(),
             by_id: HashMap::new(),
+            #[cfg(target_os = "linux")]
+            ambiguous_agent_prefabs: BTreeSet::new(),
             model_mesh_labels: HashMap::new(),
             visible: Vec::new(),
             thumbnails: Thumbnails::default(),
@@ -1184,8 +1202,18 @@ impl Browser {
             .map(|info| info.source.as_str())
             .collect();
         self.by_id.clear();
+        #[cfg(target_os = "linux")]
+        self.ambiguous_agent_prefabs.clear();
         for (index, row) in self.rows.iter().enumerate() {
-            self.by_id.insert(row.id.clone(), index);
+            let _previous = self.by_id.insert(row.id.clone(), index);
+            #[cfg(target_os = "linux")]
+            if _previous.is_some_and(|previous| {
+                row.agent_attachment_category() == Some(AssetAttachmentCategory::Prefab)
+                    || self.rows[previous].agent_attachment_category()
+                        == Some(AssetAttachmentCategory::Prefab)
+            }) {
+                self.ambiguous_agent_prefabs.insert(row.id.clone());
+            }
             folders.extend(row.folder.ancestors().map(Path::to_path_buf));
             *names.entry(row.source.clone()).or_insert(0) += 1;
         }
@@ -1652,9 +1680,9 @@ impl Browser {
                                         ui.close();
                                     }
                                     #[cfg(target_os = "linux")]
-                                    if row.store_entry
-                                        && ui
-                                            .add_enabled(
+                                    {
+                                        let attach = row.agent_attachment_category().filter(|_| {
+                                            ui.add_enabled(
                                                 actions.attach_agent_shortcut.is_some(),
                                                 egui::Button::new(Text::AgentAttachAsset.plain())
                                                     .shortcut_text(
@@ -1665,12 +1693,18 @@ impl Browser {
                                                     ),
                                             )
                                             .clicked()
-                                    {
-                                        self.context_action =
-                                            Some(ContextAction::AttachToAgent(row.id.clone()));
-                                        ui.close();
-                                    } else if let Some(action) = file_actions(ui, row) {
-                                        self.context_action = Some(action);
+                                        });
+                                        if let Some(category) = attach {
+                                            self.context_action = Some(
+                                                ContextAction::AttachToAgent(AssetAttachmentKey {
+                                                    id: row.id.clone(),
+                                                    category,
+                                                }),
+                                            );
+                                            ui.close();
+                                        } else if let Some(action) = file_actions(ui, row) {
+                                            self.context_action = Some(action);
+                                        }
                                     }
                                 });
                             });
@@ -1692,9 +1726,13 @@ impl Browser {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn selected_agent_asset(&self) -> Option<&str> {
-        let row = self.rows.get(*self.by_id.get(self.selected.as_ref()?)?)?;
-        row.store_entry.then_some(row.id.as_str())
+    pub(super) fn selected_agent_asset(&self) -> Option<(&str, AssetAttachmentCategory)> {
+        let id = self.selected.as_ref()?;
+        if self.ambiguous_agent_prefabs.contains(id) {
+            return None;
+        }
+        let row = self.rows.get(*self.by_id.get(id)?)?;
+        Some((&row.id, row.agent_attachment_category()?))
     }
 
     #[cfg(target_os = "linux")]
@@ -2217,11 +2255,12 @@ impl ComponentWorkspace {
     }
 
     #[cfg(target_os = "linux")]
-    pub(in crate::scene_editor) fn agent_asset_info(
+    pub(in crate::scene_editor) fn agent_asset_reference(
         &self,
         id: &str,
-    ) -> Option<&rot_assets::AssetInfo> {
-        self.assets.as_ref()?.asset_info(id)
+        category: AssetAttachmentCategory,
+    ) -> Option<AssetReference<'_>> {
+        AssetReference::find(self.assets.as_ref(), &self.prefab_files, id, category)
     }
 
     #[cfg(target_os = "linux")]
@@ -2231,19 +2270,21 @@ impl ComponentWorkspace {
             && self
                 .asset_browser
                 .selected_agent_asset()
-                .is_some_and(|id| self.agent_asset_info(id).is_some())
+                .is_some_and(|(id, category)| self.agent_asset_reference(id, category).is_some())
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn attach_asset_to_agent(&mut self, id: Option<String>) {
+    pub(super) fn attach_asset_to_agent(&mut self, key: Option<AssetAttachmentKey>) {
         if self.authored_edit_pending() {
             return;
         }
-        let Some(id) = id.filter(|id| self.agent_asset_info(id).is_some()) else {
+        let Some(key) =
+            key.filter(|key| self.agent_asset_reference(&key.id, key.category).is_some())
+        else {
             self.error = Some(Text::AgentChooseAsset.plain().into());
             return;
         };
-        if !self.agent_panel.attach_asset(id) {
+        if !self.agent_panel.attach_asset(key) {
             self.error = Some(Text::AgentPanelAlreadyRunning.plain().into());
             return;
         }
@@ -2261,8 +2302,8 @@ impl ComponentWorkspace {
             self.submit_asset_action(catalog, action);
         }
         match self.asset_browser.context_action.take() {
-            Some(ContextAction::AttachToAgent(id)) => {
-                self.attach_asset_to_agent(Some(id));
+            Some(ContextAction::AttachToAgent(key)) => {
+                self.attach_asset_to_agent(Some(key));
                 ctx.request_repaint();
             }
             Some(ContextAction::CreateFolder(parent)) => {
@@ -3010,11 +3051,18 @@ mod tests {
             .asset_browser
             .refresh(&store, Vec::new(), &[], std::slice::from_ref(&prefab), &[]);
         editor.assets = Some(store);
-        editor.prefab_files.insert(prefab_id.into(), prefab);
+        editor.prefab_files.insert(prefab_id.into(), prefab.clone());
 
+        let attach = |id: &str, category| {
+            ContextAction::AttachToAgent(AssetAttachmentKey {
+                id: id.into(),
+                category,
+            })
+        };
         let ctx = egui::Context::default();
         editor.asset_browser.selected = Some("rail-a".into());
-        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent("rail-b".into()));
+        editor.asset_browser.context_action =
+            Some(attach("rail-b", AssetAttachmentCategory::Imported));
         editor.asset_context_frame(&ctx, false);
         assert_eq!(editor.agent_panel.attached_asset_id(), Some("rail-b"));
         assert_eq!(editor.asset_browser.selected.as_deref(), Some("rail-a"));
@@ -3022,20 +3070,53 @@ mod tests {
 
         editor.command(Action::AttachAssetToAgent);
         assert_eq!(editor.agent_panel.attached_asset_id(), Some("rail-a"));
-        editor.asset_browser.selected = Some(prefab_id.into());
+        editor.asset_browser.context_action =
+            Some(attach(prefab_id, AssetAttachmentCategory::Prefab));
+        editor.asset_context_frame(&ctx, false);
+        assert_eq!(editor.agent_panel.attached_asset_id(), Some(prefab_id));
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some("rail-a"));
+
         editor.command(Action::AttachAssetToAgent);
         assert_eq!(editor.agent_panel.attached_asset_id(), Some("rail-a"));
+        editor.asset_browser.selected = Some(prefab_id.into());
+        assert!(editor.can_attach_selected_asset_to_agent());
+        editor.command(Action::AttachAssetToAgent);
+        assert_eq!(editor.agent_panel.attached_asset_id(), Some(prefab_id));
 
-        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent("rail-b".into()));
+        editor.asset_browser.context_action =
+            Some(attach("rail-b", AssetAttachmentCategory::Imported));
         editor.open_prefab_stage(prefab_id).unwrap();
         editor.asset_context_frame(&ctx, false);
         assert_eq!(editor.agent_panel.attached_asset_id(), None);
 
-        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent("rail-b".into()));
+        editor.asset_browser.context_action =
+            Some(attach("rail-b", AssetAttachmentCategory::Imported));
         editor.leave_prefab_stage().unwrap();
         editor.asset_context_frame(&ctx, false);
-        assert_eq!(editor.agent_panel.attached_asset_id(), Some("rail-a"));
+        assert_eq!(editor.agent_panel.attached_asset_id(), Some(prefab_id));
         assert!(editor.agent_panel.take_request().is_none());
+
+        let material = MaterialFile::from_bytes(
+            prefab_id.into(),
+            "Assets/A Shared ID.material.json".into(),
+            include_bytes!("../../../../examples/content/material-instances/Assets/Materials/Painted Metal.material.json")
+                .as_slice()
+                .into(),
+        );
+        let mut ambiguous = Browser::default();
+        ambiguous.refresh(
+            editor.assets.as_ref().unwrap(),
+            Vec::new(),
+            &[],
+            &[prefab],
+            &[material],
+        );
+        ambiguous.selected = Some(prefab_id.into());
+        assert_eq!(
+            ambiguous.rows[ambiguous.by_id[prefab_id]].agent_attachment_category(),
+            Some(AssetAttachmentCategory::Prefab)
+        );
+        assert!(ambiguous.selected_agent_asset().is_none());
         assert_eq!(editor.session.scene(), &scene);
         assert_eq!(editor.session.revision(), 0);
     }
