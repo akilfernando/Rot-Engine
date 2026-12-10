@@ -632,6 +632,25 @@ pub(super) fn sheet(
     (edit, rect)
 }
 
+/// The sheet of a Timeline whose keys are not edited here, such as a
+/// Timeline file's: it scrubs, and drags change nothing.
+pub(super) fn read_only_sheet(
+    ui: &mut egui::Ui,
+    component_id: &str,
+    timeline: &mut Timeline,
+    objects: &[ObjectNode],
+    playhead: Option<f32>,
+    enabled: bool,
+) -> (Option<PreviewEdit>, egui::Rect) {
+    let access = TimelineSheetAccess {
+        seek: enabled,
+        edit: false,
+    };
+    let (edit, rect, _) =
+        sheet_with_view(ui, component_id, timeline, objects, playhead, access, None);
+    (edit, rect)
+}
+
 fn sheet_id(component_id: &str, docked: bool) -> egui::Id {
     let scope = if docked {
         "docked-timeline-sheet"

@@ -601,3 +601,10 @@ Navigation and AI,left out,Floors inside one Mesh collider are one solid between
 Navigation and AI,left out,"Headroom is a fixed 2.0 and is checked at each cell's centre; agents have no Height field, so a short agent cannot use a lower gap",P5B-193,package,open
 Navigation and AI,not verified,scene_nav_path and host.nav with heights on stacked floors were not tried from a real AI client; only Lua and Rust tests ran,P5B-193,small,open
 Navigation and AI,not verified,"Moving-obstacle benchmark median was 4.1 ms in one busy-machine run after P5B-193 against about 3 ms recorded before; rerun on a quiet machine",P5B-193,small,open
+Timeline and cinematics,left out,The Timeline pane and Record do not edit a Timeline file's keys; the file is changed through MCP or by hand (P5B-192 Not now),P5B-192,package,open
+Timeline and cinematics,left out,"A slot uses the first Audio Source, Camera or Animator on its object; Save as Timeline File rebinds a second one to the first",P5B-192,small,open
+Timeline and cinematics,left out,Save as Timeline File has no MCP route of its own; an AI app creates the file and sets sequence and bindings in two Undo steps,P5B-192,small,open
+Timeline and cinematics,not verified,"A kept object (Keep Across Scenes) whose Timeline plays a file was not tried across a scene load; the next scene may lack the file",P5B-192,small,open
+Timeline and cinematics,not verified,What Undo shows when two open documents write the same Timeline file and the byte guard refuses stale bytes,P5B-192,small,open
+Timeline and cinematics,not verified,A Timeline file changed on disk during Play does not reach the running game until Play restarts; not tested,P5B-192,small,open
+Timeline and cinematics,left out,Assets has no Create menu item for an empty Timeline file; files come from Save as Timeline File or MCP,P5B-192,small,open

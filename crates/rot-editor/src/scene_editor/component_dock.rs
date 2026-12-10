@@ -2409,6 +2409,8 @@ impl ComponentWorkspace {
                                     allow_animation_preview: allow_inspector_actions && !blocked,
                                     probe,
                                     animation_clips: &self.animation_clip_files,
+                                    timeline_files: &self.timeline_files,
+                                    timeline_sequences: &self.timeline_sequences,
 
                                     reveal: self
                                         .asset_use_reveal

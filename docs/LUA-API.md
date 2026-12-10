@@ -1674,7 +1674,7 @@ A Timeline's Property Tracks write a keyed value each tick it plays, in the same
 | Signature | Behavior and limits |
 | --- | --- |
 | `Timeline.time` | Current time in seconds, from 0 to the duration. |
-| `Timeline.duration` | Authored length in seconds. |
+| `Timeline.duration` | Authored length in seconds; for a Timeline that plays a Timeline file, the file's. |
 | `Timeline.playing` | Whether the timeline is advancing. A one-shot stops itself on its last key. |
 | `Timeline.looping` | Authored Loop flag. |
 | `Timeline.speed` | Seconds of timeline per second of game time: the authored Speed, or the value from `set_speed`. |

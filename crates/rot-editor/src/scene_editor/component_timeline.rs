@@ -48,6 +48,28 @@ pub(in crate::scene_editor) fn clip_sheet(
         .or(scrub)
 }
 
+/// A Timeline file's sheet as this scene plays it, with Preview. It scrubs;
+/// its keys are not edited here.
+pub(in crate::scene_editor) fn file_sheet(
+    ui: &mut egui::Ui,
+    component_id: &str,
+    timeline: &mut Timeline,
+    objects: &[ObjectNode],
+    preview: (bool, Option<PreviewControls<'_>>),
+) -> Option<PreviewEdit> {
+    let (enabled, active) = preview;
+    let (scrub, sheet_rect) = sheet::read_only_sheet(
+        ui,
+        component_id,
+        timeline,
+        objects,
+        active.map(|active| active.seconds()),
+        enabled,
+    );
+    component_animation_preview::timeline_controls(ui, component_id, enabled, active, sheet_rect)
+        .or(scrub)
+}
+
 fn ease_label(ease: TimelineEase) -> Text {
     match ease {
         TimelineEase::Linear => Text::TimelineEaseLinear,
@@ -201,9 +223,18 @@ pub(in crate::scene_editor) fn timeline_fields(
     ui.checkbox(&mut value.play_on_start, Text::TimelinePlayOnStart.plain());
     ui.checkbox(&mut value.looping, Text::TimelineLoop.plain());
     let (enabled, active) = preview;
-    let open = ui
-        .add_enabled(enabled, egui::Button::new(Text::SequencerOpen.plain()))
-        .clicked();
+    let (open, save_file) = ui
+        .horizontal_wrapped(|ui| {
+            let open = ui
+                .add_enabled(enabled, egui::Button::new(Text::SequencerOpen.plain()))
+                .clicked();
+            let save = ui
+                .button(Text::TimelineSaveAsFile.plain())
+                .on_hover_text(Text::TimelineSaveAsFileHint.plain())
+                .clicked();
+            (open, save)
+        })
+        .inner;
     let (scrub, sheet_rect) = sheet::sheet(
         ui,
         component_id,
@@ -220,7 +251,8 @@ pub(in crate::scene_editor) fn timeline_fields(
         sheet_rect,
     )
     .or(scrub)
-    .or_else(|| open.then(|| PreviewEdit::OpenSequencer(component_id.into())));
+    .or_else(|| open.then(|| PreviewEdit::OpenSequencer(component_id.into())))
+    .or_else(|| save_file.then(|| PreviewEdit::SaveAsTimelineFile(component_id.into())));
 
     let duration = value.duration;
     let mut remove_track = None;

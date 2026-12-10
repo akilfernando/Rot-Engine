@@ -111,6 +111,10 @@ pub struct ComponentScene {
     /// Build. A saved scene names clips by ID and holds none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub animation_clips: BTreeMap<String, crate::animation_clip::AnimationClip>,
+    /// Timeline files by asset ID, embedded for Play, Play Checks and Build
+    /// as clips are. A saved scene names them by ID and holds none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub timeline_sequences: BTreeMap<String, crate::timeline_sequence::TimelineSequence>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub actions: ActionMap,
     #[serde(default, skip_serializing_if = "Hud::is_default")]
@@ -1404,6 +1408,7 @@ impl ComponentScene {
             script_files: BTreeMap::new(),
             script_modules: BTreeMap::new(),
             animation_clips: BTreeMap::new(),
+            timeline_sequences: BTreeMap::new(),
             actions: authoring.actions.clone(),
             hud: authoring.hud.clone(),
             gameplay_camera,
@@ -4669,6 +4674,7 @@ mod tests {
             script_files: BTreeMap::new(),
             script_modules: BTreeMap::new(),
             animation_clips: BTreeMap::new(),
+            timeline_sequences: BTreeMap::new(),
             actions: ActionMap::new(),
             hud: Hud::default(),
             gameplay_camera: None,
@@ -4744,6 +4750,7 @@ mod tests {
             script_files: BTreeMap::new(),
             script_modules: BTreeMap::new(),
             animation_clips: BTreeMap::new(),
+            timeline_sequences: BTreeMap::new(),
             actions: ActionMap::new(),
             hud: Hud::default(),
             gameplay_camera: None,

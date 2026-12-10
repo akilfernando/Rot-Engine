@@ -2283,6 +2283,67 @@ mod tests {
     }
 
     #[test]
+    fn a_play_check_on_a_scene_that_binds_a_timeline_file_passes() {
+        // The dock scene binds the shared Gate file's Door slot to its
+        // hatch; the check bakes the file and sees the hatch open at 2 s.
+        let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/timeline-files");
+        let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let scratch = tempfile::Builder::new()
+            .prefix("timeline-file-check-")
+            .tempdir_in(tmp.canonicalize().unwrap())
+            .unwrap();
+        let project = scratch.path().join("Timeline Files");
+        crate::scene_editor::copy_canopy_sample(&sample, &project).unwrap();
+        let path = project.join("dock.scene.json");
+        let session = rot_scene::component_scene::ComponentSession::open(&path).unwrap();
+        let (assets, issues) = rot_assets::AssetStore::open_project(&project).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let run = |work| {
+            execute(
+                Snapshot {
+                    saved: session.saved_pin().unwrap(),
+                    path: path.clone(),
+                    assets: Some(Arc::new(assets.play_snapshot())),
+                    project: ProjectDirectory::capture(&project),
+                },
+                work,
+                Arc::new(AtomicBool::new(false)),
+            )
+            .unwrap()
+        };
+        let Completion::Captured(identity) = run(Work::Capture) else {
+            panic!("expected capture")
+        };
+        let case = PlayCheck {
+            scene_load: None,
+            format: check::FORMAT.into(),
+            version: check::VERSION,
+            name: "The hatch opens".into(),
+            identity,
+            frames: vec![ActionFrame::default(); 120],
+            expectations: vec![Expectation {
+                select: Selection::Translation {
+                    object_id: "hatch".into(),
+                },
+                comparison: Comparison::Equals {
+                    expected: StateValue::Vec3([0.0, 4.4, 0.0]),
+                    tolerance: Some(0.001),
+                },
+            }],
+        };
+        assert!(matches!(
+            run(Work::Save(Box::new(case), None)),
+            Completion::Saved(..)
+        ));
+        let Completion::Ran(report) = run(Work::Run) else {
+            panic!("expected report")
+        };
+        assert_eq!(report.status, check::Status::Passed, "{report:?}");
+    }
+
+    #[test]
     fn two_players_saved_check_passes_on_current_content() {
         // Recorded input for two gamepad slots, with slot 2's pad leaving
         // and coming back, moves both players to the checked places.

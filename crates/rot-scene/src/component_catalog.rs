@@ -637,6 +637,16 @@ pub fn catalog() -> Value {
         "scene: the scene's post_process, host.post.set values and volumes. off: default values with the scene's anti_aliasing. {own: values shaped like a post_process_volume's overrides}: set at full weight after volumes; values not named still follow volumes. Same names, ranges and refusals as the volume's overrides. A texture output does not draw color_lookup, film_grain or chromatic_aberration. Omit when replacing to keep it.",
     );
     catalog["timeline"]["property_tracks"] = property_tracks_entry();
+    catalog["timeline"]["sequence"] = optional(
+        "string",
+        "",
+        "Asset ID of a Timeline file (.timeline.json) to play in place of this Timeline's own lists, which must then be empty; its duration comes from the file. Omit or empty for none.",
+    );
+    catalog["timeline"]["bindings"] = optional(
+        "object",
+        json!({}),
+        "For a Timeline file: {slot name: object ID in this scene}. A slot's tracks move its object; its sound, camera and Animator entries use the first such component there; its property tracks the first component of their kind. An unbound slot is skipped with one Console warning. A slot with activations cannot bind this Timeline's object or a parent of it. Omit when empty.",
+    );
     catalog["particle_system"]["shape"]["types"] = json!(PARTICLE_SHAPES);
     catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
     catalog["audio_reverb_zone"] = audio_reverb_zone_entry();
@@ -922,6 +932,9 @@ mod tests {
                         ease: Default::default(),
                     }],
                 }],
+                // Written only when set.
+                sequence: "timeline-lift".into(),
+                bindings: [("Lift".to_owned(), "lift".to_owned())].into(),
                 ..Default::default()
             }),
             Component::TwoBoneIk(crate::two_bone_ik::TwoBoneIk {

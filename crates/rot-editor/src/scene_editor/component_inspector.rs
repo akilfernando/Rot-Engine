@@ -516,6 +516,10 @@ pub(super) struct ComponentControls<'a> {
     pub(super) editor_script_buttons: EditorScriptButtons<'a>,
     /// Animation Clip files in Assets by asset ID.
     pub(super) animation_clips: &'a BTreeMap<String, rot_assets::AnimationClipFile>,
+    /// Timeline files in Assets by asset ID, and their readable content.
+    pub(super) timeline_files: &'a BTreeMap<String, rot_assets::TimelineFile>,
+    pub(super) timeline_sequences:
+        &'a BTreeMap<String, rot_scene::timeline_sequence::TimelineSequence>,
 }
 use super::component_workspace::editor_scripts::buttons::{
     self as editor_script_buttons, Buttons as EditorScriptButtons, Click as EditorScriptClick,
@@ -580,6 +584,8 @@ pub(super) fn components(
         probe,
         editor_script_buttons: script_buttons,
         animation_clips,
+        timeline_files,
+        timeline_sequences,
     } = controls;
     use super::component_workspace::component_material::{Intent, Request};
     use super::component_workspace::component_sound::Request as SoundCueRequest;
@@ -1481,6 +1487,24 @@ pub(super) fn components(
             }
             Component::NetSync(value) => {
                 crate::scene_editor::component_workspace::component_net_sync::fields(ui, value)
+            }
+            Component::Timeline(value) if !value.sequence.is_empty() => {
+                // A Timeline file scrubs as this scene binds it.
+                let preview = (
+                    allow_animation_preview && component.enabled,
+                    animation_preview.filter(|preview| preview.component_id == component.id),
+                );
+                preview_edit = super::component_workspace::component_timeline_file::file_fields(
+                    ui,
+                    &component.id,
+                    &draft_id,
+                    value,
+                    scene_objects,
+                    timeline_files,
+                    timeline_sequences,
+                    preview,
+                )
+                .or(preview_edit.take());
             }
             Component::Timeline(value) => {
                 // The sheet scrubs the tracks in the Scene view without Play.

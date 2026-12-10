@@ -2779,7 +2779,12 @@ impl ObjectLookup {
                             owner: index,
                             player: false,
                             enabled: component.enabled,
-                            duration: timeline.duration,
+                            // A Timeline file's length is the file's, as
+                            // `resolve_timeline` plays it.
+                            duration: rot_scene::timeline_sequence::played_duration(
+                                timeline,
+                                &scene.timeline_sequences,
+                            ),
                             looping: timeline.looping,
                             speed: timeline.speed,
                             play_on_start: timeline.play_on_start,

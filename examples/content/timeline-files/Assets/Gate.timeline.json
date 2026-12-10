@@ -1,0 +1,128 @@
+{
+  "duration": 4.0,
+  "tracks": [
+    {
+      "target": "Door",
+      "keys": [
+        {
+          "time": 0.0,
+          "translation": [
+            0.0,
+            1.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0,
+            3.0,
+            0.3
+          ],
+          "ease": "smooth"
+        },
+        {
+          "time": 1.5,
+          "translation": [
+            0.0,
+            4.4,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0,
+            3.0,
+            0.3
+          ]
+        },
+        {
+          "time": 2.5,
+          "translation": [
+            0.0,
+            4.4,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0,
+            3.0,
+            0.3
+          ],
+          "ease": "smooth"
+        },
+        {
+          "time": 4.0,
+          "translation": [
+            0.0,
+            1.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0,
+            3.0,
+            0.3
+          ]
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "time": 1.5,
+      "name": "open"
+    }
+  ],
+  "camera_cuts": [
+    {
+      "time": 0.0,
+      "camera": "Wide",
+      "blend": 0.0
+    },
+    {
+      "time": 1.0,
+      "camera": "Close",
+      "blend": 0.5
+    },
+    {
+      "time": 3.0,
+      "camera": "Wide",
+      "blend": 0.5
+    }
+  ],
+  "property_tracks": [
+    {
+      "target": "Lamp",
+      "component": "light",
+      "field": "intensity",
+      "keys": [
+        {
+          "time": 0.0,
+          "value": 0.0
+        },
+        {
+          "time": 1.5,
+          "value": 4.0
+        },
+        {
+          "time": 4.0,
+          "value": 0.0
+        }
+      ]
+    }
+  ]
+}

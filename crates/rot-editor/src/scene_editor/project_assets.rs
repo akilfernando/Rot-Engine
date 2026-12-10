@@ -38,6 +38,16 @@ pub(super) use reviewed_source_write::{
     ReviewedScriptKind, ReviewedScriptWrite, ReviewedScriptWriteResult,
 };
 
+/// Animation Clip files, then Timeline files: both are keyed-motion JSON
+/// files with a sidecar ID, carried in one list and told apart by ending.
+fn read_motion_files(store: &AssetStore) -> (Vec<AnimationClipFile>, Vec<ProjectFileIssue>) {
+    let (mut files, mut issues) = store.read_project_animation_clips();
+    let (timelines, timeline_issues) = store.read_project_timeline_files();
+    files.extend(timelines);
+    issues.extend(timeline_issues);
+    (files, issues)
+}
+
 pub(super) struct Snapshot {
     pub(super) store: AssetStore,
     pub(super) issues: Vec<ProjectFileIssue>,
@@ -45,6 +55,7 @@ pub(super) struct Snapshot {
     pub(super) folders: Vec<PathBuf>,
     pub(super) prefabs: Vec<PrefabFile>,
     pub(super) materials: Vec<MaterialFile>,
+    /// Animation Clip and Timeline files.
     pub(super) clips: Vec<AnimationClipFile>,
 }
 
@@ -468,7 +479,7 @@ fn run(
             issues.extend(prefab_issues);
             let (materials, material_issues) = store.read_project_materials();
             issues.extend(material_issues);
-            let (clips, clip_issues) = store.read_project_animation_clips();
+            let (clips, clip_issues) = read_motion_files(&store);
             issues.extend(clip_issues);
             let warning = Some(format!("Couldn't watch Assets: {error}"));
             send(Ok(Snapshot {
@@ -710,7 +721,7 @@ fn run(
             issues.extend(prefab_issues);
             let (materials, material_issues) = store.read_project_materials();
             issues.extend(material_issues);
-            let (clips, clip_issues) = store.read_project_animation_clips();
+            let (clips, clip_issues) = read_motion_files(&store);
             issues.extend(clip_issues);
             (issues, prefabs, materials, clips)
         } else {
@@ -1432,7 +1443,11 @@ pub(super) const VISUAL_SCRIPT_TEMPLATE: &str = r#"{
 
 #[cfg(target_os = "linux")]
 pub(super) fn split_asset_filename(leaf: &str) -> Option<(&str, &str)> {
-    for extension in [MATERIAL_EXTENSION, rot_assets::ANIMATION_CLIP_EXTENSION] {
+    for extension in [
+        MATERIAL_EXTENSION,
+        rot_assets::ANIMATION_CLIP_EXTENSION,
+        rot_assets::TIMELINE_FILE_EXTENSION,
+    ] {
         if let Some(stem) = leaf.strip_suffix(extension) {
             return (!stem.is_empty()).then_some((stem, &extension[1..]));
         }
@@ -2030,6 +2045,7 @@ fn movable_identity(store: &AssetStore, id: &str, source: &Path) -> Result<Optio
     if relative.ends_with(MATERIAL_EXTENSION)
         || relative.ends_with(".prefab")
         || relative.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
+        || relative.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
     {
         return Ok(None);
     }

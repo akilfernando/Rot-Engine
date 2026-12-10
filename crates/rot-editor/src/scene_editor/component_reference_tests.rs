@@ -510,6 +510,8 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("camera_cuts", &[T::TimelineCameraCuts, T::TimelineCutCamera, T::TimelineCueTime, T::TimelineCutBlend]),
             f("animations", &[T::TimelineAnimations, T::TimelineAnimationAnimator, T::TimelineAnimationState, T::TimelineCueTime, T::TimelineAnimationCrossfade]),
             f("property_tracks", &[T::TimelinePropertyTracks, T::TimelinePropertyComponent, T::TimelinePropertyField, T::TimelineAddPropertyTrack]),
+            w("sequence", &[T::TimelineFile, T::TimelineSaveAsFile], "playing a Timeline file"),
+            w("bindings", &[T::TimelineSlots], "playing a Timeline file"),
         ],
     },
     Entry {

@@ -394,6 +394,32 @@ mod tests {
     }
 
     #[test]
+    fn find_uses_of_a_timeline_file_lists_both_scenes_that_play_it() {
+        let root =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/timeline-files");
+        let found = find(
+            &root,
+            &Query {
+                id: "timeline-timeline-files-gate",
+                source: "Assets/Gate.timeline.json",
+            },
+            &|| false,
+        );
+        let rows: Vec<_> = found
+            .uses
+            .iter()
+            .map(|row| (row.kind, row.file.as_str(), row.count))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (FileKind::Scene, "dock.scene.json", 1),
+                (FileKind::Scene, "yard.scene.json", 1),
+            ]
+        );
+    }
+
+    #[test]
     fn find_lists_saved_files_in_order_and_names_unreadable_ones() {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
