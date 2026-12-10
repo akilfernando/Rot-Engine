@@ -41,7 +41,7 @@ Use Help → Authoring Guides or `rot_tools` for movement, framing and
 [lighting](guide/harbor-bell-lighting.md). `rot_tools` lists commands,
 components and [Lua](LUA-API.md). Describe one component edit operation.
 Help → Documentation opens the [guide](guide/README.md).
-Lock the Inspector to an object. Script properties take sliders and dropdowns. Component menus reset, copy, paste, move or remove.
+Lock the Inspector to an object. Script properties take sliders, dropdowns and curves. Component menus reset, copy, paste, move or remove.
 Edit Canvas HUDs in Game. Canvas controls take mouse, keys and gamepad. Sculpt terrain, paint textures, stamp foliage that sways, add water. Paint tilemaps from a palette, with Rule Tiles. Link walkable banks across gaps. Author guard patrols and pursuit without Lua. Dock Timeline to scrub Game shots and record keys. Key poses, activation, sounds, cuts and Animator states in a dope sheet.
 The Visual Script editor gives behaviour without Lua, with Game Variables and component properties. Sprites animate from sheets with a sorting order. Animation Clips replay keyed motion on any object. `Editor/*.lua` adds Tools commands with an arguments dialog, Inspector buttons, shortcuts, Scene gizmos and a docked Script Panels pane. `host.net` hosts, joins, messages games or one object and loads a scene for all; Net Sync copies transforms and Animators and `host.net.spawn` creates a prefab in every game, with shared values. Games find local hosts. Project Settings and MCP edit translations; Game previews a language. `rot-editor --build` needs no window. Scenes in Build sets startup
 and order. Lua can load scenes behind a loading screen, keep chosen objects across them, set time scale and carry session globals.

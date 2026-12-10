@@ -57,7 +57,7 @@ Inspector,Assign an object or asset by dragging it or by a picker,Object field,A
 Inspector,Edit a script's exposed variables,SerializeField,Instance Editable variables,common,done,guide scripting.md
 Inspector,"Edit lists, ranges, dropdowns and nested data in script fields","Lists, Range and enums","Arrays, ClampMin and enums",common,partial,"Lists, ranges as sliders and choices as dropdowns (P5B-150, 167); no nested fields"
 Inspector,Edit one field on several selected objects at once,Multi-object editing,Multi-select Details,common,partial,"Mesh Renderer, Collider, Rigid Body, Light, Audio, Particles and Script only"
-Inspector,Edit a curve value in the Inspector,AnimationCurve field,Curve Float editor,common,none,
+Inspector,Edit a curve value in the Inspector,AnimationCurve field,Curve Float editor,common,done,Script curve property with a key editor; no tangents or zoom or curve assets (P5B-186)
 Inspector,Lock the Inspector to one object or open a second one,Inspector lock,Details lock and Details 2,common,done,Padlock in the Inspector's first row (P5B-181); no second Inspector pane
 Inspector,Search the Inspector for a property by name,,Details search,advanced,none,
 Scene view,"Orbit, pan and zoom the view",Scene view navigation,Viewport navigation,common,done,
