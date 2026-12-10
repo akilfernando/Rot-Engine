@@ -301,7 +301,7 @@ AI workflow,flaw,Viewport says an edit finished when an app only submits a new s
 2D,left out,"Tiles a script changes are not saved with the game: the engine keeps no runtime state automatically, so scripts re-apply changes in on_start from host.save",P5B-133,package,open
 2D,left out,One Way Tiles are always one-way up; a one-way contact lands within a fixed 45 degrees of the landing side; no surface arc or side friction. Limits are the helper's choices,P5B-133,user,open
 2D,not verified,A Box drag in the driven window painted a taller rectangle than the drag's screen span (cell mapping unchecked); one-way platforms and fill tools were not tried by a person,P5B-133,user,open
-AI workflow,flaw,"scene_create adds a default cube Mesh Renderer to the new object, which an agent building a 2D ledge must then remove",P5B-133,small,open
+AI workflow,flaw,"scene_create adds a default cube Mesh Renderer to the new object, which an agent building a 2D ledge must then remove",P5B-133,small,done
 AI workflow,left out,Creating a plain Lua asset for a custom mechanic through MCP still requires the native Assets menu,P5B-AI-ROOM-TRANSITION,small,done
 Game view and Play,flaw,Adding a script used only in the starting room also makes the unchanged Atrium Play Check stale,P5B-AI-ROOM-TRANSITION,package,open
 Game view and Play,left out,Saved Play Checks cannot follow a runtime scene switch or assert the active runtime scene,P5B-AI-ROOM-TRANSITION,package,done
@@ -595,7 +595,7 @@ Shaders,left out,"Node Preview reads Base Color as the tint on every Output path
 Shaders,not verified,"Node Preview decodes a slot texture by its own role (sRGB unless Data); only Data textures were compared with the GPU",P5B-191,small,open
 Shaders,not verified,No human walkthrough of Node Preview; only injected ui_drive input and in-process tests,P5B-191,user,open
 AI workflow,flaw,Opening Prefab Mode from Agent hid the pane and stopped the turn. A fresh prefab-scoped turn is unavailable.,P5B-AI-CANOPY-UPDATE,package,done
-AI workflow,flaw,Codex left a default mesh on a new point light in Canopy. The creator removed it before replay.,P5B-AI-CANOPY-UPDATE,small,open
+AI workflow,flaw,Codex left a default mesh on a new point light in Canopy. The creator removed it before replay.,P5B-AI-CANOPY-UPDATE,small,done
 Navigation and AI,flaw,"Projects with a collider 2 or more units above ground (arch, canopy, high shelf) now get walkable ground under it; owner to decide whether any project needs that kept off",P5B-193,user,open
 Navigation and AI,left out,Floors inside one Mesh collider are one solid between its highest and lowest faces there; no ground is found between them,P5B-193,package,open
 Navigation and AI,left out,"Headroom is a fixed 2.0 and is checked at each cell's centre; agents have no Height field, so a short agent cannot use a lower gap",P5B-193,package,open
@@ -613,3 +613,6 @@ Input,not verified,"A moved build's project actions were checked through rot-app
 Input,flaw,"ui_drive.py's disposable copy leaves out .rot-project.json, so a copied scene shows no project actions; use --in-place on a fixture",P5B-194,small,open
 Scenes and game flow,left out,Scenes saved with their own actions before P5B-194 do not open until the actions are moved to .rot-project.json by hand,P5B-194,small,open
 Input,flaw,Scenes converted from the legacy Authoring format still copy that format's actions into the scene; that path was not changed,P5B-194,small,open
+AI workflow,flaw,rot_tools describe refused scene_create and scene_group_create in real Codex creation turns.,P5B-AI-EMPTY-OBJECTS,small,done
+AI workflow,flaw,Claude Code Sonnet needed two retries to add a Box Collider sensor after creating the empty object.,P5B-AI-EMPTY-OBJECTS,small,open
+AI workflow,flaw,One component definition is returned with the full 147907-byte topic:components catalog.,P5B-AI-DIRECT-DESCRIBE,small,open

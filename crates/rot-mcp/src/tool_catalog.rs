@@ -23,7 +23,8 @@ const COMMAND_MATCH_LIMIT: usize = 12;
 pub(super) fn explicit_scene_guards(name: &str) -> bool {
     matches!(
         name,
-        "project_audio_edit"
+        "scene_save"
+            | "project_audio_edit"
             | "project_player_edit"
             | "project_localization_edit"
             | super::sorting_layer_tools::SET
@@ -329,11 +330,9 @@ pub(super) fn handle(
         };
         return json!({"ok":true,"result":result});
     }
-    let Some(tool) = tool_definition(name).filter(|_| {
-        !advertised(name)
-            || matches!(name, "scene_components_edit" | "scene_components_inspect")
-                && args["action"] == "describe"
-    }) else {
+    let Some(tool) =
+        tool_definition(name).filter(|_| !advertised(name) || args["action"] == "describe")
+    else {
         return domain_error(
             "unknown_additional_tool",
             "Use rot_tools list for additional commands or call an advertised tool directly.",
@@ -376,7 +375,7 @@ pub(super) fn handle(
             }
             json!({"ok":true,"result":{
                 "name":name,"description":tool_description(name),"inputSchema":schema,
-                "annotations":tool["annotations"]
+                "annotations":tool["annotations"],"advertised":advertised(name)
             }})
         }
         Some("call")
@@ -499,6 +498,20 @@ mod tests {
             .iter()
             .any(|entry| entry["name"] == "player_view_inspect"));
 
+        for query in [
+            "empty object",
+            "point light",
+            "create light",
+            "box trigger",
+            "create collider",
+        ] {
+            let matches = search(json!(query));
+            assert_eq!(matches["result"]["tools"][0]["name"], "scene_group_create");
+            assert_eq!(matches["result"]["tools"][0]["advertised"], true);
+        }
+        let cube = search(json!("create cube"));
+        assert_eq!(cube["result"]["tools"][0]["name"], "scene_create");
+
         let broad = search(json!("scene"));
         assert_eq!(
             broad["result"]["tools"].as_array().unwrap().len(),
@@ -550,6 +563,54 @@ mod tests {
         let refused = handle(
             &mut server,
             &json!({"action":"call","name":"scene_components_inspect","arguments":{"object_id":"walker"}}),
+            &mut local,
+        );
+        assert_eq!(refused["error"]["code"], "unknown_additional_tool");
+    }
+
+    #[test]
+    fn direct_creation_and_save_describe_the_actual_inputs_without_an_editor() {
+        let mut server = super::super::tests::ready();
+        let mut local = |_: &str, _: &Value| panic!("a description must stay local");
+        let mut describe = |name| {
+            handle(
+                &mut server,
+                &json!({"action":"describe","name":name}),
+                &mut local,
+            )
+        };
+        let primitive = describe("scene_create");
+        assert_eq!(primitive["result"]["advertised"], true);
+        let schema = &primitive["result"]["inputSchema"];
+        assert_eq!(schema["required"], json!(["object_id", "name"]));
+        assert!(schema["properties"]["primitive"]["enum"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("cylinder")));
+        let group = describe("scene_group_create");
+        let schema = &group["result"]["inputSchema"];
+        assert_eq!(schema["required"], json!(["object_id", "name"]));
+        assert_eq!(schema["properties"]["member_ids"]["type"], "array");
+        let save = describe("scene_save");
+        let schema = &save["result"]["inputSchema"];
+        assert_eq!(
+            schema["required"],
+            json!([
+                "expected_session_token",
+                "expected_revision",
+                "expected_persistence_token"
+            ])
+        );
+        assert_eq!(
+            describe("no_such_command")["error"]["code"],
+            "unknown_additional_tool"
+        );
+
+        let refused = handle(
+            &mut server,
+            &json!({"action":"call","name":"scene_group_create","arguments":{
+                "object_id":"lamp","name":"Lamp"
+            }}),
             &mut local,
         );
         assert_eq!(refused["error"]["code"], "unknown_additional_tool");
@@ -991,6 +1052,7 @@ mod tests {
             &mut local,
         );
         assert_eq!(description["result"]["inputSchema"]["required"], json!([]));
+        assert_eq!(description["result"]["advertised"], false);
         let primitive = invoke(
             &mut server,
             "rot_tools",

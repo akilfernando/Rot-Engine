@@ -1,7 +1,7 @@
 //! What tools/list shows: one or two plain sentences per tool, in the
 //! creator vocabulary. The per-module texts are the detailed contracts.
 pub const DESCRIPTIONS: &[(&str, &str)] = &[
-    ("rot_tools", "List commands with arguments.query (e.g. prefab uses), describe, or call. See topic:authoring_guides. Describe scene_components_edit with arguments.operation, such as set_script_text."),
+    ("rot_tools", "List commands with arguments.query (e.g. prefab uses), describe any command, or call additional commands. See topic:authoring_guides. Describe scene_components_edit with arguments.operation."),
     ("project_list", "List open Rot editors with project folder and scene."),
     ("project_scene_list", "List saved project scenes with open, startup and start destination markers. build_position is the one-based position in Scenes in Build, null for an unlisted scene, or omitted when the catalog is unavailable. Continue with next_offset and listing. Start with empty arguments after listing_changed."),
     ("project_scene_open_request", "Ask the creator to open a saved sibling scene in the Linux editor. Use the exact file and listing from project_scene_list and the current scene guards. Returns awaiting_creator for review in AI Connection."),
@@ -31,7 +31,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("asset_find_uses", "List the saved scenes, prefabs, materials and settings that use an asset."),
     ("scene_inspect", "Page or search scene objects. Find the exact ID to offer Show in Hierarchy with scene_object_reveal_request in rot_tools. Read WGSL with screen_color:true."),
     ("scene_object_reveal_request", "Offer Show in Hierarchy to the creator in the Linux editor's Agent pane or AI Connection. Use the stable object ID, session token and scene revision from scene_inspect. Returns awaiting_creator with the object's hierarchy path."),
-    ("scene_create", "Create a primitive. Cylinder radius 0.5 and height 2 along +Y. parent_id makes transform parent-local."),
+    ("scene_create", "Create a mesh primitive (default cube). For component-only objects use scene_group_create. Cylinder radius 0.5 and height 2 along +Y. parent_id makes transform parent-local."),
     ("scene_primitive", "Set geometry: sphere, capsule, triangular_prism, cylinder, plane or null (cube). Cylinder has radius 0.5 and height 2 along +Y. Plane is centered in XZ with a +Y front face."),
     ("scene_rename", "Rename an object. Its ID stays the same."),
     ("scene_copy_local_transform", "Copy position, rotation or scale from an exact source to destination object_ids in one Undo. Each value is relative to its own parent."),
@@ -64,7 +64,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("scene_transform", "Set an object's position, rotation (Euler radians) and scale."),
     ("scene_undo", "Undo the last scene change, by the creator or the AI."),
     ("scene_redo", "Redo the last undone scene change."),
-    ("scene_group_create", "Create an empty group or group member_ids, preserving world poses in one Undo."),
+    ("scene_group_create", "Create an empty object for a point light, camera, collider or box trigger. Add its component with scene_components_edit. Or group member_ids in one Undo, preserving world poses."),
     ("scene_reparent", "Reparent or reorder object_ids while preserving world poses and selection order."),
     ("material_inspect", "List materials, authored graphs, texture sources, users and display settings. Pass graph_material_id to page nodes, plus graph_node_id for one node's value range. pending_material summarizes an open human edit."),
     ("scene_material_set", "Set a shared material, its material_graph or WGSL. assign_object_id assigns a new material. component_id selects an exact Mesh Renderer."),

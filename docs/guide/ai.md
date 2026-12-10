@@ -181,7 +181,11 @@ ID contains `door`. [Find objects by type or tag](scene.md#find-objects-by-type-
 
 The app can search Rot's command catalog with
 `rot_tools` and `{"action":"list","arguments":{"query":"prefab uses"}}`.
-It gets a short list and the call route for each match.
+It gets a short list and the call route for each match. Describe a command
+by name to see its detailed inputs, for example
+`{"action":"describe","name":"scene_group_create"}`. This lookup is
+available before project approval. Call commands marked
+`"advertised": true` directly.
 
 To try a gameplay iteration, open Level 1 of a disposable copy of Canopy
 Crossing. Ask your app to find the Player's Script, read its current jump
@@ -294,6 +298,19 @@ build options, choose the destination, and press **Build**. Rot's ordinary
 Build controls show progress and let you cancel. Ask an approved app to
 read the exact request ID to see its outcome, the published folder or
 archive, and any warnings. [Build options](play-and-build.md#package-the-game-on-linux-or-windows)
+
+## Create a light or trigger
+
+For a point light, camera or box trigger, create an empty object with
+`scene_group_create` and omit `member_ids`. Add its component with
+`scene_components_edit`. To see only the add fields, describe that tool
+with `rot_tools` and set `arguments.operation` to `add`. Verify the
+object with `scene_components_inspect`. To create a visible primitive,
+use `scene_create`. Its default mesh is a cube.
+
+In the editor, choose **Object → Create Empty**, then **Add Component**
+in the Inspector. Choose **Light** to add a Point Light.
+[Component reference](components.md)
 
 ## Make a first mechanic
 
