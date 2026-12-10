@@ -182,8 +182,7 @@ Foliage painting moved to [Paint foliage on terrain](terrain.md#paint-foliage-on
 Agents keep clear of each other: two that meet step round one another,
 and a group sent to one spot gathers round it, each reporting `arrived`
 when its place is taken. Untick **Avoid Other Agents** for one that should
-ignore the rest. The agent walks on the highest solid surface under it, so
-it cannot go under a roof or a bridge yet. Colliders that move during Play
+ignore the rest. Colliders that move during Play
 are not walls to it; give a moving door or crate a
 [Navigation Obstacle](#go-round-a-moving-door-or-crate). Open the
 [navigation sample](../../examples/content/navigation/patrol.scene.json)
@@ -200,6 +199,22 @@ obstacles when Play starts is not reflected until you press **Play**; in
 Play the lines show the ground agents have baked once one has asked for a
 path. With several agent sizes, each size gets its own outline.
 
+### Walk under roofs and across bridges
+
+An agent walks on every solid surface with at least 2 units of clear
+height above it, so it passes under a roof, an arch or a canopy and over a
+bridge while others walk beneath. A gap lower than 2 units, such as the
+space under a table, counts as solid. Join floors with ramps and stairs no
+steeper than the agent's **Slope Limit**; no link is needed. The height of
+a destination chooses the floor: `{4, 0, 6}` is the ground and `{4, 3, 6}`
+a deck 3 units up at the same place. Agents more than 2 units apart in
+height do not step round each other. **Walkable Ground** outlines each
+floor at its own height. Floors inside one Mesh collider count as one
+solid; give each floor its own collider. Open
+[Stacked Floors](../../examples/content/stacked-floors/README.md): one
+agent walks the path under the bridge while the other crosses it and
+climbs to the upper floor.
+
 ## Cross a gap
 
 1. Select an object and choose **Add Component → Navigation Link**.
@@ -207,7 +222,7 @@ path. With several agent sizes, each size gets its own outline.
 3. Set **Arc Height** in world units above the straight line between the banks. Enable **Bidirectional** to allow return trips.
 4. Give a Nav Agent a destination across the gap through Lua or an AI Controller. The agent walks to the start, crosses at its horizontal speed and resumes walking on landing. Pausing freezes the crossing. A stop or destination change requested during a crossing takes effect on landing.
 
-Try [Bridge Delivery](../../examples/content/bridge-delivery/README.md). Call the carrier across the broken bridge, then enable **Bidirectional** to send it back. A Navigation Link describes a fixed crossing between two points on the baked ground layer.
+Try [Bridge Delivery](../../examples/content/bridge-delivery/README.md). Call the carrier across the broken bridge, then enable **Bidirectional** to send it back. A Navigation Link describes a fixed crossing between two points on the baked ground; each end binds to the floor within 0.3 units of its height.
 
 ## Make ground slow or blocked
 

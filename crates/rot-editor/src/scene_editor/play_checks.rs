@@ -2290,6 +2290,17 @@ mod tests {
     }
 
     #[test]
+    fn stacked_floors_saved_check_passes_on_current_content() {
+        // Twenty seconds with no input: the walker is on the path under the
+        // bridge and the climber on the upper floor's marker.
+        saved_sample_check_passes(
+            "content/stacked-floors",
+            "Stacked Floors",
+            "stacked-floors.scene.json",
+        );
+    }
+
+    #[test]
     fn result_shows_the_starting_room_when_the_replay_did_not_cross() {
         let mut host = Host::default();
         host.receipts.push_back(json!({"operation_id":"1","report":{

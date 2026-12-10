@@ -1484,3 +1484,101 @@ fn curves_sample_platform_follows_its_lift_curve_and_replays_the_same() {
     assert!((at_seconds(6.0) - 2.0).abs() < 1e-4);
     assert_eq!(ride(), heights, "a second run is identical");
 }
+
+#[test]
+fn stacked_floors_sample_walks_under_the_bridge_crosses_it_and_climbs_to_the_upper_floor() {
+    let walk = || {
+        let mut run = play("stacked-floors", "stacked-floors.scene.json");
+        let (mut walker, mut climber) = (Vec::new(), Vec::new());
+        for _ in 0..ticks(20.0) {
+            run.step().unwrap();
+            walker.push(at(&run, "walker"));
+            climber.push(at(&run, "climber"));
+        }
+        (run, walker, climber)
+    };
+    let (run, walker, climber) = walk();
+    // README: the walker stays on the path under the bridge, at floor
+    // height, and goes back and forth.
+    assert!(
+        walker.iter().all(|p| p[1] == 0.6 && p[2] == 0.0),
+        "{walker:?}"
+    );
+    assert!(walker.iter().any(|p| p[0] > 4.5) && walker.iter().any(|p| p[0] < -7.0));
+    // The climber is on the deck in the middle of the bridge.
+    assert!(
+        climber
+            .iter()
+            .any(|p| p[0].abs() < 0.1 && p[2].abs() < 0.2 && (p[1] - 3.6).abs() < 1e-4),
+        "never on the deck"
+    );
+    // The two pass each other at the bridge, one above the other, and
+    // neither steps aside.
+    let passing = walker
+        .iter()
+        .zip(&climber)
+        .filter(|(w, c)| (w[0] - c[0]).hypot(w[2] - c[2]) < 0.8)
+        .count();
+    assert!(passing > 0, "they did not pass at the bridge");
+    assert!(climber[..ticks(6.0) as usize].iter().all(|p| p[0] == 0.0));
+    // It ends on the upper floor's marker.
+    let end = *climber.last().unwrap();
+    assert!(
+        (end[0] - 10.0).abs() < 0.15 && (end[1] - 3.6).abs() < 1e-4 && (end[2] - 8.0).abs() < 0.15,
+        "{end:?}"
+    );
+    let (_, again_walker, again_climber) = walk();
+    assert_eq!(
+        (again_walker, again_climber),
+        (walker, climber),
+        "a second run is identical"
+    );
+
+    // The saved Play Check passes on this scene.
+    let example =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/stacked-floors");
+    let case = rot_behavior::play_check::PlayCheck::decode(
+        &fs::read(example.join("stacked-floors.scene.play-check.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(case.frames.len() as u64, ticks(20.0));
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    let project = tempfile::Builder::new()
+        .prefix("stacked-floors-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    copy_dir(&example.join("Assets"), &project.path().join("Assets"));
+    let (assets, issues) = rot_assets::AssetStore::open_project(project.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let mut scene = ComponentScene::read_json(
+        fs::File::open(example.join("stacked-floors.scene.json")).unwrap(),
+    )
+    .unwrap();
+    let sources = scene
+        .script_asset_ids()
+        .into_iter()
+        .map(|id| {
+            let (info, text) = assets.verify_script(id).unwrap();
+            let file = ScriptFile {
+                asset_id: id.to_owned(),
+                path: info.source.clone(),
+                text: text.to_string(),
+            };
+            (id.to_owned(), file)
+        })
+        .collect();
+    scene.bake_script_assets(sources).unwrap();
+    drop(run);
+    let report = rot_behavior::play_check::run_component(
+        &scene,
+        &case,
+        case.identity.clone(),
+        &Default::default(),
+        Default::default(),
+    );
+    assert_eq!(
+        report.status,
+        rot_behavior::play_check::Status::Passed,
+        "{report:?}"
+    );
+}
