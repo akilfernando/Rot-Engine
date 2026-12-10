@@ -191,8 +191,10 @@ To try a gameplay iteration, open Level 1 of a disposable copy of Canopy
 Crossing. Ask your app to find the Player's Script, read its current jump
 height and raise it a little. Try the jump yourself, then tune the same
 property in the Inspector. The next request should use that latest value.
-The app can discover the component and Lua references with `rot_tools`.
-It can jump to a Lua reference section using the offset in the first reply.
+For the fields of one component, describe `topic:components` with
+`arguments.type` set to its wire type, such as `collider` or `light`.
+An unknown type returns the accepted wire names. For Lua, the first
+reference reply gives the offsets for its sections.
 [Canopy's player](../../examples/rot-platformer/Assets/player.lua)
 
 For new behavior, an MCP-only client can create a Visual Script, edit its

@@ -45,7 +45,7 @@ const INSTRUCTIONS: &str = concat!(
     "If the save outcome is unknown, inspect the receipt before taking further action. ",
     "Use rot_tools action list with arguments.query (for example prefab uses or game camera) to find commands. Describe any command with rot_tools. Call advertised matches directly and additional commands through rot_tools. List without arguments for all extras and reference topics. ",
     "Through rot_tools, use project_localization_inspect and project_localization_edit for translations, scene_animation_set for clips, and scene_timeline_shot_inspect for camera blends. ",
-    "Describe scene_components_edit for each edit's arguments, including paint_tiles. Describe topic:components for component fields such as Collider one_way. ",
+    "Describe scene_components_edit for each edit's arguments, including paint_tiles. Describe topic:components with arguments.type (e.g. collider) for one component's fields, defaults and bounds. ",
     "Describe topic:editor_context for shared state, topic:lua_api for the paged Lua guide with section offsets, or topic:visual_script for graphs. ",
     "If several editors are open, call project_list and project_connect first."
 );
