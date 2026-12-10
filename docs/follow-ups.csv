@@ -590,3 +590,7 @@ Inspector,not verified,Script layout tooltips shown only to a pointer hover in a
 Inspector,not verified,Script layout groups and conditions not tried by a human or with a real AI client; unit-rig events and one ui_drive run only,P5B-190,user,open
 Inspector,left out,A row whose show_if field is drawn below it shows or hides one frame after the change rather than in the same frame,P5B-190,small,open
 Scripting,left out,"Script layout: no display labels, notes, nested groups, and/or conditions, read-only fields, layouts for editor-script arguments or multi-selection",P5B-190,package,open
+Shaders,left out,"Node Preview samples one texture mip (64 px edge) at UV 0 to 1; material UV tiling, offset and per-pixel mip choice are not applied",P5B-191,small,open
+Shaders,left out,"Node Preview reads Base Color as the tint on every Output path; on Emission, Roughness, Metallic and Opacity paths the GPU base differs",P5B-191,small,open
+Shaders,not verified,"Node Preview decodes a slot texture by its own role (sRGB unless Data); only Data textures were compared with the GPU",P5B-191,small,open
+Shaders,not verified,No human walkthrough of Node Preview; only injected ui_drive input and in-process tests,P5B-191,user,open

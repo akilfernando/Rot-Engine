@@ -63,7 +63,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("scene_redo", "Redo the last undone scene change."),
     ("scene_group_create", "Create an empty group or group member_ids, preserving world poses in one Undo."),
     ("scene_reparent", "Reparent or reorder object_ids while preserving world poses and selection order."),
-    ("material_inspect", "List materials, authored graphs, texture sources, users and display settings. Pass graph_material_id to page nodes. pending_material summarizes an open human edit."),
+    ("material_inspect", "List materials, authored graphs, texture sources, users and display settings. Pass graph_material_id to page nodes, plus graph_node_id for one node's value range. pending_material summarizes an open human edit."),
     ("scene_material_set", "Set a shared material, its material_graph or WGSL. assign_object_id assigns a new material. component_id selects an exact Mesh Renderer."),
     ("scene_material_assign", "Assign or clear a material on an object or specific Mesh Renderer component_id."),
     ("scene_light_probe_bake", "Bake a Light Probe's diffuse room light into the scene, or every enabled Light Probe when object_id and component_id are left out. One Undo."),
