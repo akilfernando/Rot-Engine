@@ -260,6 +260,60 @@ file, and `project_animation_clip_edit` replaces a clip's content as one
 Undo step, guarded by the digest the inspect returned. It adds a player
 with `scene_components_edit` and the type `animation_player`.
 
+## Use one sequence in several scenes
+
+A **Timeline file** holds a sequence once, for any number of scenes, as a
+Timeline Asset does in Unity or a Level Sequence in Unreal. Where a
+Timeline names an object, the file names a **slot** such as "Door", and
+each scene's Timeline binds the slot to one of its own objects. Open
+`examples/content/timeline-files` as a project: the yard binds Door to its
+Gate and the dock binds it to its Hatch, and both play
+`Assets/Gate.timeline.json`.
+
+1. Key a Timeline as usual, then choose **Save as Timeline File** on its
+   card. The tracks and lists go into `Assets/<object name>.timeline.json`
+   with a slot for each object they name, called after it, and the
+   Timeline switches to play the file with each slot bound to that object.
+   **Edit → Undo** reverses both and removes the file.
+2. In another scene, add a **Timeline** and pick the file under **Timeline
+   File** in the Inspector. A row for each slot appears under **Slots**;
+   pick the object in this scene that the slot drives. **Duration** comes
+   from the file; **Speed**, **Play On Start** and **Loop** stay on each
+   Timeline.
+3. Choose **Play**. Changing the file changes every scene that plays it.
+
+How a slot is played:
+
+- A track moves the bound object through the file's keys. Keys are poses
+  in the scene, as on any Timeline, so an object bound in another scene
+  moves to the same places.
+- A sound, camera cut or **Animations** entry uses the first Audio Source,
+  Camera or Animator on the bound object. A property track keys the first
+  component of its kind there, such as the first Light.
+- A slot bound to nothing, or to an object without that component, is
+  skipped with one warning in the Console.
+- A slot with an activation cannot be bound to the Timeline's own object
+  or a parent of it; the Inspector leaves those out.
+- Deleting a bound object clears its slot; **Undo** binds it again.
+
+**Window → Timeline** and **Preview** show the file as this scene binds
+it and scrub it, but the pane does not yet edit a file's keys: the pane
+says so. To change them, edit the file through an AI app or in a text
+editor, or switch the Timeline back to its own lists. **Find Uses** on the
+file in **Assets** lists the scenes and prefabs that play it, and renaming
+or moving it keeps them.
+
+An AI app reaches files through `rot_tools`:
+`project_timeline_inspect` lists files with their slots or reads one,
+`project_timeline_create` writes a new file, and `project_timeline_edit`
+replaces one's content as one Undo step, guarded by the digest the inspect
+returned. It plays a file by setting a Timeline's `sequence` to the file's
+ID and its `bindings` (slot name to object ID) with
+`scene_components_edit`.
+
+A scene that uses `sequence` or `bindings` cannot be opened by an editor
+from before Timeline files: that editor refuses fields it does not know.
+
 ## Limits
 
 - Property tracks key numbers, whole numbers, toggles and colours of the
@@ -273,8 +327,10 @@ with `scene_components_edit` and the type `animation_player`.
   Animator states.
 - An **Animations** entry needs an **Animator** with a state machine; a clip
   without a state cannot be placed.
-- An event carries a name and at most one number or text. A sequence
-  lives in its scene's Timeline component; an Animation Clip is the
-  reusable form for one object's keys.
+- An event carries a name and at most one number or text. An Animation
+  Clip is the reusable form for one object's keys; a Timeline file for a
+  whole sequence.
+- The pane and **Record** do not edit a Timeline file's keys yet. A slot
+  binds one object, and uses its first sound, camera or Animator.
 - **Record** keys object transforms only; it does not key property
   tracks or make new tracks.

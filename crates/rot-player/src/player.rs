@@ -63,6 +63,8 @@ mod scene_load;
 #[cfg(test)]
 mod sprite_sample_tests;
 #[cfg(test)]
+mod timeline_files_sample_tests;
+#[cfg(test)]
 mod timeline_sample_tests;
 #[cfg(test)]
 mod two_players_sample_tests;

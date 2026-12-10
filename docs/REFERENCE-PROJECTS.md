@@ -61,6 +61,7 @@ had none before.
 | `content/sprites` | `sheet_sample_plays_its_runner_and_keeps_the_frame_over_the_disc` | Overlap scene: `the_sprites_sample_draws_two_blended_sprites_with_the_disc_in_front` (`rot-scene`) |
 | `content/terrain` | `terrain_sample_holds_a_ball_and_a_walking_agent_on_its_hills`; `terrain_sample_buoy_rises_and_falls_on_the_pond_waves` | |
 | `content/timeline` | `timeline_sample_raises_its_lift_and_door_and_carries_the_ball` | Editor Timeline tests (`rot-editor`) |
+| `content/timeline-files` | `timeline_files_sample_two_scenes_bind_one_file_and_both_move` (bakes the file itself; allows a 1e-4 pose difference) | Play Check: `a_play_check_on_a_scene_that_binds_a_timeline_file_passes`; editor file tests in `component_timeline_file_tests.rs` (`rot-editor`). Light and camera cuts: manual |
 | `content/two-bone-ik` | ★ `two_bone_ik_sample_keeps_the_hand_on_the_swinging_lever` | Runtime: `two_bone_ik_tests.rs` (`rot-behavior`). Skinned appearance: manual |
 | `content/two-players` | `two_players_sample_moves_each_player_with_its_own_pad_and_replays_the_same`, `two_players_sample_reads_two_pads_from_one_native_frame` | Saved Play Check: `two_players_saved_check_passes_on_current_content` (`rot-editor`). Slots: `pads_tests.rs` (`rot-scene`), `lua_gamepad_tests.rs` (`rot-behavior`). Two real pads: manual |
 | `content/vehicle` | ★ `vehicle_sample_buggy_drives_over_the_bumps_and_ramp_to_the_finish` | Runtime: `vehicle_tests.rs` (`rot-behavior`). Wheel look and keys/gamepad feel: manual |

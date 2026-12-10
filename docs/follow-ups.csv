@@ -586,3 +586,10 @@ Post-processing,flaw,"Over MCP an unknown camera post_processing choice is refus
 Visual scripting,not verified,"Tab reach was not walked on the Visual Script Functions section; the tab-reach test uses a file without functions",P5B-189,small,open
 AI workflow,flaw,Three Lua reference requests were refused before the Basalt crossing got a valid page. Compare a section selector.,P5B-AI-BASALT-RELEASE,small,open
 AI workflow,not verified,The native Build trial used the Build Folder field. The Linux portal chooser is unverified.,P5B-AI-BASALT-RELEASE,small,open
+Timeline and cinematics,left out,The Timeline pane and Record do not edit a Timeline file's keys; the file is changed through MCP or by hand (P5B-192 Not now),P5B-192,package,open
+Timeline and cinematics,left out,"A slot uses the first Audio Source, Camera or Animator on its object; Save as Timeline File rebinds a second one to the first",P5B-192,small,open
+Timeline and cinematics,left out,Save as Timeline File has no MCP route of its own; an AI app creates the file and sets sequence and bindings in two Undo steps,P5B-192,small,open
+Timeline and cinematics,not verified,"A kept object (Keep Across Scenes) whose Timeline plays a file was not tried across a scene load; the next scene may lack the file",P5B-192,small,open
+Timeline and cinematics,not verified,What Undo shows when two open documents write the same Timeline file and the byte guard refuses stale bytes,P5B-192,small,open
+Timeline and cinematics,not verified,A Timeline file changed on disk during Play does not reach the running game until Play restarts; not tested,P5B-192,small,open
+Timeline and cinematics,left out,Assets has no Create menu item for an empty Timeline file; files come from Save as Timeline File or MCP,P5B-192,small,open
