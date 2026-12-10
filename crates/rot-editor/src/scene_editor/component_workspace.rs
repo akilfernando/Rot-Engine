@@ -5440,6 +5440,9 @@ impl ComponentWorkspace {
         if interrupted || self.runtime.in_play_mode() || escape_pressed {
             self.transform_tool.cancel();
         }
+        if blocked || asset_dialog || self.runtime.in_play_mode() || escape_pressed {
+            self.transform_tool.cancel_surface();
+        }
         if interrupted || (self.runtime.in_play_mode() && !self.edit_scene_during_play) {
             if let Some(scrub) = self.inspector_scrub.take() {
                 self.rebuild_draft();

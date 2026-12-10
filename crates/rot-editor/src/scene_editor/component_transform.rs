@@ -239,7 +239,9 @@ impl TransformTool {
     pub fn cancel(&mut self) {
         self.surface_armed = false;
         self.surface_drag = None;
-        if self.vertex_armed || self.vertex.drag.is_some() {
+        // An idle armed vertex mode survives an unfocused frame or a scene
+        // refresh; a vertex drag ends and disarms it.
+        if self.vertex.drag.is_some() {
             self.vertex_armed = false;
             self.vertex = Default::default();
         }

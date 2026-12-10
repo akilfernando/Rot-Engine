@@ -325,7 +325,7 @@ fn in_2d_the_move_keeps_each_objects_depth() {
 #[test]
 fn escape_a_miss_and_lost_focus_leave_the_scene_unchanged() {
     let dir = tempfile::tempdir().unwrap();
-    for failure in ["miss", "escape", "focus"] {
+    for failure in ["miss", "escape", "focus", "interrupted"] {
         let mut editor = editor(&dir, &["moving"]);
         let original = editor.session.scene().clone();
         let ctx = egui::Context::default();
@@ -376,6 +376,9 @@ fn escape_a_miss_and_lost_focus_leave_the_scene_unchanged() {
             "focus" => {
                 frame(&ctx, &mut editor, vec![egui::Event::WindowFocused(false)]);
             }
+            // The editor cancels transforms when a frame is interrupted
+            // (an unfocused window, Play, a dialog): it ends the drag.
+            "interrupted" => editor.transform_tool.cancel(),
             _ => unreachable!(),
         }
         frame(
@@ -402,6 +405,9 @@ fn away_from_a_vertex_or_unarmed_the_pointer_is_left_to_the_gizmo_and_box_select
     let mut editor = editor(&dir, &["moving"]);
     let ctx = egui::Context::default();
     let empty = egui::pos2(780., 20.);
+    // An idle armed mode survives the editor's per-frame cancel.
+    editor.transform_tool.cancel();
+    assert!(editor.transform_tool.vertex_armed);
     assert!(!frame(
         &ctx,
         &mut editor,
