@@ -93,6 +93,31 @@ Duplicate the walker and its posts together and the copy's list names the
 copied posts. If you change `stops` to another kind in the script, the
 saved list stays under **Unused** until you remove it.
 
+## Shape motion with a curve
+
+Open `examples/content/curves/lift.scene.json` and press **Play**. The
+platform rises, waits at the ledge and drops, over and over. Its height
+comes from a curve, like Unity's `AnimationCurve` field or a float curve in
+Unreal.
+
+1. A table with a `curve` key declares one: `fade = { curve = "ease_out" }`
+   starts from a preset (`linear`, `ease_in`, `ease_out`, `ease_in_out` or
+   `constant`), and `lift = { curve = { { 0, 0, "smooth" }, { 1.5, 2 } } }`
+   lists keys of a time, a value and an optional ease.
+2. Select **Platform**. The `lift` row shows the curve's shape; click it to
+   open the curve editor under the row. Drag a key to move it (each drag is
+   one Undo step, and **Escape** during the drag puts it back),
+   double-click the box or click **Add Key** to add one, and **Delete Key**
+   to remove the chosen key. **Key Time**, **Key Value** and **Ease** edit
+   the chosen key, and **Preset** replaces the whole curve.
+3. In Lua, `properties.lift:evaluate(t)` gives the value at time `t`, and
+   `properties.lift.duration` is the last key's time. Before the first key
+   and after the last the curve holds the end values.
+
+An AI app sets the keys with the `set_script_curve` operation of
+`scene_components_edit`. The full rules are in
+[Curves](../LUA-API.md#curves).
+
 ## Complete Lua in your code editor
 
 Choose **Assets → Create → Lua Completion Files**. Rot writes
