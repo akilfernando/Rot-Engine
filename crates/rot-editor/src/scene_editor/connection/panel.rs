@@ -34,8 +34,11 @@ impl Host {
                 provider,
                 prompt,
                 asset,
+                model,
             }) if component.agent_panel_visible() => {
-                if let Err(error) = self.start_panel_turn(ctx, provider, prompt, asset.as_ref()) {
+                if let Err(error) =
+                    self.start_panel_turn(ctx, provider, prompt, asset.as_ref(), model)
+                {
                     self.editor
                         .component
                         .as_mut()
@@ -81,6 +84,7 @@ impl Host {
         provider: Provider,
         prompt: String,
         asset: Option<&AssetAttachment>,
+        model: Option<String>,
     ) -> Result<(), String> {
         let component = self.editor.component.as_ref().unwrap();
         if !component.ai_listening_allowed() {
@@ -139,6 +143,7 @@ impl Host {
             .ok_or_else(|| "Wait for the previous Agent turn to disconnect.".to_owned())?;
         let config = TurnConfig {
             provider,
+            model,
             executable,
             mcp,
             // Keep provider project configuration and instructions out of the turn.
@@ -207,6 +212,7 @@ mod tests {
                 Provider::Codex,
                 "Use the attached asset".into(),
                 Some(&attachment),
+                None,
             ),
             Err(Text::AgentAssetChanged.plain().into())
         );
@@ -215,6 +221,7 @@ mod tests {
                 &egui::Context::default(),
                 Provider::Codex,
                 "Send without any asset".into(),
+                None,
                 None,
             ),
             Err(Text::AgentAssetChanged.plain().into())
@@ -239,7 +246,8 @@ mod tests {
                 &egui::Context::default(),
                 Provider::Codex,
                 "Test".into(),
-                None
+                None,
+                None,
             ),
             Err("Choose Start Listening in AI Connection first.".into())
         );

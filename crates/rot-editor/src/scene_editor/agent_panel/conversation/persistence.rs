@@ -425,6 +425,7 @@ mod tests {
             provider: Some(Provider::ClaudeCode),
             draft: "What about the Sliding Gate?".into(),
             asset_attachment: None,
+            model_overrides: Default::default(),
             recent: VecDeque::from([super::super::SavedTurn {
                 provider: Provider::Codex,
                 prompt: "Find the lift".into(),
