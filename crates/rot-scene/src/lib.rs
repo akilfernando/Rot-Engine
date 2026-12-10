@@ -109,6 +109,7 @@ pub mod timeline;
 pub mod timeline_preview;
 pub mod timeline_property;
 pub mod timeline_record;
+pub mod timeline_sequence;
 pub mod two_bone_ik;
 pub mod vehicle;
 pub mod water;

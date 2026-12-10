@@ -3653,6 +3653,55 @@ mod tests {
     }
 
     #[test]
+    fn deleting_a_bound_object_clears_its_timeline_binding_in_one_step() {
+        use crate::component_scene::ComponentInstance;
+        use crate::timeline::Timeline;
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let template = scene.objects[0].clone();
+        let director = ComponentInstance {
+            id: "director-timeline".into(),
+            enabled: true,
+            kind: Component::Timeline(Timeline {
+                sequence: "timeline-gate".into(),
+                bindings: [("Door", "gate"), ("Lamp", "lamp")]
+                    .into_iter()
+                    .map(|(slot, object)| (slot.to_owned(), object.to_owned()))
+                    .collect(),
+                ..Timeline::default()
+            }),
+        };
+        scene.objects = [
+            ("director", vec![director]),
+            ("gate", Vec::new()),
+            ("lamp", Vec::new()),
+        ]
+        .into_iter()
+        .map(|(id, components)| ObjectNode {
+            id: id.into(),
+            name: id.into(),
+            parent: None,
+            transform: Transform::default(),
+            components,
+            ..template.clone()
+        })
+        .collect();
+        scene.gameplay_camera = None;
+        let mut session = ComponentSession::new(scene.clone()).unwrap();
+        session.remove_subtrees(0, &["gate"]).unwrap();
+        let Component::Timeline(left) = &session.scene().objects[0].components[0].kind else {
+            panic!("the Director keeps its Timeline");
+        };
+        assert_eq!(
+            left.bindings.keys().collect::<Vec<_>>(),
+            ["Lamp"],
+            "the slot bound to the deleted object is cleared"
+        );
+        assert_eq!(left.sequence, "timeline-gate");
+        session.undo(1).unwrap();
+        assert_eq!(session.scene(), &scene, "one Undo restores the binding");
+    }
+
+    #[test]
     fn guarded_session_saves_reopens_and_restores_savepoint() {
         let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
         let mut session = ComponentSession::new(scene).unwrap();

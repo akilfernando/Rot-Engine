@@ -31,6 +31,7 @@ pub(super) fn empty_component_scene(id: &str) -> ComponentScene {
         script_files: BTreeMap::new(),
         script_modules: BTreeMap::new(),
         animation_clips: BTreeMap::new(),
+        timeline_sequences: BTreeMap::new(),
         actions: BTreeMap::new(),
         hud: Default::default(),
         gameplay_camera: None,

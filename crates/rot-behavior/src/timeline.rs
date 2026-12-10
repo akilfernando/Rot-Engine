@@ -224,12 +224,13 @@ pub(crate) struct TimelineState {
 /// value.
 pub(crate) type FiredEvent = (usize, String, Option<TimelineEventValue>);
 
-/// An Animation Player's clip resolved for its object: the Timeline that
-/// plays it and the numbers of the pose it writes.
+/// An Animation Player's clip resolved for its object, or a Timeline file
+/// bound to the scene: the Timeline that plays it and, for a clip, the
+/// numbers of the pose it writes.
 #[derive(Debug)]
 struct PlayerClip {
     timeline: Timeline,
-    mask: ChannelMask,
+    mask: Option<ChannelMask>,
 }
 
 /// A Timeline component, or an Animation Player, as the runtime addresses
@@ -241,7 +242,8 @@ struct Slot {
     component: usize,
     /// Property tracks Play can follow; empty for most Timelines.
     properties: Vec<PropertySlot>,
-    /// For an Animation Player, its clip.
+    /// For an Animation Player, its clip; for a Timeline file, the file
+    /// bound to the scene.
     clip: Option<Arc<PlayerClip>>,
 }
 
@@ -304,7 +306,25 @@ impl TimelineRuntime {
         for (owner, object) in scene.objects.iter().enumerate() {
             for (component, instance) in object.components.iter().enumerate() {
                 let (authored, clip) = match &instance.kind {
-                    Component::Timeline(timeline) => (Some(timeline), None),
+                    Component::Timeline(timeline) if timeline.sequence.is_empty() => {
+                        (Some(timeline), None)
+                    }
+                    Component::Timeline(timeline) => {
+                        let resolved = rot_scene::timeline_sequence::resolve_timeline(
+                            timeline,
+                            &scene.timeline_sequences,
+                            &scene.objects,
+                            &object.id,
+                        );
+                        self.unlogged.extend(resolved.warnings);
+                        (
+                            None,
+                            Some(Arc::new(PlayerClip {
+                                timeline: resolved.timeline,
+                                mask: None,
+                            })),
+                        )
+                    }
                     Component::AnimationPlayer(player) if !player.clip.is_empty() => {
                         let Some(clip) = scene.animation_clips.get(&player.clip) else {
                             self.unlogged.push(format!(
@@ -319,7 +339,7 @@ impl TimelineRuntime {
                             None,
                             Some(Arc::new(PlayerClip {
                                 timeline: resolved.timeline,
-                                mask: resolved.mask,
+                                mask: Some(resolved.mask),
                             })),
                         )
                     }
@@ -458,8 +478,8 @@ impl TimelineRuntime {
                 let current = &staged.as_deref().unwrap_or(committed)[target];
                 // A clip writes only the numbers it changes, so a script may
                 // move the others.
-                let pose = match &slot.clip {
-                    Some(clip) => apply_mask(current, &pose, &clip.mask),
+                let pose = match slot.clip.as_ref().and_then(|clip| clip.mask.as_ref()) {
+                    Some(mask) => apply_mask(current, &pose, mask),
                     None => pose,
                 };
                 if !same_transform(current, &pose) {

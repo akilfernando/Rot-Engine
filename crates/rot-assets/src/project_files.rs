@@ -23,8 +23,9 @@ mod materials;
 #[path = "project_prefabs.rs"]
 mod prefabs;
 pub use clips::{
-    publish_project_animation_clip, AnimationClipFile, ANIMATION_CLIP_EXTENSION,
-    MAX_ANIMATION_CLIP_BYTES,
+    publish_project_animation_clip, publish_project_timeline_file, AnimationClipFile, TimelineFile,
+    ANIMATION_CLIP_EXTENSION, MAX_ANIMATION_CLIP_BYTES, MAX_TIMELINE_FILE_BYTES,
+    TIMELINE_FILE_EXTENSION,
 };
 pub use materials::{
     publish_project_material, verify_project_material, MaterialFile, MATERIAL_EXTENSION,
@@ -193,6 +194,9 @@ fn project_source_limit(source: &str) -> Option<usize> {
     }
     if source.ends_with(ANIMATION_CLIP_EXTENSION) {
         return Some(MAX_ANIMATION_CLIP_BYTES);
+    }
+    if source.ends_with(TIMELINE_FILE_EXTENSION) {
+        return Some(MAX_TIMELINE_FILE_BYTES);
     }
     match Importer::from_path(source)? {
         Importer::Asset(kind) => Some(kind.source_limit(source)),
@@ -1486,6 +1490,7 @@ impl AssetStore {
                             || stem.ends_with(".prefab")
                             || stem.ends_with(materials::MATERIAL_EXTENSION)
                             || stem.ends_with(ANIMATION_CLIP_EXTENSION)
+                            || stem.ends_with(TIMELINE_FILE_EXTENSION)
                     })
                 {
                     if let Ok(entries) = load_metadata(&other) {

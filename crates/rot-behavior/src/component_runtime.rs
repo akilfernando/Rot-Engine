@@ -1266,6 +1266,7 @@ impl LiveComponentPatch {
             || before.script_files != after.script_files
             || before.script_modules != after.script_modules
             || before.animation_clips != after.animation_clips
+            || before.timeline_sequences != after.timeline_sequences
             || before.runtime_prefabs != after.runtime_prefabs
             || before.objects.len() != after.objects.len()
         {
@@ -6256,6 +6257,7 @@ mod tests {
             script_files: BTreeMap::new(),
             script_modules: BTreeMap::new(),
             animation_clips: BTreeMap::new(),
+            timeline_sequences: BTreeMap::new(),
             actions: BTreeMap::new(),
             hud: Default::default(),
             gameplay_camera: None,

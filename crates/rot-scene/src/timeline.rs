@@ -308,6 +308,14 @@ pub struct Timeline {
     /// without them saves as it did before they existed.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub property_tracks: Vec<crate::timeline_property::TimelinePropertyTrack>,
+    /// The asset ID of a Timeline file this plays in place of its own
+    /// lists; empty for none. Not written when empty.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub sequence: String,
+    /// For a Timeline file: the object ID each named slot drives. Not
+    /// written when empty.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub bindings: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for Timeline {
@@ -324,6 +332,8 @@ impl Default for Timeline {
             camera_cuts: Vec::new(),
             animations: Vec::new(),
             property_tracks: Vec::new(),
+            sequence: String::new(),
+            bindings: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -347,13 +357,14 @@ impl Timeline {
     }
 
     /// Every object ID the Timeline names: its tracks', activations' and
-    /// property tracks' targets.
+    /// property tracks' targets, and the objects its slots are bound to.
     pub fn object_ids(&self) -> impl Iterator<Item = &String> {
         self.tracks
             .iter()
             .map(|track| &track.target)
             .chain(self.activations.iter().map(|range| &range.target))
             .chain(self.property_tracks.iter().map(|track| &track.target))
+            .chain(self.bindings.values())
     }
 
     /// Every component ID the Timeline names: its audio sources, cameras,
@@ -378,6 +389,7 @@ impl Timeline {
                     .iter_mut()
                     .map(|track| &mut track.target),
             )
+            .chain(self.bindings.values_mut())
     }
 
     /// The component IDs of [`Self::component_ids`], to rewrite.
@@ -408,8 +420,10 @@ impl Timeline {
             self.camera_cuts.len(),
             self.animations.len(),
             self.property_tracks.len(),
+            self.bindings.len(),
         );
         self.tracks.retain(|track| !object_gone(&track.target));
+        self.bindings.retain(|_, object| !object_gone(object));
         self.property_tracks
             .retain(|track| !object_gone(&track.target) && !component_gone(&track.component));
         self.activations.retain(|range| !object_gone(&range.target));
@@ -425,6 +439,7 @@ impl Timeline {
                 self.camera_cuts.len(),
                 self.animations.len(),
                 self.property_tracks.len(),
+                self.bindings.len(),
             )
     }
 
@@ -452,6 +467,7 @@ impl Timeline {
                 .property_tracks
                 .iter()
                 .any(|track| object_gone(&track.target) || component_gone(&track.component))
+            || self.bindings.values().any(|object| object_gone(object))
     }
 
     /// Check every field against the scene around the Timeline.
@@ -658,6 +674,42 @@ impl Timeline {
         }
         crate::timeline_property::validate_tracks(&self.property_tracks, self.duration)
             .map_err(invalid)?;
+        self.validate_file_fields(scene).map_err(invalid)
+    }
+
+    /// Whether the Timeline holds tracks or entries of its own.
+    pub fn has_own_lists(&self) -> bool {
+        !(self.tracks.is_empty()
+            && self.events.is_empty()
+            && self.activations.is_empty()
+            && self.audio.is_empty()
+            && self.camera_cuts.is_empty()
+            && self.animations.is_empty()
+            && self.property_tracks.is_empty())
+    }
+
+    fn validate_file_fields(&self, scene: &impl TimelineScene) -> Result<(), String> {
+        if !self.sequence.is_empty() {
+            crate::validate_id(&self.sequence)
+                .map_err(|_| "sequence must be a Timeline file's asset ID".to_owned())?;
+            if self.has_own_lists() {
+                return Err(
+                    "plays a Timeline file, so it holds no tracks or entries of its own".into(),
+                );
+            }
+        }
+        if self.bindings.len() > crate::timeline_sequence::MAX_TIMELINE_SLOTS {
+            return Err(format!(
+                "has more than {} bindings",
+                crate::timeline_sequence::MAX_TIMELINE_SLOTS
+            ));
+        }
+        for (slot, object) in &self.bindings {
+            crate::timeline_sequence::validate_slot(slot)?;
+            if !scene.object_exists(object) {
+                return Err(format!("binds slot {slot:?} to missing object {object:?}"));
+            }
+        }
         Ok(())
     }
 }
