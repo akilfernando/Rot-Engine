@@ -653,8 +653,7 @@ fn plain_field(
         PropertyValue::SensorRef(_) => {}
         PropertyValue::TextList(entries) => list_field(ui, name, entries),
         PropertyValue::NumberList(entries) => number_list_field(ui, name, entries),
-        // The Inspector's curve editor comes in the next step.
-        PropertyValue::Curve(_) => {}
+        PropertyValue::Curve(curve) => super::script_curve_field::curve_field(ui, name, curve),
         PropertyValue::ObjectList(_)
         | PropertyValue::AssetList(_)
         | PropertyValue::PrefabList(_)

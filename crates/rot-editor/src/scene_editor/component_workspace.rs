@@ -204,6 +204,9 @@ pub(super) mod component_property;
 #[path = "component_declared_properties.rs"]
 pub(super) mod component_declared_properties;
 
+#[path = "script_curve_field.rs"]
+pub(super) mod script_curve_field;
+
 #[path = "component_sound.rs"]
 pub(super) mod component_sound;
 
@@ -323,6 +326,9 @@ mod nav_obstacle_mcp_tests;
 #[cfg(test)]
 #[path = "post_volume_mcp_tests.rs"]
 mod post_volume_mcp_tests;
+#[cfg(test)]
+#[path = "script_curve_tests.rs"]
+mod script_curve_tests;
 #[cfg(test)]
 #[path = "script_hint_tests.rs"]
 mod script_hint_tests;
