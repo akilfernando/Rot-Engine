@@ -181,7 +181,11 @@ ID contains `door`. [Find objects by type or tag](scene.md#find-objects-by-type-
 
 The app can search Rot's command catalog with
 `rot_tools` and `{"action":"list","arguments":{"query":"prefab uses"}}`.
-It gets a short list and the call route for each match.
+It gets a short list and the call route for each match. Describe a command
+by name to see its detailed inputs, for example
+`{"action":"describe","name":"scene_group_create"}`. This lookup is
+available before project approval. Call commands marked
+`"advertised": true` directly.
 
 To try a gameplay iteration, open Level 1 of a disposable copy of Canopy
 Crossing. Ask your app to find the Player's Script, read its current jump

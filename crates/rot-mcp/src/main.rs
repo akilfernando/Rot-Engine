@@ -43,7 +43,7 @@ const INSTRUCTIONS: &str = concat!(
     "After a stale edit, reread the affected state. viewport_screenshot shows the result. ",
     "Use scene_persistence_inspect for scene_save guards. v23 saves the active scene in place. ",
     "If the save outcome is unknown, inspect the receipt before taking further action. ",
-    "Use rot_tools action list with arguments.query (for example prefab uses or game camera) to find commands. Call advertised matches directly. Describe and call other matches through rot_tools. List without arguments for all extras and reference topics. ",
+    "Use rot_tools action list with arguments.query (for example prefab uses or game camera) to find commands. Describe any command with rot_tools. Call advertised matches directly and additional commands through rot_tools. List without arguments for all extras and reference topics. ",
     "Through rot_tools, use project_localization_inspect and project_localization_edit for translations, scene_animation_set for clips, and scene_timeline_shot_inspect for camera blends. ",
     "Describe scene_components_edit for each edit's arguments, including paint_tiles. Describe topic:components for component fields such as Collider one_way. ",
     "Describe topic:editor_context for shared state, topic:lua_api for the paged Lua guide with section offsets, or topic:visual_script for graphs. ",
