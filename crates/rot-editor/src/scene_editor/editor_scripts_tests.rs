@@ -354,6 +354,33 @@ fn the_folder_lists_lua_files_by_name_and_reports_what_it_skips() {
 }
 
 #[test]
+fn an_editor_script_with_a_curve_argument_is_skipped_with_a_plain_warning() {
+    let (_folder, mut editor) = project(&[
+        (
+            "shape.lua",
+            r#"return { name = "Shape", arguments = { fall = { curve = "ease_in" } }, run = function() end }"#,
+        ),
+        (
+            "ok.lua",
+            r#"return { name = "Fine", run = function() end }"#,
+        ),
+    ]);
+    editor.reload_editor_scripts();
+    assert_eq!(editor.editor_scripts.names(), ["Fine"]);
+    let warning = editor
+        .console
+        .entries()
+        .filter(|entry| entry.level == Level::Warning)
+        .map(|entry| entry.text.as_str())
+        .find(|text| text.starts_with("Editor/shape.lua was not loaded."))
+        .expect("a warning for the file");
+    assert!(
+        warning.contains("argument \"fall\" is a curve; editor script arguments cannot be curves"),
+        "{warning}"
+    );
+}
+
+#[test]
 fn a_project_without_an_editor_folder_lists_nothing() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("scene.scene.json");

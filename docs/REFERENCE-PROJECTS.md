@@ -30,6 +30,7 @@ had none before.
 | `content/button-counter` | `button_counter_sample_counts_three_presses_opens_the_door_and_carries_the_count` | Button events, loops and calculations: `visual_script_flow_tests.rs` (`rot-behavior`); editor menus: `component_visual_script_tests.rs` (`rot-editor`) |
 | `content/camera-tools` | `camera_tools_sample_click_label_turret_and_shake_replay_the_same` | |
 | `content/canvas-design` | ★ `canvas_design_sample_confirm_button_says_confirmed` | Canvas editing: `component_canvas_design_tests.rs` (`rot-editor`) |
+| `content/curves` | `curves_sample_platform_follows_its_lift_curve_and_replays_the_same` | Curve evaluation and refusals: `curve.rs` tests (`rot-scene`), `script_curve_tests.rs` (`rot-behavior`). The curve editor and MCP: `script_curve_tests.rs` (`rot-editor`) |
 | `content/chase-camera` | `chase_camera_course_clears_the_wall_recovers_at_fixed_rate_and_turns` (`rot-behavior`) | Player Look: `chase_camera_player_look_mouse_and_stick_turn_the_same_at_any_render_rate` (`rot-behavior`). Cursor lock and a real mouse: manual |
 | `content/debug-draw` | `debug_draw_sample_draws_the_ray_and_its_hit_point_only_when_asked` | Lines through geometry: GPU `debug_lines_depth_gpu_probe` (`rot-render`); calls, cap and replay: `debug_draw_tests.rs` (`rot-behavior`). Labels on screen: manual |
 | `content/decals` | `decals_sample_draws_its_arrows_and_scorch_with_their_textures` | |

@@ -4505,6 +4505,40 @@ mod refusal_tests {
     }
 
     #[test]
+    fn a_script_curve_is_checked_before_it_reaches_the_editor() {
+        let edit = |value: Value| {
+            json!({"expected_session_token":"owner", "expected_revision":"2",
+                "edits":[{"operation":"set_script_curve", "object_id":"pad",
+                    "component_id":"pad-script", "name":"lift", "value":value}]})
+        };
+        for good in [
+            json!({"keys":[{"time":0,"value":0,"ease":"ease_out"},{"time":1,"value":2}]}),
+            json!(null),
+        ] {
+            assert!(
+                valid_arguments("scene_components_edit", &edit(good.clone())),
+                "{good}"
+            );
+        }
+        let over: Vec<Value> = (0..65).map(|i| json!({"time":i,"value":0})).collect();
+        for bad in [
+            json!({ "keys": over }),
+            json!({"keys":[]}),
+            json!({"keys":[{"time":1,"value":0},{"time":0,"value":0}]}),
+            json!({"keys":[{"time":0,"value":0},{"time":0,"value":1}]}),
+            json!({"keys":[{"time":0,"value":0,"ease":"bounce"}]}),
+            json!({"keys":[{"time":0,"value":0,"tangent":1}]}),
+            json!([[0, 0]]),
+            json!(1),
+        ] {
+            assert!(
+                !valid_arguments("scene_components_edit", &edit(bad.clone())),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
     fn a_refusal_names_the_wrong_or_missing_key() {
         let system = json!({"id":"sparks", "enabled":true, "type":"particle_system",
             "collision":{"bounce":0.33}});
@@ -4547,8 +4581,8 @@ mod refusal_tests {
              add, replace, stamp_foliage, paint_tiles, remove, aim_spot_at_object, \
              aim_directional_at_object, create_and_bind_box_sensor, fit_box_to_mesh, \
              fit_capsule_to_mesh, fit_sphere_to_mesh, set_script_number, set_script_bool, \
-             set_script_vec3, set_script_text, set_script_text_list, set_script_reference, \
-             set_tags, set_layer, set_enabled."
+             set_script_vec3, set_script_text, set_script_text_list, set_script_curve, \
+             set_script_reference, set_tags, set_layer, set_enabled."
         );
         let mut extra = edits(json!([{"operation":"remove", "object_id":"e", "component_id":"c"}]));
         extra["dry_run"] = json!(true);

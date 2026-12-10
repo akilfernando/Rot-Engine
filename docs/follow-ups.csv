@@ -565,3 +565,8 @@ Scenes and game flow,flaw,"With activate = false, destroying the only script tha
 Scenes and game flow,left out,"The editor shows nothing for a pending async scene load: no Console line or Play Values entry until the switch",P5B-185,small,open
 Scenes and game flow,flaw,"The Loading Screen sample's Game view background is grey in editor Play, not the scene's authored dark colour; not looked into",P5B-185,small,open
 Scenes and game flow,not verified,"A click on the Loading Screen sample's Continue button could not be injected in the hidden test window; the switch was driven by the continue action",P5B-185,small,open
+Inspector,not verified,"Curve editor not tried by a human or with a real AI client; unit-rig injected events, MCP command tests and one ui_drive drag only",P5B-186,small,open
+Inspector,flaw,"Curve editor box: the first and last key times drawn at the bottom corners sit under the end keys and are hard to read",P5B-186,small,open
+Inspector,left out,"Curve editor has no zoom, pan, tangents, multi-key selection or copy and paste of a curve; the box always frames all keys",P5B-186,package,open
+Scripting,left out,"Curves only as Script properties: not in particles, the Timeline, Visual Script values or editor script arguments; no curve assets",P5B-186,package,open
+Inspector,not verified,"Prefab Apply and Revert of a curve checked at the ComponentSession level, not through the editor Overrides rows",P5B-186,small,open

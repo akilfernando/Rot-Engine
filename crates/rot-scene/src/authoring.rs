@@ -194,6 +194,8 @@ pub enum PropertyValue {
     PrefabList(Vec<Option<String>>),
     /// A list of saved scene files; an empty entry is `None`.
     SceneList(Vec<Option<String>>),
+    /// A float curve of 1 to 64 keys, read by a script with `evaluate(t)`.
+    Curve(crate::Curve),
 }
 
 /// Check a `SceneRef` value: one saved scene file directly in the project
@@ -328,6 +330,7 @@ impl PropertyValue {
             | Self::PrefabRef(Some(id))
             | Self::SensorRef(id) => validate_id(id)?,
             Self::SceneRef(Some(file)) => validate_scene_file(file)?,
+            Self::Curve(curve) => curve.validate()?,
             Self::SoundRef(sound) => {
                 if !(0.0..=1.0).contains(&sound.gain) {
                     return Err(SceneError::Invalid(

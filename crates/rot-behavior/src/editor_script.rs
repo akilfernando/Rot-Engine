@@ -227,6 +227,13 @@ pub fn inspect_editor_script(chunk: &str, source: &str) -> Result<EditorScriptDe
             Value::Nil => Default::default(),
             Value::Table(table) => {
                 let declared = declared(table, "argument", MAX_EDITOR_SCRIPT_ARGUMENTS)?;
+                if let Some(name) = declared.values.iter().find_map(|(name, value)| {
+                    matches!(value, PropertyValue::Curve(_)).then_some(name)
+                }) {
+                    return Err(mlua::Error::runtime(format!(
+                        "argument {name:?} is a curve; editor script arguments cannot be curves"
+                    )));
+                }
                 (
                     ordered(&engine.lua, source, "arguments", declared.values),
                     declared.hints,
@@ -558,7 +565,7 @@ fn check_arguments(arguments: &[(String, PropertyValue)]) -> Result<(), String> 
         rot_scene::validate_id(name)
             .and_then(|()| value.validate())
             .map_err(|error| format!("argument {}: {error}", printable(name)))?;
-        if matches!(value, PropertyValue::SensorRef(_)) {
+        if matches!(value, PropertyValue::SensorRef(_) | PropertyValue::Curve(_)) {
             return Err(format!(
                 "argument {} has a type arguments cannot have",
                 printable(name)
@@ -582,6 +589,10 @@ pub(crate) fn argument_value(lua: &mlua::Lua, value: &PropertyValue) -> mlua::Re
         }
         PropertyValue::NumberList(entries) => {
             Value::Table(lua.create_sequence_from(entries.iter().copied())?)
+        }
+        // Run arguments refuse curves; gizmos read a Script's curve as Play does.
+        PropertyValue::Curve(curve) => {
+            Value::UserData(lua.create_userdata(crate::lua_curve::CurveHandle(curve.clone()))?)
         }
         // As a single reference: each entry is its ID, or "" when empty.
         PropertyValue::ObjectList(entries)

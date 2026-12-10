@@ -221,6 +221,10 @@ impl From<&PropertyValue> for ValueDraft {
                     .join("\n"),
             ),
             PropertyValue::Vec3(v) => Self::Vec3(v.map(|n| n.to_string())),
+            // The legacy draft has no curve editor: shown as its saved text.
+            PropertyValue::Curve(curve) => {
+                Self::Text(serde_json::to_string(curve).unwrap_or_default())
+            }
             PropertyValue::ObjectRef(id) => Self::ObjectRef(id.clone()),
             PropertyValue::SensorRef(id) => Self::ObjectRef(Some(id.clone())),
             PropertyValue::PrefabRef(id)
@@ -1876,6 +1880,7 @@ fn property_summary(value: &PropertyValue) -> String {
         PropertyValue::Vec3(v) => format!("Vec3: {}, {}, {}", v[0], v[1], v[2]),
         PropertyValue::TextList(entries) => format!("List: {} entries", entries.len()),
         PropertyValue::NumberList(entries) => format!("Numbers: {} entries", entries.len()),
+        PropertyValue::Curve(curve) => format!("Curve: {} keys", curve.keys.len()),
         PropertyValue::ObjectList(entries)
         | PropertyValue::AssetList(entries)
         | PropertyValue::PrefabList(entries)
