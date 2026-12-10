@@ -586,5 +586,5 @@ Post-processing,flaw,"Over MCP an unknown camera post_processing choice is refus
 Visual scripting,not verified,"Tab reach was not walked on the Visual Script Functions section; the tab-reach test uses a file without functions",P5B-189,small,open
 AI workflow,flaw,Three Lua reference requests were refused before the Basalt crossing got a valid page. Compare a section selector.,P5B-AI-BASALT-RELEASE,small,open
 AI workflow,not verified,The native Build trial used the Build Folder field. The Linux portal chooser is unverified.,P5B-AI-BASALT-RELEASE,small,open
-AI workflow,flaw,Opening Prefab Mode from Agent hid the pane and stopped the turn. A fresh prefab-scoped turn is unavailable.,P5B-AI-CANOPY-UPDATE,package,open
+AI workflow,flaw,Opening Prefab Mode from Agent hid the pane and stopped the turn. A fresh prefab-scoped turn is unavailable.,P5B-AI-CANOPY-UPDATE,package,done
 AI workflow,flaw,Codex left a default mesh on a new point light in Canopy. The creator removed it before replay.,P5B-AI-CANOPY-UPDATE,small,open

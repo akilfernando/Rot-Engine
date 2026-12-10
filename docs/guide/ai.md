@@ -343,10 +343,10 @@ and the guarded MCP route from fresh Basic 3D to a playable controller.
 Open the shared asset from **Assets** and use **Agent** in Prefab Mode.
 The pane and approval prompt name the prefab. Entering Prefab Mode
 ends the scene turn. Send a new request, such as “Warm up the tint on
-Coin Mesh,” and choose **Allow Once**. Review the draft, then use
-**Save Prefab** to update its linked instances. **Back to Scene** returns
-to your scene conversation. Each visit to a prefab starts a fresh
-conversation.
+Coin Mesh,” and choose **Allow Once**. Review the draft. **File → Save** updates the linked instances while
+keeping the prefab open. **Back to Scene** returns to your scene
+conversation and offers **Save Prefab** if the draft is dirty. Each
+visit to a prefab starts a fresh conversation.
 
 You can also ask an app to edit a linked object in the scene and apply
 the relevant prefab override. Applying a tint to Coin this way updates
