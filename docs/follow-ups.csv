@@ -93,7 +93,7 @@ Timeline and cinematics,left out,"Curves, multi-select, Animator state previews,
 Navigation and AI,left out,Ground under roofs and bridges (needs stacked ground; agent height waits on it),,package,open
 Navigation and AI,left out,Moving obstacles and crowd avoidance,,package,done
 Navigation and AI,left out,MCP path queries,,small,done
-Navigation and AI,left out,Behavior trees,,package,open
+Navigation and AI,left out,Behavior trees,,package,done
 Lighting and shadows,not verified,First-frame time of a new shadowed Basic 3D project in a focused window,P5B-11,user,open
 Scene view,not verified,Open time and idle frames of the new-scene look in a focused window,P5B-08,user,open
 Visual scripting,left out,"A node canvas, drag to reorder, breakpoints on actions",,package,open
