@@ -566,6 +566,15 @@ the catalog lookup succeeded. App-scoped compact checks covered the
 attachment menu, palette, remapped shortcut and removal.
 [Agent material attachment trial](https://github.com/akilfernando/Rot-Engine/pull/180)
 
+In a fresh Material Instances copy, docked Codex received Allow Once and
+made one typed exact read of the attached Worn Red. It reported the
+registered source and direct parent, and the returned raw and effective
+hashes matched the accepted fixture. The 1,207-byte exact reply fit the
+same read that previously used a 4,657-byte catalog. The turn made no
+catalog requests or retries. Scene and asset bytes and Undo History
+stayed unchanged.
+[Exact registered material readback](https://github.com/akilfernando/Rot-Engine/pull/181)
+
 Antigravity CLI 1.5.26 negotiated ACP v1 over stdio in two fresh Linux
 profiles with no credentials and no network access. Creating a session
 with one declared stdio MCP server and creating one with an empty list

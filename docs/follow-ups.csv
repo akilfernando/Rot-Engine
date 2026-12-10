@@ -597,4 +597,4 @@ AI workflow,flaw,Exact asset_entry_inspect returns asset_not_found for a newly c
 AI workflow,flaw,Hosted Loading Screen test once stepped while a runtime operation was pending. Check the prior receipt in the fixture.,P5B-185,small,open
 AI workflow,flaw,At 1280×800 the default Agent dock showed a single clipped reply line with selection and asset controls visible.,P5B-AGENT-PREFAB-ATTACHMENT,small,done
 AI workflow,not verified,Antigravity ACP signed-in session with the Rot-only adapter plus native approval and Stop,P5B-AGENT-ANTIGRAVITY-ACP,package,open
-AI workflow,flaw,An exact asset_inspect of the attached material returned asset_not_found before the paged catalog succeeded.,P5B-AGENT-MATERIAL-ATTACHMENT,small,open
+AI workflow,flaw,An exact asset_inspect of the attached material returned asset_not_found before the paged catalog succeeded.,P5B-AGENT-MATERIAL-ATTACHMENT,small,done

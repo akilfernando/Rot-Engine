@@ -34,7 +34,7 @@ Approved apps start Play, read Profiler frames and reverb, and capture
 stopped or paused Game and Canvas menus. Agent can show those captures.
 On Linux, apps can create Lua starters and propose Lua or Visual Script
 changes for review in AI Connection.
-Approved apps list saved scenes and Build order and read assets or prefabs by ID.
+Approved apps list saved scenes and Build order and read asset, prefab or material IDs.
 On Linux, apps offer object or asset reveal, open New Project in the Hub,
 and check or request Build. Creators confirm projects and choose folders.
 Use Help → Authoring Guides or `rot_tools` for movement, framing and
