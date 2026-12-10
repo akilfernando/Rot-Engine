@@ -600,3 +600,4 @@ Navigation and AI,flaw,"Projects with a collider 2 or more units above ground (a
 Navigation and AI,left out,Floors inside one Mesh collider are one solid between its highest and lowest faces there; no ground is found between them,P5B-193,package,open
 Navigation and AI,left out,"Headroom is a fixed 2.0 and is checked at each cell's centre; agents have no Height field, so a short agent cannot use a lower gap",P5B-193,package,open
 Navigation and AI,not verified,scene_nav_path and host.nav with heights on stacked floors were not tried from a real AI client; only Lua and Rust tests ran,P5B-193,small,open
+Navigation and AI,not verified,"Moving-obstacle benchmark median was 4.1 ms in one busy-machine run after P5B-193 against about 3 ms recorded before; rerun on a quiet machine",P5B-193,small,open

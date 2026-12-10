@@ -91,7 +91,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Save data | 2 | 8 of 9 done, 1 partial | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
 | Particles and effects | 2 | 18 of 20 done, 2 partial | Hit events, sub emitters on birth, GPU simulation | 5B |
 | Terrain, foliage, water | 2 | 13 of 16 done, 3 partial | Large worlds (a higher grid limit with chunks and level of detail), floating bodies that right themselves | 5B |
-| Navigation and AI | 2 | 13 of 15 done, 0 partial | Ground under roofs and behavior trees | 5B |
+| Navigation and AI | 2 | 14 of 15 done, 0 partial | Behavior trees; floors inside one mesh collider and an agent height | 5B |
 | Timeline and cinematics | 2 | 10 of 15 done, 4 partial | Property tracks for every field, curves, Animator states in Edit preview, clip blending, reusable sequence assets | 5B |
 | Build and platforms | 1 | 14 of 17 done, 1 partial | Physical Windows proof of export and editor, an installer | 5A |
 | Profiling and debugging | 2 | 12 of 17 done, 5 partial | A saved capture from a built game, GPU time per pass and physical Windows verification | 5A |
@@ -103,7 +103,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 15 of 17 done, 2 partial | A node canvas, drag to reorder, breakpoints, more component properties; functions shared between files | 5B, 6 |
 | Localization | 2 | 13 of 14 done, 1 partial | The system language on Windows, right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 438 done, 68 partial and 18 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 439 done, 68 partial and 17 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine
