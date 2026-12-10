@@ -1057,6 +1057,7 @@ fn build_host_table(
             current_callback(lua)?.scene.load(name.as_ref())
         })?,
     )?;
+    crate::scene_flow::register_load(lua, &host)?;
     host.raw_set(
         "reload_scene",
         lua.create_function(|lua, ()| {
@@ -2683,6 +2684,7 @@ impl ObjectLookup {
                         view,
                         priority,
                         output,
+                        ..
                     } => {
                         let fov = match view {
                             rot_scene::component_scene::CameraView::Transform(

@@ -534,6 +534,7 @@ mod tests {
                         }))
                         .unwrap(),
                         priority: 0,
+                        post_processing: Default::default(),
                     },
                 )],
             ),

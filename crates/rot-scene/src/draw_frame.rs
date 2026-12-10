@@ -633,6 +633,8 @@ pub struct HierarchyDraw {
     /// Enabled Post Process Volumes where this frame places them; each view
     /// resolves them for its own camera.
     post_volumes: Vec<crate::post_volume::VolumeFrame>,
+    /// Cameras whose Post-processing is not Scene, sorted by ID.
+    camera_looks: Option<Arc<[crate::camera_post::CameraLook]>>,
     matrices: Arc<Vec<Mat4>>,
     lighting: Arc<Lighting>,
     player_view: Option<ResolvedPlayerView>,
@@ -694,6 +696,7 @@ impl HierarchyDraw {
             player_view,
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
+            camera_looks: None,
             light_probes: Vec::new(),
             has_attached_lights: false,
             skin_matrices: Arc::new(Vec::new()),
@@ -714,6 +717,12 @@ impl HierarchyDraw {
 
     pub fn post_volumes(&self) -> &[crate::post_volume::VolumeFrame] {
         &self.post_volumes
+    }
+
+    /// Cameras whose Post-processing is not Scene, sorted by ID for
+    /// [`crate::camera_post::look_of`].
+    pub fn camera_looks(&self) -> &[crate::camera_post::CameraLook] {
+        self.camera_looks.as_deref().unwrap_or_default()
     }
 
     pub fn attached_lighting(&self) -> Option<&Lighting> {
@@ -768,6 +777,7 @@ impl HierarchyDraw {
             player_view,
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
+            camera_looks: None,
             light_probes: Vec::new(),
             has_attached_lights: true,
             skin_matrices: Arc::new(Vec::new()),
@@ -794,6 +804,7 @@ impl HierarchyDraw {
             player_view,
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
+            camera_looks: None,
             light_probes: Vec::new(),
             has_attached_lights: true,
             skin_matrices: Arc::new(skin_matrices),
@@ -955,6 +966,7 @@ pub struct ComponentDrawPlan {
     skin_bindings: Vec<SkinBinding>,
     light_owners: Vec<LightOwner>,
     probe_owners: Vec<(usize, usize, bool)>,
+    camera_looks: Option<Arc<[crate::camera_post::CameraLook]>>,
     cameras: BTreeMap<String, RuntimeCamera>,
     chase_cameras: Vec<PlannedChaseCamera>,
     look_at_cameras: Vec<PlannedLookAt>,
@@ -1056,6 +1068,7 @@ impl ComponentDrawPlan {
         world: &[DMat4],
         enabled: Option<&[bool]>,
     ) -> HierarchyDraw {
+        draw.camera_looks.clone_from(&self.camera_looks);
         for &(owner, slot, initially_enabled) in &self.probe_owners {
             let part = &scene.objects[owner].components[slot];
             if !enabled.map_or(initially_enabled, |flags| flags[owner]) {
@@ -1479,6 +1492,7 @@ impl ComponentDrawPlan {
             skin_bindings,
             light_owners,
             probe_owners,
+            camera_looks: crate::camera_post::camera_looks(scene),
             cameras,
             chase_cameras,
             look_at_cameras,

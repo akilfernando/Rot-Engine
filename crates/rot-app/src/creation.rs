@@ -2323,6 +2323,7 @@ mod tests {
                     priority: 0,
                     output: None,
                     view: CameraView::transform_perspective(45.),
+                    post_processing: Default::default(),
                 },
             }],
         });

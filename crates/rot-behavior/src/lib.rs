@@ -70,7 +70,7 @@ pub use animator::{AnimatorRuntimeSnapshot, LiveAnimatorParamPatch, RuntimeParam
 mod component_runtime;
 mod debug_draw;
 mod scene_flow;
-pub use scene_flow::{saved_window, SceneRequest, SceneSession};
+pub use scene_flow::{saved_window, SceneLoad, SceneRequest, SceneSession, SCENE_LOAD_STAGES};
 mod runtime_camera;
 mod runtime_chase_camera;
 mod runtime_look_at;
@@ -96,6 +96,7 @@ pub use kept::{KeptArrival, KeptObjects};
 #[cfg(test)]
 mod game_vars_tests;
 mod lua_component;
+mod lua_curve;
 mod lua_debug_draw;
 mod lua_gamepad;
 mod lua_json;
@@ -451,6 +452,7 @@ impl Runtime {
     /// wins over both.
     pub fn take_scene_request(&mut self) -> Option<SceneRequest> {
         let request = self.scene_flow.request.take();
+        self.scene_flow.clear_activated_load();
         match self.scene_flow.net.take_load() {
             Some(scene) if request != Some(SceneRequest::Quit) => {
                 Some(SceneRequest::NetLoad(scene))
@@ -2535,6 +2537,9 @@ fn property_value(lua: &Lua, property: &PropertyValue) -> mlua::Result<Value> {
         PropertyValue::NumberList(entries) => {
             Value::Table(lua.create_sequence_from(entries.iter().copied())?)
         }
+        PropertyValue::Curve(curve) => {
+            Value::UserData(lua.create_userdata(lua_curve::CurveHandle(curve.clone()))?)
+        }
         // Scripts receive handles from build_props_table; this is the
         // plain form: IDs, and `false` for an empty entry.
         PropertyValue::ObjectList(entries)
@@ -2647,6 +2652,8 @@ mod ragdoll_tests;
 #[cfg(test)]
 mod root_motion_tests;
 #[cfg(test)]
+mod scene_load_tests;
+#[cfg(test)]
 mod source_fade_tests;
 #[cfg(test)]
 mod source_variation_tests;
@@ -2666,6 +2673,8 @@ mod two_bone_ik_tests;
 mod vehicle_tests;
 #[cfg(test)]
 mod visual_script_flow_tests;
+#[cfg(test)]
+mod visual_script_function_tests;
 #[cfg(test)]
 mod visual_script_property_tests;
 #[cfg(test)]
@@ -2755,6 +2764,7 @@ mod input_tests {
                 priority: 0,
                 output: None,
                 view: CameraView::transform_perspective(45.),
+                post_processing: Default::default(),
             },
         });
         authored.gameplay_camera = Some("lens".into());
@@ -2861,6 +2871,7 @@ mod input_tests {
                 distance: 5.,
                 vertical_fov_degrees: 45.,
             }),
+            post_processing: Default::default(),
         };
         let mut runtime = engine.reset_component(&authored, 0).unwrap();
         engine.step_with_input(&mut runtime, &frame(false)).unwrap();

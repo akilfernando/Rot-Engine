@@ -235,6 +235,7 @@ fn transform_camera_pose_commits_with_animated_parent_owner_and_rejected_step() 
                         far: Some(21.),
                     }),
                 ),
+                post_processing: Default::default(),
             },
         });
     authored.gameplay_camera = Some("lens".into());

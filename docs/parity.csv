@@ -57,7 +57,7 @@ Inspector,Assign an object or asset by dragging it or by a picker,Object field,A
 Inspector,Edit a script's exposed variables,SerializeField,Instance Editable variables,common,done,guide scripting.md
 Inspector,"Edit lists, ranges, dropdowns and nested data in script fields","Lists, Range and enums","Arrays, ClampMin and enums",common,partial,"Lists, ranges as sliders and choices as dropdowns (P5B-150, 167); no nested fields"
 Inspector,Edit one field on several selected objects at once,Multi-object editing,Multi-select Details,common,partial,"Mesh Renderer, Collider, Rigid Body, Light, Audio, Particles and Script only"
-Inspector,Edit a curve value in the Inspector,AnimationCurve field,Curve Float editor,common,none,
+Inspector,Edit a curve value in the Inspector,AnimationCurve field,Curve Float editor,common,done,Script curve property with a key editor; no tangents or zoom or curve assets (P5B-186)
 Inspector,Lock the Inspector to one object or open a second one,Inspector lock,Details lock and Details 2,common,done,Padlock in the Inspector's first row (P5B-181); no second Inspector pane
 Inspector,Search the Inspector for a property by name,,Details search,advanced,none,
 Scene view,"Orbit, pan and zoom the view",Scene view navigation,Viewport navigation,common,done,
@@ -67,7 +67,7 @@ Scene view,"Move, rotate and scale with handles",Move Rotate and Scale tools,Tra
 Scene view,Switch between local and world axes and pivot or center,Tool handle settings,Coordinate system,common,done,
 Scene view,Snap moves to a grid and rotations to angle steps,Grid and increment snapping,Grid and rotation snap,common,done,guide scene.md
 Scene view,Drop an object onto the surface under it,Surface snapping,Snap to floor (End),common,done,Snap Selection to Surface; Place on Ground
-Scene view,Snap one object's vertex to another's,Vertex snapping (V),Vertex snap,common,none,
+Scene view,Snap one object's vertex to another's,Vertex snapping (V),Vertex snap,common,done,Tools → Snap Vertex to Vertex (Shift+V) arms it; the drag was run in tests only (P5B-187)
 Scene view,Select by clicking and by dragging a rectangle,Rect selection,Marquee selection,common,done,
 Scene view,"Look from top, front or side, in perspective or orthographic",Scene gizmo,Viewport type,common,done,View Presets
 Scene view,"Switch draw modes such as wireframe, unlit and lighting buffers",Draw Mode,View Modes,common,done,11 shading modes
@@ -207,7 +207,7 @@ Post-processing,Blur what is out of focus,Depth of Field,Depth of Field,common,d
 Post-processing,Blur fast motion,Motion Blur,Motion Blur,common,none,
 Post-processing,Add distance and height fog,Fog,Exponential Height Fog,common,done,Linear and exponential with height; guide/look.md
 Post-processing,Change post-processing by area of the level,Volume,Post Process Volume,common,done,"A box or Global volume with Blend Distance, Weight and Priority; not anti-aliasing or the lookup (P5B-165)"
-Post-processing,Give one camera its own post-processing,Camera Volume Mask,Camera Post Process Settings,common,none,Per-camera lens settings are a P5B-107 follow-up
+Post-processing,Give one camera its own post-processing,Camera Volume Mask,Camera Post Process Settings,common,done,"Camera Post-Processing: Scene, Off or Own values; no own anti-aliasing or lookup table (P5B-188)"
 Post-processing,Change post-processing from script,Volume weight and profile,Set Post Process Settings,common,done,"host.post.get and set, numbers blending over game time; not the table's texture (P5B-139)"
 Post-processing,Add chromatic aberration,Chromatic Aberration,Chromatic Aberration,common,done,"Chromatic Aberration 0 to 1, zero at the centre (P5B-139)"
 Post-processing,Add film grain,Film Grain,Film Grain,common,done,"Film Grain and Grain Size, moving on the game clock (P5B-139)"
@@ -383,7 +383,7 @@ Scenes and game flow,Wait in real time while the game is paused,WaitForSecondsRe
 Scenes and game flow,Quit the game from a menu,Application.Quit,Quit Game,common,done,host.quit and host.ui.quit
 Scenes and game flow,Add another scene's objects to the running one,LoadSceneMode.Additive,Load Level Instance,common,done,host.load_additive; a part may hold a UI Canvas and a Timeline (P5B-108 and 157)
 Scenes and game flow,Unload an added scene,SceneManager.UnloadSceneAsync,Unload Stream Level,common,done,host.destroy on the part's root
-Scenes and game flow,Load a scene in the background behind a loading screen,SceneManager.LoadSceneAsync,Load Stream Level (async),common,none,The windowed player decodes the next scene off the main thread; no progress value or loading screen
+Scenes and game flow,Load a scene in the background behind a loading screen,SceneManager.LoadSceneAsync,Load Stream Level (async),common,done,host.load_scene_async; progress counts six stages; a real built-game load was not timed (P5B-185)
 Scenes and game flow,Open and edit several scenes together in the editor,Multi-Scene Editing,Levels window sublevels,advanced,none,
 Scenes and game flow,Stream parts of a large world in and out by distance,,World Partition,advanced,none,Parts are packed with the scene that loads them (P5B-108)
 Scenes and game flow,Set game rules and the player class per level,,Game Mode,advanced,none,
@@ -620,7 +620,7 @@ Visual scripting,"Play a sound, log text or load a scene",Audio and Scene Manage
 Visual scripting,Send custom events between scripts,Custom Event and Trigger Custom Event,Event Dispatcher,common,done,Emit Event and On Event; Lua host.on hears them
 Visual scripting,Read and set other components' properties,Get and Set Member nodes,Get and Set component variables,common,partial,Eight fields on five components from a checked list (P5B-180); no general access
 Visual scripting,Edit logic as connected nodes on a canvas,Script Graph editor,Blueprint Editor graph,common,partial,Event and action lists; follow-ups: node canvas left out
-Visual scripting,Make reusable functions or subgraphs,Subgraph,Functions and Macros,common,none,
+Visual scripting,Make reusable functions or subgraphs,Subgraph,Functions and Macros,common,done,"Functions with typed inputs in one file; no return values or sharing between files (P5B-189)"
 Visual scripting,Call code written in the scripting language,Invoke Member nodes,BlueprintCallable functions,advanced,none,
 Visual scripting,Step through a running script with breakpoints,Live graph debugging,Blueprint Debugger breakpoints,advanced,none,follow-ups: breakpoints on actions left out
 Visual scripting,Build a state machine visually,State Graph,State Tree,advanced,none,

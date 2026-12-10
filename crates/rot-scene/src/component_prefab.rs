@@ -1504,6 +1504,7 @@ mod tests {
             view: super::super::CameraView::transform_perspective(45.),
             priority: 0,
             output: None,
+            post_processing: Default::default(),
         };
         let changed = PrefabSource::from_document(changed).unwrap();
         assert!(session

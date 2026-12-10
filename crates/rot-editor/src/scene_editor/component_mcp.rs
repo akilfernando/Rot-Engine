@@ -2145,6 +2145,7 @@ impl ComponentWorkspace {
                                     let edit = match default {
                                         PropertyValue::TextList(_) => Some(json!({"operation":"set_script_text_list"})),
                                         PropertyValue::NumberList(_) => Some(json!({"operation":"set_script_number"})),
+                                        PropertyValue::Curve(_) => Some(json!({"operation":"set_script_curve"})),
                                         _ => ReferenceKind::of_list(default).map(|kind| {
                                             json!({"operation":"set_script_reference","reference_kind":kind})
                                         }),
@@ -2184,6 +2185,7 @@ impl ComponentWorkspace {
                 response["text_property_guidance"] = json!("Use set_script_text with object_id, component_id, name and a string value (one of the row's options when it has them), or set_script_text_list with an array of strings for a list. Use null to reset to the declaration.");
                 response["reference_property_guidance"] = json!("Use set_script_reference with object_id, component_id, name, reference_kind (object, asset, prefab, scene or sound) and a stable ID in value; a scene is a saved scene's file name. Use null to clear. Inspect Assets and pass expected_asset_revision for an asset, prefab or sound.");
                 response["list_property_guidance"] = json!("Describe scene_components_edit in rot_tools with arguments.operation set to the row's edit.operation. Replace the whole list with up to 64 entries using set_script_text_list for text, set_script_number for numbers, or set_script_reference with its reference_kind for references. Use null for an empty reference entry or value:null to reset the list.");
+                response["curve_property_guidance"] = json!("Read properties.jump:evaluate(t) in Lua. Use set_script_curve with value {keys:[{time,value,ease}]}: 1 to 64 keys, times rising, the whole curve at once. Use null to reset.");
                 response["sensor_property_guidance"] = json!("For Kinematic Sphere only, use scene_components_edit operation create_and_bind_box_sensor with exact object_id, component_id and a free property_name. Optionally supply a fresh sensor_object_id. The new unit Box Sensor starts at the scene origin.");
                 response["movement_guidance"] = json!("An exact replace can set component.movement to kinematic_sphere or ordinary (omission keeps it). Kinematic Sphere needs a flat scene, one enabled mover, an enabled uniformly scaled Blocker Sphere, and stationary blockers. Call host.move_and_slide({dx,dy,dz}) once per Step in on_update and set transform.translation = result.suggested_translation (or return {transform=object} in legacy update).");
                 response["sound_cue_guidance"] = json!(
@@ -2563,6 +2565,8 @@ impl ComponentWorkspace {
                     &changed[index],
                     fields,
                 );
+                let kept_look =
+                    super::component_post_volume::camera_post_to_keep(&changed[index], fields);
                 action.apply(
                     &mut changed[index],
                     fields.get("movement").is_some(),
@@ -2575,6 +2579,9 @@ impl ComponentWorkspace {
                         &id,
                         mode,
                     );
+                }
+                if let Some((id, post)) = kept_look {
+                    super::component_post_volume::keep_camera_post(&mut changed[index], &id, post);
                 }
             }
         }
@@ -2997,6 +3004,12 @@ enum ComponentEdit {
         name: String,
         value: Value,
     },
+    SetScriptCurve {
+        object_id: String,
+        component_id: String,
+        name: String,
+        value: Value,
+    },
     SetScriptReference {
         object_id: String,
         component_id: String,
@@ -3095,6 +3108,18 @@ impl ComponentEdit {
                 PropertyValue::TextList(Vec::new()),
                 None,
             ),
+            Self::SetScriptCurve {
+                component_id,
+                name,
+                value,
+                ..
+            } => (
+                component_id,
+                name,
+                value,
+                PropertyValue::Curve(rot_scene::Curve { keys: Vec::new() }),
+                None,
+            ),
             Self::SetScriptReference {
                 component_id,
                 name,
@@ -3142,6 +3167,9 @@ impl ComponentEdit {
                     PropertyValue::Vec3(_) => serde_json::from_value(raw.clone())
                         .ok()
                         .map(PropertyValue::Vec3),
+                    PropertyValue::Curve(_) => serde_json::from_value(raw.clone())
+                        .ok()
+                        .map(PropertyValue::Curve),
                     _ => unreachable!("known property edit"),
                 }
             };
@@ -3172,6 +3200,7 @@ impl ComponentEdit {
             | Self::SetScriptVec3 { object_id, .. }
             | Self::SetScriptText { object_id, .. }
             | Self::SetScriptTextList { object_id, .. }
+            | Self::SetScriptCurve { object_id, .. }
             | Self::SetScriptReference { object_id, .. }
             | Self::SetTags { object_id, .. }
             | Self::SetEnabled { object_id, .. }
@@ -3258,6 +3287,7 @@ impl ComponentEdit {
             | Self::SetScriptVec3 { .. }
             | Self::SetScriptText { .. }
             | Self::SetScriptTextList { .. }
+            | Self::SetScriptCurve { .. }
             | Self::SetScriptReference { .. } => {
                 unreachable!("script property handled with project metadata")
             }

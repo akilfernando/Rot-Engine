@@ -521,6 +521,7 @@ fn cutscene(edit: impl FnOnce(&mut Timeline)) -> ComponentScene {
                 output: None,
                 view: CameraView::transform_perspective(50.0),
                 priority,
+                post_processing: Default::default(),
             },
         }];
         scene.objects.push(camera);

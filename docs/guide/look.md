@@ -175,6 +175,43 @@ Open the [post volumes sample](../../examples/content/post-volumes/courtyard.sce
 as a project and enter Play. The camera walks from a sunlit courtyard into
 a hall whose volume desaturates the image and adds bloom and a vignette.
 
+## A camera's own post-processing
+
+A Camera's **Post-Processing** choice gives one camera a look of its own:
+a black-and-white security feed on a monitor, a second player's view in
+split screen, or a cutscene camera.
+
+- **Scene** follows the scene's settings, a script's `host.post.set`
+  values and Post Process Volumes, as every camera did before.
+- **Off** draws with default values: no ambient occlusion, bloom, grading,
+  vignette, grain or lens effects. **Anti-Aliasing** stays the scene's.
+- **Own** shows the same rows as a Post Process Volume. Tick a row's
+  **Override** checkbox to set that value for this camera. Unticked values
+  still follow the scene and the volumes the camera stands in.
+
+Each view is finished in this order: the scene's settings, then values a
+script set, then the volumes at the camera, then the camera's own ticked
+values at full strength. **Anti-Aliasing** and the **Lookup Table** image
+are set for the whole scene. A render texture camera does not draw
+**Lookup Strength**, **Film Grain** or **Chromatic Aberration**; the
+Inspector names any of these you tick on such a camera.
+
+The choice applies in the Game view, each split-screen view, each render
+texture, Camera Preview (for the selected camera), Play and a built game.
+The Scene view never takes a camera's look. When a camera blend starts,
+the look changes at once to the new camera's; it does not blend. A value
+the camera ticks also holds against `host.post.set` fades.
+
+AI apps set `post_processing` on a `camera` through `scene_components_edit`:
+`"off"`, or `{"own": {"grading": {"saturation": 0}}}` shaped like a
+volume's `overrides`. An anti-aliasing or lookup texture value is refused
+by name. A `replace` that leaves `post_processing` out keeps it; send
+`"scene"` to go back.
+
+Open the [camera looks sample](../../examples/content/camera-looks/split.scene.json)
+as a project. The Game view is split in two: the left camera follows the
+scene and the right camera's Own look removes the colour.
+
 ## Compare looks at fixed exposure
 
 Try [two looks in Harbor Bell](harbor-bell-lighting.md) with the same stone

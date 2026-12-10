@@ -903,7 +903,7 @@ impl ComponentWorkspace {
                 rot_render::ViewKey::MaterialPreview => true,
             });
         }
-        if self.transform_tool.surface_armed && !self.pane_active(Pane::Scene) {
+        if self.transform_tool.snap_armed() && !self.pane_active(Pane::Scene) {
             self.transform_tool.cancel_surface();
             ui.ctx().request_repaint();
         }
@@ -3002,6 +3002,7 @@ mod tests {
                 view: rot_scene::component_scene::CameraView::transform_perspective(40.0),
                 priority: 0,
                 output: None,
+                post_processing: Default::default(),
             },
         });
         let mut editor = rig.editor_with(scene);

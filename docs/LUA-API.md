@@ -173,6 +173,40 @@ A reference to an object that is later deleted keeps its ID: in Lua it
 is a handle whose `id` and `name` are `nil`. Kinematic Sphere Sensor References remain available to
 `host.sensor_crossing`.
 
+### Curves
+
+A table with a `curve` key declares a curve, like Unity's
+`AnimationCurve`. Name a preset, or list 1 to 64 keys as
+`{ time, value, ease }`:
+
+```lua
+properties = {
+    fade = { curve = "ease_out" },
+    jump = { curve = { { 0, 0, "ease_out" }, { 0.4, 2, "ease_in" }, { 1, 0 } } },
+},
+```
+
+The presets `linear`, `ease_in`, `ease_out` and `ease_in_out` rise from
+0 at time 0 to 1 at time 1; `constant` is 1 throughout. Key times must
+rise from key to key and every number must be finite. A key's ease shapes
+the stretch to the next key: `linear` (the default when left out),
+`ease_in` (t²), `ease_out`, `smooth` (3t² − 2t³) or `step`, which holds the
+value until the next key. Before the first key and after the last the
+curve holds the end values. Any other key in the table, an unknown
+preset or ease, or a bad key refuses the declaration with the property's
+name. In the Inspector the row shows the curve's shape; clicking it opens
+an editor for its keys. A saved value of another kind is ignored and the
+declared curve applies.
+
+| Member | Description |
+| --- | --- |
+| `Curve:evaluate(t)` | The value at time `t`, a number. |
+| `Curve.duration` | The last key's time. Read only. |
+
+A curve holds its own copy of the keys, so a script may keep it in a
+module local. Editor script arguments cannot be curves; an editor script's
+gizmos read a Script's curve as Play does.
+
 A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets, the [`vec3` and `euler`](#vector-and-rotation-maths) libraries and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert` and `error`.
 
 ## Project modules and random numbers
@@ -378,6 +412,10 @@ fresh session.
 | `host.load_additive(scene [, pose [, parent]])` | Queues the objects of the saved scene a `"scene"` property names, under one new root object named after the file, and returns that pending root. The pose defaults to the origin. The same scene can be loaded more than once; `host.destroy(root)` unloads it. The running scene keeps its own sky, lighting, camera choice, gravity and input; the loaded scene's are ignored. The scene and its assets are packed with the scene that refers to it, so loading is not streaming. A loaded scene cannot hold an Application script or Net Sync. Its UI Canvas is drawn and takes clicks while it is loaded, and its Timeline plays on that copy's own objects; both go when the root is destroyed. A cut to one of its own cameras takes the view from the gameplay camera until the scene is unloaded. |
 | `host.load_scene(name)` | Stages a scene load. Exact file paths are accepted. An unknown or ambiguous name errors with the configured names and files. |
 | `host.reload_scene()` | Stages a fresh copy of the running scene, keeping session time scale, audio mixer settings and globals. |
+| `host.load_scene_async(name [, options])` | Starts loading a listed scene, named as for `host.load_scene`, while the running scene keeps playing. With `{activate = false}` the game waits on a ready scene until `host.activate_scene()`. One load at a time: a second call warns and is ignored. `host.load_scene`, `host.reload_scene`, `host.quit` or a network load replace it. See [Loading screens](#loading-screens). |
+| `host.scene_load_progress()` | Returns the load's progress from 0 to 1 as of the start of this tick: stages done out of six, and 1 only when the scene is ready. 0 without a load. |
+| `host.scene_load_ready()` | Returns `true` when the load began this tick ready. |
+| `host.activate_scene()` | Lets the load switch once it is ready, at the end of the first tick that begins ready, or at the end of this tick when it is ready now. Warns and does nothing without a load. |
 | `host.audio` | Read-only access to the Play session mixer. |
 | `host.locale` | Read-only namespace for the game's languages and strings. See [Localization](#localization). |
 | `host.save` | Read-only namespace for persistent game save slots. |
@@ -401,6 +439,26 @@ at the end of a successful callback pass. The final load or reload in that
 pass wins. Quit takes priority. Object handles and coroutines belong to
 their scene. Keep shared scores and other plain data in `host.globals`.
 A global table can have up to 65,536 total entries and 8 MiB of string data.
+
+### Loading screens
+
+`host.load_scene_async` is Unity's `LoadSceneAsync` with
+`allowSceneActivation`: the running scene keeps ticking, drawing and taking
+Canvas input while the next scene is prepared, so a Canvas can show a
+progress bar with `UiImage:set_fill(host.scene_load_progress())`. The switch
+is an ordinary scene load: kept objects, `host.globals` and the rest of the
+session are taken as they are at the switch tick, not when the load began.
+
+Progress counts six stages (the scene file, meshes, textures, sounds,
+animation clips and preparing the scene), not bytes. A standalone game
+prepares the scene on another thread and reports each stage as it finishes,
+so when the switch comes depends on the machine. Editor Play, headless runs
+and Play Checks count one stage per tick, so the scene is ready six ticks
+after the call and a run switches on the same tick every time. A load asked
+for in `on_start` counts startup as tick 0. A paused game (`host.ui.pause`)
+holds the load; at time scale 0 it still counts, though `on_update` does
+not run. With `activate = false`, keep a script that calls
+`host.activate_scene()`: without one the game waits on the ready scene.
 
 ### Keeping objects across a scene change
 

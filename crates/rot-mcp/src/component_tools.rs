@@ -146,6 +146,7 @@ pub(super) fn list() -> [Value; 2] {
         }), vec!["id","name","action"])
     });
     component["properties"]["output"] = json!({"type":["object","null"]});
+    component["properties"]["post_processing"] = json!({"type":["string","object"]});
     component["properties"]["lod_levels"] = json!({
         "type":"array", "maxItems":rot_scene::component_scene::MAX_MESH_LOD_LEVELS,
         "description":"Omit when replacing a Mesh Renderer to keep its existing LODs. Pass an empty array to clear them.",
@@ -206,6 +207,7 @@ pub(super) fn list() -> [Value; 2] {
         object_schema(json!({"operation":{"const":"set_script_vec3"},"object_id":id,"component_id":id,"name":id,"value":{"type":["array","null"],"items":{"type":"number"},"minItems":3,"maxItems":3}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_text"},"object_id":id,"component_id":id,"name":id,"value":{"type":["string","null"],"maxLength":1024}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_text_list"},"object_id":id,"component_id":id,"name":id,"value":{"type":["array","null"],"items":{"type":"string","maxLength":1024},"maxItems":64}}),vec!["operation","object_id","component_id","name","value"]),
+        object_schema(json!({"operation":{"const":"set_script_curve"},"object_id":id,"component_id":id,"name":id,"value":{"type":["object","null"],"description":"{keys:[{time,value,ease}]}: 1 to 64 keys, times rising; ease linear, ease_in, ease_out, smooth or step.","required":["keys"],"properties":{"keys":{"type":"array","minItems":1,"maxItems":64,"items":{"type":"object","required":["time","value"],"properties":{"time":{"type":"number"},"value":{"type":"number"},"ease":{"enum":["linear","ease_in","ease_out","smooth","step"]}}}}}}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_reference"},"object_id":id,"component_id":id,"name":id,"reference_kind":{"enum":["object","asset","prefab","scene","sound"]},"value":{"anyOf":[id,{"type":"string","minLength":1,"maxLength":255,"description":"A scene reference names a saved scene file, such as room.scene.json."},{"type":"null"},{"type":"array","maxItems":64,"items":{"type":["string","null"],"minLength":1,"maxLength":255},"description":"A list of references, declared { \"object\" } and so on (not sound); null is an empty entry."}]}}),vec!["operation","object_id","component_id","name","reference_kind","value"]),
         object_schema(json!({"operation":{"const":"set_tags"},"object_id":id,"tags":{"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":128}}}),vec!["operation","object_id","tags"]),
         object_schema(json!({"operation":{"const":"set_layer"},"object_id":id,"layer":{"type":"string","minLength":1,"maxLength":128,"description":"Exact layer name from scene_inspect project_physics."}}),vec!["operation","object_id","layer"]),
@@ -476,6 +478,25 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                                                     .as_f64()
                                                     .is_some_and(f64::is_finite),
                                             })
+                                }
+                                Some("set_script_curve") => {
+                                    exact_keys(
+                                        op,
+                                        &[
+                                            "operation",
+                                            "object_id",
+                                            "component_id",
+                                            "name",
+                                            "value",
+                                        ],
+                                        &[],
+                                    ) && id(&edit["component_id"])
+                                        && id(&edit["name"])
+                                        && (edit["value"].is_null()
+                                            || serde_json::from_value::<rot_scene::Curve>(
+                                                edit["value"].clone(),
+                                            )
+                                            .is_ok_and(|curve| curve.validate().is_ok()))
                                 }
                                 Some("set_script_reference") => {
                                     exact_keys(

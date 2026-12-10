@@ -139,6 +139,7 @@ pub(super) fn declared(table: Table, noun: &str, limit: usize) -> mlua::Result<D
                 }),
                 value => PropertyValue::Text(value.into()),
             },
+            Value::Table(table) if curve_declared(&table)? => curve(&table, noun, &name)?,
             Value::Table(table) => match hinted(&table, noun, &name)? {
                 Some((value, hint)) => {
                     defaults.hints.insert(name.clone(), hint);
@@ -162,8 +163,103 @@ pub(super) fn declared(table: Table, noun: &str, limit: usize) -> mlua::Result<D
 fn invalid(noun: &str, name: &str) -> mlua::Error {
     mlua::Error::runtime(format!(
         "{noun} {name:?} needs a number, Boolean, string, three-number vector or list of strings, \
-         or a list of numbers written {{ \"number\", 1, 2 }}; {RANGE_FORM}, {CHOICE_FORM}"
+         or a list of numbers written {{ \"number\", 1, 2 }}; {RANGE_FORM}, {CHOICE_FORM}, \
+         {CURVE_FORM}"
     ))
+}
+
+const CURVE_FORM: &str =
+    "a curve { curve = \"ease_out\" } or { curve = { { 0, 0, \"ease_in\" }, { 1, 1 } } }";
+
+fn curve_declared(table: &Table) -> mlua::Result<bool> {
+    Ok(!table.raw_get::<Value>("curve")?.is_nil())
+}
+
+/// `{ curve = "ease_out" }`, a preset, or `{ curve = { { 0, 0, "ease_in" },
+/// { 1, 1 } } }`: keys of a time, a value and an optional ease word, which
+/// shapes the stretch to the next key. Times must rise from key to key.
+fn curve(table: &Table, noun: &str, name: &str) -> mlua::Result<PropertyValue> {
+    let error =
+        |problem: &str| mlua::Error::runtime(format!("{noun} {name:?} {problem}; {CURVE_FORM}"));
+    for pair in table.pairs::<Value, Value>() {
+        let key = match pair?.0 {
+            Value::String(key) if key == "curve" => continue,
+            Value::String(key) => format!("the key {:?}", key.to_string_lossy()),
+            _ => "a list entry".into(),
+        };
+        return Err(error(&format!("has {key} beside curve")));
+    }
+    let keys = match table.raw_get::<Value>("curve")? {
+        Value::String(word) => {
+            let word = word.to_string_lossy();
+            let Some(preset) = rot_scene::CurvePreset::from_name(&word) else {
+                let presets = rot_scene::CurvePreset::ALL.map(|preset| preset.name());
+                return Err(error(&format!(
+                    "names no preset {word:?}: use one of {}",
+                    presets.join(", ")
+                )));
+            };
+            return Ok(PropertyValue::Curve(preset.curve()));
+        }
+        Value::Table(keys) => keys,
+        _ => return Err(error("needs a preset name or a list of keys")),
+    };
+    let length = keys.raw_len();
+    if keys.pairs::<Value, Value>().count() != length {
+        return Err(error("needs a list of keys"));
+    }
+    if !(1..=rot_scene::MAX_CURVE_KEYS).contains(&length) {
+        return Err(error(&format!(
+            "needs 1 to {} keys",
+            rot_scene::MAX_CURVE_KEYS
+        )));
+    }
+    let number = |value: Value| match value {
+        Value::Integer(value) => Some(value as f64),
+        Value::Number(value) => Some(value),
+        _ => None,
+    };
+    let mut parsed = Vec::with_capacity(length);
+    for index in 1..=length {
+        let bad = || {
+            error(&format!(
+                "key {index} needs a time, a value and an optional ease"
+            ))
+        };
+        let Value::Table(key) = keys.raw_get::<Value>(index)? else {
+            return Err(bad());
+        };
+        let entries = key.raw_len();
+        if !(2..=3).contains(&entries) || key.pairs::<Value, Value>().count() != entries {
+            return Err(bad());
+        }
+        let (Some(time), Some(value)) = (number(key.raw_get(1)?), number(key.raw_get(2)?)) else {
+            return Err(bad());
+        };
+        let ease = match key.raw_get::<Value>(3)? {
+            Value::Nil => rot_scene::CurveEase::Linear,
+            Value::String(word) => {
+                let word = word.to_string_lossy();
+                rot_scene::CurveEase::from_name(&word).ok_or_else(|| {
+                    let eases = rot_scene::CurveEase::ALL.map(|ease| ease.name());
+                    error(&format!(
+                        "key {index} has no ease {word:?}: use one of {}",
+                        eases.join(", ")
+                    ))
+                })?
+            }
+            _ => return Err(bad()),
+        };
+        parsed.push(rot_scene::CurveKey::new(time, value, ease));
+    }
+    let value = PropertyValue::Curve(rot_scene::Curve { keys: parsed });
+    value.validate().map_err(|problem| match problem {
+        rot_scene::SceneError::Invalid(reason) => {
+            error(reason.strip_prefix("property curve ").unwrap_or(&reason))
+        }
+        other => error(&other.to_string()),
+    })?;
+    Ok(value)
 }
 
 const RANGE_FORM: &str = "a range is written { 5, min = 0, max = 10 }";
@@ -511,6 +607,10 @@ fn tokens(mut remaining: &str) -> Vec<&str> {
 #[cfg(test)]
 #[path = "script_list_tests.rs"]
 mod list_tests;
+
+#[cfg(test)]
+#[path = "script_curve_tests.rs"]
+mod curve_tests;
 
 #[cfg(test)]
 mod tests {

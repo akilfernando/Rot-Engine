@@ -1049,6 +1049,40 @@ fn post_volumes_sample_changes_the_look_as_the_camera_enters_the_hall() {
 }
 
 #[test]
+fn camera_looks_sample_greys_the_right_view_and_keeps_the_left() {
+    let run = play("camera-looks", "split.scene.json");
+    let frame = game(&run).draw_frame();
+    let base = frame.post_process();
+    assert_eq!(base.unwrap().grading.saturation, 1.1);
+    let looks = frame.hierarchy().unwrap().camera_looks();
+    // What each split view draws, resolved as the renderer does for it.
+    let look = |camera: &str| {
+        let post = rot_scene::camera_post::look_of(looks, camera);
+        rot_scene::camera_post::resolve_view(base, &[], None, post)
+            .unwrap_or_else(|| base.cloned().unwrap())
+    };
+    assert_eq!(&*frame.active_camera().unwrap().component_id, "left-camera");
+    let left = look("left-camera");
+    let right = look("right-camera");
+    assert_eq!(left.grading.saturation, 1.1, "the left view is the scene's");
+    assert_eq!(right.grading.saturation, 0.0, "the right view is grey");
+    assert_eq!(
+        right.grading.vignette, 0.1,
+        "unticked values are the scene's"
+    );
+    let outputs: Vec<_> = frame
+        .camera_outputs()
+        .iter()
+        .map(|output| &*output.component_id)
+        .collect();
+    assert_eq!(
+        outputs,
+        ["right-camera"],
+        "the right view is a split region"
+    );
+}
+
+#[test]
 fn graded_look_sample_grades_the_frame_and_fades_its_colour() {
     let mut run = play_with("graded-look", "graded.scene.json", |_| {});
     // The scene's lookup table is an imported Linear data strip the
@@ -1398,4 +1432,55 @@ fn waypoints_sample_visits_its_listed_stops_in_order_and_replays_the_same() {
         "facing {facing:?}"
     );
     assert_eq!(walk(), (visited, path), "a second run is identical");
+}
+
+#[test]
+fn curves_sample_platform_follows_its_lift_curve_and_replays_the_same() {
+    // README: the platform's height over its start follows `lift`, looping
+    // every four seconds: up two metres by 1.5 s, held to 2.5 s, down by 4 s.
+    let lift = rot_scene::Curve {
+        keys: vec![
+            rot_scene::CurveKey::new(0.0, 0.0, rot_scene::CurveEase::Smooth),
+            rot_scene::CurveKey::new(1.5, 2.0, rot_scene::CurveEase::Linear),
+            rot_scene::CurveKey::new(2.5, 2.0, rot_scene::CurveEase::EaseIn),
+            rot_scene::CurveKey::new(4.0, 0.0, rot_scene::CurveEase::Linear),
+        ],
+    };
+    let ride = || {
+        let mut run = play("curves", "lift.scene.json");
+        let base = at(&run, "platform")[1];
+        let mut heights = Vec::new();
+        let mut time = 0.0_f64;
+        for _ in 0..ticks(9.0) {
+            run.step().unwrap();
+            time = (time + DT.as_secs_f64()) % lift.duration();
+            let height = at(&run, "platform")[1] - base;
+            assert!(
+                (f64::from(height) - lift.evaluate(time)).abs() < 1e-3,
+                "at {time:.3} s: {height} against {}",
+                lift.evaluate(time)
+            );
+            heights.push(height);
+        }
+        heights
+    };
+    let heights = ride();
+    let at_seconds = |seconds: f64| heights[ticks(seconds) as usize - 1];
+    // Halfway up the smooth rise is halfway; the top holds; a quarter of the
+    // way down the ease-in fall has dropped only a sixteenth.
+    assert!(
+        (at_seconds(0.75) - 1.0).abs() < 0.01,
+        "{}",
+        at_seconds(0.75)
+    );
+    assert!((at_seconds(2.0) - 2.0).abs() < 1e-4, "{}", at_seconds(2.0));
+    assert!(
+        (at_seconds(2.875) - 1.875).abs() < 0.01,
+        "{}",
+        at_seconds(2.875)
+    );
+    // The next cycle starts again from the bottom.
+    assert!(at_seconds(4.1) < 0.05, "{}", at_seconds(4.1));
+    assert!((at_seconds(6.0) - 2.0).abs() < 1e-4);
+    assert_eq!(ride(), heights, "a second run is identical");
 }

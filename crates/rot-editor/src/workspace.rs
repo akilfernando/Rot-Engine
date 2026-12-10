@@ -118,6 +118,7 @@ pub(super) enum Action {
     SaveAsPrefab,
     CreateRagdoll,
     SnapSelectionToSurface,
+    SnapVertexToVertex,
     SculptTerrain,
     CreateFoliage,
     PaintFoliage,
@@ -196,7 +197,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 140 + cfg!(target_os = "linux") as usize] = [
+    pub const ALL: [Self; 141 + cfg!(target_os = "linux") as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -276,6 +277,7 @@ impl Action {
         Self::SaveAsPrefab,
         Self::CreateRagdoll,
         Self::SnapSelectionToSurface,
+        Self::SnapVertexToVertex,
         Self::SculptTerrain,
         Self::CreateFoliage,
         Self::PaintFoliage,
@@ -422,6 +424,7 @@ impl Action {
             Self::SaveAsPrefab => Text::SaveAsPrefab.plain(),
             Self::CreateRagdoll => Text::LabelCreateRagdoll.plain(),
             Self::SnapSelectionToSurface => Text::SnapSelectionToSurface.plain(),
+            Self::SnapVertexToVertex => Text::SnapVertexToVertex.plain(),
             Self::SculptTerrain => Text::TerrainSculpt.plain(),
             Self::CreateFoliage => Text::FoliageCreate.plain(),
             Self::PaintFoliage => Text::FoliagePaint.plain(),
@@ -568,6 +571,7 @@ impl Action {
             Self::SaveAsPrefab => "Save as prefab",
             Self::CreateRagdoll => "Create ragdoll",
             Self::SnapSelectionToSurface => "Snap selection to surface",
+            Self::SnapVertexToVertex => "Snap vertex to vertex",
             Self::SculptTerrain => "Sculpt the selected terrain with a brush",
             Self::CreateFoliage => "Create a foliage group under the selected terrain",
             Self::PaintFoliage => "Toggle the foliage brush for the selected group",
@@ -889,6 +893,7 @@ impl Default for Preferences {
             (Action::SelectTool, Key::Q, false, false),
             (Action::Move, Key::W, false, false),
             (Action::SnapSelectionToSurface, Key::V, false, false),
+            (Action::SnapVertexToVertex, Key::V, false, true),
             (Action::Rotate, Key::E, false, false),
             (Action::Scale, Key::R, false, false),
             (Action::Frame, Key::F, false, false),
@@ -3638,6 +3643,47 @@ mod tests {
         let mut saved = Preferences::default().json_for_test();
         saved["mute_game_audio"] = json!("yes");
         assert!(Preferences::parse(&serde_json::to_vec(&saved).unwrap()).is_err());
+    }
+
+    #[test]
+    fn older_preferences_gain_vertex_snap_on_shift_v_or_unbound_if_taken() {
+        let find = |prefs: &Preferences, action| {
+            *prefs
+                .bindings
+                .iter()
+                .find(|binding| binding.action == action)
+                .unwrap()
+        };
+        let mut saved = Preferences::default().json();
+        let bindings = saved["bindings"].as_array_mut().unwrap();
+        bindings.retain(|binding| binding["action"] != Action::SnapVertexToVertex.name());
+        let older = saved.clone();
+        let loaded = Preferences::parse(&serde_json::to_vec(&older).unwrap()).unwrap();
+        assert_eq!(loaded.bindings.len(), Action::ALL.len());
+        assert_eq!(find(&loaded, Action::SnapVertexToVertex).text(), "Shift+V");
+        assert_eq!(find(&loaded, Action::SnapSelectionToSurface).text(), "V");
+        assert_eq!(find(&loaded, Action::Paste).text(), "Ctrl+V");
+        // Someone already gave Shift+V to another command: it keeps it.
+        let mut taken = older;
+        for binding in taken["bindings"].as_array_mut().unwrap() {
+            if binding["action"] == Action::Frame.name() {
+                binding["key"] = json!("V");
+                binding["shift"] = json!(true);
+            }
+        }
+        let loaded = Preferences::parse(&serde_json::to_vec(&taken).unwrap()).unwrap();
+        assert_eq!(find(&loaded, Action::Frame).text(), "Shift+V");
+        assert_eq!(find(&loaded, Action::SnapVertexToVertex).key, None);
+        for binding in &Preferences::default().bindings {
+            if !matches!(binding.action, Action::Frame | Action::SnapVertexToVertex) {
+                assert_eq!(
+                    &find(&loaded, binding.action),
+                    binding,
+                    "{:?}",
+                    binding.action
+                );
+            }
+        }
     }
 
     #[test]

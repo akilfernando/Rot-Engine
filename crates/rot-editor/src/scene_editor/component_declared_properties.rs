@@ -447,6 +447,12 @@ fn unused_value(value: &PropertyValue) -> String {
             .map(f64::to_string)
             .collect::<Vec<_>>()
             .join(", "),
+        PropertyValue::Curve(curve) => curve
+            .keys
+            .iter()
+            .map(|key| format!("({}, {})", key.time, key.value))
+            .collect::<Vec<_>>()
+            .join(", "),
         PropertyValue::ObjectList(entries)
         | PropertyValue::AssetList(entries)
         | PropertyValue::PrefabList(entries)
@@ -647,6 +653,7 @@ fn plain_field(
         PropertyValue::SensorRef(_) => {}
         PropertyValue::TextList(entries) => list_field(ui, name, entries),
         PropertyValue::NumberList(entries) => number_list_field(ui, name, entries),
+        PropertyValue::Curve(curve) => super::script_curve_field::curve_field(ui, name, curve),
         PropertyValue::ObjectList(_)
         | PropertyValue::AssetList(_)
         | PropertyValue::PrefabList(_)

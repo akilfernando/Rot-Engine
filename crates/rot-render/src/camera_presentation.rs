@@ -195,7 +195,7 @@ pub(super) fn render_game_draw_frame_to(
                 aspect: None,
                 primary: true,
                 scene: scene_packet(
-                    draw,
+                    draw.for_camera(Some(id)),
                     meshes,
                     textures,
                     navigation,
@@ -230,7 +230,7 @@ pub(super) fn render_game_draw_frame_to(
             aspect: output.pose.aspect_ratio,
             primary: false,
             scene: scene_packet(
-                draw,
+                draw.for_camera(Some(&output.component_id)),
                 meshes,
                 textures,
                 navigation,
@@ -874,6 +874,7 @@ mod tests {
                         primary,
                         order: 0,
                     }),
+                    post_processing: Default::default(),
                 },
             ));
         }
@@ -965,6 +966,7 @@ mod tests {
                         primary,
                         order: 0,
                     }),
+                    post_processing: Default::default(),
                 },
             ));
         }

@@ -541,6 +541,24 @@ Marker rises with each press and arrives in the Tally scene at that
 height. [Lua API](../LUA-API.md#keeping-objects-across-a-scene-change)
 lists the rules.
 
+To hide a long load behind a loading screen, call
+`host.load_scene_async("level-2")` instead. The current scene keeps running,
+drawing and taking Canvas clicks while the next one is prepared. Show
+`host.scene_load_progress()`, from 0 to 1, on a Canvas Image with
+`set_fill` or on a Text. Pass `{activate = false}` to wait on the ready
+scene until a script calls `host.activate_scene()`, for example from a
+Continue button. Kept objects and `host.globals` are taken as they are at
+the switch.
+
+Progress counts six stages (the scene file, meshes, textures, sounds,
+animation clips and preparing the scene), not bytes. In editor Play, Play
+Checks and headless runs the scene is ready six ticks after the call, so
+the switch tick is the same on every run. A built game prepares it on
+another thread and reports each stage as it finishes, so there the switch
+tick depends on the machine. A game paused with `host.ui.pause` holds the
+load until it resumes. The **Loading Screen** sample fills a bar and waits
+for Continue. [Lua API](../LUA-API.md#loading-screens)
+
 You can move the whole build folder to another machine with the same OS
 and a Vulkan-capable graphics driver. The built game runs independently
 of the editor. Builds contain binary scene and mesh files. The project keeps

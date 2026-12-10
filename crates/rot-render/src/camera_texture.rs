@@ -61,7 +61,8 @@ impl TexturePackets {
                         excluded_objects,
                         particles: draw.prepared.and(draw.particles),
                         ..draw
-                    },
+                    }
+                    .for_camera(Some(&output.component_id)),
                     meshes,
                     textures,
                     &navigation,
@@ -434,6 +435,7 @@ pub(crate) mod tests {
                 )),
                 priority: 0,
                 output: Some(output),
+                post_processing: Default::default(),
             },
         )
     }

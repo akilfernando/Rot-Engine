@@ -631,6 +631,11 @@ pub fn catalog() -> Value {
         Value::Null,
         "Transform views only. {target: object ID, offset?: vec3 in the target's own axes within ±10000 default [0,0,0], damping?: 0..10 seconds default 0}. The camera keeps its position and turns toward target + offset every tick, upright; damping turns 95% of the way in that many seconds. A destroyed target leaves the last direction. Omit or null for none.",
     );
+    catalog["camera"]["post_processing"] = optional(
+        "string or object",
+        "scene",
+        "scene: the scene's post_process, host.post.set values and volumes. off: default values with the scene's anti_aliasing. {own: values shaped like a post_process_volume's overrides}: set at full weight after volumes; values not named still follow volumes. Same names, ranges and refusals as the volume's overrides. A texture output does not draw color_lookup, film_grain or chromatic_aberration. Omit when replacing to keep it.",
+    );
     catalog["timeline"]["property_tracks"] = property_tracks_entry();
     catalog["particle_system"]["shape"]["types"] = json!(PARTICLE_SHAPES);
     catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
@@ -1045,6 +1050,7 @@ mod tests {
                     order: -1,
                 }),
                 view: CameraView::transform_perspective(60.),
+                post_processing: crate::camera_post::CameraPostProcessing::Off,
             },
             Component::CharacterController {
                 radius: 0.5,

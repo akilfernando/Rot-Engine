@@ -560,6 +560,29 @@ Input,flaw,"A recording or Play Check with a $pads entry does not load in a buil
 Input,left out,"Visual Scripts cannot read a gamepad slot; the Play Check frame editor and Game Controls window show $pads as text only",P5B-182,small,open
 Input,left out,"No join screen, keyboard player slot, bindings for one pad only or device prompts for several players",P5B-182,package,open
 Input,flaw,"Gamepad.changed compares connections between ticks: a pad that leaves and another that joins the same slot within one tick reads no change",P5B-182,small,open
+Scenes and game flow,not verified,"How long a real async scene load takes in a built game, and whether the switch still hitches on GPU upload; no timing was taken",P5B-185,hardware,open
+Scenes and game flow,flaw,"With activate = false, destroying the only script that calls host.activate_scene leaves the ready load waiting for the rest of the scene",P5B-185,small,open
+Scenes and game flow,left out,"The editor shows nothing for a pending async scene load: no Console line or Play Values entry until the switch",P5B-185,small,open
+Scenes and game flow,flaw,"The Loading Screen sample's Game view background is grey in editor Play, not the scene's authored dark colour; not looked into",P5B-185,small,open
+Scenes and game flow,not verified,"A click on the Loading Screen sample's Continue button could not be injected in the hidden test window; the switch was driven by the continue action",P5B-185,small,open
+Inspector,not verified,"Curve editor not tried by a human or with a real AI client; unit-rig injected events, MCP command tests and one ui_drive drag only",P5B-186,small,open
+Inspector,flaw,"Curve editor box: the first and last key times drawn at the bottom corners sit under the end keys and are hard to read",P5B-186,small,open
+Inspector,left out,"Curve editor has no zoom, pan, tangents, multi-key selection or copy and paste of a curve; the box always frames all keys",P5B-186,package,open
+Scripting,left out,"Curves only as Script properties: not in particles, the Timeline, Visual Script values or editor script arguments; no curve assets",P5B-186,package,open
+Inspector,not verified,"Prefab Apply and Revert of a curve checked at the ComponentSession level, not through the editor Overrides rows",P5B-186,small,open
+Scene view,left out,"Vertex snap is an armed mode (Shift+V), not Unity's hold-V; no edge, face or pivot snap; no MCP route; skinned, foliage, tilemap, decal and water vertices not offered",P5B-187,package,open
+Scene view,not verified,Nobody has dragged a vertex onto a vertex by hand; the drag is covered by in-process injected-event tests only,P5B-187,user,open
+Scene view,flaw,"An armed vertex snap stays armed through frames without window focus, while an armed surface snap is cancelled by them",P5B-187,small,open
 AI workflow,flaw,Both CLI clients retried direct scene_prefab variant arguments. Compare scoped inputs for this existing action.,P5B-AI-COMMAND-SEARCH,small,open
+Post-processing,not verified,"Frame cost of four split-screen views each on a camera Own look was not measured",P5B-188,hardware,open
+Cameras,left out,"A camera Post-Processing look does not blend across a camera blend: it switches when the blend starts. No Lua Camera:set_post",P5B-188,package,open
+Post-processing,left out,"A camera Own look cannot set anti-aliasing or a lookup table, ignore volumes or take a weight; a render texture camera skips lookup, grain and aberration",P5B-188,package,open
+Cameras,left out,"Camera Post-Processing has no multi-object editing and no prefab override row",P5B-188,small,open
+Visual scripting,not verified,"Whether Function Input, Inputs and Add Input read clearly beside Input Action in the Visual Script dialog; a wording judgement for a person",P5B-189,user,open
+Visual scripting,left out,"Functions shared between scripts, return values, local variables, recursion and object, sound or prefab inputs",P5B-189,package,open
+Visual scripting,flaw,"Only in a file with functions does just the first loop to reach the 10000-step limit warn; files without functions warn once per loop place",P5B-189,small,open
+Visual scripting,flaw,"A drawn Run Function that lacks a value for an input gets the input default in the draft, so a hand-edited file shows as changed",P5B-189,small,open
+Post-processing,flaw,"Over MCP an unknown camera post_processing choice is refused with the general component message and not by name",P5B-188,small,open
+Visual scripting,not verified,"Tab reach was not walked on the Visual Script Functions section; the tab-reach test uses a file without functions",P5B-189,small,open
 AI workflow,flaw,Three Lua reference requests were refused before the Basalt crossing got a valid page. Compare a section selector.,P5B-AI-BASALT-RELEASE,small,open
 AI workflow,not verified,The native Build trial used the Build Folder field. The Linux portal chooser is unverified.,P5B-AI-BASALT-RELEASE,small,open

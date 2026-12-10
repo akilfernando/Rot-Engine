@@ -28,8 +28,10 @@ had none before.
 | `content/belt-crossing` | ★ `belt_crossing_sample_courier_crosses_both_conveyors_to_receiving` | Material graph: `material_shader_probe.rs` tests (`rot-render`) |
 | `content/bridge-delivery` | ★ `bridge_delivery_sample_carrier_jumps_the_missing_span_and_delivers` | Send Back with a bidirectional link: manual |
 | `content/button-counter` | `button_counter_sample_counts_three_presses_opens_the_door_and_carries_the_count` | Button events, loops and calculations: `visual_script_flow_tests.rs` (`rot-behavior`); editor menus: `component_visual_script_tests.rs` (`rot-editor`) |
+| `content/camera-looks` | `camera_looks_sample_greys_the_right_view_and_keeps_the_left` | GPU `camera_post_processing_gpu_probe` (`rot-render`) |
 | `content/camera-tools` | `camera_tools_sample_click_label_turret_and_shake_replay_the_same` | |
 | `content/canvas-design` | ★ `canvas_design_sample_confirm_button_says_confirmed` | Canvas editing: `component_canvas_design_tests.rs` (`rot-editor`) |
+| `content/curves` | `curves_sample_platform_follows_its_lift_curve_and_replays_the_same` | Curve evaluation and refusals: `curve.rs` tests (`rot-scene`), `script_curve_tests.rs` (`rot-behavior`). The curve editor and MCP: `script_curve_tests.rs` (`rot-editor`) |
 | `content/chase-camera` | `chase_camera_course_clears_the_wall_recovers_at_fixed_rate_and_turns` (`rot-behavior`) | Player Look: `chase_camera_player_look_mouse_and_stick_turn_the_same_at_any_render_rate` (`rot-behavior`). Cursor lock and a real mouse: manual |
 | `content/debug-draw` | `debug_draw_sample_draws_the_ray_and_its_hit_point_only_when_asked` | Lines through geometry: GPU `debug_lines_depth_gpu_probe` (`rot-render`); calls, cap and replay: `debug_draw_tests.rs` (`rot-behavior`). Labels on screen: manual |
 | `content/decals` | `decals_sample_draws_its_arrows_and_scorch_with_their_textures` | |
@@ -40,6 +42,7 @@ had none before.
 | `content/input-modes` | `input_modes_sample_walks_jumps_opens_the_menu_and_replays_the_same` | 2D move, raw keys, control sets and rumble: `input_host_tests.rs` (`rot-behavior`), `rumble.rs` with a recording stand-in (`rot-app`). Rumble felt in the hand: manual |
 | `content/joint-motor` | `joint_motor_sample_spins_its_wheel_and_shuttles_its_piston` | |
 | `content/lens` | `lens_sample_draws_with_depth_of_field_and_auto_exposure` | |
+| `content/loading-screen` | `loading_screen_sample_fills_its_bar_waits_for_continue_and_plays_the_same_twice`; `loading_screen_sample_keeps_ticking_and_taking_clicks_while_a_window_prepares_the_level` (thread preparation); `loading_screen_sample_play_check_switches_six_frames_after_the_request` | Runtime rules: `scene_load_tests.rs` (`rot-behavior`). Load time and the GPU upload hitch in a real window: manual |
 | `content/localization` | `localization_sample_switches_its_menu_between_two_languages`; `localization_sample_fills_a_name_and_a_plural_in_each_language` | Japanese text needs a CJK font added under Game Fonts; none is committed. Machine-font measure: `cjk_text_measures_as_glyphs_with_a_machine_font` (`rot-app`) |
 | `content/material-instances` | `material_instances_sample_draws_the_resolved_copies_of_its_instance_files` | `the_material_instances_sample_shader_compiles_and_declares_wear` (`rot-editor`) |
 | `content/navigation` | `navigation_sample_patrols_between_its_goals_around_the_walls`; `the_navigation_sample_outlines_as_play_does_after_its_first_path` (`rot-behavior`); `navigation_slow_ground_sample_walks_to_the_nearer_goal_round_the_mud` (slow-ground scene); `navigation_sliding_gate_sample_goes_round_the_gate_and_arrives` (sliding-gate scene) | |

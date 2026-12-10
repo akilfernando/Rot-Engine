@@ -17,6 +17,7 @@ fn overhead_scene(view: CameraView, script: &str) -> ComponentScene {
             view,
             priority: 0,
             output: None,
+            post_processing: Default::default(),
         },
     });
     let mut ground = simple_object("ground", None);

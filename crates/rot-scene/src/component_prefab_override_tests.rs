@@ -237,3 +237,120 @@ fn tags_layer_and_script_values_apply_and_revert_one_step_each() {
     assert_eq!(session.scene(), &before_apply);
     assert_eq!(file.borrow().as_ref().unwrap(), &original);
 }
+
+#[test]
+fn a_script_curve_override_reverts_and_applies_as_one_value() {
+    let curve = |end: f64| {
+        PropertyValue::Curve(crate::Curve {
+            keys: vec![
+                crate::CurveKey::new(0.0, 0.0, crate::CurveEase::EaseOut),
+                crate::CurveKey::new(1.0, end, crate::CurveEase::Linear),
+            ],
+        })
+    };
+    let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+    scene.objects[0].components.push(ComponentInstance {
+        id: "script".into(),
+        enabled: true,
+        kind: Component::Script {
+            binding: BehaviorBinding {
+                target: BindingTarget::Object("left".into()),
+                source_id: "jumper".into(),
+                enabled: true,
+                properties: [("jump".to_owned(), curve(1.0))].into(),
+                state_defaults: BTreeMap::new(),
+                commands: BTreeMap::new(),
+            },
+            source_kind: Some(ScriptSourceKind::Asset),
+            movement: ScriptMovement::Ordinary,
+        },
+    });
+    let mut session = ComponentSession::new(scene).unwrap();
+    let source = PrefabSource::from_selection(session.scene(), "left").unwrap();
+    let file = RefCell::new(None::<Arc<[u8]>>);
+    let publish = |edit: &PrefabFileEdit| {
+        let mut live = file.borrow_mut();
+        if *live != edit.before {
+            return Err(SceneError::Conflict);
+        }
+        *live = edit.after.clone();
+        Ok(())
+    };
+    let path = "Assets/Jumper.prefab";
+    session
+        .link_prefab(0, "jumper".into(), path.into(), &source, publish)
+        .unwrap();
+    let hash = session.scene().prefabs["left"].source_hash.clone();
+    session
+        .place_prefab(
+            session.revision(),
+            "jumper".into(),
+            hash,
+            &source,
+            "second",
+            Transform::default(),
+            None,
+        )
+        .unwrap();
+    let script_id = session.scene().prefabs["second"].parts["left"].components["script"].clone();
+    let set_curve = |session: &mut ComponentSession, value: PropertyValue| {
+        let mut edited = object(session, "second");
+        let Some(Component::Script { binding, .. }) = edited
+            .components
+            .iter_mut()
+            .find(|component| component.id == script_id)
+            .map(|component| &mut component.kind)
+        else {
+            panic!("a Script")
+        };
+        binding.properties.insert("jump".into(), value);
+        session.put_object(session.revision(), edited).unwrap();
+    };
+    set_curve(&mut session, curve(3.0));
+    assert_eq!(
+        session.scene().prefabs["second"].parts["left"].script_overrides["script"]["jump"],
+        Some(curve(3.0))
+    );
+
+    // Revert: the prefab's whole curve comes back, in one step.
+    let current = PrefabSource::read_json(file.borrow().as_ref().unwrap()).unwrap();
+    let current_hash = session.scene().prefabs["second"].source_hash.clone();
+    let steps = session.history_position().0;
+    session
+        .revert_prefab_override(
+            session.revision(),
+            "second",
+            "second",
+            &PrefabProperty::Script(script_id.clone(), "jump".into()),
+            &current,
+            &current_hash,
+        )
+        .unwrap();
+    assert_eq!(session.history_position().0, steps + 1);
+    assert_eq!(script(&session, "second")["jump"], curve(1.0));
+
+    // Apply: the file and the other instance take the curve.
+    set_curve(&mut session, curve(5.0));
+    let bytes = file.borrow().clone().unwrap();
+    session
+        .apply_prefab_override(
+            session.revision(),
+            "second",
+            "second",
+            &PrefabProperty::Script(script_id.clone(), "jump".into()),
+            bytes,
+            path.into(),
+            publish,
+        )
+        .unwrap();
+    assert_eq!(script(&session, "left")["jump"], curve(5.0));
+    let applied = PrefabSource::read_json(file.borrow().as_ref().unwrap()).unwrap();
+    let saved = applied.scene().objects[0]
+        .components
+        .iter()
+        .find_map(|component| match &component.kind {
+            Component::Script { binding, .. } => binding.properties.get("jump").cloned(),
+            _ => None,
+        });
+    assert_eq!(saved, Some(curve(5.0)));
+}
