@@ -16,7 +16,8 @@ Rot project.
 
 On Linux, install and sign in to Codex or Claude Code in a terminal. Enable
 **Allow AI Apps to Connect** and start listening under **AI Connection**.
-Open **Window → Agent** and choose a provider. The panel shows the open scene.
+Open **Window → Agent** and choose a provider. The panel names the open
+scene or prefab.
 Select one or more objects in Hierarchy and enable **Attach selection**.
 Agent can include up to 16 visible, enabled objects from a group and
 shows when the selection exceeds that limit.
@@ -339,15 +340,21 @@ and the guarded MCP route from fresh Basic 3D to a playable controller.
 
 ## Apply a shared prefab value
 
-In the Agent pane, ask the app to edit the linked object in the open
-scene and apply the relevant prefab override. Applying a tint to Coin
-this way updates the shared Coin and its linked instances. Prefab Mode
-temporarily hides the docked Agent. Use an external AI app to edit the
-prefab stage.
+Open the shared asset from **Assets** and use **Agent** in Prefab Mode.
+The pane and approval prompt name the prefab. Entering Prefab Mode
+ends the scene turn. Send a new request, such as “Warm up the tint on
+Coin Mesh,” and choose **Allow Once**. Review the draft. **File → Save** updates the linked instances while
+keeping the prefab open. **Back to Scene** returns to your scene
+conversation and offers **Save Prefab** if the draft is dirty. Each
+visit to a prefab starts a fresh conversation.
+
+You can also ask an app to edit a linked object in the scene and apply
+the relevant prefab override. Applying a tint to Coin this way updates
+the shared Coin and its linked instances.
 
 ## Put a prefab inside a prefab
 
-Ask the external app to open a prefab and place another one inside it, for example
+Ask an approved external app to open a prefab and place another one inside it, for example
 "open the House prefab and put the Door prefab by its front wall". The app
 calls `scene_prefab` with `action: open`, then `action: place` with the
 inner prefab's `asset_id` and the open prefab's session token and

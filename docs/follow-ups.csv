@@ -594,7 +594,7 @@ Shaders,left out,"Node Preview samples one texture mip (64 px edge) at UV 0 to 1
 Shaders,left out,"Node Preview reads Base Color as the tint on every Output path; on Emission, Roughness, Metallic and Opacity paths the GPU base differs",P5B-191,small,open
 Shaders,not verified,"Node Preview decodes a slot texture by its own role (sRGB unless Data); only Data textures were compared with the GPU",P5B-191,small,open
 Shaders,not verified,No human walkthrough of Node Preview; only injected ui_drive input and in-process tests,P5B-191,user,open
-AI workflow,flaw,Opening Prefab Mode from Agent hid the pane and stopped the turn. A fresh prefab-scoped turn is unavailable.,P5B-AI-CANOPY-UPDATE,package,open
+AI workflow,flaw,Opening Prefab Mode from Agent hid the pane and stopped the turn. A fresh prefab-scoped turn is unavailable.,P5B-AI-CANOPY-UPDATE,package,done
 AI workflow,flaw,Codex left a default mesh on a new point light in Canopy. The creator removed it before replay.,P5B-AI-CANOPY-UPDATE,small,open
 Navigation and AI,flaw,"Projects with a collider 2 or more units above ground (arch, canopy, high shelf) now get walkable ground under it; owner to decide whether any project needs that kept off",P5B-193,user,open
 Navigation and AI,left out,Floors inside one Mesh collider are one solid between its highest and lowest faces there; no ground is found between them,P5B-193,package,open

@@ -80,6 +80,8 @@ impl Host {
     }
 
     pub(in crate::scene_editor) fn ai_prompt_ui(&mut self, ctx: &egui::Context) {
+        #[cfg(target_os = "linux")]
+        self.fence_panel_document();
         let Some((name, token, owner)) = self.waiting_app() else {
             self.editor.ai_trust.shown = None;
             return;
@@ -121,6 +123,17 @@ impl Host {
                             .replace("{app}", &app)
                             .replace("{project}", &self.editor.document_label()),
                     );
+                }
+                #[cfg(target_os = "linux")]
+                if panel {
+                    if let Some(prefab) = self
+                        .editor
+                        .component
+                        .as_ref()
+                        .and_then(|component| component.agent_prefab_name())
+                    {
+                        ui.weak(crate::scene_editor::agent_panel::Document::Prefab(prefab).label());
+                    }
                 }
                 if !panel && app != name {
                     ui.weak(Text::AiReportedName.plain().replace("{name}", &name));

@@ -652,6 +652,16 @@ build after refreshing the saved check identity. The relocated title
 started Level 1, and the flag unlocked Fern Ravine.
 [Canopy Crossing](../examples/rot-platformer/README.md)
 
+The Linux Nested Prefabs trial tested a fresh docked Codex turn in
+Prefab Mode. It used its own Allow Once approval and changed Lantern
+Flame's vertical scale from 0.25 to 0.42 in the draft. File → Save
+updated all four linked instances and preserved Blue Stall's tint.
+Back to Scene restored the stopped scene turn. One Undo restored the
+prefab asset bytes and all four scales. Reopening Lantern started with
+an empty conversation. A separate app-scoped 960×900 run verified that
+returning to the scene restored its unsent prompt.
+[Prefab Mode trial](https://github.com/akilfernando/Rot-Engine/pull/167)
+
 Try both exercises with creators who prefer the editor alone and creators
 who normally use an agent. Use fresh projects and the same creative brief.
 Watch where people lose time, abandon an idea or have to redo work between

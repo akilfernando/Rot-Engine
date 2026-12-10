@@ -256,6 +256,13 @@ impl OpenedScene {
     }
 }
 
+#[cfg(target_os = "linux")]
+struct AgentPanelTurn {
+    app: String,
+    generation: u64,
+    document_epoch: u64,
+}
+
 pub struct SceneEditor {
     component: Option<Box<component_workspace::ComponentWorkspace>>,
     project_picker: Option<project_picker::ProjectPicker>,
@@ -276,7 +283,7 @@ pub struct SceneEditor {
     ai_listen_retry: Option<Instant>,
     ai_listen_scene: Option<PathBuf>,
     #[cfg(target_os = "linux")]
-    agent_panel_document: Option<(u64, u64)>,
+    agent_panel_document: Option<AgentPanelTurn>,
     #[cfg(any(unix, windows))]
     ai_trust: connection::TrustUi,
     #[cfg(any(unix, windows))]

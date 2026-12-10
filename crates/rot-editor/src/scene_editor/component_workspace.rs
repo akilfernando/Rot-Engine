@@ -1249,13 +1249,13 @@ impl ComponentWorkspace {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn agent_scene_available(&self) -> bool {
-        self.prefab_stage.is_none()
+    pub(super) fn agent_prefab_name(&self) -> Option<&str> {
+        self.prefab_stage.as_ref().map(|stage| stage.name())
     }
 
     #[cfg(target_os = "linux")]
     fn agent_scene_key(&self) -> Option<super::agent_panel::SavedSceneKey> {
-        if !self.agent_scene_available() {
+        if self.prefab_stage.is_some() {
             return None;
         }
         super::agent_panel::SavedSceneKey::from_pin(&self.session.saved_pin()?)
@@ -1290,7 +1290,7 @@ impl ComponentWorkspace {
 
     #[cfg(target_os = "linux")]
     fn can_manage_saved_conversation(&self) -> bool {
-        self.agent_scene_available()
+        self.prefab_stage.is_none()
             && self.startup_project.is_ok()
             && self.session.path().is_some()
             && !self.session.is_dirty()
@@ -1332,24 +1332,26 @@ impl ComponentWorkspace {
 
     #[cfg(target_os = "linux")]
     fn agent_pane(&mut self, ui: &mut egui::Ui, env: component_dock::PaneEnv) {
-        if !self.agent_scene_available() {
-            ui.weak(Text::AgentPanelPrefab.plain());
-            return;
-        }
         let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
         if ui.add_enabled_ui(enabled, |ui| self.show_handoff(ui)).inner {
             return;
         }
-        if self.agent_panel.needs_conversation_observation() {
+        if self.prefab_stage.is_none() && self.agent_panel.needs_conversation_observation() {
             let key = self.agent_scene_key();
             self.agent_panel
                 .observe_saved_conversation(self.startup_project.as_ref().ok(), key);
         }
-        let scene = self
-            .path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or(&self.session.scene().id);
+        use super::agent_panel::Document;
+        let document = if let Some(stage) = &self.prefab_stage {
+            Document::Prefab(stage.name())
+        } else {
+            let scene = self
+                .path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or(&self.session.scene().id);
+            Document::Scene(scene)
+        };
         use super::agent_panel::selection::{self, Selection};
         let objects = &self.session.scene().objects;
         let selected = &self.selection;
@@ -1372,7 +1374,7 @@ impl ComponentWorkspace {
         let can_save_conversation = self.can_manage_saved_conversation();
         ui.add_enabled_ui(enabled, |ui| {
             self.agent_panel
-                .show(ui, scene, selection, can_send, can_save_conversation);
+                .show(ui, document, selection, can_send, can_save_conversation);
         });
     }
 
@@ -5352,9 +5354,7 @@ impl ComponentWorkspace {
         let guides_open = self.show_authoring_guides(&ctx);
         #[cfg(target_os = "linux")]
         let capture_dialog = {
-            let available = self.agent_panel.capture_dialog_open()
-                && self.agent_scene_available()
-                && self.agent_dock_displayed();
+            let available = self.agent_panel.capture_dialog_open() && self.agent_dock_displayed();
             self.agent_panel.show_capture_dialog(&ctx, available)
         };
         #[cfg(not(target_os = "linux"))]
