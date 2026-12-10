@@ -555,6 +555,17 @@ attachment controls and verified Shift+Enter and Undo. A local test
 process verified Send and Stop. The trial preserved the authored files.
 [Short Agent dock](https://github.com/akilfernando/Rot-Engine/pull/178)
 
+In Material Instances, the creator attached Worn Red while Blue Paint
+stayed selected and a second file shared the Worn Red basename. After
+Allow Once, docked Codex found the attached ID in the paged material
+catalog and assigned it to Swapping Crate's Mesh Renderer. Native Save
+changed only that material binding. Undo restored Blue Paint and the
+whole scene, and all asset and sidecar bytes matched the originals.
+An exact `asset_inspect` request for the material was refused before
+the catalog lookup succeeded. App-scoped compact checks covered the
+attachment menu, palette, remapped shortcut and removal.
+[Agent material attachment trial](https://github.com/akilfernando/Rot-Engine/pull/180)
+
 Antigravity CLI 1.5.26 negotiated ACP v1 over stdio in two fresh Linux
 profiles with no credentials and no network access. Creating a session
 with one declared stdio MCP server and creating one with an empty list
