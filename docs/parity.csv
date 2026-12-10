@@ -67,7 +67,7 @@ Scene view,"Move, rotate and scale with handles",Move Rotate and Scale tools,Tra
 Scene view,Switch between local and world axes and pivot or center,Tool handle settings,Coordinate system,common,done,
 Scene view,Snap moves to a grid and rotations to angle steps,Grid and increment snapping,Grid and rotation snap,common,done,guide scene.md
 Scene view,Drop an object onto the surface under it,Surface snapping,Snap to floor (End),common,done,Snap Selection to Surface; Place on Ground
-Scene view,Snap one object's vertex to another's,Vertex snapping (V),Vertex snap,common,none,
+Scene view,Snap one object's vertex to another's,Vertex snapping (V),Vertex snap,common,done,Tools → Snap Vertex to Vertex (Shift+V) arms it; the drag was run in tests only (P5B-187)
 Scene view,Select by clicking and by dragging a rectangle,Rect selection,Marquee selection,common,done,
 Scene view,"Look from top, front or side, in perspective or orthographic",Scene gizmo,Viewport type,common,done,View Presets
 Scene view,"Switch draw modes such as wireframe, unlit and lighting buffers",Draw Mode,View Modes,common,done,11 shading modes

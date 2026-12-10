@@ -49,7 +49,7 @@ Play Checks explain stale results, record Play input, replay one room load and v
 Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses in a mixer pane and cook FLAC. Script particles with noise and sub emitters. Draw lines and trails.
 Wire animated surface colors and texture samples in Material Graph or write WGSL with its own textures and vertex movement. Performance AA preserves grading and effects.
 Preview assets. Profile frames and Lua.
-Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces, pick component icons and orbit in Orthographic. Play from the Scene view.
+Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces and vertices, pick component icons and orbit in Orthographic. Play from the Scene view.
 Mesh Renderers have LODs, generated for models, and occlusion by opaque cube walls.
 Dock Scene, Game and Camera Preview; maximize any pane and save layouts. Split, mute or fix the size of Game, show camera feeds on materials or follow targets around walls.
 Actions take Hold, Tap, Double Tap, Invert, Scale and a Dead Zone; scripts read four gamepads. Set export name, version, icon, window and anti-aliasing.
