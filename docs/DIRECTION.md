@@ -264,6 +264,15 @@ After the creator refreshed that saved identity, the original case
 passed both assertions at tick 4 in the editor and from the terminal.
 [Play Check readiness](https://github.com/akilfernando/Rot-Engine/pull/114)
 
+In a Linux Canopy Crossing trial, the creator recorded and paused the
+editor Profiler and selected two frames. An approved MCP read matched the
+available values for both visible frames. End returned to follow the
+newest completed frame. Codex reported the selected ID and CPU Work from
+the frozen chart after Allow Once. File bytes, Undo, recording and the
+selection stayed unchanged. The isolated display verified agreement with
+the chart for those recorded frames.
+[Selected Profiler frame](https://github.com/akilfernando/Rot-Engine/pull/176)
+
 A cold tool discovery trial sent 12 plain requests to each client. Codex
 CLI 0.173.0 used the intended hidden command on all ten hidden-command
 requests in each run. Claude Code 2.1.335 used it on seven baseline

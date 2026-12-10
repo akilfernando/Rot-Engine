@@ -30,8 +30,8 @@ Export for Windows and Linux.
 On Linux, [Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs
 Codex or Claude Code in scenes and prefabs with object and asset attachments.
 Choose a model, approve turns and save chats. Scene and Undo History name the app.
-Approved apps can start Play in place, read bus reverb targets and capture
-stopped or paused Game and Canvas-only menus. Docked replies show the frame.
+Approved apps start Play, read Profiler frames and reverb, and capture
+stopped or paused Game and Canvas menus. Agent can show those captures.
 On Linux, apps can create Lua starters and propose Lua or Visual Script
 changes for review in AI Connection.
 Approved apps list saved scenes and Build order and read assets or prefabs by ID.
