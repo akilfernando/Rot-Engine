@@ -78,6 +78,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-MODEL-CHOICE](briefs/P5B-AGENT-MODEL-CHOICE.md) | Choose a supported model for the current docked conversation | in progress — Sol, 2026-12-10 |
 
 ### Authoring guidance rollout
 
