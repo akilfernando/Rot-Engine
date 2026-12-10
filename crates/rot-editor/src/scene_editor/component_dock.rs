@@ -2381,7 +2381,7 @@ impl ComponentWorkspace {
                                     link_bindings,
                                     property_metadata: &property_metadata,
                                     references: &references,
-                                    actions: &self.session.scene().actions,
+                                    actions: &self.input_action_map,
                                     scene_objects: &self.session.scene().objects,
                                     driven_by_layout,
                                     asset_browser: &self.asset_browser,

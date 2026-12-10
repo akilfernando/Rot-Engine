@@ -91,7 +91,7 @@ impl ComponentWorkspace {
         let mut apply = false;
         let mut cancel = false;
         let popup_before = egui::Popup::is_any_open(ctx);
-        let actions = &self.session.scene().actions;
+        let actions = &self.input_action_map;
         let buttons = || {
             actions
                 .iter()
@@ -304,7 +304,10 @@ impl ComponentWorkspace {
             return;
         }
         if apply {
-            match self.session.set_hud(draft.revision, draft.hud.clone()) {
+            match self
+                .check_hud_actions(&draft.hud)
+                .and_then(|()| self.session.set_hud(draft.revision, draft.hud.clone()))
+            {
                 Ok(revision) => {
                     if revision != draft.revision {
                         self.refresh();
@@ -338,7 +341,7 @@ impl ComponentWorkspace {
                 return Err(invalid("Unexpected HUD inspection arguments."));
             }
             let authored = rot_scene::Authoring {
-                actions: self.session.scene().actions.clone(),
+                actions: self.input_action_map.clone(),
                 ..Default::default()
             };
             let mut model = json!({"mode":"authored","resolved":rot_scene::hud::resolve_hud(hud, &authored, |_, _| None)});
@@ -586,8 +589,8 @@ impl ComponentWorkspace {
             _ => unreachable!(),
         }
         let next = self
-            .session
-            .set_hud(revision, hud)
+            .check_hud_actions(&hud)
+            .and_then(|()| self.session.set_hud(revision, hud))
             .map_err(|error| invalid(error.to_string()))?;
         if next != revision {
             self.refresh();
@@ -688,5 +691,28 @@ mod tests {
         workspace.session.redo(5).unwrap();
         workspace.session.save(&path).unwrap();
         assert_eq!(ComponentSession::open(&path).unwrap().scene().hud, placed);
+    }
+}
+
+impl ComponentWorkspace {
+    /// A label whose action changes must name a Button in the project's
+    /// Input Actions.
+    fn check_hud_actions(
+        &self,
+        hud: &rot_scene::hud::Hud,
+    ) -> std::result::Result<(), rot_scene::SceneError> {
+        let current = &self.session.scene().hud;
+        for label in hud.elements() {
+            let previous = current.panel_for_label(&label.id).and_then(|panel| {
+                panel
+                    .elements
+                    .iter()
+                    .find(|previous| previous.id == label.id)
+            });
+            if previous.and_then(|row| row.source.action_id()) != label.source.action_id() {
+                label.source.validate_action_target(&self.input_action_map)?;
+            }
+        }
+        Ok(())
     }
 }

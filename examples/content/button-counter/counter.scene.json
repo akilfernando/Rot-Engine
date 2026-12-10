@@ -272,23 +272,6 @@
         ]
       }
     ],
-    "actions": {
-      "press": {
-        "label": "Press",
-        "kind": {
-          "type": "button",
-          "keys": [
-            "space"
-          ],
-          "mouse_buttons": [
-            "left"
-          ],
-          "gamepad_buttons": [
-            "south"
-          ]
-        }
-      }
-    },
     "background": [
       0.06,
       0.08,

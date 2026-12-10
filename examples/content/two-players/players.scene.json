@@ -68,12 +68,6 @@
         ]
       }
     ],
-    "actions": {
-      "move": {"label": "Move",
-               "kind": {"type": "axis2d", "up": ["w"], "down": ["s"], "left": ["a"], "right": ["d"], "stick": "left"}},
-      "hop": {"label": "Hop",
-              "kind": {"type": "button", "keys": ["space"], "gamepad_buttons": ["south"]}}
-    },
     "background": [0.06, 0.08, 0.1],
     "ambient": {"color": [1.0, 1.0, 1.0], "intensity": 0.15},
     "gameplay_camera": "camera-camera"

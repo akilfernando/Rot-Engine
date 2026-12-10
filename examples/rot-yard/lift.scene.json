@@ -287,17 +287,6 @@
       ],
       "intensity": 0.8
     },
-    "actions": {
-      "slide_gate": {
-        "label": "Slide Gate",
-        "kind": {
-          "type": "button",
-          "keys": [
-            "space"
-          ]
-        }
-      }
-    },
     "gameplay_camera": "game-camera"
   }
 }

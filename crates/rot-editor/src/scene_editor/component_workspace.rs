@@ -93,6 +93,8 @@ mod component_build_scenes;
 mod component_display;
 #[path = "component_game_variables.rs"]
 mod component_game_variables;
+#[path = "component_input_actions.rs"]
+mod component_input_actions;
 #[path = "component_input_settings.rs"]
 mod component_input_settings;
 #[path = "component_localization.rs"]
@@ -668,6 +670,8 @@ pub(super) struct ComponentWorkspace {
     startup_context_cache: std::cell::RefCell<Option<super::project_startup::Observation>>,
     pub(super) play_checks: super::play_checks::Host,
     input_actions: crate::input_ui::InputUi,
+    /// The project's Input Actions as last read; every scene uses them.
+    pub(super) input_action_map: rot_scene::input::ActionMap,
     meshes: rot_app::MeshMap,
     textures: rot_app::TextureMap,
     navigation: rot_render::NavigationOptions,
@@ -906,6 +910,10 @@ impl ComponentWorkspace {
                 .and_then(|observed| observed.game_variables().ok())
                 .unwrap_or_default(),
         );
+        let input_action_map = observed_settings
+            .as_ref()
+            .and_then(|observed| observed.input_actions().ok())
+            .unwrap_or_default();
         let mut runtime = RuntimeUi::default();
         runtime.set_audio_settings(audio_settings.clone());
         if let Some(input) = observed_settings.and_then(|observed| observed.input_settings().ok()) {
@@ -1028,6 +1036,7 @@ impl ComponentWorkspace {
             startup_context_cache: Default::default(),
             play_checks: Default::default(),
             input_actions: Default::default(),
+            input_action_map,
             session,
             ai_activity: Default::default(),
             prefab_stage: None,
@@ -2130,7 +2139,11 @@ impl ComponentWorkspace {
             }
             .map_err(HistoryStepError::Scene);
         }
-        if self.runtime.in_play_mode() && self.session.action_history_pending(undo) {
+        if self.runtime.in_play_mode()
+            && component_input_actions::InputActionsProfile::written_by(
+                self.session.pending_project_file(undo),
+            )
+        {
             return Err(HistoryStepError::PlayActive);
         }
         self.prefab_history(revision, undo)
@@ -5170,7 +5183,20 @@ impl ComponentWorkspace {
                     if !editable {
                         ui.weak(Text::InputActionsStopPlay.plain());
                     }
-                    edit = self.input_actions.show(ui, &self.session, editable);
+                    if self.project_settings != Some(ProjectPage::InputActions) {
+                        self.refresh_input_actions();
+                    }
+                    if self.input_actions_available() {
+                        ui.weak(Text::InputActionsProjectWide.plain());
+                        let document = component_input_actions::ProjectActions {
+                            scene_id: &self.session.scene().id,
+                            revision: self.session.revision(),
+                            map: &self.input_action_map,
+                        };
+                        edit = self.input_actions.show(ui, &document, editable);
+                    } else {
+                        ui.weak(Text::InputActionsNeedProject.plain());
+                    }
                     if let Some(error) = &self.error {
                         ui.colored_label(editor_theme::colors(ui).error, error);
                     }
@@ -5221,8 +5247,8 @@ impl ComponentWorkspace {
                     revision,
                     id,
                     definition,
-                } => self.session.set_action(revision, &id, Some(definition)),
-                Edit::Remove { revision, id } => self.session.set_action(revision, &id, None),
+                } => self.set_input_action(revision, &id, Some(definition)),
+                Edit::Remove { revision, id } => self.set_input_action(revision, &id, None),
             };
             match result {
                 Ok(_) => {

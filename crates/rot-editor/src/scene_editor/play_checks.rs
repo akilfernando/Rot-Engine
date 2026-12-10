@@ -154,6 +154,9 @@ pub(super) struct CheckResources {
     /// The project's Game Variables, part of the identity; a run starts at
     /// their defaults.
     game_variables: Arc<[rot_scene::game_variables::GameVariable]>,
+    /// The project's Input Actions, part of the identity; every scene the
+    /// check runs gets them.
+    actions: Arc<rot_scene::input::ActionMap>,
 }
 
 type ScriptSources = BTreeMap<String, rot_scene::component_scene::ScriptFile>;
@@ -165,6 +168,15 @@ impl CheckResources {
     ) -> Self {
         self.game_variables = variables.into();
         self
+    }
+
+    pub(super) fn with_actions(mut self, actions: &rot_scene::input::ActionMap) -> Self {
+        self.actions = Arc::new(actions.clone());
+        self
+    }
+
+    pub(super) fn actions(&self) -> &rot_scene::input::ActionMap {
+        &self.actions
     }
 
     pub(super) fn identity(
@@ -194,7 +206,7 @@ impl CheckResources {
         };
         let identity = CheckIdentity::for_saved_scene(
             saved.sha256(),
-            &saved.scene().actions,
+            &self.actions,
             check::component_resource_identity(hash, physics, &self.game_variables)?,
             rot_behavior::DEFAULT_FIXED_TICK.as_nanos() as u64,
         )?;
@@ -377,6 +389,7 @@ fn collect_check_assets(
         meshes: Arc::new(meshes),
         sound_durations,
         game_variables: Arc::default(),
+        actions: Arc::default(),
     })
 }
 impl Drop for Host {
@@ -633,13 +646,16 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
     let prepare = || {
         let project = snapshot.project.as_ref().map_err(Clone::clone)?;
         let physics = Arc::new(project.read_physics_settings()?);
-        let game_variables = project.observe()?.game_variables()?;
+        let observed = project.observe()?;
+        let game_variables = observed.game_variables()?;
+        let actions = observed.input_actions()?;
         let resources = if target.is_some() {
             scene_load_assets(snapshot.saved.scene(), snapshot.store())
         } else {
             component_check_assets(snapshot.saved.scene(), snapshot.store())
         }?
-        .with_game_variables(&game_variables);
+        .with_game_variables(&game_variables)
+        .with_actions(&actions);
         let (identity, scripts) = resources.identity(&snapshot.saved, &physics)?;
         Ok((project, physics, resources, identity, scripts))
     };
@@ -710,13 +726,19 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
         }
         Work::Run => {
             let case = loaded.expect("read saved case");
-            let runtime = component_check_runtime(&snapshot.saved, scripts, &resources.prefabs)?;
+            let runtime = component_check_runtime(
+                &snapshot.saved,
+                scripts,
+                &resources.prefabs,
+                resources.actions(),
+            )?;
             let clips = resources.clips(&runtime)?;
             let report = if let Some(mut load) = load {
                 let target = component_check_runtime(
                     &load.target,
                     std::mem::take(&mut load.scripts),
                     &load.resources.prefabs,
+                    resources.actions(),
                 )?;
                 let target_clips = load.resources.clips(&target)?;
                 let mut report = check::run_component_with_scene_load(
@@ -864,8 +886,10 @@ pub(super) fn component_check_runtime(
     pin: &SavedComponentPin,
     scripts: ScriptSources,
     prefabs: &ScriptPrefabs,
+    actions: &rot_scene::input::ActionMap,
 ) -> Result<RuntimeScene, String> {
     let mut scene = pin.scene().clone();
+    scene.actions.clone_from(actions);
     prefabs.bake(&mut scene, &scripts)?;
     super::script_assets::bake_verified_files(&mut scene, scripts)
         .map_err(|error| error.to_string())?;
@@ -1056,10 +1080,11 @@ impl ComponentWorkspace {
                 .map(|project| project.root().to_owned())
                 .map_err(|_| Text::PlayChecksNoProject.plain().to_owned())
         });
+        let actions = self.input_action_map.clone();
         host.show(
             ctx,
             session.path(),
-            &session.scene().actions,
+            &actions,
             |needs_assets| self.check_snapshot(needs_assets),
         );
         self.play_checks = host;

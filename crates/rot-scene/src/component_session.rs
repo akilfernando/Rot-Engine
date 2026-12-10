@@ -10,7 +10,7 @@ use super::{
     prefab::Materialization, Component, ComponentScene, ObjectHierarchy, ObjectNode,
     PrefabInstance, PrefabLibrary, PrefabProperty, PrefabSource, ResolvedPrefab,
 };
-use crate::input::{self, ActionDefinition};
+use crate::input;
 use crate::{
     validate_screen_color_size, BackgroundColor, BehaviorSource, BindingTarget, DisplayProfile,
     Fog, OpaqueMaterial, PostProcess, PropertyValue, SceneError, SceneLock, Sky, SkyImage,
@@ -329,10 +329,6 @@ enum SceneChange {
     ),
     Hud(crate::hud::Hud),
     GameplayCamera(Option<String>),
-    Action {
-        id: String,
-        value: Option<ActionDefinition>,
-    },
     Material {
         id: String,
         value: Option<OpaqueMaterial>,
@@ -442,13 +438,6 @@ impl SceneChange {
                 Self::ShadowDistance(std::mem::replace(&mut scene.shadow_distance, value))
             }
             Self::Wind(value) => Self::Wind(std::mem::replace(&mut scene.wind, value)),
-            Self::Action { id, value } => {
-                let value = match value {
-                    Some(action) => scene.actions.insert(id.clone(), action),
-                    None => scene.actions.remove(&id),
-                };
-                Self::Action { id, value }
-            }
             Self::Material { id, value } => {
                 let previous = match value {
                     Some(material) => scene.materials.insert(id.clone(), material),
@@ -589,6 +578,12 @@ impl ComponentSession {
             digest: Sha256::new(),
         };
         let scene = ComponentScene::read_json(&mut input)?;
+        if !scene.actions.is_empty() {
+            let file = path
+                .file_name()
+                .map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+            return Err(SceneError::Invalid(input::scene_actions_refusal(&file)));
+        }
         let bytes = input.file.stream_position()?;
         Ok(Self::from_saved(
             scene,
@@ -699,9 +694,6 @@ impl ComponentSession {
                     .iter()
                     .find(|previous| previous.id == label.id)
             });
-            if previous.and_then(|row| row.source.action_id()) != label.source.action_id() {
-                label.source.validate_action_target(&self.scene.actions)?;
-            }
             if previous.is_none()
                 && self
                     .retained_huds()
@@ -713,58 +705,6 @@ impl ComponentSession {
             }
         }
         self.commit(vec![SceneChange::Hud(hud)])
-    }
-
-    pub fn set_action(
-        &mut self,
-        expected: u64,
-        id: &str,
-        value: Option<ActionDefinition>,
-    ) -> Result<u64, SceneError> {
-        self.check_revision(expected)?;
-        crate::validate_id(id)?;
-        let previous = self.scene.actions.get(id);
-        if previous == value.as_ref() {
-            return Ok(self.revision);
-        }
-        if previous.is_none() && value.is_some() && self.contains_action_id(id) {
-            return Err(SceneError::Invalid(
-                "action identity is reserved by reversible history; Undo or choose a fresh ID"
-                    .into(),
-            ));
-        }
-        self.commit(vec![SceneChange::Action {
-            id: id.into(),
-            value,
-        }])
-    }
-
-    fn action_ids(&self) -> impl Iterator<Item = &str> {
-        self.scene.actions.keys().map(String::as_str).chain(
-            self.history_entries()
-                .flat_map(|entry| &entry.changes)
-                .filter_map(|change| match change {
-                    SceneChange::Action { id, .. } => Some(id.as_str()),
-                    _ => None,
-                }),
-        )
-    }
-
-    pub fn contains_action_id(&self, id: &str) -> bool {
-        self.action_ids().any(|used| used == id)
-    }
-
-    pub fn allocate_action_ids(&self, count: usize) -> Result<Vec<String>, SceneError> {
-        let next = self
-            .revision
-            .checked_add(1)
-            .ok_or_else(|| SceneError::Invalid("revision exhausted".into()))?;
-        crate::allocate_ids(
-            &format!("action-{next}"),
-            count,
-            input::MAX_ACTIONS,
-            self.action_ids().collect(),
-        )
     }
 
     /// Cheap committed-scene pin for a background checkpoint.
@@ -2720,15 +2660,10 @@ impl ComponentSession {
         entries.last()?.label.as_deref()
     }
 
-    /// Whether the next history command changes the authored input map.
-    pub fn action_history_pending(&self, undo: bool) -> bool {
+    /// The project file the next history command writes, if any.
+    pub fn pending_project_file(&self, undo: bool) -> Option<&ProjectFileEdit> {
         let history = if undo { &self.undo } else { &self.redo };
-        history.last().is_some_and(|entry| {
-            entry
-                .changes
-                .iter()
-                .any(|change| matches!(change, SceneChange::Action { .. }))
-        })
+        history.last()?.project_file.as_ref()
     }
 
     pub fn undo(&mut self, expected: u64) -> Result<u64, SceneError> {

@@ -159,10 +159,8 @@ impl ExpectedSceneLoad {
         if !is_hash(&self.build_scenes_sha256) {
             return Err("invalid Scenes in Build identity".into());
         }
-        if self.identity.action_map_sha256 != source.action_map_sha256
-            || self.identity.tick_nanos != source.tick_nanos
-        {
-            return Err("both scenes must use the same input map and fixed tick".into());
+        if self.identity.tick_nanos != source.tick_nanos {
+            return Err("both scenes must use the same fixed tick".into());
         }
         Ok(())
     }
@@ -669,21 +667,6 @@ fn validate_scene_load(
                 "Changed destination {}; re-pin the case explicitly.",
                 stale.join(", ")
             ),
-        ));
-    }
-    let current = CheckIdentity::for_saved_scene(
-        target.identity.scene_sha256.clone(),
-        &target.scene.actions,
-        target.identity.resources_sha256.clone(),
-        target.identity.tick_nanos,
-    )
-    .map_err(|error| (Status::InvalidCase, error))?;
-    if source.actions != target.scene.actions
-        || current.action_map_sha256 != expected.identity.action_map_sha256
-    {
-        return Err((
-            Status::InvalidCase,
-            "Both scenes must use the pinned input map.".into(),
         ));
     }
     if resources.physics != target.resources.physics {

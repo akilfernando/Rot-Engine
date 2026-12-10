@@ -1865,6 +1865,24 @@ impl ComponentScene {
         crate::write_scene_atomically(&lock.path, true, |writer| self.write_json(writer))
     }
 
+    /// Read a saved scene and give it its project's Input Actions, as Play
+    /// and Build do. For tests and tools that run a project's scene.
+    pub fn read_project_scene(path: &std::path::Path) -> Result<Self, SceneError> {
+        let mut scene = Self::read_json(std::fs::File::open(path)?)?;
+        if !scene.actions.is_empty() {
+            let file = path.file_name().map_or_else(
+                || path.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+            return Err(SceneError::Invalid(crate::input::scene_actions_refusal(&file)));
+        }
+        scene.actions = crate::input::read_project_actions(
+            path.parent().unwrap_or_else(|| std::path::Path::new(".")),
+        )
+        .map_err(SceneError::Invalid)?;
+        Ok(scene)
+    }
+
     pub fn read_json(reader: impl Read) -> Result<Self, SceneError> {
         let value = strict_json::parse_deserializer_with_array_limit(
             serde_json::Deserializer::from_reader(std::io::BufReader::new(reader)),

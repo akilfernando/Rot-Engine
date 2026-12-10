@@ -455,7 +455,7 @@ impl ComponentWorkspace {
         if !editor.saving {
             editor.apply_history_shortcut(&self.workspace, ctx);
         }
-        editor.inputs = InputNames::of(&self.session.scene().actions);
+        editor.inputs = InputNames::of(&self.input_action_map);
         editor.games.clone_from(&self.game_variables.list);
         editor.owners = Owner::of(self.session.scene(), &editor.id);
         match editor.show(ctx) {

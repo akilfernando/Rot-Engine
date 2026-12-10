@@ -1178,11 +1178,7 @@ mod tests {
         let mut title = session(&source, "title");
         session(&destination, "rail");
         title
-            .set_action(
-                title.revision(),
-                "unsaved",
-                Some(rot_scene::input::ActionDefinition::default()),
-            )
+            .set_shadow_distance(title.revision(), Some(42.0))
             .unwrap();
         let prior_revision = title.revision();
 
@@ -1230,11 +1226,13 @@ mod tests {
             (destination.as_path(), "rail", 0)
         );
         assert!(!original.live() && !original.draining());
-        assert!(ComponentSession::open(&source)
-            .unwrap()
-            .scene()
-            .actions
-            .is_empty());
+        assert_eq!(
+            ComponentSession::open(&source)
+                .unwrap()
+                .scene()
+                .shadow_distance,
+            None
+        );
     }
 
     #[test]

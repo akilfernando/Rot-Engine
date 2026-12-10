@@ -256,19 +256,6 @@ mod tests {
     }
 
     #[test]
-    fn held_redo_still_reserves_its_action_ids() {
-        let mut session = session();
-        let id = session.allocate_action_ids(1).unwrap().remove(0);
-        session
-            .set_action(0, &id, Some(crate::input::ActionDefinition::default()))
-            .unwrap();
-        session.undo(1).unwrap();
-        assert!(session.contains_action_id(&id));
-        session.hold_redo();
-        assert!(session.contains_action_id(&id));
-    }
-
-    #[test]
     fn squash_leaves_project_file_edits_as_separate_steps() {
         use crate::component_scene::ProjectPlayerEdit;
         let mut session = session();

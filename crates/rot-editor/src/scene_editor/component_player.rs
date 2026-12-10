@@ -22,6 +22,7 @@ pub(super) enum HistoryChange {
     #[default]
     Other,
     Input,
+    InputActions,
     Audio,
     GameVariables,
     Physics(Box<rot_scene::physics_settings::PhysicsSettings>),
@@ -48,6 +49,18 @@ pub(super) fn publish_history(
             .replace_build_scenes_profile(&before.build_scenes, &after.build_scenes)
             .map_err(SceneError::Invalid)?;
         return Ok(HistoryChange::Other);
+    }
+    if let Ok(before) = serde_json::from_slice::<
+        super::component_input_actions::InputActionsProfile,
+    >(&edit.before)
+    {
+        let after: super::component_input_actions::InputActionsProfile =
+            serde_json::from_slice(&edit.after)
+                .map_err(|error| SceneError::Invalid(error.to_string()))?;
+        observed
+            .replace_input_actions(&before.actions, after.actions)
+            .map_err(SceneError::Invalid)?;
+        return Ok(HistoryChange::InputActions);
     }
     if let Ok(before) =
         serde_json::from_slice::<super::component_input_settings::InputProfile>(&edit.before)

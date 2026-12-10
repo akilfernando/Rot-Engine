@@ -27,5 +27,44 @@
       ],
       "next_id": 2
     }
+  },
+  "actions": {
+    "drop": {
+      "label": "Drop",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "s",
+          "arrow_down"
+        ]
+      }
+    },
+    "jump": {
+      "label": "Jump",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "space"
+        ],
+        "gamepad_buttons": [
+          "south"
+        ]
+      }
+    },
+    "move_x": {
+      "label": "Move X",
+      "kind": {
+        "type": "axis1d",
+        "negative": [
+          "a",
+          "arrow_left"
+        ],
+        "positive": [
+          "d",
+          "arrow_right"
+        ],
+        "gamepad": "left_x"
+      }
+    }
   }
 }

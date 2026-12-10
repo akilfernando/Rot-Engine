@@ -4,7 +4,7 @@ use rot_app::creation::PlayerWindow;
 use rot_scene::audio_mixer::AudioMixerSettings;
 use rot_scene::component_scene::{ComponentScene, ComponentSession, ProjectStringsEdit};
 use rot_scene::game_variables::GameVariable;
-use rot_scene::input::InputSettings;
+use rot_scene::input::{ActionMap, InputSettings};
 use rot_scene::localization::{StringTable, MAX_FILE_BYTES, STRINGS_FILE};
 use rot_scene::physics_settings::{PhysicsSettings, LAYER_COUNT};
 use serde::{Deserialize, Serialize};
@@ -59,6 +59,14 @@ struct Settings {
         deserialize_with = "rot_scene::game_variables::deserialize_checked"
     )]
     variables: Vec<GameVariable>,
+    /// The project's Input Actions, used by every scene. Absent when there
+    /// are none.
+    #[serde(
+        default,
+        skip_serializing_if = "ActionMap::is_empty",
+        deserialize_with = "rot_scene::input::deserialize_checked_actions"
+    )]
+    actions: ActionMap,
 }
 
 /// What the Build dialog remembers for the project: the output format and
@@ -1148,10 +1156,11 @@ impl Observation {
         }
         match self.target.as_ref() {
             Ok(Some((startup, stamp))) => match self.load_saved(startup, stamp) {
-                Ok(source) => {
-                    self.buttons = source
-                        .scene()
-                        .actions
+                Ok(_) => {
+                    self.buttons = self
+                        .settings_value()
+                        .map(|settings| settings.actions)
+                        .unwrap_or_default()
                         .iter()
                         .filter(|(_, action)| {
                             matches!(action.kind, rot_scene::input::ActionKind::Button { .. })
@@ -1160,7 +1169,7 @@ impl Observation {
                             (id.clone(), action.label.as_deref().unwrap_or(id).to_owned())
                         })
                         .collect();
-                    self.transition_error = self.load_transition(source.scene()).err();
+                    self.transition_error = self.load_transition().err();
                 }
                 Err(failure) => self.validation_error = Some(failure),
             },
@@ -1468,9 +1477,9 @@ impl Observation {
         let destination = self
             .load_startup()
             .map_err(|error| format!("Startup Scene {} is unavailable. {error}", startup.file))
-            .and_then(|saved| {
-                validate_action(saved.scene(), &transition.action_id)?;
-                self.load_transition(scene)?
+            .and_then(|_| {
+                self.validate_start_button(&transition.action_id)?;
+                self.load_transition()?
                     .ok_or_else(|| "The Start Transition is unavailable.".into())
             });
         Some((
@@ -1517,10 +1526,7 @@ impl Observation {
         &self.buttons
     }
 
-    pub(super) fn load_transition(
-        &self,
-        source: &ComponentScene,
-    ) -> Result<Option<TransitionInput>, String> {
+    pub(super) fn load_transition(&self) -> Result<Option<TransitionInput>, String> {
         let Some((transition, target_stamp)) = self.transition.as_ref() else {
             return Ok(None);
         };
@@ -1532,7 +1538,7 @@ impl Observation {
             .ok_or("Choose a saved Startup Scene first.")?;
         self.verify_settings()?;
         self.verify_target(startup, source_stamp)?;
-        validate_action(source, &transition.action_id)?;
+        self.validate_start_button(&transition.action_id)?;
         let target = &transition.target_scene;
         if target.file == startup.file || target.scene_id == startup.scene_id {
             return Err("Choose a different scene for the Start Transition.".into());
@@ -1558,8 +1564,8 @@ impl Observation {
         if filename == startup.file {
             return Err("Choose a different scene for the Start Transition.".into());
         }
-        let source = self.load_saved(startup, startup_stamp)?;
-        validate_action(source.scene(), action_id)?;
+        self.load_saved(startup, startup_stamp)?;
+        self.validate_start_button(action_id)?;
         let target_stamp = self.child_stamp(filename)?;
         let path = self.root.join(filename);
         let target = self.open_regular(filename).map_err(error)?;
@@ -1623,6 +1629,7 @@ impl Observation {
             physics_generation_high_water: self.settings_value()?.physics_generation_high_water,
             build: self.settings_value()?.build,
             variables: self.settings_value()?.variables,
+            actions: self.settings_value()?.actions,
         })
         .map_err(error)?;
         self.with_lock(|| {
@@ -1710,6 +1717,7 @@ impl Observation {
                             .physics_generation_high_water,
                         build: self.settings_value()?.build,
                         variables: self.settings_value()?.variables,
+                        actions: self.settings_value()?.actions,
                     })
                     .map_err(error)?;
                     self.publish(&bytes, || {
@@ -1901,6 +1909,34 @@ impl Observation {
                 return Ok(());
             }
             settings.variables = variables;
+            self.publish_settings(&settings)
+        })
+    }
+
+    /// The project's Input Actions, checked.
+    pub(crate) fn input_actions(&self) -> Result<ActionMap, String> {
+        let actions = self.settings_value()?.actions;
+        rot_scene::input::validate_action_map(&actions).map_err(error)?;
+        Ok(actions)
+    }
+
+    /// Replace the whole Input Actions map if it is still `expected`.
+    pub(super) fn replace_input_actions(
+        &self,
+        expected: &ActionMap,
+        actions: ActionMap,
+    ) -> Result<(), String> {
+        rot_scene::input::validate_action_map(&actions).map_err(error)?;
+        self.with_lock(|| {
+            self.verify_settings()?;
+            let mut settings = self.settings_value()?;
+            if settings.actions != *expected {
+                return Err(CHANGED.into());
+            }
+            if settings.actions == actions {
+                return Ok(());
+            }
+            settings.actions = actions;
             self.publish_settings(&settings)
         })
     }
@@ -2160,6 +2196,7 @@ impl Observation {
             || !no_physics_generations(&settings.physics_generation_high_water)
             || !settings.build.is_default()
             || !settings.variables.is_empty()
+            || !settings.actions.is_empty()
         {
             let bytes = serde_json::to_vec(settings).map_err(error)?;
             self.publish(&bytes, || self.verify_settings())
@@ -2181,6 +2218,7 @@ impl Observation {
                 physics_generation_high_water,
                 build,
                 variables,
+                actions,
                 ..
             } = self.settings_value().unwrap_or_default();
             self.publish_settings(&Settings {
@@ -2191,6 +2229,7 @@ impl Observation {
                 physics_generation_high_water,
                 build,
                 variables,
+                actions,
                 ..Default::default()
             })
         })
@@ -2249,16 +2288,20 @@ impl Observation {
     }
 }
 
-fn validate_action(source: &ComponentScene, action: &str) -> Result<(), String> {
-    rot_scene::validate_id(action).map_err(error)?;
-    if !source.actions.get(action).is_some_and(|definition| {
-        matches!(definition.kind, rot_scene::input::ActionKind::Button { .. })
-    }) {
-        return Err(format!(
-            "Start Button {action:?} is missing or is not a Button in the Startup Scene."
-        ));
+impl Observation {
+    /// The Start Transition's button must be a Button in the project's
+    /// Input Actions.
+    fn validate_start_button(&self, action: &str) -> Result<(), String> {
+        rot_scene::validate_id(action).map_err(error)?;
+        if !self.input_actions()?.get(action).is_some_and(|definition| {
+            matches!(definition.kind, rot_scene::input::ActionKind::Button { .. })
+        }) {
+            return Err(format!(
+                "Start Button {action:?} is missing or is not a Button in the project's Input Actions."
+            ));
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 #[cfg(any(unix, windows))]
@@ -2872,13 +2915,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let source_path = dir.path().join("Title.scene.json");
         let target_path = dir.path().join("Rail.scene.json");
-        let mut source = scene(&source_path, "title");
+        let source = scene(&source_path, "title");
         scene(&target_path, "rail");
-        source
-            .set_action(
-                source.revision(),
-                "start",
-                Some(rot_scene::input::ActionDefinition {
+        // The Start Button is one of the project's Input Actions.
+        rot_scene::input::write_project_actions(
+            dir.path(),
+            &[(
+                "start".to_owned(),
+                rot_scene::input::ActionDefinition {
                     set: None,
                     interaction: None,
                     processors: Default::default(),
@@ -2888,10 +2932,11 @@ mod tests {
                         mouse_buttons: vec![],
                         gamepad_buttons: vec![],
                     },
-                }),
-            )
-            .unwrap();
-        source.save(&source_path).unwrap();
+                },
+            )]
+            .into(),
+        )
+        .unwrap();
 
         let project = ProjectDirectory::capture(dir.path()).unwrap();
         project
@@ -2913,7 +2958,7 @@ mod tests {
         before.set_picked_transition("start", &pin, "rail").unwrap();
         assert!(before.set_picked_transition("start", &pin, "rail").is_err());
         let configured = project.validated().unwrap();
-        let route = configured.load_transition(source.scene()).unwrap().unwrap();
+        let route = configured.load_transition().unwrap().unwrap();
         assert_eq!(route.action_id, "start");
         assert_eq!(route.session.scene().id, "rail");
 
@@ -2925,13 +2970,13 @@ mod tests {
             .unwrap();
         assert!(configured.refresh_route_inputs(&defaults).is_err());
         let refreshed = configured.refresh_route_inputs(&physics).unwrap().unwrap();
-        assert!(refreshed.load_transition(source.scene()).unwrap().is_some());
+        assert!(refreshed.load_transition().unwrap().is_some());
         let removed = refreshed
             .remove_physics_layer(&physics, 31, |_, publish| publish())
             .unwrap();
         let refreshed_after_removal = refreshed.refresh_route_inputs(&removed).unwrap().unwrap();
         assert!(refreshed_after_removal
-            .load_transition(source.scene())
+            .load_transition()
             .unwrap()
             .is_some());
         refreshed_after_removal
@@ -2939,7 +2984,7 @@ mod tests {
             .unwrap();
         let refreshed_after_undo = refreshed.refresh_route_inputs(&physics).unwrap().unwrap();
         assert!(refreshed_after_undo
-            .load_transition(source.scene())
+            .load_transition()
             .unwrap()
             .is_some());
 
@@ -2947,7 +2992,7 @@ mod tests {
         assert!(configured.refresh_route_inputs(&physics).is_err());
         symlink(&source_path, &target_path).unwrap();
         assert!(refreshed_after_undo
-            .load_transition(source.scene())
+            .load_transition()
             .is_err());
         fs::remove_file(&source_path).unwrap();
         let (_, file, result) = project
@@ -2961,7 +3006,7 @@ mod tests {
         project.validated().unwrap().clear_transition().unwrap();
         let cleared = project.validated().unwrap();
         assert_eq!(cleared.choice(), Ok(Some(("Title.scene.json", "title"))));
-        assert!(cleared.load_transition(source.scene()).unwrap().is_none());
+        assert!(cleared.load_transition().unwrap().is_none());
     }
 
     #[test]

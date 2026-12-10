@@ -277,6 +277,7 @@ fn a_scene_part_with_its_own_assets_plays_checks_and_builds() {
         &session.saved_pin().unwrap(),
         files,
         &resources.prefabs,
+        &Default::default(),
     )
     .unwrap();
     assert_eq!(play(checked.scene()), expected);
@@ -478,6 +479,7 @@ fn a_scene_part_with_a_canvas_and_a_timeline_plays_checks_and_builds() {
         &session.saved_pin().unwrap(),
         files,
         &resources.prefabs,
+        &Default::default(),
     )
     .unwrap();
     assert_eq!(play(checked.scene()), expected);

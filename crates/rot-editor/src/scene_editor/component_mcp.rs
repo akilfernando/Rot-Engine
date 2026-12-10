@@ -282,6 +282,7 @@ impl ComponentWorkspace {
                         .as_ref()
                         .ok()
                         .map(|project| (project, self.path.as_path())),
+                    &self.input_action_map,
                 ),
                 RUNTIME_GENERATION,
                 self.assets.as_ref(),
@@ -333,7 +334,7 @@ impl ComponentWorkspace {
                 .map_or(Some(0), decimal)
                 .and_then(|offset| usize::try_from(offset).ok())
                 .ok_or_else(invalid)?;
-            let actions = &self.session.scene().actions;
+            let actions = &self.input_action_map;
             let items: Vec<_> = actions
                 .iter()
                 .skip(offset)
@@ -626,9 +627,7 @@ impl ComponentWorkspace {
                 .filter(|id| rot_scene::validate_id(id).is_ok())
                 .ok_or_else(invalid)?;
             let definition = self
-                .session
-                .scene()
-                .actions
+                .input_action_map
                 .get(id)
                 .ok_or(("action_not_found", "This action no longer exists.".into()))?;
             return Ok(crate::input_ui::with_binding_warnings(
@@ -690,16 +689,22 @@ impl ComponentWorkspace {
                 })
                 .transpose()
                 .map_err(|error| ("invalid_arguments", error.to_string()))?;
+            if !self.input_actions_available() {
+                return Err((
+                    "project_unavailable",
+                    Text::InputActionsNeedProject.plain().into(),
+                ));
+            }
             let next = self
-                .session
-                .set_action(revision, id, definition)
+                .set_input_action(revision, id, definition)
                 .map_err(|error| ("invalid_arguments", error.to_string()))?;
             if next != revision {
                 self.refresh();
             }
             return Ok(crate::input_ui::with_binding_warnings(
-                json!({"action_id":id,"changed":next != revision,"dirty":self.session.is_dirty()}),
-                self.session.scene().actions.get(id),
+                json!({"action_id":id,"changed":next != revision,"revision":next.to_string(),
+                    "dirty":self.session.is_dirty()}),
+                self.input_action_map.get(id),
             ));
         }
 
@@ -1581,7 +1586,7 @@ impl ComponentWorkspace {
             if let Some(looping) = looping {
                 binding.looping = looping;
             }
-            let actions = &self.session.scene().actions;
+            let actions = &self.input_action_map;
             if let Some(start) = start {
                 start
                     .validate_action(actions, owner)
@@ -2319,7 +2324,7 @@ impl ComponentWorkspace {
                     start_playback,
                     *playback_speed,
                     state_machine.as_ref(),
-                    &self.session.scene().actions,
+                    &self.input_action_map,
                     id,
                 );
                 response["animation"]["root_motion"] = json!(root_motion);
@@ -2648,7 +2653,7 @@ impl ComponentWorkspace {
                                 && prior.look_pitch_action == view.look_pitch_action)
                     });
                     if !unchanged {
-                        view.validate_look_actions(&self.session.scene().actions, &component.id)
+                        view.validate_look_actions(&self.input_action_map, &component.id)
                             .map_err(|error| ("invalid_arguments", error.to_string()))?;
                     }
                 }
@@ -2688,7 +2693,7 @@ impl ComponentWorkspace {
                     });
                     if !unchanged {
                         start_playback
-                            .validate_action(&self.session.scene().actions, &object.id)
+                            .validate_action(&self.input_action_map, &object.id)
                             .map_err(|error| ("invalid_animation", error.to_string()))?;
                     }
                 }

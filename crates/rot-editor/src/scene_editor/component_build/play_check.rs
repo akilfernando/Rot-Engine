@@ -36,6 +36,7 @@ impl BuildRequest {
                 return Err("Build refreshed a linked prefab. Reopen and save the scene, then update its Play Check.".into());
             }
             component_check_assets(self.source.scene(), assets)
+                .map(|resources| resources.with_actions(&self.actions))
         });
         self.play_check = Some(BuildPlayCheck { path, resources });
     }
@@ -56,10 +57,10 @@ impl BuildPlayCheck {
             if case.scene_load.is_some() {
                 return Err("This Play Check expects a room load. Run it in the editor.".into());
             }
-            let (identity, _) = self
+            let resources = self
                 .resources?
-                .with_game_variables(&manifest.game_variables)
-                .identity(source, &manifest.physics)?;
+                .with_game_variables(&manifest.game_variables);
+            let (identity, _) = resources.identity(source, &manifest.physics)?;
             let stale = case.identity.stale_fields(&identity);
             if !stale.is_empty() {
                 return Err(format!(
@@ -69,7 +70,7 @@ impl BuildPlayCheck {
             }
             for (index, frame) in case.frames.iter().enumerate() {
                 frame
-                    .validate_only_against(&source.scene().actions)
+                    .validate_only_against(resources.actions())
                     .map_err(|error| format!("Input frame {}: {error}", index + 1))?;
             }
             let root = ResourceRoot::new(stage)?;

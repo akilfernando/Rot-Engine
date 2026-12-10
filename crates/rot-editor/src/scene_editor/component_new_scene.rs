@@ -171,13 +171,8 @@ impl ComponentWorkspace {
                 }
                 if draft.save_as {
                     ui.weak(Text::SceneVariantCurrentEdits.plain());
-                } else {
-                    if !self.host_session().scene().actions.is_empty() {
-                        ui.weak(Text::NewSceneKeepsActions.plain());
-                    }
-                    if dirty {
-                        ui.weak(Text::NewSceneUnsaved.plain());
-                    }
+                } else if dirty {
+                    ui.weak(Text::NewSceneUnsaved.plain());
                 }
                 if let Some(error) = draft.error.as_ref() {
                     ui.colored_label(editor_theme::colors(ui).error, error);
@@ -272,10 +267,6 @@ impl ComponentWorkspace {
             .map_err(|error| error.to_string())?;
         let mut scene = ComponentScene::from_legacy(&empty).map_err(|error| error.to_string())?;
         scene.apply_new_scene_look();
-        // Input actions are per scene: a new room keeps this one's controls.
-        scene
-            .actions
-            .clone_from(&self.host_session().scene().actions);
         let prepared = project.prepare_scene(filename, &scene)?;
         if save {
             project.verify()?;
@@ -670,44 +661,44 @@ mod tests {
         ));
     }
 
-    /// A second room keeps the controls of the first (P5B-118).
+    /// Input Actions belong to the project (P5B-194): a new room holds none
+    /// and opens with the project's map.
     #[test]
-    fn new_scene_keeps_the_current_scenes_input_actions() {
+    fn new_scene_in_a_project_shows_the_project_actions() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("Room 1.scene.json");
-        let mut original =
-            ComponentScene::from_legacy(&Session::new(Scene::empty("room-1")).unwrap()).unwrap();
-        original.actions = serde_json::from_value(serde_json::json!({
+        ComponentScene::from_legacy(&Session::new(Scene::empty("room-1")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let actions = serde_json::json!({
             "move_x": {"label": "Move X", "kind": {"type": "axis1d",
                 "negative": ["a", "arrow_left"], "positive": ["d", "arrow_right"], "gamepad": "left_x"}},
             "jump": {"label": "Jump", "kind": {"type": "button",
                 "keys": ["space"], "gamepad_buttons": ["south"]}},
-        }))
+        });
+        fs::write(
+            folder.path().join(".rot-project.json"),
+            serde_json::to_vec(&serde_json::json!({"actions": actions})).unwrap(),
+        )
         .unwrap();
-        original.save_new(&path).unwrap();
+        let expected: rot_scene::input::ActionMap = serde_json::from_value(actions).unwrap();
         let mut editor =
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        assert_eq!(editor.input_action_map, expected);
         let file = fs::read(&path).unwrap();
         let Ok(OpenedScene::Components(created, session)) =
             editor.create_sibling("Room 2.scene.json", false)
         else {
             panic!("New Scene creates a sibling");
         };
-        assert_eq!(session.scene().actions, original.actions);
-        assert_eq!(
-            ComponentSession::open(&created).unwrap().scene().actions,
-            original.actions
-        );
-        assert_eq!(fs::read(&path).unwrap(), file, "Room 1 is untouched");
-
-        let mut empty = workspace(folder.path());
-        assert!(empty.session.scene().actions.is_empty());
-        let Ok(OpenedScene::Components(_, session)) =
-            empty.create_sibling("Room 3.scene.json", false)
-        else {
-            panic!("New Scene creates a sibling");
-        };
         assert!(session.scene().actions.is_empty());
+        assert!(!String::from_utf8(fs::read(&created).unwrap())
+            .unwrap()
+            .contains("\"actions\""));
+        assert_eq!(fs::read(&path).unwrap(), file, "Room 1 is untouched");
+        let room_2 = ComponentWorkspace::new(created, *session);
+        assert_eq!(room_2.input_action_map, expected);
     }
 
     #[test]

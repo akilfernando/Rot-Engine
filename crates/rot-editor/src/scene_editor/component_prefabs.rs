@@ -435,6 +435,7 @@ impl ComponentWorkspace {
         self.localization_player_changed();
         match project_change {
             HistoryChange::Input => self.refresh_input_settings(),
+            HistoryChange::InputActions => self.refresh_input_actions(),
             HistoryChange::Audio => self.refresh_audio_settings(),
             HistoryChange::GameVariables => self.refresh_game_variables(),
             HistoryChange::Physics(physics) => {

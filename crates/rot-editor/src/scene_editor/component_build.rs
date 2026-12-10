@@ -283,6 +283,8 @@ struct BuildRequest {
     audio: rot_scene::audio_mixer::AudioMixerSettings,
     physics: rot_scene::physics_settings::PhysicsSettings,
     game_variables: Vec<rot_scene::game_variables::GameVariable>,
+    /// The project's Input Actions, given to the cooked scene.
+    actions: rot_scene::input::ActionMap,
     project_root: PathBuf,
     project_owner: super::project_startup::ProjectDirectory,
     source: SavedComponentPin,
@@ -319,8 +321,13 @@ impl BuildRequest {
             .to_owned();
         let project_owner = super::project_startup::ProjectDirectory::capture(&project_root)
             .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
+        let actions = project_owner
+            .observe()
+            .and_then(|observed| observed.input_actions())
+            .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
         let placed_prefabs = PlacedPrefabs::capture(&source, store)?;
-        let authored = placed_prefabs.materialize(&source)?;
+        let mut authored = placed_prefabs.materialize(&source)?;
+        authored.actions.clone_from(&actions);
         let kinematic_file = authored
             .objects
             .iter()
@@ -394,6 +401,7 @@ impl BuildRequest {
             audio: Default::default(),
             physics: Default::default(),
             game_variables: Vec::new(),
+            actions,
             strings: None,
             project_root,
             project_owner,
@@ -857,6 +865,13 @@ impl BuildRequest {
         for file in self.placed_prefabs.files() {
             cook_dependencies.source("linked prefab", &file.id, "", file.hash.as_bytes());
         }
+        cook_dependencies.source(
+            "input actions",
+            "project",
+            "",
+            &serde_json::to_vec(&rot_scene::input::action_map_identity_wire(&self.actions))
+                .map_err(|error| error.to_string())?,
+        );
         let identity = cook_dependencies.identity(self.source.digest(), &manifest)?;
         let bytes = cook::scene(&cache, identity, || {
             if !self.bake_scripts {
@@ -864,6 +879,7 @@ impl BuildRequest {
                     .map_err(PublishError::from);
             }
             let mut authored = self.placed_prefabs.materialize(&self.source)?;
+            authored.actions.clone_from(&self.actions);
             let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default())
                 .map_err(|error| error.to_string())?;
             for (id, source) in &lua_sources {
@@ -2683,13 +2699,13 @@ mod tests {
                 .unwrap();
             ComponentSession::open(path).unwrap()
         };
-        let mut title = scene("title", "title-mesh", &title_path);
+        let title = scene("title", "title-mesh", &title_path);
         let rail = scene("rail", "rail-mesh", &rail_path);
-        title
-            .set_action(
-                title.revision(),
-                "start",
-                Some(ActionDefinition {
+        rot_scene::input::write_project_actions(
+            &root,
+            &[(
+                "start".to_owned(),
+                ActionDefinition {
                     set: None,
                     interaction: None,
                     processors: Default::default(),
@@ -2699,10 +2715,11 @@ mod tests {
                         mouse_buttons: vec![],
                         gamepad_buttons: vec![],
                     },
-                }),
-            )
-            .unwrap();
-        title.save(&title_path).unwrap();
+                },
+            )]
+            .into(),
+        )
+        .unwrap();
         let project = ProjectDirectory::capture(&root).unwrap();
         project
             .validated()

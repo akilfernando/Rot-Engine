@@ -1810,29 +1810,6 @@
       0.094,
       0.105
     ],
-    "gameplay_camera": "title-camera-camera",
-    "actions": {
-      "jump": {
-        "label": "Jump",
-        "kind": {
-          "type": "button",
-          "keys": [
-            "space"
-          ],
-          "gamepad_buttons": [
-            "south"
-          ]
-        }
-      },
-      "start_game": {
-        "label": "Start Game",
-        "kind": {
-          "type": "button",
-          "keys": [
-            "f8"
-          ]
-        }
-      }
-    }
+    "gameplay_camera": "title-camera-camera"
   }
 }

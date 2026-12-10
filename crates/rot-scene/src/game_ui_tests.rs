@@ -50,7 +50,8 @@ const P5B_152_FIELDS: &[&str] = &[
 ];
 
 /// The samples whose committed bytes are the editor's own output.
-const EDITOR_WRITTEN: &[&str] = &["localization"];
+/// Button Counter matches since its actions moved to the project (P5B-194).
+const EDITOR_WRITTEN: &[&str] = &["button-counter", "localization"];
 
 /// Objects this package added to the Toggle sample to show its fields; the
 /// rest of that scene is as before and must save without them.
