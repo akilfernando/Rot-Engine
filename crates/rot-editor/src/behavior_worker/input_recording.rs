@@ -1,6 +1,6 @@
 use super::RunKey;
 use rot_behavior::play_check::{MAX_CASE_BYTES, MAX_FRAMES};
-use rot_scene::input::{ActionFrame, ActionValue};
+use rot_scene::input::ActionFrame;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RecordingProgress {
@@ -55,8 +55,8 @@ impl InputRecording {
             dense
                 .0
                 .iter()
-                .filter(|(_, value)| non_neutral(value))
-                .map(|(id, value)| (id.clone(), *value))
+                .filter(|(_, value)| !value.is_neutral())
+                .map(|(id, value)| (id.clone(), value.clone()))
                 .collect(),
         );
         self.encode.clear();
@@ -112,15 +112,6 @@ impl InputRecording {
     }
 }
 
-fn non_neutral(value: &ActionValue) -> bool {
-    match value {
-        ActionValue::Button(button) => button.held || button.pressed || button.released,
-        ActionValue::Axis1d { value } => *value != 0.0,
-        ActionValue::Axis2d { x, y } => *x != 0.0 || *y != 0.0,
-        ActionValue::Keys(keys) => !keys.is_empty(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,6 +150,47 @@ mod tests {
                 round_trip.validate_against(&map).unwrap().into_frame(),
                 expected
             );
+        }
+    }
+
+    #[test]
+    fn a_recorded_play_keeps_each_gamepad_slot() {
+        use rot_scene::input::{
+            GamepadButton, GamepadEvent, GamepadFrame, KeyEventAccumulator, PadSlotFrame, PADS_ID,
+        };
+        let map: ActionMap = serde_json::from_value(json!({
+            "fire": {"kind": {"type":"button", "keys":["space"], "gamepad_buttons":["south"]}}
+        }))
+        .unwrap();
+        let mut input = KeyEventAccumulator::new(map.clone()).unwrap();
+        let mut pads = GamepadFrame::default();
+        pads.slots[2] = PadSlotFrame {
+            connected: true,
+            changed: true,
+            events: vec![GamepadEvent::Button(GamepadButton::South, true)],
+        };
+        input.gamepad_frame(&pads);
+        let mut buffer = InputRecording::new(RunKey::default(), 100);
+        buffer.push(&input.take_snapshot().into_frame());
+        buffer.push(&input.take_snapshot().into_frame());
+        input.gamepad_frame(&GamepadFrame::default());
+        buffer.push(&input.take_snapshot().into_frame());
+        let RecordingOutcome::Captured { frames, .. } = buffer.finish().outcome else {
+            panic!("recorded");
+        };
+        assert_eq!(
+            serde_json::to_value(&frames).unwrap(),
+            json!([
+                {"$pads":{"type":"pads","3":{"connected":true,"actions":{
+                    "fire":{"type":"button","held":true,"pressed":true,"released":false}}}}},
+                {"$pads":{"type":"pads","3":{"connected":true,"actions":{
+                    "fire":{"type":"button","held":true,"pressed":false,"released":false}}}}},
+                {}
+            ])
+        );
+        for frame in &frames {
+            let replayed = frame.validate_against(&map).unwrap().into_frame();
+            assert_eq!(replayed.0.get(PADS_ID), frame.0.get(PADS_ID));
         }
     }
 

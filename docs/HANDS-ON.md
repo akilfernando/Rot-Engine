@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 63 open rows of size `user` in
+This covers all 64 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-09. They are of two kinds:
 
-- **Hands-on checks** (51 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (52 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to Q,
-  grouped so each project is opened once. About 155 minutes of checks plus
+  grouped so each project is opened once. About 158 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Decisions and supplies** (12 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
@@ -14,7 +14,7 @@ This covers all 63 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, and I3 and I4 on 2026-12-09) from the guide, the editor's strings, the samples and the
+on 2026-12-08, and I3, I4 and D4 on 2026-12-09) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -34,7 +34,7 @@ a browser or starts another program.
   `mkdir -p ~/rot-hands-on/builds && cd ~/Projects/rot_engine && cp -r examples/rot-yard examples/content/{harbor-bell,platformer-2d,terrain,ui-scroll,ui-slider,ui-toggle,ui-input,chase-camera,vehicle,net-session,input-modes,graded-look,timeline,particle-collision,material-shader,belt-crossing} ~/rot-hands-on/`
 - To open a copy, use **Projects → Open Project… → Browse…** and pick the
   `.scene.json` named in the group (Browse… opens a scene file, per the code).
-- Have headphones or speakers ready (D1, D3, K1). Plug in a gamepad if you have one
+- Have headphones or speakers ready (D1, D3, D4, K1). Plug in a gamepad if you have one
   (G5, G6, I1). I2 needs a controller that can rumble.
 - For A7/A8, M1 and N1 you need an MCP app (for example Claude Code) with `rot-mcp`
   registered. G8 needs Claude Code or Codex installed and signed in.
@@ -172,6 +172,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: **This plays sound.** 1. Press **Play** and listen for 3 s. 2. Turn on **Mute Audio** on the **Game** view's bar, listen for 5 s, then turn it off. 3. Choose **Edit → Mute Game Audio**, **Stop**, then **Play** again. 4. **Stop**. Select **Harbor Cue** and choose **Preview** on its **Audio Source**. 5. Choose **Edit → Mute Game Audio** again to turn muting off.
 - Works: Sound stops at once when muted and comes back at the point the game has reached, since sounds keep playing silently. Muting is still on for the second Play. **Preview** is audible while muted. No click or pop at either switch.
 - Fault: Sound keeps playing while muted, it restarts from the beginning when unmuted, there is a click or pop, the second Play is loud, or **Preview** is silent.
+
+### D4. Audio — Nobody has listened to the Audio Mixer's Mute and Solo or watched its meters move on a real device; tests render offline and inject peaks (3 min)
+- Open: Harbor Bell, after D3. Needs an editor installed from main after P5B-179.
+- Do: **This plays sound.** 1. Choose **Window → Audio Mixer**. 2. Press **Play** and watch the meters for 5 s. 3. Choose **Solo** on **Music**, listen for 5 s, then turn it off. 4. Choose **Mute** on **SFX**, listen for 5 s, then turn it off. 5. Choose **Mute** on **Master**, look at **Mute Audio** on the **Game** view's bar, then turn it off. 6. Try to drag a fader, then **Stop**.
+- Works: Each meter moves with its bus and rests when the bus is quiet. With **Music** soloed you hear only the pier music; the bell and footsteps come back when Solo is off. With **SFX** muted the bell and footsteps are silent and the music plays on. Master's **Mute** turns on **Mute Audio**. The faders do not move during Play. There is no click or pop at any switch.
+- Fault: A meter that stays still or stays full, a muted bus that is still heard, other buses heard during a Solo, a click or pop, or a fader that changes the sound during Play.
 
 ## E. 2D platformer copy (`~/rot-hands-on/platformer-2d`, open `platformer.scene.json`)
 
@@ -361,7 +367,10 @@ None is strictly impossible here, with these limits:
 - **G5, G6** gamepad halves need a physical controller; without one, only the
   keyboard and mouse halves are covered.
 - **A7, A8** need an MCP-capable AI app installed and registered with `rot-mcp`.
-- **D1, D3** need working audio output.
+- **D1, D3, D4** need working audio output.
+- **Two gamepads at once** (P5B-182; a `hardware` row, not counted above): with two
+  controllers, open a copy of `examples/content/two-players`, press **Play** and check
+  that each pad moves its own player and that unplugging one leaves the other in its slot.
 - **I2 (rumble)** needs a controller that rumbles. Without one the row stays open;
   I1 can be done with the keyboard alone.
 - **G8** needs Claude Code or Codex installed and signed in; **M1, N1** need an

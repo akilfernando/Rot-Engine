@@ -165,6 +165,12 @@ The editor's Play and the shipped player run the same runtime.
   resolves Button hit targets and focus before the native gameplay latch.
   Button, menu and binding events use the behavior transaction in
   `rot-behavior/src/component_ui.rs` without advancing the simulation clock.
+- **Gamepads:** `rot-app/src/gamepad.rs` polls gilrs and routes events
+  with `PadRouter` (`rot-scene/src/input/pads.rs`): the first pad feeds
+  `GamepadFrame.events` for the existing reads, Canvas navigation and
+  rumble, and every pad feeds one of four slots. The accumulator resolves
+  each slot's actions into the frame's `$pads` entry, which recordings and
+  Play Checks keep; `host.gamepad(n)` is `rot-behavior/src/lua_gamepad.rs`.
 - **One tick** is `Engine::step_with_input` (`rot-behavior/src/lib.rs`), which
   calls `step_component_with_input` (`component_runtime.rs`). The tick is
   fixed, 1/60 s by default. In order: input snapshot, physics events from the

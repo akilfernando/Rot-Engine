@@ -1,0 +1,81 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "two-players",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.0, 6.0, 9.0], "rotation": [-0.55, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "components": [
+          {"id": "camera-camera", "enabled": true, "type": "camera",
+           "view": {"type": "transform_perspective", "vertical_fov_degrees": 45.0}}
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [-0.8, -0.5, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "components": [
+          {"id": "sun-light", "enabled": true, "type": "light", "color": [1.0, 1.0, 1.0],
+           "intensity": 1.0, "kind": {"type": "directional"}}
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.0, -0.55, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [12.0, 0.1, 12.0]},
+        "components": [
+          {"id": "floor-mesh", "enabled": true, "type": "mesh_renderer",
+           "geometry": {"type": "cube"}, "tint": [0.35, 0.38, 0.42, 1]}
+        ]
+      },
+      {
+        "id": "player-1",
+        "name": "Player 1",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-2.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "components": [
+          {"id": "player-1-mesh", "enabled": true, "type": "mesh_renderer",
+           "geometry": {"type": "cube"}, "tint": [0.25, 0.5, 0.9, 1]},
+          {"id": "player-1-script", "enabled": true, "type": "script",
+           "binding": {"object_id": "player-1", "source_id": "asset-3e8b5c1a7f204d96b2c4e0a1",
+                       "enabled": true, "properties": {"slot": {"type": "number", "value": 1.0}}},
+           "source_kind": "asset"}
+        ]
+      },
+      {
+        "id": "player-2",
+        "name": "Player 2",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [2.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "components": [
+          {"id": "player-2-mesh", "enabled": true, "type": "mesh_renderer",
+           "geometry": {"type": "cube"}, "tint": [0.9, 0.55, 0.2, 1]},
+          {"id": "player-2-script", "enabled": true, "type": "script",
+           "binding": {"object_id": "player-2", "source_id": "asset-3e8b5c1a7f204d96b2c4e0a1",
+                       "enabled": true, "properties": {"slot": {"type": "number", "value": 2.0}}},
+           "source_kind": "asset"}
+        ]
+      }
+    ],
+    "actions": {
+      "move": {"label": "Move",
+               "kind": {"type": "axis2d", "up": ["w"], "down": ["s"], "left": ["a"], "right": ["d"], "stick": "left"}},
+      "hop": {"label": "Hop",
+              "kind": {"type": "button", "keys": ["space"], "gamepad_buttons": ["south"]}}
+    },
+    "background": [0.06, 0.08, 0.1],
+    "ambient": {"color": [1.0, 1.0, 1.0], "intensity": 0.15},
+    "gameplay_camera": "camera-camera"
+  }
+}
