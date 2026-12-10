@@ -573,3 +573,4 @@ Inspector,not verified,"Prefab Apply and Revert of a curve checked at the Compon
 Scene view,left out,"Vertex snap is an armed mode (Shift+V), not Unity's hold-V; no edge, face or pivot snap; no MCP route; skinned, foliage, tilemap, decal and water vertices not offered",P5B-187,package,open
 Scene view,not verified,Nobody has dragged a vertex onto a vertex by hand; the drag is covered by in-process injected-event tests only,P5B-187,user,open
 Scene view,flaw,"An armed vertex snap stays armed through frames without window focus, while an armed surface snap is cancelled by them",P5B-187,small,open
+AI workflow,flaw,Both CLI clients retried direct scene_prefab variant arguments. Compare scoped inputs for this existing action.,P5B-AI-COMMAND-SEARCH,small,open
