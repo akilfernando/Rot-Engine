@@ -38,6 +38,8 @@ pub struct ComponentPreview {
     matrices: Vec<Mat4>,
     /// A draw's own matrix under its object's, such as a sprite's rectangle.
     locals: Vec<Option<DMat4>>,
+    /// Rows whose vertices Vertex Snap offers: Mesh Renderers and sprites.
+    vertex_rows: Vec<bool>,
     lod_rows: rot_scene::MeshLodRows,
     foliage_rows: rot_scene::foliage::FoliageRows,
     /// Cast Shadows other than On, as in the Play draw plan.
@@ -603,6 +605,69 @@ impl ComponentPreview {
         )
     }
 
+    /// World positions of the displayed vertices of the supplied draw rows
+    /// that Vertex Snap offers, at the camera's current level of detail.
+    pub fn snap_vertices(
+        &self,
+        meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+        matrices: CameraMatrices,
+        rows: impl Iterator<Item = usize>,
+        cache: &mut super::VertexCache,
+    ) -> Vec<(usize, DVec3)> {
+        super::vertex_pick::vertices(
+            self.draw_scene(),
+            meshes,
+            view_projection(matrices),
+            rows,
+            |row| self.vertex_rows.get(row).copied().unwrap_or(false),
+            cache,
+        )
+    }
+
+    /// The index in `points` of the visible point nearest `position`, within
+    /// `radius` points; at one spot the point nearer the camera wins.
+    pub fn nearest_screen_point(
+        points: &[(usize, DVec3)],
+        matrices: CameraMatrices,
+        rect: egui::Rect,
+        position: egui::Pos2,
+        radius: f32,
+    ) -> Option<usize> {
+        let screen = super::vertex_pick::Screen::new(rect, position, radius)?;
+        super::vertex_pick::nearest_point(points, view_projection(matrices), screen)
+    }
+
+    /// The displayed vertex nearest `position` within `radius` points over
+    /// visible, pickable Mesh Renderer and sprite rows that `include` accepts.
+    #[allow(clippy::too_many_arguments)]
+    pub fn vertex_at(
+        &self,
+        meshes: &BTreeMap<String, Arc<rot_assets::Mesh>>,
+        matrices: CameraMatrices,
+        rect: egui::Rect,
+        position: egui::Pos2,
+        radius: f32,
+        include: impl Fn(usize) -> bool,
+        cache: &mut super::VertexCache,
+    ) -> Option<super::VertexHit> {
+        let screen = super::vertex_pick::Screen::new(rect, position, radius)?;
+        let draw = self.draw_scene();
+        super::vertex_pick::nearest_vertex(
+            draw,
+            meshes,
+            view_projection(matrices),
+            screen,
+            |row| {
+                include(row)
+                    && self.vertex_rows.get(row).copied().unwrap_or(false)
+                    && draw
+                        .unpickable
+                        .is_none_or(|ids| !ids.contains(&self.scene.objects[row].id))
+            },
+            cache,
+        )
+    }
+
     pub fn render(
         &self,
         ui: &mut egui::Ui,
@@ -793,6 +858,7 @@ pub fn project_editor_keeping_lights(
     let mut lights = BTreeMap::new();
     let mut matrices = Vec::new();
     let mut locals = Vec::new();
+    let mut vertex_rows = Vec::new();
     let mut lod_rows = Vec::new();
     let mut shadow_rows = Vec::new();
     let mut draw_skins = Vec::new();
@@ -885,6 +951,7 @@ pub fn project_editor_keeping_lights(
                     );
                     matrices.push(draw_matrix(world[index], &object.id)?);
                     locals.push(None);
+                    vertex_rows.push(true);
                     draw_skins.push(object_skin);
                     draw.color = *tint;
                     draw.material.clone_from(material);
@@ -914,6 +981,7 @@ pub fn project_editor_keeping_lights(
                     let local = sprite.plane_matrix();
                     matrices.push(draw_matrix(world[index] * local, &object.id)?);
                     locals.push(Some(local));
+                    vertex_rows.push(true);
                     draw_skins.push(None);
                     draw.color = [1.0; 4];
                     let material = rot_scene::sprite::SpriteRenderer::material_id(&component.id);
@@ -948,6 +1016,7 @@ pub fn project_editor_keeping_lights(
                     let id = draw.mesh.clone().expect("a tilemap draw names its mesh");
                     matrices.push(draw_matrix(world[index], &object.id)?);
                     locals.push(None);
+                    vertex_rows.push(false);
                     draw_skins.push(None);
                     scene.materials.insert(id.clone(), tilemap.material());
                     scene.objects.push(draw);
@@ -966,6 +1035,7 @@ pub fn project_editor_keeping_lights(
                     let local = water.plane_matrix();
                     matrices.push(draw_matrix(world[index] * local, &object.id)?);
                     locals.push(Some(local));
+                    vertex_rows.push(false);
                     draw_skins.push(None);
                     draw.color = [1.0; 4];
                     let material = rot_scene::water::Water::material_id(&component.id);
@@ -982,6 +1052,7 @@ pub fn project_editor_keeping_lights(
                     let local = decal.box_matrix();
                     matrices.push(draw_matrix(world[index] * local, &object.id)?);
                     locals.push(Some(local));
+                    vertex_rows.push(false);
                     draw_skins.push(None);
                     draw.color = [1.0; 4];
                     let material = rot_scene::decal::Decal::material_id(&component.id);
@@ -1069,6 +1140,7 @@ pub fn project_editor_keeping_lights(
         scene.objects.push(foliage.draw_object(object));
         matrices.push(draw_matrix(world[index], &object.id)?);
         locals.push(None);
+        vertex_rows.push(false);
         draw_skins.push(None);
         foliage_rows.push(foliage.draw_row());
     }
@@ -1116,6 +1188,7 @@ pub fn project_editor_keeping_lights(
             scene: Arc::new(scene),
             matrices,
             locals,
+            vertex_rows,
             lod_rows: rot_scene::MeshLodRows::new(lod_rows),
             foliage_rows: rot_scene::foliage::FoliageRows::new(foliage_rows),
             shadow_rows: rot_scene::ShadowCastRows::new(shadow_rows),

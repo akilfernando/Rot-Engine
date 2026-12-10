@@ -88,6 +88,8 @@ use surface_pick::pick;
 #[cfg(test)]
 use surface_pick::ray_triangle;
 pub use surface_pick::{SurfaceHit, SurfacePoint};
+mod vertex_pick;
+pub use vertex_pick::{VertexCache, VertexHit};
 mod material_shader;
 pub use material_shader::{
     surface_shader_builtins, surface_shader_moves_vertices, surface_shader_parameters,
