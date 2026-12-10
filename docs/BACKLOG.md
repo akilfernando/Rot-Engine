@@ -78,6 +78,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-ASSET-CONTEXT](briefs/P5B-AGENT-ASSET-CONTEXT.md) | Give docked Agent the exact project asset chosen in Assets | in progress — Sol, 2026-12-10 |
 
 ### Authoring guidance rollout
 
