@@ -203,7 +203,7 @@ Prefabs,flaw,Save as Prefab is only in the Hierarchy right-click menu; the menus
 Prefabs,flaw,"A prefab root is stored at scale 1, so copies placed later differ in size from a scaled original (by design; surprised the agent)",dry run 2026-12-04,small,open
 Prefabs,left out,No way to list which scenes and objects use a prefab; asset_inspect usage covers textures only,dry run 2026-12-04,package,done
 Scenes and game flow,flaw,Named input actions belong to each scene; New Scene starts with none and Play stops with unknown input action,dry run 2026-12-04,small,done
-Scenes and game flow,left out,A project-level input action map shared by every scene,dry run 2026-12-04,user,open
+Scenes and game flow,left out,A project-level input action map shared by every scene,dry run 2026-12-04,package,open
 Scenes and game flow,flaw,A course's next scene is a text field on a script; nothing in the editor shows how scenes lead to each other,dry run 2026-12-04,package,open
 Build and platforms,flaw,A build that leaves out a scene the game loads succeeds with no warning and fails in the player,dry run 2026-12-04,small,done
 Build and platforms,flaw,The built player refuses --play-check for component scenes with a message a creator cannot act on,dry run 2026-12-04,package,done
@@ -339,7 +339,7 @@ Post-processing,not verified,"Cost of aberration with FXAA (up to 22 scene sampl
 Localization,left out,"Windows reports no system languages, so a Windows game starts in the default language; macOS reads the Linux variables and was not run",P5B-140,small,open
 Localization,flaw,The localization sample has a ja column but no font (none may be bundled): on a Japanese system it starts in Japanese and shows boxes until the creator adds a font to Game Fonts,P5B-140,small,open
 Localization,flaw,"With Game Fonts listed, Latin text also draws in the first listed font; the old HUD text keeps the built-in font; the editor's own string table shows CJK as boxes (editor fonts are Sol's)",P5B-140,small,open
-Localization,not verified,"Plural rules for 22 languages were written from memory of CLDR, not checked against its data; fr, es, it and pt use 'many' for millions as recent CLDR does. Wants a native reader",P5B-140,user,open
+Localization,not verified,"Plural rules for 22 languages were written from memory of CLDR, not checked against its data; fr, es, it and pt use 'many' for millions as recent CLDR does. Wants a native reader",P5B-140,user,done
 Localization,not verified,"An older editor reports a project that sets a default language or fonts as needing repair (read from the code, not run); a 3,000-glyph CJK page at 40 px costs a 32 MiB atlas",P5B-140,small,open
 Localization,flaw,"A string taken from the fallback language uses the shown language's plural rules; a broken string is reported at format time only, not again when the language changes",P5B-140,small,open
 AI workflow,flaw,Completed Agent replies display raw Markdown table delimiters in the dock,P5B-AI-ASSET-LOOKUP,small,done

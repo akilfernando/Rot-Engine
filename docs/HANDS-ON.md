@@ -1,20 +1,20 @@
 # Hands-on checklist
 
-This covers all 64 open rows of size `user` in
-[follow-ups.csv](follow-ups.csv) on 2026-12-09. They are of two kinds:
+This covers all 65 open rows of size `user` in
+[follow-ups.csv](follow-ups.csv) on 2026-12-10. They are of two kinds:
 
-- **Hands-on checks** (52 rows): something you do at the keyboard, mouse,
-  controller or speakers and see a result. They are in sections A to Q,
-  grouped so each project is opened once. About 158 minutes of checks plus
+- **Hands-on checks** (55 rows): something you do at the keyboard, mouse,
+  controller or speakers and see a result. They are in sections A to S,
+  grouped so each project is opened once. About 165 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
-- **Decisions and supplies** (12 rows): a question only you can answer, or
+- **Decisions and supplies** (10 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
   section, [Decisions and things only you can supply](#decisions-and-things-only-you-can-supply).
 
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, and I3, I4 and D4 on 2026-12-09) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, and P2, R1 and S1 on 2026-12-10) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -399,6 +399,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/nested-prefabs ~/ro
 - Fault: No mark or row appears, **Revert** leaves the value, the dialog lists no files, or one Undo steps back more or less than one action.
 - Also covers (P5B-153): "Nobody has dragged an asset into the Scene view by hand or used Isolate Selection". While here (2 min, needs an editor from main after P5B-153): 1. Drag **Lantern.prefab** from Assets onto the stall's counter, then onto the ground, then into empty sky. 2. Select one **Market Stall** and choose **View Presets → Isolate Selection**, then **Exit Isolation**. Works: the lantern rests on whatever is under the pointer and each drop is one Undo step; only the stall is drawn while the **Isolation View** notice shows, and everything returns. Fault: a drop lands at the origin or sinks into a surface, or objects stay hidden after leaving.
 
+### P2. Scene view — Nobody has dragged a vertex onto a vertex by hand; the drag is covered by in-process injected-event tests only (2 min)
+- Open: the copy above. Needs an editor installed from main after P5B-187. Select one **Market Stall** in the Scene view.
+- Do: 1. Choose **Tools → Snap Vertex to Vertex** in the viewport, or press **Shift+V**. 2. Move the pointer over the stall and watch for a handle on its nearest corner. 3. Drag that handle onto a corner of another object and release. 4. Press **Ctrl+Z**. 5. Arm it again and press **Escape**.
+- Works: The handle follows the nearest vertex of the selection; on release the stall moves so the two corners meet exactly; one Undo puts it back; Escape leaves the mode. **V** alone still arms Snap Selection to Surface.
+- Fault: No handle shows, the drag moves the camera or selects something else, the corners end apart, Undo takes more than one step, or the mode stays armed after Escape.
+
 ## Q. Graphics Settings copy (`~/rot-hands-on/graphics-settings`, open `settings.scene.json`)
 
 Copy it first: `cp -r ~/Projects/rot_engine/examples/content/graphics-settings ~/rot-hands-on/`. Needs an editor installed from main after P5B-148.
@@ -408,6 +414,27 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/graphics-settings ~
 - Do: **The game's window changes size and fills the screen; your display mode is not changed.** 1. Click **Smaller**, then **Larger**. 2. Click the window mode button to go Borderless, then back. 3. Toggle vertical sync. 4. Close the game and run the build again.
 - Works: The window takes each size; Borderless fills the screen and the status line says Borderless; the second start comes up with the mode, size and vertical sync you left.
 - Fault: A size is not applied, the status line still says Windowed while the window fills the screen, the game state resets on a switch, or the second start ignores the choice.
+
+## R. Button Counter copy (`~/rot-hands-on/button-counter`, open `counter.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/button-counter ~/rot-hands-on/`. Needs an editor installed from main after P5B-189.
+
+### R1. Visual scripting — Whether Function Input, Inputs and Add Input read clearly beside Input Action in the Visual Script dialog; a wording judgement for a person (2 min)
+- Open: the copy above. In Assets, select **Counter.vscript** and choose **Edit Visual Script…** in the Inspector.
+- Do: 1. Open **Functions** and read `show_presses`: its **Inputs** row, **Add Input**, and the `count` value in **Set Scale**. 2. Open a value's **⌄** menu inside the function and find **Function Input**. 3. Open **Events → On Button Pressed** and compare its **Input Action** field with the **Run Function** rows. 4. **Cancel**.
+- Works: You can tell at a glance that an input of a function is not an Input Action, and which value each **Run Function** row sets.
+- Fault: The two uses of "input" read as the same thing, or a row leaves you unsure what it sets. Say which wording you would rather see.
+
+## S. Script Layout copy (`~/rot-hands-on/script-layout`, open `drones.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/script-layout ~/rot-hands-on/`. Needs an editor installed from main after P5B-190.
+
+### S1. Inspector — Script layout groups and conditions not tried by a human or with a real AI client; unit-rig events and one ui_drive run only (3 min)
+- Open: the copy above. Select **Walker** and find its **Script** section in the Inspector.
+- Do: 1. Rest the pointer on `speed` under **Motion** and read the tip. 2. Click the **Debug** heading to open it, then Tab to it and press Space to fold it. 3. Set `mode` to **fly**. 4. Press **Ctrl+Z**. 5. Select **Flyer**.
+- Works: The tip reads "Metres per second."; **Debug** opens and folds without marking the scene changed; **Flying** appears as soon as `mode` is fly and goes again on Undo; **Flyer** shows **Flying** with three sliders.
+- Fault: No tip shows, folding a heading marks the scene changed, **Flying** stays hidden or shows a frame late in a way you notice, or Undo takes more than one step.
+- Also covers (P5B-190): "Script layout tooltips shown only to a pointer hover in a unit rig; not seen in a window and not shown on keyboard focus". Step 1 is that check; a tip does not show on keyboard focus, which is recorded.
 
 ## Decisions and things only you can supply
 
