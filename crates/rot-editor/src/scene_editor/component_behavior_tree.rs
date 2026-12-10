@@ -56,7 +56,7 @@ fn type_label(kind: BlackboardType) -> Text {
     match kind {
         BlackboardType::Number => Text::BtNumber,
         BlackboardType::Boolean => Text::BtBoolean,
-        BlackboardType::Text => Text::BtText,
+        BlackboardType::Text => Text::BtTextKey,
         BlackboardType::Vector => Text::BtVector,
         BlackboardType::Object => Text::BtObject,
     }

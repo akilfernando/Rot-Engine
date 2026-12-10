@@ -1611,7 +1611,7 @@ editor_text! {
     BtKeyLimit => "This blackboard has reached its key limit.",
     BtNumber => "Number",
     BtBoolean => "Boolean",
-    BtText => "Text",
+    BtTextKey => "Text",
     BtVector => "Vector",
     BtObject => "Object",
     BtTree => "Tree",
