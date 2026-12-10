@@ -311,6 +311,12 @@ impl ComponentWorkspace {
         if op == "scene_timeline_shot_inspect" {
             return timeline_mcp::inspect(self.session.scene(), token, revision, args);
         }
+        if op == "editor_profiler_inspect" {
+            return map
+                .is_empty()
+                .then(|| self.profiler.inspect_frame())
+                .ok_or_else(invalid);
+        }
         if op == nav_path_mcp::NAME {
             let meshes = std::sync::Arc::new(self.meshes.clone());
             return nav_path_mcp::path(self.session.scene(), &meshes, token, revision, args);
@@ -3393,6 +3399,46 @@ mod tests {
         component_scene::{ComponentScene, ComponentSession},
         Scene, Session,
     };
+
+    #[cfg(unix)]
+    #[test]
+    fn editor_profiler_is_readable_while_ai_edits_are_paused() {
+        use crate::scene_editor::play_checks::suite::tests::Project;
+        use crate::scene_editor::{Host, SceneEditor};
+        use std::time::{Duration, Instant};
+
+        let project = Project::new();
+        project.scene("profile", None);
+        let path = project.root.join("profile.scene.json");
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let malformed = editor.ai_command("profile", "editor_profiler_inspect", &json!({"id":"9"}));
+        assert_eq!(malformed["error"]["code"], "invalid_arguments");
+        let mut host = Host {
+            editor: SceneEditor::with_component_for_test(
+                path.clone(),
+                ComponentSession::open(&path).unwrap(),
+            ),
+            input: Default::default(),
+            bridge: None,
+        };
+        host.editor.component = Some(Box::new(editor));
+        host.editor.ai_status.paused = true;
+        let files = project.files();
+        let (bridge, mut response) = crate::bridge::queued_test_bridge(
+            json!({"operation":"editor_profiler_inspect","arguments":{}}),
+            Instant::now() + Duration::from_secs(5),
+        );
+        host.bridge = Some(bridge);
+        host.service_bridge(&egui::Context::default());
+        let answer = response().unwrap();
+        assert_eq!(answer["ok"], true, "{answer}");
+        assert_eq!(answer["result"]["revision"], "0");
+        assert_eq!(answer["result"]["recording"], false);
+        assert_eq!(answer["result"]["frame_count"], 0);
+        assert_eq!(answer["result"]["frame"], Value::Null);
+        assert_eq!(project.files(), files);
+    }
 
     #[test]
     fn asset_entry_inspect_matches_catalog_rows_and_stays_read_only() {

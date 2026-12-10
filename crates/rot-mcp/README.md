@@ -544,6 +544,16 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   the sample ray origin, each as a three-number world-space array. Use
   `scene_transform_many` with parent-relative transforms, the inspected
   session token and revision to apply a placement in one Undo step.
+- After approval, call `rot_tools` with
+  `{"action":"call","name":"editor_profiler_inspect","arguments":{}}`
+  to read the editor Profiler's selected frame. Ask the creator to record and
+  select a frame in Profiler. The reply uses the chart's track labels,
+  units and values. It includes the decimal frame ID, whether the
+  selection is pinned or following latest, GPU timing state and resident
+  sample age in milliseconds. Unavailable measurements are `null`.
+  The `frame` field is `null` when there are no recorded frames.
+  The read leaves recording and frame selection as they are. These
+  measurements are for the whole editor.
 - `scene_undo` and `scene_redo` use the shared Undo history.
 - Changes stay unsaved until `scene_save` (read its token with
   `scene_persistence_inspect`). Asset imports are saved to the project at

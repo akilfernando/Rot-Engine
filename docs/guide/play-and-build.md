@@ -167,6 +167,13 @@ Click or drag on the graph to select a frame. With the graph focused, use
 **Left** and **Right** to step, or **End** to follow the newest frame.
 **Record** resumes capture in the same 300-frame history.
 
+To discuss a recorded frame with an AI app, select it in the chart and
+ask the approved app to read the current Profiler frame. It can read the
+same six editor tracks and their units. Record and Pause stay in the
+editor. Readings come from the capture and can describe an earlier frame
+of the workspace. Use the Development Build profiler for the game's own
+frame costs.
+
 - **CPU Work (ms)** measures eframe's CPU-side elapsed time for the editor
   frame, including UI and rendering preparation. It excludes time spent
   in acquire, submit and present calls, and separates the editor frame
