@@ -111,7 +111,7 @@ editor_text! {
     ScriptPanelsTitle => "Script Panels",
     AgentPanelTitle => "Agent",
     AgentPanelProvider => "Agent provider",
-    AgentPanelPrefab => "Return to the scene to use Agent.",
+    AgentPanelPrefab => "Prefab · {prefab}",
     AgentPanelUnavailable => "{provider} unavailable. Install {command} on PATH, then restart Rot.",
     AgentPanelMissingFromPath => "{provider} (unavailable)",
     AgentPanelScene => "Scene · {scene}",

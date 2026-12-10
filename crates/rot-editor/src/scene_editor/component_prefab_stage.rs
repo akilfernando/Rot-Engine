@@ -6,6 +6,8 @@ use rot_scene::component_scene::PrefabSource;
 pub(super) struct PrefabStage {
     pub(super) file: PrefabFile,
     host: ComponentSession,
+    #[cfg(target_os = "linux")]
+    scene_agent: crate::scene_editor::agent_panel::AgentPanel,
     selection: HashSet<String>,
     selection_anchor: Option<String>,
     selected_asset: Option<String>,
@@ -191,9 +193,13 @@ impl ComponentWorkspace {
             draft.set_variant_base_name(name);
         }
         let host = std::mem::replace(&mut self.session, draft);
+        #[cfg(target_os = "linux")]
+        self.agent_panel.park_document();
         self.prefab_stage = Some(PrefabStage {
             file,
             host,
+            #[cfg(target_os = "linux")]
+            scene_agent: std::mem::take(&mut self.agent_panel),
             selection: std::mem::take(&mut self.selection),
             selection_anchor: self.selection_anchor.take(),
             selected_asset: self.asset_browser.selected.take(),
@@ -302,6 +308,10 @@ impl ComponentWorkspace {
             .take()
             .ok_or_else(|| invalid(Text::PrefabStageRequired.plain()))?;
         self.session = stage.host;
+        #[cfg(target_os = "linux")]
+        {
+            self.agent_panel = stage.scene_agent;
+        }
         self.selection = stage.selection;
         self.selection_anchor = stage.selection_anchor;
         self.asset_browser.selected = stage.selected_asset;
@@ -1078,6 +1088,98 @@ mod tests {
             .read_project_prefabs();
         assert!(issues.is_empty(), "{issues:?}");
         assert_eq!(prefabs.len(), 3, "each recovered prefab has its own ID");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn swapping_prefab_documents_retires_only_the_departing_panel_peer() {
+        use crate::bridge::{tests::approved, Bridge};
+        use crate::connection::{unpredictable, Client};
+        use crate::scene_editor::{AgentPanelTurn, Host, SceneEditor};
+        use serde_json::json;
+        use std::time::{Duration, Instant};
+
+        fn reserve_turn(host: &mut Host, app: &str) -> Client {
+            let token = unpredictable().unwrap();
+            let bridge = host.bridge.as_ref().unwrap();
+            bridge.begin_panel_turn(app.into(), token.clone()).unwrap();
+            host.editor.agent_panel_document = Some(AgentPanelTurn {
+                app: app.into(),
+                generation: host.editor.generation,
+                document_epoch: host.editor.component.as_ref().unwrap().document_epoch,
+            });
+            let mut client = Client::open(bridge.locator_path()).unwrap();
+            client.identify(json!({"name":app,"token":token}));
+            assert!(!client.poll_approval().unwrap());
+            client
+        }
+
+        let ctx = egui::Context::default();
+        let (_folder, mut workspace) = project();
+        workspace.ai_workspace().prefs.allow_ai_connections = true;
+        workspace.command(Action::ToggleAgent);
+        assert!(workspace.agent_panel_visible());
+        let mut editor =
+            SceneEditor::with_component_for_test(workspace.path.clone(), workspace.session.clone());
+        editor.component = Some(Box::new(workspace));
+        let mut host = Host {
+            editor,
+            input: Default::default(),
+            bridge: Some(Bridge::start(ctx.clone()).unwrap()),
+        };
+        let (_external, _) = approved(host.bridge.as_ref().unwrap());
+
+        let mut scene = reserve_turn(&mut host, "rot-panel-codex-000000000000000000000001");
+        let bridge = host.bridge.as_ref().unwrap();
+        let (scene_owner, _) = bridge.pending_peer(true).unwrap();
+        host.editor
+            .component
+            .as_mut()
+            .unwrap()
+            .open_prefab_stage(PREFAB)
+            .unwrap();
+        host.tick_agent_panel(&ctx);
+        let bridge = host.bridge.as_ref().unwrap();
+        assert!(bridge.approve_named(&scene_owner.key, false).is_none());
+        assert!(scene.poll_approval().is_err());
+
+        let mut draft = reserve_turn(&mut host, "rot-panel-codex-000000000000000000000002");
+        let bridge = host.bridge.as_ref().unwrap();
+        let (draft_owner, _) = bridge.pending_peer(true).unwrap();
+        bridge
+            .approve_named(&draft_owner.key, false)
+            .unwrap()
+            .unwrap();
+        assert!(draft.poll_approval().unwrap());
+        host.editor
+            .component
+            .as_mut()
+            .unwrap()
+            .save_prefab_stage()
+            .unwrap();
+        host.tick_agent_panel(&ctx);
+        assert!(host.editor.agent_panel_document.is_some());
+
+        let queued = std::thread::spawn(move || draft.call("scene_inspect", &json!({})));
+        let bridge = host.bridge.as_mut().unwrap();
+        assert_eq!(
+            bridge
+                .wait_for_request(Instant::now() + Duration::from_secs(3))
+                .as_deref(),
+            Some("scene_inspect")
+        );
+        host.editor
+            .component
+            .as_mut()
+            .unwrap()
+            .leave_prefab_stage()
+            .unwrap();
+        host.tick_agent_panel(&ctx);
+        assert!(host.editor.agent_panel_document.is_none());
+        let bridge = host.bridge.as_mut().unwrap();
+        bridge.dispatch_command(|_, _, _| panic!("departed prefab turn read the scene"));
+        assert_eq!(queued.join().unwrap()["ok"], false);
+        assert_eq!(bridge.approved_peers().len(), 1, "external app stays live");
     }
 
     #[test]

@@ -4,6 +4,7 @@ use crate::scene_editor::agent_panel::{Provider, Request, TurnConfig};
 
 impl Host {
     pub(in crate::scene_editor) fn tick_agent_panel(&mut self, ctx: &egui::Context) {
+        self.fence_panel_document();
         let Some(component) = &mut self.editor.component else {
             return;
         };
@@ -21,7 +22,6 @@ impl Host {
                 bridge.end_panel_turn(&finished);
             }
         }
-        self.fence_panel_document();
 
         let Some(component) = &mut self.editor.component else {
             return;
@@ -45,21 +45,21 @@ impl Host {
     }
 
     pub(in crate::scene_editor) fn fence_panel_document(&mut self) {
-        let Some(pinned) = self.editor.agent_panel_document else {
+        let Some(AgentPanelTurn {
+            generation,
+            document_epoch,
+            ..
+        }) = &self.editor.agent_panel_document
+        else {
             return;
         };
-        let current = self
-            .editor
-            .component
-            .as_ref()
-            .map(|component| (self.editor.generation, component.document_epoch));
         let visible_and_allowed = self.editor.component.as_ref().is_some_and(|component| {
-            component.agent_panel_visible()
+            *generation == self.editor.generation
+                && *document_epoch == component.document_epoch
+                && component.agent_panel_visible()
                 && component.ai_listening_allowed()
-                && component.agent_scene_available()
         });
-        if current != Some(pinned)
-            || !visible_and_allowed
+        if !visible_and_allowed
             || self.editor.recovery_transition.is_some()
             || self.editor.component_recovery_close.is_some()
             || self
@@ -80,9 +80,6 @@ impl Host {
         let component = self.editor.component.as_ref().unwrap();
         if !component.ai_listening_allowed() {
             return Err(Text::AiAccessDisabled.plain().into());
-        }
-        if !component.agent_scene_available() {
-            return Err(Text::AgentPanelPrefab.plain().into());
         }
         if !self.editor.ai_listen {
             return Err("Choose Start Listening in AI Connection first.".into());
@@ -143,25 +140,31 @@ impl Host {
             bridge.end_panel_turn(&app);
             return Err(error);
         }
-        self.editor.agent_panel_document = Some((self.editor.generation, component.document_epoch));
+        self.editor.agent_panel_document = Some(AgentPanelTurn {
+            app,
+            generation: self.editor.generation,
+            document_epoch: component.document_epoch,
+        });
         Ok(())
     }
 
     pub(super) fn stop_panel_turn(&mut self) {
-        self.editor.agent_panel_document = None;
-        let Some(component) = self.editor.component.as_mut() else {
+        let Some(AgentPanelTurn { app, .. }) = self.editor.agent_panel_document.take() else {
             return;
         };
-        if let Some(app) = component.agent_panel.active_app().map(str::to_owned) {
+        // The workspace may already have swapped panels at a document boundary.
+        if let Some(bridge) = &self.bridge {
+            bridge.end_panel_turn(&app);
+        }
+        if let Some(component) = &mut self.editor.component {
             component.clear_script_review_from_app(&app);
             component.clear_build_request(Some(&app));
             component.clear_scene_requests(Some(&app));
             component.clear_handoff(Some(&app));
-            if let Some(bridge) = &self.bridge {
-                bridge.end_panel_turn(&app);
+            if component.agent_panel.active_app() == Some(app.as_str()) {
+                component.agent_panel.stop();
             }
         }
-        component.agent_panel.stop();
     }
 }
 
