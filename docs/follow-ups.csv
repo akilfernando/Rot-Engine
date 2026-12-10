@@ -595,4 +595,4 @@ AI workflow,flaw,Codex read the 46748-byte unfiltered component edit schema afte
 AI workflow,left out,"Attach to Agent for models, materials and animation clips.",P5B-AGENT-ASSET-CONTEXT,small,open
 AI workflow,flaw,Exact asset_entry_inspect returns asset_not_found for a newly created prefab variant,P5B-AI-PREFAB-VARIANT-REFERENCE,small,done
 AI workflow,flaw,Hosted Loading Screen test once stepped while a runtime operation was pending. Check the prior receipt in the fixture.,P5B-185,small,open
-AI workflow,flaw,At 1280×800 the default Agent dock showed a single clipped reply line with selection and asset controls visible.,P5B-AGENT-PREFAB-ATTACHMENT,small,open
+AI workflow,flaw,At 1280×800 the default Agent dock showed a single clipped reply line with selection and asset controls visible.,P5B-AGENT-PREFAB-ATTACHMENT,small,done

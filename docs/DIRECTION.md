@@ -546,6 +546,15 @@ matched byte for byte. App-scoped Linux checks also reached the same
 attachment through the Assets menu, palette and remapped shortcut.
 [Agent prefab attachment trial](https://github.com/akilfernando/Rot-Engine/pull/177)
 
+In a restored five-line Nested Prefabs reply at 1280×800, the default
+Agent dock went from zero complete lines to three with selection and
+Lantern attached. Scrolling reached the whole reply. Agent's controls
+fit after reopening it at 960×600. Dragging the divider to expand the
+dock restored the two-line composer. App-scoped checks reached both
+attachment controls and verified Shift+Enter and Undo. A local test
+process verified Send and Stop. The trial preserved the authored files.
+[Short Agent dock](https://github.com/akilfernando/Rot-Engine/pull/178)
+
 In the Linux dock, choosing `sonnet` started Claude Code on
 `claude-sonnet-5-5`. One Allow Once preceded three successful scene
 reads. Codex accepted an explicit `gpt-6.2-sol` and read the same scene
