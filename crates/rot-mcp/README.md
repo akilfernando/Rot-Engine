@@ -24,10 +24,11 @@ project folder contains its working directory, else the only one open.
   Engine on it.
 - With no discoverable scenes, `project_list` is empty. In local Linux
   discovery it gives the `rot_tools` call to `project_new_request` with
-  `{"action":"open"}`. Rot starts a separate Project Hub with **New
-  Project**. The creator chooses the template, name and location and
-  confirms in Rot. Use `{"action":"status"}` in the same connection to
-  check the request. After `created`, wait for the returned `editor_id`
+  `{"action":"open"}`. Rot shows **New Project** in an idle Project Hub
+  on the same display and preferences profile, or opens a Hub when no
+  matching one is available. The creator chooses the template, name and
+  location and confirms in Rot. Use `{"action":"status"}` in the same
+  connection to check the request. After `created`, wait for its `editor_id`
   and `scene` in `project_list`, then pass the editor ID as `project` to
   `project_connect`. The usual editor approval applies. Confirm its
   returned `editor.scene` still matches before editing.

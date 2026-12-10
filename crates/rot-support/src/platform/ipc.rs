@@ -27,6 +27,24 @@ mod imp {
         with_socket_address(path, |address| UnixStream::connect(address))
     }
 
+    /// Connect without waiting for room in a full Linux Unix socket backlog.
+    #[cfg(all(target_os = "linux", feature = "ipc"))]
+    pub(crate) fn connect_socket_now(path: &Path) -> io::Result<UnixStream> {
+        use rustix::net::{
+            connect_unix, socket_with, AddressFamily, SocketAddrUnix, SocketFlags, SocketType,
+        };
+        with_socket_address(path, |address| {
+            let socket = socket_with(
+                AddressFamily::UNIX,
+                SocketType::STREAM,
+                SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+                None,
+            )?;
+            connect_unix(&socket, &SocketAddrUnix::new(address)?)?;
+            Ok(UnixStream::from(socket))
+        })
+    }
+
     pub fn bind_socket(path: &Path) -> io::Result<UnixListener> {
         with_socket_address(path, |address| UnixListener::bind(address))
     }
