@@ -42,7 +42,7 @@ fn fields(name: &str) -> Option<Vec<&'static str>> {
 
 fn optional(name: &str) -> &'static [&'static str] {
     match name {
-        "material_inspect" => &["offset", "limit", "graph_material_id"],
+        "material_inspect" => &["offset", "limit", "graph_material_id", "graph_node_id"],
         "scene_material_set" => &[
             "material",
             "overrides",
@@ -177,6 +177,11 @@ fn shape(tool: &str, field: &str) -> Value {
         "graph_material_id" => {
             let mut shape = id_schema(false);
             shape["description"] = json!("Read authored nodes of one material graph. offset and limit then page nodes instead of materials.");
+            shape
+        }
+        "graph_node_id" => {
+            let mut shape = id_schema(false);
+            shape["description"] = json!("With graph_material_id: node_range gives this node's min and max per channel over the Node Preview square (UV 0..1, time 0).");
             shape
         }
         "material" => super::object_schema(
@@ -759,6 +764,10 @@ mod tests {
         assert!(valid(
             "material_inspect",
             &json!({"graph_material_id":"belt","offset":"16","limit":"8"})
+        ));
+        assert!(valid(
+            "material_inspect",
+            &json!({"graph_material_id":"belt","graph_node_id":"stripe"})
         ));
     }
 

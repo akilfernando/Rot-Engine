@@ -1,5 +1,6 @@
 //! Visible asset preview demand, bounded worker, and egui texture residency.
 mod render;
+pub(in crate::scene_editor) use render::Pixels;
 #[cfg(test)]
 mod tests;
 

@@ -75,6 +75,8 @@ struct Driver {
     ctx: egui::Context,
     texts: Vec<(String, egui::Rect)>,
     size: egui::Vec2,
+    /// Whether the last frame asked for another at once.
+    repaint: bool,
 }
 
 impl Driver {
@@ -83,6 +85,7 @@ impl Driver {
             ctx: egui::Context::default(),
             texts: Vec::new(),
             size: egui::vec2(1400., 2000.),
+            repaint: false,
         }
     }
 
@@ -97,6 +100,10 @@ impl Driver {
             |ui| editor.show_material_draft(ui.ctx()),
         );
         output.textures_delta.clear();
+        self.repaint = output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|viewport| viewport.repaint_delay.is_zero());
         fn collect(shape: &egui::Shape, clip: egui::Rect, texts: &mut Vec<(String, egui::Rect)>) {
             match shape {
                 egui::Shape::Vec(shapes) => {
@@ -855,4 +862,289 @@ fn alpha(base: f32, uv: vec2<f32>, world: vec3<f32>, time: f32) -> f32 { return 
         reply.to_string().contains("rim") && reply.to_string().contains("Default Power"),
         "{reply}"
     );
+}
+
+/// A half-wired graph: U times 0.5, a One Minus with nothing connected,
+/// Time, a Sample Texture of the empty slot A, and an Output of Base Color.
+fn preview_graph() -> rot_scene::MaterialGraph {
+    serde_json::from_value(json!({"nodes":[
+        {"id":"u","position":[0.0,0.0],"kind":{"type":"uv_u"}},
+        {"id":"half","position":[0.0,100.0],"kind":{"type":"float","value":0.5}},
+        {"id":"scaled","position":[200.0,0.0],"kind":{"type":"multiply","a":"u","b":"half"}},
+        {"id":"open","position":[200.0,100.0],"kind":{"type":"one_minus"}},
+        {"id":"clock","position":[0.0,200.0],"kind":{"type":"time"}},
+        {"id":"tex","position":[200.0,200.0],"kind":{"type":"sample_texture","slot":"a","channel":"color"}},
+        {"id":"base","position":[0.0,300.0],"kind":{"type":"base_color"}},
+        {"id":"output","position":[400.0,0.0],"kind":{"type":"output","color":"base"}}
+    ]}))
+    .unwrap()
+}
+
+fn graph_draft(editor: &mut ComponentWorkspace) -> &mut graph_editor::Draft {
+    editor
+        .material_draft
+        .as_mut()
+        .unwrap()
+        .graph
+        .as_mut()
+        .unwrap()
+}
+
+fn requests() -> u32 {
+    graph_editor::node_preview::REQUESTS.with(std::cell::Cell::get)
+}
+
+/// Draw frames until the node preview shows what it was last asked for.
+fn settle(ui: &mut Driver, editor: &mut ComponentWorkspace) {
+    for _ in 0..500 {
+        ui.frame(editor, Vec::new());
+        if graph_draft(editor).node_preview().settled() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    panic!("the node preview never finished");
+}
+
+fn centre_pixel(editor: &mut ComponentWorkspace) -> egui::Color32 {
+    let size = graph_editor::node_preview::SIZE;
+    let shown = graph_draft(editor).node_preview().shown().unwrap();
+    shown.image.as_ref().unwrap().pixels[size / 2 * size + size / 2]
+}
+
+#[test]
+fn material_graph_node_preview_shows_the_selected_nodes_centre_pixel_and_range() {
+    let directory = project();
+    let mut editor = editor(directory.path());
+    edit_lit(&mut editor);
+    editor.material_draft.as_mut().unwrap().graph = Some(graph_editor::Draft::new(preview_graph()));
+    let mut ui = Driver::new();
+    for _ in 0..40 {
+        ui.frame(&mut editor, Vec::new());
+    }
+    // The Output starts selected; pick Multiply in the Node picker.
+    settle(&mut ui, &mut editor);
+    ui.click(&mut editor, "Output · output");
+    ui.click(&mut editor, "Multiply · scaled");
+    settle(&mut ui, &mut editor);
+    // U at the centre pixel is 32.5 / 64; the square runs U 0.5/64 to 63.5/64.
+    let centre = 32.5_f32 / 64.0 * 0.5;
+    let grey = egui::ecolor::gamma_u8_from_linear_f32(centre);
+    assert_eq!(
+        centre_pixel(&mut editor),
+        egui::Color32::from_rgb(grey, grey, grey)
+    );
+    for text in [
+        Text::MaterialGraphNodePreview.plain(),
+        Text::MaterialGraphMin.plain(),
+        "0.004",
+        Text::MaterialGraphMax.plain(),
+        "0.496",
+    ] {
+        assert!(ui.shows(text), "{text} is drawn: {:?}", ui.texts);
+    }
+    let shown = graph_draft(&mut editor).node_preview().shown().unwrap();
+    assert_eq!(
+        shown.range,
+        Some((
+            rot_scene::MaterialValue::Float(0.5 / 64.0 * 0.5),
+            rot_scene::MaterialValue::Float(63.5 / 64.0 * 0.5)
+        ))
+    );
+    assert!(shown.notes.is_empty() && !shown.uses_time);
+}
+
+#[test]
+fn material_graph_node_preview_computes_only_for_a_selected_node_whose_inputs_change() {
+    let directory = project();
+    let mut editor = editor(directory.path());
+    let mut ui = Driver::new();
+    // The material form alone, then the graph with nothing selected.
+    edit_lit(&mut editor);
+    for _ in 0..10 {
+        ui.frame(&mut editor, Vec::new());
+    }
+    assert_eq!(requests(), 0);
+    editor.material_draft.as_mut().unwrap().graph = Some(graph_editor::Draft::new(preview_graph()));
+    graph_draft(&mut editor).select(None);
+    for _ in 0..10 {
+        ui.frame(&mut editor, Vec::new());
+    }
+    assert_eq!(requests(), 0, "nothing selected, nothing computed");
+    assert!(!ui.shows(Text::MaterialGraphNodePreview.plain()));
+    graph_draft(&mut editor).select(Some(2));
+    settle(&mut ui, &mut editor);
+    assert_eq!(requests(), 1);
+    // Frames, and moving a card, compute nothing again.
+    for _ in 0..5 {
+        ui.frame(&mut editor, Vec::new());
+    }
+    graph_draft(&mut editor).graph.nodes[1].position[0] += 50.0;
+    settle(&mut ui, &mut editor);
+    assert_eq!(requests(), 1, "same inputs, same preview");
+    assert!(ui.shows(Text::MaterialGraphNodePreview.plain()));
+    // An upstream value changes it.
+    graph_draft(&mut editor).graph.nodes[1].kind = rot_scene::MaterialNodeKind::Float {
+        value: 0.25,
+        parameter: None,
+    };
+    settle(&mut ui, &mut editor);
+    assert_eq!(requests(), 2);
+    let shown = graph_draft(&mut editor).node_preview().shown().unwrap();
+    assert_eq!(
+        shown.range.unwrap().1,
+        rot_scene::MaterialValue::Float(63.5 / 64.0 * 0.25)
+    );
+    // Closed, the graph computes nothing.
+    ui.click(&mut editor, Text::ComponentCancel.plain());
+    assert!(editor.material_draft.as_ref().unwrap().graph.is_none());
+    for _ in 0..10 {
+        ui.frame(&mut editor, Vec::new());
+    }
+    assert_eq!(requests(), 2);
+    assert!(!ui.shows(Text::MaterialGraphNodePreview.plain()));
+}
+
+#[test]
+fn material_graph_node_preview_follows_time_only_with_animate_materials() {
+    let directory = project();
+    let mut editor = editor(directory.path());
+    edit_lit(&mut editor);
+    editor.material_draft.as_mut().unwrap().graph = Some(graph_editor::Draft::new(preview_graph()));
+    graph_draft(&mut editor).select(Some(4));
+    let mut ui = Driver::new();
+    for _ in 0..40 {
+        ui.frame(&mut editor, Vec::new());
+    }
+    settle(&mut ui, &mut editor);
+    let shown = graph_draft(&mut editor).node_preview().shown().unwrap();
+    assert!(shown.uses_time);
+    // Animate Materials off: time stays at 0, nothing repaints for it.
+    assert_eq!(
+        shown.range,
+        Some((
+            rot_scene::MaterialValue::Float(0.0),
+            rot_scene::MaterialValue::Float(0.0)
+        ))
+    );
+    let still = requests();
+    for _ in 0..5 {
+        ui.frame(&mut editor, Vec::new());
+    }
+    assert_eq!(requests(), still);
+    assert!(!ui.repaint, "a stopped clock asks for no frames");
+    // On: the Time node follows the clock and keeps repainting.
+    editor.animate_materials = Some(std::time::Instant::now() - std::time::Duration::from_secs(2));
+    for _ in 0..10 {
+        ui.frame(&mut editor, Vec::new());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(ui.repaint);
+    assert!(requests() >= still + 3, "{} after {still}", requests());
+    let shown = graph_draft(&mut editor).node_preview().shown().unwrap();
+    let rot_scene::MaterialValue::Float(seconds) = shown.range.unwrap().0 else {
+        panic!("Time is a Float");
+    };
+    assert!(seconds >= 2.0, "{seconds}");
+    // A node that does not use time is not computed again as it runs.
+    graph_draft(&mut editor).select(Some(2));
+    settle(&mut ui, &mut editor);
+    let moving = requests();
+    for _ in 0..10 {
+        ui.frame(&mut editor, Vec::new());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(requests(), moving);
+}
+
+#[test]
+fn material_graph_node_preview_names_an_open_input_output_and_an_empty_slot() {
+    let directory = project();
+    let mut editor = editor(directory.path());
+    edit_lit(&mut editor);
+    editor.material_draft.as_mut().unwrap().graph = Some(graph_editor::Draft::new(preview_graph()));
+    let mut ui = Driver::new();
+    for _ in 0..40 {
+        ui.frame(&mut editor, Vec::new());
+    }
+    let mut shows = |editor: &mut ComponentWorkspace, index: usize, text: &str| {
+        graph_draft(editor).select(Some(index));
+        settle(&mut ui, editor);
+        assert!(ui.shows(text), "{text} is drawn: {:?}", ui.texts);
+    };
+    shows(
+        &mut editor,
+        3,
+        "Node \"open\" / Value: Connect a Float or Color input.",
+    );
+    assert!(graph_draft(&mut editor)
+        .node_preview()
+        .shown()
+        .unwrap()
+        .image
+        .is_none());
+    shows(&mut editor, 7, Text::MaterialGraphPreviewOutput.plain());
+    // An empty slot reads white and says so.
+    shows(&mut editor, 5, "Texture A is empty and reads white.");
+    assert_eq!(centre_pixel(&mut editor), egui::Color32::WHITE);
+}
+
+#[test]
+fn material_inspect_returns_a_graph_nodes_value_range_on_request() {
+    let directory = project();
+    let mut editor = editor(directory.path());
+    let reply = editor.ai_command(
+        "scene",
+        "scene_material_set",
+        &json!({
+            "material_id":"lit","expected_session_token":"scene",
+            "expected_revision":editor.session.revision().to_string(),
+            "expected_asset_revision":editor.material_asset_revision().to_string(),
+            "material":{"tint":[1,0.5,0.25],"base_color_texture":null,"filter":"linear",
+                "address":"repeat","material_graph":preview_graph()},
+        }),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let inspect = |editor: &mut ComponentWorkspace, node: &str| {
+        editor.ai_command(
+            "scene",
+            "material_inspect",
+            &json!({"graph_material_id":"lit","graph_node_id":node,"limit":"1"}),
+        )
+    };
+    let scaled = inspect(&mut editor, "scaled");
+    assert_eq!(
+        scaled["result"]["node_range"],
+        json!({"node_id":"scaled","type":"float","min":[0.00390625],"max":[0.49609375],
+            "uses_time":false,"notes":[]}),
+        "{scaled}"
+    );
+    // Nodes still page as before.
+    assert_eq!(scaled["result"]["nodes"].as_array().unwrap().len(), 1);
+    let base = inspect(&mut editor, "base");
+    assert_eq!(base["result"]["node_range"]["type"], "color");
+    assert_eq!(base["result"]["node_range"]["min"], json!([1.0, 0.5, 0.25]));
+    let clock = inspect(&mut editor, "clock");
+    assert_eq!(clock["result"]["node_range"]["uses_time"], true);
+    let open = inspect(&mut editor, "open");
+    assert_eq!(
+        open["result"]["node_range"]["error"],
+        "Node \"open\" / Value: Connect a Float or Color input."
+    );
+    let texture = inspect(&mut editor, "tex");
+    assert_eq!(
+        texture["result"]["node_range"]["notes"],
+        json!(["Texture A is empty and reads white."])
+    );
+    // Without the request there is no range; an unknown node is refused.
+    let plain = editor.ai_command(
+        "scene",
+        "material_inspect",
+        &json!({"graph_material_id":"lit"}),
+    );
+    assert!(plain["result"].get("node_range").is_none(), "{plain}");
+    let missing = inspect(&mut editor, "nope");
+    assert_eq!(missing["error"]["code"], "node_unavailable", "{missing}");
+    let alone = editor.ai_command("scene", "material_inspect", &json!({"graph_node_id":"u"}));
+    assert_ne!(alone["ok"], true, "{alone}");
 }
