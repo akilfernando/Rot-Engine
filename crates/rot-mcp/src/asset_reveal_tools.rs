@@ -22,7 +22,7 @@ pub(super) fn definition() -> Value {
         "name":REQUEST,
         "inputSchema":object_schema(json!({
             "asset_id":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$",
-                "description":"The exact registered ID from asset_entry_inspect."},
+                "description":"Exact mesh, texture, sound or script ID from asset_entry_inspect."},
             "expected_session_token":{"type":"string","minLength":1,"maxLength":256,
                 "description":"session_token from asset_entry_inspect."},
             "expected_revision":revision,

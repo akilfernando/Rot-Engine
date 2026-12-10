@@ -138,9 +138,15 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   call `rot_tools` with `action: "call"`, `name: "asset_entry_inspect"`
   and `arguments: {"asset_id":"<id>"}`. The result includes the
   registered row and current asset revision.
-- To hand an asset to the creator in the Linux editor, call
-  `asset_reveal_request` through `rot_tools` with the exact `asset_id` and
-  put `session_token`, `revision` and `asset_revision` from that inspection
+- Use the same lookup with a prefab ID from `asset_inspect`'s `prefabs`
+  list or from a variant creation reply. The `asset` row reports `kind`
+  as `prefab`, its project-relative `source`, the accepted file's
+  `source_hash`, and the direct `base_asset_id`. The base is null for a
+  regular prefab. The catalog `asset_revision` is shared with the other
+  asset reads. Use `source_hash` to compare the saved prefab file.
+- To hand a mesh, texture, sound or script to the creator in the Linux
+  editor, call `asset_reveal_request` through `rot_tools` with the exact
+  `asset_id`. Put `session_token`, `revision` and `asset_revision` from that inspection
   in the corresponding `expected_*` fields. The request returns
   `awaiting_creator`. The creator can choose **Show in Assets** or
   **Dismiss** in the Agent pane or **AI Connection**. **Show in Assets**

@@ -4,7 +4,7 @@ use crate::behavior_ui::{transform_camera_observation, RuntimeSource};
 use crate::scene_editor::{asset_inspection, component_animation, runtime_commands};
 use crate::strings::Text;
 use rot_scene::component_scene::{
-    Component, ComponentInstance, Geometry, ObjectNode, PrefabFields, PrefabProperty,
+    Component, ComponentInstance, Geometry, ObjectNode, PrefabFields, PrefabProperty, PrefabSource,
     ScriptSourceKind,
 };
 use rot_scene::physics_settings::{PhysicsSettings, LAYER_COUNT};
@@ -1705,14 +1705,25 @@ impl ComponentWorkspace {
 
     fn inspect_asset_entry(&self, id: &str) -> Result<Value, CommandError> {
         let store = self.asset_catalog_for_inspection()?;
-        let info = store.asset_info(id).ok_or_else(|| {
-            (
+        let asset = if let Some(info) = store.asset_info(id) {
+            let mut asset = asset_inspection::asset_row(store, info);
+            self.add_asset_row_context(&mut asset);
+            asset
+        } else if let Some(file) = self.prefab_files.get(id) {
+            let source = PrefabSource::read_json(&file.bytes)
+                .map_err(|error| ("invalid_prefab", error.to_string()))?;
+            let mut asset = json!({
+                "id":file.id, "kind":"prefab", "source":file.source,
+                "source_hash":file.hash, "base_asset_id":source.variant_base()
+            });
+            self.add_source_vcs(&mut asset);
+            asset
+        } else {
+            return Err((
                 "asset_not_found",
                 "Use asset_inspect to find a registered ID in the Assets catalog.".into(),
-            )
-        })?;
-        let mut asset = asset_inspection::asset_row(store, info);
-        self.add_asset_row_context(&mut asset);
+            ));
+        };
         Ok(json!({"asset":asset, "asset_revision":store.revision().to_string()}))
     }
 
