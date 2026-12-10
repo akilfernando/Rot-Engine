@@ -2996,6 +2996,8 @@ pub(super) struct CallbackWrites {
     pub(super) particles: Vec<crate::particles::Command>,
     pub(super) sprites: Vec<crate::sprite_animation::Command>,
     pub(super) two_bone_ik_weights: crate::two_bone_ik::Weights,
+    /// Blackboard keys scripts set or cleared, in call order.
+    pub(super) blackboard: Vec<crate::behavior_tree::BoardWrite>,
     /// Throttle, brake and steer scripts gave Vehicles, by component ID.
     pub(super) vehicle_inputs: BTreeMap<String, crate::physics::vehicle::VehicleInputWrite>,
     /// Rigid Body types scripts switched, by component ID; applied with one
@@ -3060,6 +3062,7 @@ pub(super) struct CallbackSnapshot {
     ribbon_states: Option<Arc<crate::particles::RibbonStates>>,
     sprite_states: Option<Arc<crate::sprite_animation::SpriteStates>>,
     two_bone_ik_weights: Arc<crate::two_bone_ik::Weights>,
+    blackboards: Arc<crate::behavior_tree::Boards>,
     events: Option<Rc<RefCell<EventBus>>>,
     coroutines: Option<Rc<RefCell<CoroutineScheduler>>>,
     host_per_slot: Option<Rc<Vec<Option<Table>>>>,
@@ -3245,6 +3248,8 @@ pub(super) struct CallbackContext<'a> {
     pub(super) sprite_states: Option<Arc<crate::sprite_animation::SpriteStates>>,
     /// Committed weights scripts gave Two Bone IK components.
     pub(super) two_bone_ik_weights: Arc<crate::two_bone_ik::Weights>,
+    /// Committed Behavior Tree blackboards, by component ID.
+    pub(super) blackboards: Arc<crate::behavior_tree::Boards>,
     pub(super) events: Option<Rc<RefCell<EventBus>>>,
     pub(super) coroutines: Option<Rc<RefCell<CoroutineScheduler>>>,
     pub(super) host_per_slot: Option<Rc<Vec<Option<Table>>>>,
@@ -3286,6 +3291,7 @@ impl CurrentCallback {
             ribbon_states: ctx.ribbon_states,
             sprite_states: ctx.sprite_states,
             two_bone_ik_weights: ctx.two_bone_ik_weights,
+            blackboards: ctx.blackboards,
             events: ctx.events,
             coroutines: ctx.coroutines,
             host_per_slot: ctx.host_per_slot,
@@ -3541,6 +3547,7 @@ impl CurrentCallback {
             || !writes.particles.is_empty()
             || !writes.sprites.is_empty()
             || !writes.two_bone_ik_weights.is_empty()
+            || !writes.blackboard.is_empty()
             || !writes.body_types.is_empty()
             || !writes.vehicle_inputs.is_empty()
             || !writes.animators_enabled.is_empty()
@@ -4062,6 +4069,7 @@ impl UserData for ObjectHandle {
                     b"NavObstacle" => nav_area::obstacle(lua, &snapshot, owner, id),
                     b"Water" => water::component(lua, &snapshot, owner, id),
                     b"TwoBoneIk" => two_bone_ik::component(lua, &snapshot, owner, id),
+                    b"BehaviorTree" => behavior_tree::component(lua, &snapshot, owner, id),
                     b"Vehicle" => vehicle::component(lua, &snapshot, owner, id),
                     b"UiText" | b"UiImage" | b"UiButton" | b"UiSlider" | b"UiToggle"
                     | b"UiInputField" | b"UiLayout" | b"UiDropdown" | b"UiRect" => {
@@ -4098,6 +4106,9 @@ pub(super) mod nav_area;
 
 #[path = "lua_two_bone_ik.rs"]
 mod two_bone_ik;
+
+#[path = "lua_behavior_tree.rs"]
+mod behavior_tree;
 
 #[path = "lua_vehicle.rs"]
 pub(super) mod vehicle;

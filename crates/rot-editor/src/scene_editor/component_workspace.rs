@@ -305,6 +305,9 @@ mod prefabs;
 #[path = "audio_zone_mcp_tests.rs"]
 mod audio_zone_mcp_tests;
 #[cfg(test)]
+#[path = "component_behavior_tree_tests.rs"]
+mod component_behavior_tree_tests;
+#[cfg(test)]
 #[path = "component_inspector_commit_tests.rs"]
 mod component_inspector_commit_tests;
 #[cfg(test)]
@@ -3411,7 +3414,11 @@ impl ComponentWorkspace {
         let mut ids = (revision..)
             .map(|suffix| format!("component-{stamp:x}-{suffix:x}"))
             .filter(|id| !used.contains(id.as_str()));
-        let adding_controller = matches!(kind, component_inspector::AddComponent::AiController);
+        let adding_controller = matches!(
+            kind,
+            component_inspector::AddComponent::AiController
+                | component_inspector::AddComponent::BehaviorTree
+        );
         let needs_agent = adding_controller
             && !draft
                 .components
@@ -3424,10 +3431,10 @@ impl ComponentWorkspace {
                 .components
                 .push(component_inspector::AddComponent::NavAgent.instance(companion_id));
         }
+        let label = kind.label();
         draft.components.push(kind.instance(id));
         if self.apply() && adding_controller {
-            self.session
-                .label_edit(revision, Text::AiController.plain());
+            self.session.label_edit(revision, label.plain());
         }
     }
 

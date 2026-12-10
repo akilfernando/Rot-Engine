@@ -74,6 +74,9 @@ pub(super) struct Frame {
     pub component_visual_overrides: Option<Arc<rot_scene::RuntimeVisualOverrides>>,
     pub component_animators: Option<Arc<Vec<rot_behavior::AnimatorRuntimeSnapshot>>>,
     pub component_ai_controller_states: Option<Arc<std::collections::BTreeMap<String, String>>>,
+    /// Running node and blackboard of each Behavior Tree, for Play Values and MCP.
+    pub component_behavior_tree_states:
+        Option<Arc<std::collections::BTreeMap<String, rot_behavior::BehaviorTreeSnapshot>>>,
     /// Sprite Renderers' live cells, for Play Values.
     pub component_sprite_states: Option<Arc<rot_behavior::SpriteStates>>,
     /// Net Sync objects' owners while in a session: (peer, this game).
@@ -97,6 +100,13 @@ pub(super) struct Frame {
     pub script_profile: Option<Arc<PlayProfile>>,
 }
 impl Frame {
+    pub(crate) fn behavior_tree_state(
+        &self,
+        component: &str,
+    ) -> Option<&rot_behavior::BehaviorTreeSnapshot> {
+        self.component_behavior_tree_states.as_ref()?.get(component)
+    }
+
     pub(crate) fn ai_controller_state(&self, component: &str) -> Option<&str> {
         self.component_ai_controller_states
             .as_ref()?
@@ -1905,6 +1915,10 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             },
             component_ai_controller_states: {
                 let states = runtime.ai_controller_states();
+                (!states.is_empty()).then(|| Arc::new(states))
+            },
+            component_behavior_tree_states: {
+                let states = runtime.behavior_tree_states();
                 (!states.is_empty()).then(|| Arc::new(states))
             },
             component_sprite_states: runtime.sprite_states(),

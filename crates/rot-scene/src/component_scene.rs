@@ -712,6 +712,7 @@ impl ComponentScene {
             crate::game_ui::validate_ui(&object.components, canvas_allowed)?;
             crate::navigation::validate_nav_agents(&object.id, &object.components)?;
             crate::ai_controller::validate_owner(&object.id, &object.components)?;
+            crate::behavior_tree::validate_owner(&object.id, &object.components)?;
             crate::net_sync::validate_net_sync(&object.id, &object.components)?;
             crate::water::validate_water(&object.id, &object.components)?;
             crate::decal::validate_decal(&object.id, &object.components)?;
@@ -765,6 +766,7 @@ impl ComponentScene {
                     | Component::UiLayout(_)
                     | Component::NavAgent(_)
                     | Component::AiController(_)
+                    | Component::BehaviorTree(_)
                     | Component::NetSync(_)
                     | Component::Water(_)
                     | Component::Decal(_)
@@ -2377,6 +2379,7 @@ pub enum Component {
     NavArea(crate::navigation::NavArea),
     NavObstacle(crate::navigation::NavObstacle),
     AiController(crate::ai_controller::AiController),
+    BehaviorTree(crate::behavior_tree::BehaviorTree),
     NetSync(crate::net_sync::NetSync),
     Timeline(crate::timeline::Timeline),
     Foliage(crate::foliage::Foliage),

@@ -2095,6 +2095,29 @@ impl ComponentWorkspace {
                     "current_state":current.map(|state| json!({"id":state.id,"name":state.name})),
                 });
             }
+            if let (Component::BehaviorTree(_), Some(frame)) = (
+                &component.kind,
+                self.live_inspector_frame()
+                    .filter(|_| self.runtime.in_play_mode()),
+            ) {
+                let state = frame.behavior_tree_state(component_id);
+                let blackboard: Vec<_> = state
+                    .map(|state| {
+                        state
+                            .blackboard
+                            .iter()
+                            .map(|(name, kind, value)| {
+                                json!({"name":name,"type":kind,"value":value})
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                response["play"] = json!({
+                    "tick":frame.tick.to_string(),
+                    "running":state.and_then(|state| state.running.as_deref()),
+                    "blackboard":blackboard,
+                });
+            }
             if matches!(
                 &component.kind,
                 Component::Camera {
@@ -2966,6 +2989,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::NavArea(_) => "nav_area",
         Component::NavObstacle(_) => "nav_obstacle",
         Component::AiController(_) => "ai_controller",
+        Component::BehaviorTree(_) => "behavior_tree",
         Component::NetSync(_) => "net_sync",
         Component::Timeline(_) => "timeline",
         Component::Script { .. } => "script",

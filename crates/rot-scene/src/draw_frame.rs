@@ -1410,6 +1410,7 @@ impl ComponentDrawPlan {
                     | Component::TwoBoneIk(_)
                     | Component::Vehicle(_)
                     | Component::AiController(_)
+                    | Component::BehaviorTree(_)
                     | Component::NetSync(_)
                     | Component::Timeline(_)
                     | Component::AnimationPlayer(_)

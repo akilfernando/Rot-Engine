@@ -10,6 +10,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "audio_listener",
     "audio_reverb_zone",
     "audio_source",
+    "behavior_tree",
     "camera",
     "character_controller",
     "collider",
@@ -495,6 +496,10 @@ pub fn catalog() -> Value {
         }
     });
     catalog["animator"]["state_machine"]["layers"] = animator_layers_schema();
+    catalog["behavior_tree"] = json!({
+        "blackboard": optional("array", json!([]), "Up to 256 keys {name,type,value?}. Types number, boolean, text, vector ([x,y,z]) or object (an object ID). Unique ID-style names."),
+        "root": optional("node", crate::behavior_tree::BehaviorTree::default().root, "Up to 256 nodes, depth 32, named by path like root.children[0]. {type:selector|sequence,children:[..]} (not empty); conditions {type:target_within,tag,distance}, {type:can_see,tag,distance,store?} (object key), {type:blackboard_is_set,key}; tasks {type:move_to_tag,tag}, {type:move_to,key} (object or vector key), {type:wait,seconds}, {type:set_blackboard,key,value?} (no value clears). Requires a Nav Agent; not with an AI Controller.")
+    });
     let particle = crate::particles::ParticleSystem::default();
     let sprite = crate::sprite::SpriteRenderer::default();
     catalog["sprite_renderer"] = json!({
@@ -737,6 +742,7 @@ mod tests {
             Component::UiToggle(_) => "ui_toggle",
             Component::UiDropdown(_) => "ui_dropdown",
             Component::AiController(_) => "ai_controller",
+            Component::BehaviorTree(_) => "behavior_tree",
             Component::NavAgent(_) => "nav_agent",
             Component::NavLink(_) => "nav_link",
             Component::NavArea(_) => "nav_area",
@@ -783,8 +789,19 @@ mod tests {
                 transitions: Vec::new(),
             }],
         });
+        let tree = Component::BehaviorTree(crate::behavior_tree::BehaviorTree {
+            blackboard: vec![crate::behavior_tree::BlackboardEntry {
+                name: "target".into(),
+                kind: crate::behavior_tree::BlackboardType::Object,
+                value: None,
+            }],
+            root: crate::behavior_tree::BtNode::MoveTo {
+                key: "target".into(),
+            },
+        });
         let kinds = [
             ai,
+            tree,
             Component::AudioListener,
             Component::KeepAcrossScenes,
             Component::AudioSource(crate::component_audio::AudioSource {

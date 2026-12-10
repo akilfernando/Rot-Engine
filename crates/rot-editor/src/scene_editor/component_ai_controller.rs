@@ -148,12 +148,12 @@ fn remove_state(controller: &mut AiController, index: usize) {
     }
 }
 
-enum ListEdit {
+pub(super) enum ListEdit {
     Move(usize),
     Remove,
 }
 
-fn list_actions(
+pub(super) fn list_actions(
     ui: &mut egui::Ui,
     index: usize,
     count: usize,
@@ -271,9 +271,9 @@ fn state_picker(
     }
 }
 
-struct Tags<'a> {
-    objects: &'a [ObjectNode],
-    owner: &'a str,
+pub(super) struct Tags<'a> {
+    pub(super) objects: &'a [ObjectNode],
+    pub(super) owner: &'a str,
 }
 
 impl Tags<'_> {
@@ -284,7 +284,7 @@ impl Tags<'_> {
             .flat_map(|object| object.tags.iter().map(String::as_str))
     }
 
-    fn default_tag(&self) -> String {
+    pub(super) fn default_tag(&self) -> String {
         self.available().next().unwrap_or("target").to_owned()
     }
 }
@@ -366,7 +366,7 @@ fn condition_picker(ui: &mut egui::Ui, condition: &mut AiCondition, tags: &Tags<
     }
 }
 
-fn tag_picker(ui: &mut egui::Ui, value: &mut String, tags: &Tags<'_>) {
+pub(super) fn tag_picker(ui: &mut egui::Ui, value: &mut String, tags: &Tags<'_>) {
     ui_kit::property_row_with_label(ui, Text::AiTargetTag.plain(), |ui, label| {
         let previous = value.clone();
         let spacing = ui.spacing();
@@ -406,7 +406,7 @@ fn tag_picker(ui: &mut egui::Ui, value: &mut String, tags: &Tags<'_>) {
     });
 }
 
-fn visible_field_width(ui: &egui::Ui) -> f32 {
+pub(super) fn visible_field_width(ui: &egui::Ui) -> f32 {
     // The two-axis Inspector reserves space for its scrollbar inside the
     // layout width. Leave room for the focus stroke at the visible edge.
     let visible = ui.clip_rect().right() - ui.cursor().left();
@@ -414,7 +414,7 @@ fn visible_field_width(ui: &egui::Ui) -> f32 {
         .max(ui_kit::tokens::CONTROL_HEIGHT)
 }
 
-fn number(ui: &mut egui::Ui, property: Text, field: &mut f64) {
+pub(super) fn number(ui: &mut egui::Ui, property: Text, field: &mut f64) {
     ui_kit::property_row_with_label(ui, property.plain(), |ui, label| {
         component_field::number(ui, field, property, 0.05, 0.0..=f64::MAX)
             .labelled_by(label)
@@ -422,7 +422,7 @@ fn number(ui: &mut egui::Ui, property: Text, field: &mut f64) {
     });
 }
 
-fn picker<'a, T>(
+pub(super) fn picker<'a, T>(
     ui: &mut egui::Ui,
     property: Text,
     selected: &str,

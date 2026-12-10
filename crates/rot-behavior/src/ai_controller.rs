@@ -8,7 +8,9 @@ use rot_scene::ai_controller::{AiAction, AiCondition, AiController};
 use rot_scene::component_scene::{Component, ComponentScene, ObjectHierarchy};
 use rot_scene::navigation::NavAgent;
 
+use super::behavior_tree::{BoardWrite, TreeRuntime, TreeStage, TreeTick};
 use super::navigation::{ControllerCommand, NavAgentSlot, NavCommand, NavRuntime, NavStatus};
+use super::physics::PhysicsState;
 
 const REPATH_DISTANCE: f64 = 0.25;
 const REPATH_INTERVAL: f64 = 0.25;
@@ -17,6 +19,8 @@ const REPATH_INTERVAL: f64 = 0.25;
 pub(super) struct AiRuntime {
     controllers: Vec<Controller>,
     tags: Vec<Vec<usize>>,
+    /// Behavior Trees share the Nav Agent channel; an object has one or the other.
+    pub(super) trees: TreeRuntime,
     #[cfg(test)]
     pub(super) requests: [u64; 2],
 }
@@ -71,13 +75,25 @@ struct Goal {
 pub(super) struct AiStage {
     changes: Vec<(usize, Option<Active>)>,
     pub(super) commands: Vec<ControllerCommand>,
+    trees: TreeStage,
     #[cfg(test)]
     requests: [u64; 2],
 }
 
+/// What Behavior Trees read besides positions: the ground for Can See,
+/// parents, and the blackboard writes scripts made this tick.
+pub(super) struct TreeInputs<'a> {
+    pub(super) physics: Option<&'a PhysicsState>,
+    pub(super) parents: &'a [Option<usize>],
+    pub(super) writes: &'a [BoardWrite],
+}
+
 impl AiRuntime {
     pub(super) fn new(scene: &ComponentScene, agents: &[NavAgentSlot]) -> Self {
-        let mut next = Self::default();
+        let mut next = Self {
+            trees: TreeRuntime::new(scene, agents),
+            ..Self::default()
+        };
         let mut tags = HashMap::new();
         for (slot, agent) in agents.iter().enumerate().filter(|(_, agent)| agent.enabled) {
             let Some((id, authored)) =
@@ -169,7 +185,10 @@ impl AiRuntime {
         nav: &mut NavRuntime,
     ) {
         let mut next = Self::new(scene, agents);
-        if !self.is_empty() {
+        next.trees = std::mem::take(&mut self.trees);
+        next.trees
+            .sync(old_scene, scene, hierarchy, object_indices, agents, nav);
+        if !self.controllers.is_empty() {
             let mut old: HashMap<_, _> = self
                 .controllers
                 .iter()
@@ -214,7 +233,7 @@ impl AiRuntime {
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.controllers.is_empty()
+        self.controllers.is_empty() && self.trees.is_empty()
     }
 
     pub(super) fn snapshots(&self) -> BTreeMap<String, String> {
@@ -258,8 +277,24 @@ impl AiRuntime {
         tick: NonZeroU64,
         enabled: impl Fn(usize) -> bool,
         position: impl Fn(usize) -> DVec3,
+        inputs: TreeInputs<'_>,
     ) -> AiStage {
         let mut stage = AiStage::default();
+        if !self.trees.is_empty() {
+            stage.trees = self.trees.stage(
+                &TreeTick {
+                    nav,
+                    time,
+                    tick,
+                    enabled: &enabled,
+                    position: &position,
+                    physics: inputs.physics,
+                    parents: inputs.parents,
+                    writes: inputs.writes,
+                },
+                &mut stage.commands,
+            );
+        }
         for (index, row) in self.controllers.iter().enumerate() {
             let route = nav.states.get(&row.nav_id);
             if !enabled(row.owner) {
@@ -346,6 +381,7 @@ impl AiRuntime {
     }
 
     pub(super) fn commit(&mut self, stage: AiStage) {
+        self.trees.commit(stage.trees);
         for (index, active) in stage.changes {
             self.controllers[index].active = active;
         }

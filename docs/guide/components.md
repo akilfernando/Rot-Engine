@@ -78,6 +78,15 @@ Plays a sound asset from this object, in 2D or positioned in the scene. Inspecto
 | Pitch Variation | `pitch_variation` | number | 0..1. Each play multiplies pitch by a random factor from 1 - this to 1 + this, kept within 0.1..3. | `0` |
 | Volume Variation | `volume_variation` | number | 0..1. Each play multiplies volume by a random factor from 1 - this to 1. | `0` |
 
+## Behavior Tree
+
+Runs a Nav Agent by a tree of Selector and Sequence nodes over a blackboard, with no script. Inspector header: **Behavior Tree**. Catalog type: `behavior_tree`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Blackboard, Add Key | `blackboard` | array | Up to 256 keys {name,type,value?}. Types number, boolean, text, vector ([x,y,z]) or object (an object ID). Unique ID-style names. | `[]` |
+| Tree, Node, Add Node, Remove Node, Seconds | `root` | node | Up to 256 nodes, depth 32, named by path like root.children[0]. {type:selector\|sequence,children:[..]} (not empty); conditions {type:target_within,tag,distance}, {type:can_see,tag,distance,store?} (object key), {type:blackboard_is_set,key}; tasks {type:move_to_tag,tag}, {type:move_to,key} (object or vector key), {type:wait,seconds}, {type:set_blackboard,key,value?} (no value clears). Requires a Nav Agent; not with an AI Controller. | Long; see `topic:components` |
+
 ## Button
 
 Makes a Game UI element a button that a player clicks or activates with the keyboard or a gamepad. Inspector header: **Button**. Catalog type: `ui_button`.

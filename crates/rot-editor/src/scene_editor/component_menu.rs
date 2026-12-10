@@ -155,6 +155,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::NavArea(_) => AddComponent::NavArea,
         Component::NavObstacle(_) => AddComponent::NavObstacle,
         Component::AiController(_) => AddComponent::AiController,
+        Component::BehaviorTree(_) => AddComponent::BehaviorTree,
         Component::NetSync(_) => AddComponent::NetSync,
         Component::Timeline(_) => AddComponent::Timeline,
         Component::MeshRenderer { .. } => AddComponent::MeshRenderer,
