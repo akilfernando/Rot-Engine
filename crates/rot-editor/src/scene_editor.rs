@@ -1002,8 +1002,10 @@ impl eframe::App for Host {
         }
         if let Some(mut picker) = self.editor.project_picker.take() {
             self.editor.apply_theme(ui.ctx());
-            let session =
-                picker.show_startup(ui, &self.editor.workspace, self.editor.recovery.open);
+            let other_modal_open = self.editor.recovery.open;
+            #[cfg(unix)]
+            let other_modal_open = other_modal_open || self.editor.ai_apps.open;
+            let session = picker.show_startup(ui, &self.editor.workspace, other_modal_open);
             self.editor.workspace.style_chooser_ui(ui.ctx());
             self.editor.hub_requests(&mut picker, ui.ctx());
             if let Some(session) = session {

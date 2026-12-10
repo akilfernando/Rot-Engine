@@ -9,5 +9,7 @@ pub mod strict_json;
 pub mod connection;
 #[cfg(feature = "ipc")]
 pub mod discovery;
+#[cfg(all(feature = "ipc", target_os = "linux"))]
+pub mod project_hub;
 #[cfg(feature = "ipc")]
 pub mod trust;

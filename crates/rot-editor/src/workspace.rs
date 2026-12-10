@@ -1623,6 +1623,18 @@ impl Workspace {
     pub fn state_path(&self) -> Option<&Path> {
         self.storage.path.as_deref()
     }
+    pub(crate) fn saved_ai_connections_enabled(&self) -> bool {
+        let Some(path) = self.state_path() else {
+            return true;
+        };
+        match rot_assets::read_regular_file(path, MAX_WORKSPACE_BYTES) {
+            Ok(bytes) => Preferences::parse(&bytes).is_ok_and(|prefs| prefs.allow_ai_connections),
+            Err(_) => path
+                .symlink_metadata()
+                .is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound),
+        }
+    }
+
     pub fn detached() -> Self {
         Self::at(None)
     }

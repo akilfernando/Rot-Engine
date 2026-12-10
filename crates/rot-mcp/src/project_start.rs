@@ -1,4 +1,4 @@
-//! Starts the native New Project form without connecting to an editor document.
+//! Opens the native New Project form without connecting to an editor document.
 use super::{exact_keys, object_schema};
 use serde_json::{json, Value};
 
@@ -21,7 +21,9 @@ pub(super) fn valid(arguments: &Value) -> bool {
 mod native {
     use super::*;
     use crate::{discovered, domain_error, read_frame, strict_json};
-    use std::io::{BufRead, BufReader};
+    use rot_support::{discovery, project_hub};
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixStream;
     use std::path::{Path, PathBuf};
     use std::process::Stdio;
     use std::sync::mpsc::{self, Receiver};
@@ -86,7 +88,7 @@ mod native {
                 Self::Busy => {
                     return domain_error(
                         "project_request_busy",
-                        "Another AI-requested New Project form is pending. Retry after the creator finishes or cancels it.",
+                        "Rot already has an active dialog. Retry after the creator finishes or cancels it.",
                     );
                 }
                 Self::LockFailed => {
@@ -169,6 +171,38 @@ mod native {
                     "The installed Rot Engine editor was not found next to rot-mcp.",
                 )
             })?;
+            Self::open_route(
+                project_hub::connect(&discovery::directory(), &editor),
+                || Self::start_editor(editor),
+            )
+        }
+
+        fn open_route(
+            hub: Option<(u32, UnixStream)>,
+            launch: impl FnOnce() -> Result<Self, Value>,
+        ) -> Result<Self, Value> {
+            let Some((editor_id, mut stream)) = hub else {
+                return launch();
+            };
+            // Delivery may have succeeded even if setup or reporting fails.
+            // Start a new editor only before attempting delivery to a Hub.
+            stream
+                .write_all(&[project_hub::OPEN_REQUEST])
+                .and_then(|()| stream.set_nonblocking(false))
+                .map_err(|_| State::Unconfirmed.result(editor_id))?;
+            let (events, updates) = mpsc::channel();
+            std::thread::Builder::new()
+                .name("rot-new-project-hub".into())
+                .spawn(move || read_events(&mut BufReader::new(stream), events))
+                .map_err(|_| State::Unconfirmed.result(editor_id))?;
+            Ok(Self {
+                editor_id,
+                updates,
+                state: State::Requested,
+            })
+        }
+
+        fn start_editor(editor: PathBuf) -> Result<Self, Value> {
             let mut child = discovered::editor_command(editor)
                 .arg("--request-new-project")
                 .stdout(Stdio::piped())
@@ -229,6 +263,75 @@ mod native {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn reuse_delivers_one_preface_and_uses_the_connected_pid_in_the_receipt() {
+            use std::io::Read;
+            use std::time::Duration;
+
+            let (adapter, mut hub) = UnixStream::pair().unwrap();
+            hub.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+            let mut request =
+                Request::open_route(Some((144, adapter)), || panic!("launch fallback")).unwrap();
+            let mut preface = [0];
+            hub.read_exact(&mut preface).unwrap();
+            assert_eq!(preface, [project_hub::OPEN_REQUEST]);
+
+            hub.write_all(
+                b"{\"state\":\"awaiting_creator\"}\n{\"state\":\"created\",\"scene\":\"/selected/scene.json\"}\n",
+            )
+            .unwrap();
+            for expected in [
+                State::AwaitingCreator,
+                State::Created(PathBuf::from("/selected/scene.json")),
+            ] {
+                let received = request
+                    .updates
+                    .recv_timeout(Duration::from_secs(1))
+                    .unwrap();
+                assert_eq!(received, expected);
+                request.state.accept(received);
+            }
+            let result = request.state.result(request.editor_id);
+            assert_eq!(result["result"]["editor_id"], "144");
+            assert_eq!(result["result"]["scene"], "/selected/scene.json");
+        }
+
+        #[test]
+        fn lost_hub_receipt_stays_with_the_request_and_never_launches() {
+            use std::io::Read;
+            use std::time::Duration;
+
+            let (adapter, hub) = UnixStream::pair().unwrap();
+            drop(hub);
+            let refused = Request::open_route(Some((144, adapter)), || panic!("launch fallback"))
+                .err()
+                .unwrap();
+            assert_eq!(refused["error"]["code"], "project_request_unconfirmed");
+
+            let (adapter, mut hub) = UnixStream::pair().unwrap();
+            hub.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+            let mut request =
+                Request::open_route(Some((144, adapter)), || panic!("launch fallback")).unwrap();
+            let mut preface = [0];
+            hub.read_exact(&mut preface).unwrap();
+            assert_eq!(preface, [project_hub::OPEN_REQUEST]);
+            drop(hub);
+
+            let event = request
+                .updates
+                .recv_timeout(Duration::from_secs(1))
+                .unwrap();
+            request.state.accept(event);
+            let status = request.state.result(request.editor_id);
+            assert_eq!(status["error"]["code"], "project_request_unconfirmed");
+
+            let fallback = State::Busy.result(145);
+            assert_eq!(
+                Request::open_route(None, || Err(fallback.clone())).err(),
+                Some(fallback)
+            );
+        }
 
         #[test]
         fn creation_requires_the_displayed_form_and_its_exact_path() {

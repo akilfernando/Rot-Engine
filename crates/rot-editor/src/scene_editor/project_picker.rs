@@ -3,6 +3,8 @@ use super::*;
 use crate::strings::Text;
 use std::{fs, path::Path};
 
+#[cfg(target_os = "linux")]
+mod hub_endpoint;
 mod request;
 pub(super) use request::refuse_new_project_startup;
 #[cfg(target_os = "linux")]
@@ -17,6 +19,10 @@ pub(super) struct ProjectPicker {
     pub(super) switching: bool,
     form: Option<ProjectForm>,
     request: Option<request::NewProjectRequest>,
+    #[cfg(target_os = "linux")]
+    hub_endpoint: Option<hub_endpoint::HubEndpoint>,
+    #[cfg(target_os = "linux")]
+    hub_endpoint_attempted: bool,
     error: String,
     search: String,
     /// The first-launch AI step was answered (Connect or Not Now).
@@ -505,6 +511,14 @@ impl ProjectForm {
     }
 
     pub(super) fn show(&mut self, ctx: &egui::Context) -> (Option<OpenedScene>, bool) {
+        self.show_with_commit_check(ctx, || true)
+    }
+
+    fn show_with_commit_check(
+        &mut self,
+        ctx: &egui::Context,
+        can_commit: impl FnOnce() -> bool,
+    ) -> (Option<OpenedScene>, bool) {
         use crate::ui_kit::{self as kit, tokens::*};
         let creating = self.name.is_some();
         let mut session = None;
@@ -617,6 +631,10 @@ impl ProjectForm {
                     if cancel {
                         close = true;
                     } else if submit || enter {
+                        if !can_commit() {
+                            close = true;
+                            return;
+                        }
                         let location = Path::new(self.path.trim());
                         let result = match &self.name {
                             Some(name) => create_project(location, name.trim(), self.template),

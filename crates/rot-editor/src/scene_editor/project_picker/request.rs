@@ -1,4 +1,4 @@
-//! One startup request, owned by the Hub and reported on the launch pipe.
+//! One creator-confirmed request, owned and reported by the Hub.
 use super::{egui, OpenedScene, ProjectForm, ProjectPicker, Workspace};
 use std::{io::Write, path::PathBuf};
 
@@ -12,7 +12,7 @@ pub(super) struct NewProjectRequest {
 
 #[derive(serde::Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
-enum Event {
+pub(super) enum Event {
     AwaitingCreator,
     Created {
         scene: PathBuf,
@@ -27,7 +27,7 @@ enum Event {
 }
 
 impl Event {
-    fn report(self, output: &mut dyn Write) {
+    pub(super) fn report(self, output: &mut dyn Write) {
         let mut line =
             serde_json::to_vec(&self).unwrap_or_else(|_| br#"{"state":"unconfirmed"}"#.to_vec());
         line.push(b'\n');
@@ -45,26 +45,13 @@ impl ProjectPicker {
         if !request_new_project {
             return Some(Self::default());
         }
+        let output = Box::new(std::io::stdout());
         #[cfg(target_os = "linux")]
-        let lock = match super::request_lock::acquire(&rot_support::discovery::directory()) {
-            Ok(Some(lock)) => lock,
-            Ok(None) => {
-                Event::Busy.report(&mut std::io::stdout());
-                return None;
-            }
-            Err(error) => {
-                eprintln!("Could not prepare the New Project request lock. {error}");
-                Event::LockFailed.report(&mut std::io::stdout());
-                return None;
-            }
-        };
+        let request = NewProjectRequest::claim(output)?;
+        #[cfg(not(target_os = "linux"))]
+        let request = NewProjectRequest { form: None, output };
         Some(Self {
-            request: Some(NewProjectRequest {
-                form: None,
-                output: Box::new(std::io::stdout()),
-                #[cfg(target_os = "linux")]
-                lock: Some(lock),
-            }),
+            request: Some(request),
             ..Self::default()
         })
     }
@@ -73,25 +60,40 @@ impl ProjectPicker {
         &mut self,
         ui: &mut egui::Ui,
         workspace: &Workspace,
-        recovery_open: bool,
+        other_modal_open: bool,
     ) -> Option<OpenedScene> {
         if !workspace.prefs.allow_ai_connections {
             self.finish_request(Event::ConnectionsDisabled);
         }
         let manual_form_was_open = self.form.is_some();
         let (manual_document, _) = self.show(ui, workspace);
+        let choosing_style = workspace.first_launch && workspace.prefs.style.is_none();
+        let manual_controls_own_frame = other_modal_open
+            || choosing_style
+            || manual_form_was_open
+            || self.form.is_some()
+            || self.connect_ai;
+        #[cfg(target_os = "linux")]
+        self.service_hub_endpoint(
+            ui.ctx(),
+            workspace,
+            !manual_controls_own_frame && manual_document.is_none(),
+        );
         if manual_document.is_some() {
             self.abandon_request();
             return manual_document;
         }
-        let choosing_style = workspace.first_launch && workspace.prefs.style.is_none();
-        if recovery_open || choosing_style || manual_form_was_open || self.form.is_some() {
+        if manual_controls_own_frame {
             return None;
         }
         let request = self.request.as_mut()?;
         let first_frame = request.form.is_none();
         let form = request.form.get_or_insert_with(ProjectForm::new_project);
-        let (document, close) = form.show(ui.ctx());
+        let mut connections_disabled = false;
+        let (document, close) = form.show_with_commit_check(ui.ctx(), || {
+            connections_disabled = !workspace.saved_ai_connections_enabled();
+            !connections_disabled
+        });
         if first_frame {
             Event::AwaitingCreator.report(&mut request.output);
         }
@@ -101,15 +103,54 @@ impl ProjectPicker {
                 Some(OpenedScene::Components(path, _)) => path
                     .canonicalize()
                     .map_or(Event::Unconfirmed, |scene| Event::Created { scene }),
+                _ if connections_disabled => Event::ConnectionsDisabled,
                 _ => Event::Cancelled,
             };
             self.finish_request(event);
+            ui.ctx().request_repaint();
         }
         document
     }
 
     pub(in crate::scene_editor) fn abandon_request(&mut self) {
         self.finish_request(Event::Cancelled);
+        #[cfg(target_os = "linux")]
+        {
+            self.hub_endpoint = None;
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn service_hub_endpoint(
+        &mut self,
+        ctx: &egui::Context,
+        workspace: &Workspace,
+        frame_available: bool,
+    ) {
+        use super::hub_endpoint::HubEndpoint;
+
+        if let Some(mut stream) = self.hub_endpoint.as_ref().and_then(HubEndpoint::take) {
+            if !workspace.prefs.allow_ai_connections || !workspace.saved_ai_connections_enabled() {
+                Event::ConnectionsDisabled.report(&mut stream);
+            } else if frame_available && self.request.is_none() {
+                self.request = NewProjectRequest::claim(Box::new(stream));
+            } else {
+                Event::Busy.report(&mut stream);
+            }
+        }
+        let can_advertise = frame_available
+            && workspace.state_path().is_some()
+            && workspace.prefs.allow_ai_connections;
+        if !can_advertise {
+            self.hub_endpoint = None;
+            self.hub_endpoint_attempted = false;
+        } else if self.request.is_none() && !self.hub_endpoint_attempted {
+            self.hub_endpoint_attempted = true;
+            match HubEndpoint::start(ctx.clone()) {
+                Ok(endpoint) => self.hub_endpoint = endpoint,
+                Err(error) => log::warn!("Could not publish the idle Project Hub. {error}"),
+            }
+        }
     }
 
     fn finish_request(&mut self, event: Event) {
@@ -125,6 +166,29 @@ impl ProjectPicker {
             drop(lock);
             event.report(&mut output);
         }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl NewProjectRequest {
+    fn claim(mut output: Box<dyn Write>) -> Option<Self> {
+        let lock = match super::request_lock::acquire(&rot_support::discovery::directory()) {
+            Ok(Some(lock)) => lock,
+            Ok(None) => {
+                Event::Busy.report(&mut output);
+                return None;
+            }
+            Err(error) => {
+                eprintln!("Could not prepare the New Project request lock. {error}");
+                Event::LockFailed.report(&mut output);
+                return None;
+            }
+        };
+        Some(Self {
+            form: None,
+            output,
+            lock: Some(lock),
+        })
     }
 }
 
@@ -206,6 +270,118 @@ mod tests {
         .textures_delta
         .clear();
         document
+    }
+
+    #[cfg(target_os = "linux")]
+    fn queued_hub_request(
+        picker: &mut ProjectPicker,
+        path: &std::path::Path,
+        ctx: &egui::Context,
+    ) -> std::os::unix::net::UnixStream {
+        let endpoint = super::super::hub_endpoint::HubEndpoint::at(path, ctx.clone()).unwrap();
+        let connect = || {
+            let mut stream = rot_support::connection::connect_socket(path).unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                .unwrap();
+            stream
+                .write_all(&[rot_support::project_hub::OPEN_REQUEST])
+                .unwrap();
+            stream
+        };
+        let owner = connect();
+        // A second Busy receipt confirms the owner reached the queue before the frame.
+        assert_eq!(hub_event(connect()), "busy");
+        picker.hub_endpoint = Some(endpoint);
+        picker.hub_endpoint_attempted = true;
+        owner
+    }
+
+    #[cfg(target_os = "linux")]
+    fn hub_event(stream: std::os::unix::net::UnixStream) -> String {
+        use std::io::{BufRead, BufReader};
+        let mut response = String::new();
+        BufReader::new(stream).read_line(&mut response).unwrap();
+        serde_json::from_str::<serde_json::Value>(&response).unwrap()["state"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn forwarded_request_yields_to_an_open_manual_form() {
+        let ctx = egui::Context::default();
+        let temp = tempfile::tempdir().unwrap();
+        let mut workspace = Workspace::at_for_test(temp.path().join("editor.json"));
+        workspace.prefs.style = Some(crate::editor_theme::Style::Rot);
+        workspace.persist().unwrap();
+        let mut picker = ProjectPicker::default();
+        let mut form = ProjectForm::new_project();
+        form.name = Some("Creator draft".into());
+        picker.form = Some(form);
+        let owner = queued_hub_request(&mut picker, &temp.path().join("hub.sock"), &ctx);
+
+        assert!(frame(&ctx, &mut picker, &workspace, false, None).is_none());
+        assert_eq!(hub_event(owner), "busy");
+        assert_eq!(picker.form.unwrap().name.as_deref(), Some("Creator draft"));
+        assert!(picker.request.is_none());
+        assert!(picker.hub_endpoint.is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn forwarded_request_respects_saved_preference_changes() {
+        let ctx = egui::Context::default();
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("editor.json");
+        let mut writer = Workspace::at_for_test(path.clone());
+        writer.prefs.style = Some(crate::editor_theme::Style::Rot);
+        writer.persist().unwrap();
+        let workspace = Workspace::at_for_test(path);
+        writer.prefs.allow_ai_connections = false;
+        writer.persist().unwrap();
+        assert!(workspace.prefs.allow_ai_connections);
+        let mut picker = ProjectPicker::default();
+        let owner = queued_hub_request(&mut picker, &temp.path().join("hub.sock"), &ctx);
+
+        assert!(frame(&ctx, &mut picker, &workspace, false, None).is_none());
+        assert_eq!(hub_event(owner), "connections_disabled");
+        assert!(picker.request.is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn disabling_ai_while_the_form_is_open_prevents_creation() {
+        use serde_json::json;
+        let ctx = egui::Context::default();
+        let temp = tempfile::tempdir().unwrap();
+        let profile = temp.path().join("editor.json");
+        let mut writer = Workspace::at_for_test(profile.clone());
+        writer.prefs.style = Some(crate::editor_theme::Style::Rot);
+        writer.persist().unwrap();
+        let workspace = Workspace::at_for_test(profile);
+        let reports = Reports::default();
+        let mut picker = reports.picker();
+
+        let _ = frame(&ctx, &mut picker, &workspace, false, None);
+        assert_eq!(reports.observed(), [json!({"state":"awaiting_creator"})]);
+        let form = picker.request.as_mut().unwrap().form.as_mut().unwrap();
+        form.name = Some("Revoked Project".into());
+        form.path = temp.path().to_str().unwrap().into();
+        writer.prefs.allow_ai_connections = false;
+        writer.persist().unwrap();
+
+        assert!(frame(&ctx, &mut picker, &workspace, false, Some(egui::Key::Enter)).is_none());
+        assert!(!temp.path().join("Revoked Project").exists());
+        assert!(picker.request.is_none());
+        assert_eq!(
+            reports.observed(),
+            [
+                json!({"state":"awaiting_creator"}),
+                json!({"state":"connections_disabled"})
+            ],
+        );
     }
 
     #[cfg(target_os = "linux")]
