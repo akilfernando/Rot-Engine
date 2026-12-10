@@ -76,6 +76,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-CANOPY-UPDATE](briefs/P5B-AI-CANOPY-UPDATE.md) | Tune an established course and ship a shared prefab change | in progress — Sol, 2026-12-10 |
 
 ### Authoring guidance rollout
 
