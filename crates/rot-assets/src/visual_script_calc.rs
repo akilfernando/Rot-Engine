@@ -319,7 +319,7 @@ fn phrase(expr: &Expr, outer: u8, right: bool) -> String {
             phrase(&items[1], 0, false),
             phrase(&items[2], 0, false)
         ),
-        Expr::Var(name) | Expr::Game(name, _) => name.clone(),
+        Expr::Var(name) | Expr::Game(name, _) | Expr::Input(name) => name.clone(),
         Expr::Property(read) => {
             let property = read.row().map_or_else(
                 || format!("{} {}", read.component, read.field),

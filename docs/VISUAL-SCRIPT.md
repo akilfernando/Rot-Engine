@@ -15,13 +15,24 @@ Unknown keys are refused with the path to the key, and the asset is Invalid unti
 
 `{ "name", "value" }` declares a number, Boolean, text or `[x, y, z]` variable with a default. `{ "name", "type" }` with `object`, `sound` or `prefab` declares an empty reference. Names are letters, digits and `_`. Variables appear in the Script Inspector, where each object can override them. `set` and `add` change this object's copy during Play.
 
+## Functions
+
+`functions`, between `variables` and `events`, lists actions to run from several places:
+
+```json
+"functions": [{ "name": "show_presses", "inputs": [{ "name": "count", "type": "number" }],
+  "actions": [{ "do": "log", "message": { "input": "count" } }] }]
+```
+
+`run_function` runs one and the event goes on when it ends. Each input is `{ "name", "type" }` with `number`, `boolean`, `text` or `vector`; a call gives every input a value of its type, and `{ "input": name }` reads it inside that function only. Each run has its own inputs. Names follow the variable name rule. A file has at most 32 functions, each with at most 8 inputs. A function cannot run itself, directly or through another function. There are no return values: a function changes variables. A function that waits makes the event that runs it a coroutine. Loop steps count towards the limit of the event that runs the function; in a file with functions, only the first loop to reach the limit warns. Warnings name the place as `Function show_presses › ...`. An editor from before functions refuses a file that has them.
+
 ## Game Variables
 
 Game Variables belong to the project (Project Settings › Game Variables, or `project_game_variables_set`), not to one script: every Visual Script and Lua script (`host.vars`) reads and sets the same values. Each has a name, a type (`number`, `boolean` or `text`) and a default. They keep their values across scene loads and return to their defaults when Play starts. Read one with `{ "game": name, "type": "number" | "boolean" | "text" }` wherever a value goes; set it with `set_game_variable` or `add_game_variable`; react with the `game_variable_changed` event. The file does not hold the project's list, so the name and type are checked when the script runs: an unknown name or a different type stops the script with an error naming the variable.
 
 ## Values and conditions
 
-A value is a JSON number, Boolean, string or `[x, y, z]` (each item a number value); `{ "var": name }`; `{ "game": name, "type" }`; or `{ "get": "dt" | "time" | "axis" | "button", "name" }` (`axis` and `button` need an Input action `name`; `button` is true while held), or `{ "get": "index" }` inside a `repeat`: the innermost Repeat's run, counting from 1; or `{ "component", "field", "target" }`, a component's property (see Component properties). A condition is `{ "left", "op": "==" | "!=" | "<" | "<=" | ">" | ">=", "right" }` or a Boolean value.
+A value is a JSON number, Boolean, string or `[x, y, z]` (each item a number value); `{ "var": name }`; `{ "game": name, "type" }`; or `{ "get": "dt" | "time" | "axis" | "button", "name" }` (`axis` and `button` need an Input action `name`; `button` is true while held), or `{ "get": "index" }` inside a `repeat`: the innermost Repeat's run, counting from 1; or `{ "input": name }` inside a function: that run's value for the input; or `{ "component", "field", "target" }`, a component's property (see Component properties). A condition is `{ "left", "op": "==" | "!=" | "<" | "<=" | ">" | ">=", "right" }` or a Boolean value.
 
 ## Events
 
@@ -118,6 +129,7 @@ Each action is `{ "do", ... }`.
 | `do: for_each_tagged` | Runs the actions once for each object with the tag, in scene order. | `tag`: Text value matched exactly.<br>`actions`: Actions for each match. | `{ "do": "for_each_tagged", "tag": "gate", "actions": [{ "do": "move", "target": "$current", "by": [0, 2, 0], "per_second": false }] }` |
 | `do: repeat` | Runs the actions a number of times. Index counts from 1. | `times`: Number of times. A fraction is rounded down; 0 or less runs nothing.<br>`actions`: Actions to repeat. | `{ "do": "repeat", "times": 3, "actions": [{ "do": "log", "message": { "get": "index" } }] }` |
 | `do: while` | Runs the actions again and again while the condition holds. | `condition`: Checked before each run.<br>`actions`: Actions to repeat. | `{ "do": "while", "condition": { "left": { "var": "count" }, "op": "<", "right": 3 }, "actions": [{ "do": "add", "var": "count", "value": 1 }] }` |
+| `do: run_function` | Runs one of this file's functions, then goes on when it ends. | `function`: Name of a function in `functions`.<br>`inputs` (optional): One `{ "name", "value" }` per input of the function, each value of the input's type. | `{ "do": "run_function", "function": "show_presses", "inputs": [{ "name": "count", "value": 3 }] }` |
 
 `for_each_tagged` takes one snapshot of matching objects when the loop begins. Its body runs in scene order and skips an empty result. Use `"$current"` as a `target` within that body. A nested loop uses its own Current Object until it ends. Waits pause the event's sequence and keep the original membership. Actions targeting a removed Current Object are skipped.
 
