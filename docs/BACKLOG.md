@@ -79,6 +79,8 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 | Package | Outcome | Status |
 | --- | --- | --- |
 
+| [P5B-AGENT-ANTIGRAVITY-ACP](briefs/P5B-AGENT-ANTIGRAVITY-ACP.md) | Qualify Antigravity for the Agent dock | in progress — Sol, 2026-12-11 |
+
 ### Authoring guidance rollout
 
 Phase 5B. The creator assigned rollout leadership to a separate Sol session.
