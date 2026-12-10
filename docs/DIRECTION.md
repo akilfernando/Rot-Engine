@@ -537,6 +537,15 @@ Undo restored the scene bytes. App-scoped checks reached the attachment
 through the palette and a remapped shortcut, and removed it at 960×900.
 [Agent asset attachment trial](https://github.com/akilfernando/Rot-Engine/pull/171)
 
+In Nested Prefabs, the creator attached Lantern while Blue Stall stayed
+selected and a second Lantern file shared the basename. After Allow
+Once, docked Codex read the attached ID, created Evening Lantern as a
+linked variant, and read its saved path, ID and direct base. Only the
+variant and its sidecar were written. The original scene and assets
+matched byte for byte. App-scoped Linux checks also reached the same
+attachment through the Assets menu, palette and remapped shortcut.
+[Agent prefab attachment trial](https://github.com/akilfernando/Rot-Engine/pull/177)
+
 In the Linux dock, choosing `sonnet` started Claude Code on
 `claude-sonnet-5-5`. One Allow Once preceded three successful scene
 reads. Codex accepted an explicit `gpt-6.2-sol` and read the same scene
