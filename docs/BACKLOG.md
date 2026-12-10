@@ -76,6 +76,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-BASALT-RELEASE](briefs/P5B-AI-BASALT-RELEASE.md) | Carry one original game into a second area and a Linux build | in progress — Sol, 2026-12-10 |
 
 ### Authoring guidance rollout
 
