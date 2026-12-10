@@ -2127,7 +2127,10 @@ impl ComponentWorkspace {
                     if let Some(metadata) = self.property_metadata(&binding.source_id) {
                         match metadata.as_ref() {
                             Ok(Some(declared)) => {
-                                let rows: Vec<_> = declared.fields.iter().map(|(name, default)| {
+                                // In the Inspector's order, with the layout's
+                                // group, tip and condition when declared.
+                                let rows: Vec<_> = declared.rows().into_iter().map(|(field, layout_row)| {
+                                    let (name, default) = &declared.fields[field];
                                     let hint = declared.hint(name);
                                     let saved = rot_behavior::fitted_property(binding.properties.get(name), default, hint);
                                     let mut row = json!({
@@ -2153,9 +2156,15 @@ impl ComponentWorkspace {
                                     if let Some(edit) = edit {
                                         row["edit"] = edit;
                                     }
+                                    if let Some(layout_row) = layout_row {
+                                        super::script_layout_mcp::describe(&mut row, declared, layout_row, &binding.properties);
+                                    }
                                     row
                                 }).collect();
                                 response["script_properties"] = json!(rows);
+                                if let Some(warning) = &declared.layout_warning {
+                                    response["script_layout_warning"] = json!(warning);
+                                }
                             }
                             Err(error) => {
                                 response["script_properties_error"] = json!(error.message)

@@ -1208,6 +1208,7 @@ pub(super) fn components(
                     }
                     let edits = component_declared_properties::controls(
                         ui,
+                        &component.id,
                         declared,
                         &mut binding.properties,
                         references,

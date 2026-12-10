@@ -292,8 +292,9 @@ pub fn property_row_with_label_width<R>(
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.set_min_width(column);
+                let tip = take_row_tip(ui);
                 ui.add(egui::Label::new(text).truncate())
-                    .on_hover_text(text)
+                    .on_hover_text(tip.as_deref().unwrap_or(text))
             },
         );
         let row = RowLabel::enter(ui, || text.to_owned());
@@ -302,6 +303,31 @@ pub fn property_row_with_label_width<R>(
         inner
     })
     .inner
+}
+
+fn row_tip_id() -> egui::Id {
+    egui::Id::unique("property-row-tip")
+}
+
+/// Draw `add` with `tip` as the hover text of the first property row label
+/// it draws, in place of the label's own text. Rows drawn after it keep
+/// their label as hover text.
+pub fn with_row_tip<R>(
+    ui: &mut egui::Ui,
+    tip: Option<&str>,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let Some(tip) = tip else {
+        return add(ui);
+    };
+    ui.data_mut(|data| data.insert_temp(row_tip_id(), tip.to_owned()));
+    let inner = add(ui);
+    ui.data_mut(|data| data.remove::<String>(row_tip_id()));
+    inner
+}
+
+fn take_row_tip(ui: &egui::Ui) -> Option<String> {
+    ui.data_mut(|data| data.remove_temp::<String>(row_tip_id()))
 }
 
 fn row_label_id() -> egui::Id {
@@ -434,7 +460,11 @@ pub fn vector_row(ui: &mut egui::Ui, label: &str, mut cell: impl FnMut(&mut egui
         });
     };
     if ui.available_width() < label_column(ui) + spacing + axes_min {
-        ui.label(label);
+        let tip = take_row_tip(ui);
+        let response = ui.label(label);
+        if let Some(tip) = tip {
+            response.on_hover_text(tip);
+        }
         axes(ui);
     } else {
         property_row(ui, label, axes);
