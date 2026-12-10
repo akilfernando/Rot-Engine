@@ -265,6 +265,29 @@ fn search_commands(arguments: &Value) -> Option<Value> {
     Some(json!({"ok":true,"result":{"tools":tools,"match_count":ranked.len()}}))
 }
 
+fn select_prefab_variant(schema: &mut Value, arguments: &Value) -> bool {
+    if !arguments
+        .as_object()
+        .is_some_and(|options| exact_keys(options, &["action"], &[]))
+        || arguments["action"] != "variant"
+    {
+        return false;
+    }
+    let properties = schema["properties"]
+        .as_object_mut()
+        .expect("prefab schema properties");
+    properties.retain(|key, _| {
+        matches!(key.as_str(), "action" | "asset_id" | "name")
+            || SCENE_GUARDS.iter().any(|(guard, _)| key == *guard)
+    });
+    properties["action"] = json!({"const":"variant"});
+    properties["asset_id"]["description"] =
+        json!("Exact base prefab ID from asset_inspect's prefabs list, at most 128 UTF-8 bytes.");
+    properties["name"]["description"] = json!("Optional variant name, at most 120 UTF-8 bytes.");
+    schema["required"] = json!(["action", "asset_id"]);
+    true
+}
+
 pub(super) fn handle(
     server: &mut Server,
     args: &Value,
@@ -402,6 +425,15 @@ pub(super) fn handle(
                         };
                         *items = selected;
                     }
+                }
+            } else if name == "scene_prefab" && map.contains_key("arguments") {
+                if !exact_keys(map, &["action", "name", "arguments"], &[])
+                    || !select_prefab_variant(&mut schema, &args["arguments"])
+                {
+                    return domain_error(
+                        "invalid_arguments",
+                        "Pass arguments.action set to variant for variant inputs. Omit arguments for the full scene_prefab schema.",
+                    );
                 }
             } else if !exact_keys(map, &["action", "name"], &[]) {
                 return invalid();
@@ -604,6 +636,90 @@ mod tests {
             &mut local,
         );
         assert_eq!(refused["error"]["code"], "unknown_additional_tool");
+    }
+
+    #[test]
+    fn variant_description_selects_the_direct_prefab_fields_locally() {
+        let mut server = super::super::tests::ready();
+        let name = "scene_prefab";
+        let mut local = |_: &str, _: &Value| panic!("prefab descriptions never call the editor");
+        let full = handle(
+            &mut server,
+            &json!({"action":"describe","name":name}),
+            &mut local,
+        );
+        let result = handle(
+            &mut server,
+            &json!({"action":"describe","name":name,"arguments":{"action":"variant"}}),
+            &mut local,
+        );
+        assert_eq!(result["result"]["advertised"], true);
+        let schema = &result["result"]["inputSchema"];
+        assert_eq!(schema["additionalProperties"], false);
+        assert_eq!(schema["required"], json!(["action", "asset_id"]));
+        let properties = schema["properties"].as_object().unwrap();
+        assert_eq!(properties.len(), 5);
+        assert_eq!(properties["action"], json!({"const":"variant"}));
+        assert_eq!(properties["asset_id"]["maxLength"], 128);
+        assert!(properties["asset_id"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("asset_inspect"));
+        assert_eq!(properties["name"]["maxLength"], 120);
+        for (guard, _) in SCENE_GUARDS {
+            assert_eq!(
+                properties[guard],
+                full["result"]["inputSchema"]["properties"][guard]
+            );
+        }
+        assert_eq!(full["result"]["inputSchema"]["required"], json!(["action"]));
+        assert!(full["result"]["inputSchema"]["properties"]["object_id"].is_object());
+        assert!(result.to_string().len() < full.to_string().len() / 2);
+        for selector in [
+            json!(null),
+            json!([]),
+            json!({}),
+            json!({"action":1}),
+            json!({"action":"place"}),
+            json!({"action":"variant","name":"Night Light"}),
+        ] {
+            let invalid = handle(
+                &mut server,
+                &json!({"action":"describe","name":name,"arguments":selector}),
+                &mut local,
+            );
+            assert_eq!(invalid["error"]["code"], "invalid_arguments");
+            assert!(invalid["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("arguments.action"));
+        }
+        let refused = handle(
+            &mut server,
+            &json!({"action":"call","name":name,"arguments":{"action":"variant","asset_id":"lantern"}}),
+            &mut local,
+        );
+        assert_eq!(refused["error"]["code"], "unknown_additional_tool");
+    }
+
+    #[test]
+    fn variant_description_does_not_change_direct_guard_handling() {
+        let mut server = super::super::tests::ready();
+        server.observe_guards(&json!({"session_token":"scene", "revision":"9"}));
+        let request = json!({"action":"variant", "asset_id":"lantern", "name":"Night Light"});
+        let mut checked = false;
+        let result = invoke(&mut server, "scene_prefab", request, &mut |name, sent| {
+            checked = true;
+            assert_eq!(name, "scene_prefab");
+            assert_eq!(
+                sent,
+                &json!({"action":"variant", "asset_id":"lantern", "name":"Night Light",
+                "expected_session_token":"scene", "expected_revision":"9"})
+            );
+            json!({"ok":false,"error":{"code":"approval_required"}})
+        });
+        assert!(checked);
+        assert_eq!(result["error"]["code"], "approval_required");
     }
 
     #[test]

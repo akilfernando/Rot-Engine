@@ -1788,10 +1788,10 @@ fn listed() -> Value {
         if read_only {
             object.insert("annotations".into(), json!({"readOnlyHint":true}));
         }
-        let description = if name == "scene_components_edit" {
-            "Use rot_tools describe with arguments.operation for exact fields, then call scene_components_edit directly to edit components, foliage or tiles."
-        } else {
-            tool_description(&name)
+        let description = match name.as_str() {
+            "scene_components_edit" => "Use rot_tools describe with arguments.operation for exact fields, then call scene_components_edit directly to edit components, foliage or tiles.",
+            "scene_prefab" => "Prefab Mode and edits. Describe variants via rot_tools with arguments.action set to variant.",
+            _ => tool_description(&name),
         };
         object.insert("description".into(), json!(description));
     }
