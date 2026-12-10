@@ -851,6 +851,13 @@ impl ComponentWorkspace {
         }
     }
 
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn test_adopt_prefabs(&mut self, mut files: Vec<rot_assets::PrefabFile>) {
+        let mut issues = Vec::new();
+        self.adopt_prefabs(&mut files, &mut issues);
+        assert!(issues.is_empty(), "{issues:?}");
+    }
+
     pub(super) fn open_in_project(
         path: PathBuf,
         session: ComponentSession,
@@ -1335,7 +1342,7 @@ impl ComponentWorkspace {
             self.agent_panel
                 .observe_saved_conversation(self.startup_project.as_ref().ok(), key);
         }
-        use super::agent_panel::Document;
+        use super::agent_panel::{AssetReference, Document};
         let document = if let Some(stage) = &self.prefab_stage {
             Document::Prefab(stage.name())
         } else {
@@ -1366,11 +1373,14 @@ impl ComponentWorkspace {
         };
         let can_send = enabled && !env.transform_active;
         let can_save_conversation = self.can_manage_saved_conversation();
-        let asset = self
-            .assets
-            .as_ref()
-            .zip(self.agent_panel.attached_asset_id())
-            .and_then(|(store, id)| store.asset_info(id));
+        let asset = self.agent_panel.attached_asset_key().and_then(|key| {
+            AssetReference::find(
+                self.assets.as_ref(),
+                &self.prefab_files,
+                &key.id,
+                key.category,
+            )
+        });
         ui.add_enabled_ui(enabled, |ui| {
             self.agent_panel.show(
                 ui,
@@ -3715,8 +3725,14 @@ impl ComponentWorkspace {
             }
             #[cfg(target_os = "linux")]
             Action::AttachAssetToAgent => {
-                let id = self.asset_browser.selected_agent_asset().map(str::to_owned);
-                self.attach_asset_to_agent(id);
+                let key = self
+                    .asset_browser
+                    .selected_agent_asset()
+                    .map(|(id, category)| super::agent_panel::AssetAttachmentKey {
+                        id: id.to_owned(),
+                        category,
+                    });
+                self.attach_asset_to_agent(key);
                 return Handled::Done;
             }
             Action::ToggleScriptPanels => {

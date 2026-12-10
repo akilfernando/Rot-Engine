@@ -6,7 +6,10 @@ use crate::scene_editor::project_startup::ProjectDirectory;
 use crate::strings::Text;
 use serde::{Deserialize, Serialize};
 
-use super::{Active, AgentPanel, FormattedReply, GameCapture, Outcome, Provider, Turn, TURN_LIMIT};
+use super::{
+    Active, AgentPanel, AssetAttachmentKey, FormattedReply, GameCapture, Outcome, Provider, Turn,
+    TURN_LIMIT,
+};
 
 mod persistence;
 
@@ -37,7 +40,7 @@ pub(super) struct SavedConversation {
     provider: Option<Provider>,
     draft: String,
     #[serde(skip)]
-    asset_attachment: Option<String>,
+    asset_attachment: Option<AssetAttachmentKey>,
     #[serde(skip)]
     model_overrides: [Option<String>; super::PROVIDERS.len()],
     recent: VecDeque<SavedTurn>,
@@ -330,12 +333,16 @@ mod tests {
         let lift = || key("lift.scene.json", "lift", 1);
         let river = || key("river.scene.json", "river", 1);
         let mut panel = AgentPanel::default();
-        assert!(panel.attach_asset("gate-latch".into()));
+        let prefab = AssetAttachmentKey {
+            id: "fixture-prefab".into(),
+            category: super::super::AssetAttachmentCategory::Prefab,
+        };
+        assert!(panel.attach_asset(prefab.clone()));
         assert!(panel.has_scene_conversations());
         let mut sibling = panel.for_sibling_scene(Some(lift()), river());
         assert!(sibling.attached_asset_id().is_none());
         let restored = sibling.for_sibling_scene(Some(river()), lift());
-        assert_eq!(restored.attached_asset_id(), Some("gate-latch"));
+        assert_eq!(restored.attached_asset_key(), Some(&prefab));
 
         let saved = SavedConversation {
             provider: None,
