@@ -383,7 +383,7 @@ Scenes and game flow,Wait in real time while the game is paused,WaitForSecondsRe
 Scenes and game flow,Quit the game from a menu,Application.Quit,Quit Game,common,done,host.quit and host.ui.quit
 Scenes and game flow,Add another scene's objects to the running one,LoadSceneMode.Additive,Load Level Instance,common,done,host.load_additive; a part may hold a UI Canvas and a Timeline (P5B-108 and 157)
 Scenes and game flow,Unload an added scene,SceneManager.UnloadSceneAsync,Unload Stream Level,common,done,host.destroy on the part's root
-Scenes and game flow,Load a scene in the background behind a loading screen,SceneManager.LoadSceneAsync,Load Stream Level (async),common,none,The windowed player decodes the next scene off the main thread; no progress value or loading screen
+Scenes and game flow,Load a scene in the background behind a loading screen,SceneManager.LoadSceneAsync,Load Stream Level (async),common,done,host.load_scene_async; progress counts six stages; a real built-game load was not timed (P5B-185)
 Scenes and game flow,Open and edit several scenes together in the editor,Multi-Scene Editing,Levels window sublevels,advanced,none,
 Scenes and game flow,Stream parts of a large world in and out by distance,,World Partition,advanced,none,Parts are packed with the scene that loads them (P5B-108)
 Scenes and game flow,Set game rules and the player class per level,,Game Mode,advanced,none,

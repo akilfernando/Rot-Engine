@@ -562,3 +562,6 @@ Input,left out,"No join screen, keyboard player slot, bindings for one pad only 
 Input,flaw,"Gamepad.changed compares connections between ticks: a pad that leaves and another that joins the same slot within one tick reads no change",P5B-182,small,open
 Scenes and game flow,not verified,"How long a real async scene load takes in a built game, and whether the switch still hitches on GPU upload; no timing was taken",P5B-185,hardware,open
 Scenes and game flow,flaw,"With activate = false, destroying the only script that calls host.activate_scene leaves the ready load waiting for the rest of the scene",P5B-185,small,open
+Scenes and game flow,left out,"The editor shows nothing for a pending async scene load: no Console line or Play Values entry until the switch",P5B-185,small,open
+Scenes and game flow,flaw,"The Loading Screen sample's Game view background is grey in editor Play, not the scene's authored dark colour; not looked into",P5B-185,small,open
+Scenes and game flow,not verified,"A click on the Loading Screen sample's Continue button could not be injected in the hidden test window; the switch was driven by the continue action",P5B-185,small,open
