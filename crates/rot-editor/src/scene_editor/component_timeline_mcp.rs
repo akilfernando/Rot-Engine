@@ -5,11 +5,13 @@ use rot_scene::{
     component_scene::{Component, ComponentScene},
     timeline::MAX_TIMELINE_DURATION,
     timeline_preview::TimelinePreview,
+    timeline_sequence::{resolve_timeline, TimelineSequence},
 };
 use serde_json::{json, Value};
 
 pub(super) fn inspect(
     scene: &ComponentScene,
+    sequences: &std::collections::BTreeMap<String, TimelineSequence>,
     token: &str,
     revision: u64,
     args: &Value,
@@ -69,9 +71,11 @@ pub(super) fn inspect(
                 format!("Timeline {component} was not found on {owner}."),
             )
         })?;
+    // A Timeline file is inspected bound to this scene, as Play plays it.
+    let timeline = resolve_timeline(timeline, sequences, &scene.objects, owner).timeline;
     let shot = TimelinePreview::new(
         scene,
-        timeline,
+        &timeline,
         rot_behavior::DEFAULT_FIXED_TICK.as_secs_f64(),
     )
     .and_then(|mut preview| preview.sample(seconds))

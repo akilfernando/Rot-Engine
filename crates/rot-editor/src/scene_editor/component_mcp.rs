@@ -141,6 +141,8 @@ impl ComponentWorkspace {
             self.ai_debugger(token, op, args)
         } else if super::component_animation_clip_mcp::supported(op) {
             self.animation_clip_command(token, op, args)
+        } else if super::component_timeline_file::supported(op) {
+            self.timeline_file_command(token, op, args)
         } else if matches!(
             op,
             "behavior_runtime_inspect"
@@ -309,7 +311,13 @@ impl ComponentWorkspace {
         let map = args.as_object().ok_or_else(invalid)?;
         let revision = self.session.revision();
         if op == "scene_timeline_shot_inspect" {
-            return timeline_mcp::inspect(self.session.scene(), token, revision, args);
+            return timeline_mcp::inspect(
+                self.session.scene(),
+                &self.timeline_sequences,
+                token,
+                revision,
+                args,
+            );
         }
         if op == nav_path_mcp::NAME {
             let meshes = std::sync::Arc::new(self.meshes.clone());

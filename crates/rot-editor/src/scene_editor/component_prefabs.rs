@@ -314,6 +314,8 @@ impl ComponentWorkspace {
         let mut terrain_published = false;
         let mut clip_published = None;
         let clip_files = &self.animation_clip_files;
+        let mut timeline_published = None;
+        let timeline_files = &self.timeline_files;
         #[cfg(target_os = "linux")]
         let terrain_busy = self.asset_import.is_some();
         #[cfg(not(target_os = "linux"))]
@@ -423,6 +425,26 @@ impl ComponentWorkspace {
                         clip_published = Some((asset.clone(), path.to_owned(), after.clone()));
                         Ok(())
                     }
+                    ProjectFileEdit::TimelineFile {
+                        asset,
+                        path,
+                        before,
+                        after,
+                    } => {
+                        let path = timeline_files
+                            .get(asset)
+                            .map_or(path.as_str(), |file| &file.source);
+                        rot_assets::publish_project_timeline_file(
+                            root,
+                            path,
+                            asset,
+                            before.as_deref(),
+                            after.as_deref(),
+                        )
+                        .map_err(|error| invalid(error.to_string()))?;
+                        timeline_published = Some((asset.clone(), path.to_owned(), after.clone()));
+                        Ok(())
+                    }
                 }
             },
         )?;
@@ -457,6 +479,9 @@ impl ComponentWorkspace {
         }
         if let Some((asset, path, bytes)) = clip_published {
             self.accept_animation_clip_bytes(asset, path, bytes);
+        }
+        if let Some((asset, path, bytes)) = timeline_published {
+            self.accept_timeline_file_bytes(asset, path, bytes);
         }
         Ok(revision)
     }

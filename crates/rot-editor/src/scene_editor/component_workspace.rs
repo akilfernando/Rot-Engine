@@ -190,6 +190,8 @@ pub(super) mod component_project_uses;
 pub(super) mod component_sound_audition;
 #[path = "component_texture_settings.rs"]
 pub(super) mod component_texture_settings;
+#[path = "component_timeline_file.rs"]
+pub(super) mod component_timeline_file;
 #[path = "component_music_composer.rs"]
 pub(super) mod music_composer;
 #[cfg(any(target_os = "linux", windows))]
@@ -566,6 +568,10 @@ pub(super) struct ComponentWorkspace {
     material_files: BTreeMap<String, rot_assets::MaterialFile>,
     /// Animation Clip files in Assets by sidecar ID.
     animation_clip_files: BTreeMap<String, rot_assets::AnimationClipFile>,
+    /// Timeline files in Assets by asset ID, refreshed with the clips.
+    timeline_files: BTreeMap<String, rot_assets::TimelineFile>,
+    /// The readable Timeline files, parsed, for previews and the Inspector.
+    timeline_sequences: BTreeMap<String, rot_scene::timeline_sequence::TimelineSequence>,
     /// Each accepted material file resolved: instances flattened onto
     /// their parents, with effective hashes. Rebuilt with `material_files`.
     material_resolved: BTreeMap<String, rot_scene::ResolvedMaterial>,
@@ -955,6 +961,14 @@ impl ComponentWorkspace {
             .as_deref_mut()
             .map(|prior| std::mem::take(&mut prior.animation_clip_files))
             .unwrap_or_default();
+        let timeline_files = prior
+            .as_deref_mut()
+            .map(|prior| std::mem::take(&mut prior.timeline_files))
+            .unwrap_or_default();
+        let timeline_sequences = prior
+            .as_deref_mut()
+            .map(|prior| std::mem::take(&mut prior.timeline_sequences))
+            .unwrap_or_default();
         asset_browser.selected = None;
         let fit = !session.scene().objects.is_empty();
         let (rows, parents) = hierarchy_rows(&session.scene().objects);
@@ -1044,6 +1058,8 @@ impl ComponentWorkspace {
             prefab_refresh_pending: false,
             material_files,
             animation_clip_files,
+            timeline_files,
+            timeline_sequences,
             material_resolved,
             broken_material_files,
             applied_material_hashes,

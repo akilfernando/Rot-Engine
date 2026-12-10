@@ -256,6 +256,15 @@ pub enum ProjectFileEdit {
         before: Arc<[u8]>,
         after: Arc<[u8]>,
     },
+    /// A Timeline file's whole bytes before and after; `None` when the file
+    /// is absent, so Undo of Save as Timeline File removes it. The file is
+    /// found by `asset`; `path` is where it was.
+    TimelineFile {
+        asset: String,
+        path: String,
+        before: Option<Arc<[u8]>>,
+        after: Option<Arc<[u8]>>,
+    },
 }
 
 impl ProjectFileEdit {
@@ -267,6 +276,7 @@ impl ProjectFileEdit {
             Self::Terrain { before, after, .. } | Self::AnimationClip { before, after, .. } => {
                 std::mem::swap(before, after)
             }
+            Self::TimelineFile { before, after, .. } => std::mem::swap(before, after),
         }
         self
     }
@@ -886,6 +896,34 @@ impl ComponentSession {
     /// Apply related object edits together, with one revision and Undo entry.
     /// The input supplies local transforms and may refer to other objects in
     /// this edit. Each object ID may appear at most once.
+    /// Replace one object and write a project file in one Undo step, as
+    /// Save as Timeline File does. Refused while a prefab is open.
+    pub fn put_object_with_project_file(
+        &mut self,
+        expected: u64,
+        object: ObjectNode,
+        label: &str,
+        edit: ProjectFileEdit,
+        publish: impl FnOnce() -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
+        self.check_revision(expected)?;
+        let index = self
+            .scene
+            .objects
+            .iter()
+            .position(|node| node.id == object.id)
+            .ok_or_else(|| SceneError::Invalid(format!("object {} was not found", object.id)))?;
+        let next = self.commit_with_project(
+            [SceneChange::Replace { index, object }],
+            None,
+            no_prefab_publisher,
+            Some(edit),
+            publish,
+        )?;
+        self.label_edit(expected, label);
+        Ok(next)
+    }
+
     pub fn put_objects(
         &mut self,
         expected: u64,
