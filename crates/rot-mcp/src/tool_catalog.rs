@@ -499,6 +499,20 @@ mod tests {
             .iter()
             .any(|entry| entry["name"] == "player_view_inspect"));
 
+        for query in [
+            "empty object",
+            "point light",
+            "create light",
+            "box trigger",
+            "create collider",
+        ] {
+            let matches = search(json!(query));
+            assert_eq!(matches["result"]["tools"][0]["name"], "scene_group_create");
+            assert_eq!(matches["result"]["tools"][0]["advertised"], true);
+        }
+        let cube = search(json!("create cube"));
+        assert_eq!(cube["result"]["tools"][0]["name"], "scene_create");
+
         let broad = search(json!("scene"));
         assert_eq!(
             broad["result"]["tools"].as_array().unwrap().len(),
