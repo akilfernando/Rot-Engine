@@ -528,6 +528,12 @@ fn benchmark_vertex_snap_100k() {
     let centre = on_screen(false, DVec3::new(1., 1., 0.));
     let cursor = |index: usize| centre + egui::vec2((index % 12) as f32 * 3., 0.);
     let preview = editor.preview.as_ref().unwrap().clone();
+    let grid = preview
+        .scene()
+        .objects
+        .iter()
+        .position(|object| object.id == "anchor")
+        .unwrap();
     let mut query = Vec::new();
     let mut frames = Vec::new();
     let mut found = 0;
@@ -541,7 +547,7 @@ fn benchmark_vertex_snap_100k() {
             RECT,
             point,
             super::RADIUS,
-            |row| row == 3,
+            |row| row == grid,
             &mut cache,
         ));
         let query_time = start.elapsed().as_secs_f64() * 1_000.;
@@ -573,7 +579,7 @@ fn benchmark_vertex_snap_100k() {
             RECT,
             egui::pos2(20., 780.),
             super::RADIUS,
-            |row| row == 3,
+            |row| row == grid,
             &mut cache,
         ));
         missed.push(start.elapsed().as_secs_f64() * 1_000.);
