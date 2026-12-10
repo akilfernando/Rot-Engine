@@ -312,7 +312,7 @@ Audio,Switch whole mix settings at once,Audio Mixer Snapshots,Sound Mix,advanced
 Audio,Muffle sounds blocked by walls,,Occlusion (Sound Attenuation),advanced,none,
 Audio,Shift pitch for moving sources,Doppler Level,Doppler effect,advanced,none,
 Audio,Build sounds procedurally or schedule them on the beat,AudioSource.PlayScheduled,MetaSounds and Quartz,advanced,none,
-Input,Define named actions and bind keys and mouse buttons to them,Input Actions,Enhanced Input Actions,common,done,Project Settings → Input Actions; play-and-build.md
+Input,Define named actions and bind keys and mouse buttons to them,Input Actions,Enhanced Input Actions,common,done,Project Settings → Input Actions: one map for every scene in the project (P5B-194)
 Input,Read mouse movement and scroll wheel,Mouse delta and scroll,Mouse XY 2D-Axis,common,done,Axis actions with sensitivity
 Input,Use gamepad buttons and sticks with a dead zone,Gamepad controls,Gamepad keys,common,done,First connected controller; one project dead zone
 Input,Read WASD or a stick as one 2D movement value,2D Vector Composite,Axis2D Input Action,common,done,"2D Axis action from keys, a stick and mouse motion; host.axis2d (P5B-134)"

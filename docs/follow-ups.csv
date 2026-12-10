@@ -203,7 +203,7 @@ Prefabs,flaw,Save as Prefab is only in the Hierarchy right-click menu; the menus
 Prefabs,flaw,"A prefab root is stored at scale 1, so copies placed later differ in size from a scaled original (by design; surprised the agent)",dry run 2026-12-04,small,open
 Prefabs,left out,No way to list which scenes and objects use a prefab; asset_inspect usage covers textures only,dry run 2026-12-04,package,done
 Scenes and game flow,flaw,Named input actions belong to each scene; New Scene starts with none and Play stops with unknown input action,dry run 2026-12-04,small,done
-Scenes and game flow,left out,A project-level input action map shared by every scene,dry run 2026-12-04,package,open
+Scenes and game flow,left out,A project-level input action map shared by every scene,dry run 2026-12-04,package,done
 Scenes and game flow,flaw,A course's next scene is a text field on a script; nothing in the editor shows how scenes lead to each other,dry run 2026-12-04,package,open
 Build and platforms,flaw,A build that leaves out a scene the game loads succeeds with no warning and fails in the player,dry run 2026-12-04,small,done
 Build and platforms,flaw,The built player refuses --play-check for component scenes with a message a creator cannot act on,dry run 2026-12-04,package,done
@@ -239,7 +239,7 @@ AI workflow,flaw,"ui_drive's default staging leaves out Lua files of a sample wi
 Prefabs,not verified,A material file edited while another scene is open reaching a scene opened later; it shares the tested prefab path but has no test of its own,P5B-118,small,done
 Prefabs,flaw,"A scene refreshed on open stays unmodified, so its file keeps the old prefab copy until the next save; a watcher refresh marks it modified",P5B-118,small,open
 Build and platforms,not verified,The left-out-scenes line on the Build result card and the New Scene dialog's input-actions line were never seen on screen,P5B-118,small,done
-Scenes and game flow,flaw,Scenes made before this change still lack another scene's input actions; nothing copies actions between two existing scenes,P5B-118,small,open
+Scenes and game flow,flaw,Scenes made before this change still lack another scene's input actions; nothing copies actions between two existing scenes,P5B-118,small,done
 Physics,not verified,Physical keyboard walkthrough of the Walk Controller in focused Play and the relocated build,P5B-GUIDANCE-WALK,user,open
 AI workflow,flaw,"The flattened tools/list merges every edit operation's fields into one list, so it shows name and property_name without saying which operation takes which",P5B-120,small,open
 Inspector,flaw,"The Inspector status line cuts a long refusal at 1280 px, so range messages were shortened to 'Enter 0 to 16.'; multi-object and LOD fields still show no range",P5B-120,small,open

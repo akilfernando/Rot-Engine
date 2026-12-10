@@ -20,7 +20,7 @@ Phase 5B. [Active packages](BACKLOG.md#next).
 
 ## What a creator can do today
 
-Bake local reflections from scene geometry. Edit prefabs in isolation, make variants and update every instance in one Undo step. Copy, cut and paste objects or hierarchies across scenes. Import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR, emissive and Unlit materials with a preview, lights, HDRI, fog and post-processing, with volumes by area and a camera's own look.
+Bake local reflections from geometry. Edit prefabs in isolation, make variants and update every instance in one Undo step. Copy, cut and paste objects or hierarchies across scenes. Import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR, emissive and Unlit materials with a preview, lights, HDRI, fog and post-processing, with volumes by area and a camera's own look.
 Attach Lua 5.5.1 scripts with shared modules,
 coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
@@ -46,13 +46,13 @@ Edit Canvas HUDs in Game. Canvas controls take mouse, keys and gamepad. Sculpt a
 The Visual Script editor gives behaviour without Lua, with functions, Game Variables and component properties. Sprites animate from sheets. Animation Clips replay keyed motion on any object. `Editor/*.lua` adds Tools commands with an arguments dialog, Inspector buttons, shortcuts, Scene gizmos and a docked Script Panels pane. `host.net` hosts, joins, messages games or one object and loads a scene for all; Net Sync copies transforms and Animators and `host.net.spawn` creates a prefab in every game, with shared values. Games find local hosts. Project Settings and MCP edit translations; Game previews a language. `rot-editor --build` needs no window. Scenes in Build sets startup
 and order. Lua can load scenes behind a loading screen, keep chosen objects across them, set time scale and carry session globals.
 Play Checks explain stale results, record Play input, replay one room load and verify Development Builds. A Development Build has Stats and a Profiler panel.
-Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses in a mixer and cook FLAC. Script particles with noise and sub emitters. Draw lines and trails.
+Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses in a mixer and cook FLAC. Script particles with noise, sub emitters. Draw lines and trails.
 Wire animated colors and textures in Material Graph with node previews, or write WGSL with its own textures and vertex movement. Performance AA preserves grading and effects.
 Preview assets. Profile frames and Lua.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces and vertices, pick component icons and orbit in Orthographic. Play from the Scene view.
 Mesh Renderers have LODs, generated for models, and occlusion by opaque cube walls.
 Dock Scene, Game and Camera Preview; maximize any pane and save layouts. Split, mute or fix the size of Game, show camera feeds on materials or follow targets around walls.
-Actions take Hold, Tap, Double Tap, Invert, Scale and a Dead Zone; scripts read four gamepads. Set export name, version, icon, window and anti-aliasing.
+Project actions take Hold, Tap, Double Tap, Invert, Scale and a Dead Zone; scripts read four gamepads. Set export name, version, icon, window and anti-aliasing.
 [Canopy Crossing](../examples/rot-platformer/README.md) has three courses, 30 coins and rebindable controls.
 
 [Parity scorecard](PARITY-PLAN.md#2-where-we-are).
