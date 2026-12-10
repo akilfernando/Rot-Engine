@@ -593,4 +593,4 @@ AI workflow,flaw,Claude Code Sonnet needed two retries to add a Box Collider sen
 AI workflow,flaw,One component definition is returned with the full 147907-byte topic:components catalog.,P5B-AI-DIRECT-DESCRIBE,small,done
 AI workflow,flaw,Codex read the 46748-byte unfiltered component edit schema after its focused Collider lookup.,P5B-AI-COMPONENT-REFERENCE,small,open
 AI workflow,left out,Attach to Agent for models materials prefabs and animation clips.,P5B-AGENT-ASSET-CONTEXT,small,open
-AI workflow,flaw,Exact asset_entry_inspect returns asset_not_found for a newly created prefab variant,P5B-AI-PREFAB-VARIANT-REFERENCE,small,open
+AI workflow,flaw,Exact asset_entry_inspect returns asset_not_found for a newly created prefab variant,P5B-AI-PREFAB-VARIANT-REFERENCE,small,done

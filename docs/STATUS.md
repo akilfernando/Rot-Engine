@@ -34,9 +34,9 @@ Approved apps can start Play in place, read bus reverb targets and capture
 stopped or paused Game and Canvas-only menus. Docked replies show the frame.
 On Linux, apps can create Lua starters and propose Lua or Visual Script
 changes for review in AI Connection.
-Approved apps list saved scenes and Build order and find assets by ID.
-On Linux, apps offer object or asset reveal, request New Project in the Hub,
-or check and request Build. Creators confirm projects and choose build folders.
+Approved apps list saved scenes and Build order and read assets or prefabs by ID.
+On Linux, apps offer object or asset reveal, open New Project in the Hub,
+and check or request Build. Creators confirm projects and choose folders.
 Use Help → Authoring Guides or `rot_tools` for movement, framing and
 [lighting](guide/harbor-bell-lighting.md). Search commands in `rot_tools`.
 Describe components, [Lua](LUA-API.md) pages or one component edit.

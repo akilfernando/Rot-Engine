@@ -295,6 +295,13 @@ asset files were byte-identical. The native Assets menu also made the
 linked variant with AI connections disabled.
 [Focused Prefab Variant inputs](https://github.com/akilfernando/Rot-Engine/pull/174)
 
+Following the variant edit, Claude Code received Allow Once and read
+Evening Lantern by its returned asset ID. One exact lookup returned its
+registered path, the raw hash of its saved prefab file and Lantern as
+its direct base. The regular Lantern read had a null base. Scene and
+asset files were byte-identical, and native Undo History stayed empty.
+[Exact saved prefab readback](https://github.com/akilfernando/Rot-Engine/pull/175)
+
 Consider protocol pagination if host evidence shows that it reduces the
 catalog presented to the model.
 [MCP tools specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
