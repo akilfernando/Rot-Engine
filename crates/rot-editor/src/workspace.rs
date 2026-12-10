@@ -90,6 +90,7 @@ pub(super) enum Action {
     Play,
     Pause,
     Step,
+    PlayFromSceneView,
     MuteGameAudio,
     NextPanel,
     PreviousPanel,
@@ -195,7 +196,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 139 + cfg!(target_os = "linux") as usize] = [
+    pub const ALL: [Self; 140 + cfg!(target_os = "linux") as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -247,6 +248,7 @@ impl Action {
         Self::Play,
         Self::Pause,
         Self::Step,
+        Self::PlayFromSceneView,
         Self::MuteGameAudio,
         Self::NextPanel,
         Self::PreviousPanel,
@@ -392,6 +394,7 @@ impl Action {
             Self::Play => Text::LabelPlay.plain(),
             Self::Pause => Text::LabelPause.plain(),
             Self::Step => Text::LabelStep.plain(),
+            Self::PlayFromSceneView => Text::PlayFromSceneView.plain(),
             Self::MuteGameAudio => Text::MuteGameAudio.plain(),
             Self::NextPanel => Text::LabelNextPanel.plain(),
             Self::PreviousPanel => Text::LabelPreviousPanel.plain(),
@@ -537,6 +540,7 @@ impl Action {
             Self::Play => "Play",
             Self::Pause => "Pause",
             Self::Step => "Step",
+            Self::PlayFromSceneView => "Play from scene view",
             Self::MuteGameAudio => "Mute game audio",
             Self::NextPanel => "Next panel",
             Self::PreviousPanel => "Previous panel",
@@ -1021,6 +1025,7 @@ impl Default for Preferences {
                         Action::SetGameCameraFromView,
                         Action::GameUi,
                         Action::MuteGameAudio,
+                        Action::PlayFromSceneView,
                         Action::ToggleScene,
                         Action::ToggleGame,
                         Action::SplitSceneAndGame,

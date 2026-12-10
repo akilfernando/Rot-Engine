@@ -55,6 +55,32 @@ when the player reaches the summit flag. See the [Lua Camera API](../LUA-API.md#
 3. Click **Stop** to return to editing. Temporary Play Values are
    discarded.
 
+### Play from the Scene view
+
+To test the far end of a level without walking there, point the Scene view
+at the place and choose **Edit → Play From Scene View** (also in the
+command palette). Play starts with the player standing where the view is
+looking. Which object moves:
+
+- the object the game camera follows;
+- otherwise the scene's only enabled Character Controller;
+- otherwise nothing moves, and the game camera starts at the Scene view's
+  position and direction, in 3D or 2D. With several Character Controllers
+  and no follow target, the Console says it cannot tell which one is the
+  player and the camera is used.
+
+The player's feet go on the first drawn surface under the centre of the
+view, ignoring the player's own meshes; with no surface there, they go at
+the view's pivot. In 2D the player takes the pivot's X and Y and keeps its
+Z. Rotation stays as saved. A drawn surface without a collider will not
+hold the player, and a place inside a wall starts inside the wall.
+
+Only this run starts there. The scene and its file do not change, an edit
+during Play restarts at the same place, and **Stop** and plain **Play**
+return to the saved start. **Apply to Scene** keeps the saved position of
+the moved player or camera. The command is unavailable during Play and while a Play
+Check recording is armed.
+
 ### Run every Play Check
 
 Each scene can have one saved **Play Check** (**Window → Play Checks…**):
