@@ -236,6 +236,7 @@ impl ComponentWorkspace {
             rot_render::allocate_viewport(&mut child, draw.scene(), &[], &mut preview.navigation);
         surface.input_owned = true;
         surface.set_transform_camera(Some(pose));
+        surface.set_view_camera(Some(&camera.id));
         rot_render::render_viewport_draw_frame(
             &mut child,
             draw,
@@ -605,6 +606,7 @@ impl ComponentWorkspace {
                     view,
                     priority: 0,
                     output: None,
+                    post_processing: Default::default(),
                 },
             }],
         };
@@ -1151,6 +1153,7 @@ mod tests {
                     vertical_fov_degrees: 45.0,
                 }
                 .into(),
+                post_processing: Default::default(),
             },
         };
         scene.gameplay_camera = Some(camera.id.clone());

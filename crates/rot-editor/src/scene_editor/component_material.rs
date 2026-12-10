@@ -2323,6 +2323,7 @@ mod tests {
                         format: RenderTextureFormat::Rgba8Srgb,
                         excluded_objects,
                     }),
+                    post_processing: Default::default(),
                 },
             }];
             scene.objects.push(object);

@@ -1,0 +1,421 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "camera-looks",
+    "objects": [
+      {
+        "id": "left",
+        "name": "Left Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.5,
+            2.0,
+            9.0
+          ],
+          "rotation": [
+            -0.12,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "left-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 50.0
+            },
+            "output": {
+              "type": "viewport",
+              "rect": [
+                0.0,
+                0.0,
+                0.5,
+                1.0
+              ],
+              "primary": true,
+              "order": 0
+            }
+          }
+        ]
+      },
+      {
+        "id": "right",
+        "name": "Right Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.5,
+            2.0,
+            9.0
+          ],
+          "rotation": [
+            -0.12,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "right-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 50.0
+            },
+            "output": {
+              "type": "viewport",
+              "rect": [
+                0.5,
+                0.0,
+                0.5,
+                1.0
+              ],
+              "primary": false,
+              "order": 0
+            },
+            "post_processing": {
+              "own": {
+                "grading": {
+                  "saturation": 0.0
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.75,
+            0.5,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.95,
+              0.86
+            ],
+            "intensity": 4.0,
+            "kind": {
+              "type": "directional",
+              "shadow": {
+                "enabled": true,
+                "quality": "standard",
+                "depth_bias_texels": 0.8,
+                "normal_bias_texels": 0.7
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.1,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            14.0,
+            0.2,
+            14.0
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "sand"
+          }
+        ]
+      },
+      {
+        "id": "red-block",
+        "name": "Red Block",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -2.5,
+            0.75,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.5,
+            1.5,
+            1.5
+          ]
+        },
+        "components": [
+          {
+            "id": "red-block-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "red"
+          }
+        ]
+      },
+      {
+        "id": "green-block",
+        "name": "Green Block",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.75,
+            -1.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.5,
+            1.5,
+            1.5
+          ]
+        },
+        "components": [
+          {
+            "id": "green-block-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "green"
+          }
+        ]
+      },
+      {
+        "id": "blue-block",
+        "name": "Blue Block",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.5,
+            0.75,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.5,
+            1.5,
+            1.5
+          ]
+        },
+        "components": [
+          {
+            "id": "blue-block-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "blue"
+          }
+        ]
+      }
+    ],
+    "materials": {
+      "sand": {
+        "name": "Yard Sand",
+        "tint": [
+          0.78,
+          0.68,
+          0.5
+        ],
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.9
+        },
+        "metallic": 0.0,
+        "filter": "linear",
+        "address": "repeat"
+      },
+      "red": {
+        "name": "Red Paint",
+        "tint": [
+          0.8,
+          0.08,
+          0.05
+        ],
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.6
+        },
+        "metallic": 0.0,
+        "filter": "linear",
+        "address": "repeat"
+      },
+      "green": {
+        "name": "Green Paint",
+        "tint": [
+          0.1,
+          0.6,
+          0.15
+        ],
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.6
+        },
+        "metallic": 0.0,
+        "filter": "linear",
+        "address": "repeat"
+      },
+      "blue": {
+        "name": "Blue Paint",
+        "tint": [
+          0.08,
+          0.2,
+          0.8
+        ],
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.6
+        },
+        "metallic": 0.0,
+        "filter": "linear",
+        "address": "repeat"
+      }
+    },
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0.0
+    },
+    "background": [
+      0.45,
+      0.6,
+      0.8
+    ],
+    "sky": {
+      "zenith": [
+        0.11,
+        0.28,
+        0.63
+      ],
+      "horizon": [
+        0.55,
+        0.72,
+        0.9
+      ],
+      "ground": [
+        0.2,
+        0.18,
+        0.15
+      ],
+      "intensity": 0.3,
+      "show_backdrop": true
+    },
+    "post_process": {
+      "anti_aliasing": "msaa4x",
+      "grading": {
+        "tonemapper": "pbr_neutral",
+        "saturation": 1.1,
+        "contrast": 1.0,
+        "temperature": 0.0,
+        "tint": 0.0,
+        "vignette": 0.1
+      }
+    },
+    "ambient": {
+      "color": [
+        0.9,
+        0.95,
+        1.0
+      ],
+      "intensity": 0.12
+    },
+    "gameplay_camera": "left-camera"
+  }
+}

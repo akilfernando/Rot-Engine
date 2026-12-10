@@ -207,36 +207,39 @@ impl PostProcessVolume {
         if !Self::PRIORITY.contains(&self.priority) {
             return invalid("priority must be between -1000 and 1000.");
         }
-        if let Some(error) = self.overrides.refused() {
-            return invalid(&format!("override {error}."));
+        self.overrides.check().or_else(|error| invalid(&error))
+    }
+}
+
+impl PostOverrides {
+    /// Why these overrides are not allowed, as the end of a sentence that
+    /// names their owner: a name that is not a value, one set for the whole
+    /// scene, or a value out of its range.
+    pub fn check(&self) -> Result<(), String> {
+        if let Some(error) = self.refused() {
+            return Err(format!("override {error}."));
         }
-        for (field, value) in self.overrides.iter() {
+        for (field, value) in self.iter() {
             if !overridable(field) {
-                return invalid(&format!(
+                return Err(format!(
                     "cannot override {}; it is set for the whole scene.",
                     field.path()
                 ));
             }
             if let Err(error) = check_value(field, value) {
-                return invalid(&format!("override {error}."));
+                return Err(format!("override {error}."));
             }
         }
-        let stops = |name: &str| {
-            let index = POST_FIELDS
-                .iter()
-                .position(|field| field.path() == name)
-                .expect("an auto exposure limit");
-            match self.overrides.get(index) {
-                Some(PostValue::Number(stops)) => Some(*stops),
-                _ => None,
-            }
+        let stops = |name: &str| match self.get(index_of(name)) {
+            Some(PostValue::Number(stops)) => Some(*stops),
+            _ => None,
         };
         if let (Some(min), Some(max)) = (
             stops("auto_exposure.min_stops"),
             stops("auto_exposure.max_stops"),
         ) {
             if min > max {
-                return invalid("override auto_exposure.min_stops must not exceed max_stops.");
+                return Err("override auto_exposure.min_stops must not exceed max_stops.".into());
             }
         }
         Ok(())
@@ -311,7 +314,7 @@ pub fn resolve(base: &PostProcess, volumes: &[VolumeFrame], eye: DVec3) -> Optio
 /// Move `post` toward its values with `overrides` applied by `weight`.
 /// Numbers blend; the tonemapper and on/off values switch at half weight;
 /// an effect turned on fades in from strength 0, one turned off fades out.
-fn blend(post: &mut PostProcess, overrides: &PostOverrides, weight: f64) {
+pub(crate) fn blend(post: &mut PostProcess, overrides: &PostOverrides, weight: f64) {
     if overrides.is_empty() {
         return;
     }

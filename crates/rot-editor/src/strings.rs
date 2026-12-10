@@ -3694,6 +3694,13 @@ editor_text! {
     PostVolumePriorityHint => "Where volumes overlap, the highest applies last.",
     PostVolumeOverride => "Override",
     PostVolumeOverrideHint => "Override this value inside the volume.",
+    // A Camera's own post-processing (P5B-188)
+    CameraPostScene => "Scene",
+    CameraPostOff => "Off",
+    CameraPostOwn => "Own",
+    CameraPostHint => "Scene: the scene and volumes. Own: ticked values set over them.",
+    CameraPostOverrideHint => "Set this value for this camera, over the scene and volumes.",
+    CameraPostFeedSkips => "A render texture does not draw:",
     // Animation Clip and Animation Player (P5B-172)
     AnimationPlayer => "Animation Player",
     AnimationClip => "Animation Clip",

@@ -316,6 +316,7 @@ fn camera_fov_enter_saves_one_edit() {
                 priority: 0,
                 output: None,
                 view: rot_scene::component_scene::CameraView::transform_perspective(65.0),
+                post_processing: Default::default(),
             }
         },
     );
@@ -376,6 +377,7 @@ fn chase_camera_requires_a_target_and_keeps_keyboard_edits_in_shared_undo() {
             view: CameraView::ThirdPersonFollow(view),
             priority: 0,
             output: None,
+            post_processing: Default::default(),
         }
     };
     assert_eq!(created.objects[0].components[0].kind, kind(4.5));
@@ -495,6 +497,7 @@ fn chase_camera_player_look_speed_enter_saves_one_edit() {
                 view: CameraView::ThirdPersonFollow(view),
                 priority: 0,
                 output: None,
+                post_processing: Default::default(),
             }
         }
     };
@@ -2667,6 +2670,9 @@ fn a_typed_inspector_name_survives_the_window_losing_focus() {
 #[path = "component_reference_render_tests.rs"]
 mod component_reference_render;
 
+#[path = "camera_post_tests.rs"]
+mod camera_post;
+
 fn look_at_rig(prefix: &str) -> Rig {
     let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
     std::fs::create_dir_all(&tmp).unwrap();
@@ -2716,6 +2722,7 @@ fn look_at_target_and_damping_commit_one_edit_each() {
             view,
             priority: 0,
             output: None,
+            post_processing: Default::default(),
         }
     };
     let aimed = rig.editor.session.scene().clone();

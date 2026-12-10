@@ -483,6 +483,7 @@ mod tests {
                 view: CameraView::ThirdPersonFollow(view),
                 priority: 0,
                 output: None,
+                post_processing: Default::default(),
             },
         });
         scene.objects.push(cart);

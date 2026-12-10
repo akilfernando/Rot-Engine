@@ -6866,6 +6866,7 @@ mod tests {
                     priority: 0,
                     output: None,
                     view: CameraView::transform_perspective(60.0),
+                    post_processing: Default::default(),
                 },
             }],
         );
@@ -7443,6 +7444,7 @@ mod tests {
                     priority: 0,
                     output: None,
                     view: CameraView::transform_perspective(50.0),
+                    post_processing: Default::default(),
                 },
             }],
         );
@@ -8090,6 +8092,7 @@ mod tests {
                         priority: 0,
                         output: None,
                         view: CameraView::transform_perspective(45.0),
+                        post_processing: Default::default(),
                     },
                 },
             ],

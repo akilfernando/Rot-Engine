@@ -3160,6 +3160,7 @@ mod tests {
                         distance: 5.,
                         vertical_fov_degrees: 45.,
                     }),
+                    post_processing: Default::default(),
                 },
             ),
             component(
@@ -3307,6 +3308,7 @@ mod tests {
                     view: view.clone().into(),
                     priority: 0,
                     output: None,
+                    post_processing: Default::default(),
                 },
             }],
         };
@@ -4008,6 +4010,7 @@ mod tests {
                 view,
                 priority: 0,
                 output: None,
+                post_processing: Default::default(),
             },
         });
         let target = |session: &ComponentSession, id: &str| {

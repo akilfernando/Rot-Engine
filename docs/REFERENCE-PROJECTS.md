@@ -28,6 +28,7 @@ had none before.
 | `content/belt-crossing` | ★ `belt_crossing_sample_courier_crosses_both_conveyors_to_receiving` | Material graph: `material_shader_probe.rs` tests (`rot-render`) |
 | `content/bridge-delivery` | ★ `bridge_delivery_sample_carrier_jumps_the_missing_span_and_delivers` | Send Back with a bidirectional link: manual |
 | `content/button-counter` | `button_counter_sample_counts_three_presses_opens_the_door_and_carries_the_count` | Button events, loops and calculations: `visual_script_flow_tests.rs` (`rot-behavior`); editor menus: `component_visual_script_tests.rs` (`rot-editor`) |
+| `content/camera-looks` | `camera_looks_sample_greys_the_right_view_and_keeps_the_left` | GPU `camera_post_processing_gpu_probe` (`rot-render`) |
 | `content/camera-tools` | `camera_tools_sample_click_label_turret_and_shake_replay_the_same` | |
 | `content/canvas-design` | ★ `canvas_design_sample_confirm_button_says_confirmed` | Canvas editing: `component_canvas_design_tests.rs` (`rot-editor`) |
 | `content/curves` | `curves_sample_platform_follows_its_lift_curve_and_replays_the_same` | Curve evaluation and refusals: `curve.rs` tests (`rot-scene`), `script_curve_tests.rs` (`rot-behavior`). The curve editor and MCP: `script_curve_tests.rs` (`rot-editor`) |

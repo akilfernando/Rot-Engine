@@ -195,6 +195,7 @@ fn camera(id: &str, follow: Option<&str>) -> crate::component_scene::ComponentIn
                 distance: 5.,
                 vertical_fov_degrees: 45.,
             }),
+            post_processing: Default::default(),
         },
     }
 }

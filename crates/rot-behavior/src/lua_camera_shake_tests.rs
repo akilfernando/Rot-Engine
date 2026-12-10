@@ -16,6 +16,7 @@ fn scene(script: &str) -> ComponentScene {
             view: CameraView::transform_perspective(60.0),
             priority: 0,
             output: None,
+            post_processing: Default::default(),
         },
     });
     scene.objects.extend([camera, simple_object("probe", None)]);

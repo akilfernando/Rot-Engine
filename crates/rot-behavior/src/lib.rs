@@ -2762,6 +2762,7 @@ mod input_tests {
                 priority: 0,
                 output: None,
                 view: CameraView::transform_perspective(45.),
+                post_processing: Default::default(),
             },
         });
         authored.gameplay_camera = Some("lens".into());
@@ -2868,6 +2869,7 @@ mod input_tests {
                 distance: 5.,
                 vertical_fov_degrees: 45.,
             }),
+            post_processing: Default::default(),
         };
         let mut runtime = engine.reset_component(&authored, 0).unwrap();
         engine.step_with_input(&mut runtime, &frame(false)).unwrap();

@@ -2684,6 +2684,7 @@ impl ObjectLookup {
                         view,
                         priority,
                         output,
+                        ..
                     } => {
                         let fov = match view {
                             rot_scene::component_scene::CameraView::Transform(
