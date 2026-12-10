@@ -555,6 +555,26 @@ attachment controls and verified Shift+Enter and Undo. A local test
 process verified Send and Stop. The trial preserved the authored files.
 [Short Agent dock](https://github.com/akilfernando/Rot-Engine/pull/178)
 
+Antigravity CLI 1.5.26 negotiated ACP v1 over stdio in two fresh Linux
+profiles with no credentials and no network access. Creating a session
+with one declared stdio MCP server and creating one with an empty list
+both returned `Authentication required` (`-32000`). The inert adapter
+never started. Both processes exited cleanly on stdin EOF, and the
+disposable workspaces stayed empty.
+[Google's ACP guide](https://antigravity.google/docs/cli/acp/) ·
+[ACP session setup](https://agentclientprotocol.com/protocol/v1/session-setup)
+
+Keep Antigravity in qualification. In a signed-in disposable workspace,
+verify that the provider routes project access through the one
+turn-bound Rot adapter. Exercise Deny and Allow Once, one undoable edit
+and Stop during approval and during an active turn. Verify that agent
+file and shell tools cannot change the project, and that Stop revokes
+the adapter and retires both processes. Google permits preapproved
+actions and documents a sandbox for terminal commands, so actual tool
+and file access need checking in that signed-in session.
+[Antigravity permissions](https://antigravity.google/docs/ide/extensions/acp/#permissions) ·
+[ACP cancellation](https://agentclientprotocol.com/protocol/v1/prompt-turn#cancellation)
+
 In the Linux dock, choosing `sonnet` started Claude Code on
 `claude-sonnet-5-5`. One Allow Once preceded three successful scene
 reads. Codex accepted an explicit `gpt-6.2-sol` and read the same scene
