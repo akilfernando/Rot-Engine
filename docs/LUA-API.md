@@ -288,6 +288,8 @@ The editor steps for actions, bindings and rebinding are on the
 | `host.key_pressed(name)` | Returns `true` in the tick the key went down. A tap shorter than a tick reports both pressed and released with the key not held. |
 | `host.key_released(name)` | Returns `true` in the tick the key went up. A key held across a scene change or a loss of window focus reports no release. |
 | `host.gamepad_connected()` | Returns whether a gamepad is connected. Play Checks and other device-free runs return false. |
+| `host.gamepad_count()` | Returns how many gamepad slots hold a pad, from 0 to 4. A run with no device returns 0; recorded input and Play Checks return what was recorded. |
+| `host.gamepad(n)` | Returns the Gamepad for slot `n`, from 1 to 4; any other value raises an error that names the range. A pad takes the lowest free slot when it connects and keeps it until it disconnects, so player 2 stays player 2 when player 1's pad leaves. Use it for a game with several players on one machine: `host.button` and the other existing calls read the keyboard, the mouse and the first pad only. A handle reads the current tick whenever it is used. |
 | `host.bindings(action)` | Returns the active source IDs in a 1-based array. Examples include `key:space`, `negative:a`, `mouse:x`, and `gamepad:south`. Authored Button slots start with keys, mouse buttons, then gamepad buttons. Axis slots start with negative keys, then positive keys, the mouse axis, and the gamepad axis. |
 | `host.binding_names(action)` | Returns a display name for each slot of `host.bindings(action)`, in the same order, such as `Space`, `Left Mouse`, `Mouse X` or `Gamepad South`. English only. An unknown action raises an error. |
 | `host.capture_binding(action, slot)` | Arms capture for a 1-based source slot. Use the next slot after the current array to add a source. Buttons accept a key, mouse button, or gamepad button. Axes accept a key, mouse motion or wheel, or gamepad axis. A new axis key uses the original slot's direction when replacing a key and otherwise contributes in the positive direction. Escape, Tab, and F11 are reserved. |
@@ -328,6 +330,40 @@ input itself doesn't activate the newly bound action. Escape cancels
 capture and releases Game input. Accepted rebindings persist in save data
 and are restored for actions that still match their authored definitions.
 `host.reset_bindings()` restores and saves the authored controls.
+
+### Several gamepads
+
+`host.gamepad(n)` returns one of four gamepad slots. Each slot reads every
+Input Action from its own pad's buttons, axes and sticks: keys and the
+mouse never reach a slot. The project's and the action's dead zone,
+Invert and Scale, control sets, and Hold, Tap and Double Tap apply as they
+do for `host.button`, and each slot waits on its own Hold and Tap. An empty
+slot reads every action at rest. Bindings are shared by every pad.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `Gamepad.slot` | The slot number, from 1 to 4. |
+| `Gamepad.connected` | Whether a pad holds the slot this tick. |
+| `Gamepad.changed` | True on the tick a pad connects to or disconnects from the slot, including the first tick of a scene for a pad already connected. |
+| `Gamepad:button(id)` | The same table as `host.button(id)`, from this pad alone. |
+| `Gamepad:axis(id)` | The same number as `host.axis(id)`, from this pad's axis alone. |
+| `Gamepad:axis2d(id)` | The same `x, y` as `host.axis2d(id)`, from this pad's stick alone. |
+
+```lua
+return {
+  on_update = function(transform, properties, dt, host)
+    local pad = host.gamepad(2)
+    if pad.connected then
+      local x, y = pad:axis2d("move")
+      transform.translation[1] = transform.translation[1] + x * 4 * dt
+      transform.translation[3] = transform.translation[3] - y * 4 * dt
+    end
+  end,
+}
+```
+
+Recorded input and Play Checks keep each slot under a `$pads` frame entry,
+so a run with two players replays the same.
 
 ### Scenes and time scale
 

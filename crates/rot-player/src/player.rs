@@ -62,6 +62,8 @@ mod sprite_sample_tests;
 #[cfg(test)]
 mod timeline_sample_tests;
 #[cfg(test)]
+mod two_players_sample_tests;
+#[cfg(test)]
 mod visual_script_test;
 #[cfg(test)]
 mod water_sample_tests;
@@ -154,6 +156,8 @@ pub struct PlayerApp {
     /// The window the host last reported, for `host.window.get()`.
     window_state: Option<rot_scene::window_settings::WindowState>,
     gamepad_connected: bool,
+    /// Which gamepad slots hold a pad, for an accumulator made at Reset.
+    gamepad_slots: [bool; rot_scene::input::MAX_GAMEPADS],
     /// The Game view's size in pixels for Lua's screen conversions.
     game_screen: Option<[u32; 2]>,
     physical_input_owned: bool,
@@ -253,6 +257,7 @@ impl PlayerApp {
             quality_settings: Default::default(),
             window_state: None,
             gamepad_connected: false,
+            gamepad_slots: [false; rot_scene::input::MAX_GAMEPADS],
             game_screen: None,
             physical_input_owned: false,
             script_logs_to_stderr: false,
@@ -561,6 +566,7 @@ impl PlayerApp {
         candidate.set_physics_settings(self.physics_settings.clone());
         candidate.set_game_variables(self.game_variables.clone());
         candidate.gamepad_connected = self.gamepad_connected;
+        candidate.gamepad_slots = self.gamepad_slots;
         let started = candidate
             .reset()
             .and_then(|()| candidate.content.validate());
@@ -912,6 +918,7 @@ impl PlayerApp {
                                 ActionValue::Axis1d { value } => format!("Value {value}"),
                                 ActionValue::Axis2d { x, y } => format!("X {x:.3} · Y {y:.3}"),
                                 ActionValue::Keys(keys) => keys.describe(),
+                                ActionValue::Pads(pads) => pads.describe(),
                             };
                             ui.label(text);
                         }
@@ -1316,6 +1323,7 @@ impl Application for PlayerApp {
             connected: self.gamepad_connected,
             ..Default::default()
         });
+        keys.set_pad_connections(self.gamepad_slots);
         if let Some(command) = candidate.take_binding_command() {
             keys.binding_command(command);
         }
@@ -1594,6 +1602,7 @@ impl Application for PlayerApp {
         self.physical_input_owned = true;
         if let Some(gamepad) = &frame.gamepad {
             self.gamepad_connected = gamepad.connected;
+            self.gamepad_slots = gamepad.slot_connections();
         }
         self.action_keys.native_frame(frame);
         if self.has_game_ui_buttons() || self.game_ui_session().is_some_and(|ui| ui.paused) {
@@ -1612,10 +1621,19 @@ impl Application for PlayerApp {
     fn gamepad_connection_changed(&mut self, connected: bool) {
         self.gamepad_connected = connected;
         if !self.physical_input_owned {
-            self.action_keys.gamepad_frame(&GamepadFrame {
+            let mut frame = GamepadFrame {
                 connected,
                 ..GamepadFrame::default()
-            });
+            };
+            // Only the first pad's connection is reported here.
+            for (slot, connected) in frame
+                .slots
+                .iter_mut()
+                .zip(self.action_keys.pad_connections())
+            {
+                slot.connected = connected;
+            }
+            self.action_keys.gamepad_frame(&frame);
         }
     }
 

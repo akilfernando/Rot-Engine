@@ -72,7 +72,10 @@ document and project access. A discovery topic itself reads no project data.
    `{"$keys":{"type":"keys","held":["space"],"pressed":["space"]}}`
    for raw-key consumers such as `host.key_pressed`. The key lists
    `held`, `pressed` and `released` are optional. A named action needs
-   its own entry even when the same key is bound to it.
+   its own entry even when the same key is bound to it. For
+   `host.gamepad(n)`, use
+   `{"$pads":{"type":"pads","2":{"connected":true,"actions":{"move":{"type":"axis2d","x":1,"y":0}}}}}`:
+   slots `"1"` to `"4"`, each with the same action values.
 4. Inspect each returned `operation_id` before sending the next frame.
    On completion, match `last_committed_input.tick` to the receipt's
    `operation.committed_input.tick` and the inspected tick. Read the

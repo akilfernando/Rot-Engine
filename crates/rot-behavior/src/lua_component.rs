@@ -639,6 +639,7 @@ fn build_host_table(
         "gamepad_connected",
         lua.create_function(|lua, ()| Ok(current_callback(lua)?.input.gamepad_connected()))?,
     )?;
+    crate::lua_gamepad::install(lua, &host)?;
     host.raw_set(
         "bindings",
         lua.create_function(|lua, action: LuaString| {
@@ -3026,7 +3027,7 @@ impl CursorWrites {
 }
 
 pub(super) struct CallbackSnapshot {
-    input: Rc<ValidatedActionFrame>,
+    pub(super) input: Rc<ValidatedActionFrame>,
     cursor: Cell<CursorWrites>,
     binding_command: RefCell<Option<BindingCommand>>,
     /// Control sets scripts can turn off and on; None outside a tick.

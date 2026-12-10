@@ -135,6 +135,10 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
     check_handle!(TimelineHandle, "Timeline");
     check_handle!(JointHandle, "Joint");
     check_userdata(
+        lua.create_userdata(crate::lua_gamepad::GamepadHandle { slot: 0 })?,
+        "Gamepad",
+    )?;
+    check_userdata(
         lua.create_userdata(super::source_audio::AudioSourceHandle {
             session: Weak::new(),
             id: String::new(),

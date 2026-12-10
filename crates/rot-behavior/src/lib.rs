@@ -97,6 +97,7 @@ pub use kept::{KeptArrival, KeptObjects};
 mod game_vars_tests;
 mod lua_component;
 mod lua_debug_draw;
+mod lua_gamepad;
 mod lua_json;
 mod lua_locale;
 mod lua_modules;
@@ -2343,23 +2344,62 @@ fn environment<'scope, 'env: 'scope>(
 
     Ok((environment, host))
 }
+/// Where an action read comes from: the keyboard, the mouse and the first
+/// pad, or one gamepad slot alone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ActionSource {
+    Main,
+    Pad(usize),
+}
+
+impl ActionSource {
+    fn value(self, frame: &ValidatedActionFrame, id: &str) -> Option<ActionValue> {
+        match self {
+            Self::Main => frame.get(id).cloned(),
+            Self::Pad(slot) => frame.pad_value(slot, id),
+        }
+    }
+
+    fn interaction(
+        self,
+        frame: &ValidatedActionFrame,
+        id: &str,
+    ) -> Option<rot_scene::input::InteractionReading> {
+        match self {
+            Self::Main => frame.interaction(id),
+            Self::Pad(slot) => frame
+                .pad_readings(slot)
+                .and_then(|readings| readings.interactions.get(id).copied()),
+        }
+    }
+}
+
 fn action_button(
     lua: &Lua,
     frame: &ValidatedActionFrame,
+    id: &mlua::LuaString,
+) -> mlua::Result<Table> {
+    action_button_in(lua, frame, ActionSource::Main, id)
+}
+
+pub(crate) fn action_button_in(
+    lua: &Lua,
+    frame: &ValidatedActionFrame,
+    source: ActionSource,
     id: &mlua::LuaString,
 ) -> mlua::Result<Table> {
     if id.as_bytes().len() > 128 {
         return Err(mlua::Error::runtime("action reference exceeds128 bytes"));
     }
     let id = id.to_str()?;
-    match frame.get(id.as_ref()) {
+    match source.value(frame, id.as_ref()) {
         Some(ActionValue::Button(state)) => {
             let copied = lua.create_table()?;
             copied.raw_set("held", state.held)?;
             copied.raw_set("pressed", state.pressed)?;
             copied.raw_set("released", state.released)?;
             // A plain button triggers at its press.
-            let reading = frame.interaction(id.as_ref());
+            let reading = source.interaction(frame, id.as_ref());
             copied.raw_set(
                 "triggered",
                 reading.map_or(state.pressed, |reading| reading.triggered),
@@ -2376,7 +2416,7 @@ fn action_button(
         Some(ActionValue::Axis2d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis2d, not a button; read it with host.axis2d"
         ))),
-        None | Some(ActionValue::Keys(_)) => {
+        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_)) => {
             Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
         }
     }
@@ -2412,38 +2452,54 @@ fn raw_key(
 
 /// `x, y` of a 2D action: x to the right, y up.
 fn action_axis2d(frame: &ValidatedActionFrame, id: &mlua::LuaString) -> mlua::Result<(f64, f64)> {
+    action_axis2d_in(frame, ActionSource::Main, id)
+}
+
+pub(crate) fn action_axis2d_in(
+    frame: &ValidatedActionFrame,
+    source: ActionSource,
+    id: &mlua::LuaString,
+) -> mlua::Result<(f64, f64)> {
     if id.as_bytes().len() > 128 {
         return Err(mlua::Error::runtime("action reference exceeds128 bytes"));
     }
     let id = id.to_str()?;
-    match frame.get(id.as_ref()) {
-        Some(ActionValue::Axis2d { x, y }) => Ok((*x, *y)),
+    match source.value(frame, id.as_ref()) {
+        Some(ActionValue::Axis2d { x, y }) => Ok((x, y)),
         Some(ActionValue::Button(_)) => Err(mlua::Error::runtime(format!(
             "action '{id}' is a button, not an axis2d"
         ))),
         Some(ActionValue::Axis1d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis1d, not an axis2d; read it with host.axis"
         ))),
-        None | Some(ActionValue::Keys(_)) => {
+        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_)) => {
             Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
         }
     }
 }
 
 fn action_axis(frame: &ValidatedActionFrame, id: &mlua::LuaString) -> mlua::Result<f64> {
+    action_axis_in(frame, ActionSource::Main, id)
+}
+
+pub(crate) fn action_axis_in(
+    frame: &ValidatedActionFrame,
+    source: ActionSource,
+    id: &mlua::LuaString,
+) -> mlua::Result<f64> {
     if id.as_bytes().len() > 128 {
         return Err(mlua::Error::runtime("action reference exceeds128 bytes"));
     }
     let id = id.to_str()?;
-    match frame.get(id.as_ref()) {
-        Some(ActionValue::Axis1d { value }) => Ok(*value),
+    match source.value(frame, id.as_ref()) {
+        Some(ActionValue::Axis1d { value }) => Ok(value),
         Some(ActionValue::Button(_)) => Err(mlua::Error::runtime(format!(
             "action '{id}' is a button, not an axis1d"
         ))),
         Some(ActionValue::Axis2d { .. }) => Err(mlua::Error::runtime(format!(
             "action '{id}' is an axis2d, not an axis1d; read it with host.axis2d"
         ))),
-        None | Some(ActionValue::Keys(_)) => {
+        None | Some(ActionValue::Keys(_) | ActionValue::Pads(_)) => {
             Err(mlua::Error::runtime(format!("unknown input action '{id}'")))
         }
     }
