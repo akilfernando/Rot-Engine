@@ -673,6 +673,15 @@ light component, then its empty object. With AI disabled, the native
 Create Empty and Add Component route also saved a point light by itself.
 [Light and trigger creation trial](https://github.com/akilfernando/Rot-Engine/pull/168)
 
+In a separate point-light request, docked Codex looked up both creation
+schemas and used the advertised empty-object command directly. The
+baseline had three refusals in 11 calls. A first candidate returned the
+schemas but led to one execution-route retry. With the route in the
+description, the same prompt finished in 11 calls with zero refusals.
+Native Save kept the requested Light and position. A private stdio
+check described all 34 advertised commands before editor connection.
+[Detailed command lookup trial](https://github.com/akilfernando/Rot-Engine/pull/169)
+
 Try both exercises with creators who prefer the editor alone and creators
 who normally use an agent. Use fresh projects and the same creative brief.
 Watch where people lose time, abandon an idea or have to redo work between
