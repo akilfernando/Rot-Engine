@@ -30,6 +30,10 @@ Icelandic terrain direction and leave the creator's story choices open.
   and replayed with `--headless --ticks N --input-frames FILE` from a
   Linux build. Packaged `--play-check` is for a single startup scene in
   a Development Build.
+- The crossing trial disconnected at `rot_tools describe topic:lua_api`.
+  The 140,034-byte Lua guide is serialized into both text and structured
+  content. The combined response exceeded the adapter's 256 KiB frame
+  limit and failed before it sent a reply.
 
 ## Do
 
@@ -44,7 +48,12 @@ Icelandic terrain direction and leave the creator's story choices open.
    Build controls. Keep a linked player instance and a working follow
    camera in each scene. Record the scene and prefab IDs, accepted
    changes, permission steps and any step that needs the creator.
-3. Open both saved scenes with AI disabled. Check the stone, verify the
+3. Page the Lua reference in `rot-mcp`, preserving its Markdown and the
+   existing response limit. Expose the headings and continuation offsets
+   so the agent can jump to the scene-loading section. Exercise the
+   full reference and a subsequent request through the real stdio loop,
+   then retry the crossing with a fresh docked approval.
+4. Open both saved scenes with AI disabled. Check the stone, verify the
    shared prefab and its tuning, and exercise the same movement and
    crossing through native Play. Check that neutral input leaves the
    player in the first area. Request a Linux build from the agent and
@@ -62,6 +71,8 @@ Icelandic terrain direction and leave the creator's story choices open.
   authored crossing. Verify the linked player receives movement in
   the second area. Inspect the native camera and standing-stone
   results with AI connections disabled.
+- A client can fetch the Lua reference in full or jump to a heading.
+  Reading it leaves the same adapter ready for the next command.
 - Record exact editor and player verification, intervention counts
   and the first observed friction for the next package. Run the
   normal change gate for whatever source or documents changed.
