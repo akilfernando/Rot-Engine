@@ -262,9 +262,9 @@ with `scene_components_edit` and the type `animation_player`.
 
 ## Use one sequence in several scenes
 
-A **Timeline file** holds a sequence once, for any number of scenes, as a
+A *Timeline file* holds a sequence once, for any number of scenes, as a
 Timeline Asset does in Unity or a Level Sequence in Unreal. Where a
-Timeline names an object, the file names a **slot** such as "Door", and
+Timeline names an object, the file names a *slot* such as "Door", and
 each scene's Timeline binds the slot to one of its own objects. Open
 `examples/content/timeline-files` as a project: the yard binds Door to its
 Gate and the dock binds it to its Hatch, and both play
