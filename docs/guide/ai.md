@@ -24,8 +24,9 @@ shows when the selection exceeds that limit.
 
 To give Agent an exact project asset, right-click a registered mesh,
 texture, sound or script in Assets and choose **Attach to Agent**.
-You can also select it and use the command palette. To include a
-Hierarchy object as well, select it and enable **Attach selection**.
+You can also select it and use **Assets → Attach to Agent** or the
+command palette. To include a Hierarchy object as well, select it
+and enable **Attach selection**.
 The asset stays named in your conversation while the editor is open.
 Use **Remove Asset Attachment** to clear it or to send after the asset
 leaves the catalog.

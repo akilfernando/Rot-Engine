@@ -5679,12 +5679,7 @@ impl ComponentWorkspace {
                             && !asset_dialog
                             && !transform_active
                             && self.project_settings.is_none()
-                            && !self.authored_edit_pending()
-                            && self.agent_panel.active_app().is_none()
-                            && self
-                                .asset_browser
-                                .selected_agent_asset()
-                                .is_some_and(|id| self.agent_asset_info(id).is_some());
+                            && self.can_attach_selected_asset_to_agent();
                     }
                     !blocked
                         && self.prefab_stage_allows(action)
