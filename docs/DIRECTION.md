@@ -204,6 +204,21 @@ passed the same 13-frame named Play Check in the editor with AI connections
 disabled and from the command line. The trial used app-scoped editor input
 and deterministic replay.
 
+A later Basalt Pass trial carried the same authored project through
+Glacier Terrace and a Linux release. The creator moved the standing stone.
+Docked Codex preserved that edit and reused Wayfarer as a linked prefab
+with its 0.25-unit dodge. A Lua reference reply exceeded the adapter's
+frame limit during crossing authoring. The paged reference kept the
+connection open and the fresh turn staged a Lua change for review.
+
+Both the editor and the relocated release crossed on input 29. Neutral
+input stayed in the pass, and 18 inputs moved Wayfarer 0.90 units in
+the terrace. With AI disabled, app-scoped keyboard input crossed the
+threshold and moved Wayfarer in the terrace. The original Grounded
+Dodge assertions still passed at tick 13 after an identity refresh.
+File → Build reproduced the scene order and crossing with AI disabled.
+[Basalt Pass release trial](https://github.com/akilfernando/Rot-Engine/pull/164)
+
 In the Linux Two Rooms trial, docked Codex listed both rooms and
 requested Atrium. The creator chose **Open Requested Scene** in AI
 Connection. A new approved turn found the second room's player. A live

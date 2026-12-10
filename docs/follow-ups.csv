@@ -561,3 +561,5 @@ Input,left out,"Visual Scripts cannot read a gamepad slot; the Play Check frame 
 Input,left out,"No join screen, keyboard player slot, bindings for one pad only or device prompts for several players",P5B-182,package,open
 Input,flaw,"Gamepad.changed compares connections between ticks: a pad that leaves and another that joins the same slot within one tick reads no change",P5B-182,small,open
 AI workflow,flaw,Both CLI clients retried direct scene_prefab variant arguments. Compare scoped inputs for this existing action.,P5B-AI-COMMAND-SEARCH,small,open
+AI workflow,flaw,Three Lua reference requests were refused before the Basalt crossing got a valid page. Compare a section selector.,P5B-AI-BASALT-RELEASE,small,open
+AI workflow,not verified,The native Build trial used the Build Folder field. The Linux portal chooser is unverified.,P5B-AI-BASALT-RELEASE,small,open
