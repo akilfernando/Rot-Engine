@@ -62,6 +62,9 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-185](briefs/P5B-185.md) | Scene flow: a load behind a loading screen | Play | in progress — Opus helper, 2026-12-09 |
 | [P5B-186](briefs/P5B-186.md) | Inspector: a curve property for scripts | UX | in progress — Opus helper, 2026-12-09 |
 | [P5B-187](briefs/P5B-187.md) | Scene view: snap a vertex to a vertex | Editor | in progress — Opus helper, 2026-12-09 |
+| [P5B-188](briefs/P5B-188.md) | Post-processing: a camera with its own look | Look | ready |
+| [P5B-189](briefs/P5B-189.md) | Visual Script: functions | Play | ready |
+| [P5B-190](briefs/P5B-190.md) | Extensibility: a layout for a script's Inspector fields | Tools | ready — after P5B-186 |
 
 ### Phase 5B — Production tools
 
