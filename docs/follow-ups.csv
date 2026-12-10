@@ -591,7 +591,7 @@ AI workflow,flaw,Codex left a default mesh on a new point light in Canopy. The c
 AI workflow,flaw,rot_tools describe refused scene_create and scene_group_create in real Codex creation turns.,P5B-AI-EMPTY-OBJECTS,small,done
 AI workflow,flaw,Claude Code Sonnet needed two retries to add a Box Collider sensor after creating the empty object.,P5B-AI-EMPTY-OBJECTS,small,done
 AI workflow,flaw,One component definition is returned with the full 147907-byte topic:components catalog.,P5B-AI-DIRECT-DESCRIBE,small,done
-AI workflow,flaw,Codex read the 46748-byte unfiltered component edit schema after its focused Collider lookup.,P5B-AI-COMPONENT-REFERENCE,small,open
+AI workflow,flaw,Codex read the 46748-byte unfiltered component edit schema after its focused Collider lookup.,P5B-AI-COMPONENT-REFERENCE,small,done
 AI workflow,left out,"Attach to Agent for models, materials and animation clips.",P5B-AGENT-ASSET-CONTEXT,small,open
 AI workflow,flaw,Exact asset_entry_inspect returns asset_not_found for a newly created prefab variant,P5B-AI-PREFAB-VARIANT-REFERENCE,small,done
 AI workflow,flaw,Hosted Loading Screen test once stepped while a runtime operation was pending. Check the prior receipt in the fixture.,P5B-185,small,open

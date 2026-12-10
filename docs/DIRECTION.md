@@ -782,6 +782,16 @@ calls with zero refusals. Both clients reported the role and shape.
 The full reference matched its baseline byte for byte.
 [Single-component lookup trial](https://github.com/akilfernando/Rot-Engine/pull/170)
 
+With the Add template in the focused Collider reference, fresh docked
+Codex and Claude Code Sonnet turns each used that reference and made one
+direct Add after Allow Once. Both saved the requested mesh-free 2×2×1
+sensor with local offset (0, 1, 0). Codex schema replies fell from 30,782
+to 4,176 bytes. Sonnet already used the focused reply on baseline, and
+its schema reply grew from 3,052 to 4,176 bytes. Each pair kept the same
+call count and had zero tool refusals. The native editor also created
+and saved the same sensor with AI disabled.
+[Direct Add template trial](https://github.com/akilfernando/Rot-Engine/pull/179)
+
 Try both exercises with creators who prefer the editor alone and creators
 who normally use an agent. Use fresh projects and the same creative brief.
 Watch where people lose time, abandon an idea or have to redo work between
