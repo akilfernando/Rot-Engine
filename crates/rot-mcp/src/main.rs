@@ -36,6 +36,7 @@ use serde_json::{json, Map, Value};
 use std::io::{self, BufRead, Write};
 
 const PROTOCOL: &str = "2025-06-18";
+const EDITOR_PROFILER_INSPECT: &str = "editor_profiler_inspect";
 /// The server instructions every client reads once. Keep them short.
 const INSTRUCTIONS: &str = concat!(
     "Rot Engine edits the open scene. The creator sees scene changes and shares Undo. ",
@@ -568,7 +569,10 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if build_request_tools::supported(name) {
         return build_request_tools::valid(name, arguments);
     }
-    if name == "project_list" || name == "project_disconnect" {
+    if matches!(
+        name,
+        "project_list" | "project_disconnect" | EDITOR_PROFILER_INSPECT
+    ) {
         return arguments.as_object().is_some_and(|o| o.is_empty());
     }
     if name == "project_connect" {
@@ -1659,6 +1663,11 @@ fn tools() -> Value {
     tools.extend(material_tools::list());
     tools.extend(lighting_tools::list());
     tools.extend(view_tools::list());
+    tools.push(json!({
+        "name":EDITOR_PROFILER_INSPECT,
+        "inputSchema":object_schema(json!({}), vec![]),
+        "annotations":{"readOnlyHint":true,"openWorldHint":false}
+    }));
     tools.extend(capture_tools::list());
     tools.extend(export_tools::list());
     tools.push(json!({
@@ -2713,6 +2722,81 @@ mod tests {
     }
 
     #[test]
+    fn editor_profiler_inspect_is_an_additional_read_with_empty_arguments() {
+        let mut server = ready();
+        let wrapper = |arguments| json!({"name":"rot_tools","arguments":arguments});
+        let search = request(
+            &mut server,
+            "tools/call",
+            wrapper(json!({"action":"list","arguments":{"query":"profiler frame"}})),
+        );
+        let tools = search["result"]["structuredContent"]["result"]["tools"]
+            .as_array()
+            .unwrap();
+        assert_eq!(tools[0]["name"], EDITOR_PROFILER_INSPECT);
+        assert_eq!(tools[0]["advertised"], false);
+
+        let description = request(
+            &mut server,
+            "tools/call",
+            wrapper(json!({"action":"describe","name":EDITOR_PROFILER_INSPECT})),
+        );
+        let definition = &description["result"]["structuredContent"]["result"];
+        assert_eq!(definition["inputSchema"], object_schema(json!({}), vec![]));
+        assert_eq!(
+            definition["annotations"],
+            json!({"readOnlyHint":true,"openWorldHint":false})
+        );
+        assert!(!listed()["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == EDITOR_PROFILER_INSPECT));
+
+        let call = |arguments| {
+            wrapper(json!({"action":"call","name":EDITOR_PROFILER_INSPECT,"arguments":arguments}))
+        };
+        for arguments in [
+            Value::Null,
+            json!([]),
+            json!({"frame_id":"17"}),
+            json!({"recording":true}),
+            json!({"expected_session_token":"scene","expected_revision":"7"}),
+            json!({"connection":{}}),
+        ] {
+            let reply = request(&mut server, "tools/call", call(arguments));
+            assert_eq!(
+                reply["result"]["structuredContent"]["error"]["code"],
+                "invalid_arguments"
+            );
+        }
+
+        let inspected = json!({"ok":true,"result":{
+            "session_token":"scene","revision":"7","recording":false,"frame_count":5,
+            "frame":{"id":"17","selection":"pinned",
+                "tracks":[{"label":"Present Interval","unit":"ms","value":4.25}],
+                "gpu_scene_state":"Pending","resident_sample_age_ms":null
+            }
+        }});
+        let mut calls = 0;
+        let response = server
+            .handle(
+                json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":call(json!({}))})
+                    .to_string()
+                    .as_bytes(),
+                |operation, arguments| {
+                    calls += 1;
+                    assert_eq!(operation, EDITOR_PROFILER_INSPECT);
+                    assert_eq!(*arguments, json!({}));
+                    inspected.clone()
+                },
+            )
+            .unwrap();
+        assert_eq!(calls, 1);
+        assert_eq!(response["result"]["structuredContent"], inspected);
+    }
+
+    #[test]
     fn scene_inspect_search_continuation_requires_both_scene_guards() {
         assert!(valid_arguments("scene_inspect", &json!({"offset":"16"})));
         assert!(valid_arguments("scene_inspect", &json!({"search":"Étage"})));
@@ -3598,6 +3682,7 @@ mod tests {
                 "scene_display_set",
                 "viewport_inspect",
                 "viewport_frame",
+                "editor_profiler_inspect",
                 "viewport_capture_pick",
                 "viewport_capture_start",
                 "viewport_capture_inspect",

@@ -119,6 +119,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "scene_persistence_inspect",
     "scene_save",
     "behavior_runtime_inspect",
+    "editor_profiler_inspect",
     "behavior_runtime_state",
     "behavior_runtime_reset",
     "behavior_runtime_play",

@@ -247,6 +247,26 @@ impl Recorder {
             .unwrap_or_else(|| self.frames.len().saturating_sub(1))
     }
 
+    /// The GPU status shown beside this frame's track value.
+    pub fn gpu_state_label(&self, frame: &Frame) -> &'static str {
+        match frame.render.gpu {
+            Gpu::NoScene => "No Scene Callback",
+            Gpu::Unsupported => "Unavailable",
+            Gpu::Busy => "Readback Busy",
+            Gpu::Failed => "Readback Failed",
+            Gpu::Pending
+                if self
+                    .gpu_pending
+                    .as_ref()
+                    .is_some_and(|(id, _)| *id == frame.id) =>
+            {
+                "Pending"
+            }
+            Gpu::Pending => "Unresolved at Pause",
+            Gpu::MeasuredUs(_) => "Measured",
+        }
+    }
+
     /// One row per track over the recorded frames. Click or drag to select a
     /// frame; Left and Right step, End follows the latest. Needs a frame.
     pub fn chart(&mut self, ui: &mut egui::Ui, tracks: &[Track]) {
@@ -341,13 +361,7 @@ impl Recorder {
             painter.vline(cursor, track.y_range(), cursor_stroke);
             let value = match read(frame) {
                 Some(value) => format!("{value:.2}"),
-                None if *label == "GPU Scene" => gpu_label(
-                    frame.render.gpu,
-                    self.gpu_pending
-                        .as_ref()
-                        .is_some_and(|(id, _)| *id == frame.id),
-                )
-                .to_owned(),
+                None if *label == "GPU Scene" => self.gpu_state_label(frame).to_owned(),
                 None => "Unavailable".to_owned(),
             };
             let response = ui.put(
@@ -402,18 +416,6 @@ fn draw_line(painter: &egui::Painter, line: &mut Vec<egui::Pos2>, color: egui::C
                 egui::Stroke::new(1.5, color),
             ));
         }
-    }
-}
-
-fn gpu_label(gpu: Gpu, waiting: bool) -> &'static str {
-    match gpu {
-        Gpu::NoScene => "No Scene Callback",
-        Gpu::Unsupported => "Unavailable",
-        Gpu::Busy => "Readback Busy",
-        Gpu::Failed => "Readback Failed",
-        Gpu::Pending if waiting => "Pending",
-        Gpu::Pending => "Unresolved at Pause",
-        Gpu::MeasuredUs(_) => unreachable!("measured GPU durations have a track value"),
     }
 }
 
