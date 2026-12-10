@@ -31,6 +31,9 @@ pub(super) struct TransformTool {
     gesture: Option<Gesture>,
     pub(super) surface_armed: bool,
     surface_drag: Option<SurfaceDrag>,
+    /// Tools → Snap Vertex to Vertex is armed.
+    pub(super) vertex_armed: bool,
+    vertex: vertex_snap::VertexState,
     gizmo: Gizmo,
     pointer_release: PointerRelease,
 }
@@ -51,6 +54,8 @@ impl Default for TransformTool {
             gesture: None,
             surface_armed: false,
             surface_drag: None,
+            vertex_armed: false,
+            vertex: Default::default(),
             gizmo: Gizmo::default(),
             pointer_release: PointerRelease::Idle,
         }
@@ -215,16 +220,31 @@ impl TransformTool {
         self.target_dirty = true;
     }
 
+    /// Disarm Snap Selection to Surface and Snap Vertex to Vertex, ending
+    /// a snap drag without changing the scene.
     pub(super) fn cancel_surface(&mut self) {
+        let dragging = self.surface_drag.is_some() || self.vertex.drag.is_some();
         self.surface_armed = false;
-        if self.surface_drag.is_some() {
+        self.vertex_armed = false;
+        self.vertex = Default::default();
+        if dragging {
             self.cancel();
         }
+    }
+
+    pub(super) fn snap_armed(&self) -> bool {
+        self.surface_armed || self.vertex_armed
     }
 
     pub fn cancel(&mut self) {
         self.surface_armed = false;
         self.surface_drag = None;
+        // An idle armed vertex mode survives an unfocused frame or a scene
+        // refresh; a vertex drag ends and disarms it.
+        if self.vertex.drag.is_some() {
+            self.vertex_armed = false;
+            self.vertex = Default::default();
+        }
         if self.gesture.take().is_some() {
             self.pointer_release = PointerRelease::Pending;
             self.gizmo = Gizmo::default();
@@ -571,6 +591,21 @@ impl ComponentWorkspace {
         })
     }
 
+    fn refresh_transform_target(&mut self) {
+        if self.transform_tool.target_dirty && self.transform_tool.gesture.is_none() {
+            self.transform_tool.target_dirty = false;
+            match self.transform_target() {
+                Ok(target) => {
+                    self.transform_tool.target = target;
+                    if self.error.as_deref() == Some(Text::ComponentTransformHidden.plain()) {
+                        self.error = None;
+                    }
+                }
+                Err(error) => self.error = Some(error.plain().into()),
+            }
+        }
+    }
+
     fn begin_transform(&self, cursor_start: egui::Pos2) -> Option<Gesture> {
         let target = self.transform_tool.target.as_ref()?;
         let objects = &self.session.scene().objects;
@@ -823,7 +858,7 @@ impl ComponentWorkspace {
         blocked: bool,
         frame: Option<&crate::behavior_worker::Frame>,
     ) -> bool {
-        if self.transform_tool.surface_drag.is_some() {
+        if self.transform_tool.surface_drag.is_some() || self.transform_tool.vertex.drag.is_some() {
             return false;
         }
         let inactive = !self.transform_tool.enabled || self.preview.is_err();
@@ -851,18 +886,7 @@ impl ComponentWorkspace {
         if inactive {
             return suppressed;
         }
-        if self.transform_tool.target_dirty && self.transform_tool.gesture.is_none() {
-            self.transform_tool.target_dirty = false;
-            match self.transform_target() {
-                Ok(target) => {
-                    self.transform_tool.target = target;
-                    if self.error.as_deref() == Some(Text::ComponentTransformHidden.plain()) {
-                        self.error = None;
-                    }
-                }
-                Err(error) => self.error = Some(error.plain().into()),
-            }
-        }
+        self.refresh_transform_target();
         let owned_before = self.transform_tool.active();
         if owned_before
             && (blocked
@@ -2054,3 +2078,6 @@ mod tests {
 #[cfg(test)]
 #[path = "component_transform_record_tests.rs"]
 mod record_tests;
+
+#[path = "component_vertex_snap.rs"]
+mod vertex_snap;

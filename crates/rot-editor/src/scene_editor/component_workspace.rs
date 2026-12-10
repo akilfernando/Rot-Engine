@@ -3581,6 +3581,7 @@ impl ComponentWorkspace {
                 if self.transform_tool.surface_armed {
                     self.transform_tool.cancel_surface();
                 } else if self.can_snap_to_surface() {
+                    self.transform_tool.cancel_surface();
                     self.tile_tool.exit();
                     self.foliage_tool.exit();
                     #[cfg(target_os = "linux")]
@@ -3589,6 +3590,22 @@ impl ComponentWorkspace {
                     self.transform_tool.enabled = true;
                     self.transform_tool.tool = Tool::Translate;
                     self.transform_tool.surface_armed = true;
+                }
+                return Handled::Done;
+            }
+            Action::SnapVertexToVertex => {
+                if self.transform_tool.vertex_armed {
+                    self.transform_tool.cancel_surface();
+                } else if self.can_snap_to_surface() {
+                    self.transform_tool.cancel_surface();
+                    self.tile_tool.exit();
+                    self.foliage_tool.exit();
+                    #[cfg(target_os = "linux")]
+                    self.terrain_tool.exit();
+                    self.collider_tool.exit();
+                    self.transform_tool.enabled = true;
+                    self.transform_tool.tool = Tool::Translate;
+                    self.transform_tool.vertex_armed = true;
                 }
                 return Handled::Done;
             }
@@ -4420,7 +4437,7 @@ impl ComponentWorkspace {
         }
         self.viewport_aspect = rect.is_positive().then(|| rect.width() / rect.height());
         surface.input_owned = self.viewport_edit_active()
-            || self.transform_tool.surface_armed
+            || (self.transform_tool.surface_armed || self.transform_tool.vertex_owns_press())
                 && ui.input(|input| {
                     input.pointer.primary_down()
                         && viewport_transform::surface_primary_is_plain(input)
@@ -4635,15 +4652,12 @@ impl ComponentWorkspace {
         } else {
             (false, false)
         };
-        let moving =
-            colliding || self.draw_transform_tool(ui, &interaction, edit_blocked, frame.as_ref());
-        let moving = moving
-            || (editing
-                && self.draw_surface_snap(
-                    ui,
-                    &interaction,
-                    edit_blocked || self.surface_edit_pending() || self.ai_transition_pending(),
-                ));
+        let snap_blocked =
+            edit_blocked || self.surface_edit_pending() || self.ai_transition_pending();
+        let moving = colliding
+            || (editing && self.draw_vertex_snap(ui, &interaction, snap_blocked))
+            || self.draw_transform_tool(ui, &interaction, edit_blocked, frame.as_ref());
+        let moving = moving || (editing && self.draw_surface_snap(ui, &interaction, snap_blocked));
         #[cfg(target_os = "linux")]
         let sculpting = !moving && self.draw_terrain_tool(ui, &interaction, edit_blocked);
         #[cfg(not(target_os = "linux"))]
@@ -4747,7 +4761,7 @@ impl ComponentWorkspace {
             })
             .response
             .on_hover_text(Text::ComponentTransformPivotHint.plain());
-        let mut snap_surface = false;
+        let mut snap_surface = None;
         let can_snap = self.can_snap_to_surface();
         egui::ComboBox::from_id_salt("component_move_snap")
             .width(64.0)
@@ -4794,15 +4808,14 @@ impl ComponentWorkspace {
                     });
                 }
                 ui.separator();
-                snap_surface = action_menu_item(
-                    ui,
-                    &self.workspace,
-                    Action::SnapSelectionToSurface,
-                    can_snap,
-                );
+                for action in [Action::SnapSelectionToSurface, Action::SnapVertexToVertex] {
+                    if action_menu_item(ui, &self.workspace, action, can_snap) {
+                        snap_surface = Some(action);
+                    }
+                }
             });
-        if snap_surface {
-            self.command_from_ui(&ui.ctx().clone(), Action::SnapSelectionToSurface);
+        if let Some(action) = snap_surface {
+            self.command_from_ui(&ui.ctx().clone(), action);
         }
         if (local, pivot) != (self.transform_tool.local, self.transform_tool.pivot) {
             self.transform_tool.invalidate_target();
@@ -5442,6 +5455,9 @@ impl ComponentWorkspace {
         if interrupted || self.runtime.in_play_mode() || escape_pressed {
             self.transform_tool.cancel();
         }
+        if blocked || asset_dialog || self.runtime.in_play_mode() || escape_pressed {
+            self.transform_tool.cancel_surface();
+        }
         if interrupted || (self.runtime.in_play_mode() && !self.edit_scene_during_play) {
             if let Some(scrub) = self.inspector_scrub.take() {
                 self.rebuild_draft();
@@ -5562,6 +5578,7 @@ impl ComponentWorkspace {
                             | Action::SaveAsPrefab
                             | Action::CreateRagdoll
                             | Action::SnapSelectionToSurface
+                            | Action::SnapVertexToVertex
                             | Action::SculptTerrain
                             | Action::CreateFoliage
                             | Action::PaintFoliage
@@ -5641,7 +5658,10 @@ impl ComponentWorkspace {
                 |action| {
                     !blocked
                         && self.prefab_stage_allows(action)
-                        && (action != Action::SnapSelectionToSurface || self.can_snap_to_surface())
+                        && (!matches!(
+                            action,
+                            Action::SnapSelectionToSurface | Action::SnapVertexToVertex
+                        ) || self.can_snap_to_surface())
                         && (action != Action::SculptTerrain || self.sculpt_terrain_available())
                         && (action != Action::CreateFoliage || self.can_create_foliage())
                         && (action != Action::PaintFoliage || self.can_paint_foliage())

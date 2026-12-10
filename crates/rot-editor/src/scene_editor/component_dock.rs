@@ -903,7 +903,7 @@ impl ComponentWorkspace {
                 rot_render::ViewKey::MaterialPreview => true,
             });
         }
-        if self.transform_tool.surface_armed && !self.pane_active(Pane::Scene) {
+        if self.transform_tool.snap_armed() && !self.pane_active(Pane::Scene) {
             self.transform_tool.cancel_surface();
             ui.ctx().request_repaint();
         }
