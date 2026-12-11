@@ -236,6 +236,16 @@ external adapter lost its old document connection and required fresh
 approval. Cancel preserved unsaved work, and a target changed after
 review was refused. [Saved scene handoff](https://github.com/akilfernando/Rot-Engine/pull/106)
 
+
+In a disposable Button Counter project, a once-approved Windows adapter
+asked to open `tally.scene.json`. Dismiss, origin disconnect, dirty
+Cancel and replacement of the target with the same bytes kept Counter
+open. A new request opened Tally. The old binding lost access and the
+adapter read Tally after fresh Allow Once. Both scene files kept their
+original bytes. Hosted Windows used SwiftShader and app-scoped input.
+The Windows picker and file identity tests and two isolated Linux
+window sizes passed. [Windows saved-scene handoff](https://github.com/akilfernando/Rot-Engine/pull/193)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
