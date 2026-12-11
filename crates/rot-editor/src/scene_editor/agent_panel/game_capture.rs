@@ -188,7 +188,8 @@ impl CaptureView {
             return false;
         };
         let viewport = ctx.content_rect().size();
-        let bounds = (viewport - egui::vec2(40.0, 104.0))
+        // Leave room for the heading, caption, Close button and a margin around the dialog.
+        let bounds = (viewport - egui::vec2(40.0, 128.0))
             .max(egui::Vec2::splat(1.0))
             .min(egui::vec2(720.0, 540.0));
         let modal = egui::Modal::new(egui::Id::unique(("agent_capture_modal", capture.id)))

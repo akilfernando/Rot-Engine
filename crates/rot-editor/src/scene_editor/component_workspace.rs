@@ -5533,12 +5533,12 @@ impl ComponentWorkspace {
             self.runtime.input_escape(&ctx);
             #[cfg(any(target_os = "linux", windows))]
             self.agent_panel.show_model_dialog(&ctx, false);
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             self.agent_panel.finish_dock_pass();
             return self.show_project_switch(ui);
         }
         let guides_open = self.show_authoring_guides(&ctx);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let agent_modal_open = {
             let capture_requested = self.agent_panel.capture_dialog_open();
             let displayed = (capture_requested || self.agent_panel.model_dialog_open())
@@ -5550,12 +5550,6 @@ impl ComponentWorkspace {
             self.agent_panel
                 .show_model_dialog(&ctx, displayed && !guides_open && !capture_open)
                 || capture_open
-        };
-        #[cfg(windows)]
-        let agent_modal_open = {
-            let displayed =
-                self.agent_panel.model_dialog_open() && self.agent_dock_displayed() && !guides_open;
-            self.agent_panel.show_model_dialog(&ctx, displayed)
         };
         #[cfg(not(any(target_os = "linux", windows)))]
         let agent_modal_open = false;

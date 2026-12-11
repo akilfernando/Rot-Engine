@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "linux")]
 mod conversation;
-#[cfg(target_os = "linux")]
 mod game_capture;
 mod model;
 pub(in crate::scene_editor) mod process;
@@ -22,7 +21,6 @@ pub(super) mod selection;
 pub(in crate::scene_editor) use conversation::{ConversationAction, SavedSceneKey};
 #[cfg(target_os = "linux")]
 use conversation::{ConversationState, SavedConversation};
-#[cfg(target_os = "linux")]
 use game_capture::{CaptureView, GameCapture};
 use model::ModelDraft;
 use process::Running;
@@ -330,7 +328,6 @@ struct Turn {
     prompt: String,
     reply: String,
     outcome: Option<Outcome>,
-    #[cfg(target_os = "linux")]
     game_capture: Option<GameCapture>,
 }
 
@@ -368,7 +365,6 @@ pub(in crate::scene_editor) struct AgentPanel {
     #[cfg(target_os = "linux")]
     conversation_state: ConversationState,
     reset_composer: bool,
-    #[cfg(target_os = "linux")]
     capture_view: CaptureView,
 }
 
@@ -394,7 +390,6 @@ impl Default for AgentPanel {
             #[cfg(target_os = "linux")]
             conversation_state: ConversationState::default(),
             reset_composer: true,
-            #[cfg(target_os = "linux")]
             capture_view: CaptureView::default(),
         }
     }
@@ -472,7 +467,6 @@ impl AgentPanel {
         asset.filter(|asset| asset.matches_key(key))
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::scene_editor) fn record_game_capture(
         &mut self,
         app: &str,
@@ -487,17 +481,14 @@ impl AgentPanel {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn finish_dock_pass(&mut self) {
         self.capture_view.finish_pass();
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn capture_dialog_open(&self) -> bool {
         self.capture_view.is_open()
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn show_capture_dialog(&mut self, ctx: &egui::Context, available: bool) -> bool {
         let capture = if available {
             self.recent
@@ -523,7 +514,6 @@ impl AgentPanel {
             prompt: self.draft.trim().to_owned(),
             reply: String::new(),
             outcome: None,
-            #[cfg(target_os = "linux")]
             game_capture: None,
         };
         let running = Running::start(config, ctx)?;
@@ -594,15 +584,12 @@ impl AgentPanel {
     }
 
     fn settle(&mut self, mut turn: Turn, outcome: Outcome) {
-        #[cfg(target_os = "linux")]
-        {
-            if !matches!(outcome, Outcome::Complete(_)) {
-                turn.game_capture = None;
-            }
-            if turn.game_capture.is_some() {
-                for earlier in &mut self.recent {
-                    earlier.game_capture = None;
-                }
+        if !matches!(outcome, Outcome::Complete(_)) {
+            turn.game_capture = None;
+        }
+        if turn.game_capture.is_some() {
+            for earlier in &mut self.recent {
+                earlier.game_capture = None;
             }
         }
         turn.outcome = Some(outcome);
@@ -893,7 +880,6 @@ impl AgentPanel {
         // Leave room for the composer and its action even when the dock is short.
         let transcript_height =
             (ui.available_height() - composer_height - ui.spacing().item_spacing.y).max(0.0);
-        #[cfg(target_os = "linux")]
         let thumbnail_height = (transcript_height * 0.55).clamp(12.0, 56.0);
         egui::ScrollArea::vertical()
             .id_salt("agent_transcript")
@@ -918,7 +904,6 @@ impl AgentPanel {
                 }
                 for turn in self.recent.iter().rev() {
                     show_turn(ui, turn);
-                    #[cfg(target_os = "linux")]
                     if let Some(capture) = &turn.game_capture {
                         self.capture_view.thumbnail(ui, capture, thumbnail_height);
                     }
