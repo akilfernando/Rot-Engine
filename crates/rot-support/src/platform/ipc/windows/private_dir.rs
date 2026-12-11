@@ -1,7 +1,8 @@
 use super::{current_user_sid, permission_denied};
+use crate::platform::open_files::{create_directory, create_lock_file};
 use std::{
     ffi::OsStr,
-    fs::{self, File, OpenOptions},
+    fs::{self, File, OpenOptions, TryLockError},
     io::{self, Read, Write},
     os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::{Component, Path, PathBuf, Prefix},
@@ -69,23 +70,20 @@ impl PrivateDir {
         .map_err(|error| acl_context(&path, error))?;
         path.push(name);
 
-        let created = if create {
-            match fs::create_dir(&path) {
-                Ok(()) => true,
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => false,
-                Err(error) => return Err(error),
+        let dir = match directory_handle(&path, READ_CONTROL) {
+            Err(error) if create && error.kind() == io::ErrorKind::NotFound => {
+                // Install the ACL at creation so concurrent openers never see
+                // the managed directory with inherited permissions.
+                let acl = private_descriptor(&user_sid, true)?;
+                match create_directory(&path, &acl) {
+                    Ok(()) => (),
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
+                    Err(error) => return Err(error),
+                }
+                directory_handle(&path, READ_CONTROL)?
             }
-        } else {
-            false
+            opened => opened?,
         };
-
-        let mut dir = directory_handle(
-            &path,
-            READ_CONTROL | if created { WRITE_DAC | WRITE_OWNER } else { 0 },
-        )?;
-        if created {
-            protect(&mut dir, &user_sid, true)?;
-        }
         check_acl(&dir, &user_sid, true).map_err(|error| acl_context(&path, error))?;
         pins.push(dir);
         Ok(Self {
@@ -93,6 +91,34 @@ impl PrivateDir {
             user_sid,
             _pins: pins,
         })
+    }
+
+    /// Claim an empty private file without waiting. The file persists after the
+    /// returned handle closes so concurrent callers always lock the same leaf.
+    pub fn try_empty_lock(&self, name: &str) -> io::Result<Option<File>> {
+        check_name(name)?;
+        let path = self.path.join(name);
+        let open = || no_delete_options().read(true).write(true).open(&path);
+        let file = match open() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let acl = private_descriptor(&self.user_sid, false)?;
+                match create_lock_file(&path, &acl) {
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => open()?,
+                    result => result?,
+                }
+            }
+            result => result?,
+        };
+        check_type(&file, false)?;
+        check_acl(&file, &self.user_sid, true).map_err(|error| acl_context(&path, error))?;
+        if file.metadata()?.len() != 0 {
+            return Err(permission_denied("Windows IPC lock file must be empty"));
+        }
+        match file.try_lock() {
+            Ok(()) => Ok(Some(file)),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(error)) => Err(error),
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -120,7 +146,8 @@ impl PrivateDir {
             .create_new(true)
             .open(self.path.join(name))?;
         check_type(&file, false)?;
-        protect(&mut file, &self.user_sid, false)?;
+        let acl = private_descriptor(&self.user_sid, false)?;
+        set_acl(&mut file, &acl)?;
         check_acl(&file, &self.user_sid, true)
             .map_err(|error| acl_context(&self.path.join(name), error))?;
         Ok(file)
@@ -320,11 +347,9 @@ fn check_name(name: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn protect(file: &mut File, user: &str, directory: bool) -> io::Result<()> {
+fn private_descriptor(user: &str, directory: bool) -> io::Result<LocalBox<SecurityDescriptor>> {
     let flags = if directory { "OICI" } else { "" };
-    let descriptor: LocalBox<SecurityDescriptor> =
-        format!("O:{user}D:P(A;{flags};FA;;;{user})").parse()?;
-    set_acl(file, &descriptor)
+    format!("O:{user}D:P(A;{flags};FA;;;{user})").parse()
 }
 
 fn set_acl(file: &mut File, descriptor: &SecurityDescriptor) -> io::Result<()> {
@@ -399,6 +424,86 @@ fn check_acl(file: &File, user: &str, private: bool) -> io::Result<()> {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    const REQUEST_LOCK: &str = "new-project-request.lock";
+
+    #[test]
+    fn windows_empty_lock_handles_concurrent_first_use_until_release() {
+        use std::{sync::Barrier, thread};
+
+        let location = tempfile::Builder::new()
+            .prefix("rot-request-lock-")
+            .tempdir_in(std::env::var_os("LOCALAPPDATA").unwrap())
+            .unwrap();
+        let arrive = Barrier::new(2);
+        let checked = Barrier::new(2);
+        let results = thread::scope(|scope| {
+            let contender = || {
+                arrive.wait();
+                let result = PrivateDir::open_under(location.path(), "managed", true)
+                    .and_then(|directory| directory.try_empty_lock(REQUEST_LOCK));
+                // Keep whichever handle won open until both attempts finish.
+                checked.wait();
+                result
+            };
+            let first = scope.spawn(contender);
+            let second = scope.spawn(contender);
+            [
+                first.join().unwrap().unwrap(),
+                second.join().unwrap().unwrap(),
+            ]
+        });
+        let [first, second] = results;
+        assert_ne!(first.is_some(), second.is_some());
+        let holder = first.or(second).unwrap();
+        let identity = FileStamp::from_handle(&holder).unwrap();
+        let directory = PrivateDir::open_under(location.path(), "managed", false).unwrap();
+        assert!(directory.try_empty_lock(REQUEST_LOCK).unwrap().is_none());
+        assert!(fs::remove_file(directory.path().join(REQUEST_LOCK)).is_err());
+
+        holder.unlock().unwrap();
+        drop(holder);
+        let next = directory.try_empty_lock(REQUEST_LOCK).unwrap().unwrap();
+        assert!(identity.matches(&next).unwrap());
+        assert_eq!(next.metadata().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn windows_empty_lock_rejects_unsafe_storage_without_changes() {
+        let location = tempfile::Builder::new()
+            .prefix("rot-request-lock-")
+            .tempdir_in(std::env::var_os("LOCALAPPDATA").unwrap())
+            .unwrap();
+        let directory = PrivateDir::open_under(location.path(), "managed", true).unwrap();
+        let leaf = location.path().join("managed").join(REQUEST_LOCK);
+        let outside = location.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("keep.txt"), b"existing outside").unwrap();
+        let junction = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&leaf)
+            .arg(&outside)
+            .output()
+            .unwrap();
+        assert!(junction.status.success(), "{junction:?}");
+        assert!(directory.try_empty_lock(REQUEST_LOCK).is_err());
+        assert_eq!(
+            fs::read(leaf.join("keep.txt")).unwrap(),
+            b"existing outside"
+        );
+        fs::remove_dir(&leaf).unwrap();
+
+        File::create(&leaf).unwrap();
+        assert!(directory.try_empty_lock(REQUEST_LOCK).is_err());
+        assert_eq!(fs::metadata(&leaf).unwrap().len(), 0);
+        fs::remove_file(&leaf).unwrap();
+
+        let mut existing = directory.create_file(REQUEST_LOCK).unwrap();
+        existing.write_all(b"existing lock contents").unwrap();
+        drop(existing);
+        assert!(directory.try_empty_lock(REQUEST_LOCK).is_err());
+        assert_eq!(fs::read(&leaf).unwrap(), b"existing lock contents");
+    }
 
     #[test]
     fn windows_publication_preserves_existing_and_rejects_stale_files() {
