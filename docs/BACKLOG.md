@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-WINDOWS-WORKER](briefs/P5B-AGENT-WINDOWS-WORKER.md) | Run and stop the Windows Agent provider process tree | in progress — Sol, 2026-12-11 |
 
 ### Authoring guidance rollout
 
