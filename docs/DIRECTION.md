@@ -352,6 +352,16 @@ reparse parent and cancellation. The app-scoped smoke used SwiftShader
 on hosted Windows and ran separately on Linux.
 [Guarded Windows graph replacement](https://github.com/akilfernando/Rot-Engine/pull/189)
 
+In Windows AI Connection, a once-approved adapter offered Button
+Counter's exact three-to-four press diff. Discard and confirmed
+disconnect preserved the graph. A newer manual wording edit survived
+the stale Apply. With fresh approval, the creator applied the new
+threshold and Rot imported it under the same asset ID. In stepped
+Play the door stayed shut after three presses and rose 2.5 units
+after four. The scene and sidecar stayed byte-identical. The hosted
+SwiftShader smoke and separate Linux trial used app-scoped input.
+[Reviewed Windows Visual Script edits](https://github.com/akilfernando/Rot-Engine/pull/190)
+
 In a fresh Basic 3D project, docked Codex created and attached Space Step,
 bound Space to Step Right and saved the scene. Its attempt to test the key
 through Rot returned an input refusal. A separate editor trial opened the

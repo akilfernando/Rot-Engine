@@ -32,8 +32,8 @@ Codex or Claude Code in scenes and prefabs. Attach objects, assets or Lua faults
 Connect, pick models, approve turns and save chats. Scene and Undo name the app.
 Approved apps start Play, read Profiler frames and reverb, and capture
 stopped or paused Game and Canvas menus. Agent can show those captures.
-On Linux, apps can create Lua starters and propose Lua or Visual Script
-changes for review in AI Connection.
+Linux apps create Lua starters and propose Lua edits. AI Connection
+reviews Visual Script on Linux and Windows.
 Approved apps list saved scenes and Build order and read asset, prefab or material IDs.
 Apps offer exact reveals in AI Connection on Linux and Windows.
 On Linux, apps check or request Build and open New Project for creator review.
