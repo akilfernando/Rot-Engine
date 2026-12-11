@@ -590,7 +590,7 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
                         Some(crate::console::Request::OpenSource(location)) => {
                             editor.open_console_source(location);
                         }
-                        #[cfg(target_os = "linux")]
+                        #[cfg(any(target_os = "linux", windows))]
                         Some(crate::console::Request::DraftInAgent(fault)) if !env.blocked => {
                             editor.draft_from_console_fault(fault);
                             ui.ctx().request_repaint();

@@ -1384,16 +1384,26 @@ impl ComponentWorkspace {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn agent_script_fault_current(&self, fault: &crate::console::ScriptFault) -> bool {
+        let source = fault.source.observe(self.assets.as_ref());
         self.prefab_stage.is_none()
             && self.document_epoch == fault.document_epoch
             && self.session.scene().id == fault.scene_id
-            && fault.source.observe(self.assets.as_ref()).status
-                == super::script_assets::SourceStatus::Ready
+            && source.status == super::script_assets::SourceStatus::Ready
+            && source.current_source == Some(fault.source.source.as_str())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn verify_agent_script_fault(&self, fault: &crate::console::ScriptFault) -> bool {
+        self.agent_script_fault_current(fault)
+            && self
+                .assets
+                .as_ref()
+                .is_some_and(|assets| assets.verify_script(&fault.source.asset_id).is_ok())
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn draft_from_console_fault(&mut self, fault: crate::console::ScriptFault) {
         if self.authored_edit_pending() {
             return;
@@ -1402,6 +1412,7 @@ impl ComponentWorkspace {
             self.error = Some(Text::AgentFaultChanged.plain().into());
             return;
         }
+        #[cfg(target_os = "linux")]
         self.observe_agent_conversation();
         if !self.agent_panel.attach_script_fault(fault) {
             self.error = Some(Text::AgentPanelAlreadyRunning.plain().into());
@@ -1469,20 +1480,13 @@ impl ComponentWorkspace {
             SendAvailability::Setup(SetupRoute::Preferences)
         } else if !listening {
             SendAvailability::Setup(SetupRoute::Connection)
+        } else if self
+            .agent_panel
+            .attached_script_fault()
+            .is_some_and(|fault| !self.agent_script_fault_current(fault))
+        {
+            SendAvailability::StaleFault
         } else {
-            #[cfg(target_os = "linux")]
-            {
-                if self
-                    .agent_panel
-                    .attached_script_fault()
-                    .is_some_and(|fault| !self.agent_script_fault_current(fault))
-                {
-                    SendAvailability::StaleFault
-                } else {
-                    SendAvailability::Ready
-                }
-            }
-            #[cfg(windows)]
             SendAvailability::Ready
         };
         #[cfg(target_os = "linux")]

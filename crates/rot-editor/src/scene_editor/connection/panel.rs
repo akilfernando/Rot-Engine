@@ -1,6 +1,5 @@
 //! Route editor-hosted turns through the same named approval and request queue.
 use super::*;
-#[cfg(target_os = "linux")]
 use crate::console::ScriptFault;
 #[cfg(target_os = "linux")]
 use crate::scene_editor::agent_panel::AssetAttachment;
@@ -40,7 +39,6 @@ impl Host {
                 prompt,
                 #[cfg(target_os = "linux")]
                 asset,
-                #[cfg(target_os = "linux")]
                 fault,
                 model,
             }) if component.agent_panel_visible() => {
@@ -50,7 +48,6 @@ impl Host {
                     prompt,
                     #[cfg(target_os = "linux")]
                     asset.as_ref(),
-                    #[cfg(target_os = "linux")]
                     fault.as_deref(),
                     model,
                 ) {
@@ -103,7 +100,7 @@ impl Host {
         provider: Provider,
         prompt: String,
         #[cfg(target_os = "linux")] asset: Option<&AssetAttachment>,
-        #[cfg(target_os = "linux")] fault: Option<&ScriptFault>,
+        fault: Option<&ScriptFault>,
         model: Option<String>,
     ) -> Result<(), String> {
         let component = self.editor.component.as_ref().unwrap();
@@ -130,9 +127,8 @@ impl Host {
         {
             return Err(Text::AgentAssetChanged.plain().into());
         }
-        #[cfg(target_os = "linux")]
         if component.agent_panel.attached_script_fault() != fault
-            || fault.is_some_and(|fault| !component.agent_script_fault_current(fault))
+            || fault.is_some_and(|fault| !component.verify_agent_script_fault(fault))
         {
             return Err(Text::AgentFaultChanged.plain().into());
         }
@@ -288,8 +284,9 @@ mod tests {
         let (path, scene, _) = component.ai_document();
         let root = path.parent().unwrap();
         let source = "Assets/Walk.lua";
+        let source_path = root.join(source);
         std::fs::create_dir_all(root.join("Assets")).unwrap();
-        std::fs::write(root.join(source), "return {}\n").unwrap();
+        std::fs::write(&source_path, "return {}\n").unwrap();
         let mut store = AssetStore::open(root).unwrap();
         store.import("walk", source).unwrap();
         let fault = ScriptFault {
@@ -319,6 +316,15 @@ mod tests {
             send(&mut host, Some(&fault)),
             Err("Install Codex and sign in first.".into())
         );
+
+        std::fs::write(&source_path, "return { changed = true }\n").unwrap();
+        let component = host.editor.component.as_ref().unwrap();
+        assert!(component.agent_script_fault_current(&fault));
+        assert_eq!(
+            send(&mut host, Some(&fault)),
+            Err(Text::AgentFaultChanged.plain().into())
+        );
+        std::fs::write(&source_path, "return {}\n").unwrap();
 
         let component = host.editor.component.as_mut().unwrap();
         component.document_epoch += 1;

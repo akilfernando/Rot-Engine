@@ -185,7 +185,7 @@ impl Default for Console {
 pub enum Request {
     /// Open a script in the configured code editor at this line.
     OpenSource(Location),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     DraftInAgent(ScriptFault),
 }
 
@@ -512,7 +512,7 @@ impl Console {
                             {
                                 request = Some(Request::OpenSource(location.clone()));
                             }
-                            #[cfg(target_os = "linux")]
+                            #[cfg(any(target_os = "linux", windows))]
                             if let Some(fault) = &entry.fault {
                                 let draft =
                                     crate::ui_kit::button(ui, Text::ConsoleDraftInAgent.plain());

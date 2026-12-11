@@ -14,6 +14,7 @@ from statistics import median
 import subprocess
 import tempfile
 import time
+from unicodedata import category
 
 import agent_provider_fixture as agent_fixture
 from mcp_smoke import Adapter
@@ -1311,6 +1312,153 @@ def exercise_agent_build(editor, verifier, provider_directory, sample):
           "relocated two-tick Counter run.", flush=True)
 
 
+def seed_agent_fault(fixture):
+    source = fixture / agent_fixture.FAULT_SOURCE
+    original = source.read_bytes()
+    callback = b"        -- The Tally scene has no Press action."
+    assert original.count(callback) == 1
+    line = original[:original.index(callback)].count(b"\n") + 1
+    # Let Play accept the authored frame, then fault on its first update.
+    statement = f'        error("{agent_fixture.FAULT_MARKER}: " .. string.rep("x", 650))'
+    changed = original.replace(callback, statement.encode("ascii") + b"\n" + callback)
+    source.write_bytes(changed)
+    sidecar = json.loads(source.with_suffix(".lua.rotmeta").read_text(encoding="utf-8"))
+    return {
+        "line": line,
+        "source": {"source": agent_fixture.FAULT_SOURCE, "asset_id": sidecar["id"],
+                   "accepted_hash": sha256(changed).hexdigest()},
+    }
+
+
+def exercise_agent_fault(editor, provider_directory, fixture, fault):
+    prompt = agent_fixture.FAULT_PROMPT
+    marker = agent_fixture.FAULT_MARKER
+    location = f"{agent_fixture.FAULT_SOURCE}:{fault['line']}"
+    caption = f"Lua fault · {location}"
+    remove = "Remove Lua Fault"
+    launches = provider_directory / "launches.txt"
+    approval_prompt = "Allow Codex in Agent to edit this project?"
+
+    def no_turn():
+        assert not launches.exists(), "Draft in Agent launched a provider before Send"
+        assert approval_prompt not in editor.labels() and "Allow Once" not in editor.labels()
+
+    def read_draft():
+        field, _, _, _, _ = wait_until(lambda: agent_composer(editor))
+        return dict(editor.tree()[2][0])[field][-1].get("value", "")
+
+    def select_fault():
+        if "Clear on Play" not in editor.labels():
+            x0, y0, x1, y1 = wait_until(lambda: next(
+                (bounds for _, role, label, bounds, _ in editor.nodes()
+                 if role == "button" and bounds and
+                 (label == "Console" or label.startswith("Console ("))), None))
+            # An error can change the tab label between finding it and clicking it.
+            point = f"{(x0 + x1) / 2},{(y0 + y1) / 2}"
+            editor.pointer("down", point)
+            editor.pointer("up", point)
+            editor.wait_for("Clear on Play")
+        row = wait_until(lambda: next(
+            (label for _, role, label, bounds, _ in editor.nodes()
+             if role == "button" and bounds and "[Script]" in label and marker in label), None),
+            seconds=30,
+        )
+        editor.click(row)
+        editor.wait_for(location)
+        editor.wait_for("Draft in Agent")
+
+    def draft_fault():
+        editor.click("Draft in Agent")
+        editor.wait_for(caption)
+        editor.wait_for(remove)
+
+    editor.call({"Resize": {"width": 1280, "height": 800}})
+    agent_composer(editor) or open_agent(editor)
+    set_agent_draft(editor, "Keep these existing words.")
+    editor.click("Play")
+    select_fault()
+    editor.shot("agent-fault-selected-console")
+    message = wait_until(lambda: next(
+        (label for _, role, label, _, _ in editor.nodes()
+         if role == "multilineTextInput" and marker in label), None))
+    assert location in message and len(message) > 512, message
+    # The Console caps the reference at 512 characters, including the ellipsis.
+    fault["message"] = "".join(char for char in message[:511] + "…"
+                               if category(char) != "Cc" or char in "\n\t")
+    (provider_directory / "expected-fault.json").write_text(
+        json.dumps(fault, ensure_ascii=True), encoding="utf-8")
+    draft_fault()
+    assert read_draft() == "Keep these existing words."
+    no_turn()
+    editor.shot("agent-fault-attached-draft")
+    set_agent_draft(editor, prompt)
+    editor.click(remove)
+    wait_until(lambda: caption not in editor.labels())
+    assert read_draft() == prompt
+    no_turn()
+    editor.shot("agent-fault-removed-draft")
+
+    select_fault()
+    draft_fault()
+    assert read_draft() == prompt
+    no_turn()
+    editor.click("Send")
+    editor.wait_for(approval_prompt, seconds=25)
+    editor.wait_for("Allow Once")
+    assert "Allow Always" not in editor.labels()
+    assert agent_fixture.FAULT_REPLY not in editor.labels()
+    editor.shot("agent-fault-allow-once")
+    time.sleep(.75)
+    editor.click("Allow Once")
+    editor.wait_for(agent_fixture.FAULT_REPLY, seconds=25)
+    editor.wait_for("Send")
+    assert launches.read_text(encoding="utf-8").splitlines() == ["started"]
+    editor.shot("agent-fault-readback")
+
+    select_fault()
+    draft_fault()
+    set_agent_draft(editor, "Keep this in Counter.")
+    source = fixture / agent_fixture.FAULT_SOURCE
+    captured_bytes = source.read_bytes()
+    stale = "The attached Lua fault is out of date. Remove it or attach a current fault."
+    try:
+        source.write_bytes(captured_bytes + b"\n-- Changed after the Console fault.\n")
+        editor.wait_for(stale, seconds=25)
+        editor.click("Send")
+        editor.wait_for(stale)
+        assert read_draft() == "Keep this in Counter."
+        assert launches.read_text(encoding="utf-8").splitlines() == ["started"]
+        assert approval_prompt not in editor.labels()
+        editor.shot("agent-fault-stale-source")
+    finally:
+        source.write_bytes(captured_bytes)
+
+    # Retire the unsent attachment by opening a sibling through the editor.
+    if "Stop" in editor.labels():
+        editor.click("Stop")
+    menu(editor, "File", "Open Scene")
+    editor.wait_for("Project Scenes")
+    tally = wait_until(lambda: next(
+        (label for label in editor.labels() if label.startswith("tally.scene.json")), None))
+    editor.click(tally)
+    if "Project Scenes" in editor.labels():
+        editor.wait_for("Open")
+        editor.click("Open")
+    wait_until(lambda: "Project Scenes" not in editor.labels())
+    if agent_composer(editor) is None:
+        if "Agent" in editor.labels():
+            editor.click("Agent")
+        else:
+            open_agent(editor)
+    editor.wait_for("Scene · tally.scene.json", seconds=25)
+    assert read_draft() == "" and caption not in editor.labels() and remove not in editor.labels()
+    assert launches.read_text(encoding="utf-8").splitlines() == ["started"]
+    editor.shot("agent-fault-sibling")
+    print("Console Lua draft, exact bounded reference, Allow Once runtime read, stale source refusal, "
+          "and sibling isolation passed.",
+          flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("editor", type=Path)
@@ -1331,17 +1479,21 @@ def main():
                           help="exercise the docked Agent with a private provider and stock MCP")
     scenario.add_argument("--agent-build", action="store_true",
                           help="exercise Agent Build review with a player beside the editor")
+    scenario.add_argument("--agent-fault", action="store_true",
+                          help="exercise a native Console Lua fault and an approved Agent diagnostic read")
     args = parser.parse_args()
     if args.measure and (os.name == "nt" or not args.isolated_display):
         parser.error("latency measurement requires a private Linux compositor")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    agent_scenario = args.agent_dock or args.agent_build
+    agent_scenario = args.agent_dock or args.agent_build or args.agent_fault
     if args.visual_script_write or args.visual_script_review or args.scene_open or agent_scenario:
         sample = ROOT / "examples" / "content" / "button-counter"
         fixture = out / "Button Counter"
         scene = fixture / "counter.scene.json"
-        if args.agent_build:
+        if args.agent_fault:
+            names = ()
+        elif args.agent_build:
             names = ("Agent Build Verifier",)
         elif args.agent_dock:
             names = ("Agent Dock Verifier",)
@@ -1358,6 +1510,9 @@ def main():
         names = (NORTH, SOUTH, DECLINED)
     shutil.copytree(sample, fixture,
                     ignore=shutil.ignore_patterns(".rot-cache", ".rot"))
+    if args.agent_fault:
+        fault = seed_agent_fault(fixture)
+        seeded = {path: path.read_bytes() for path in fixture.rglob("*") if path.is_file()}
     with ExitStack() as stack:
         env = windows_profile(stack) if os.name == "nt" else {}
         provider_directory = None
@@ -1388,6 +1543,8 @@ def main():
                 exercise_agent_dock(editor, clients[0], provider_directory, sample)
             elif args.agent_build:
                 exercise_agent_build(editor, clients[0], provider_directory, sample)
+            elif args.agent_fault:
+                exercise_agent_fault(editor, provider_directory, fixture, fault)
             else:
                 exercise(editor, *clients, args.measure, out)
         except BaseException:
@@ -1398,6 +1555,10 @@ def main():
             editor.dump_labels("failure")
             editor.shot("failure")
             raise
+    if args.agent_fault:
+        for path, content in seeded.items():
+            assert path.read_bytes() == content, path
+        print("Seeded project files match after editor shutdown.", flush=True)
 
 
 if __name__ == "__main__":

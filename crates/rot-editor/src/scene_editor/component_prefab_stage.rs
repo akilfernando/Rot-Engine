@@ -198,7 +198,7 @@ impl ComponentWorkspace {
             draft.set_variant_base_name(name);
         }
         let host = std::mem::replace(&mut self.session, draft);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.agent_panel.park_document();
         self.prefab_stage = Some(PrefabStage {
             file,
@@ -234,10 +234,9 @@ impl ComponentWorkspace {
     fn reset_prefab_document_views(&mut self) {
         self.document_epoch = self.document_epoch.wrapping_add(1);
         #[cfg(target_os = "linux")]
-        {
-            self.asset_browser.clear_pending_agent_attachment();
-            self.runtime.invalidate_authored_fault_run();
-        }
+        self.asset_browser.clear_pending_agent_attachment();
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        self.runtime.invalidate_authored_fault_run();
         self.hierarchy_search_index = Default::default();
         self.hierarchy_search_reveal = None;
         self.selection_after_property = None;

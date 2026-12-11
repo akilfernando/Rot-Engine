@@ -45,12 +45,14 @@ The asset stays named in your conversation while the editor is open.
 Use **Remove Asset Attachment** to clear it or to send after the asset
 leaves the catalog.
 
-On Linux, select a Lua error in **Console** and choose **Draft in Agent**
-beside **Open Source**. Agent shows the fault's source
+On Linux and Windows, select a Lua error in **Console** and choose
+**Draft in Agent** beside **Open Source**. Agent shows the fault's source
 and line alongside your editable request. **Remove Lua Fault** clears the
 reference while keeping your draft. **Send** shares the selected fault
-with the provider and Rot asks for project access as usual. To stage a
-correction, ask Agent to queue it for Lua review in Rot.
+with the provider and the normal project approval still applies. If the
+source changes, Agent asks you to remove the attachment or attach a current
+fault. On Linux, you can also ask Agent to queue a correction for Lua review
+in Rot.
 
 Sending a prompt shares the asset's name, type and ID with the provider
 you chose. **Allow Once** gives the provider access to project reads and
