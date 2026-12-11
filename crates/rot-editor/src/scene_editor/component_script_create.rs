@@ -77,6 +77,10 @@ fn creation_folder(value: Option<&Value>) -> Result<PathBuf, CreateError> {
 }
 
 impl ComponentWorkspace {
+    pub(in crate::scene_editor) fn script_create_publishing(&self) -> bool {
+        self.ai_script_create.is_some()
+    }
+
     pub(in crate::scene_editor) fn dispatch_script_create(
         &mut self,
         token: &str,
