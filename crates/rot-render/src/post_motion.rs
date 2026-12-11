@@ -10,7 +10,9 @@
 //! scaled to one 60 Hz tick however many ticks the step covered, so a
 //! given tick draws the same pixels. A cut draws one sharp frame.
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec2, Vec4};
+use glam::Mat4;
+#[cfg(test)]
+use glam::{Vec2, Vec4};
 use rot_scene::post_effects::{
     MotionBlurSettings, MOTION_BLUR_MAX_SHARE, MOTION_BLUR_TICK_SECONDS,
 };
@@ -242,11 +244,15 @@ pub(super) struct MotionInput<'a> {
     pub frame: Frame,
 }
 
+/// The colour and depth views a bind group was made for, by address, with
+/// the sample count and size.
+type BindKey = (usize, usize, u32, [u32; 2]);
+
 struct Targets {
     size: [u32; 2],
     uniform: wgpu::Buffer,
     output: wgpu::TextureView,
-    bind: Option<((usize, usize, u32, [u32; 2]), wgpu::BindGroup)>,
+    bind: Option<(BindKey, wgpu::BindGroup)>,
 }
 
 /// One view's motion blur: nothing at all while it is off.
@@ -475,6 +481,9 @@ mod tests {
         );
     }
 
+    /// One frame drawn after a cut, by name.
+    type Cut<'a> = (&'static str, Box<dyn Fn(&mut History) -> Option<Step> + 'a>);
+
     #[test]
     fn history_starts_again_on_each_cut() {
         let (a, b) = (camera(0.0, Vec3::ZERO), camera(1.0, Vec3::ZERO));
@@ -485,7 +494,7 @@ mod tests {
             history
         };
         let later = 1.0 + 2.0 * TICK;
-        let cuts: [(&str, Box<dyn Fn(&mut History) -> Option<Step>>); 7] = [
+        let cuts: [Cut<'_>; 7] = [
             (
                 "another camera",
                 Box::new(|h| advance(h, Frame::new(later, ("other", "scene")), b)),
