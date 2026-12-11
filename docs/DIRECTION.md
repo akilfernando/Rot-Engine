@@ -265,6 +265,17 @@ assignment retired both job members and left a separate process live.
 The test used a disposable fixture provider. Connection to the Windows
 Agent pane is the next step. [Windows provider worker](https://github.com/akilfernando/Rot-Engine/pull/195)
 
+
+Hosted Windows opened Agent from Window in Button Counter. Enter sent
+the prompt with Marker selected. The fixture provider used the stock
+adapter after Allow Once and moved Marker 0.25 units. Native Undo
+restored it. Stop withdrew an unapproved request and a new turn moved
+Marker 0.5 units after fresh approval. All authored files kept their
+original bytes. The compact and maximized captures show the reply and
+the stopped request. This was an app-scoped SwiftShader trial with a
+private provider fixture. A signed-in Windows Codex turn remains open.
+[Windows Agent pane](https://github.com/akilfernando/Rot-Engine/pull/196)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the

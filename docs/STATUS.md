@@ -27,9 +27,9 @@ capsule and mesh colliders, collision layers and a character controller.
 Layer a gesture over locomotion. Create an editable [Walk Controller](guide/walk-controller.md)
 in the Linux editor or through MCP, then bind inputs and tune speed and framing.
 Export for Windows and Linux.
-On Linux, [Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs
-Codex or Claude Code in scenes and prefabs. Attach objects, assets or Lua faults.
-Connect, pick models, approve turns and save chats. Scene and Undo name the app.
+[Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs Codex on
+Linux and Windows with selection, model choice and shared Undo.
+Linux also runs Claude Code, works in prefabs, attaches assets or faults and saves chats.
 Approved apps start Play, read Profiler frames and reverb, and capture
 stopped or paused Game and Canvas menus. Agent can show those captures.
 Linux apps create Lua starters and propose Lua edits. AI Connection
