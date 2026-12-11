@@ -133,6 +133,7 @@ editor_text! {
     AgentPanelAttachSelectionCapped => "Attach selection · up to {limit} of {count}",
     AgentPanelAttachSelectionGroupHint => "Up to {limit} objects in scene order. Hidden and disabled objects are skipped.",
     AgentPanelIntro => "Rot asks for project access before each turn.",
+    AgentListenBeforeSend => "Choose Start Listening in AI Connection first.",
     AgentPanelPrompt => "Describe a change…",
     AgentPanelSend => "Send",
     AgentPanelSendHint => "Enter sends. Shift+Enter adds a line.",

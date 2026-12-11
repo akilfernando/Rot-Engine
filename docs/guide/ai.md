@@ -17,7 +17,9 @@ Rot project.
 On Linux, install and sign in to Codex or Claude Code in a terminal. Enable
 **Allow AI Apps to Connect** and start listening under **AI Connection**.
 Open **Window → Agent** and choose a provider. The panel names the open
-scene or prefab.
+scene or prefab. If setup is still needed, use **AI Connection…** or
+**Preferences…** beside the draft. The draft stays in the dock while you
+enable access or confirm **Start Listening**.
 Open **Model…** in the provider menu to use a model supported by that
 provider for this conversation. For example, enter `sonnet` for Claude
 Code. Apply an empty Model field to use the provider default.

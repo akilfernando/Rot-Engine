@@ -209,6 +209,20 @@ impl Host {
             state.activity = false;
             state.preview = None;
             if let Some(return_focus) = state.return_focus.take() {
+                // Closing the panel must not also activate the restored control.
+                ctx.input_mut(|input| {
+                    let space = input.key_pressed(egui::Key::Space);
+                    input.events.retain(|event| {
+                        !(matches!(
+                            event,
+                            egui::Event::Key {
+                                key: egui::Key::Enter | egui::Key::Space,
+                                pressed: true,
+                                ..
+                            }
+                        ) || space && matches!(event, egui::Event::Text(text) if text == " "))
+                    });
+                });
                 ctx.memory_mut(|memory| memory.request_focus(return_focus));
             }
         }
@@ -439,6 +453,51 @@ impl Host {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_connection_with_a_key_does_not_activate_the_restored_control() {
+        let mut host = super::super::tests::host("connection-key-handoff");
+        let ctx = egui::Context::default();
+        let focus = egui::Id::unique("restored_editor_control");
+        let draw = |host: &mut Host, events| {
+            let mut result = (false, false);
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280., 800.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    host.native_connection_ui(ui);
+                    let (_, rect) = ui.allocate_space(egui::vec2(80., 24.));
+                    let editor_control = ui.interact(rect, focus, egui::Sense::click());
+                    result = (editor_control.has_focus(), editor_control.clicked());
+                },
+            );
+            output.textures_delta.clear();
+            result
+        };
+        for key in [egui::Key::Enter, egui::Key::Space] {
+            ctx.memory_mut(|memory| memory.request_focus(focus));
+            host.editor.ai_connection_requested = true;
+            assert_eq!(draw(&mut host, vec![]), (false, false));
+            let event = |pressed| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            assert_eq!(draw(&mut host, vec![event(true)]), (true, false));
+            draw(&mut host, vec![event(false)]);
+        }
+        assert!(!host.editor.ai_listen);
+        assert!(host.bridge.is_none());
+    }
 
     fn paint(
         host: &mut Host,

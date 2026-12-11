@@ -295,7 +295,7 @@ fn conversation_store(
 mod tests {
     use super::*;
     use crate::scene_editor::agent_panel::{
-        game_capture::test_receipt, Document, Request, TurnConfig,
+        game_capture::test_receipt, Document, Request, SendAvailability, TurnConfig,
     };
     use eframe::egui;
 
@@ -322,7 +322,16 @@ mod tests {
                 events,
                 ..Default::default()
             },
-            |ui| panel.show(ui, Document::Scene("Room"), None, None, true, true),
+            |ui| {
+                panel.show(
+                    ui,
+                    Document::Scene("Room"),
+                    None,
+                    None,
+                    SendAvailability::Ready,
+                    true,
+                );
+            },
         );
         output.textures_delta.clear();
         output.shapes

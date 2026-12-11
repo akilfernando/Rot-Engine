@@ -411,6 +411,8 @@ struct Dock<'a> {
     env: PaneEnv,
     draw_viewport: bool,
     maximized: bool,
+    #[cfg(target_os = "linux")]
+    agent_listening: bool,
     viewport_ai: Option<(
         &'a crate::scene_editor::ai_indicator::AiStatus,
         rot_render::ViewKey,
@@ -540,7 +542,7 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
             #[cfg(target_os = "linux")]
             Pane::Agent => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    editor.agent_pane(ui, env);
+                    editor.agent_pane(ui, env, self.agent_listening);
                 });
             }
             Pane::UndoHistory => {
@@ -867,6 +869,8 @@ impl ComponentWorkspace {
                         env,
                         draw_viewport,
                         maximized: maximized || manual.is_some(),
+                        #[cfg(target_os = "linux")]
+                        agent_listening: ai.is_some_and(|status| status.listening),
                         viewport_ai,
                     },
                     ui,

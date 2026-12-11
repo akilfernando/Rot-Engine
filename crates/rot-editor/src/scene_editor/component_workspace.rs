@@ -1342,7 +1342,7 @@ impl ComponentWorkspace {
     }
 
     #[cfg(target_os = "linux")]
-    fn agent_pane(&mut self, ui: &mut egui::Ui, env: component_dock::PaneEnv) {
+    fn agent_pane(&mut self, ui: &mut egui::Ui, env: component_dock::PaneEnv, listening: bool) {
         let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
         if ui.add_enabled_ui(enabled, |ui| self.show_handoff(ui)).inner {
             return;
@@ -1352,7 +1352,9 @@ impl ComponentWorkspace {
             self.agent_panel
                 .observe_saved_conversation(self.startup_project.as_ref().ok(), key);
         }
-        use super::agent_panel::{AssetReference, Document, MaterialAttachmentCatalog};
+        use super::agent_panel::{
+            AssetReference, Document, MaterialAttachmentCatalog, SendAvailability, SetupRoute,
+        };
         let document = if let Some(stage) = &self.prefab_stage {
             Document::Prefab(stage.name())
         } else {
@@ -1381,7 +1383,15 @@ impl ComponentWorkspace {
                 resolve: &resolve,
             }),
         };
-        let can_send = enabled && !env.transform_active;
+        let availability = if !enabled || env.transform_active {
+            SendAvailability::Blocked
+        } else if !self.ai_listening_allowed() {
+            SendAvailability::Setup(SetupRoute::Preferences)
+        } else if !listening {
+            SendAvailability::Setup(SetupRoute::Connection)
+        } else {
+            SendAvailability::Ready
+        };
         let can_save_conversation = self.can_manage_saved_conversation();
         let asset = self.agent_panel.attached_asset_key().and_then(|key| {
             AssetReference::find(
@@ -1395,16 +1405,27 @@ impl ComponentWorkspace {
                 key.category,
             )
         });
-        ui.add_enabled_ui(enabled, |ui| {
-            self.agent_panel.show(
-                ui,
-                document,
-                selection,
-                asset,
-                can_send,
-                can_save_conversation,
-            );
-        });
+        let setup = ui
+            .add_enabled_ui(enabled, |ui| {
+                self.agent_panel.show(
+                    ui,
+                    document,
+                    selection,
+                    asset,
+                    availability,
+                    can_save_conversation,
+                )
+            })
+            .inner;
+        if let Some(setup) = setup {
+            match setup {
+                SetupRoute::Preferences => self.workspace.open_settings(SettingsPage::Ai),
+                SetupRoute::Connection => {
+                    self.command(Action::AiConnection);
+                }
+            }
+            ui.ctx().request_repaint();
+        }
     }
 
     pub(super) fn adopt_screen_color_cache(&mut self, previous: &mut Self) {
