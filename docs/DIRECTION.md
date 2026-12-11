@@ -345,6 +345,20 @@ had received no proposal.
 [Windows Console handoff](https://github.com/akilfernando/Rot-Engine/pull/201) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48819885744/artifacts/16543344520)
 
+Hosted Windows took the Marker fault from Console into Agent and
+staged an exact Lua repair. The stock adapter refused a no-diff,
+invalid and stale proposal. Discard preserved the seeded source.
+Apply published the one-character correction, and an independent
+approved app read the matching imported digest. Play advanced without
+the fault and every other seeded file matched after shutdown. The
+Windows tests also checked source and registration changes, a
+replacement junction, and a paged read after a source move. Windows
+used SwiftShader and a private provider fixture. Both hosted checks
+passed. Signed-in Linux Codex staged the repair from the same plain
+request that had previously returned only a chat diff.
+[Windows Lua review](https://github.com/akilfernando/Rot-Engine/pull/202) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48828870040/artifacts/16550042520)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the

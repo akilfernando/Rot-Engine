@@ -32,8 +32,7 @@ Linux and Windows with selection, model choice, Game captures, shared Undo, scen
 Linux also runs Claude Code, works in prefabs, attaches assets and saves chats.
 Approved apps start Play, read Profiler frames and reverb, and capture
 stopped or paused Game and Canvas menus.
-Linux apps create Lua starters and propose Lua edits. AI Connection
-reviews Visual Script on Linux and Windows.
+Linux apps create Lua starters. Both platforms review Lua and Visual Script in AI Connection.
 Apps list saved scenes and Build order and read asset, prefab or material IDs.
 Linux and Windows AI Connection reviews scene opens, new scenes and reveals.
 Apps check and request Build on both. Linux apps also request New Project.
