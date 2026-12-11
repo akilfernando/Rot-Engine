@@ -176,7 +176,7 @@ impl Store {
             let Some(dir) = self.open_directory(false)? else {
                 return Ok(false);
             };
-            lock_directory(&dir)?;
+            let _lock = lock_directory(&dir)?;
             let Some(current) = self.record_stamp(&dir)? else {
                 return Ok(false);
             };
@@ -310,7 +310,7 @@ impl Store {
         bytes: &[u8],
         expected: Option<[u8; 32]>,
     ) -> io::Result<()> {
-        lock_directory(dir)?;
+        let _lock = lock_directory(dir)?;
         if self.record_stamp(dir)? != expected {
             return Err(changed_record());
         }
@@ -351,13 +351,25 @@ fn check_text(conversation: &SavedConversation) -> Result<(), String> {
     Err("The saved conversation exceeds its text limit.".into())
 }
 
-fn lock_directory(dir: &OwnedFd) -> io::Result<()> {
+struct DirectoryLock<'a> {
+    dir: &'a OwnedFd,
+}
+
+impl Drop for DirectoryLock<'_> {
+    fn drop(&mut self) {
+        // A forked child may still hold this open file description until exec.
+        let _ = flock(self.dir, FlockOperation::Unlock);
+    }
+}
+
+fn lock_directory(dir: &OwnedFd) -> io::Result<DirectoryLock<'_>> {
     match flock(dir, FlockOperation::NonBlockingLockExclusive) {
+        Ok(()) => Ok(DirectoryLock { dir }),
         Err(Errno::WOULDBLOCK) => Err(io::Error::new(
             io::ErrorKind::WouldBlock,
             "Another editor is saving a conversation. Try again.",
         )),
-        result => Ok(result?),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -544,16 +556,14 @@ mod tests {
         newer_text.draft = "The newer window's draft".into();
         let originally_absent = store.load(&key).unwrap().stamp;
         let first = store.save(&key, &old_text, originally_absent).unwrap();
-        assert!(other
+        let error = other
             .save(&key, &newer_text, originally_absent)
-            .unwrap_err()
-            .contains("Reopen"));
+            .unwrap_err();
+        assert!(error.contains("Reopen"), "{error}");
         let observed = other.load(&key).unwrap().stamp;
         let second = other.save(&key, &newer_text, observed).unwrap();
-        assert!(store
-            .save(&key, &old_text, Some(first))
-            .unwrap_err()
-            .contains("Reopen"));
+        let error = store.save(&key, &old_text, Some(first)).unwrap_err();
+        assert!(error.contains("Reopen"), "{error}");
         let current = store.load(&key).unwrap();
         assert_eq!(current.stamp, Some(second));
         assert_eq!(
@@ -561,11 +571,37 @@ mod tests {
             newer_text.draft
         );
         assert!(other.forget(current.stamp).unwrap());
-        assert!(store
-            .save(&key, &old_text, Some(second))
-            .unwrap_err()
-            .contains("Reopen"));
+        let error = store.save(&key, &old_text, Some(second)).unwrap_err();
+        assert!(error.contains("Reopen"), "{error}");
         assert!(store.load(&key).unwrap().stamp.is_none());
+    }
+
+    #[test]
+    fn publication_releases_a_directory_description_with_a_retained_duplicate() {
+        let (_root, store, key) = fixture();
+        let text = snapshot();
+        let stamp = store.save(&key, &text, None).unwrap();
+
+        let dir = store.open_directory(false).unwrap().unwrap();
+        // dup shares the open file description just as a child does before exec.
+        let retained = rustix::io::dup(&dir).unwrap();
+        let bytes = store.read_record(&dir).unwrap().unwrap();
+        store
+            .publish(&dir, ".current.tmp", &bytes, Some(stamp))
+            .unwrap();
+        drop(dir);
+        let error = store.save(&key, &text, None).unwrap_err();
+        assert!(error.contains("Reopen"), "{error}");
+
+        let dir = store.open_directory(false).unwrap().unwrap();
+        let retained_after_refusal = rustix::io::dup(&dir).unwrap();
+        let error = store.publish(&dir, ".stale.tmp", &bytes, None).unwrap_err();
+        assert!(error.to_string().contains("Reopen"), "{error}");
+        drop(dir);
+        assert!(store.forget(Some(stamp)).unwrap());
+        assert!(store.load(&key).unwrap().stamp.is_none());
+
+        drop((retained, retained_after_refusal));
     }
 
     #[test]
@@ -574,13 +610,13 @@ mod tests {
         let text = snapshot();
         let stamp = store.save(&key, &text, None).unwrap();
         let other = store.open_directory(false).unwrap().unwrap();
-        lock_directory(&other).unwrap();
+        let lock = lock_directory(&other).unwrap();
         assert!(store
             .save(&key, &text, Some(stamp))
             .unwrap_err()
             .contains("Try again"));
         assert!(store.forget(Some(stamp)).unwrap_err().contains("Try again"));
-        drop(other);
+        drop(lock);
         assert!(store.forget(Some(stamp)).unwrap());
     }
 
