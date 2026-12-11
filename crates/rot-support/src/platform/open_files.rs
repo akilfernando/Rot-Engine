@@ -1,4 +1,4 @@
-//! Windows mutations of a file identified by an already open handle.
+//! Windows file operations that need creation-time ACLs or a held handle.
 
 use std::fs::File;
 use std::io;
@@ -93,6 +93,84 @@ pub fn delete_open_file(file: &File) -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(feature = "ipc")]
+mod private_creation {
+    use super::*;
+    use std::os::windows::io::FromRawHandle;
+    use windows_permissions::{LocalBox, SecurityDescriptor};
+    use windows_sys::Win32::{
+        Foundation::{GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE},
+        Security::SECURITY_ATTRIBUTES,
+        Storage::FileSystem::{
+            CreateDirectoryW, CreateFileW, CREATE_NEW, FILE_FLAG_OPEN_REPARSE_POINT,
+            FILE_SHARE_READ, FILE_SHARE_WRITE,
+        },
+    };
+
+    pub(in crate::platform) fn create_directory(
+        path: &Path,
+        descriptor: &LocalBox<SecurityDescriptor>,
+    ) -> io::Result<()> {
+        let path = creation_path(path)?;
+        let attributes = security_attributes(descriptor);
+        // Both pointers remain live for this synchronous call. The supplied
+        // descriptor is read by Windows without taking ownership.
+        if unsafe { CreateDirectoryW(path.as_ptr(), &attributes) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    pub(in crate::platform) fn create_lock_file(
+        path: &Path,
+        descriptor: &LocalBox<SecurityDescriptor>,
+    ) -> io::Result<File> {
+        let path = creation_path(path)?;
+        let attributes = security_attributes(descriptor);
+        // Both pointers remain live. CREATE_NEW refuses every existing leaf,
+        // and the returned handle uses the same sharing mode as lock readers.
+        let file = unsafe {
+            CreateFileW(
+                path.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                &attributes,
+                CREATE_NEW,
+                FILE_FLAG_OPEN_REPARSE_POINT,
+                null_mut(),
+            )
+        };
+        if file == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        // CreateFileW returned a new, exclusively owned handle.
+        Ok(unsafe { File::from_raw_handle(file) })
+    }
+
+    fn creation_path(path: &Path) -> io::Result<Vec<u16>> {
+        let mut units: Vec<u16> = path.as_os_str().encode_wide().collect();
+        if !path.is_absolute() || units.contains(&0) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Expected an absolute Windows path without NUL.",
+            ));
+        }
+        units.push(0);
+        Ok(units)
+    }
+
+    fn security_attributes(descriptor: &LocalBox<SecurityDescriptor>) -> SECURITY_ATTRIBUTES {
+        SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor.as_ptr().cast(),
+            bInheritHandle: 0,
+        }
+    }
+}
+
+#[cfg(feature = "ipc")]
+pub(super) use private_creation::{create_directory, create_lock_file};
 
 #[cfg(test)]
 mod tests {

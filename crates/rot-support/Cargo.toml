@@ -40,12 +40,12 @@ sysinfo = { version = "=0.38.4", default-features = false, features = ["system"]
 tempfile = "3"
 widestring = { version = "1", optional = true }
 windows-permissions = { version = "=0.2.4", optional = true }
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem"] }
 winsafe = { version = "=0.0.29", features = ["kernel", "raw-dylib"], optional = true }
 
 [dev-dependencies]
 tempfile = "3"
 
 [lints.rust]
-# Only the Windows open-file publication wrapper permits direct Win32 calls.
+# Only the Windows file operations module permits direct Win32 calls.
 unsafe_code = "deny"

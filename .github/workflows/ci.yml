@@ -208,6 +208,15 @@ jobs:
           cargo test -p rot-editor --locked identical_script_logs_and_faults_keep_their_own_console_rows
           cargo test -p rot-editor --locked lua_source_continuation_refuses_a_moved_asset_with_the_same_digest
 
+      - name: Check Windows New Project request and MCP catalog
+        if: steps.setup.outputs.scope != 'docs'
+        shell: bash
+        run: |
+          cargo test -p rot-support --locked --features ipc windows_empty_lock
+          cargo test -p rot-editor --locked scene_editor::project_picker::request::tests::request_
+          cargo test -p rot-mcp --locked project_start
+          cargo test -p rot-mcp --locked tool_list_is_small_and_every_tool_is_described
+
       - name: Exercise independent AI sessions on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: pwsh
@@ -254,6 +263,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "VK_DRIVER_FILES=$($icd.FullName)" >> $env:GITHUB_ENV
           "ROT_VULKAN_LOADER=$loader" >> $env:GITHUB_ENV
+
+      - name: Open New Project from a Windows MCP client
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-project-start" --project-start
+          exit $LASTEXITCODE
+
+      - name: Capture Windows New Project request
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-project-start
+          path: |
+            ${{ runner.temp }}/rot-project-start/Cancel/project-start-*.png
+            ${{ runner.temp }}/rot-project-start/Create/project-start-*.png
+            ${{ runner.temp }}/rot-project-start/*/failure.png
+            ${{ runner.temp }}/rot-project-start/*/failure-labels.json
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Capture Windows Agent dock states
         if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}

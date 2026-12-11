@@ -2208,7 +2208,7 @@ struct Adapter {
     /// The AI app's name, presented with its trust token.
     client_name: Option<String>,
     panel: Option<panel::Session>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     project_start: project_start::ProjectStart,
 }
 impl Adapter {
@@ -2229,12 +2229,12 @@ impl Adapter {
                     "Starting a project requires a local external AI connection.",
                 );
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             return self.project_start.call(arguments);
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", windows)))]
             return domain_error(
                 "unsupported_platform",
-                "This AI request is available in the Linux editor. Use New Project in Rot Engine.",
+                "This AI request is available on Linux and Windows. Use New Project in Rot Engine.",
             );
         }
         if (build_request_tools::supported(name) || project_scene_tools::is_review_request(name))
@@ -2588,6 +2588,14 @@ mod tests {
         let result = adapter.call(name, &json!({"action":"open"}));
         assert_eq!(result["error"]["code"], "locator_mode");
         assert!(!adapter.attempted);
+
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            adapter.discovery = Some(std::env::temp_dir());
+            let result = adapter.call(name, &json!({"action":"status"}));
+            assert_eq!(result["result"]["state"], "none");
+            assert!(!adapter.attempted);
+        }
     }
 
     #[test]
