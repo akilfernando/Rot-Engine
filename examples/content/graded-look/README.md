@@ -11,3 +11,9 @@ The settings are under **Edit → Scene Display → Post-Processing**:
 **Chromatic Aberration**. Pick `neutral-grade.png` as the **Lookup Table**
 to see the image without the warm grade. Both strips were written by
 `scripts/make_lookup_tables.py` and are imported as Linear Data.
+
+Open [Turn](turn.scene.json) and enter Play to see **Motion Blur**. The
+script [turn.lua](Assets/turn.lua) swings the camera from side to side;
+the pillars blur as it passes the middle of the hall and are sharp again
+as it stops at each end. Motion Blur is set to 1 under **Edit → Scene
+Display → Post-Processing**; the Scene view and a paused game stay sharp.

@@ -204,7 +204,7 @@ Post-processing,Add ambient occlusion,Screen Space Ambient Occlusion,Ambient Occ
 Post-processing,Smooth jagged edges with MSAA or FXAA,MSAA and FXAA,MSAA and FXAA,common,done,
 Post-processing,Use temporal anti-aliasing,TAA,TAA and TSR,common,none,
 Post-processing,Blur what is out of focus,Depth of Field,Depth of Field,common,done,No bokeh shapes or physical aperture (P5B-107)
-Post-processing,Blur fast motion,Motion Blur,Motion Blur,common,none,
+Post-processing,Blur fast motion,Motion Blur,Motion Blur,common,partial,Camera motion only: objects moving past a still camera stay sharp (P5B-197)
 Post-processing,Add distance and height fog,Fog,Exponential Height Fog,common,done,Linear and exponential with height; guide/look.md
 Post-processing,Change post-processing by area of the level,Volume,Post Process Volume,common,done,"A box or Global volume with Blend Distance, Weight and Priority; not anti-aliasing or the lookup (P5B-165)"
 Post-processing,Give one camera its own post-processing,Camera Volume Mask,Camera Post Process Settings,common,done,"Camera Post-Processing: Scene, Off or Own values; no own anti-aliasing or lookup table (P5B-188)"
@@ -219,7 +219,7 @@ Rendering at scale,Swap to simpler meshes at a distance,LOD Group,Static Mesh LO
 Rendering at scale,Hide objects behind walls,Occlusion Culling,Occlusion culling,common,partial,Only large opaque cubes occlude
 Rendering at scale,Light a view with hundreds of local lights,Forward+,Deferred shading,common,done,"Clustered, up to 1,024 point and spot lights"
 Rendering at scale,Generate lower-detail meshes automatically,Mesh LOD,LOD auto-generation,common,done,"Up to three generated levels as a model import setting; not for OBJ or skinned meshes (P5B-162)"
-Rendering at scale,Combine static meshes to cut draw calls,Static Batching,Merge Actors,common,none,
+Rendering at scale,Combine static meshes to cut draw calls,Static Batching,Merge Actors,common,none,Not built: a 16-mesh kit had at most 0.06 ms CPU to gain over instancing (P5B-196)
 Rendering at scale,Render at a lower resolution and upscale,Render Scale,Screen Percentage,common,done,Render Scale 0.5 to 1 with a bilinear upscale; UI stays full resolution (P5B-135)
 Rendering at scale,Offer players low to high graphics settings,Quality Settings,Scalability Settings,common,done,"Levels set AA, render scale, Sun shadow size and LOD bias; host.quality; choice saved (P5B-135)"
 Rendering at scale,Fade smoothly between LOD levels,LOD Cross Fade,Dithered LOD Transition,advanced,none,

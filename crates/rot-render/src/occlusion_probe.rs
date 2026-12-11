@@ -163,6 +163,7 @@ fn frame(
         true,
     );
     let callback = SceneCallback {
+        motion: None,
         fixed_size: None,
         receipt: FrameReceipt::scene_callback(ViewKey::Scene, None, None),
         groups,

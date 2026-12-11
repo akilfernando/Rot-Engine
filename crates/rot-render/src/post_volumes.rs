@@ -118,6 +118,7 @@ mod tests {
                 lod_levels: Vec::new(),
                 tint: [1.; 4],
                 cast_shadows: Default::default(),
+                is_static: false,
             },
         ));
         if let Some(x) = volume_x {

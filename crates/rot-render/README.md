@@ -268,6 +268,14 @@ occlusion candidates, omissions, submitted color indices and steady upload size.
 Use `ROT_DISABLE_OCCLUSION=1` for the reference rendering. The original
 `--benchmark` retains the open 5,000- and 50,000-object workloads.
 
+### Saved-scene benchmark
+
+`rot-render --benchmark --scene PATH --frames N` renders a saved scene with
+its project's meshes and textures, framed whole, and prints the same lines.
+It registers the assets in the scene's folder, so run it on a copy under
+`target/tmp`. The [modular kit](../../examples/content/modular-kit/README.md)
+is the draw-call workload: 432 pieces from 16 meshes sharing one material.
+
 ### Preview a screen color shader
 
 Run the sample from the repository root.

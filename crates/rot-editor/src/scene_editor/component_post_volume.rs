@@ -53,15 +53,21 @@ fn label(path: &str) -> Text {
         "film_grain.strength" => Text::ScenePostGrain,
         "film_grain.size" => Text::ScenePostGrainSize,
         "chromatic_aberration.strength" => Text::ScenePostAberration,
+        "motion_blur.strength" => Text::ScenePostMotionBlur,
+        "motion_blur.quality" => Text::ScenePostMotionQuality,
         _ => Text::ScenePost,
     }
 }
 
-fn tonemapper_label(name: &str) -> Text {
+/// The label of a named value: a tonemapper or a motion blur quality.
+fn choice_label(name: &str) -> Text {
     match name {
         "aces_fitted" => Text::ScenePostTmAces,
         "reinhard" => Text::ScenePostTmReinhard,
         "none" => Text::ScenePostTmNone,
+        "low" => Text::PlayerQualityLow,
+        "medium" => Text::PlayerQualityMedium,
+        "high" => Text::PlayerQualityHigh,
         _ => Text::ScenePostTmPbrNeutral,
     }
 }
@@ -225,7 +231,7 @@ pub(in crate::scene_editor) fn camera_fields(
             .filter(|(field, _)| {
                 matches!(
                     field.group,
-                    "color_lookup" | "film_grain" | "chromatic_aberration"
+                    "color_lookup" | "film_grain" | "chromatic_aberration" | "motion_blur"
                 )
             })
             .map(|(field, _)| label(&field.path()).plain())
@@ -311,11 +317,11 @@ fn control(
         (PostKind::Choice(names), PostValue::Choice(chosen)) => {
             let mut changed = false;
             egui::ComboBox::from_id_salt((salt, text.plain()))
-                .selected_text(tonemapper_label(chosen).plain())
+                .selected_text(choice_label(chosen).plain())
                 .show_ui(ui, |ui| {
                     for name in names {
                         if ui
-                            .selectable_label(*chosen == *name, tonemapper_label(name).plain())
+                            .selectable_label(*chosen == *name, choice_label(name).plain())
                             .clicked()
                         {
                             *chosen = name;

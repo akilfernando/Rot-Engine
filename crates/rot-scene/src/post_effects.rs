@@ -86,6 +86,51 @@ impl ChromaticAberrationSettings {
     }
 }
 
+/// Motion blur from the camera: each pixel is blurred along the line its
+/// point moved on screen since the previous tick. `strength` 1 blurs over
+/// the motion of one 1/60 s tick; 0 is off.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MotionBlurSettings {
+    #[serde(default)]
+    pub strength: f32,
+    #[serde(default)]
+    pub quality: MotionBlurQuality,
+}
+
+impl MotionBlurSettings {
+    pub(crate) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// How many samples motion blur takes along each pixel's line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MotionBlurQuality {
+    Low,
+    #[default]
+    Medium,
+    High,
+}
+
+impl MotionBlurQuality {
+    /// 4, 8 or 16.
+    pub fn samples(self) -> u32 {
+        match self {
+            Self::Low => 4,
+            Self::Medium => 8,
+            Self::High => 16,
+        }
+    }
+}
+
+/// The longest motion blur, as a share of the view's height.
+pub const MOTION_BLUR_MAX_SHARE: f32 = 0.05;
+
+/// The game time motion blur of strength 1 covers: one 60 Hz tick.
+pub const MOTION_BLUR_TICK_SECONDS: f32 = 1.0 / 60.0;
+
 /// How far red and blue are each moved at a corner of the view at
 /// strength 1, as a share of the view's width and height.
 pub const ABERRATION_CORNER_SHIFT: f32 = 0.01;
@@ -236,6 +281,7 @@ fn choice_name<T: Serialize>(names: &'static [&'static str], value: &T) -> &'sta
 
 const ANTI_ALIASING: &[&str] = &["msaa4x", "msaa2x", "fxaa", "off"];
 const TONEMAPPERS: &[&str] = &["pbr_neutral", "aces_fitted", "reinhard", "none"];
+const MOTION_BLUR_QUALITIES: &[&str] = &["low", "medium", "high"];
 
 /// Every post-processing value by its name in the scene file, with its
 /// kind and range. Scene validation checks these ranges, `host.post` reads
@@ -320,6 +366,14 @@ pub const POST_FIELDS: &[PostField] = &[
         0.0,
         1.0,
         chromatic_aberration.strength
+    ),
+    number!("motion_blur", "strength", 0.0, 1.0, motion_blur.strength),
+    choice!(
+        "motion_blur",
+        "quality",
+        MOTION_BLUR_QUALITIES,
+        MotionBlurQuality,
+        motion_blur.quality
     ),
 ];
 
@@ -648,6 +702,90 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("chromatic_aberration.strength"));
+    }
+
+    #[test]
+    fn motion_blur_is_optional_and_checked() {
+        let post = PostProcess::default();
+        assert!(!serde_json::to_string(&post)
+            .unwrap()
+            .contains("motion_blur"));
+        let blur: PostProcess =
+            serde_json::from_value(json!({"motion_blur": {"strength": 0.5}})).unwrap();
+        blur.validate().unwrap();
+        assert_eq!(
+            blur.motion_blur,
+            MotionBlurSettings {
+                strength: 0.5,
+                quality: MotionBlurQuality::Medium
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(&blur).unwrap()["motion_blur"],
+            json!({"strength": 0.5, "quality": "medium"})
+        );
+        // Strength 0 with the default quality is left out of the file.
+        let off = PostProcess {
+            motion_blur: MotionBlurSettings {
+                strength: 0.0,
+                ..blur.motion_blur
+            },
+            ..blur.clone()
+        };
+        assert!(!serde_json::to_string(&off).unwrap().contains("motion_blur"));
+        let high: PostProcess =
+            serde_json::from_value(json!({"motion_blur": {"strength": 1, "quality": "high"}}))
+                .unwrap();
+        assert_eq!(high.motion_blur.quality.samples(), 16);
+        assert_eq!(MotionBlurQuality::Low.samples(), 4);
+        assert_eq!(blur.motion_blur.quality.samples(), 8);
+        for bad in [
+            json!({"motion_blur": {"strength": 1.5}}),
+            json!({"motion_blur": {"strength": -0.1}}),
+        ] {
+            let post: PostProcess = serde_json::from_value(bad.clone()).unwrap();
+            assert!(
+                post.validate()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("motion_blur.strength"),
+                "{bad}"
+            );
+        }
+        for bad in [
+            json!({"motion_blur": {"quality": "ultra"}}),
+            json!({"motion_blur": {"samples": 8}}),
+        ] {
+            assert!(
+                serde_json::from_value::<PostProcess>(bad.clone()).is_err(),
+                "{bad}"
+            );
+        }
+        let quality = post_field("motion_blur.quality").unwrap();
+        assert_eq!(
+            check_value(quality, &PostValue::Choice("ultra")),
+            Err("motion_blur.quality must be one of low, medium, high".into())
+        );
+        assert_eq!(choice_value(quality, "low"), Some(PostValue::Choice("low")));
+    }
+
+    #[test]
+    fn the_motion_blur_sample_loads_and_saves_to_the_same_bytes() {
+        use crate::component_scene::ComponentScene;
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/graded-look/turn.scene.json");
+        let source = std::fs::read(path).unwrap();
+        let scene = ComponentScene::read_json(source.as_slice()).unwrap();
+        scene.validate().unwrap();
+        let post = scene.post_process.as_ref().unwrap();
+        assert_eq!(post.motion_blur.strength, 1.0);
+        assert_eq!(post.motion_blur.quality, MotionBlurQuality::Medium);
+        let mut saved = Vec::new();
+        scene.write_json(&mut saved).unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(saved.trim_ascii_end()),
+            String::from_utf8_lossy(source.trim_ascii_end())
+        );
     }
 
     #[test]

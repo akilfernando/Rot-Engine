@@ -318,6 +318,7 @@ fn marks_for_5000_objects_and_500_instances_cost_one_pass() {
                         Default::default()
                     },
                     tint_overrides: Default::default(),
+                    static_overrides: Default::default(),
                     material_overrides: Default::default(),
                     script_overrides: Default::default(),
                     tag_override: None,

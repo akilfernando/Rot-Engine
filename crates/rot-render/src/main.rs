@@ -61,7 +61,7 @@ fn arguments() -> Result<Option<Options>, String> {
     while let Some(arg) = args.next() {
         if arg == "--help" {
             println!(
-                "Rot Engine shared 3D runtime\nUsage: rot-render [--scene PATH | --objects 3|256|5000|50000] [--shader PATH] [--screen-color PATH] [--frames N] [--ticks N]\n       rot-render --benchmark|--benchmark-indoor|--benchmark-views N [--objects 5000|50000] [--frames N] [--screen-color PATH]\n       rot-render --write-scene PATH --objects 5000|50000\nRight-drag to orbit, wheel to zoom, and left click to select."
+                "Rot Engine shared 3D runtime\nUsage: rot-render [--scene PATH | --objects 3|256|5000|50000] [--shader PATH] [--screen-color PATH] [--frames N] [--ticks N]\n       rot-render --benchmark|--benchmark-indoor|--benchmark-views N [--objects 5000|50000] [--frames N] [--screen-color PATH]\n       rot-render --benchmark --scene PATH [--frames N]\n       rot-render --write-scene PATH --objects 5000|50000\nRight-drag to orbit, wheel to zoom, and left click to select."
             );
             return Ok(None);
         }
@@ -119,7 +119,16 @@ fn arguments() -> Result<Option<Options>, String> {
     if options.path.is_some() && options.objects.is_some() {
         return Err("--scene and --objects are mutually exclusive".into());
     }
-    if options.benchmark || options.write_scene.is_some() {
+    let scene_benchmark = options.benchmark
+        && !options.benchmark_indoor
+        && options.benchmark_views.is_none()
+        && options.path.is_some();
+    if scene_benchmark
+        && (options.shader.is_some() || options.ticks != 0 || options.screen_color.is_some())
+    {
+        return Err("A saved-scene benchmark takes only --scene PATH and --frames N.".into());
+    }
+    if (options.benchmark || options.write_scene.is_some()) && !scene_benchmark {
         if options.path.is_some() || options.shader.is_some() || options.ticks != 0 {
             return Err("Benchmark scenes use the built-in mesh shader and scene.".into());
         }
@@ -415,6 +424,12 @@ fn run() -> Result<(), String> {
         return scene.save_new(path).map_err(|error| error.to_string());
     }
     if options.benchmark {
+        if let Some(path) = &options.path {
+            return rot_render::benchmark::run_scene_file(
+                Path::new(path),
+                options.frames.unwrap_or(120),
+            );
+        }
         let counts = options.objects.as_slice();
         let counts = if counts.is_empty() {
             &rot_render::benchmark::OBJECT_COUNTS

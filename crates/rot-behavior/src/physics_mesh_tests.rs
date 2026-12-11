@@ -78,6 +78,7 @@ fn mesh_floor() -> ObjectNode {
         material: None,
         lod_levels: Vec::new(),
         cast_shadows: Default::default(),
+        is_static: false,
     };
     set_collider(
         &mut floor,

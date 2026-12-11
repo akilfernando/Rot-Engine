@@ -174,6 +174,7 @@ impl ComponentWorkspace {
                             &node.lod_mesh_ids,
                         ),
                         cast_shadows: Default::default(),
+                        is_static: false,
                     },
                 });
             }

@@ -11,7 +11,7 @@ use rot_scene::audio_mixer::AudioMixerSettings;
 use rot_scene::component_scene::{
     Component, ComponentInstance, Geometry, ObjectNode, RigidBodyType,
 };
-use rot_scene::{ColliderRole, ColliderShape, OpaqueMaterial, SceneError, Transform};
+use rot_scene::{CastShadows, ColliderRole, ColliderShape, OpaqueMaterial, SceneError, Transform};
 use std::{collections::BTreeMap, convert::identity, ops::RangeInclusive};
 
 #[path = "component_multi_audio.rs"]
@@ -313,6 +313,8 @@ struct MeshFields {
     geometry: Field<Geometry>,
     material: Field<Option<String>>,
     tint: Field<[f32; 4]>,
+    cast_shadows: Field<CastShadows>,
+    is_static: Field<bool>,
 }
 
 struct ColliderFields {
@@ -384,11 +386,15 @@ impl SharedComponent {
                 geometry,
                 tint,
                 material,
+                cast_shadows,
+                is_static,
                 ..
             } => Properties::Mesh(Box::new(MeshFields {
                 geometry: Field::new(geometry.clone()),
                 tint: Field::new(*tint),
                 material: Field::new(material.clone()),
+                cast_shadows: Field::new(*cast_shadows),
+                is_static: Field::new(*is_static),
             })),
             Component::Collider {
                 role,
@@ -471,12 +477,16 @@ impl SharedComponent {
                     geometry,
                     tint,
                     material,
+                    cast_shadows,
+                    is_static,
                     ..
                 },
             ) => {
                 fields.geometry.observe(geometry);
                 fields.tint.observe(tint);
                 fields.material.observe(material);
+                fields.cast_shadows.observe(cast_shadows);
+                fields.is_static.observe(is_static);
             }
             (
                 Properties::Collider(fields),
@@ -548,6 +558,8 @@ impl SharedComponent {
                     fields.geometry.edit.is_some()
                         || fields.tint.edit.is_some()
                         || fields.material.edit.is_some()
+                        || fields.cast_shadows.edit.is_some()
+                        || fields.is_static.edit.is_some()
                 }
                 Properties::Collider(fields) => {
                     fields.role.edit.is_some()
@@ -663,6 +675,29 @@ impl SharedComponent {
                             }
                             if fields.tint.current().is_none() {
                                 ui.label(Text::ComponentMixed.plain());
+                            }
+                        });
+                        fields.cast_shadows.combo(
+                            ui,
+                            Text::CastShadows,
+                            |mode| {
+                                super::component_shadows::cast_shadows_label(*mode)
+                                    .plain()
+                                    .to_owned()
+                            },
+                            CastShadows::ALL,
+                        );
+                        ui_kit::property_row_with_label(ui, Text::MeshStatic.plain(), |ui, label| {
+                            let previous = fields.is_static.current().copied();
+                            let _tick = fields
+                                .is_static
+                                .checkbox(ui, "")
+                                .labelled_by(label)
+                                .on_hover_text(Text::MeshStaticHint.plain());
+                            #[cfg(test)]
+                            component_field::remember_test_field(ui, Text::MeshStatic, _tick.id);
+                            if fields.is_static.current().copied() != previous {
+                                component_field::note(ui, Text::MeshStatic);
                             }
                         });
                     }
@@ -807,12 +842,16 @@ impl SharedComponent {
                     geometry,
                     tint,
                     material,
+                    cast_shadows,
+                    is_static,
                     ..
                 },
             ) => {
                 fields.geometry.write(geometry);
                 fields.tint.write(tint);
                 fields.material.write(material);
+                fields.cast_shadows.write(cast_shadows);
+                fields.is_static.write(is_static);
             }
             (
                 Properties::Collider(fields),
@@ -1274,6 +1313,69 @@ mod tests {
             panic!("rigid body")
         };
         assert!(lock_rotation[2], "an untouched flag keeps its value");
+        session.undo(1).unwrap();
+        assert_eq!(session.scene(), &scene);
+    }
+
+    #[test]
+    fn cast_shadows_and_static_show_mixed_and_set_every_renderer() {
+        let mut source = Scene::demo();
+        source.objects.truncate(1);
+        let mut scene = ComponentScene::from_legacy(&Session::new(source).unwrap()).unwrap();
+        let mut other = scene.objects[0].clone();
+        other.id = "other".into();
+        other.components[0].id = "other-mesh".into();
+        let Component::MeshRenderer {
+            cast_shadows,
+            is_static,
+            tint,
+            ..
+        } = &mut other.components[0].kind
+        else {
+            panic!("mesh")
+        };
+        *cast_shadows = CastShadows::Off;
+        *is_static = true;
+        *tint = [0.2, 0.4, 0.6, 1.0];
+        scene.objects.push(other);
+
+        let mut batch = MultiInspector::new(scene.objects.iter()).unwrap();
+        let Properties::Mesh(fields) = &mut batch.components[0].properties else {
+            panic!("shared mesh")
+        };
+        assert!(fields.cast_shadows.current().is_none(), "mixed");
+        assert!(fields.is_static.current().is_none(), "mixed");
+        fields.cast_shadows.set(CastShadows::ShadowsOnly);
+        fields.is_static.set(true);
+        let mut session = ComponentSession::new(scene.clone()).unwrap();
+        let edited = scene
+            .objects
+            .iter()
+            .map(|object| batch.edit(object))
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(session.put_objects(0, edited).unwrap(), 1);
+        for (index, object) in session.scene().objects.iter().enumerate() {
+            let Component::MeshRenderer {
+                cast_shadows,
+                is_static,
+                tint,
+                ..
+            } = &object.components[0].kind
+            else {
+                panic!("mesh")
+            };
+            assert_eq!(
+                (*cast_shadows, *is_static),
+                (CastShadows::ShadowsOnly, true)
+            );
+            let Component::MeshRenderer { tint: kept, .. } =
+                &scene.objects[index].components[0].kind
+            else {
+                panic!("mesh")
+            };
+            assert_eq!(tint, kept, "an untouched tint keeps its value");
+        }
         session.undo(1).unwrap();
         assert_eq!(session.scene(), &scene);
     }

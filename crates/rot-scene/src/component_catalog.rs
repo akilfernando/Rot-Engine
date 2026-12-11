@@ -193,7 +193,7 @@ fn post_process_volume_entry() -> Value {
         "blend_distance": optional("number", volume.blend_distance, "0..1000 scene units outside the box over which the change fades to none."),
         "weight": optional("number", volume.weight, "0..1. How much of the change applies inside."),
         "priority": optional("integer", volume.priority, "-1000..1000. Volumes apply lowest first, Global before local at equal priority, so the highest has the last word."),
-        "overrides": optional("object", json!({}), &format!("Only the overridden values, shaped like the scene's post_process, for example {{\"grading\": {{\"saturation\": 0.2}}}}. Each keeps its post_process range. They apply over the scene's own values and over host.post.set. Numbers blend by weight; an effect turned on fades in from intensity 0; grading.tonemapper and auto_exposure.enabled switch at half weight. Names: {names}. Anti-aliasing and the lookup texture are set for the whole scene."))
+        "overrides": optional("object", json!({}), &format!("Only the overridden values, shaped like the scene's post_process, for example {{\"grading\": {{\"saturation\": 0.2}}}}. Each keeps its post_process range. They apply over the scene's own values and over host.post.set. Numbers blend by weight; an effect turned on fades in from intensity 0; grading.tonemapper, auto_exposure.enabled and motion_blur.quality switch at half weight. Names: {names}. Anti-aliasing and the lookup texture are set for the whole scene."))
     })
 }
 
@@ -426,7 +426,8 @@ pub fn catalog() -> Value {
             "lod_levels": optional("array", json!([]), "Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold."),
             "tint": required("RGBA", "Four numbers in 0..1"),
             "material": optional("ID or null", Value::Null, "Existing scene material"),
-            "cast_shadows": optional("string", json!("on"), "on, off or shadows_only. off draws without a shadow; shadows_only casts a shadow without drawing, and the editor's Scene view draws it while selected.")
+            "cast_shadows": optional("string", json!("on"), "on, off or shadows_only. off draws without a shadow; shadows_only casts a shadow without drawing, and the editor's Scene view draws it while selected."),
+            "static": optional("boolean", false, "Marks scenery that does not move. Saved only when true. It does not change how the renderer draws.")
         },
         "script": {
             "binding": required("object", "For a Lua asset use {object_id:owner ID, source_id:Lua asset ID, enabled:same as component, properties:{}}. Up to 64 saved overrides. For Lua modules with a properties table, values follow the declared type and defaults are omitted. Values use {type,value}, with types number, bool, text, vec3, object_ref, asset_ref, prefab_ref, scene_ref, sound_ref and sensor_ref. Reference values use stable object or asset IDs; a scene_ref uses a saved scene's file name, such as room.scene.json. Legacy bindings can use a tagged target in place of object_id, plus optional state_defaults and commands."),
@@ -639,7 +640,7 @@ pub fn catalog() -> Value {
     catalog["camera"]["post_processing"] = optional(
         "string or object",
         "scene",
-        "scene: the scene's post_process, host.post.set values and volumes. off: default values with the scene's anti_aliasing. {own: values shaped like a post_process_volume's overrides}: set at full weight after volumes; values not named still follow volumes. Same names, ranges and refusals as the volume's overrides. A texture output does not draw color_lookup, film_grain or chromatic_aberration. Omit when replacing to keep it.",
+        "scene: the scene's post_process, host.post.set values and volumes. off: default values with the scene's anti_aliasing. {own: values shaped like a post_process_volume's overrides}: set at full weight after volumes; values not named still follow volumes. Same names, ranges and refusals as the volume's overrides. A texture output does not draw color_lookup, film_grain, chromatic_aberration or motion_blur. Omit when replacing to keep it.",
     );
     catalog["timeline"]["property_tracks"] = property_tracks_entry();
     catalog["timeline"]["sequence"] = optional(
@@ -1137,6 +1138,7 @@ mod tests {
                     geometry: Geometry::Cube,
                 }],
                 cast_shadows: crate::CastShadows::ShadowsOnly,
+                is_static: true,
             },
             Component::RigidBody {
                 body_type: RigidBodyType::Kinematic,

@@ -110,7 +110,8 @@ finished image. They apply to Surface HDR scenes in the Lit view.
 - **Chromatic Aberration** draws red and blue apart towards the edges of
   the view, from 0 to 1. The centre is unchanged.
 
-The image is finished in this order: chromatic aberration as the scene
+The image is finished in this order: depth of field, then
+[motion blur](#motion-blur); chromatic aberration as the scene
 image is read; ambient occlusion, bloom and exposure; **Temperature**,
 **Tint**, **Contrast** and **Saturation**; the tonemapper; **Vignette**;
 FXAA; the lookup table; the Screen Color Shader; film grain. A scene drawn
@@ -135,6 +136,60 @@ as a project and enter Play. The hall is drawn with a warm lookup table,
 grain and a light fringe, and a script fades the colour out over three
 seconds; the HUD text keeps its colour.
 
+## Motion blur
+
+**Motion Blur** under **Post-Processing** blurs the Game view along the
+camera's motion when it turns or moves fast.
+
+- **Motion Blur** is the strength, from 0 to 1. At 1 each pixel is blurred
+  over the distance it moved on screen in one 1/60 s tick of game time; at
+  0.5 over half of that. At 0, the default, nothing is drawn and the scene
+  file does not change. The longest blur is 5% of the view's height, at any
+  window size or render scale.
+- **Motion Blur Quality** is how many samples are taken along each pixel's
+  blur: **Low** 4, **Medium** 8 (the default) or **High** 16. Scene
+  Display shows it once **Motion Blur** is above 0.
+
+It draws in Play in the Game view, in each split-screen view and in a built
+game, for Surface HDR scenes in the Lit view. The Scene view, Camera
+Preview, the material preview and render textures stay sharp, and so does
+a game that is paused, by the editor or by its own Game UI, or stepped a
+frame at a time.
+
+Only the camera's motion blurs. Each pixel is traced back through its depth
+to where the camera saw it on the previous tick, so an object moving past a
+still camera stays sharp. An object the camera follows, such as a player
+character, smears while the camera turns, even though it stays in the same
+place on screen.
+
+The blur follows game time, not the frame rate: the same tick always draws
+the same blur, and a frame drawn two ticks after the last blurs by the
+motion of one. The blur starts again, with one sharp frame, when:
+
+- the view draws another camera;
+- another scene is loaded;
+- game time goes back, as on **Reset**;
+- more than 0.1 s of game time passes between two frames;
+- the camera's projection or the view's size changes;
+- the view is new.
+
+A jump of the same camera, such as a teleport, is not detected and blurs
+across the jump for one frame.
+
+Motion blur runs after depth of field and before exposure and bloom. It is
+set like any other post-processing value: in **Edit → Scene Display**, in a
+Post Process Volume's or a camera's **Own** rows (a volume blends
+**Motion Blur** by weight and switches **Motion Blur Quality** at half
+weight), and from a script with
+`host.post.set({ motion_blur = { strength = 0.5 } })`. AI apps set
+`motion_blur` (`strength`, `quality`: `low`, `medium` or `high`) in
+`post_process` through `scene_display_set`.
+
+Open [Turn](../../examples/content/graded-look/turn.scene.json) in the
+graded look sample and enter Play. The camera swings from side to side
+across the hall; the pillars blur as it passes the middle and are sharp
+again as it stops at each end.
+
 ## Post Process Volumes
 
 A **Post Process Volume** changes the look by area: a cold cellar, a hazy
@@ -157,7 +212,8 @@ the Scene view.
 
 Numbers blend by distance and Weight. An effect a volume turns on, such as
 **Bloom**, fades in from no strength; one it turns off fades out. The
-**Tonemapper** and **Auto Exposure** switch at half weight. **Anti-Aliasing**
+**Tonemapper**, **Auto Exposure** and **Motion Blur Quality** switch at
+half weight. **Anti-Aliasing**
 and the **Lookup Table** image are set for the whole scene, and exposure
 and fog do not change by area.
 
@@ -193,7 +249,8 @@ Each view is finished in this order: the scene's settings, then values a
 script set, then the volumes at the camera, then the camera's own ticked
 values at full strength. **Anti-Aliasing** and the **Lookup Table** image
 are set for the whole scene. A render texture camera does not draw
-**Lookup Strength**, **Film Grain** or **Chromatic Aberration**; the
+**Lookup Strength**, **Film Grain**, **Chromatic Aberration** or
+**Motion Blur**; the
 Inspector names any of these you tick on such a camera.
 
 The choice applies in the Game view, each split-screen view, each render
