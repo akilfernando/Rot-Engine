@@ -18,6 +18,8 @@ use serde_json::{json, Value};
 const LIMIT: u64 = 65536;
 const MAX_PEERS: usize = 8;
 
+#[cfg(all(test, windows))]
+mod panel_windows_tests;
 mod peer;
 
 #[derive(Default)]
@@ -38,7 +40,7 @@ struct Generation {
 }
 
 impl Generation {
-    // Call while holding the consent policy lock, before taking a peer state.
+    // The consent policy lock orders this check against turn registration and retirement.
     fn panel_permits(&self, name: &str, token: &str) -> bool {
         !crate::trust::is_panel_name(name)
             || self
@@ -1148,20 +1150,23 @@ impl Bridge {
         #[cfg(windows)]
         self.locator_path.clone()
     }
-    #[cfg(target_os = "linux")]
+    // Windows exercises the same lifecycle before its pane has a release caller.
+    #[cfg(any(target_os = "linux", all(test, windows)))]
     pub(crate) fn begin_panel_turn(&self, name: String, token: String) -> Option<Value> {
         let generation = self.authority.generation.as_ref()?;
         let _policy = generation.consent.0.lock().ok()?;
+        let owner = self.authority.state.lock().ok()?;
         let mut panel = generation.panel.lock().ok()?;
-        if !self.authority.live() || panel.is_some() || !crate::trust::is_panel_name(&name) {
+        if !owner.open() || panel.is_some() || !crate::trust::is_panel_name(&name) {
             return None;
         }
-        let binding = self.locator.as_ref()?.binding();
+        let (locator, ..) = owner.endpoint.as_ref()?;
+        let binding = locator.binding();
         *panel = Some((name, token));
         Some(binding)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", all(test, windows)))]
     pub(crate) fn end_panel_turn(&self, name: &str) {
         let generation = self.authority.generation.as_ref().unwrap();
         let _policy = generation.consent.0.lock().unwrap();

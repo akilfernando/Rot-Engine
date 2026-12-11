@@ -192,6 +192,7 @@ jobs:
           cargo test -p rot-editor --locked handoff::tests
           cargo test -p rot-editor --locked local_script_review_publication
           cargo test -p rot-editor --locked requested_scene_picker
+          cargo test -p rot-editor --locked windows_editor_owned_panel
 
       - name: Exercise independent AI sessions on Windows
         if: steps.setup.outputs.scope != 'docs'
@@ -207,6 +208,10 @@ jobs:
           $env:VK_DRIVER_FILES = $icd.FullName
           cargo build --locked -p rot-editor --features inspection -p rot-mcp
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:ROT_AGENT_PANEL_SMOKE_MCP = (Resolve-Path 'target/debug/rot-mcp.exe').Path
+          cargo test -p rot-editor --locked windows_editor_owned_panel -- --ignored --nocapture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item Env:ROT_AGENT_PANEL_SMOKE_MCP
           Copy-Item $loader target/debug/vulkan-1.dll
           python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-session-smoke"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
