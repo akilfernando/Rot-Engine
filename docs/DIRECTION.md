@@ -359,6 +359,19 @@ request that had previously returned only a chat diff.
 [Windows Lua review](https://github.com/akilfernando/Rot-Engine/pull/202) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48828870040/artifacts/16550042520)
 
+Hosted Windows created a plain Lua starter in Button Counter after
+Allow Once. An approved app read the matching ID and digest and
+attached the starter to Ground. Play advanced from the edited scene.
+Native Undo removed the component and kept the starter. Every seeded
+file retained its bytes. Windows also exercised both templates, a
+pinned destination, late file and sidecar collisions, and rollback of
+the worker's own output. Publication uses a narrow Windows file-handle
+wrapper in rot-support. Both hosted checks passed with the stock
+adapter, a private provider fixture and SwiftShader. Signed-in Linux
+Codex created and attached the same kind of starter from a plain prompt.
+[Windows Lua starter](https://github.com/akilfernando/Rot-Engine/pull/203) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48839856478/artifacts/16555004302)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
