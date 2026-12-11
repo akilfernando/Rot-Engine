@@ -1293,7 +1293,6 @@ impl ComponentWorkspace {
         editor
     }
 
-    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn agent_prefab_name(&self) -> Option<&str> {
         self.prefab_stage.as_ref().map(|stage| stage.name())
     }

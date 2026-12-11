@@ -2544,6 +2544,7 @@ editor_text! {
     AiPromptAsk => "Allow {app} to edit this project?",
     AiPromptNewKey => "{app} presents a new key",
     AiPromptProject => "{app} can read and change {project}.",
+    AiPromptPrefab => "{app} can read and change the {prefab} prefab draft.",
     AiReportedName => "Reported name: {name}",
     AllowOnce => "Allow Once",
     Deny => "Deny",
