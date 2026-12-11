@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-WINDOWS-GAME-REPLY](briefs/P5B-AGENT-WINDOWS-GAME-REPLY.md) | Open a docked turn's Game image on Windows. | Sol in progress |
 
 ### Authoring guidance rollout
 
