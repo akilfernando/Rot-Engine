@@ -276,6 +276,18 @@ the stopped request. This was an app-scoped SwiftShader trial with a
 private provider fixture. A signed-in Windows Codex turn remains open.
 [Windows Agent pane](https://github.com/akilfernando/Rot-Engine/pull/196)
 
+In hosted Windows Button Counter, the Agent turn moved Marker and returned
+a Game PNG through the stock adapter. The compact and maximized previews
+matched that image. Escape returned focus to the thumbnail, and Enter
+reopened it. A separate approved app's capture stayed out of the reply.
+Undo and Stop passed, and the sample files matched the originals. Windows
+used SwiftShader and a private provider fixture. A signed-in Linux Codex
+CLI turn also returned Game after one approval and left Play stopped.
+Both hosted gates passed after the Windows retry. The first Windows
+attempt completed its tests and timed out while saving the build cache.
+[Windows Game reply](https://github.com/akilfernando/Rot-Engine/pull/197) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48757912461/artifacts/16514610142)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the

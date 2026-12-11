@@ -28,10 +28,10 @@ Layer a gesture over locomotion. Create an editable [Walk Controller](guide/walk
 in the Linux editor or through MCP, then bind inputs and tune speed and framing.
 Export for Windows and Linux.
 [Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs Codex on
-Linux and Windows with selection, model choice and shared Undo.
+Linux and Windows with selection, model choice, Game captures and shared Undo.
 Linux also runs Claude Code, works in prefabs, attaches assets or faults and saves chats.
 Approved apps start Play, read Profiler frames and reverb, and capture
-stopped or paused Game and Canvas menus. Agent can show those captures.
+stopped or paused Game and Canvas menus.
 Linux apps create Lua starters and propose Lua edits. AI Connection
 reviews Visual Script on Linux and Windows.
 Apps list saved scenes and Build order and read asset, prefab or material IDs.
