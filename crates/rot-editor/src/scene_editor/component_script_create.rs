@@ -5,7 +5,7 @@
 use super::ComponentWorkspace;
 use crate::bridge::{CommitLease, RequestLease};
 #[cfg(windows)]
-use crate::scene_editor::project_assets::CreatedLuaStarter;
+use crate::scene_editor::project_assets::CreatedScriptStarter;
 #[cfg(target_os = "linux")]
 use crate::scene_editor::project_assets::FileAction;
 use crate::scene_editor::project_assets::{script_filename, ScriptTemplate};
@@ -27,7 +27,7 @@ pub(in crate::scene_editor) struct PendingCreate {
     #[cfg(target_os = "linux")]
     template: ScriptTemplate,
     #[cfg(windows)]
-    reply: std::sync::mpsc::Receiver<Result<CreatedLuaStarter, CreateError>>,
+    reply: std::sync::mpsc::Receiver<Result<CreatedScriptStarter, CreateError>>,
 }
 
 struct PreparedCreate {
@@ -97,7 +97,7 @@ impl ComponentWorkspace {
         };
         let worker = self.asset_watcher.as_ref().expect("checked in preparation");
         #[cfg(windows)]
-        let prepared = match worker.prepare_lua_starter(
+        let prepared = match worker.prepare_script_starter(
             self.assets.as_ref().expect("checked in preparation"),
             prepared.folder,
             prepared.name,
@@ -125,7 +125,7 @@ impl ComponentWorkspace {
             prepared.catalog,
         );
         #[cfg(windows)]
-        let queued = worker.create_lua_starter(prepared);
+        let queued = worker.create_script_starter(prepared);
         match queued {
             Ok(reply) => {
                 #[cfg(target_os = "linux")]
@@ -205,7 +205,6 @@ impl ComponentWorkspace {
             .as_str()
             .ok_or_else(|| invalid("name must be a string."))?;
         let template = match (op, args.get("template").and_then(Value::as_str)) {
-            #[cfg(target_os = "linux")]
             ("visual_script_create", _) => ScriptTemplate::Visual,
             ("lua_script_create", Some("plain")) => ScriptTemplate::Lua,
             ("lua_script_create", Some("walk_controller")) => ScriptTemplate::WalkController,

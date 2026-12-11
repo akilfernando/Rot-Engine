@@ -1,4 +1,4 @@
-//! Publish built-in Lua starters through the Windows project asset worker.
+//! Publish built-in script starters through the Windows project asset worker.
 
 use super::{script_filename, ScriptTemplate};
 use rot_assets::visual_script::source_digest;
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 const FILE_ACCESS: u32 = 0x8000_0000 | 0x4000_0000 | 0x0001_0000; // Read, write and delete.
 const SHARE_READ: u32 = 1;
 
-pub(in crate::scene_editor) struct PreparedLuaStarter {
+pub(in crate::scene_editor) struct PreparedScriptStarter {
     directory: PathBuf,
     directory_pin: PinnedDirectory,
     name: String,
@@ -22,7 +22,7 @@ pub(in crate::scene_editor) struct PreparedLuaStarter {
 }
 
 #[derive(Debug)]
-pub(in crate::scene_editor) struct CreatedLuaStarter {
+pub(in crate::scene_editor) struct CreatedScriptStarter {
     pub(in crate::scene_editor) id: String,
     pub(in crate::scene_editor) source: String,
     pub(in crate::scene_editor) asset_revision: u64,
@@ -30,7 +30,7 @@ pub(in crate::scene_editor) struct CreatedLuaStarter {
 }
 
 type CreateError = (String, String);
-pub(in crate::scene_editor) type Result = std::result::Result<CreatedLuaStarter, CreateError>;
+pub(in crate::scene_editor) type Result = std::result::Result<CreatedScriptStarter, CreateError>;
 
 pub(super) struct Published {
     pub(super) source: String,
@@ -57,14 +57,14 @@ impl Published {
         let (info, text) = store.verify_script(&self.id).map_err(|_| fail())?;
         if info.source != self.source
             || info.hash.as_deref() != Some(&self.digest)
-            || text.as_ref() != self.template.source()
+            || text.as_ref() != self.template.imported_text().as_ref()
         {
             return Err(fail());
         }
         store
             .verify_registered_source_sidecar(&self.source, &self.metadata)
             .map_err(|_| fail())?;
-        Ok(CreatedLuaStarter {
+        Ok(CreatedScriptStarter {
             id: self.id,
             source: self.source,
             asset_revision: store.revision(),
@@ -156,7 +156,7 @@ pub(super) fn prepare(
     parent: &Path,
     name: &str,
     template: ScriptTemplate,
-) -> std::result::Result<PreparedLuaStarter, CreateError> {
+) -> std::result::Result<PreparedScriptStarter, CreateError> {
     let folder_error = || {
         failure(
             "invalid_arguments",
@@ -197,7 +197,7 @@ pub(super) fn prepare(
     let source = format!("{parent}/{name}");
     AssetStore::project_source_limit(&source)
         .map_err(|error| failure("invalid_arguments", error))?;
-    Ok(PreparedLuaStarter {
+    Ok(PreparedScriptStarter {
         directory,
         directory_pin,
         name,
@@ -209,7 +209,7 @@ pub(super) fn prepare(
 
 pub(super) fn publish(
     store: &AssetStore,
-    job: PreparedLuaStarter,
+    job: PreparedScriptStarter,
     active: impl Fn() -> bool,
 ) -> std::result::Result<Published, CreateError> {
     let write_failed = |error: io::Error| failure("source_write_failed", error);
@@ -222,7 +222,7 @@ pub(super) fn publish(
     if !active() || !store.matches_identity(&job.catalog) {
         return Err(changed());
     }
-    let PreparedLuaStarter {
+    let PreparedScriptStarter {
         directory,
         directory_pin,
         name,
@@ -240,7 +240,7 @@ pub(super) fn publish(
     let nonce = u128::from_le_bytes(entropy);
     let id = format!("asset-{nonce:032x}");
     let metadata = format!("{{\n  \"id\": \"{id}\"\n}}\n").into_bytes();
-    let stage = |kind| directory.join(format!(".rot-lua-starter-{nonce:032x}-{kind}"));
+    let stage = |kind| directory.join(format!(".rot-script-starter-{nonce:032x}-{kind}"));
     let mut source_file =
         StagedFile::new(&stage("source"), template.source().as_bytes()).map_err(write_failed)?;
     let mut sidecar_file = StagedFile::new(&stage("sidecar"), &metadata).map_err(write_failed)?;
@@ -309,7 +309,7 @@ mod tests {
     fn plain(
         store: &AssetStore,
         name: &str,
-    ) -> std::result::Result<PreparedLuaStarter, CreateError> {
+    ) -> std::result::Result<PreparedScriptStarter, CreateError> {
         prepare(store, Path::new("Assets/Logic"), name, ScriptTemplate::Lua)
     }
 
@@ -325,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn imports_both_templates_and_returns_the_accepted_source_and_digest() {
+    fn imports_all_templates_and_distinguishes_graph_source_from_runtime_lua() {
         let project = project();
         let worker =
             ProjectAssets::start(project.path().into(), &eframe::egui::Context::default()).unwrap();
@@ -334,9 +334,10 @@ mod tests {
         for (name, template) in [
             ("Plain", ScriptTemplate::Lua),
             ("Walk.lua", ScriptTemplate::WalkController),
+            ("Spin.vscript", ScriptTemplate::Visual),
         ] {
             let prepared = worker
-                .prepare_lua_starter(
+                .prepare_script_starter(
                     &snapshot.store,
                     "Assets/Logic".into(),
                     name.into(),
@@ -344,7 +345,7 @@ mod tests {
                 )
                 .unwrap();
             let imported = worker
-                .create_lua_starter(prepared)
+                .create_script_starter(prepared)
                 .unwrap()
                 .recv_timeout(Duration::from_secs(10))
                 .unwrap()
@@ -356,17 +357,21 @@ mod tests {
             assert_eq!(imported.digest, source_digest(template.source()));
             let (info, text) = snapshot.store.ready_script(&imported.id).unwrap();
             assert_eq!(info.source, source);
-            assert_eq!(text.as_ref(), template.source());
+            assert_eq!(info.hash.as_deref(), Some(imported.digest.as_str()));
+            assert_eq!(text.as_ref(), template.imported_text().as_ref());
             assert_eq!(
                 fs::read(project.path().join(&source)).unwrap(),
                 template.source().as_bytes()
             );
+            if template == ScriptTemplate::Visual {
+                assert_ne!(imported.digest, source_digest(text));
+            }
             let metadata = fs::read(project.path().join(format!("{source}.rotmeta"))).unwrap();
             let metadata: serde_json::Value = serde_json::from_slice(&metadata).unwrap();
             assert_eq!(metadata["id"].as_str(), Some(imported.id.as_str()));
         }
         let refused = worker
-            .create_lua_starter(stale)
+            .create_script_starter(stale)
             .unwrap()
             .recv_timeout(Duration::from_secs(10))
             .unwrap()
@@ -419,7 +424,7 @@ mod tests {
                         path.file_name()
                             .unwrap()
                             .to_string_lossy()
-                            .starts_with(".rot-lua-starter-")
+                            .starts_with(".rot-script-starter-")
                     })
                     .unwrap();
                 assert!(fs::rename(staged, folder.join("Foreign.lua")).is_err());

@@ -2189,7 +2189,7 @@ pub(crate) mod tests {
         assert!(operations.contains(&"project_localization_edit"));
         assert_eq!(
             operations.contains(&"visual_script_create"),
-            cfg!(target_os = "linux")
+            project_file_tools
         );
         assert_eq!(
             operations.contains(&"lua_script_create"),

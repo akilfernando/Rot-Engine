@@ -352,9 +352,7 @@ impl Host {
                     return;
                 }
                 #[cfg(any(target_os = "linux", windows))]
-                if op == "lua_script_create"
-                    || (cfg!(target_os = "linux") && op == "visual_script_create")
-                {
+                if matches!(op, "lua_script_create" | "visual_script_create") {
                     component.dispatch_script_create(&token, op, &args, lease);
                     return;
                 }
@@ -366,14 +364,9 @@ impl Host {
                     }
                     return;
                 }
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(not(any(target_os = "linux", windows)))]
                 if matches!(op, "lua_script_create" | "visual_script_create") {
-                    let message = if op == "lua_script_create" {
-                        "Lua starter creation is available in the Linux and Windows editors."
-                    } else {
-                        "Visual Script creation is available in the Linux editor."
-                    };
-                    lease.respond(json!({"ok":false,"error":{"code":"unsupported_platform","message":message}}));
+                    lease.respond(json!({"ok":false,"error":{"code":"unsupported_platform","message":"Script starter creation is available in the Linux and Windows editors."}}));
                     return;
                 }
                 #[cfg(target_os = "linux")]
