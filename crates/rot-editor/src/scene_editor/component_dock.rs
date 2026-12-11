@@ -32,7 +32,7 @@ pub(super) enum Pane {
 }
 
 impl Pane {
-    pub(super) const ALL: [Self; 13 + cfg!(target_os = "linux") as usize] = [
+    pub(super) const ALL: [Self; 13 + cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::Hierarchy,
         Self::Scene,
         Self::Game,
