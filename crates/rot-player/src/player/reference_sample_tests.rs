@@ -42,8 +42,7 @@ fn play_with(folder: &str, scene: &str, configure: impl FnOnce(&mut PlayerApp)) 
     let example = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/content")
         .join(folder);
-    let mut scene =
-        ComponentScene::read_json(fs::File::open(example.join(scene)).unwrap()).unwrap();
+    let mut scene = ComponentScene::read_project_scene(&example.join(scene)).unwrap();
     let mut app = if example.join("Assets").is_dir() {
         let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
         fs::create_dir_all(&tmp).unwrap();
@@ -266,6 +265,85 @@ fn guard_patrol_sample_pursues_the_visitor_and_returns_to_patrol() {
     );
     assert_eq!(at_second(12.0), "pursue");
     assert_eq!(at_second(16.0), "patrol-south", "back on patrol");
+}
+
+#[test]
+fn guard_patrol_tree_sample_chases_what_it_sees_and_loses_it_behind_the_wall() {
+    const CHASE: &str = "root.children[0].children[1]";
+    let walk = || {
+        let mut run = play("guard-patrol", "guard-patrol-tree.scene.json");
+        let mut path = Vec::new();
+        for _ in 0..ticks(20.0) {
+            run.step().unwrap();
+            let state = game(&run).behavior_tree_states().remove("guard-tree");
+            path.push((at(&run, "guard"), state.unwrap().running));
+        }
+        path
+    };
+    let path = walk();
+    let at_second = |seconds: f64| &path[ticks(seconds) as usize - 1];
+    let chasing = |running: &Option<String>| running.as_deref() == Some(CHASE);
+    for (position, _) in &path {
+        let [x, _, z] = *position;
+        assert!(
+            !(x.abs() < 0.75 && (z - 1.0).abs() < 3.25),
+            "the guard went through the wall at {x},{z}"
+        );
+    }
+    // README: the guard patrols the posts, chases the visitor once it
+    // steps out at about seven seconds, and loses it behind the wall.
+    let patrol = |seconds: f64| {
+        let running = at_second(seconds).1.as_deref().unwrap_or_default();
+        assert!(
+            running.starts_with("root.children[1]"),
+            "{seconds} s: {running}"
+        );
+    };
+    patrol(1.0);
+    patrol(6.0);
+    let first = path
+        .iter()
+        .position(|(_, running)| chasing(running))
+        .unwrap();
+    assert!(
+        (ticks(6.6) as usize..ticks(8.0) as usize).contains(&first),
+        "the chase began at tick {first}"
+    );
+    let [x, _, z] = at_second(10.0).0;
+    assert!(
+        (x + 2.0).hypot(z + 6.5) < 1.0,
+        "beside the visitor at {x},{z}"
+    );
+    let hidden = ticks(10.3) as usize..ticks(15.0) as usize;
+    assert!(
+        path[hidden].iter().all(|(_, running)| !chasing(running)),
+        "the wall hides the visitor"
+    );
+    patrol(14.0);
+    assert_eq!(walk(), path, "a second run is identical");
+
+    // The saved Play Check passes on this scene.
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/guard-patrol");
+    let case = rot_behavior::play_check::PlayCheck::decode(
+        &fs::read(example.join("guard-patrol-tree.scene.play-check.json")).unwrap(),
+    )
+    .unwrap();
+    let scene = ComponentScene::read_json(
+        fs::File::open(example.join("guard-patrol-tree.scene.json")).unwrap(),
+    )
+    .unwrap();
+    let report = rot_behavior::play_check::run_component(
+        &scene,
+        &case,
+        case.identity.clone(),
+        &Default::default(),
+        Default::default(),
+    );
+    assert_eq!(
+        report.status,
+        rot_behavior::play_check::Status::Passed,
+        "{report:?}"
+    );
 }
 
 #[test]
@@ -687,10 +765,8 @@ fn root_motion_directions_sample_blends_on_two_parameters_with_breathing_added()
     // Leaning forward at (0, 1) and back at (0, -1) differ; the hips, outside
     // the Breathe mask, never take Breathe's 0.2 m rise.
     let torso = |sample: &[rot_scene::Transform]| {
-        let scene = ComponentScene::read_json(
-            fs::File::open(example.join("directions.scene.json")).unwrap(),
-        )
-        .unwrap();
+        let scene =
+            ComponentScene::read_project_scene(&example.join("directions.scene.json")).unwrap();
         let at = |id: &str| scene.objects.iter().position(|o| o.id == id).unwrap();
         (
             sample[at("walker-rig-torso")].rotation[0],
@@ -1483,4 +1559,149 @@ fn curves_sample_platform_follows_its_lift_curve_and_replays_the_same() {
     assert!(at_seconds(4.1) < 0.05, "{}", at_seconds(4.1));
     assert!((at_seconds(6.0) - 2.0).abs() < 1e-4);
     assert_eq!(ride(), heights, "a second run is identical");
+}
+
+#[test]
+fn script_layout_sample_drones_walk_and_fly_and_replay_the_same() {
+    // README: both drones go four metres right at two metres a second, wait
+    // half a second and come back; the Flyer does it a metre and a half up,
+    // bobbing, and logs "Flyer turned" at each end. The layout changes only
+    // the Inspector.
+    let fly = || {
+        let mut run = play("script-layout", "drones.scene.json");
+        let (walker, flyer) = (at(&run, "walker"), at(&run, "flyer"));
+        let mut path = Vec::new();
+        let mut said = Vec::new();
+        for _ in 0..ticks(6.0) {
+            run.step().unwrap();
+            said.extend(game(&run).script_logs().iter().map(|e| e.message.clone()));
+            let (w, f) = (at(&run, "walker"), at(&run, "flyer"));
+            path.push((
+                [w[0] - walker[0], w[1] - walker[1]],
+                [f[0] - flyer[0], f[1] - flyer[1]],
+            ));
+        }
+        (path, said)
+    };
+    let (path, said) = fly();
+    let at_seconds = |seconds: f64| path[ticks(seconds) as usize - 1];
+    for (seconds, x) in [(1.0, 2.0), (2.25, 4.0), (3.5, 2.0), (4.75, 0.0)] {
+        let (walker, flyer) = at_seconds(seconds);
+        assert!(
+            (walker[0] - x).abs() < 0.05,
+            "walker at {seconds} s: {walker:?}"
+        );
+        assert!(
+            (flyer[0] - x).abs() < 0.05,
+            "flyer at {seconds} s: {flyer:?}"
+        );
+    }
+    for (walker, flyer) in &path {
+        assert_eq!(walker[1], 0.0, "the walker stays on the ground");
+        assert!(
+            (1.29..=1.71).contains(&flyer[1]),
+            "flyer height {}",
+            flyer[1]
+        );
+    }
+    assert_eq!(said, ["Flyer turned", "Flyer turned"]);
+    assert_eq!(fly(), (path, said), "a second run is identical");
+}
+
+#[test]
+fn stacked_floors_sample_walks_under_the_bridge_crosses_it_and_climbs_to_the_upper_floor() {
+    let walk = || {
+        let mut run = play("stacked-floors", "stacked-floors.scene.json");
+        let (mut walker, mut climber) = (Vec::new(), Vec::new());
+        for _ in 0..ticks(20.0) {
+            run.step().unwrap();
+            walker.push(at(&run, "walker"));
+            climber.push(at(&run, "climber"));
+        }
+        (run, walker, climber)
+    };
+    let (run, walker, climber) = walk();
+    // README: the walker stays on the path under the bridge, at floor
+    // height, and goes back and forth.
+    assert!(
+        walker.iter().all(|p| p[1] == 0.6 && p[2] == 0.0),
+        "{walker:?}"
+    );
+    assert!(walker.iter().any(|p| p[0] > 4.5) && walker.iter().any(|p| p[0] < -7.0));
+    // The climber is on the deck in the middle of the bridge.
+    assert!(
+        climber
+            .iter()
+            .any(|p| p[0].abs() < 0.1 && p[2].abs() < 0.2 && (p[1] - 3.6).abs() < 1e-4),
+        "never on the deck"
+    );
+    // The two pass each other at the bridge, one above the other, and
+    // neither steps aside.
+    let passing = walker
+        .iter()
+        .zip(&climber)
+        .filter(|(w, c)| (w[0] - c[0]).hypot(w[2] - c[2]) < 0.8)
+        .count();
+    assert!(passing > 0, "they did not pass at the bridge");
+    assert!(climber[..ticks(6.0) as usize].iter().all(|p| p[0] == 0.0));
+    // It ends on the upper floor's marker.
+    let end = *climber.last().unwrap();
+    assert!(
+        (end[0] - 10.0).abs() < 0.15 && (end[1] - 3.6).abs() < 1e-4 && (end[2] - 8.0).abs() < 0.15,
+        "{end:?}"
+    );
+    let (_, again_walker, again_climber) = walk();
+    assert_eq!(
+        (again_walker, again_climber),
+        (walker, climber),
+        "a second run is identical"
+    );
+
+    // The saved Play Check passes on this scene.
+    let example =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/stacked-floors");
+    let case = rot_behavior::play_check::PlayCheck::decode(
+        &fs::read(example.join("stacked-floors.scene.play-check.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(case.frames.len() as u64, ticks(20.0));
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    let project = tempfile::Builder::new()
+        .prefix("stacked-floors-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    copy_dir(&example.join("Assets"), &project.path().join("Assets"));
+    let (assets, issues) = rot_assets::AssetStore::open_project(project.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let mut scene = ComponentScene::read_json(
+        fs::File::open(example.join("stacked-floors.scene.json")).unwrap(),
+    )
+    .unwrap();
+    let sources = scene
+        .script_asset_ids()
+        .into_iter()
+        .map(|id| {
+            let (info, text) = assets.verify_script(id).unwrap();
+            let file = ScriptFile {
+                asset_id: id.to_owned(),
+                path: info.source.clone(),
+                text: text.to_string(),
+            };
+            (id.to_owned(), file)
+        })
+        .collect();
+    scene.bake_script_assets(sources).unwrap();
+    drop(run);
+    let report = rot_behavior::play_check::run_component(
+        &scene,
+        &case,
+        case.identity.clone(),
+        &Default::default(),
+        Default::default(),
+    );
+    assert_eq!(
+        report.status,
+        rot_behavior::play_check::Status::Passed,
+        "{report:?}"
+    );
 }

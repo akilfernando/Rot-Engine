@@ -615,51 +615,10 @@ impl MaterialGraph {
             if !node.position.iter().all(|value| value.is_finite()) {
                 return Err(error("Canvas position must be finite."));
             }
+            if let Some(message) = settings_error(&node.kind) {
+                return Err(error(message));
+            }
             match &node.kind {
-                MaterialNodeKind::Float { value, parameter } => {
-                    if !value.is_finite() {
-                        return Err(error("Float value must be finite."));
-                    }
-                    if parameter
-                        .as_deref()
-                        .is_some_and(|name| !valid_parameter(name))
-                    {
-                        return Err(error(
-                            "Choose a valid WGSL identifier for the Float parameter.",
-                        ));
-                    }
-                }
-                MaterialNodeKind::Color { value }
-                    if !value.iter().all(|value| value.is_finite()) =>
-                {
-                    return Err(error("Color channels must be finite."));
-                }
-                MaterialNodeKind::Power { exponent, .. }
-                    if !(exponent.is_finite() && *exponent > 0.0) =>
-                {
-                    return Err(error("Exponent must be a finite number above 0."));
-                }
-                MaterialNodeKind::Fresnel { default_power, .. }
-                    if !(default_power.is_finite() && *default_power > 0.0) =>
-                {
-                    return Err(error("Default Power must be a finite number above 0."));
-                }
-                MaterialNodeKind::Clamp { min, max, .. }
-                    if !(min.is_finite() && max.is_finite()) =>
-                {
-                    return Err(error("Min and Max must be finite."));
-                }
-                MaterialNodeKind::Clamp { min, max, .. } if min > max => {
-                    return Err(error("Min must not be above Max."));
-                }
-                MaterialNodeKind::Smoothstep { edge0, edge1, .. }
-                    if !(edge1 - edge0).is_finite() =>
-                {
-                    return Err(error("Edge 0 and Edge 1 must be finite."));
-                }
-                MaterialNodeKind::Smoothstep { edge0, edge1, .. } if edge0 == edge1 => {
-                    return Err(error("Edge 0 and Edge 1 must differ."));
-                }
                 MaterialNodeKind::Output { .. } if output.is_some() => {
                     return Err(error("Keep just one Output."));
                 }
@@ -1102,6 +1061,41 @@ const OUTPUT_FUNCTIONS: [(MaterialPort, &str); 6] = [
     (MaterialPort::VertexOffset, "vertex_offset"),
 ];
 
+/// What is wrong with a node's own settings, if anything.
+fn settings_error(kind: &MaterialNodeKind) -> Option<&'static str> {
+    Some(match kind {
+        MaterialNodeKind::Float { value, .. } if !value.is_finite() => {
+            "Float value must be finite."
+        }
+        MaterialNodeKind::Float {
+            parameter: Some(name),
+            ..
+        } if !valid_parameter(name) => "Choose a valid WGSL identifier for the Float parameter.",
+        MaterialNodeKind::Color { value } if !value.iter().all(|value| value.is_finite()) => {
+            "Color channels must be finite."
+        }
+        MaterialNodeKind::Power { exponent, .. } if !(exponent.is_finite() && *exponent > 0.0) => {
+            "Exponent must be a finite number above 0."
+        }
+        MaterialNodeKind::Fresnel { default_power, .. }
+            if !(default_power.is_finite() && *default_power > 0.0) =>
+        {
+            "Default Power must be a finite number above 0."
+        }
+        MaterialNodeKind::Clamp { min, max, .. } if !(min.is_finite() && max.is_finite()) => {
+            "Min and Max must be finite."
+        }
+        MaterialNodeKind::Clamp { min, max, .. } if min > max => "Min must not be above Max.",
+        MaterialNodeKind::Smoothstep { edge0, edge1, .. } if !(edge1 - edge0).is_finite() => {
+            "Edge 0 and Edge 1 must be finite."
+        }
+        MaterialNodeKind::Smoothstep { edge0, edge1, .. } if edge0 == edge1 => {
+            "Edge 0 and Edge 1 must differ."
+        }
+        _ => return None,
+    })
+}
+
 /// Refuse a node the Vertex Offset chain cannot run: it runs on vertices,
 /// where the material's colour, its textures and the view are not there.
 fn vertex_chain_allowed(nodes: &[MaterialNode], order: &[usize]) -> Result<(), MaterialGraphError> {
@@ -1302,6 +1296,10 @@ snorm static static_assert static_cast std subroutine super target template this
 thread_local throw trait try type typedef typeid typename typeof union unless unorm unsafe
 unsized use using varying virtual volatile wgsl where with writeonly yield
 ";
+
+#[path = "material_graph_eval.rs"]
+mod eval;
+pub use eval::{MaterialInputs, MaterialPoint, MaterialValue, NodeEvaluator, NodeSwatch};
 
 #[cfg(test)]
 #[path = "material_graph_tests.rs"]

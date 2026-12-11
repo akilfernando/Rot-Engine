@@ -166,7 +166,7 @@ Shaders,Add a rim light that depends on view angle,Fresnel Effect,Fresnel,common
 Shaders,Generate procedural noise,Simple Noise and Gradient Noise,Noise,common,partial,No noise node; hand-written hash in WGSL or a noise texture (P5B-99)
 Shaders,Soften edges or tint by depth behind a surface,Scene Depth,SceneDepth,common,done,scene_depth in WGSL for Blend materials; water uses it
 Shaders,Write a full-screen effect shader,Fullscreen Shader Graph,Post Process Material,common,partial,"Screen Color Shader edits one pixel's color; no neighbors, depth or passes"
-Shaders,See a node's output while building the graph,Node previews,Node previews,common,none,
+Shaders,See a node's output while building the graph,Node previews,Node previews,common,done,Node Preview shows the selected node as an image with its range; no swatch on each card (P5B-191)
 Shaders,See compile errors and apply changes live,Shader compile errors,Apply and Stats,common,done,Compile and Apply keeps the last good shader; guide/look.md
 Shaders,Reuse a group of nodes across materials,Sub Graph,Material Function,common,none,Follow-up P5B-99
 Shaders,Set one shader value for every material at once,Shader.SetGlobalFloat,Material Parameter Collection,advanced,none,
@@ -312,7 +312,7 @@ Audio,Switch whole mix settings at once,Audio Mixer Snapshots,Sound Mix,advanced
 Audio,Muffle sounds blocked by walls,,Occlusion (Sound Attenuation),advanced,none,
 Audio,Shift pitch for moving sources,Doppler Level,Doppler effect,advanced,none,
 Audio,Build sounds procedurally or schedule them on the beat,AudioSource.PlayScheduled,MetaSounds and Quartz,advanced,none,
-Input,Define named actions and bind keys and mouse buttons to them,Input Actions,Enhanced Input Actions,common,done,Project Settings → Input Actions; play-and-build.md
+Input,Define named actions and bind keys and mouse buttons to them,Input Actions,Enhanced Input Actions,common,done,Project Settings → Input Actions: one map for every scene in the project (P5B-194)
 Input,Read mouse movement and scroll wheel,Mouse delta and scroll,Mouse XY 2D-Axis,common,done,Axis actions with sensitivity
 Input,Use gamepad buttons and sticks with a dead zone,Gamepad controls,Gamepad keys,common,done,First connected controller; one project dead zone
 Input,Read WASD or a stick as one 2D movement value,2D Vector Composite,Axis2D Input Action,common,done,"2D Axis action from keys, a stick and mouse motion; host.axis2d (P5B-134)"
@@ -452,11 +452,11 @@ Navigation and AI,Know when an agent arrives or cannot reach its goal,NavMeshAge
 Navigation and AI,Make agents step around each other,Obstacle Avoidance,RVO Avoidance and Detour Crowd,common,done,Avoid Other Agents
 Navigation and AI,Jump or cross a gap between two points,NavMesh Link,Nav Link Proxy,common,done,Navigation Link; Bridge Delivery
 Navigation and AI,Avoid or carve around moving obstacles,NavMesh Obstacle,Dynamic Obstacle and Nav Modifier,common,done,Navigation Obstacle box or cylinder re-routes agents (P5B-169); 8 always moving cost about 3 ms a tick
-Navigation and AI,Walk on floors under roofs and across bridges,NavMesh Surface (multi-level),Recast NavMesh (multi-level),common,none,follow-ups: needs stacked ground
+Navigation and AI,Walk on floors under roofs and across bridges,NavMesh Surface (multi-level),Recast NavMesh (multi-level),common,done,"Ground under solids with 2.0 headroom; not inside one mesh collider, no agent height (P5B-193)"
 Navigation and AI,Make some ground cost more or forbid it,NavMesh Areas and costs,Nav Area and Nav Modifier Volume,common,done,Navigation Area: a box with Cost 0.1 to 100 or Blocked; every agent sees every area (P5B-146)
 Navigation and AI,Ask for a path or the nearest walkable point from script,NavMesh.CalculatePath and SamplePosition,Find Path To Location and Project Point,common,done,"host.nav.path, nearest and reachable; scene_nav_path through MCP (P5B-146)"
 Navigation and AI,Build a patrol and chase without code,Unity Behavior graph,Behavior Tree,common,done,AI Controller with Move To and Wait states; Guard Patrol (P5B-76)
-Navigation and AI,Author behaviour trees with a shared blackboard,Unity Behavior graph,Behavior Tree and Blackboard,common,none,follow-ups: behavior trees left out
+Navigation and AI,Author behaviour trees with a shared blackboard,Unity Behavior graph,Behavior Tree and Blackboard,common,partial,"Selector, Sequence, 3 checks, 4 tasks, a typed blackboard per agent; no graph or script tasks (P5B-195)"
 Navigation and AI,See an agent's path and decision while playing,NavMeshAgent gizmos,Gameplay Debugger,common,done,"Navigation Paths overlay draws path, destination and status; Current State in the Inspector (P5B-146)"
 Navigation and AI,Let agents see and hear the player,,AI Perception,advanced,none,Target Within checks distance only; no line of sight
 Navigation and AI,Rebuild walkable ground at runtime when the level changes,NavMeshSurface.UpdateNavMesh,Runtime Generation: Dynamic,advanced,none,Baked once per Play; later obstacle moves are not seen
@@ -475,7 +475,7 @@ Timeline and cinematics,Play character animation clips on a track,Animation Trac
 Timeline and cinematics,Fire events that scripts receive,Signal Track,Event Track,common,done,Events carry a number or text that on_animation_event receives (P5B-161)
 Timeline and cinematics,"Play, pause, stop and seek from script",PlayableDirector.Play,Level Sequence Player Play,common,done,Timeline API in LUA-API.md
 Timeline and cinematics,Loop a sequence or hold its last frame,Wrap Mode,Loop and When Finished,common,done,Loop flag; a one-shot stops on its last key
-Timeline and cinematics,Reuse one sequence in several scenes,Timeline asset,Level Sequence asset,common,none,A Timeline stays in its scene; an Animation Clip reuses one object's keyed motion only (P5B-172)
+Timeline and cinematics,Reuse one sequence in several scenes,Timeline asset,Level Sequence asset,common,partial,A .timeline.json file bound per scene by slots; the pane cannot edit a file's keys (P5B-192)
 Timeline and cinematics,Start a particle effect at a set time,Control Track,Niagara Track,advanced,none,
 Timeline and cinematics,Nest one sequence inside another,Control Track with a nested Timeline,Subsequence Track,advanced,none,
 Timeline and cinematics,Render a sequence to video,Recorder,Movie Render Queue,advanced,none,
@@ -552,7 +552,7 @@ Extensibility,Give a custom command a keyboard shortcut,Shortcut attribute,,comm
 Extensibility,Add buttons to an object's Inspector that run editor code,ContextMenu attribute,CallInEditor,common,done,Only on objects carrying a named Script; editor-scripts.md
 Extensibility,Open a dockable custom tool window,EditorWindow,Editor Utility Widget,common,partial,"Script Panels show fields, buttons and report lines only; no free layout"
 Extensibility,Reload editor scripts after editing them,Domain reload,,common,done,Reloads about a second after a save; a broken save keeps the last version (P5B-136)
-Extensibility,Draw a custom Inspector layout for a component,Custom Editor,Details Customization,common,none,
+Extensibility,Draw a custom Inspector layout for a component,Custom Editor,Details Customization,common,partial,"A script lists groups, tooltips and show-if rows; no custom drawing, labels or notes (P5B-190)"
 Extensibility,Draw handles and gizmos in the Scene view from editor code,Handles and OnDrawGizmos,Component Visualizer,common,partial,"Editor scripts draw lines, boxes, spheres and labels by Script; no handles that edit values (P5B-160)"
 Extensibility,Create or change asset files from an editor script,AssetDatabase,Editor Asset Library,common,partial,"Text files and prefabs only; no materials, binary files, delete or move (P5B-136)"
 Extensibility,Export a folder of assets as one package file,Export Package,Migrate,common,partial,Assets used from outside the folder are left out; Linux only (P5B-54)

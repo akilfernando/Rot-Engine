@@ -160,21 +160,6 @@
         ]
       }
     ],
-    "actions": {
-      "continue": {
-        "label": "Continue",
-        "kind": {
-          "type": "button",
-          "keys": [
-            "enter"
-          ],
-          "mouse_buttons": [],
-          "gamepad_buttons": [
-            "south"
-          ]
-        }
-      }
-    },
     "background": [
       0.18,
       0.32,

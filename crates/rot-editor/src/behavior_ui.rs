@@ -2289,12 +2289,15 @@ pub enum PlayShortcut {
 pub(super) enum RuntimeSource<'a> {
     #[cfg(test)]
     Legacy(&'a Session),
+    /// The open scene, its project and file name when it has one, and the
+    /// project's Input Actions, which Play gives every scene.
     Components(
         &'a rot_scene::component_scene::ComponentSession,
         Option<(
             &'a crate::scene_editor::project_startup::ProjectDirectory,
             &'a std::path::Path,
         )>,
+        &'a rot_scene::input::ActionMap,
     ),
 }
 
@@ -2303,7 +2306,7 @@ impl<'a> RuntimeSource<'a> {
         match self {
             #[cfg(test)]
             Self::Legacy(session) => session.scene().revision,
-            Self::Components(session, _) => session.revision(),
+            Self::Components(session, ..) => session.revision(),
         }
     }
 
@@ -2311,7 +2314,7 @@ impl<'a> RuntimeSource<'a> {
         match self {
             #[cfg(test)]
             Self::Legacy(session) => &session.authoring().actions,
-            Self::Components(session, _) => &session.scene().actions,
+            Self::Components(_, _, actions) => actions,
         }
     }
 
@@ -2327,6 +2330,7 @@ impl<'a> RuntimeSource<'a> {
 
 pub(crate) fn prepare_start_target(
     scene: &rot_scene::component_scene::ComponentScene,
+    actions: &rot_scene::input::ActionMap,
     assets: Option<&rot_assets::AssetStore>,
 ) -> Result<
     (
@@ -2337,9 +2341,9 @@ pub(crate) fn prepare_start_target(
 > {
     let (resolved, provenance) =
         crate::scene_editor::script_assets::resolved_for_play(scene, assets)?;
-    let runtime = rot_app::creation::RuntimeScene::from_components(Box::new(
-        resolved.unwrap_or_else(|| scene.clone()),
-    ))?;
+    let mut runtime_scene = resolved.unwrap_or_else(|| scene.clone());
+    runtime_scene.actions.clone_from(actions);
+    let runtime = rot_app::creation::RuntimeScene::from_components(Box::new(runtime_scene))?;
     let dependencies = runtime.draw_dependencies()?;
     for id in &dependencies.meshes {
         if assets.and_then(|store| store.mesh(id)).is_none() {
@@ -2983,14 +2987,17 @@ impl RuntimeUi {
                 self.finish_reset_submission(key);
                 Ok(key)
             }
-            RuntimeSource::Components(session, project_route) => {
+            RuntimeSource::Components(session, project_route, actions) => {
                 let scene = session.scene();
                 let (resolved, project_sources) =
                     crate::scene_editor::script_assets::resolved_for_play(scene, assets)?;
+                // Play gives the scene the project's Input Actions.
+                let mut runtime_scene = resolved.unwrap_or_else(|| scene.clone());
+                runtime_scene.actions.clone_from(actions);
                 let component_scene = Arc::new(play_start::with_play_start(
                     &mut self.play_start,
                     &mut self.stop_logs,
-                    resolved.unwrap_or_else(|| scene.clone()),
+                    runtime_scene,
                 ));
                 let clips = decode_clips(!component_scene.all_animation_clip_ids().is_empty())?;
                 let key = self.new_run(ctx, generation, revision)?;
@@ -3028,6 +3035,7 @@ impl RuntimeUi {
                                 observation,
                                 initial_file: name.to_owned(),
                                 initial_scene: self.synced_scene.as_ref().unwrap().clone(),
+                                actions: Arc::new(actions.clone()),
                                 assets: assets.map(rot_assets::AssetStore::play_snapshot),
                             }
                         })
@@ -5228,6 +5236,7 @@ mod tests {
                 component_visual_overrides: None,
                 component_animators: None,
                 component_ai_controller_states: None,
+                component_behavior_tree_states: None,
                 component_sprite_states: None,
                 net_owners: None,
                 net_row: None,
@@ -5285,6 +5294,7 @@ mod tests {
             component_visual_overrides: None,
             component_animators: None,
             component_ai_controller_states: None,
+            component_behavior_tree_states: None,
             component_sprite_states: None,
             net_owners: None,
             net_row: None,
@@ -5332,6 +5342,7 @@ mod tests {
             component_visual_overrides: None,
             component_animators: None,
             component_ai_controller_states: None,
+            component_behavior_tree_states: None,
             component_sprite_states: None,
             net_owners: None,
             net_row: None,

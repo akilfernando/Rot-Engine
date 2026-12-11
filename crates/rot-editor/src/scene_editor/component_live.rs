@@ -439,7 +439,7 @@ pub(super) fn show(
                         | Component::Skin { .. }
                         | Component::ParticleSystem(_)
                         | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
-                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::NavObstacle(_) | Component::AiController(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::NavObstacle(_) | Component::AiController(_) | Component::BehaviorTree(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
                 );
                 if !collapsible_open {
                     return;
@@ -464,7 +464,7 @@ pub(super) fn show(
                                 | Component::Skin { .. }
                                 | Component::ParticleSystem(_)
                                 | Component::SpriteRenderer(_) | Component::Tilemap(_) | Component::Water(_) | Component::Decal(_) | Component::LineRenderer(_) | Component::TrailRenderer(_) | Component::TwoBoneIk(_) | Component::Vehicle(_) | Component::AudioSource(_) | Component::AudioListener | Component::KeepAcrossScenes
-                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::NavObstacle(_) | Component::AiController(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
+                        | Component::UiCanvas(_) | Component::UiRect(_) | Component::UiText(_) | Component::UiImage(_) | Component::UiButton(_) | Component::UiSlider(_) | Component::UiToggle(_) | Component::UiInputField(_) | Component::NavAgent(_) | Component::NavLink(_) | Component::NavArea(_) | Component::NavObstacle(_) | Component::AiController(_) | Component::BehaviorTree(_) | Component::NetSync(_) | Component::Timeline(_) | Component::UiLayout(_) | Component::UiDropdown(_)
                         );
                         if supports_toggle {
                             ui.checkbox(
@@ -530,6 +530,9 @@ pub(super) fn show(
                             Component::NavAgent(value) => crate::scene_editor::component_workspace::component_navigation::agent_fields(ui, value),
                             Component::AiController(controller) => super::component_ai_controller::play_values(
                                 ui, controller, frame.ai_controller_state(&comp_id),
+                            ),
+                            Component::BehaviorTree(tree) => super::component_behavior_tree::play_values(
+                                ui, tree, frame.behavior_tree_state(&comp_id),
                             ),
                             Component::NetSync(value) => {
                                 use crate::scene_editor::component_workspace::component_net_sync;

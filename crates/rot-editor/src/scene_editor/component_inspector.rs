@@ -50,6 +50,7 @@ pub(super) enum AddComponent {
     NavArea,
     NavObstacle,
     AiController,
+    BehaviorTree,
     NetSync,
     Timeline,
     MeshRenderer,
@@ -71,7 +72,7 @@ pub(super) enum AddComponent {
 }
 
 impl AddComponent {
-    fn label(&self) -> Text {
+    pub(super) fn label(&self) -> Text {
         match self {
             Self::AudioSource => Text::AudioSource,
             Self::AudioListener => Text::AudioListener,
@@ -103,6 +104,7 @@ impl AddComponent {
             Self::NavArea => Text::NavArea,
             Self::NavObstacle => Text::NavObstacle,
             Self::AiController => Text::AiController,
+            Self::BehaviorTree => Text::BehaviorTree,
             Self::NetSync => Text::NetSync,
             Self::Timeline => Text::Timeline,
             Self::MeshRenderer => Text::ComponentMeshRenderer,
@@ -162,6 +164,7 @@ impl AddComponent {
                 Self::NavArea => Component::NavArea(Default::default()),
                 Self::NavObstacle => Component::NavObstacle(Default::default()),
                 Self::AiController => Component::AiController(Default::default()),
+                Self::BehaviorTree => Component::BehaviorTree(Default::default()),
                 Self::NetSync => Component::NetSync(Default::default()),
                 Self::Timeline => Component::Timeline(Default::default()),
                 Self::ReflectionProbe => Component::ReflectionProbe(Default::default()),
@@ -444,6 +447,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::NavArea(_) => Text::NavArea,
         Component::NavObstacle(_) => Text::NavObstacle,
         Component::AiController(_) => Text::AiController,
+        Component::BehaviorTree(_) => Text::BehaviorTree,
         Component::NetSync(_) => Text::NetSync,
         Component::Timeline(_) => Text::Timeline,
         Component::Camera { .. } => Text::ComponentCamera,
@@ -516,6 +520,10 @@ pub(super) struct ComponentControls<'a> {
     pub(super) editor_script_buttons: EditorScriptButtons<'a>,
     /// Animation Clip files in Assets by asset ID.
     pub(super) animation_clips: &'a BTreeMap<String, rot_assets::AnimationClipFile>,
+    /// Timeline files in Assets by asset ID, and their readable content.
+    pub(super) timeline_files: &'a BTreeMap<String, rot_assets::TimelineFile>,
+    pub(super) timeline_sequences:
+        &'a BTreeMap<String, rot_scene::timeline_sequence::TimelineSequence>,
 }
 use super::component_workspace::editor_scripts::buttons::{
     self as editor_script_buttons, Buttons as EditorScriptButtons, Click as EditorScriptClick,
@@ -580,6 +588,8 @@ pub(super) fn components(
         probe,
         editor_script_buttons: script_buttons,
         animation_clips,
+        timeline_files,
+        timeline_sequences,
     } = controls;
     use super::component_workspace::component_material::{Intent, Request};
     use super::component_workspace::component_sound::Request as SoundCueRequest;
@@ -669,6 +679,7 @@ pub(super) fn components(
                 | Component::NavArea(_)
                 | Component::NavObstacle(_)
                 | Component::AiController(_)
+                | Component::BehaviorTree(_)
                 | Component::NetSync(_)
                 | Component::Timeline(_)
                 | Component::UiLayout(_)
@@ -1215,6 +1226,7 @@ pub(super) fn components(
                     }
                     let edits = component_declared_properties::controls(
                         ui,
+                        &component.id,
                         declared,
                         &mut binding.properties,
                         references,
@@ -1478,8 +1490,29 @@ pub(super) fn components(
             Component::AiController(value) => {
                 super::component_ai_controller::fields(ui, value, scene_objects, &draft_id);
             }
+            Component::BehaviorTree(value) => {
+                super::component_behavior_tree::fields(ui, value, scene_objects, &draft_id);
+            }
             Component::NetSync(value) => {
                 crate::scene_editor::component_workspace::component_net_sync::fields(ui, value)
+            }
+            Component::Timeline(value) if !value.sequence.is_empty() => {
+                // A Timeline file scrubs as this scene binds it.
+                let preview = (
+                    allow_animation_preview && component.enabled,
+                    animation_preview.filter(|preview| preview.component_id == component.id),
+                );
+                preview_edit = super::component_workspace::component_timeline_file::file_fields(
+                    ui,
+                    &component.id,
+                    &draft_id,
+                    value,
+                    scene_objects,
+                    timeline_files,
+                    timeline_sequences,
+                    preview,
+                )
+                .or(preview_edit.take());
             }
             Component::Timeline(value) => {
                 // The sheet scrubs the tracks in the Scene view without Play.
@@ -3608,6 +3641,7 @@ impl ComponentPicker {
                 AddComponent::NavArea,
                 AddComponent::NavObstacle,
                 AddComponent::AiController,
+                AddComponent::BehaviorTree,
                 AddComponent::NetSync,
                 AddComponent::Timeline,
                 AddComponent::AnimationPlayer,
@@ -3678,18 +3712,21 @@ impl ComponentPicker {
                 {
                     continue;
                 }
-                if matches!(kind, AddComponent::AiController)
-                    && (has_cc
-                        || owner.components.iter().any(|part| {
-                            matches!(
-                                part.kind,
-                                Component::AiController(_)
-                                    | Component::RigidBody {
-                                        body_type: RigidBodyType::Dynamic,
-                                        ..
-                                    }
-                            )
-                        }))
+                if matches!(
+                    kind,
+                    AddComponent::AiController | AddComponent::BehaviorTree
+                ) && (has_cc
+                    || owner.components.iter().any(|part| {
+                        matches!(
+                            part.kind,
+                            Component::AiController(_)
+                                | Component::BehaviorTree(_)
+                                | Component::RigidBody {
+                                    body_type: RigidBodyType::Dynamic,
+                                    ..
+                                }
+                        )
+                    }))
                 {
                     continue;
                 }

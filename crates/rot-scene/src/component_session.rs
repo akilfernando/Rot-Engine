@@ -10,7 +10,7 @@ use super::{
     prefab::Materialization, Component, ComponentScene, ObjectHierarchy, ObjectNode,
     PrefabInstance, PrefabLibrary, PrefabProperty, PrefabSource, ResolvedPrefab,
 };
-use crate::input::{self, ActionDefinition};
+use crate::input;
 use crate::{
     validate_screen_color_size, BackgroundColor, BehaviorSource, BindingTarget, DisplayProfile,
     Fog, OpaqueMaterial, PostProcess, PropertyValue, SceneError, SceneLock, Sky, SkyImage,
@@ -256,6 +256,15 @@ pub enum ProjectFileEdit {
         before: Arc<[u8]>,
         after: Arc<[u8]>,
     },
+    /// A Timeline file's whole bytes before and after; `None` when the file
+    /// is absent, so Undo of Save as Timeline File removes it. The file is
+    /// found by `asset`; `path` is where it was.
+    TimelineFile {
+        asset: String,
+        path: String,
+        before: Option<Arc<[u8]>>,
+        after: Option<Arc<[u8]>>,
+    },
 }
 
 impl ProjectFileEdit {
@@ -267,6 +276,7 @@ impl ProjectFileEdit {
             Self::Terrain { before, after, .. } | Self::AnimationClip { before, after, .. } => {
                 std::mem::swap(before, after)
             }
+            Self::TimelineFile { before, after, .. } => std::mem::swap(before, after),
         }
         self
     }
@@ -329,10 +339,6 @@ enum SceneChange {
     ),
     Hud(crate::hud::Hud),
     GameplayCamera(Option<String>),
-    Action {
-        id: String,
-        value: Option<ActionDefinition>,
-    },
     Material {
         id: String,
         value: Option<OpaqueMaterial>,
@@ -442,13 +448,6 @@ impl SceneChange {
                 Self::ShadowDistance(std::mem::replace(&mut scene.shadow_distance, value))
             }
             Self::Wind(value) => Self::Wind(std::mem::replace(&mut scene.wind, value)),
-            Self::Action { id, value } => {
-                let value = match value {
-                    Some(action) => scene.actions.insert(id.clone(), action),
-                    None => scene.actions.remove(&id),
-                };
-                Self::Action { id, value }
-            }
             Self::Material { id, value } => {
                 let previous = match value {
                     Some(material) => scene.materials.insert(id.clone(), material),
@@ -589,6 +588,13 @@ impl ComponentSession {
             digest: Sha256::new(),
         };
         let scene = ComponentScene::read_json(&mut input)?;
+        if !scene.actions.is_empty() {
+            let file = path.file_name().map_or_else(
+                || path.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+            return Err(SceneError::Invalid(input::scene_actions_refusal(&file)));
+        }
         let bytes = input.file.stream_position()?;
         Ok(Self::from_saved(
             scene,
@@ -699,9 +705,6 @@ impl ComponentSession {
                     .iter()
                     .find(|previous| previous.id == label.id)
             });
-            if previous.and_then(|row| row.source.action_id()) != label.source.action_id() {
-                label.source.validate_action_target(&self.scene.actions)?;
-            }
             if previous.is_none()
                 && self
                     .retained_huds()
@@ -713,58 +716,6 @@ impl ComponentSession {
             }
         }
         self.commit(vec![SceneChange::Hud(hud)])
-    }
-
-    pub fn set_action(
-        &mut self,
-        expected: u64,
-        id: &str,
-        value: Option<ActionDefinition>,
-    ) -> Result<u64, SceneError> {
-        self.check_revision(expected)?;
-        crate::validate_id(id)?;
-        let previous = self.scene.actions.get(id);
-        if previous == value.as_ref() {
-            return Ok(self.revision);
-        }
-        if previous.is_none() && value.is_some() && self.contains_action_id(id) {
-            return Err(SceneError::Invalid(
-                "action identity is reserved by reversible history; Undo or choose a fresh ID"
-                    .into(),
-            ));
-        }
-        self.commit(vec![SceneChange::Action {
-            id: id.into(),
-            value,
-        }])
-    }
-
-    fn action_ids(&self) -> impl Iterator<Item = &str> {
-        self.scene.actions.keys().map(String::as_str).chain(
-            self.history_entries()
-                .flat_map(|entry| &entry.changes)
-                .filter_map(|change| match change {
-                    SceneChange::Action { id, .. } => Some(id.as_str()),
-                    _ => None,
-                }),
-        )
-    }
-
-    pub fn contains_action_id(&self, id: &str) -> bool {
-        self.action_ids().any(|used| used == id)
-    }
-
-    pub fn allocate_action_ids(&self, count: usize) -> Result<Vec<String>, SceneError> {
-        let next = self
-            .revision
-            .checked_add(1)
-            .ok_or_else(|| SceneError::Invalid("revision exhausted".into()))?;
-        crate::allocate_ids(
-            &format!("action-{next}"),
-            count,
-            input::MAX_ACTIONS,
-            self.action_ids().collect(),
-        )
     }
 
     /// Cheap committed-scene pin for a background checkpoint.
@@ -886,6 +837,34 @@ impl ComponentSession {
     /// Apply related object edits together, with one revision and Undo entry.
     /// The input supplies local transforms and may refer to other objects in
     /// this edit. Each object ID may appear at most once.
+    /// Replace one object and write a project file in one Undo step, as
+    /// Save as Timeline File does. Refused while a prefab is open.
+    pub fn put_object_with_project_file(
+        &mut self,
+        expected: u64,
+        object: ObjectNode,
+        label: &str,
+        edit: ProjectFileEdit,
+        publish: impl FnOnce() -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
+        self.check_revision(expected)?;
+        let index = self
+            .scene
+            .objects
+            .iter()
+            .position(|node| node.id == object.id)
+            .ok_or_else(|| SceneError::Invalid(format!("object {} was not found", object.id)))?;
+        let next = self.commit_with_project(
+            [SceneChange::Replace { index, object }],
+            None,
+            no_prefab_publisher,
+            Some(edit),
+            publish,
+        )?;
+        self.label_edit(expected, label);
+        Ok(next)
+    }
+
     pub fn put_objects(
         &mut self,
         expected: u64,
@@ -2720,15 +2699,10 @@ impl ComponentSession {
         entries.last()?.label.as_deref()
     }
 
-    /// Whether the next history command changes the authored input map.
-    pub fn action_history_pending(&self, undo: bool) -> bool {
+    /// The project file the next history command writes, if any.
+    pub fn pending_project_file(&self, undo: bool) -> Option<&ProjectFileEdit> {
         let history = if undo { &self.undo } else { &self.redo };
-        history.last().is_some_and(|entry| {
-            entry
-                .changes
-                .iter()
-                .any(|change| matches!(change, SceneChange::Action { .. }))
-        })
+        history.last()?.project_file.as_ref()
     }
 
     pub fn undo(&mut self, expected: u64) -> Result<u64, SceneError> {
@@ -3650,6 +3624,55 @@ mod tests {
             panic!();
         };
         assert_eq!(left.tracks.len(), 2);
+    }
+
+    #[test]
+    fn deleting_a_bound_object_clears_its_timeline_binding_in_one_step() {
+        use crate::component_scene::ComponentInstance;
+        use crate::timeline::Timeline;
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let template = scene.objects[0].clone();
+        let director = ComponentInstance {
+            id: "director-timeline".into(),
+            enabled: true,
+            kind: Component::Timeline(Timeline {
+                sequence: "timeline-gate".into(),
+                bindings: [("Door", "gate"), ("Lamp", "lamp")]
+                    .into_iter()
+                    .map(|(slot, object)| (slot.to_owned(), object.to_owned()))
+                    .collect(),
+                ..Timeline::default()
+            }),
+        };
+        scene.objects = [
+            ("director", vec![director]),
+            ("gate", Vec::new()),
+            ("lamp", Vec::new()),
+        ]
+        .into_iter()
+        .map(|(id, components)| ObjectNode {
+            id: id.into(),
+            name: id.into(),
+            parent: None,
+            transform: Transform::default(),
+            components,
+            ..template.clone()
+        })
+        .collect();
+        scene.gameplay_camera = None;
+        let mut session = ComponentSession::new(scene.clone()).unwrap();
+        session.remove_subtrees(0, &["gate"]).unwrap();
+        let Component::Timeline(left) = &session.scene().objects[0].components[0].kind else {
+            panic!("the Director keeps its Timeline");
+        };
+        assert_eq!(
+            left.bindings.keys().collect::<Vec<_>>(),
+            ["Lamp"],
+            "the slot bound to the deleted object is cleared"
+        );
+        assert_eq!(left.sequence, "timeline-gate");
+        session.undo(1).unwrap();
+        assert_eq!(session.scene(), &scene, "one Undo restores the binding");
     }
 
     #[test]

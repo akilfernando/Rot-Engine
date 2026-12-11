@@ -3113,20 +3113,6 @@
       ],
       "intensity": 0.83
     },
-    "actions": {
-      "wave": {
-        "label": "Cycle Wave",
-        "kind": {
-          "type": "button",
-          "keys": [
-            "space"
-          ],
-          "gamepad_buttons": [
-            "south"
-          ]
-        }
-      }
-    },
     "gameplay_camera": "camera-camera"
   }
 }

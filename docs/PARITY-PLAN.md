@@ -76,7 +76,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Assets and import | 2 | 14 of 17 done, 2 partial | FBX blend shapes and text files, and FBX from Maya, 3ds Max or Mixamo (unverified); morph targets, a second UV set, named compression formats, rescaling placed models | 5A, 5B |
 | Prefabs | 2 | 9 of 10 done, 1 partial | Variants that add parts or change other fields, added or removed components as overrides, scene overrides on an inner prefab | 5B |
 | Materials | 2 | 14 of 15 done, 1 partial | Decals beyond base colour, changing maps or the shader from a script, and the remaining glTF material extensions | 5B |
-| Shaders | 2 | 9 of 17 done, 6 partial | A normal output, noise and subgraphs in the graph, node previews, and per-camera shader settings | 5B |
+| Shaders | 2 | 10 of 17 done, 6 partial | A normal output, noise and subgraphs in the graph, a preview on every node, and per-camera shader settings | 5B |
 | Lighting and shadows | 2 | 13 of 15 done, 1 partial | Baked lightmaps, probe grids and more than one bounce, area lights | 5B |
 | Post-processing | 2 | 16 of 18 done, 0 partial | Motion blur, TAA; bokeh shapes and exposure metering choices; a camera's own anti-aliasing | 5B |
 | Rendering at scale | 2 | 7 of 9 done, 1 partial | Occlusion by meshes other than large cubes, static batching, streaming, an attributed mixed-scene tail | 5A, 5B |
@@ -91,19 +91,19 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Save data | 2 | 8 of 9 done, 1 partial | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
 | Particles and effects | 2 | 18 of 20 done, 2 partial | Hit events, sub emitters on birth, GPU simulation | 5B |
 | Terrain, foliage, water | 2 | 13 of 16 done, 3 partial | Large worlds (a higher grid limit with chunks and level of detail), floating bodies that right themselves | 5B |
-| Navigation and AI | 2 | 13 of 15 done, 0 partial | Ground under roofs and behavior trees | 5B |
-| Timeline and cinematics | 2 | 10 of 15 done, 4 partial | Property tracks for every field, curves, Animator states in Edit preview, clip blending, reusable sequence assets | 5B |
+| Navigation and AI | 2 | 14 of 15 done, 1 partial | Behavior Tree graph view, decorators and script tasks; floors inside one mesh collider and an agent height | 5B |
+| Timeline and cinematics | 2 | 10 of 15 done, 5 partial | Property tracks for every field, curves, Animator states in Edit preview, clip blending, editing a Timeline file's keys | 5B |
 | Build and platforms | 1 | 14 of 17 done, 1 partial | Physical Windows proof of export and editor, an installer | 5A |
 | Profiling and debugging | 2 | 12 of 17 done, 5 partial | A saved capture from a built game, GPU time per pass and physical Windows verification | 5A |
 | AI workflow | 3 | 6 of 11 done, 3 partial | ChatGPT first-run trial, new gameplay assets and levels, MCP build initiation, physical Windows transport proof | 5A, 5B |
 | Documentation | 2 | 7 of 10 done, 3 partial | A searchable docs site, an upgrade guide, a tooltip audit | Ongoing |
-| Extensibility | 2 | 7 of 13 done, 4 partial | Custom-drawn panels and inspectors, Scene view handles that edit values, scripts that create materials or binary assets, a package registry, MCP access to scripts | 5B |
+| Extensibility | 2 | 7 of 13 done, 5 partial | Custom-drawn panels and inspectors, Scene view handles that edit values, scripts that create materials or binary assets, a package registry, MCP access to scripts | 5B |
 | Networking | 1 | 12 of 15 done, 1 partial | UDP gameplay traffic, encryption, prediction | 5B, 6 |
 | 2D | 2 | 12 of 16 done, 4 partial | Animated tiles, tilemap layers, free sprite slicing, named sprite clips with an edit-mode preview, 2D polygon colliders | 5B, 6 |
 | Visual scripting | 2 | 15 of 17 done, 2 partial | A node canvas, drag to reorder, breakpoints, more component properties; functions shared between files | 5B, 6 |
 | Localization | 2 | 13 of 14 done, 1 partial | The system language on Windows, right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 437 done, 67 partial and 20 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 439 done, 70 partial and 15 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine

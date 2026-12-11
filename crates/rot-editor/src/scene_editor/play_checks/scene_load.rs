@@ -48,11 +48,9 @@ impl PreparedLoad {
             return Err("The saved starting scene changed outside the editor. Reopen it.".into());
         }
         let target = observation.read_scene_pin(file, target_id)?;
-        let resources = scene_load_assets(target.scene(), snapshot.store())?;
+        let resources = scene_load_assets(target.scene(), snapshot.store())?
+            .with_actions(&observation.input_actions()?);
         let (identity, scripts) = resources.identity(&target, physics)?;
-        if identity.action_map_sha256 != source.action_map_sha256 {
-            return Err("Use the same input map in the starting and destination scenes.".into());
-        }
         let expected = check::ExpectedSceneLoad {
             file: file.to_owned(),
             scene_id: target_id.clone(),

@@ -203,6 +203,14 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         "TwoBoneIk",
     )?;
     check_userdata(
+        lua.create_userdata(super::behavior_tree::BehaviorTreeHandle {
+            session: Weak::new(),
+            id: String::new(),
+            owner: String::new(),
+        })?,
+        "BehaviorTree",
+    )?;
+    check_userdata(
         lua.create_userdata(super::nav_area::handle_for_docs())?,
         "NavArea",
     )?;

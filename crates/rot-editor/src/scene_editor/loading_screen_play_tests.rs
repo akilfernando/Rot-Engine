@@ -210,6 +210,30 @@ fn editor_play_counts_the_loading_screen_and_switches_on_continue() {
         "{console:?}"
     );
 
+    // The Level, loaded by host.load_scene, runs with the project's Input
+    // Actions: the same map identity, and Continue is still admitted
+    // (P5B-194).
+    let level = runtime(&mut editor, "behavior_runtime_inspect", json!({}));
+    assert_eq!(level["input"]["status"], "available", "{level}");
+    assert_eq!(
+        level["input"]["map_identity"], state["input"]["map_identity"],
+        "{level}"
+    );
+    runtime(
+        &mut editor,
+        "behavior_runtime_step",
+        json!({
+            "expected_run_id": level["run_id"],
+            "expected_tick": "0",
+            "expected_map_identity": level["input"]["map_identity"],
+            "expected_input_epoch": level["input"]["epoch"],
+            "input_frame": {"continue": {"type": "button", "held": true, "pressed": true, "released": false}},
+        }),
+    );
+    rig.until(&mut editor, |editor| {
+        shown(editor) == Some(("loading-screen-level".into(), 1))
+    });
+
     let state = runtime(&mut editor, "behavior_runtime_inspect", json!({}));
     runtime(
         &mut editor,

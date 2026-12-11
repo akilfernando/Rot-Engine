@@ -155,6 +155,7 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
         | Component::NavObstacle(_)
         | Component::NavAgent(_)
         | Component::AiController(_)
+        | Component::BehaviorTree(_)
         | Component::NetSync(_)
         | Component::Water(_)
         | Component::Decal(_)

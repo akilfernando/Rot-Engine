@@ -219,8 +219,17 @@ impl super::ComponentWorkspace {
         files: &mut Vec<rot_assets::AnimationClipFile>,
         issues: &mut Vec<rot_assets::ProjectFileIssue>,
     ) {
+        let mut sequences = BTreeMap::new();
         files.retain(|file| {
-            let read = AnimationClip::read_json(&file.bytes).and_then(|clip| clip.validate());
+            let read = if file.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION) {
+                rot_scene::timeline_sequence::TimelineSequence::read_json(&file.bytes).map(
+                    |sequence| {
+                        sequences.insert(file.id.clone(), sequence);
+                    },
+                )
+            } else {
+                AnimationClip::read_json(&file.bytes).and_then(|clip| clip.validate())
+            };
             if let Err(error) = read {
                 issues.push(rot_assets::ProjectFileIssue {
                     asset_id: None,
@@ -235,8 +244,19 @@ impl super::ComponentWorkspace {
         });
         self.animation_clip_files = files
             .iter()
+            .filter(|file| !file.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION))
             .map(|file| (file.id.clone(), file.clone()))
             .collect();
+        self.timeline_files = files
+            .iter()
+            .filter(|file| file.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION))
+            .map(|file| (file.id.clone(), file.clone()))
+            .collect();
+        if self.timeline_sequences != sequences {
+            // Previews of a Timeline that plays a changed file prepare again.
+            self.sequencer.prepared_revision = None;
+            self.timeline_sequences = sequences;
+        }
     }
 }
 

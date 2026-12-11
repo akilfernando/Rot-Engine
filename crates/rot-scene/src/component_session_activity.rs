@@ -48,7 +48,6 @@ pub(super) fn affected_objects<'a>(
             SceneChange::Display(..)
             | SceneChange::Hud(_)
             | SceneChange::GameplayCamera(_)
-            | SceneChange::Action { .. }
             | SceneChange::Material { .. }
             | SceneChange::Source { .. }
             | SceneChange::ShadowDistance(_)

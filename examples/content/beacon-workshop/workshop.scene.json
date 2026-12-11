@@ -824,12 +824,6 @@
     "display": {"type": "surface_hdr", "exposure_stops": 0},
     "background": [0.16, 0.23, 0.28],
     "ambient": {"color": [0.89, 0.95, 1], "intensity": 0.61},
-    "actions": {
-      "move_x": {
-        "label": "Move Sideways",
-        "kind": {"type": "axis1d", "negative": ["a", "arrow_left"], "positive": ["d", "arrow_right"], "gamepad": "left_x"}
-      }
-    },
     "gameplay_camera": "camera-camera",
     "sky": {
       "zenith": [0.11, 0.28, 0.63],

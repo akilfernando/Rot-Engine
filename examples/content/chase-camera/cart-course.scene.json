@@ -385,10 +385,6 @@
         ]
       }
     ],
-    "actions": {
-      "look_x": {"label": "Look X", "kind": {"type": "axis1d", "negative": [], "positive": [], "mouse": "x", "gamepad": "right_x", "sensitivity": 0.075}},
-      "look_y": {"label": "Look Y", "kind": {"type": "axis1d", "negative": [], "positive": [], "mouse": "y", "gamepad": "right_y", "sensitivity": 0.075}}
-    },
     "materials": {
       "asphalt": {"name": "Blue-gray road", "tint": [0.102, 0.142, 0.171], "response": {"type": "dielectric", "roughness": 0.75}, "filter": "linear", "address": "repeat"},
       "wall": {"name": "Concrete", "tint": [0.47, 0.55, 0.57], "response": {"type": "dielectric", "roughness": 0.75}, "filter": "linear", "address": "repeat"},

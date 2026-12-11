@@ -1,12 +1,37 @@
-//! Project-local Animation Clip files (`.anim.json`) and their stable
-//! sidecar IDs. `rot-scene` reads the clip itself.
+//! Project-local Animation Clip files (`.anim.json`) and Timeline files
+//! (`.timeline.json`) with their stable sidecar IDs. `rot-scene` reads the
+//! content itself.
 use super::*;
 use std::sync::Arc;
 
 pub const MAX_ANIMATION_CLIP_BYTES: usize = 4 * 1024 * 1024;
 pub const ANIMATION_CLIP_EXTENSION: &str = ".anim.json";
+pub const MAX_TIMELINE_FILE_BYTES: usize = 4 * 1024 * 1024;
+pub const TIMELINE_FILE_EXTENSION: &str = ".timeline.json";
 
-/// A clip file's ID, path and bytes as read from `Assets/`.
+/// A kind of keyed-motion JSON file in `Assets/`.
+struct Kind {
+    extension: &'static str,
+    prefix: &'static str,
+    label: &'static str,
+    max_bytes: usize,
+}
+
+const CLIP: Kind = Kind {
+    extension: ANIMATION_CLIP_EXTENSION,
+    prefix: "clip",
+    label: "Animation Clip",
+    max_bytes: MAX_ANIMATION_CLIP_BYTES,
+};
+
+const TIMELINE: Kind = Kind {
+    extension: TIMELINE_FILE_EXTENSION,
+    prefix: "timeline",
+    label: "Timeline file",
+    max_bytes: MAX_TIMELINE_FILE_BYTES,
+};
+
+/// A clip or Timeline file's ID, path and bytes as read from `Assets/`.
 #[derive(Clone, Debug)]
 pub struct AnimationClipFile {
     pub id: String,
@@ -14,6 +39,9 @@ pub struct AnimationClipFile {
     pub hash: String,
     pub bytes: Arc<[u8]>,
 }
+
+/// A Timeline file's ID, path and bytes, held as a clip file's are.
+pub type TimelineFile = AnimationClipFile;
 
 impl PartialEq for AnimationClipFile {
     fn eq(&self, other: &Self) -> bool {
@@ -27,7 +55,16 @@ impl AssetStore {
     /// ID. A file that cannot be read, or whose ID another asset holds, is
     /// an issue instead.
     pub fn read_project_animation_clips(&self) -> (Vec<AnimationClipFile>, Vec<ProjectFileIssue>) {
-        let paths = match project_paths(&self.root, ANIMATION_CLIP_EXTENSION) {
+        self.read_motion_files(&CLIP)
+    }
+
+    /// Every Timeline file in `Assets/`, read as clip files are.
+    pub fn read_project_timeline_files(&self) -> (Vec<TimelineFile>, Vec<ProjectFileIssue>) {
+        self.read_motion_files(&TIMELINE)
+    }
+
+    fn read_motion_files(&self, kind: &Kind) -> (Vec<AnimationClipFile>, Vec<ProjectFileIssue>) {
+        let paths = match project_paths(&self.root, kind.extension) {
             Ok(paths) => paths,
             Err(failure) => {
                 return (
@@ -44,25 +81,28 @@ impl AssetStore {
                 let path = confined_path(&self.root, &source, false)?;
                 let sidecar = sidecar_path(&path);
                 let id = match existing_metadata(&sidecar)? {
-                    Some(entries) => clip_metadata(&entries)?.id.clone(),
+                    Some(entries) => clip_metadata(&entries, kind)?.id.clone(),
                     None => {
                         let _lock = super::super::lock(&self.root)?;
                         if let Some(entries) = existing_metadata(&sidecar)? {
-                            clip_metadata(&entries)?.id.clone()
+                            clip_metadata(&entries, kind)?.id.clone()
                         } else {
                             let stamp = std::time::SystemTime::now()
                                 .duration_since(std::time::UNIX_EPOCH)
                                 .unwrap_or_default()
                                 .as_nanos();
-                            let id =
-                                format!("clip-{}", digest(format!("{stamp}/{source}").as_bytes()));
+                            let id = format!(
+                                "{}-{}",
+                                kind.prefix,
+                                digest(format!("{stamp}/{source}").as_bytes())
+                            );
                             write_metadata(&sidecar, None, &[metadata(id.clone())])?;
                             id
                         }
                     }
                 };
                 *counts.entry(id.clone()).or_insert(0) += 1;
-                let bytes: Arc<[u8]> = read_bounded(&path, MAX_ANIMATION_CLIP_BYTES)?.into();
+                let bytes: Arc<[u8]> = read_bounded(&path, kind.max_bytes)?.into();
                 Ok(AnimationClipFile {
                     id,
                     source: source.clone(),
@@ -79,7 +119,7 @@ impl AssetStore {
             if counts[&file.id] != 1 || self.registry.has_asset_id(&file.id) {
                 issues.push(ProjectFileIssue::invalid(
                     &file.source,
-                    "Animation Clip asset ID is already in use.",
+                    format!("{} asset ID is already in use.", kind.label),
                 ));
                 false
             } else {
@@ -106,7 +146,7 @@ fn metadata(id: String) -> Metadata {
     }
 }
 
-fn clip_metadata(entries: &[Metadata]) -> Result<&Metadata, AssetError> {
+fn clip_metadata<'a>(entries: &'a [Metadata], kind: &Kind) -> Result<&'a Metadata, AssetError> {
     match entries {
         [entry]
             if entry.mesh_normal_policy.is_none()
@@ -119,18 +159,22 @@ fn clip_metadata(entries: &[Metadata]) -> Result<&Metadata, AssetError> {
         {
             Ok(entry)
         }
-        _ => Err(error(
-            "An Animation Clip requires one sidecar ID without mesh or texture settings.",
-        )),
+        _ => Err(error(format!(
+            "A {} requires one sidecar ID without mesh or texture settings.",
+            kind.label
+        ))),
     }
 }
 
-fn validate_clip_source_path(source: &str) -> Result<(), AssetError> {
+fn validate_source_path(source: &str, kind: &Kind) -> Result<(), AssetError> {
     if !source.starts_with("Assets/")
-        || !source.ends_with(ANIMATION_CLIP_EXTENSION)
+        || !source.ends_with(kind.extension)
         || source.split('/').any(|part| part.starts_with('.'))
     {
-        return Err(error("Choose a .anim.json file in Assets."));
+        return Err(error(format!(
+            "Choose a {} file in Assets.",
+            kind.extension
+        )));
     }
     Ok(())
 }
@@ -145,10 +189,33 @@ pub fn publish_project_animation_clip(
     before: Option<&[u8]>,
     after: Option<&[u8]>,
 ) -> Result<(), AssetError> {
-    validate_clip_source_path(source)?;
+    publish_motion_file(&CLIP, project_root, source, id, before, after)
+}
+
+/// Write, replace or remove a Timeline file and its sidecar, guarded as
+/// [`publish_project_animation_clip`] is.
+pub fn publish_project_timeline_file(
+    project_root: &Path,
+    source: &str,
+    id: &str,
+    before: Option<&[u8]>,
+    after: Option<&[u8]>,
+) -> Result<(), AssetError> {
+    publish_motion_file(&TIMELINE, project_root, source, id, before, after)
+}
+
+fn publish_motion_file(
+    kind: &Kind,
+    project_root: &Path,
+    source: &str,
+    id: &str,
+    before: Option<&[u8]>,
+    after: Option<&[u8]>,
+) -> Result<(), AssetError> {
+    validate_source_path(source, kind)?;
     validate_id(id)?;
-    if after.is_some_and(|bytes| bytes.len() > MAX_ANIMATION_CLIP_BYTES) {
-        return Err(error("Animation Clip is too large."));
+    if after.is_some_and(|bytes| bytes.len() > kind.max_bytes) {
+        return Err(error(format!("{} is too large.", kind.label)));
     }
     let root = fs::canonicalize(project_root)?;
     let _lock = super::super::lock(&root)?;
@@ -158,16 +225,18 @@ pub fn publish_project_animation_clip(
     let entry = metadata(id.into());
     if let Some(expected) = before {
         if existing_metadata(&sidecar)?.as_deref() != Some(std::slice::from_ref(&entry))
-            || read_bounded(&path, MAX_ANIMATION_CLIP_BYTES)? != expected
+            || read_bounded(&path, kind.max_bytes)? != expected
         {
-            return Err(error(
-                "The clip file or its sidecar changed. Reload it first.",
-            ));
+            return Err(error(format!(
+                "The {} or its sidecar changed. Reload it first.",
+                kind.label
+            )));
         }
     } else if !is_missing(&path)? || !is_missing(&sidecar)? {
-        return Err(error(
-            "A clip file or sidecar with this name already exists.",
-        ));
+        return Err(error(format!(
+            "A {} or sidecar with this name already exists.",
+            kind.label
+        )));
     }
     match (before, after) {
         (None, Some(bytes)) => {
@@ -246,5 +315,44 @@ mod tests {
             .unwrap();
         assert!(!root.join(source).exists());
         assert!(!root.join("Assets/Bob.anim.json.rotmeta").exists());
+    }
+
+    #[test]
+    fn timeline_files_are_read_and_published_apart_from_clips() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("Assets")).unwrap();
+        fs::write(root.join("Assets/Spin.anim.json"), b"{}").unwrap();
+        fs::write(root.join("Assets/Lift.timeline.json"), b"{}").unwrap();
+        let store = AssetStore::open(root).unwrap();
+        let (timelines, issues) = store.read_project_timeline_files();
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(timelines.len(), 1);
+        assert_eq!(timelines[0].source, "Assets/Lift.timeline.json");
+        assert!(timelines[0].id.starts_with("timeline-"));
+        let (clips, _) = store.read_project_animation_clips();
+        assert_eq!(clips.len(), 1);
+        assert_eq!(clips[0].source, "Assets/Spin.anim.json");
+
+        let source = "Assets/Gate.timeline.json";
+        assert!(publish_project_timeline_file(
+            root,
+            "Assets/Gate.anim.json",
+            "t",
+            None,
+            Some(b"{}")
+        )
+        .is_err());
+        publish_project_timeline_file(root, source, "timeline-gate", None, Some(b"{}")).unwrap();
+        assert!(publish_project_timeline_file(
+            root,
+            source,
+            "timeline-gate",
+            Some(b"stale"),
+            Some(b"{\"duration\":2}")
+        )
+        .is_err());
+        let (files, _) = store.read_project_timeline_files();
+        assert!(files.iter().any(|file| file.id == "timeline-gate"));
     }
 }

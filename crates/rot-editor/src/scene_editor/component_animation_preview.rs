@@ -409,6 +409,23 @@ impl AnimationPreview {
                     Some((file.id.clone(), file.hash.clone())),
                 )
             }
+            // A Timeline that plays a Timeline file previews the file bound
+            // to this scene, as Play resolves it.
+            Component::Timeline(timeline) if !timeline.sequence.is_empty() => (
+                Some(
+                    rot_scene::timeline_sequence::resolve_timeline(
+                        timeline,
+                        &editor.timeline_sequences,
+                        &scene.objects,
+                        &owner.id,
+                    )
+                    .timeline,
+                ),
+                editor
+                    .timeline_files
+                    .get(&timeline.sequence)
+                    .map(|file| (file.id.clone(), file.hash.clone())),
+            ),
             _ => (None, None),
         };
         let prepared = match &component.kind {
@@ -477,6 +494,7 @@ impl AnimationPreview {
                 }
             }
             Component::Timeline(timeline) => {
+                let timeline = player_timeline.as_ref().unwrap_or(timeline);
                 if timeline.tracks.is_empty() && timeline.property_tracks.is_empty() {
                     return Err((
                         "animation_disabled",
@@ -718,6 +736,7 @@ impl AnimationPreview {
                 editor
                     .animation_clip_files
                     .get(id)
+                    .or_else(|| editor.timeline_files.get(id))
                     .is_some_and(|file| &file.hash == hash)
             })
             && (matches!(self.poses, Poses::Timeline { .. })
@@ -862,6 +881,8 @@ pub(in crate::scene_editor) enum PreviewEdit {
     OpenSequencer(String),
     /// Save a Timeline's track as a new Animation Clip file: component, track.
     SaveTrackAsClip(String, usize),
+    /// Save a Timeline's lists as a new Timeline file and play it: component.
+    SaveAsTimelineFile(String),
     Start(String),
     Seek(String, f64),
     Step(String, PreviewKey),
@@ -1474,6 +1495,14 @@ impl ComponentWorkspace {
                 self.console.push(level, "Animation", message);
                 return;
             }
+            PreviewEdit::SaveAsTimelineFile(component) => {
+                let (level, message) = match self.save_timeline_as_file(owner, &component) {
+                    Ok(source) => (crate::console::Level::Info, format!("Saved {source}.")),
+                    Err(error) => (crate::console::Level::Warning, error),
+                };
+                self.console.push(level, "Timeline", message);
+                return;
+            }
             PreviewEdit::Start(component) => {
                 let result = self.seek_animation_preview(owner, &component, 0.0);
                 if let Some(preview) = self.animation_preview.as_ref().filter(|_| result.is_ok()) {
@@ -1514,7 +1543,7 @@ mod tests {
         use rot_scene::component_scene::{ComponentScene, ComponentSession};
         let sample = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/content/timeline/lift-and-door.scene.json");
-        let mut scene = ComponentScene::read_json(std::fs::File::open(sample).unwrap()).unwrap();
+        let mut scene = ComponentScene::read_project_scene(&sample).unwrap();
         let mut rider = scene
             .objects
             .iter()

@@ -277,6 +277,7 @@ fn a_scene_part_with_its_own_assets_plays_checks_and_builds() {
         &session.saved_pin().unwrap(),
         files,
         &resources.prefabs,
+        &Default::default(),
     )
     .unwrap();
     assert_eq!(play(checked.scene()), expected);
@@ -478,6 +479,7 @@ fn a_scene_part_with_a_canvas_and_a_timeline_plays_checks_and_builds() {
         &session.saved_pin().unwrap(),
         files,
         &resources.prefabs,
+        &Default::default(),
     )
     .unwrap();
     assert_eq!(play(checked.scene()), expected);
@@ -624,4 +626,72 @@ fn a_scene_part_script_log_names_its_project_file() {
             (file, asset)
         );
     }
+}
+
+/// The project's Input Actions reach a scene part loaded with
+/// `host.load_additive` in a moved build: the room's Lua reads the project's
+/// button (P5B-194).
+#[test]
+fn a_scene_part_reads_the_projects_input_actions_in_a_moved_build() {
+    let temporary = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&temporary).unwrap();
+    let directory = tempfile::Builder::new()
+        .prefix("scene-part-actions-")
+        .tempdir_in(temporary.canonicalize().unwrap())
+        .unwrap();
+    let root = directory.path();
+    let (session, _) = project(root);
+    fs::write(
+        root.join("Assets/Room.lua"),
+        r#"return {
+            on_update = function(_, _, _, host)
+                if host.button("open").pressed then host.log("room heard open") end
+            end,
+        }"#,
+    )
+    .unwrap();
+    let actions: rot_scene::input::ActionMap = serde_json::from_value(serde_json::json!({
+        "open": {"kind": {"type": "button", "keys": ["e"]}}
+    }))
+    .unwrap();
+    rot_scene::input::write_project_actions(root, &actions).unwrap();
+    let (store, issues) = AssetStore::open_project(root).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+
+    let player = root.join("player");
+    fs::write(&player, b"test player").unwrap();
+    executable_fixture(&player, 0o755);
+    let built = root.join("Hub Build");
+    BuildRequest::capture(&session, Some(&store))
+        .unwrap()
+        .publish_output(
+            &built,
+            &player,
+            &AtomicBool::new(false),
+            OutputFormat::Folder,
+            |_| {},
+        )
+        .unwrap();
+    let moved = root.join("Moved Hub");
+    fs::rename(&built, &moved).unwrap();
+    let resources = rot_app::ResourceRoot::new(&moved).unwrap();
+    let scene = CreationManifest::load(&resources)
+        .unwrap()
+        .load_runtime_scene(&resources)
+        .unwrap()
+        .into_scene();
+    assert_eq!(scene.actions, actions);
+
+    let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default()).unwrap();
+    let mut run = engine.reset_component(&scene, 0).unwrap();
+    let open: rot_scene::input::ActionFrame = serde_json::from_value(serde_json::json!({
+        "open": {"type": "button", "held": true, "pressed": true, "released": false}
+    }))
+    .unwrap();
+    let mut logs = Vec::new();
+    for _ in 0..3 {
+        engine.step_with_input(&mut run, &open).unwrap();
+        logs.extend(run.take_script_logs().into_iter().map(|log| log.message));
+    }
+    assert!(logs.iter().any(|log| log == "room heard open"), "{logs:?}");
 }

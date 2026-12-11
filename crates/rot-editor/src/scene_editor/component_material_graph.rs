@@ -8,6 +8,10 @@ use rot_scene::{
 };
 use std::collections::HashMap;
 
+#[path = "material_graph_node_preview.rs"]
+pub(super) mod node_preview;
+pub(super) use node_preview::Inputs as PreviewInputs;
+
 const CARD_WIDTH: f32 = 168.0;
 const CARD_TITLE: f32 = CONTROL_HEIGHT;
 const PORT_ROW: f32 = CONTROL_HEIGHT;
@@ -36,6 +40,7 @@ pub(super) struct Draft {
     gesture: Option<Gesture>,
     /// Whether the material's Alpha Mode is Blend or Mask, so Opacity applies.
     opacity_applies: bool,
+    node_preview: node_preview::NodePreview,
 }
 
 impl Draft {
@@ -55,7 +60,18 @@ impl Draft {
             search: String::new(),
             gesture: None,
             opacity_applies: false,
+            node_preview: Default::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn select(&mut self, index: Option<usize>) {
+        self.selected = index;
+    }
+
+    #[cfg(test)]
+    pub(super) fn node_preview(&self) -> &node_preview::NodePreview {
+        &self.node_preview
     }
 
     pub(super) fn report(&mut self, error: MaterialGraphError) {
@@ -70,11 +86,13 @@ impl Draft {
     }
 
     /// `opacity_applies` is whether the material's Alpha Mode is Blend or Mask.
-    /// `preview` draws the material preview above the node inspector.
+    /// `preview` draws the material preview above the node inspector, and
+    /// `inputs` are what the selected node's preview reads.
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
         opacity_applies: bool,
+        inputs: &PreviewInputs,
         preview: &mut dyn FnMut(&mut egui::Ui),
     ) -> Option<Action> {
         self.opacity_applies = opacity_applies;
@@ -102,6 +120,8 @@ impl Draft {
                     |ui| {
                         ui.set_width(240.0);
                         preview(ui);
+                        self.node_preview
+                            .show(ui, &self.graph, self.selected, inputs);
                         egui::ScrollArea::vertical()
                             .max_height(height)
                             .show(ui, |ui| self.inspector(ui));
@@ -111,6 +131,8 @@ impl Draft {
         } else {
             self.canvas(ui, egui::vec2(width, height * 0.56));
             preview(ui);
+            self.node_preview
+                .show(ui, &self.graph, self.selected, inputs);
             egui::ScrollArea::vertical()
                 .max_height(height * 0.44)
                 .show(ui, |ui| self.inspector(ui));

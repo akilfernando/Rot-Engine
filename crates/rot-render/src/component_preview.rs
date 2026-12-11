@@ -1131,6 +1131,7 @@ pub fn project_editor_keeping_lights(
                 | Component::NavObstacle(_)
                 | Component::NavAgent(_)
                 | Component::AiController(_)
+                | Component::BehaviorTree(_)
                 | Component::NetSync(_)
                 | Component::Timeline(_)
                 | Component::AnimationPlayer(_)

@@ -34,7 +34,7 @@ impl Rig {
         .unwrap();
         scene.objects[0].components.clear();
         build(&mut scene);
-        scene.save_new(&path).unwrap();
+        crate::scene_editor::save_scene_in_project(&scene, &path);
         let ctx = egui::Context::default();
         crate::editor_theme::configure(&ctx);
         let editor = ComponentWorkspace::new(path.clone(), ComponentSession::open(path).unwrap());

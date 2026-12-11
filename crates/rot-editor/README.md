@@ -709,7 +709,7 @@ V2b controls/recovery source checkpoint (native qualification pending): select t
 
 ## Creator input actions (I1a working integration)
 
-**Edit → Project Settings… → Input Actions** edits the project's input actions. Define a stable-ID Button or signed digital Axis, add/remove/capture logical keys, then Apply; shared Undo restores the previous definition. Escape cancels capture before cancelling its form. Labels can change without rewriting Lua IDs. Unbound actions remain neutral; conflicts across actions are visible and affect all matching actions. There are at most32actions/four total keys each; Escape/Tab and modifier chords are unavailable as bindings. This is a keyboard-only logical-key policy, dependent on the current keyboard layout.
+**Edit → Project Settings… → Input Actions** edits the project's input actions, saved once in `.rot-project.json` and used by every scene in the project; a saved scene holds none, and a scene file that still holds actions is refused on open. Each change is one shared Undo step that leaves the scene unchanged. Define a stable-ID Button or signed digital Axis, add/remove/capture logical keys, then Apply; shared Undo restores the previous definition. Escape cancels capture before cancelling its form. Labels can change without rewriting Lua IDs. Unbound actions remain neutral; conflicts across actions are visible and affect all matching actions. There are at most32actions/four total keys each; Escape/Tab and modifier chords are unavailable as bindings. This is a keyboard-only logical-key policy, dependent on the current keyboard layout.
 
 Opt an embedded Lua source into host API2, query `host.axis("traverse")` or `host.button("home").pressed`, then return the owner's complete TRS as usual. Reset captures the authored map. Play and choose **Control runtime** to give the actual viewport keyboard control. Arrows operate the creation; Escape releases control, and Tab/Shift+Tab release it while traversing the editor controls. Pause/Stop/Reset, edits, focus/UI ownership or debugger suspension clear old latches. After continuing a debugger stop, choose Control again to request fresh ownership. Runtime poses/live keys never enter Save. The action form participates in unsaved raw-draft recovery and never restores live capture.
 
@@ -784,7 +784,7 @@ the normal session, draft, dialog and publication guards and selects its new roo
 Use **File → Play checks…** for one named check beside the saved scene. **New
 check** starts two neutral input frames and an exact completed-tick expectation.
 Add actions to individual frames; their initial Axis/Button type comes from the
-saved Input Actions map. Add final expectations for completed tick, an object's
+project's Input Actions map. Add final expectations for completed tick, an object's
 translation, or a creator state field. Numeric and vector equality has an explicit
 tolerance; numeric state also supports a range. Checks are capped at 120 frames,
 eight assertions and 64 KiB. They exercise production fixed-step playback, not

@@ -1,0 +1,72 @@
+{
+  "actions": {
+    "confirm": {
+      "label": "Confirm",
+      "set": "menu",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "space",
+          "enter"
+        ],
+        "gamepad_buttons": [
+          "south"
+        ]
+      }
+    },
+    "dash": {
+      "label": "Dash",
+      "set": "walk",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "e"
+        ],
+        "gamepad_buttons": [
+          "west"
+        ]
+      },
+      "interaction": {
+        "type": "hold",
+        "seconds": 0.5
+      }
+    },
+    "jump": {
+      "label": "Jump",
+      "set": "walk",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "space"
+        ],
+        "gamepad_buttons": [
+          "south"
+        ]
+      }
+    },
+    "move": {
+      "label": "Move",
+      "set": "walk",
+      "kind": {
+        "type": "axis2d",
+        "up": [
+          "w",
+          "arrow_up"
+        ],
+        "down": [
+          "s",
+          "arrow_down"
+        ],
+        "left": [
+          "a",
+          "arrow_left"
+        ],
+        "right": [
+          "d",
+          "arrow_right"
+        ],
+        "stick": "left"
+      }
+    }
+  }
+}

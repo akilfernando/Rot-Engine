@@ -111,6 +111,10 @@ pub struct ComponentScene {
     /// Build. A saved scene names clips by ID and holds none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub animation_clips: BTreeMap<String, crate::animation_clip::AnimationClip>,
+    /// Timeline files by asset ID, embedded for Play, Play Checks and Build
+    /// as clips are. A saved scene names them by ID and holds none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub timeline_sequences: BTreeMap<String, crate::timeline_sequence::TimelineSequence>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub actions: ActionMap,
     #[serde(default, skip_serializing_if = "Hud::is_default")]
@@ -712,6 +716,7 @@ impl ComponentScene {
             crate::game_ui::validate_ui(&object.components, canvas_allowed)?;
             crate::navigation::validate_nav_agents(&object.id, &object.components)?;
             crate::ai_controller::validate_owner(&object.id, &object.components)?;
+            crate::behavior_tree::validate_owner(&object.id, &object.components)?;
             crate::net_sync::validate_net_sync(&object.id, &object.components)?;
             crate::water::validate_water(&object.id, &object.components)?;
             crate::decal::validate_decal(&object.id, &object.components)?;
@@ -765,6 +770,7 @@ impl ComponentScene {
                     | Component::UiLayout(_)
                     | Component::NavAgent(_)
                     | Component::AiController(_)
+                    | Component::BehaviorTree(_)
                     | Component::NetSync(_)
                     | Component::Water(_)
                     | Component::Decal(_)
@@ -1404,6 +1410,7 @@ impl ComponentScene {
             script_files: BTreeMap::new(),
             script_modules: BTreeMap::new(),
             animation_clips: BTreeMap::new(),
+            timeline_sequences: BTreeMap::new(),
             actions: authoring.actions.clone(),
             hud: authoring.hud.clone(),
             gameplay_camera,
@@ -1863,6 +1870,26 @@ impl ComponentScene {
     pub fn save_new(&self, path: impl AsRef<Path>) -> Result<(), SceneError> {
         let lock = crate::SceneLock::acquire(path.as_ref())?;
         crate::write_scene_atomically(&lock.path, true, |writer| self.write_json(writer))
+    }
+
+    /// Read a saved scene and give it its project's Input Actions, as Play
+    /// and Build do. For tests and tools that run a project's scene.
+    pub fn read_project_scene(path: &std::path::Path) -> Result<Self, SceneError> {
+        let mut scene = Self::read_json(std::fs::File::open(path)?)?;
+        if !scene.actions.is_empty() {
+            let file = path.file_name().map_or_else(
+                || path.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+            return Err(SceneError::Invalid(crate::input::scene_actions_refusal(
+                &file,
+            )));
+        }
+        scene.actions = crate::input::read_project_actions(
+            path.parent().unwrap_or_else(|| std::path::Path::new(".")),
+        )
+        .map_err(SceneError::Invalid)?;
+        Ok(scene)
     }
 
     pub fn read_json(reader: impl Read) -> Result<Self, SceneError> {
@@ -2377,6 +2404,7 @@ pub enum Component {
     NavArea(crate::navigation::NavArea),
     NavObstacle(crate::navigation::NavObstacle),
     AiController(crate::ai_controller::AiController),
+    BehaviorTree(crate::behavior_tree::BehaviorTree),
     NetSync(crate::net_sync::NetSync),
     Timeline(crate::timeline::Timeline),
     Foliage(crate::foliage::Foliage),
@@ -4669,6 +4697,7 @@ mod tests {
             script_files: BTreeMap::new(),
             script_modules: BTreeMap::new(),
             animation_clips: BTreeMap::new(),
+            timeline_sequences: BTreeMap::new(),
             actions: ActionMap::new(),
             hud: Hud::default(),
             gameplay_camera: None,
@@ -4744,6 +4773,7 @@ mod tests {
             script_files: BTreeMap::new(),
             script_modules: BTreeMap::new(),
             animation_clips: BTreeMap::new(),
+            timeline_sequences: BTreeMap::new(),
             actions: ActionMap::new(),
             hud: Hud::default(),
             gameplay_camera: None,

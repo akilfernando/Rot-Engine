@@ -375,6 +375,26 @@ the metres each vertex moves in world space, each held within 1 m, with
 its shadow. Its nodes run for each vertex, so **Base Color**, **Sample
 Texture** and **Fresnel** cannot feed it; **Apply Graph** names the node.
 
+### See a node's output
+
+Select a node and **Node Preview**, under the material preview, shows its
+value as a 64-pixel square with its **Min** and **Max** under it. It works
+while the rest of the graph is unfinished: only the selected node and the
+nodes feeding it must be connected. The square stands for UV 0 to 1, with
+V 0 at the top so a texture reads upright as it does on the surface, and
+for a 1 metre square of world position facing +Z, with X from −0.5 to 0.5
+left to right and Y from 0.5 to −0.5 top to bottom. **Fresnel** sees a
+sphere filling the square. **Base Color** reads the material's **Tint**,
+and an exposed Float reads its **Shader Parameters** value. A Float shows
+in grey and a Color in RGB. Values below 0 or above 1 clip in the image;
+**Min** and **Max** give the real numbers, one per channel for a Color.
+Time is 0 unless **Animate Materials** is on, and then a node that uses
+**Time** moves with it. If a node feeding it is missing an input, Node
+Preview names that node and input. **Output** has no value of its own, an
+empty texture slot reads white, and a texture still loading reads white
+until it arrives. Each change is computed once, off the editor's main
+thread.
+
 **Clear Graph** removes the shader effect. To switch to hand-written source,
 use **Replace with WGSL** and **Compile and Apply**. Applying a graph to a
 material with WGSL replaces that source. Scene Undo restores the previous
@@ -382,8 +402,12 @@ mode.
 
 For MCP, discover `scene_material_set` with `rot_tools` **describe** and
 read authored graphs with `material_inspect`. Large graphs use
-`graph_material_id` with `offset` and `limit` to page nodes. Compare the
-scene session and revision across pages before making a guarded edit.
+`graph_material_id` with `offset` and `limit` to page nodes. Add
+`graph_node_id` to get that node's `node_range`: its type, `min` and `max`
+per channel over the Node Preview square at time 0, whether it uses time,
+and any texture slot notes, or an `error` naming the node and input that
+stop it. Compare the scene session and revision across pages before making
+a guarded edit.
 
 ## Give a material its own shader
 

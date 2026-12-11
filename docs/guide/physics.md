@@ -182,8 +182,7 @@ Foliage painting moved to [Paint foliage on terrain](terrain.md#paint-foliage-on
 Agents keep clear of each other: two that meet step round one another,
 and a group sent to one spot gathers round it, each reporting `arrived`
 when its place is taken. Untick **Avoid Other Agents** for one that should
-ignore the rest. The agent walks on the highest solid surface under it, so
-it cannot go under a roof or a bridge yet. Colliders that move during Play
+ignore the rest. Colliders that move during Play
 are not walls to it; give a moving door or crate a
 [Navigation Obstacle](#go-round-a-moving-door-or-crate). Open the
 [navigation sample](../../examples/content/navigation/patrol.scene.json)
@@ -200,6 +199,22 @@ obstacles when Play starts is not reflected until you press **Play**; in
 Play the lines show the ground agents have baked once one has asked for a
 path. With several agent sizes, each size gets its own outline.
 
+### Walk under roofs and across bridges
+
+An agent walks on every solid surface with at least 2 units of clear
+height above it, so it passes under a roof, an arch or a canopy and over a
+bridge while others walk beneath. A gap lower than 2 units, such as the
+space under a table, counts as solid. Join floors with ramps and stairs no
+steeper than the agent's **Slope Limit**; no link is needed. The height of
+a destination chooses the floor: `{4, 0, 6}` is the ground and `{4, 3, 6}`
+a deck 3 units up at the same place. Agents more than 2 units apart in
+height do not step round each other. **Walkable Ground** outlines each
+floor at its own height. Floors inside one Mesh collider count as one
+solid; give each floor its own collider. Open
+[Stacked Floors](../../examples/content/stacked-floors/README.md): one
+agent walks the path under the bridge while the other crosses it and
+climbs to the upper floor.
+
 ## Cross a gap
 
 1. Select an object and choose **Add Component → Navigation Link**.
@@ -207,7 +222,7 @@ path. With several agent sizes, each size gets its own outline.
 3. Set **Arc Height** in world units above the straight line between the banks. Enable **Bidirectional** to allow return trips.
 4. Give a Nav Agent a destination across the gap through Lua or an AI Controller. The agent walks to the start, crosses at its horizontal speed and resumes walking on landing. Pausing freezes the crossing. A stop or destination change requested during a crossing takes effect on landing.
 
-Try [Bridge Delivery](../../examples/content/bridge-delivery/README.md). Call the carrier across the broken bridge, then enable **Bidirectional** to send it back. A Navigation Link describes a fixed crossing between two points on the baked ground layer.
+Try [Bridge Delivery](../../examples/content/bridge-delivery/README.md). Call the carrier across the broken bridge, then enable **Bidirectional** to send it back. A Navigation Link describes a fixed crossing between two points on the baked ground; each end binds to the floor within 0.3 units of its height.
 
 ## Make ground slow or blocked
 
@@ -313,6 +328,57 @@ another destination.
 Open [Guard Patrol](../../examples/content/guard-patrol/guard-patrol.scene.json)
 to watch a guard patrol two markers and pursue a visitor around the wall.
 The sample uses a Timeline for the visitor and can build from a fresh copy.
+
+## Give an agent a behavior tree
+
+A **Behavior Tree** does the same job as an AI Controller in another
+shape, like Unity's Behavior graphs or Unreal's Behavior Tree with a
+Blackboard. Use an AI Controller for a few states that hand over to each
+other on clear events. Use a Behavior Tree when the agent should always
+do the most important thing it can, such as "chase what you can see,
+otherwise patrol", or when it needs to remember values. An object has one
+or the other, and either needs a **Nav Agent**.
+
+1. Select the guard and choose **Add Component → Behavior Tree**. Rot adds
+   a **Nav Agent** in the same Undo step if the guard needs one.
+2. Under **Blackboard**, use **Add Key** for each value the tree keeps,
+   give it a **Key Name** and choose its **Type**: Number, Boolean, Text,
+   Vector or Object.
+3. Under **Tree**, choose the root's **Node** and use **Add Node**, **Move
+   Up**, **Move Down** and **Remove Node** to build the list. Children are
+   indented under their Selector or Sequence. Each change is one Undo step.
+4. Press **Play** and select the guard. **Play Values → Behavior Tree**
+   shows the **Running Node** by its path, such as `root.children[0]`, and
+   each key's value.
+
+Each tick the tree runs from the root:
+
+| Node | What it does |
+| --- | --- |
+| **Selector** | Tries its children from the top and stops at the first that does not fail. A higher child takes over from a lower one that is running. |
+| **Sequence** | Runs its children in order and stops at the first that does not succeed. On the next tick it carries on with the child that was running, and checks the conditions above it again. |
+| **Target Within** | Succeeds when the nearest object with the **Target Tag** is within the **Distance**. |
+| **Can See** | As Target Within, and one ray from the agent to that object hits nothing else first. The agent's own colliders and those of the object and its children do not block it. **Store In** puts the object in an Object key. |
+| **Blackboard Is Set** | Succeeds when the **Key** has a value. An Object key whose object is inactive counts as unset. |
+| **Move To Tag** | Walks to the nearest object with the tag. It runs until the agent arrives, then succeeds; it fails when there is no such object or no path. |
+| **Move To** | Walks to the object or position in an Object or Vector **Key**, as Move To Tag. |
+| **Wait** | Runs for the **Seconds** of scaled game time, then succeeds. |
+| **Set Blackboard** | Sets the **Key** to the **Value**, or clears it with **Clear Key**, and succeeds. |
+
+A Move To that loses to a higher branch stops the agent on that tick,
+unless the new branch sends it somewhere else in the same tick. Like an AI
+Controller, a moving target's path is refreshed when it shifts at least
+0.25 units, up to four times a second. A tree is at most 256 nodes and 32
+levels deep. A refusal names the node by its path.
+
+A script reads and writes the blackboard through
+[`host.self:component("BehaviorTree")`](../LUA-API.md#behaviortree):
+`get(key)` and `set(key, value)`. Scripts run before the tree, so the
+tree reads a value a script set in the same tick.
+
+Open [Guard Patrol Tree](../../examples/content/guard-patrol/guard-patrol-tree.scene.json)
+to watch a guard patrol two posts, chase a visitor it can see and go back
+to its posts when the wall hides it.
 
 ## Control which layers collide
 
