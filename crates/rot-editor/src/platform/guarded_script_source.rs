@@ -1,6 +1,6 @@
 //! Read and publish checked project script source on Windows.
 
-use super::file_identity::{open_regular, pin_regular, Identity, Stamp};
+use super::file_identity::{open_regular, pin_regular, Stamp};
 use rot_assets::visual_script::{compile, is_visual_script, source_digest, SOURCE_CHANGED};
 use rot_assets::{AssetError, AssetStore, MAX_LUA_SOURCE_BYTES, MAX_PROJECT_SIDECAR_BYTES};
 use rot_support::platform::PinnedDirectory;

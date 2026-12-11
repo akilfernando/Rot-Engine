@@ -135,9 +135,7 @@ impl Host {
         let source_verification = asset
             .map(|asset| {
                 component
-                    .assets
-                    .as_ref()
-                    .and_then(|assets| asset.prepare_source(assets))
+                    .prepare_agent_asset_source(asset)
                     .ok_or_else(|| Text::AgentAssetChanged.plain().to_owned())
             })
             .transpose()?;

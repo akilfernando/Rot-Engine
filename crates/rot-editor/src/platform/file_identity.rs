@@ -157,7 +157,7 @@ pub(crate) fn pin_regular(path: &std::path::Path) -> io::Result<File> {
 #[cfg(windows)]
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Stamp {
-    identity: Identity,
+    pub(crate) identity: Identity,
     pub(crate) size: u64,
     last_write: u64,
 }

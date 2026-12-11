@@ -444,7 +444,6 @@ mod tests {
         panel.restore_conversation(SavedConversation {
             provider: None,
             draft: "Draft checkpoint".into(),
-            #[cfg(target_os = "linux")]
             asset_attachment: None,
             model_overrides: Default::default(),
             recent: VecDeque::new(),
@@ -628,12 +627,7 @@ mod tests {
         };
         assert_eq!(captures(&panel), ["Capture the fade"]);
         assert!(!panel
-            .context(
-                Document::Scene("Lift.rot"),
-                None,
-                #[cfg(target_os = "linux")]
-                None,
-            )
+            .context(Document::Scene("Lift.rot"), None, None)
             .contains("image_base64"));
 
         let mut panel = panel.for_sibling_scene(Some(lift()), river());

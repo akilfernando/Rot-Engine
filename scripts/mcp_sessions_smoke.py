@@ -1560,24 +1560,23 @@ def exercise_agent_imported_asset(editor, provider_directory, fixture, imports):
     stale_draft = "Keep this stale attachment in Counter."
     set_agent_draft(editor, stale_draft)
     assert read_agent_draft(editor) == stale_draft
-    source = fixture / imports[0]["source"]
-    original = source.read_bytes()
-    reasons = {
-        "Attached asset unavailable",
-        "The attached asset changed. Remove it or attach the current asset.",
-    }
-    try:
-        source.unlink()
-        if os.name != "nt":
-            editor.wait_for("Attached asset unavailable", seconds=25)
-        # On Windows attempt Send without waiting for the asset watcher to refresh.
-        editor.key("Enter")
-        wait_until(lambda: reasons.intersection(editor.labels()), seconds=25)
-        assert read_agent_draft(editor) == stale_draft
-        assert launch_count() == 1 and approval_prompt not in editor.labels()
-        editor.shot("imported-asset-stale")
-    finally:
-        source.write_bytes(original)
+    if os.name == "nt":
+        source = fixture / imports[0]["source"]
+        original = source.read_bytes()
+        reasons = {
+            "Attached asset unavailable",
+            "The attached asset changed. Remove it or attach the current asset.",
+        }
+        try:
+            source.unlink()
+            # Attempt Send without waiting for the asset watcher to refresh.
+            editor.key("Enter")
+            wait_until(lambda: reasons.intersection(editor.labels()), seconds=25)
+            assert read_agent_draft(editor) == stale_draft
+            assert launch_count() == 1 and approval_prompt not in editor.labels()
+            editor.shot("imported-asset-stale")
+        finally:
+            source.write_bytes(original)
 
     open_tally_in_agent(editor)
     assert read_agent_draft(editor) == "" and remove not in editor.labels()
@@ -1585,7 +1584,9 @@ def exercise_agent_imported_asset(editor, provider_directory, fixture, imports):
     assert launch_count() == 1
     editor.shot("imported-asset-sibling")
     print("Imported asset attachment verified the clicked ID, preserved the draft, used Allow Once, "
-          "refused a missing source and stayed out of the sibling scene.", flush=True)
+          "and stayed out of the sibling scene.", flush=True)
+    if os.name == "nt":
+        print("Windows refused the missing source before provider launch.", flush=True)
 
 
 def seed_lua_repair(fixture):

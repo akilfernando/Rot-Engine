@@ -199,7 +199,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 141 + 2 * cfg!(target_os = "linux") as usize + cfg!(windows) as usize] = [
+    pub const ALL: [Self; 141 + 2 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,

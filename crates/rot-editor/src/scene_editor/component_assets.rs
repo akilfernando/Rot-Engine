@@ -1,8 +1,8 @@
 //! File-backed Assets panel for the component workspace.
-#[cfg(windows)]
-use super::super::agent_panel::AssetAttachment;
 #[cfg(target_os = "linux")]
 use super::super::agent_panel::MaterialAttachmentCatalog;
+#[cfg(windows)]
+use super::super::agent_panel::{AssetAttachment, SourceVerification};
 #[cfg(any(target_os = "linux", windows))]
 use super::super::agent_panel::{AssetAttachmentCategory, AssetAttachmentKey, AssetReference};
 use super::super::asset_inspection::{import_issue_text, ImportIssue};
@@ -2444,6 +2444,14 @@ impl ComponentWorkspace {
         )
     }
 
+    #[cfg(windows)]
+    pub(in crate::scene_editor) fn prepare_agent_asset_source(
+        &self,
+        asset: &AssetAttachment,
+    ) -> Option<SourceVerification> {
+        asset.prepare_source(self.assets.as_ref()?)
+    }
+
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn can_attach_selected_asset_to_agent(&self) -> bool {
         self.can_attach_asset_to_agent()
@@ -3759,7 +3767,7 @@ mod tests {
         assert!(issues.is_empty(), "{issues:?}");
         let id = store.infos().next().unwrap().id.clone();
         let mut browser = Browser::default();
-        browser.refresh(&store, Vec::new(), &issues, &[], &[]);
+        browser.refresh(&store, Vec::new(), &[], &[], &[]);
         assert!(browser.agent_import(Some(&store), &id).is_some());
 
         fs::write(assets.join("Duplicate.lua"), "return {}").unwrap();
