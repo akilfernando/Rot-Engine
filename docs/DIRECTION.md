@@ -327,6 +327,24 @@ Signed-in Linux Codex also presented a Build request for review.
 [Windows Build review](https://github.com/akilfernando/Rot-Engine/pull/200) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48799989855/artifacts/16533006956)
 
+The hosted Windows editor paused Button Counter on its Marker fault.
+**Draft in Agent** kept the draft editable and attached the exact source
+path, asset ID, accepted digest, line and bounded message. The creator
+could remove the attachment without losing the draft. Send started the
+provider, and the stock adapter read the diagnostic after Allow Once.
+An edited source blocked another send and showed the reason beside
+Remove Lua Fault. Opening Tally retired the attachment. The seeded
+files matched after shutdown. Windows used SwiftShader and a private
+provider fixture. Both hosted checks and 64 local Vulkan probes passed.
+
+In isolated Linux Button Counter, signed-in Codex inspected the exact
+source and staged a one-character repair when asked to use AI Connection
+review. Apply restored the original Lua bytes. On the first attempt,
+Codex reported a pending review after posting a diff in chat. AI Connection
+had received no proposal.
+[Windows Console handoff](https://github.com/akilfernando/Rot-Engine/pull/201) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48819885744/artifacts/16543344520)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the

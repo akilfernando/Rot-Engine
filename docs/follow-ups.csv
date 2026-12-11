@@ -644,4 +644,5 @@ Post-processing,not verified,"Motion blur judged by eye in a running game: the f
 Visual scripting,flaw,Button Counter graph dialog clips the title and Save at 1280×800 on Linux.,P5B-AI-WINDOWS-SCRIPT-WRITE,small,open
 AI workflow,not verified,Signed-in native Windows Codex turn in the Agent dock with one-time approval and Undo,P5B-AGENT-WINDOWS-DOCK,user,open
 AI workflow,left out,Windows scene chat continuity from a DOS short filename or a Unicode case-only alias.,P5B-AGENT-WINDOWS-SCENE-CONTINUITY,small,open
+AI workflow,flaw,Codex reported a pending Lua review after posting a chat diff. An explicit editor review request staged it.,P5B-AGENT-WINDOWS-CONSOLE-FAULT,small,open
 Scenes and game flow,flaw,Windows New Scene and Save As publication can race a replacement of the project folder or staged file.,P5B-AI-WINDOWS-SCENE-CREATE,package,open
