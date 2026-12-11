@@ -1138,7 +1138,7 @@ impl ComponentWorkspace {
             })
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn assets_hidden_by_maximized_play(&self) -> bool {
         self.dock
             .as_ref()

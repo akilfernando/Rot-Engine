@@ -53,8 +53,9 @@ impl SceneEditor {
                 component.clear_script_review();
                 component.clear_build_request(None);
                 component.clear_scene_requests(None);
-                component.clear_handoff(None);
             }
+            #[cfg(any(target_os = "linux", windows))]
+            component.clear_handoff(None);
         }
         #[cfg(unix)]
         {

@@ -86,18 +86,23 @@ impl ComponentWorkspace {
                 return;
             }
         };
+        let review_panel = if cfg!(target_os = "linux") {
+            "Agent or AI Connection"
+        } else {
+            "AI Connection"
+        };
         let result = match &offer.target {
             Target::Asset { id, source, .. } => json!({
                 "status":"awaiting_creator",
                 "asset_id":id,
                 "source":source,
-                "review":"Show in Assets in Agent or AI Connection"
+                "review":format!("Choose Show in Assets in {review_panel}.")
             }),
             Target::Object { id, path } => json!({
                 "status":"awaiting_creator",
                 "object_id":id,
                 "path":path,
-                "review":"Show in Hierarchy in Agent or AI Connection"
+                "review":format!("Choose Show in Hierarchy in {review_panel}.")
             }),
         };
         let response = self.ai_response(token, Ok(result));
