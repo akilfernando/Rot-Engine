@@ -1,9 +1,11 @@
 """A private Codex stand-in for the native Agent dock smoke."""
 from base64 import b64decode
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import shlex
+import socket
 import struct
 import subprocess
 import sys
@@ -18,6 +20,10 @@ STOP_PROMPT = "Move Marker three quarters of a unit."
 FINAL_PROMPT = "Move Marker half a unit and show me Game."
 FIRST_REPLY = "Marker moved."
 FINAL_REPLY = "Marker moved again. Here is Game."
+TALLY_PROMPT = "Show the current Game frame in Tally."
+TALLY_PARTIAL = "Here is a Game frame from the unfinished Tally turn."
+RESUME_PROMPT = "Confirm the scene and remember the previous completed request."
+RESUME_REPLY = "Back in Counter, with the earlier Game reply."
 FIXTURE_DIRECTORY = "AGENT_DOCK_SMOKE_DIRECTORY"
 PROJECT_DIRECTORY = "AGENT_DOCK_SMOKE_PROJECT"
 ROT_KEYS = {"ROT_MCP_LOCATOR", "ROT_MCP_PANEL_BINDING", "ROT_MCP_PANEL_TOKEN"}
@@ -107,7 +113,8 @@ def capture_game(client):
     return png
 
 
-def inspect_and_move(rot, delta, image_path=None):
+@contextmanager
+def panel_client(rot):
     # Give the stock adapter the exact turn environment plus system/profile
     # paths. Provider credentials and unrelated test variables never reach it.
     system_keys = {
@@ -132,26 +139,7 @@ def inspect_and_move(rot, delta, image_path=None):
         assert "result" in init
         client.notify("notifications/initialized")
 
-        def call(name, arguments=None):
-            emit("item.started", item={"type": "mcp_tool_call", "server": "rot", "tool": name})
-            reply = client.call(name, arguments)["structuredContent"]
-            assert reply.get("ok") is True
-            return reply["result"]
-
-        state = call("scene_inspect")
-        assert state["scene_id"] == "button-counter"
-        marker = next(item for item in state["objects"] if item["id"] == "marker")
-        transform = marker["transform"]
-        transform["translation"][0] += delta
-        result = call("scene_transform", {
-            "object_id": "marker", "transform": transform,
-            "expected_session_token": state["session_token"], "expected_revision": state["revision"],
-        })
-        assert result["transform"] == transform
-        if image_path is not None:
-            emit("item.started", item={"type": "mcp_tool_call", "server": "rot",
-                                       "tool": "viewport_screenshot"})
-            image_path.write_bytes(capture_game(client))
+        yield client
     finally:
         client.process.stdin.close()
         try:
@@ -160,6 +148,45 @@ def inspect_and_move(rot, delta, image_path=None):
             client.process.kill()
             client.process.wait(timeout=5)
         client.process.stdout.close()
+
+
+def panel_call(client, name, arguments=None):
+    emit("item.started", item={"type": "mcp_tool_call", "server": "rot", "tool": name})
+    reply = client.call(name, arguments)["structuredContent"]
+    assert reply.get("ok") is True
+    return reply["result"]
+
+
+def inspect_and_move(rot, delta, image_path=None):
+    with panel_client(rot) as client:
+        state = panel_call(client, "scene_inspect")
+        assert state["scene_id"] == "button-counter"
+        marker = next(item for item in state["objects"] if item["id"] == "marker")
+        transform = marker["transform"]
+        transform["translation"][0] += delta
+        result = panel_call(client, "scene_transform", {
+            "object_id": "marker", "transform": transform,
+            "expected_session_token": state["session_token"], "expected_revision": state["revision"],
+        })
+        assert result["transform"] == transform
+        if image_path is not None:
+            emit("item.started", item={"type": "mcp_tool_call", "server": "rot",
+                                       "tool": "viewport_screenshot"})
+            image_path.write_bytes(capture_game(client))
+
+
+def hold_tally_turn(rot, directory):
+    with panel_client(rot) as client:
+        assert panel_call(client, "scene_inspect")["scene_id"] == "button-counter-tally"
+        capture_game(client)
+        emit("item.completed", item={"type": "agent_message", "text": TALLY_PARTIAL})
+        port = int((directory / "tally-turn-port").read_text(encoding="utf-8"))
+        # Keep the native provider and its bound adapter live until the editor
+        # switches away. The smoke observes EOF from this exact provider.
+        with socket.create_connection(("127.0.0.1", port), timeout=60) as observer:
+            observer.sendall(b"1")
+            observer.recv(1)
+        raise AssertionError("The held Tally turn should have been retired by the editor.")
 
 
 def main():
@@ -171,9 +198,25 @@ def main():
         stage = "prompt and selection"
         _, context = sys.stdin.buffer.read().decode("utf-8").split("\n", 1)
         context = json.loads(context)
-        assert context["scene"] == "counter.scene.json"
-        assert context["selection"] == {"id": "marker", "name": "Marker"}
         request = context["request"]
+        if request == TALLY_PROMPT:
+            stage = "held Tally turn"
+            assert context["scene"] == "tally.scene.json"
+            assert context["recent"] == []
+            hold_tally_turn(rot, directory)
+        if request == RESUME_PROMPT:
+            stage = "resuming Counter"
+            assert context["scene"] == "counter.scene.json"
+            assert {"request": FINAL_PROMPT, "reply": FINAL_REPLY} in context["recent"]
+            assert all(turn["request"] != TALLY_PROMPT for turn in context["recent"])
+            with panel_client(rot) as client:
+                assert panel_call(client, "scene_inspect")["scene_id"] == "button-counter"
+            emit("item.completed", item={"type": "agent_message", "text": RESUME_REPLY})
+            emit("turn.completed")
+            return 0
+        opened = "Counter.scene.json" if os.name == "nt" else "counter.scene.json"
+        assert context["scene"] == opened
+        assert context["selection"] == {"id": "marker", "name": "Marker"}
         if request == FINAL_PROMPT:
             assert {"request": STOP_PROMPT, "status": "stopped"} in context["recent"]
         delta, reply = {

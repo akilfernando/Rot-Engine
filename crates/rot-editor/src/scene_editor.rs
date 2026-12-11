@@ -704,9 +704,8 @@ impl SceneEditor {
     fn prepare_document(
         &mut self,
         document: OpenedScene,
-        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] picked_scene: Option<
-            &project_startup::ScenePin,
-        >,
+        #[cfg_attr(not(any(target_os = "linux", windows)), allow(unused_variables))]
+        picked_scene: Option<&project_startup::ScenePin>,
     ) -> Self {
         let render = self.render.clone();
         let metrics = self.metrics.clone();
@@ -724,7 +723,7 @@ impl SceneEditor {
                     *session,
                     previous.as_deref_mut(),
                 ));
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 let component = {
                     let mut component = component;
                     if let (Some(previous), Some(pin)) = (previous.as_deref_mut(), picked_scene) {

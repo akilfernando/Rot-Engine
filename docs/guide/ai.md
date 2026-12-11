@@ -60,11 +60,11 @@ Type a request and press Enter or choose **Send**. Shift+Enter adds a line.
 When Rot asks for project access, choose **Allow Once** or **Deny**. Each
 turn uses the selected provider's existing sign-in and talks to the scene
 through Rot MCP. The panel passes recent messages to follow-up turns.
-On Linux, when you return to the same saved revision through Project
-Scenes, Agent restores that scene’s recent conversation
-and unsent prompt. Rot remembers up to 16 other scenes while the editor
-stays open. If you discard unsaved scene changes on leaving, the scene's
-current conversation and draft also go away.
+On Linux and Windows, when you return to the same saved revision through
+Project Scenes or AI Connection, Agent restores that scene’s recent
+conversation and unsent prompt. Rot remembers up to 16 other scenes while
+the editor stays open. If you discard unsaved scene changes on leaving,
+the scene's current conversation and draft also go away.
 
 On Linux, save the scene, then choose
 **Conversation → Save Conversation** in Agent. Rot stores the recent
@@ -90,9 +90,9 @@ a running game, open Game and click inside the view.
 On Linux and Windows, Agent shows the latest Game image returned to a
 completed docked turn with its reply. The label shows the capture's tick or
 Timeline time when recorded. Select the thumbnail to see it larger, then
-press Escape to return to the reply. The image stays in the open scene's
-Agent transcript. On Linux, it is also available when you return to the
-same unchanged scene during the editor session.
+press Escape to return to the reply. The image stays with the scene's
+transcript during the editor session, including when you return to the
+same saved revision.
 
 **Stop**, closing the panel or switching documents ends the turn's access.
 Completed edits stay in the project's ordinary Undo history. Use

@@ -816,12 +816,19 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
         click_checkbox("Agent")
         return wait_until(composer)
 
-    def enter(prompt):
+    def set_draft(prompt):
         field, _, _, _, _ = wait_until(composer)
         for action, data in (("focus", None), ("setValue", {"value": prompt})):
             editor.events([{"AccessKitActionRequest": {
                 "action": action, "targetTree": bytes(16), "targetNode": field, "data": data,
             }}])
+
+    def draft():
+        field, _, _, _, _ = wait_until(composer)
+        return dict(editor.tree()[2][0])[field][-1].get("value", "")
+
+    def enter(prompt):
+        set_draft(prompt)
         editor.key("Enter")
 
     def waiting_for_approval():
@@ -959,6 +966,131 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     print("Agent Game image, Escape, keyboard reopening, and separate app isolation passed.",
           flush=True)
 
+    def project_scene_is_open(filename):
+        return any(row["scene"] and Path(row["scene"]).name == filename
+                   for row in success(call(verifier, "project_list"))["projects"])
+
+    def show_conversation(filename):
+        if composer() is None:
+            if any(role == "button" and label == "Agent" and bounds
+                   for _, role, label, bounds, _ in editor.nodes()):
+                editor.click("Agent")
+            else:
+                open_agent()
+        editor.wait_for(f"Scene · {filename}")
+        x0, y0, x1, y1 = wait_until(composer)[3]
+        if x1 - x0 < 950:
+            editor.pointer("move", f"{(x0+x1)/2},{(y0+y1)/2}")
+            editor.key("shift+Space")
+        wait_until(lambda: (node := composer()) and node[3][2] - node[3][0] > 950)
+
+    def switch_scene(filename):
+        menu(editor, "File", "Open Scene")
+        editor.wait_for("Project Scenes")
+        label = wait_until(lambda: next((label for label in editor.labels()
+                                        if label.startswith(filename)), None))
+        editor.click(label)
+        if "Project Scenes" in editor.labels():
+            editor.wait_for("Open")
+            editor.click("Open")
+        wait_until(lambda: "Project Scenes" not in editor.labels()
+                   and project_scene_is_open(filename), seconds=35)
+        show_conversation(filename)
+
+    # Stop at the original saved revision without saving the earlier marker edit.
+    menu(editor, "Edit", "Undo ")
+    assert not snapshot(verifier)["dirty"]
+    editor.call({"Resize": {"width": 1280, "height": 800}})
+    counter, tally = "counter.scene.json", "tally.scene.json"
+    counter_draft = "Unsent Counter request."
+    show_conversation(editor.scene.name)
+    set_draft(counter_draft)
+    assert draft() == counter_draft
+
+    switch_scene(tally)
+    retired = call(verifier, "scene_inspect")
+    if retired.get("error", {}).get("code") == "bridge_unavailable":
+        retired = call(verifier, "scene_inspect")
+    expect_error(retired, "connection_changed")
+    assert draft() == ""
+    assert not {agent_fixture.FINAL_REPLY, thumbnail}.intersection(editor.labels())
+    set_draft(agent_fixture.TALLY_PROMPT)
+    assert draft() == agent_fixture.TALLY_PROMPT
+    editor.shot("agent-tally-own-draft")
+
+    switch_scene(counter)
+    assert draft() == counter_draft
+    editor.wait_for(agent_fixture.FINAL_REPLY)
+    editor.wait_for(thumbnail)
+    editor.shot("agent-counter-restored")
+    editor.click(thumbnail)
+    editor.wait_for("Game Capture")
+    editor.shot("agent-counter-restored-game")
+    editor.key("Escape")
+    wait_until(lambda: editor.focused() == ["button", thumbnail])
+    switch_scene(tally)
+    assert draft() == agent_fixture.TALLY_PROMPT
+    assert not {agent_fixture.FINAL_REPLY, thumbnail}.intersection(editor.labels())
+
+    with socket.socket() as observer:
+        observer.bind(("127.0.0.1", 0))
+        observer.listen(1)
+        observer.settimeout(10)
+        (provider_directory / "tally-turn-port").write_text(
+            str(observer.getsockname()[1]), encoding="utf-8")
+        enter(agent_fixture.TALLY_PROMPT)
+        waiting_for_approval()
+        allow_once()
+        editor.wait_for(agent_fixture.TALLY_PARTIAL, seconds=25)
+        assert agent_stop() is not None
+        assert thumbnail not in editor.labels()
+        connected, _ = observer.accept()
+        with connected:
+            connected.settimeout(10)
+            assert connected.recv(1) == b"1"
+            switch_scene(counter)
+            try:
+                assert connected.recv(1) == b""
+            except ConnectionResetError:
+                pass
+
+    assert draft() == counter_draft
+    assert agent_fixture.TALLY_PARTIAL not in editor.labels()
+    enter(agent_fixture.RESUME_PROMPT)
+    waiting_for_approval()
+    editor.shot("agent-counter-fresh-approval")
+    allow_once()
+    editor.wait_for(agent_fixture.RESUME_REPLY, seconds=25)
+    editor.wait_for("Send")
+    editor.wait_for(thumbnail)
+    set_draft(counter_draft)
+    assert draft() == counter_draft
+
+    switch_scene(tally)
+    editor.wait_for(agent_fixture.TALLY_PROMPT)
+    editor.wait_for("Stopped")
+    assert draft() == ""
+    assert not {thumbnail, agent_fixture.TALLY_PARTIAL, agent_fixture.FINAL_REPLY,
+                agent_fixture.RESUME_REPLY}.intersection(editor.labels())
+    editor.shot("agent-tally-stopped")
+
+    # Changing the closed file preserves its scene ID but invalidates the
+    # saved-revision key. Restore the fixture even if the check fails.
+    counter_path = editor.scene.parent / counter
+    original_bytes = counter_path.read_bytes()
+    try:
+        counter_path.write_bytes(original_bytes + b"\n")
+        switch_scene(counter)
+        assert draft() == ""
+        assert not {thumbnail, agent_fixture.FINAL_REPLY,
+                    agent_fixture.RESUME_REPLY}.intersection(editor.labels())
+        switch_scene(tally)
+    finally:
+        counter_path.write_bytes(original_bytes)
+    verify_files()
+    print("Agent keeps saved scene drafts and completed Game replies, retires in-flight turns, "
+          "requires fresh approval, and clears changed revisions.", flush=True)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1011,8 +1143,13 @@ def main():
             ))
             env.update(agent_fixture.launch_environment(provider_directory, fixture))
         driver = WindowsEditor if os.name == "nt" else Editor
-        editor = stack.enter_context(driver(args.editor, out / "Editor", scene, in_place=True,
-                                            env=env, foreground=args.isolated_display, lease=220))
+        instance = driver(args.editor, out / "Editor", scene, in_place=True,
+                          env=env, foreground=args.isolated_display, lease=220)
+        if os.name == "nt" and args.agent_dock:
+            # Resolve the directory normally, but pass an alias for the saved
+            # filename. Project Scenes returns the on-disk spelling.
+            instance.scene = instance.scene.with_name("Counter.scene.json")
+        editor = stack.enter_context(instance)
         editor.wait_for("File", 85)
         clients = [launch_client(stack, args.adapter.resolve(strict=True), editor, env, name)
                    for name in names]
