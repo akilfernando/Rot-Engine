@@ -409,6 +409,18 @@ Signed-in Linux Codex also read the active prefab after Allow Once.
 [Windows Prefab Mode](https://github.com/akilfernando/Rot-Engine/pull/206) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48872851385/artifacts/16568669959)
 
+A stock Windows adapter opened the native New Project form. A second
+adapter received Busy. Cancel left the destination empty, and a new
+request created Windows Garden with Basic 3D in the creator's chosen
+folder. The receipt matched the saved scene and live editor PID. After
+fresh Allow Once, the requesting adapter read the four starter objects.
+The saved scene bytes matched after readback. Hosted Windows also
+checked disabled AI connections and an invalid sibling editor using
+the stock adapter and SwiftShader. In an isolated Linux editor, the
+same request reused one idle Hub and returned Cancel.
+[Windows New Project](https://github.com/akilfernando/Rot-Engine/pull/207) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48887937359/artifacts/16578716399)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
