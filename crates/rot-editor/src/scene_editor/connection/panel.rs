@@ -91,7 +91,7 @@ impl Host {
             return Err(Text::AiAccessDisabled.plain().into());
         }
         if !self.editor.ai_listen {
-            return Err("Choose Start Listening in AI Connection first.".into());
+            return Err(Text::AgentListenBeforeSend.plain().into());
         }
         if self.editor.recovery_transition.is_some() || self.editor.close_in_progress() {
             return Err("Wait for the editor to finish changing documents.".into());

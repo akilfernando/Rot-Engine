@@ -27,6 +27,8 @@ pub(super) struct AiStatus {
     pub(super) last_edit: Option<Instant>,
     /// The creator paused AI edits; requests that change the scene wait.
     pub(super) paused: bool,
+    #[cfg(target_os = "linux")]
+    pub(super) listening: bool,
     toast: Option<(String, Instant)>,
     #[cfg(any(unix, windows))]
     viewport_activity: Option<ViewportActivity>,
@@ -292,6 +294,10 @@ pub(super) fn paint_toast(ctx: &egui::Context, text: &str) -> egui::Rect {
 #[cfg(any(unix, windows))]
 impl Host {
     pub(super) fn refresh_ai_status(&mut self) {
+        #[cfg(target_os = "linux")]
+        {
+            self.editor.ai_status.listening = self.editor.ai_listen;
+        }
         let peers = self
             .bridge
             .as_ref()

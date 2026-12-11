@@ -32,6 +32,36 @@ const COMPACT_DOCK_HEIGHT: f32 = 8.0 * CONTROL_HEIGHT;
 const COMPOSER_HEIGHT: f32 = 54.0;
 const COMPACT_COMPOSER_HEIGHT: f32 = CONTROL_HEIGHT + SPACE_XS;
 const ACTION_WIDTH: f32 = 64.0;
+const SETUP_ACTION_WIDTH: f32 = ACTION_WIDTH + 2.0 * CONTROL_HEIGHT;
+
+#[derive(Clone, Copy)]
+pub(super) enum SendAvailability {
+    Ready,
+    Blocked,
+    Setup(SetupRoute),
+}
+
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub(super) enum SetupRoute {
+    Preferences,
+    Connection,
+}
+
+impl SetupRoute {
+    fn label(self) -> Text {
+        match self {
+            Self::Preferences => Text::LabelPreferences,
+            Self::Connection => Text::LabelAiConnection,
+        }
+    }
+
+    fn hint(self) -> Text {
+        match self {
+            Self::Preferences => Text::AiAccessDisabled,
+            Self::Connection => Text::AgentListenBeforeSend,
+        }
+    }
+}
 
 pub(in crate::scene_editor) enum Request {
     Send {
@@ -513,9 +543,9 @@ impl AgentPanel {
         document: Document<'_>,
         selection: Option<Selection<'_>>,
         asset: Option<AssetReference<'_>>,
-        can_send: bool,
+        availability: SendAvailability,
         can_save_conversation: bool,
-    ) {
+    ) -> Option<SetupRoute> {
         if self.executables.is_none() {
             self.executables =
                 Some(PROVIDERS.map(|provider| find_executable(provider.command_name())));
@@ -635,6 +665,10 @@ impl AgentPanel {
         ui.separator();
 
         let installed = self.provider_path(provider).is_some();
+        let setup = match availability {
+            SendAvailability::Setup(route) if installed && !busy => Some(route),
+            _ => None,
+        };
         // Leave room for the composer and its action even when the dock is short.
         let transcript_height =
             (ui.available_height() - composer_height - ui.spacing().item_spacing.y).max(0.0);
@@ -654,7 +688,11 @@ impl AgentPanel {
                             .replace("{command}", provider.command_name()),
                     );
                 } else if self.active.is_none() && self.recent.is_empty() && self.error.is_none() {
-                    ui.weak(Text::AgentPanelIntro.plain());
+                    ui.weak(
+                        setup
+                            .map_or(Text::AgentPanelIntro, SetupRoute::hint)
+                            .plain(),
+                    );
                 }
                 for turn in self.recent.iter().rev() {
                     show_turn(ui, turn);
@@ -706,8 +744,13 @@ impl AgentPanel {
             egui::vec2(ui.available_width(), composer_height),
             egui::Layout::left_to_right(egui::Align::Min),
             |ui| {
+                let action_width = if setup.is_some() {
+                    SETUP_ACTION_WIDTH
+                } else {
+                    ACTION_WIDTH
+                };
                 let prompt_width =
-                    (ui.available_width() - ACTION_WIDTH - ui.spacing().item_spacing.x).max(1.0);
+                    (ui.available_width() - action_width - ui.spacing().item_spacing.x).max(1.0);
                 let enter = egui::ScrollArea::vertical()
                     .id_salt("agent_prompt_scroll")
                     .max_width(prompt_width)
@@ -733,21 +776,26 @@ impl AgentPanel {
                             && ui.input_mut(|input| {
                                 let mut enter = false;
                                 input.events.retain(|event| {
-                                    let plain_enter = matches!(
-                                        event,
-                                        egui::Event::Key {
-                                            key: Key::Enter,
-                                            modifiers: Modifiers::NONE,
-                                            pressed: true,
-                                            ..
-                                        }
-                                    );
-                                    enter |= plain_enter;
-                                    !plain_enter
+                                    let egui::Event::Key {
+                                        key: Key::Enter,
+                                        modifiers: Modifiers::NONE,
+                                        pressed: true,
+                                        repeat,
+                                        ..
+                                    } = event
+                                    else {
+                                        return true;
+                                    };
+                                    enter |= !repeat;
+                                    false
                                 });
                                 enter
                             });
-                        prompt.on_hover_text(Text::AgentPanelSendHint.plain());
+                        prompt.on_hover_text(
+                            setup
+                                .map_or(Text::AgentPanelSendHint, SetupRoute::hint)
+                                .plain(),
+                        );
                         enter
                     })
                     .inner;
@@ -763,11 +811,30 @@ impl AgentPanel {
                     {
                         self.request = Some(Request::Stop);
                     }
+                } else if let Some(setup) = setup {
+                    let opened = ui
+                        .push_id(setup, |ui| {
+                            let button = ui
+                                .add(
+                                    egui::Button::new(setup.label().plain())
+                                        .min_size(egui::vec2(action_width, CONTROL_HEIGHT)),
+                                )
+                                .on_hover_text(setup.hint().plain());
+                            crate::editor_theme::paint_focus_ring(ui, &button);
+                            button.clicked()
+                        })
+                        .inner;
+                    if opened {
+                        ui.memory_mut(|memory| memory.request_focus(prompt_id));
+                        return Some(setup);
+                    }
                 } else {
                     let asset_missing =
                         self.asset_attachment.is_some() && self.current_asset(asset).is_none();
-                    let can_send =
-                        can_send && installed && !asset_missing && !self.draft.trim().is_empty();
+                    let can_send = matches!(availability, SendAvailability::Ready)
+                        && installed
+                        && !asset_missing
+                        && !self.draft.trim().is_empty();
                     let send = ui
                         .add_enabled(
                             can_send,
@@ -787,8 +854,10 @@ impl AgentPanel {
                         });
                     }
                 }
+                None
             },
-        );
+        )
+        .inner
     }
 
     fn show_selection_attachment(
@@ -896,6 +965,101 @@ mod tests {
     }
 
     #[test]
+    fn connection_setup_keeps_the_draft_and_requires_its_explicit_action() {
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        let draft = "Find Cube in the scene.";
+        let mut panel = AgentPanel {
+            executables: Some([Some("/test/codex".into()), None]),
+            draft: draft.into(),
+            ..Default::default()
+        };
+        let mut draw = |availability, events| {
+            let mut setup = None;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(580.0, 118.0),
+                    )),
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    setup = panel.show(ui, Document::Scene("Room"), None, None, availability, true);
+                },
+            );
+            output.textures_delta.clear();
+            (
+                setup,
+                panel.take_request(),
+                panel.draft.clone(),
+                output.shapes,
+            )
+        };
+
+        for route in [SetupRoute::Connection, SetupRoute::Preferences] {
+            let availability = SendAvailability::Setup(route);
+            draw(availability, vec![]);
+            ctx.memory_mut(|memory| memory.request_focus(composer_id()));
+            let (setup, request, current_draft, shapes) =
+                draw(availability, tap_enter(Modifiers::NONE));
+            assert_eq!(setup, None);
+            assert!(request.is_none());
+            assert_eq!(current_draft, draft);
+            let label = route.label().plain();
+            let position = shapes
+                .iter()
+                .find_map(|shape| {
+                    let egui::Shape::Text(text) = &shape.shape else {
+                        return None;
+                    };
+                    let rect = text.visual_bounding_rect();
+                    (text.galley.text() == label && shape.clip_rect.contains_rect(rect))
+                        .then_some(rect.center())
+                })
+                .expect("the setup action should be visible in the short dock");
+            let click = |pressed| egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            let (setup, request, current_draft, _) = draw(
+                availability,
+                vec![
+                    egui::Event::PointerMoved(position),
+                    click(true),
+                    click(false),
+                ],
+            );
+            assert_eq!(setup, Some(route));
+            assert!(request.is_none());
+            assert_eq!(current_draft, draft);
+        }
+
+        ctx.memory_mut(|memory| memory.request_focus(composer_id()));
+        draw(
+            SendAvailability::Setup(SetupRoute::Connection),
+            vec![enter_key(Modifiers::NONE, true)],
+        );
+        let (_, request, current_draft, _) = draw(
+            SendAvailability::Ready,
+            vec![enter_key(Modifiers::NONE, true)],
+        );
+        assert!(request.is_none());
+        assert_eq!(current_draft, draft);
+        draw(
+            SendAvailability::Ready,
+            vec![enter_key(Modifiers::NONE, false)],
+        );
+        let (setup, request, _, _) = draw(SendAvailability::Ready, tap_enter(Modifiers::NONE));
+        assert_eq!(setup, None);
+        assert!(matches!(request, Some(Request::Send { .. })));
+    }
+
+    #[test]
     fn short_dock_keeps_reply_and_attachment_controls_visible() {
         let ctx = egui::Context::default();
         crate::editor_theme::configure(&ctx);
@@ -943,7 +1107,7 @@ mod tests {
                         Document::Scene("Market"),
                         Some(selection),
                         Some(asset),
-                        true,
+                        SendAvailability::Ready,
                         true,
                     );
                 },
@@ -987,10 +1151,10 @@ mod tests {
 
         ctx.memory_mut(|memory| memory.request_focus(composer_id()));
         draw(&mut panel, 118.0, vec![egui::Event::Text("Review".into())]);
-        draw(&mut panel, 118.0, vec![enter(Modifiers::SHIFT)]);
+        draw(&mut panel, 118.0, tap_enter(Modifiers::SHIFT));
         assert_eq!(panel.draft, "Review\n");
         assert!(panel.take_request().is_none());
-        draw(&mut panel, 118.0, vec![enter(Modifiers::NONE)]);
+        draw(&mut panel, 118.0, tap_enter(Modifiers::NONE));
         assert!(matches!(panel.take_request(), Some(Request::Send { .. })));
     }
 
@@ -1223,14 +1387,18 @@ mod tests {
         );
     }
 
-    fn enter(modifiers: Modifiers) -> egui::Event {
+    fn enter_key(modifiers: Modifiers, pressed: bool) -> egui::Event {
         egui::Event::Key {
             key: Key::Enter,
             physical_key: None,
-            pressed: true,
+            pressed,
             repeat: false,
             modifiers,
         }
+    }
+
+    fn tap_enter(modifiers: Modifiers) -> Vec<egui::Event> {
+        vec![enter_key(modifiers, true), enter_key(modifiers, false)]
     }
 
     #[test]
@@ -1264,7 +1432,7 @@ mod tests {
                         Document::Scene(scene),
                         Some(Selection::Single(object)),
                         None,
-                        true,
+                        SendAvailability::Ready,
                         true,
                     );
                 },
@@ -1273,12 +1441,12 @@ mod tests {
         };
         draw(&mut panel, vec![], true);
         ctx.memory_mut(|memory| memory.request_focus(composer_id()));
-        draw(&mut panel, vec![enter(Modifiers::SHIFT)], false);
+        draw(&mut panel, tap_enter(Modifiers::SHIFT), false);
         assert_eq!(panel.draft.matches('\n').count(), 1);
         assert!(panel.take_request().is_none());
 
         panel.model_overrides[provider_index(Provider::Codex)] = Some("gpt-example".into());
-        draw(&mut panel, vec![enter(Modifiers::NONE)], false);
+        draw(&mut panel, tap_enter(Modifiers::NONE), false);
         let Some(Request::Send {
             provider,
             prompt,
@@ -1350,9 +1518,9 @@ mod tests {
                         Document::Scene("Waypoints"),
                         Some(group),
                         None,
+                        SendAvailability::Ready,
                         true,
-                        true,
-                    )
+                    );
                 },
             )
             .textures_delta
@@ -1360,7 +1528,7 @@ mod tests {
         };
         let send = |panel: &mut AgentPanel| {
             ctx.memory_mut(|memory| memory.request_focus(composer_id()));
-            draw(panel, vec![enter(Modifiers::NONE)]);
+            draw(panel, tap_enter(Modifiers::NONE));
             let Some(Request::Send { prompt, .. }) = panel.take_request() else {
                 panic!("Enter should send the focused draft");
             };
@@ -1463,7 +1631,16 @@ mod tests {
                     events,
                     ..Default::default()
                 },
-                |ui| panel.show(ui, Document::Scene("Scene"), None, None, true, true),
+                |ui| {
+                    panel.show(
+                        ui,
+                        Document::Scene("Scene"),
+                        None,
+                        None,
+                        SendAvailability::Ready,
+                        true,
+                    );
+                },
             );
             output.textures_delta.clear();
         };
