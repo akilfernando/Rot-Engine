@@ -78,6 +78,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-CONSOLE-FAULT](briefs/P5B-AGENT-CONSOLE-FAULT.md) | Attach a selected Console script fault to an Agent draft | in progress — Sol, 2026-12-11 |
 
 ### Authoring guidance rollout
 
