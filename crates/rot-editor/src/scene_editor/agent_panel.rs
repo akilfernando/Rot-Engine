@@ -7,6 +7,8 @@ use rot_assets::{AnimationClipFile, MaterialFile, PrefabFile};
 use rot_assets::{AssetInfo, AssetKind, AssetStore};
 #[cfg(windows)]
 mod imported_attachment;
+#[cfg(windows)]
+pub(in crate::scene_editor) use imported_attachment::SourceVerification;
 #[cfg(target_os = "linux")]
 use std::collections::BTreeMap;
 use std::collections::VecDeque;
@@ -183,7 +185,7 @@ pub(super) struct AssetReference<'a> {
     #[cfg(target_os = "linux")]
     model_clip: Option<(&'a str, &'a str)>,
     #[cfg(windows)]
-    hash: Option<&'a str>,
+    info: &'a AssetInfo,
 }
 
 #[cfg(target_os = "linux")]
@@ -270,10 +272,16 @@ impl<'a> AssetReference<'a> {
     }
 
     #[cfg(windows)]
-    pub(super) fn find_imported(assets: Option<&'a AssetStore>, id: &str) -> Option<Self> {
+    pub(super) fn find_imported(
+        assets: Option<&'a AssetStore>,
+        id: &str,
+        source: &str,
+    ) -> Option<Self> {
         let info = assets?.asset_info(id)?;
-        (info.status == rot_assets::AssetStatus::Ready && info.hash.is_some())
-            .then(|| Self::imported(info))
+        (info.source == source
+            && info.status == rot_assets::AssetStatus::Ready
+            && info.hash.is_some())
+        .then(|| Self::imported(info))
     }
 
     fn imported(asset: &'a AssetInfo) -> Self {
@@ -284,7 +292,7 @@ impl<'a> AssetReference<'a> {
             #[cfg(target_os = "linux")]
             model_clip: None,
             #[cfg(windows)]
-            hash: asset.hash.as_deref(),
+            info: asset,
         }
     }
 
@@ -342,8 +350,8 @@ impl AssetAttachment {
     }
 
     #[cfg(windows)]
-    pub(super) fn verify_source(&self, assets: &AssetStore) -> bool {
-        self.import.is_current(assets, &self.source)
+    pub(super) fn prepare_source(&self, assets: &AssetStore) -> Option<SourceVerification> {
+        self.import.prepare(assets)
     }
 
     #[cfg(target_os = "linux")]
@@ -363,7 +371,7 @@ impl AssetAttachment {
             return false;
         }
         #[cfg(windows)]
-        return asset.hash == Some(self.import.hash.as_str());
+        return asset.info == &self.import.info;
         #[cfg(target_os = "linux")]
         true
     }
@@ -404,6 +412,8 @@ struct Active {
     turn: Turn,
     app: String,
     running: Running,
+    #[cfg(windows)]
+    pending_asset_draft: Option<String>,
     activity: Option<String>,
     stopping: bool,
 }
@@ -572,12 +582,24 @@ impl AgentPanel {
             outcome: None,
             game_capture: None,
         };
+        #[cfg(windows)]
+        let pending_asset_draft = config
+            .source_verification
+            .is_some()
+            .then(|| self.draft.clone());
         let running = Running::start(config, ctx)?;
+        #[cfg(target_os = "linux")]
         self.recent.truncate(TURN_LIMIT - 1);
+        #[cfg(windows)]
+        if pending_asset_draft.is_none() {
+            self.recent.truncate(TURN_LIMIT - 1);
+        }
         self.active = Some(Active {
             turn,
             app,
             running,
+            #[cfg(windows)]
+            pending_asset_draft,
             activity: None,
             stopping: false,
         });
@@ -623,8 +645,16 @@ impl AgentPanel {
             turn,
             app,
             stopping,
+            #[cfg(windows)]
+            pending_asset_draft,
             ..
         } = self.active.take().expect("turn was just polled");
+        #[cfg(windows)]
+        if let Some(draft) = pending_asset_draft.filter(|_| snapshot.asset_refused && !stopping) {
+            self.draft = draft;
+            self.fail(Text::AgentAssetChanged.plain().into());
+            return Some((app, false));
+        }
         let outcome = match terminal {
             _ if stopping => Outcome::Stopped,
             Ok(()) => Outcome::Complete(FormattedReply::parse(&turn.reply)),
@@ -649,6 +679,7 @@ impl AgentPanel {
         }
         turn.outcome = Some(outcome);
         self.recent.push_front(turn);
+        self.recent.truncate(TURN_LIMIT);
     }
 
     pub(in crate::scene_editor) fn fail(&mut self, message: String) {

@@ -123,14 +123,15 @@ impl Host {
             return Err(Text::AgentAssetChanged.plain().into());
         }
         #[cfg(windows)]
-        if asset.is_some_and(|asset| {
-            component
-                .assets
-                .as_ref()
-                .is_none_or(|assets| !asset.verify_source(assets))
-        }) {
-            return Err(Text::AgentAssetChanged.plain().into());
-        }
+        let source_verification = asset
+            .map(|asset| {
+                component
+                    .assets
+                    .as_ref()
+                    .and_then(|assets| asset.prepare_source(assets))
+                    .ok_or_else(|| Text::AgentAssetChanged.plain().to_owned())
+            })
+            .transpose()?;
         if component.agent_panel.attached_script_fault() != fault
             || fault.is_some_and(|fault| !component.verify_agent_script_fault(fault))
         {
@@ -192,6 +193,8 @@ impl Host {
             app: app.clone(),
             token,
             prompt,
+            #[cfg(windows)]
+            source_verification,
         };
         let component = self.editor.component.as_mut().unwrap();
         if let Err(error) = component.agent_panel.start(config, ctx.clone()) {

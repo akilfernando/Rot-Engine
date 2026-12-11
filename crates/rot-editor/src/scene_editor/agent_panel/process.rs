@@ -159,6 +159,8 @@ pub(in crate::scene_editor) struct TurnConfig {
     pub(in crate::scene_editor) app: String,
     pub(in crate::scene_editor) token: String,
     pub(in crate::scene_editor) prompt: String,
+    #[cfg(windows)]
+    pub(in crate::scene_editor) source_verification: Option<super::SourceVerification>,
 }
 
 impl TurnConfig {
@@ -298,6 +300,8 @@ pub(super) struct Snapshot {
     pub(super) text: String,
     pub(super) activity: Option<String>,
     pub(super) terminal: Option<Result<(), String>>,
+    #[cfg(windows)]
+    pub(super) asset_refused: bool,
 }
 
 pub(super) struct Running {
@@ -320,9 +324,26 @@ impl Running {
         let provider = config.provider;
         let prompt = config.prompt;
         let token = config.token;
+        #[cfg(windows)]
+        let source_verification = config.source_verification;
         std::thread::Builder::new()
             .name("rot-agent-turn".into())
             .spawn(move || {
+                #[cfg(windows)]
+                if source_verification.is_some_and(|source| !source.verify(&worker_cancel)) {
+                    update(
+                        &worker_state,
+                        &ctx,
+                        Snapshot {
+                            terminal: Some(Err(crate::strings::Text::AgentAssetChanged
+                                .plain()
+                                .into())),
+                            asset_refused: true,
+                            ..Default::default()
+                        },
+                    );
+                    return;
+                }
                 let mut stream = Output::new(provider);
                 let result = run_command(command, &prompt, &mut stream, &worker_cancel, |stream| {
                     update(&worker_state, &ctx, stream.snapshot(&token, None));
@@ -733,6 +754,8 @@ impl Output {
                 without_token(&activity, token)
             }),
             terminal,
+            #[cfg(windows)]
+            asset_refused: false,
         }
     }
 
@@ -1000,6 +1023,7 @@ mod tests {
             app: "Editor Agent".into(),
             token: "scoped-secret".into(),
             prompt: "private-prompt".into(),
+            source_verification: None,
         };
         let command = config
             .command(

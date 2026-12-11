@@ -911,6 +911,31 @@ impl AssetStore {
         self.validate_sidecar_interpretations(source, &accepted, sidecar)
     }
 
+    /// Validate an attached import against its accepted settings and stable ID.
+    pub fn verify_ready_import_sidecar(&self, id: &str, sidecar: &[u8]) -> Result<(), AssetError> {
+        let info = self
+            .asset_info(id)
+            .filter(|info| info.status == AssetStatus::Ready)
+            .ok_or_else(|| error("The imported asset is unavailable."))?;
+        self.verify_registered_source_sidecar(&info.source, sidecar)?;
+        let entries = parse_metadata(sidecar)?;
+        let entry = entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| error("The sidecar is missing the attached asset ID."))?;
+        // The registration check verifies the mesh policy and texture role. It
+        // permits settings changes on the current path so Assets can adopt them.
+        if info.sound_settings() != entry.sound_settings()
+            || info.texture_settings != entry.texture_settings()
+            || info.import_scale != entry.import_scale
+        {
+            return Err(error(
+                "The import settings differ from the accepted catalog.",
+            ));
+        }
+        Ok(())
+    }
+
     fn validate_sidecar_interpretations(
         &self,
         source: &str,

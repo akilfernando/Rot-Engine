@@ -1819,8 +1819,17 @@ impl Browser {
     }
 
     #[cfg(windows)]
-    pub(super) fn unambiguous_agent_asset(&self, id: &str) -> bool {
-        !self.ambiguous_agent_assets.contains(id)
+    pub(super) fn agent_import<'a>(
+        &self,
+        assets: Option<&'a AssetStore>,
+        id: &str,
+    ) -> Option<AssetReference<'a>> {
+        if self.ambiguous_agent_assets.contains(id) {
+            return None;
+        }
+        let row = self.rows.get(*self.by_id.get(id)?)?;
+        row.agent_attachment_category()?;
+        AssetReference::find_imported(assets, id, &row.source)
     }
 
     #[cfg(any(target_os = "linux", windows))]
@@ -2399,11 +2408,7 @@ impl ComponentWorkspace {
         #[cfg(windows)]
         {
             let AssetAttachmentCategory::Imported = category;
-            return self
-                .asset_browser
-                .unambiguous_agent_asset(id)
-                .then(|| AssetReference::find_imported(self.assets.as_ref(), id))
-                .flatten();
+            return self.asset_browser.agent_import(self.assets.as_ref(), id);
         }
         #[cfg(target_os = "linux")]
         AssetReference::find(
@@ -3741,6 +3746,36 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         }]);
         assert_eq!(focused_selection.as_deref(), Some("rail-model"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn imported_attachment_refuses_a_duplicate_sidecar_for_a_last_good_asset() {
+        let project = tempfile::tempdir().unwrap();
+        let assets = project.path().join("Assets");
+        fs::create_dir(&assets).unwrap();
+        fs::write(assets.join("Marker.lua"), "return {}").unwrap();
+        let (mut store, issues) = AssetStore::open_project(project.path()).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let id = store.infos().next().unwrap().id.clone();
+        let mut browser = AssetBrowser::default();
+        browser.refresh(&store, Vec::new(), &issues, &[], &[]);
+        assert!(browser.agent_import(Some(&store), &id).is_some());
+
+        fs::write(assets.join("Duplicate.lua"), "return {}").unwrap();
+        fs::copy(
+            assets.join("Marker.lua.rotmeta"),
+            assets.join("Duplicate.lua.rotmeta"),
+        )
+        .unwrap();
+        let issues = store.reconcile_project_files(
+            &BTreeSet::from(["Assets/Marker.lua".into(), "Assets/Duplicate.lua".into()]),
+            || true,
+        );
+        assert_eq!(store.asset_info(&id).unwrap().status, AssetStatus::Ready);
+        assert!(issues.iter().any(|issue| issue.path == "Assets/Marker.lua"));
+        browser.refresh(&store, Vec::new(), &issues, &[], &[]);
+        assert!(browser.agent_import(Some(&store), &id).is_none());
     }
 
     #[test]

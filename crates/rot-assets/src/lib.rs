@@ -409,6 +409,11 @@ pub struct AssetInfo {
     pub diagnostic: Option<String>,
 }
 impl AssetInfo {
+    /// Maximum source bytes allowed for this import's format.
+    pub fn source_byte_limit(&self) -> usize {
+        self.kind.source_limit(&self.source)
+    }
+
     pub fn sound_settings(&self) -> SoundImportSettings {
         SoundImportSettings {
             load_type: self.sound_load_type,
