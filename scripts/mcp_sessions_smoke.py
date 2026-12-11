@@ -938,6 +938,20 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     editor.wait_for("Game Capture")
     editor.key("Escape")
     wait_until(lambda: "Game Capture" not in editor.labels())
+
+    x0, y0, x1, y1 = wait_until(expanded)[3]
+    editor.pointer("move", f"{(x0+x1)/2},{(y0+y1)/2}")
+    editor.key("shift+Space")
+    editor.call({"Resize": {"width": 1024, "height": 560}})
+    editor.wait_for(thumbnail)
+    editor.shot("agent-compact-game-reply")
+    editor.click(thumbnail)
+    editor.wait_for("Game Capture")
+    wait_until(lambda: editor.focused() == ["button", "Close"])
+    editor.shot("agent-compact-game-preview")
+    editor.key("Escape")
+    wait_until(lambda: "Game Capture" not in editor.labels())
+    wait_until(lambda: editor.focused() == ["button", thumbnail])
     assert int(snapshot(verifier)["revision"]) == int(restored["revision"]) + 1
     verify_files()
     print("Agent Enter, streamed guarded edit, native Undo, Stop, and fresh Allow Once passed.",
