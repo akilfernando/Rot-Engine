@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-MODEL-ATTACHMENT](briefs/P5B-AGENT-MODEL-ATTACHMENT.md) | Attach an exact imported Model to Agent and inspect its accepted setup | in progress — Sol, 2026-12-11 |
 
 ### Authoring guidance rollout
 
