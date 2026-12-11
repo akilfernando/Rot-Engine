@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-WINDOWS-BINDING](briefs/P5B-AGENT-WINDOWS-BINDING.md) | Verify Windows approval and Stop for an editor-owned Agent turn | in progress — Sol, 2026-12-11 |
 
 ### Authoring guidance rollout
 
