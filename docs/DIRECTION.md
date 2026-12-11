@@ -301,6 +301,19 @@ increased to accommodate cold builds and cache publication.
 [Windows scene conversations](https://github.com/akilfernando/Rot-Engine/pull/198) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48777406719/artifacts/16521527523)
 
+In hosted Windows Tally, a docked Agent turn received Allow Once and
+proposed a sibling scene. The editor refused a stale revision and kept
+the proposal pending until review. Cancel and an occupied filename left
+both originals intact. Choosing Landing and pressing Enter created the
+scene with its camera and sun. The old connection retired, and a fresh
+approved turn read Landing's saved scene ID. Windows used SwiftShader
+and a private provider fixture with the stock adapter. Signed-in Linux
+Codex found the proposal command from a plain request and the creator
+cancelled its review. Both hosted checks passed. The advertised MCP
+catalog stayed at 34 tools and 14,932 bytes including the newline.
+[Windows scene creation](https://github.com/akilfernando/Rot-Engine/pull/199) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48785202614/artifacts/16525781237)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
