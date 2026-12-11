@@ -608,3 +608,11 @@ Timeline and cinematics,not verified,"A kept object (Keep Across Scenes) whose T
 Timeline and cinematics,not verified,What Undo shows when two open documents write the same Timeline file and the byte guard refuses stale bytes,P5B-192,small,open
 Timeline and cinematics,not verified,A Timeline file changed on disk during Play does not reach the running game until Play restarts; not tested,P5B-192,small,open
 Timeline and cinematics,left out,Assets has no Create menu item for an empty Timeline file; files come from Save as Timeline File or MCP,P5B-192,small,open
+Post-processing,not verified,"The motion blur pass (one full-resolution pass, 4 to 16 samples a pixel) is not timed",P5B-197,hardware,open
+Post-processing,left out,"Motion blur follows the camera only: no velocity buffer, so moving objects do not blur and a followed character smears while the camera turns",P5B-197,package,open
+Post-processing,left out,A jump of the same camera (a teleport or a script setting the pose) blurs across the jump for one frame; there is no host.camera_cut call,P5B-197,package,open
+Post-processing,flaw,An MCP Game view capture during Play is drawn without motion blur and restarts the Game view's blur history so its next frame is sharp too,P5B-197,small,open
+Post-processing,not verified,"During a camera blend the pose follows the wall clock, so redraws of one tick can blur differently; not tested",P5B-197,small,open
+Post-processing,not verified,Motion blur in split-screen views (each keeps its own history) has no GPU probe; only the single Game view is probed,P5B-197,small,open
+Post-processing,left out,No player comfort switch or graphics quality level turns motion blur off; the longest blur is fixed at 5% of the view height,P5B-197,package,open
+Post-processing,not verified,"Motion blur judged by eye in a running game: the fixed per-pixel sample offset at blur edges, and judder below 60 frames a second",P5B-197,user,open

@@ -1,0 +1,848 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "graded-look-turn",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Turning Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            1.5,
+            4.0
+          ],
+          "rotation": [
+            -0.05,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45.0
+            }
+          },
+          {
+            "id": "camera-turn",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "camera",
+              "source_id": "turn-source",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.75,
+            0.5,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.95,
+              0.86
+            ],
+            "intensity": 4.0,
+            "kind": {
+              "type": "directional",
+              "shadow": {
+                "enabled": true,
+                "quality": "standard",
+                "depth_bias_texels": 0.8,
+                "normal_bias_texels": 0.7
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Hall Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.1,
+            -8.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            6.0,
+            0.2,
+            28.0
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "stone"
+          }
+        ]
+      },
+      {
+        "id": "roof",
+        "name": "Hall Roof",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            4.1,
+            -6.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            6.0,
+            0.2,
+            24.0
+          ]
+        },
+        "components": [
+          {
+            "id": "roof-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "stone"
+          }
+        ]
+      },
+      {
+        "id": "wall-l",
+        "name": "Left Wall",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -3.1,
+            2.0,
+            -6.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.2,
+            4.2,
+            24.0
+          ]
+        },
+        "components": [
+          {
+            "id": "wall-l-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "stone"
+          }
+        ]
+      },
+      {
+        "id": "wall-r",
+        "name": "Right Wall",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3.1,
+            2.0,
+            -6.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.2,
+            4.2,
+            24.0
+          ]
+        },
+        "components": [
+          {
+            "id": "wall-r-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "stone"
+          }
+        ]
+      },
+      {
+        "id": "yard",
+        "name": "Sunlit Yard",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.1,
+            -40.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            60.0,
+            0.2,
+            40.0
+          ]
+        },
+        "components": [
+          {
+            "id": "yard-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "sand"
+          }
+        ]
+      },
+      {
+        "id": "pillar-0",
+        "name": "Pillar 1",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.6,
+            1.0,
+            2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            2.0,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "pillar-0-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "enamel"
+          }
+        ]
+      },
+      {
+        "id": "pillar-1",
+        "name": "Pillar 2",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.6,
+            1.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            2.0,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "pillar-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "enamel"
+          }
+        ]
+      },
+      {
+        "id": "pillar-2",
+        "name": "Pillar 3",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.6,
+            1.0,
+            -2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            2.0,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "pillar-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "enamel"
+          }
+        ]
+      },
+      {
+        "id": "pillar-3",
+        "name": "Pillar 4",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.6,
+            1.0,
+            -4.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            2.0,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "pillar-3-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "enamel"
+          }
+        ]
+      },
+      {
+        "id": "pillar-4",
+        "name": "Pillar 5",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.6,
+            1.0,
+            -6.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            2.0,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "pillar-4-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "enamel"
+          }
+        ]
+      },
+      {
+        "id": "pillar-5",
+        "name": "Pillar 6",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.6,
+            1.0,
+            -8.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            2.0,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "pillar-5-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "enamel"
+          }
+        ]
+      },
+      {
+        "id": "pillar-6",
+        "name": "Pillar 7",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -1.6,
+            1.0,
+            -10.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            2.0,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "pillar-6-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "enamel"
+          }
+        ]
+      },
+      {
+        "id": "pillar-7",
+        "name": "Pillar 8",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.6,
+            1.0,
+            -12.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            2.0,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "id": "pillar-7-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "enamel"
+          }
+        ]
+      },
+      {
+        "id": "lamp",
+        "name": "Hall Lamp",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            3.9,
+            -2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.2,
+            0.1,
+            0.4
+          ]
+        },
+        "components": [
+          {
+            "id": "lamp-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "lamp"
+          }
+        ]
+      },
+      {
+        "id": "globe",
+        "name": "Focus Globe",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.8,
+            -2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.9,
+            0.9,
+            0.9
+          ]
+        },
+        "components": [
+          {
+            "id": "globe-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "chrome"
+          }
+        ]
+      }
+    ],
+    "materials": {
+      "chrome": {
+        "name": "Polished Globe",
+        "tint": [
+          0.94,
+          0.95,
+          0.97
+        ],
+        "metallic": 1.0,
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.12
+        }
+      },
+      "enamel": {
+        "name": "Signal Yellow",
+        "tint": [
+          0.88,
+          0.4,
+          0.052
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.43
+        }
+      },
+      "lamp": {
+        "name": "Warm Lamp",
+        "tint": [
+          0.9,
+          0.8,
+          0.6
+        ],
+        "emission_color": [
+          1.0,
+          0.8,
+          0.55
+        ],
+        "emission_intensity": 3.0,
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.4
+        }
+      },
+      "sand": {
+        "name": "Yard Sand",
+        "tint": [
+          0.78,
+          0.68,
+          0.5
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.9
+        }
+      },
+      "stone": {
+        "name": "Hall Stone",
+        "tint": [
+          0.32,
+          0.3,
+          0.28
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.85
+        }
+      }
+    },
+    "display": {
+      "type": "surface_hdr",
+      "exposure_stops": 0.0
+    },
+    "background": [
+      0.45,
+      0.6,
+      0.8
+    ],
+    "sky": {
+      "zenith": [
+        0.11,
+        0.28,
+        0.63
+      ],
+      "horizon": [
+        0.55,
+        0.72,
+        0.9
+      ],
+      "ground": [
+        0.2,
+        0.18,
+        0.15
+      ],
+      "intensity": 0.3,
+      "show_backdrop": true
+    },
+    "post_process": {
+      "ssao": {
+        "enabled": false,
+        "radius": 0.5,
+        "intensity": 1.0,
+        "bias": 0.025
+      },
+      "bloom": {
+        "enabled": false,
+        "threshold": 1.0,
+        "soft_knee": 0.5,
+        "intensity": 0.15
+      },
+      "grading": {
+        "tonemapper": "pbr_neutral",
+        "saturation": 1.1,
+        "contrast": 1.05,
+        "temperature": 0.0,
+        "tint": 0.0,
+        "vignette": 0.25
+      },
+      "anti_aliasing": "msaa4x",
+      "color_lookup": {
+        "texture": "warm-grade",
+        "strength": 1.0
+      },
+      "motion_blur": {
+        "strength": 1.0,
+        "quality": "medium"
+      }
+    },
+    "ambient": {
+      "color": [
+        0.9,
+        0.95,
+        1.0
+      ],
+      "intensity": 0.12
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}
