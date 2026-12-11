@@ -49,6 +49,9 @@ winsafe = { version = "=0.0.29", features = ["psapi", "raw-dylib"] }
 renamore = "=0.3.2"
 notify = { version = "9.0.0", default-features = false }
 
+[target.'cfg(windows)'.dev-dependencies]
+process-wrap = { version = "=11.0.0", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop"] }
+
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 rfd = { version = "0.18", default-features = false }
 

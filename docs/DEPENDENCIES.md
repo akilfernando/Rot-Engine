@@ -5,7 +5,7 @@ This inventory covers every external package in the locked workspace resolution,
 Cargo's declared SPDX license expression is metadata supplied by each package. Its presence is not an independent license review or certification.
 Project source licensing does not change the licenses of dependencies.
 
-External locked package versions: **522**. Packages with no discovered readable license text: **74**.
+External locked package versions: **524**. Packages with no discovered readable license text: **74**.
 
 | Package | Version | Cargo source | Declared license expression | Upstream repository |
 | --- | --- | --- | --- | --- |
@@ -245,6 +245,7 @@ External locked package versions: **522**. Packages with no discovered readable 
 | ndk-context | 0.1.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-windowing/android-ndk-rs](https://github.com/rust-windowing/android-ndk-rs) |
 | ndk-sys | 0.6.0+11769913 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-mobile/ndk](https://github.com/rust-mobile/ndk) |
 | nix | 0.31.4 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/nix-rust/nix](https://github.com/nix-rust/nix) |
+| nix | 0.32.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/nix-rust/nix](https://github.com/nix-rust/nix) |
 | nohash-hasher | 0.2.0 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 OR MIT` | [https://github.com/paritytech/nohash-hasher](https://github.com/paritytech/nohash-hasher) |
 | nom | 8.0.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/rust-bakery/nom](https://github.com/rust-bakery/nom) |
 | notify | 9.0.0 | `registry+https://github.com/rust-lang/crates.io-index` | `CC0-1.0` | [https://github.com/notify-rs/notify.git](https://github.com/notify-rs/notify.git) |
@@ -324,6 +325,7 @@ External locked package versions: **522**. Packages with no discovered readable 
 | presser | 0.3.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/EmbarkStudios/presser](https://github.com/EmbarkStudios/presser) |
 | proc-macro-crate | 3.5.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/bkchr/proc-macro-crate](https://github.com/bkchr/proc-macro-crate) |
 | proc-macro2 | 1.0.107 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/dtolnay/proc-macro2](https://github.com/dtolnay/proc-macro2) |
+| process-wrap | 11.0.0 | `registry+https://github.com/rust-lang/crates.io-index` | `Apache-2.0 OR MIT` | [https://github.com/watchexec/process-wrap](https://github.com/watchexec/process-wrap) |
 | profiling | 1.0.18 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/aclysma/profiling](https://github.com/aclysma/profiling) |
 | profiling-procmacros | 1.0.18 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/aclysma/profiling](https://github.com/aclysma/profiling) |
 | pulldown-cmark | 0.13.6 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/raphlinus/pulldown-cmark](https://github.com/raphlinus/pulldown-cmark) |

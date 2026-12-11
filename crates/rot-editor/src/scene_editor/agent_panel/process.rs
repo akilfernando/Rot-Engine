@@ -1,22 +1,42 @@
+#[cfg(target_os = "linux")]
 use eframe::egui;
+#[cfg(target_os = "linux")]
 use rustix::fs::{fcntl_getfl, fcntl_setfl, OFlags};
+#[cfg(target_os = "linux")]
 use rustix::process::{kill_process_group, waitid, Pid, Signal, WaitId, WaitidOptions};
-use serde_json::{json, Value};
-use std::env;
-use std::fs;
+#[cfg(target_os = "linux")]
+use serde_json::json;
+use serde_json::Value;
+#[cfg(target_os = "linux")]
 use std::io::{self, Read, Write};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::CommandExt;
+#[cfg(target_os = "linux")]
+use std::os::unix::{fs::PermissionsExt, process::CommandExt};
+#[cfg(target_os = "linux")]
 use std::path::PathBuf;
-use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::process::ExitStatus;
+#[cfg(target_os = "linux")]
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
+#[cfg(target_os = "linux")]
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(target_os = "linux")]
+use std::{env, fs, time::Instant};
 
+#[cfg(windows)]
+#[path = "process/windows.rs"]
+mod windows;
+#[cfg(all(test, windows))]
+#[path = "process/windows_tests.rs"]
+mod windows_tests;
+
+#[cfg(target_os = "linux")]
 const LOCATOR: &str = "ROT_MCP_LOCATOR";
+#[cfg(target_os = "linux")]
 const BINDING: &str = "ROT_MCP_PANEL_BINDING";
+#[cfg(target_os = "linux")]
 const TOKEN: &str = "ROT_MCP_PANEL_TOKEN";
 const MAX_FRAME: usize = 4 * 1024 * 1024;
 const MAX_OUTPUT: usize = 32 * 1024 * 1024;
@@ -24,6 +44,7 @@ const MAX_TEXT: usize = 48 * 1024;
 const MAX_DIAGNOSTIC: usize = 4096;
 const MAX_TURN: Duration = Duration::from_secs(600);
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
+#[cfg(target_os = "linux")]
 const CODEX_DISABLED_FEATURES: &[&str] = &[
     "shell_tool",
     "hooks",
@@ -68,6 +89,7 @@ impl Provider {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn command_name(self) -> &'static str {
         match self {
             Self::Codex => "codex",
@@ -94,6 +116,7 @@ impl Provider {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub(in crate::scene_editor) fn find_executable(name: &str) -> Option<PathBuf> {
     env::var_os("PATH")
         .iter()
@@ -108,6 +131,7 @@ pub(in crate::scene_editor) fn find_executable(name: &str) -> Option<PathBuf> {
         })
 }
 
+#[cfg(target_os = "linux")]
 pub(in crate::scene_editor) struct TurnConfig {
     pub(in crate::scene_editor) provider: Provider,
     pub(in crate::scene_editor) model: Option<String>,
@@ -121,6 +145,7 @@ pub(in crate::scene_editor) struct TurnConfig {
     pub(in crate::scene_editor) prompt: String,
 }
 
+#[cfg(target_os = "linux")]
 impl TurnConfig {
     fn command(&self) -> Result<Command, String> {
         let mcp = self
@@ -238,11 +263,13 @@ pub(super) struct Snapshot {
     pub(super) terminal: Option<Result<(), String>>,
 }
 
+#[cfg(target_os = "linux")]
 pub(super) struct Running {
     cancel: Arc<AtomicBool>,
     state: Arc<Mutex<Snapshot>>,
 }
 
+#[cfg(target_os = "linux")]
 impl Running {
     pub(super) fn start(config: TurnConfig, ctx: egui::Context) -> Result<Self, String> {
         let mut command = config.command()?;
@@ -293,17 +320,20 @@ impl Running {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Drop for Running {
     fn drop(&mut self) {
         self.stop();
     }
 }
 
+#[cfg(target_os = "linux")]
 fn update(state: &Mutex<Snapshot>, ctx: &egui::Context, value: Snapshot) {
     *state.lock().unwrap() = value;
     ctx.request_repaint();
 }
 
+#[cfg(target_os = "linux")]
 fn supervise(
     mut child: Child,
     prompt: &str,
@@ -331,19 +361,19 @@ fn supervise(
     let mut pipes = pipes?;
     // The leader has exited and the group was stopped. Collect buffered records.
     while pipes.read(output)? {}
-    output.finish(status, &pipes.diagnostic)
+    output.finish(status, &pipes.output.diagnostic)
 }
 
+#[cfg(target_os = "linux")]
 struct Pipes<'a> {
     input: Option<ChildStdin>,
     stdout: ChildStdout,
     stderr: ChildStderr,
     prompt: &'a [u8],
-    remaining: usize,
-    line: Vec<u8>,
-    diagnostic: Vec<u8>,
+    output: StreamOutput,
 }
 
+#[cfg(target_os = "linux")]
 impl<'a> Pipes<'a> {
     fn new(child: &mut Child, prompt: &'a str) -> Result<Self, String> {
         let input = child.stdin.take().expect("Agent stdin was piped");
@@ -360,9 +390,7 @@ impl<'a> Pipes<'a> {
             stdout,
             stderr,
             prompt: prompt.as_bytes(),
-            remaining: MAX_OUTPUT,
-            line: Vec::new(),
-            diagnostic: Vec::new(),
+            output: StreamOutput::default(),
         })
     }
 
@@ -424,8 +452,33 @@ impl<'a> Pipes<'a> {
     fn read(&mut self, output: &mut Output) -> Result<bool, String> {
         let mut buffer = [0; 8192];
         let stdout = read_pipe(&mut self.stdout, &mut buffer)?;
-        self.charge(stdout)?;
-        for bytes in buffer[..stdout].split_inclusive(|byte| *byte == b'\n') {
+        self.output.stdout(&buffer[..stdout], output)?;
+        let stderr = read_pipe(&mut self.stderr, &mut buffer[..MAX_DIAGNOSTIC])?;
+        self.output.stderr(&buffer[..stderr])?;
+        Ok(stdout + stderr > 0)
+    }
+}
+
+struct StreamOutput {
+    remaining: usize,
+    line: Vec<u8>,
+    diagnostic: Vec<u8>,
+}
+
+impl Default for StreamOutput {
+    fn default() -> Self {
+        Self {
+            remaining: MAX_OUTPUT,
+            line: Vec::new(),
+            diagnostic: Vec::new(),
+        }
+    }
+}
+
+impl StreamOutput {
+    fn stdout(&mut self, buffer: &[u8], output: &mut Output) -> Result<(), String> {
+        self.charge(buffer.len())?;
+        for bytes in buffer.split_inclusive(|byte| *byte == b'\n') {
             if self.line.len() + bytes.len() > MAX_FRAME {
                 return Err("The Agent returned an oversized event.".into());
             }
@@ -435,12 +488,16 @@ impl<'a> Pipes<'a> {
                 self.line.clear();
             }
         }
-        let stderr = read_pipe(&mut self.stderr, &mut buffer[..MAX_DIAGNOSTIC])?;
-        self.charge(stderr)?;
-        let excess = (self.diagnostic.len() + stderr).saturating_sub(MAX_DIAGNOSTIC);
+        Ok(())
+    }
+
+    fn stderr(&mut self, buffer: &[u8]) -> Result<(), String> {
+        self.charge(buffer.len())?;
+        let tail = &buffer[buffer.len().saturating_sub(MAX_DIAGNOSTIC)..];
+        let excess = (self.diagnostic.len() + tail.len()).saturating_sub(MAX_DIAGNOSTIC);
         self.diagnostic.drain(..excess);
-        self.diagnostic.extend_from_slice(&buffer[..stderr]);
-        Ok(stdout + stderr > 0)
+        self.diagnostic.extend_from_slice(tail);
+        Ok(())
     }
 
     fn charge(&mut self, bytes: usize) -> Result<(), String> {
@@ -452,6 +509,7 @@ impl<'a> Pipes<'a> {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn read_pipe(pipe: &mut impl Read, buffer: &mut [u8]) -> Result<usize, String> {
     match pipe.read(buffer) {
         Ok(bytes) => Ok(bytes),
@@ -732,12 +790,17 @@ fn diagnostic(text: Option<&str>) -> Option<Issue> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
     use std::os::unix::process::ExitStatusExt;
+    #[cfg(windows)]
+    use std::os::windows::process::ExitStatusExt;
+    #[cfg(target_os = "linux")]
     use std::path::Path;
 
     const STARTUP_MESSAGE: &str =
         "Rot could not start its AI connection. Restart Rot Engine and try again.";
 
+    #[cfg(target_os = "linux")]
     fn config(provider: Provider) -> TurnConfig {
         TurnConfig {
             provider,
@@ -753,6 +816,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn commands_only_configure_rot_and_keep_prompt_and_token_out_of_argv() {
         for provider in [Provider::Codex, Provider::ClaudeCode] {
@@ -822,6 +886,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn model_override_adds_one_argument_without_changing_other_launch_options() {
         for (provider, name) in [
@@ -983,6 +1048,7 @@ mod tests {
         assert_eq!(output.text, "Ready.");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn stop_and_normal_exit_retire_descendants_with_open_streams() {
         for stop in [true, false] {
