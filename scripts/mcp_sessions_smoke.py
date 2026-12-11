@@ -1423,10 +1423,9 @@ def exercise_agent_fault(editor, provider_directory, fixture, fault):
     stale = "The attached Lua fault is out of date. Remove it or attach a current fault."
     try:
         source.write_bytes(captured_bytes + b"\n-- Changed after the Console fault.\n")
+        editor.wait_for(stale, seconds=25)
         editor.click("Send")
-        wait_until(lambda: stale in editor.labels() or any(
-            label == "Send" and not actions & 1 for _, _, label, _, actions in editor.nodes()
-        ))
+        editor.wait_for(stale)
         assert read_draft() == "Keep this in Counter."
         assert launches.read_text(encoding="utf-8").splitlines() == ["started"]
         assert approval_prompt not in editor.labels()

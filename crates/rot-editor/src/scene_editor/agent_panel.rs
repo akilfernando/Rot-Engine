@@ -925,6 +925,8 @@ impl AgentPanel {
                 if let Some(error) = &self.error {
                     ui.colored_label(ui.visuals().error_fg_color, Text::AgentPanelProblem.plain());
                     ui.label(error);
+                } else if stale_fault {
+                    ui.label(Text::AgentFaultChanged.plain());
                 }
                 #[cfg(target_os = "linux")]
                 if let Some(feedback) = &self.conversation_state.feedback {
