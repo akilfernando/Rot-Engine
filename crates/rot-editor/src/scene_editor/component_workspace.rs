@@ -1438,6 +1438,7 @@ impl ComponentWorkspace {
                     files: &self.material_files,
                     resolved: &self.material_resolved,
                 }),
+                Some(&self.animation_clip_files),
                 &key.id,
                 key.category,
             )
