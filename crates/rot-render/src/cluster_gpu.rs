@@ -542,6 +542,7 @@ mod tests {
                 .run_pass(egui::RawInput::default(), |_| {})
                 .drop_without_applying_deltas();
             let cb = SceneCallback {
+                motion: None,
                 particles: None,
                 background: Some(rot_scene::BackgroundColor::new([0., 0., 0.]).unwrap()),
                 skin_matrices: Vec::new(),

@@ -293,6 +293,7 @@ fn verify_case(
     let mut resources = egui_wgpu::CallbackResources::default();
     resources.insert(r);
     let callback = SceneCallback {
+        motion: None,
         particles: None,
         background: None,
         skin_matrices: Vec::new(),

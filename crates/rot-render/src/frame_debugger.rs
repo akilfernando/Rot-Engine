@@ -30,6 +30,7 @@ pub enum Pass {
     DofPrefilter,
     DofBlur,
     DofComposite,
+    MotionBlur,
     Exposure,
     Composite,
 }

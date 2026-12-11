@@ -58,6 +58,9 @@ pub(super) struct SceneChange {
     /// What is drawn, by identity: materials, meshes and textures.
     pub content: u64,
     pub changed: bool,
+    /// Where this frame is in game time and which shot it is, while the
+    /// view may draw motion blur.
+    pub motion: Option<super::post_motion::Frame>,
 }
 
 pub(super) struct PostGpuShared {
@@ -464,6 +467,12 @@ impl PostGpu {
         &mut self.lens
     }
 
+    /// Whether this view holds motion blur images.
+    #[cfg(test)]
+    pub fn motion_allocated(&self) -> bool {
+        self.lens.motion_allocated()
+    }
+
     pub fn invalidate_views(&mut self) {
         self.lens.invalidate_views();
         self.ssao_cached_depth_id = None;
@@ -677,6 +686,11 @@ impl PostGpu {
                 depth: depth_view,
                 projection,
                 depth_of_field: post.filter(|_| applied_hdr).map(|p| p.depth_of_field),
+                motion_blur: post
+                    .filter(|_| applied_hdr)
+                    .map(|p| p.motion_blur)
+                    .filter(|blur| blur.strength > 0.0)
+                    .zip(scene.motion),
                 auto_exposure: post.filter(|_| applied_hdr).map(|p| p.auto_exposure),
                 scene_signature: scene.signature,
                 scene_content: scene.content,
@@ -994,6 +1008,7 @@ mod tests {
                 .run_pass(egui::RawInput::default(), |_| {})
                 .drop_without_applying_deltas();
             let cb = SceneCallback {
+                motion: None,
                 particles: None,
                 background: Some(BackgroundColor::new(bg).unwrap()),
                 skin_matrices: Vec::new(),
