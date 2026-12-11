@@ -383,6 +383,19 @@ and attached a graph from a plain request.
 [Windows Visual Script starter](https://github.com/akilfernando/Rot-Engine/pull/204) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48848981541/artifacts/16560287387)
 
+Hosted Windows attached AgentProbe.lua from Assets while Inspector
+still showed AgentProbes.lua. Remove kept the draft. Send requested
+Allow Once, and the stock adapter read the exact registered ID, path,
+kind and accepted hash. A removed source refused Send before another
+provider launch. Tally started without Counter's draft or attachment,
+and all seeded files matched. The Windows tests also covered changes
+before Assets refreshed and a duplicate sidecar ID with last-good data.
+Both hosted checks passed with SwiftShader and a private provider
+fixture. Signed-in Linux Codex read the same exact attachment after one
+approval without editing.
+[Windows asset attachment](https://github.com/akilfernando/Rot-Engine/pull/205) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48860916472/artifacts/16564831904)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
