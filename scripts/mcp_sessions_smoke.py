@@ -150,7 +150,7 @@ def menu(editor, category, prefix):
                                          if label.startswith(prefix)), None)))
 
 
-def approval(editor, client, button, initial=None):
+def approval(editor, client, button, initial=None, *, capture=None):
     expect_error(initial if initial is not None else call(client, "scene_inspect"), "approval_required")
 
     def available():
@@ -163,6 +163,8 @@ def approval(editor, client, button, initial=None):
 
     wait_until(available)
     time.sleep(.75)
+    if capture is not None:
+        editor.shot(capture)
     editor.click(button)
     if button == "Deny":
         expect_error(call(client, "scene_inspect"))
@@ -170,12 +172,12 @@ def approval(editor, client, button, initial=None):
         wait_until(lambda: call(client, "scene_inspect").get("ok") is True)
 
 
-def launch_client(stack, binary, editor, env, name):
+def launch_client(stack, binary, editor, env, name, *, cwd=None):
     if os.name == "nt":
         client = Adapter.__new__(Adapter)
         client.next_id = 0
         process_env = {key: value for key, value in os.environ.items() if not key.startswith("ROT_")}
-        client.process = subprocess.Popen([str(binary)], cwd=editor.scene.parent,
+        client.process = subprocess.Popen([str(binary)], cwd=cwd or editor.scene.parent,
                                           env={**process_env, **env}, stdin=subprocess.PIPE,
                                           stdout=subprocess.PIPE, text=True, encoding="utf-8")
     else:
@@ -1942,6 +1944,244 @@ def exercise_agent_script_starter(editor, verifier, provider_directory, fixture,
     editor.shot(f"{artifact}-undo")
     return {source: source.read_bytes(), sidecar: sidecar.read_bytes()}
 
+@contextmanager
+def requested_project_form(binary, out, address):
+    # The stock adapter launches its sibling editor. Connect only to the
+    # inspection address supplied to that adapter for this disposable trial.
+    editor = Editor(binary, out)
+
+    def connect():
+        try:
+            return socket.create_connection(address, timeout=.3)
+        except OSError:
+            return None
+
+    try:
+        editor.sock = wait_until(connect, seconds=90)
+        editor.sock.settimeout(30)
+        assert editor._exact(8) == b"eins\0\0\0\1"
+
+        def socket_owner():
+            # Identify the editor independently of the eventual MCP creation
+            # receipt. Match both ends of the established server connection.
+            server = f"{address[0]}:{address[1]}"
+            host, port = editor.sock.getsockname()
+            peer = f"{host}:{port}"
+            output = subprocess.check_output(["netstat", "-ano", "-p", "tcp"], text=True, timeout=10)
+            for line in output.splitlines():
+                row = line.split()
+                if len(row) == 5 and row[:3] == ["TCP", server, peer]:
+                    return row[-1]
+            return None
+
+        editor.pid = wait_until(socket_owner, seconds=10)
+        editor.wait_for("Create Project", 45)
+        yield editor
+    except BaseException:
+        if editor.sock is not None:
+            try:
+                editor.shot("failure")
+                editor.dump_labels("failure")
+            except Exception as error:
+                print(f"Could not capture New Project inspection: {error}", flush=True)
+        raise
+    finally:
+        if editor.sock is not None:
+            editor.sock.close()
+
+
+def fill_project_form(editor, name, destination):
+    def fields():
+        return sorted(
+            (node[-1] for _, node in editor.tree()[2][0]
+             if node[0] == "textInput" and isinstance(node[-1], dict)
+             and node[-1].get("bounds")),
+            key=lambda props: props["bounds"][1],
+        )
+
+    assert len(fields()) == 2, editor.labels()
+    values = [name, str(destination)]
+    for index, value in enumerate(values):
+        x0, y0, x1, y1 = fields()[index]["bounds"]
+        pos = f"{(x0 + x1) / 2},{(y0 + y1) / 2}"
+        editor.pointer("down", pos)
+        editor.pointer("up", pos)
+        editor.key("Ctrl+A")
+        editor.text(value)
+        wait_until(lambda: fields()[index].get("value") == value)
+    assert [field.get("value") for field in fields()] == values
+
+
+def exercise_project_start(editor_binary, adapter_binary, out):
+    assert os.path.samefile(editor_binary, adapter_binary.with_name("rot-editor.exe"))
+    prefs = {
+        "format": "rot-editor-preferences", "version": 1,
+        "hierarchy_width": 180, "inspector_width": 340,
+        "hierarchy_side": "left", "inspector_side": "right",
+        "hierarchy_visible": True, "inspector_visible": True,
+        "recent": [], "cameras": [], "bindings": [], "ui_scale": 1,
+        "movement_speed": 4, "style": "plain",
+    }
+
+    def request(client, action="status"):
+        return call_extra(client, "project_new_request", {"action": action})
+
+    def terminal_error(client, code):
+        def failed():
+            reply = request(client)
+            if "error" not in reply:
+                assert success(reply) == {"state": "requested"}, reply
+                return None
+            expect_error(reply, code)
+            assert set(reply) == {"ok", "error"} and set(reply["error"]) == {"code", "message"}, reply
+            return reply
+        return wait_until(failed, seconds=60)
+
+    def launch(stack, profile, name, binary=adapter_binary):
+        client = launch_client(stack, binary, None, profile, name, cwd=out)
+
+        def stop_tree():
+            # rot-mcp does not own the creator window's lifetime. Clean up
+            # every fixture-launched sibling, including on an assertion failure
+            # before the inspection socket becomes available.
+            if client.process.poll() is None:
+                result = subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(client.process.pid)],
+                    capture_output=True, text=True, timeout=15,
+                )
+                assert result.returncode == 0 or client.process.poll() is not None, result.stderr
+        stack.callback(stop_tree)
+        return client
+
+    def trial_environment(profile, label, allowed=True):
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            address = reservation.getsockname()
+        state = Path(profile["APPDATA"]) / "rot" / label / "editor.json"
+        state.parent.mkdir(parents=True)
+        state.write_text(json.dumps({**prefs, "allow_ai_connections": allowed}), encoding="utf-8")
+        return {**profile,
+                "EGUI_INSPECTION": f"{address[0]}:{address[1]}",
+                "ROT_EDITOR_STATE": str(state),
+                "ROT_EDITOR_MUTE_AUDIO": "1",
+                "ROT_RECOVERY_DIR": str(state.with_suffix(".recovery"))}, address
+
+    destination = out / "Creator Chosen Location"
+    destination.mkdir()
+    with ExitStack() as stack:
+        profile = windows_profile(stack)
+        trust = Path(profile["LOCALAPPDATA"]) / "Rot-Trust" / "ai-apps.json"
+        cancel_env, cancel_address = trial_environment(profile, "cancel")
+        create_env, create_address = trial_environment(profile, "create")
+        first = launch(stack, cancel_env, "Windows Cancel Project Request")
+        second = launch(stack, create_env, "Windows Create Project Request")
+        for client in (first, second):
+            assert success(request(client)) == {"state": "none"}
+        projects = success(call(first, "project_list"))
+        assert projects["projects"] == [], projects
+        assert projects["new_project"] == {
+            "tool": "rot_tools",
+            "arguments": {"action": "call", "name": "project_new_request",
+                          "arguments": {"action": "open"}},
+        }, projects
+        listed = first.request("tools/list")
+        encoded = json.dumps(listed, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        assert len(encoded) < 15_000, len(encoded)
+
+        assert success(request(first, "open")) == {"state": "requested"}
+        with requested_project_form(editor_binary, out / "Cancel", cancel_address) as cancel:
+            wait_until(lambda: success(request(first)) == {"state": "awaiting_creator"})
+            assert success(request(first, "open")) == {"state": "awaiting_creator"}
+            assert success(request(second, "open")) == {"state": "requested"}
+            busy = terminal_error(second, "project_request_busy")
+            assert not any(value in busy["error"]["message"]
+                           for value in (cancel.pid, str(destination))), busy
+            assert success(request(first)) == {"state": "awaiting_creator"}
+            fill_project_form(cancel, "Cancelled Project", destination)
+            cancel.shot("project-start-cancel")
+            assert not list(destination.iterdir()) and not trust.exists()
+            cancel.click("Cancel")
+            wait_until(lambda: success(request(first)) == {"state": "cancelled"})
+            assert request(second) == busy
+            assert not list(destination.iterdir()) and not trust.exists()
+
+        assert success(request(second, "open")) == {"state": "requested"}
+        with requested_project_form(editor_binary, out / "Create", create_address) as creator:
+            assert creator.pid != cancel.pid
+            wait_until(lambda: success(request(second)) == {"state": "awaiting_creator"})
+            creator.click("Basic 3D")
+            name = "Windows Garden"
+            fill_project_form(creator, name, destination)
+            creator.shot("project-start-creator-form")
+            assert not list(destination.iterdir()) and not trust.exists()
+            creator.click("Create Project")
+
+            def created():
+                result = success(request(second))
+                return result if result["state"] == "created" else None
+
+            receipt = wait_until(created, seconds=45)
+            scene = destination / name / "scene.json"
+            assert receipt["editor_id"] == creator.pid, receipt
+            reported = Path(receipt["scene"])
+            # The canonical receipt can use a Windows verbatim path prefix.
+            assert reported.is_absolute() and reported.parts[-2:] == scene.parts[-2:], receipt
+            assert reported.samefile(scene), receipt
+            assert scene.parent.joinpath("Assets").is_dir()
+            saved = scene.read_bytes()
+            authored = json.loads(saved)
+            assert authored["format"] == "rot-scene" and authored["scene"]["id"] == "main", authored
+            objects = authored["scene"]["objects"]
+            assert len(objects) == 4 and {"Ground", "Cube"} <= {obj["name"] for obj in objects}, authored
+            assert set(destination.iterdir()) == {scene.parent}
+            assert success(request(first)) == {"state": "cancelled"} and not trust.exists()
+
+            connector = launch(stack, profile, "Windows Fresh Project Connection")
+            assert success(request(connector)) == {"state": "none"}
+
+            def discovered():
+                entries = success(call(connector, "project_list"))["projects"]
+                return next((item for item in entries if item["id"] == creator.pid), None)
+
+            found = wait_until(discovered, seconds=40)
+            assert found["scene"] == receipt["scene"] and found["connected"] is False, found
+            target = {"project": creator.pid}
+            pending = call(connector, "project_connect", target)
+            expect_error(pending, "approval_required")
+            approval(creator, connector, "Allow Once", pending, capture="project-start-allow-once")
+            opened = success(call(connector, "project_connect", target))
+            assert opened["editor"]["id"] == creator.pid, opened
+            assert opened["editor"]["scene"] == receipt["scene"] and opened["object_count"] == len(objects)
+            assert {obj["id"] for obj in opened["objects"]} == {obj["id"] for obj in objects}, opened
+            assert not trust.exists() and scene.read_bytes() == saved
+            creator.shot("project-start-opened")
+
+    with ExitStack() as stack:
+        profile = windows_profile(stack)
+        disabled_env, _ = trial_environment(profile, "disabled", allowed=False)
+        disabled = launch(stack, disabled_env, "Windows Disabled Project Request")
+        assert success(request(disabled, "open")) == {"state": "requested"}
+        terminal_error(disabled, "connections_disabled")
+        assert success(call(disabled, "project_list"))["projects"] == []
+
+        with tempfile.TemporaryDirectory(prefix="rot-failed-editor-", dir=profile["TEMP"]) as folder:
+            with ExitStack() as startup_stack:
+                failed_bin = Path(folder)
+                failed_adapter = failed_bin / adapter_binary.name
+                shutil.copyfile(adapter_binary, failed_adapter)
+                (failed_bin / "rot-editor.exe").write_bytes(b"Not a Windows executable")
+                failed = launch(startup_stack, profile, "Windows Failed Project Request", failed_adapter)
+                refusal = request(failed, "open")
+                expect_error(refusal, "editor_start_failed")
+                assert request(failed) == refusal
+                assert success(call(failed, "project_list"))["projects"] == []
+        assert not (Path(profile["LOCALAPPDATA"]) / "Rot-Trust" / "ai-apps.json").exists()
+
+    assert set(destination.iterdir()) == {scene.parent} and scene.read_bytes() == saved
+    print("Confirmed private Windows project requests, Cancel, Basic 3D creation, "
+          "fresh Allow Once, disabled preferences, and invalid editor startup.", flush=True)
+
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1975,11 +2215,18 @@ def main():
                           help="attach and inspect a registered import in the native Agent dock")
     scenario.add_argument("--agent-prefab", action="store_true",
                           help="exercise native Agent across scene and prefab document changes")
+    scenario.add_argument("--project-start", action="store_true",
+                          help="exercise the New Project form from a stock Windows external MCP app")
     args = parser.parse_args()
+    if args.project_start and os.name != "nt":
+        parser.error("project startup smoke requires Windows")
     if args.measure and (os.name == "nt" or not args.isolated_display):
         parser.error("latency measurement requires a private Linux compositor")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
+    if args.project_start:
+        exercise_project_start(args.editor.resolve(strict=True), args.adapter.resolve(strict=True), out)
+        return
     starter = None
     if args.agent_lua_starter:
         starter = agent_fixture.LUA_STARTER
