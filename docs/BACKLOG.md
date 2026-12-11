@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-WINDOWS-VISUAL-STARTER](briefs/P5B-AI-WINDOWS-VISUAL-STARTER.md) | Create, attach and play a Visual Script starter on Windows. | Sol in progress |
 
 ### Authoring guidance rollout
 
