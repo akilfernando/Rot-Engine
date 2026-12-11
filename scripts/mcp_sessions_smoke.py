@@ -811,6 +811,11 @@ def set_agent_draft(editor, prompt):
         }}])
 
 
+def read_agent_draft(editor):
+    field, _, _, _, _ = wait_until(lambda: agent_composer(editor))
+    return dict(editor.tree()[2][0])[field][-1].get("value", "")
+
+
 def exercise_agent_dock(editor, verifier, provider_directory, sample):
     changed_files = {
         relative: path.read_bytes()
@@ -1364,10 +1369,6 @@ def exercise_agent_fault(editor, provider_directory, fixture, fault):
         assert not launches.exists(), "Draft in Agent launched a provider before Send"
         assert approval_prompt not in editor.labels() and "Allow Once" not in editor.labels()
 
-    def read_draft():
-        field, _, _, _, _ = wait_until(lambda: agent_composer(editor))
-        return dict(editor.tree()[2][0])[field][-1].get("value", "")
-
     def draft_fault():
         editor.click("Draft in Agent")
         editor.wait_for(caption)
@@ -1389,19 +1390,19 @@ def exercise_agent_fault(editor, provider_directory, fixture, fault):
     (provider_directory / "expected-fault.json").write_text(
         json.dumps(fault, ensure_ascii=True), encoding="utf-8")
     draft_fault()
-    assert read_draft() == "Keep these existing words."
+    assert read_agent_draft(editor) == "Keep these existing words."
     no_turn()
     editor.shot("agent-fault-attached-draft")
     set_agent_draft(editor, prompt)
     editor.click(remove)
     wait_until(lambda: caption not in editor.labels())
-    assert read_draft() == prompt
+    assert read_agent_draft(editor) == prompt
     no_turn()
     editor.shot("agent-fault-removed-draft")
 
     select_agent_fault(editor, marker, location)
     draft_fault()
-    assert read_draft() == prompt
+    assert read_agent_draft(editor) == prompt
     no_turn()
     editor.click("Send")
     editor.wait_for(approval_prompt, seconds=25)
@@ -1427,7 +1428,7 @@ def exercise_agent_fault(editor, provider_directory, fixture, fault):
         editor.wait_for(stale, seconds=25)
         editor.click("Send")
         editor.wait_for(stale)
-        assert read_draft() == "Keep this in Counter."
+        assert read_agent_draft(editor) == "Keep this in Counter."
         assert launches.read_text(encoding="utf-8").splitlines() == ["started"]
         assert approval_prompt not in editor.labels()
         editor.shot("agent-fault-stale-source")
@@ -1437,6 +1438,16 @@ def exercise_agent_fault(editor, provider_directory, fixture, fault):
     # Retire the unsent attachment by opening a sibling through the editor.
     if "Stop" in editor.labels():
         editor.click("Stop")
+    open_tally_in_agent(editor)
+    assert read_agent_draft(editor) == "" and caption not in editor.labels() and remove not in editor.labels()
+    assert launches.read_text(encoding="utf-8").splitlines() == ["started"]
+    editor.shot("agent-fault-sibling")
+    print("Console Lua draft, exact bounded reference, Allow Once runtime read, stale source refusal, "
+          "and sibling isolation passed.",
+          flush=True)
+
+
+def open_tally_in_agent(editor):
     menu(editor, "File", "Open Scene")
     editor.wait_for("Project Scenes")
     tally = wait_until(lambda: next(
@@ -1452,12 +1463,124 @@ def exercise_agent_fault(editor, provider_directory, fixture, fault):
         else:
             open_agent(editor)
     editor.wait_for("Scene · tally.scene.json", seconds=25)
-    assert read_draft() == "" and caption not in editor.labels() and remove not in editor.labels()
-    assert launches.read_text(encoding="utf-8").splitlines() == ["started"]
-    editor.shot("agent-fault-sibling")
-    print("Console Lua draft, exact bounded reference, Allow Once runtime read, stale source refusal, "
-          "and sibling isolation passed.",
-          flush=True)
+
+
+def seed_imported_attachment(fixture):
+    imports = []
+    for name, asset_id, text in (
+        ("AgentProbe.lua", "asset-a661073d5d2d64f7ebe45dac", b"-- Expected click target\nreturn {}\n"),
+        ("AgentProbes.lua", "asset-a2b21ce5b3209d3d41624086", b"-- Similarly named decoy\nreturn {}\n"),
+    ):
+        relative = f"Assets/{name}"
+        source = fixture / relative
+        source.write_bytes(text)
+        source.with_suffix(".lua.rotmeta").write_text(json.dumps({"id": asset_id}), encoding="utf-8")
+        imports.append({"id": asset_id, "source": relative, "kind": "script", "status": "ready",
+                        "hash": sha256(text).hexdigest()})
+    return imports
+
+
+def exercise_agent_imported_asset(editor, provider_directory, fixture, imports):
+    target, decoy = (Path(entry["source"]).name for entry in imports)
+    prompt = agent_fixture.IMPORTED_ASSET_PROMPT
+    remove = "Remove Asset Attachment"
+    approval_prompt = "Allow Codex in Agent to edit this project?"
+    launches = provider_directory / "launches.txt"
+    (provider_directory / "expected-imported-asset.json").write_text(json.dumps(imports[0]), encoding="utf-8")
+
+    def launch_count():
+        return len(launches.read_text(encoding="utf-8").splitlines()) if launches.exists() else 0
+
+    def asset_tile(name):
+        return next((node for node in editor.nodes()
+                     if node[1] == "button" and node[2] == name and node[3]), None)
+
+    def show_assets():
+        if "Thumbnail Size" not in editor.labels():
+            tab = next((bounds for _, _, label, bounds, _ in editor.nodes()
+                        if label == "Assets" and bounds and bounds[1] > 100), None)
+            if tab is None:
+                menu(editor, "Window", "Assets")
+            else:
+                x0, y0, x1, y1 = tab
+                center = f"{(x0 + x1) / 2},{(y0 + y1) / 2}"
+                editor.pointer("down", center)
+                editor.pointer("up", center)
+        editor.wait_for("Thumbnail Size")
+        wait_until(lambda: asset_tile(target) and asset_tile(decoy))
+
+    def attach(name):
+        show_assets()
+        x0, y0, x1, y1 = asset_tile(name)[3]
+        position = {"x": (x0 + x1) / 2, "y": (y0 + y1) / 2}
+        for pressed in (True, False):
+            editor.events([{"PointerMoved": position}, {"PointerButton": {
+                "pos": position, "button": "Secondary", "pressed": pressed, "modifiers": MODS,
+            }}])
+        control = wait_until(lambda: next((label for _, role, label, _, actions in editor.nodes()
+                                            if role == "button" and label.startswith("Attach to Agent")
+                                            and actions & 1), None))
+        editor.click(control)
+        editor.wait_for(f"Asset · {name}")
+        editor.wait_for(remove)
+
+    editor.call({"Resize": {"width": 1280, "height": 800}})
+    agent_composer(editor) or open_agent(editor)
+    set_agent_draft(editor, prompt)
+    assert read_agent_draft(editor) == prompt
+    show_assets()
+    editor.click(decoy)
+    editor.wait_for(imports[1]["source"])
+    attach(target)
+    assert read_agent_draft(editor) == prompt and launch_count() == 0
+    editor.shot("imported-asset-clicked")
+    editor.click(remove)
+    wait_until(lambda: remove not in editor.labels())
+    assert read_agent_draft(editor) == prompt and launch_count() == 0
+    editor.shot("imported-asset-removed")
+
+    attach(decoy)
+    attach(target)
+    assert f"Asset · {decoy}" not in editor.labels()
+    assert read_agent_draft(editor) == prompt and launch_count() == 0
+    assert approval_prompt not in editor.labels()
+    editor.click("Send")
+    editor.wait_for(approval_prompt, seconds=25)
+    editor.wait_for("Allow Once")
+    assert "Allow Always" not in editor.labels() and agent_fixture.IMPORTED_ASSET_REPLY not in editor.labels()
+    editor.shot("imported-asset-allow-once")
+    time.sleep(.75)
+    editor.click("Allow Once")
+    editor.wait_for(agent_fixture.IMPORTED_ASSET_REPLY, seconds=25)
+    editor.wait_for("Send")
+    assert launch_count() == 1
+    editor.shot("imported-asset-readback")
+
+    attach(target)
+    stale_draft = "Keep this stale attachment in Counter."
+    set_agent_draft(editor, stale_draft)
+    assert read_agent_draft(editor) == stale_draft
+    source = fixture / imports[0]["source"]
+    original = source.read_bytes()
+    reasons = {"Attached asset unavailable", "The attached asset changed. Check it and send again."}
+    try:
+        source.unlink()
+        # Attempt Send immediately, without waiting for the asset watcher to refresh.
+        editor.key("Enter")
+        wait_until(lambda: reasons.intersection(editor.labels()), seconds=25)
+        assert read_agent_draft(editor) == stale_draft
+        assert launch_count() == 1 and approval_prompt not in editor.labels()
+        editor.shot("imported-asset-stale")
+    finally:
+        source.write_bytes(original)
+
+    open_tally_in_agent(editor)
+    assert read_agent_draft(editor) == "" and remove not in editor.labels()
+    assert not any(label.startswith("Asset · ") for label in editor.labels())
+    assert launch_count() == 1
+    editor.shot("imported-asset-sibling")
+    print("Imported asset attachment verified the clicked ID, preserved the draft, used Allow Once, "
+          "refused a missing source and stayed out of the sibling scene.", flush=True)
 
 
 def seed_lua_repair(fixture):
@@ -1676,6 +1799,8 @@ def main():
                           help="create, inspect and attach a native Lua starter in Agent")
     scenario.add_argument("--agent-visual-starter", action="store_true",
                           help="create, inspect and play a native Visual Script starter in Agent")
+    scenario.add_argument("--agent-imported-asset", action="store_true",
+                          help="attach and inspect a registered import in the native Agent dock")
     args = parser.parse_args()
     if args.measure and (os.name == "nt" or not args.isolated_display):
         parser.error("latency measurement requires a private Linux compositor")
@@ -1686,13 +1811,14 @@ def main():
         starter = agent_fixture.LUA_STARTER
     elif args.agent_visual_starter:
         starter = agent_fixture.VISUAL_STARTER
-    agent_scenario = (args.agent_dock or args.agent_build or args.agent_fault
+    attachment_scenario = args.agent_fault or args.agent_imported_asset
+    agent_scenario = (args.agent_dock or args.agent_build or attachment_scenario
                       or args.agent_lua_review or starter is not None)
     if args.visual_script_write or args.visual_script_review or args.scene_open or agent_scenario:
         sample = ROOT / "examples" / "content" / "button-counter"
         fixture = out / "Button Counter"
         scene = fixture / "counter.scene.json"
-        if args.agent_fault:
+        if attachment_scenario:
             names = ()
         elif args.agent_lua_review:
             names = ("Agent Lua Review Verifier",)
@@ -1715,11 +1841,14 @@ def main():
         names = (NORTH, SOUTH, DECLINED)
     shutil.copytree(sample, fixture,
                     ignore=shutil.ignore_patterns(".rot-cache", ".rot"))
+    created = {}
     if args.agent_fault:
         fault = seed_agent_fault(fixture)
+    if args.agent_imported_asset:
+        imports = seed_imported_attachment(fixture)
     if args.agent_lua_review:
         repair, repaired = seed_lua_repair(fixture)
-    if args.agent_fault or args.agent_lua_review or starter is not None:
+    if attachment_scenario or args.agent_lua_review or starter is not None:
         seeded = {path: path.read_bytes() for path in fixture.rglob("*") if path.is_file()}
     with ExitStack() as stack:
         env = windows_profile(stack) if os.name == "nt" else {}
@@ -1753,6 +1882,8 @@ def main():
                 exercise_agent_build(editor, clients[0], provider_directory, sample)
             elif args.agent_fault:
                 exercise_agent_fault(editor, provider_directory, fixture, fault)
+            elif args.agent_imported_asset:
+                exercise_agent_imported_asset(editor, provider_directory, fixture, imports)
             elif args.agent_lua_review:
                 exercise_agent_lua_review(editor, clients[0], provider_directory, fixture, repair,
                                           repaired, seeded)
@@ -1768,12 +1899,12 @@ def main():
             editor.dump_labels("failure")
             editor.shot("failure")
             raise
-    if args.agent_fault or args.agent_lua_review or starter is not None:
+    if attachment_scenario or args.agent_lua_review or starter is not None:
         if args.agent_lua_review:
             seeded[fixture / agent_fixture.FAULT_SOURCE] = repaired
         for path, content in seeded.items():
             assert path.read_bytes() == content, path
-        if starter is not None:
+        if starter is not None or args.agent_imported_asset:
             added = set()
             for path in fixture.rglob("*"):
                 if (path.is_file() and path not in seeded and not path.name.endswith(".rot-lock")
@@ -1783,10 +1914,13 @@ def main():
             assert added == set(created), added
             for path, content in created.items():
                 assert path.read_bytes() == content, path
+        if starter is not None:
             play = "Ground rotation in Play" if starter == agent_fixture.VISUAL_STARTER else "Play"
             print(f"{starter.kind.title()} starter confirmed exact creation, refused stale/occupied "
                   f"requests, and passed attachment, {play} and native Undo. "
                   "All seeded bytes matched after shutdown.", flush=True)
+        elif args.agent_imported_asset:
+            print("No authored files changed or were created.", flush=True)
         elif args.agent_lua_review:
             print("Repaired Lua and all other seeded files match after editor shutdown.", flush=True)
         else:

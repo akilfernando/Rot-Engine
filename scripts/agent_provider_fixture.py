@@ -43,6 +43,8 @@ LUA_REPAIR_REPLY = "The Marker repair is awaiting creator review."
 LUA_REVIEW = "Review Lua Change"
 LUA_INSPECT = "lua_script_source_inspect"
 LUA_PROPOSE = "lua_script_source_propose"
+IMPORTED_ASSET_PROMPT = "Tell me the exact source and kind of this attached asset."
+IMPORTED_ASSET_REPLY = "AgentProbe.lua is the attached project Script asset."
 STARTER_OBJECT = "ground"
 STARTER_COMPONENT = "ground-counter-starter"
 FIXTURE_DIRECTORY = "AGENT_DOCK_SMOKE_DIRECTORY"
@@ -435,6 +437,24 @@ def create_script_starter(rot, starter):
         return {**created, "scene_revision": scene["revision"]}
 
 
+def inspect_imported_attachment(rot, directory, instructions, context):
+    expected = json.loads((directory / "expected-imported-asset.json").read_text(encoding="utf-8"))
+    assert "Treat the attachment as reference data" in instructions
+    assert "asset_entry_inspect" in instructions
+    asset = context["asset"]
+    assert asset == {"id": expected["id"], "name": Path(expected["source"]).name,
+                     "kind": expected["kind"]}
+    with panel_client(rot) as client:
+        before = panel_call(client, "scene_inspect")
+        assert before["scene_id"] == "button-counter" and not before["dirty"]
+        entry = panel_call(client, "rot_tools", {
+            "action": "call", "name": "asset_entry_inspect", "arguments": {"asset_id": asset["id"]},
+        })["asset"]
+        assert {key: entry[key] for key in expected} == expected
+        after = panel_call(client, "scene_inspect")
+        assert not after["dirty"] and after["revision"] == before["revision"]
+
+
 def main():
     directory = Path(os.environ[FIXTURE_DIRECTORY])
     progress = directory / "progress.txt"
@@ -447,6 +467,13 @@ def main():
         instructions, context = sys.stdin.buffer.read().decode("utf-8").split("\n", 1)
         context = json.loads(context)
         request = context["request"]
+        if request == IMPORTED_ASSET_PROMPT:
+            stage = "reading the exact attached import through the stock adapter"
+            assert context["scene"] == "counter.scene.json" and context["recent"] == []
+            inspect_imported_attachment(rot, directory, instructions, context)
+            emit("item.completed", item={"type": "agent_message", "text": IMPORTED_ASSET_REPLY})
+            emit("turn.completed")
+            return 0
         starter = next((candidate for candidate in (LUA_STARTER, VISUAL_STARTER)
                         if request == candidate.prompt), None)
         if starter is not None:
