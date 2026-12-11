@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-WINDOWS-VISUAL-REVIEW](briefs/P5B-AI-WINDOWS-VISUAL-REVIEW.md) | Review and apply a proposed Visual Script edit in Windows | in progress — Sol, 2026-12-11 |
 
 ### Authoring guidance rollout
 
