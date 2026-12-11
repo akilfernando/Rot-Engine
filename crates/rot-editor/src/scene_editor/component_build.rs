@@ -33,7 +33,6 @@ mod cook;
 mod notice;
 mod play_check;
 mod project_request;
-#[cfg(target_os = "linux")]
 mod requested;
 use cook::{SceneDependencies, COOKED_SCENE_NAME};
 use host_build::APPLICATION;
@@ -47,7 +46,6 @@ pub(crate) use project_request::left_out_warning;
 #[cfg(test)]
 use project_request::ProjectBuildError;
 pub(crate) use project_request::{build_project_with, installed_player, ProjectBuild};
-#[cfg(target_os = "linux")]
 pub(super) use requested::RequestedBuild;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -992,7 +990,6 @@ pub(super) struct BuildUi {
     startup: Option<StartupSelection>,
     focus: bool,
     worker: Option<BuildWorker>,
-    #[cfg(target_os = "linux")]
     requested: requested::RequestedBuilds,
     prefer_run: bool,
     outcome: Option<BuildOutcome>,
@@ -1051,7 +1048,6 @@ struct BuildWorker {
     stage: Arc<AtomicU8>,
     started: Instant,
     run: bool,
-    #[cfg(target_os = "linux")]
     request_id: Option<u64>,
     /// What this build will report beside its result.
     warnings: Vec<String>,
@@ -1089,11 +1085,8 @@ impl BuildUi {
         if self.worker.is_some() {
             return;
         }
-        #[cfg(target_os = "linux")]
-        {
-            self.cancel_unstarted_requested_build(None);
-            self.requested.failed_card = false;
-        }
+        self.cancel_unstarted_requested_build(None);
+        self.requested.failed_card = false;
         self.prefer_run = false;
         let id = startup
             .as_ref()
@@ -1333,7 +1326,6 @@ impl BuildUi {
     }
 
     pub(super) fn poll(&mut self) {
-        #[cfg(target_os = "linux")]
         self.poll_requested_review();
         if let Some(StartupSelection::Preparing { result, .. }) = &self.startup {
             let completed = match result.try_recv() {
@@ -1356,7 +1348,6 @@ impl BuildUi {
                 .into()),
         };
         let run = worker.run && !worker.cancel.load(Ordering::Relaxed);
-        #[cfg(target_os = "linux")]
         let request_id = worker.request_id;
         let mut warnings = worker.warnings.clone();
         if let Ok(artifact) = &mut result {
@@ -1425,7 +1416,6 @@ impl BuildUi {
                 .replace("{path}", &destination.display().to_string());
         }
         self.outcome = Some(outcome);
-        #[cfg(target_os = "linux")]
         if let Some(id) = request_id {
             self.record_requested_build(id);
         }
@@ -1498,14 +1488,8 @@ impl BuildUi {
         let Some(mut path) = self.path.take() else {
             return;
         };
-        #[cfg(target_os = "linux")]
         let requested_card = self.requested.review.is_some() || self.requested.failed_card;
-        #[cfg(windows)]
-        let requested_card = false;
-        #[cfg(target_os = "linux")]
         let allow_submit = !(self.requested.failed_card || requested_card && self.focus);
-        #[cfg(windows)]
-        let allow_submit = true;
         let chooser_owned = self.browse_result.is_some();
         if chooser_owned {
             ctx.input_mut(|input| {
@@ -1520,7 +1504,6 @@ impl BuildUi {
             .show(ctx, |ui| {
                 ui.set_width(ctx.content_rect().width().min(480.0) - 2.0 * SPACE_L);
                 ui_kit::dialog_heading(ui, Text::ComponentBuildApplication.plain());
-                #[cfg(target_os = "linux")]
                 if let Some(request) = &self.requested.review {
                     ctx.request_repaint_after(requested::REVIEW_ORIGIN_INTERVAL);
                     let app = request
@@ -1690,7 +1673,6 @@ impl BuildUi {
                         if !saved {
                             ui.label(Text::ComponentSaveBeforeBuild.plain());
                         }
-                        #[cfg(target_os = "linux")]
                         if self.requested.review.is_some() {
                             if let Some(file) = session.path() {
                                 let file = file.strip_prefix(project_root).unwrap_or(file);
@@ -1701,8 +1683,6 @@ impl BuildUi {
                                 ));
                             }
                         }
-                        #[cfg(windows)]
-                        let _ = project_root;
                         saved
                     }
                     Some(Err(reason)) => {
@@ -1821,7 +1801,6 @@ impl BuildUi {
                 });
             });
         if close {
-            #[cfg(target_os = "linux")]
             self.cancel_unstarted_requested_build(None);
             self.close_card();
             return;
@@ -1832,7 +1811,6 @@ impl BuildUi {
             let worker =
                 match self.start(ctx, session, assets, PathBuf::from(path), run, draft_dirty) {
                     Err(PublishError::Cancelled) => {
-                        #[cfg(target_os = "linux")]
                         self.cancel_unstarted_requested_build(None);
                         return;
                     }
@@ -1852,10 +1830,7 @@ impl BuildUi {
             self.notice_closed = false;
             match worker {
                 Ok(worker) => {
-                    #[cfg(target_os = "linux")]
-                    {
-                        self.requested.review = None;
-                    }
+                    self.requested.review = None;
                     self.worker = Some(worker);
                     self.focus = true;
                     self.built_development = self.development;
@@ -1866,7 +1841,6 @@ impl BuildUi {
                     self.outcome = Some(BuildOutcome::Failed(failure));
                     self.show_failure = true;
                     self.focus = true;
-                    #[cfg(target_os = "linux")]
                     if let Some(request) = self.requested.review.take() {
                         self.details_open = true;
                         self.record_requested_build(request.id);
@@ -1882,10 +1856,7 @@ impl BuildUi {
         self.startup = None;
         self.show_failure = false;
         self.details_open = false;
-        #[cfg(target_os = "linux")]
-        {
-            self.requested.failed_card = false;
-        }
+        self.requested.failed_card = false;
     }
 
     fn show_failure(ui: &mut egui::Ui, failure: &BuildFailure, details_open: &mut bool) {
@@ -1972,7 +1943,7 @@ impl BuildUi {
         assets: Option<&AssetStore>,
         destination: PathBuf,
         run: bool,
-        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] draft_dirty: bool,
+        draft_dirty: bool,
     ) -> Result<BuildWorker, PublishError> {
         let mut request = self.capture_project_request(session, assets)?;
         request.prepare_development(self.development, assets);
@@ -1986,9 +1957,7 @@ impl BuildUi {
         let format = self.format;
         let ctx = ctx.clone();
         let (sender, result) = mpsc::sync_channel(1);
-        #[cfg(target_os = "linux")]
         let request_id = self.admit_requested_build(session, assets, draft_dirty)?;
-        #[cfg(target_os = "linux")]
         let run = run && request_id.is_none();
         std::thread::Builder::new()
             .name("rot-build".into())
@@ -2017,7 +1986,6 @@ impl BuildUi {
             stage,
             started: Instant::now(),
             run,
-            #[cfg(target_os = "linux")]
             request_id,
             warnings,
             log_path,
@@ -3864,7 +3832,6 @@ f 1 2 3
                 stage: Arc::new(AtomicU8::new(BuildStage::Preparing as u8)),
                 started: Instant::now(),
                 run: true,
-                #[cfg(target_os = "linux")]
                 request_id: None,
                 warnings: Vec::new(),
                 log_path: None,

@@ -188,7 +188,6 @@ impl Host {
                                 #[cfg(any(target_os = "linux", windows))]
                                 if let Some(component) = &mut self.editor.component {
                                     component.show_script_review_entry(ui);
-                                    #[cfg(target_os = "linux")]
                                     component.show_build_review_entry(ui);
                                     if component.show_scene_request(ui) {
                                         state.open = false;

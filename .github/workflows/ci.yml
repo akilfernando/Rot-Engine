@@ -198,6 +198,7 @@ jobs:
           cargo test -p rot-editor --locked windows_provider_directory
           cargo test -p rot-editor --locked agent_panel_visibility
           cargo test -p rot-editor --locked agent_panel::conversation
+          cargo test -p rot-editor --locked component_build::requested
 
       - name: Exercise independent AI sessions on Windows
         if: steps.setup.outputs.scope != 'docs'
@@ -228,6 +229,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-dock" --agent-dock
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item target/x86_64-pc-windows-msvc/release/rot-player.exe target/debug/rot-player.exe
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-build" --agent-build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "VK_DRIVER_FILES=$($icd.FullName)" >> $env:GITHUB_ENV
           "ROT_VULKAN_LOADER=$loader" >> $env:GITHUB_ENV
 
@@ -239,6 +243,17 @@ jobs:
           path: |
             ${{ runner.temp }}/rot-agent-dock/Editor/agent-*.png
             ${{ runner.temp }}/rot-agent-dock/Editor/failure.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Capture Windows reviewed Agent build
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-build
+          path: |
+            ${{ runner.temp }}/rot-agent-build/Editor/agent-build-*.png
+            ${{ runner.temp }}/rot-agent-build/Editor/failure.png
           if-no-files-found: ignore
           retention-days: 3
 

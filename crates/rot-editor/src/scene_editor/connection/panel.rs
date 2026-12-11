@@ -216,7 +216,6 @@ impl Host {
         }
         if let Some(component) = &mut self.editor.component {
             component.clear_script_review_from_app(&app);
-            #[cfg(target_os = "linux")]
             component.clear_build_request(Some(&app));
             component.clear_scene_requests(Some(&app));
             component.clear_handoff(Some(&app));

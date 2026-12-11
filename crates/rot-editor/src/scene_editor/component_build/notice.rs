@@ -344,7 +344,6 @@ mod tests {
             stage: Arc::new(AtomicU8::new(BuildStage::CookingScenes as u8)),
             started: Instant::now() - Duration::from_millis(2_300),
             run: false,
-            #[cfg(target_os = "linux")]
             request_id: None,
             warnings: Vec::new(),
             log_path: None,

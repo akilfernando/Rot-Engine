@@ -38,7 +38,7 @@ impl Host {
             component.poll_script_review(ctx, self.editor.ai_status.paused);
             component.poll_handoff(ctx);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if self.editor.component_recovery_close.is_some() || self.component_replacement_pending() {
             if let Some(component) = self
                 .editor
@@ -269,16 +269,16 @@ impl Host {
                     return;
                 }
                 if matches!(op, "creation_build_request" | "creation_build_request_inspect") {
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     if op == "creation_build_request" {
                         component.dispatch_build_request(&token, &args, lease);
                     } else {
                         lease.respond(component.inspect_build_request(&token, &args));
                     }
-                    #[cfg(not(target_os = "linux"))]
+                    #[cfg(not(any(target_os = "linux", windows)))]
                     lease.respond(json!({"ok":false,"error":{
                         "code":"unsupported_platform",
-                        "message":"Build requests are available in the Linux editor. Use File → Build here."
+                        "message":"Build requests are available in the Linux and Windows editors. Use File → Build here."
                     }}));
                     return;
                 }

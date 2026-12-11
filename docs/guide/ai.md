@@ -343,8 +343,8 @@ or ask the app to rerun it. [Rot Yard example](../../examples/rot-yard/README.md
 
 ## Request a standalone build
 
-On Linux, ask an approved app to check whether Rot can accept a Build
-request. `creation_export_inspect` gives the current request prerequisite.
+On Linux and Windows, ask an approved app to check whether Rot can
+accept a Build request. `creation_export_inspect` gives the current request prerequisite.
 For example, it can ask you to save the open scene or wait for Assets.
 Once the request is available, ask the app to request a build and keep
 its request ID. The request stays available when the app finishes its turn.

@@ -780,6 +780,36 @@ def exercise(editor, first, second, rejected, timing, out):
     print("Explicit disconnect, editor disconnect, isolated capture, and independent revocation passed.", flush=True)
 
 
+def agent_composer(editor):
+    return next((node for node in editor.nodes()
+                 if node[1] == "multilineTextInput" and "Shift+Enter" in node[2]
+                 and node[3] is not None), None)
+
+
+def click_checkbox(editor, label):
+    def find():
+        return next((node[3] for node in editor.nodes()
+                     if node[1] == "checkBox" and node[2] == label and node[3]), None)
+    x0, y0, x1, y1 = wait_until(find)
+    center = f"{(x0+x1)/2},{(y0+y1)/2}"
+    editor.pointer("down", center)
+    editor.pointer("up", center)
+
+
+def open_agent(editor):
+    editor.click("Window")
+    click_checkbox(editor, "Agent")
+    return wait_until(lambda: agent_composer(editor))
+
+
+def set_agent_draft(editor, prompt):
+    field, _, _, _, _ = wait_until(lambda: agent_composer(editor))
+    for action, data in (("focus", None), ("setValue", {"value": prompt})):
+        editor.events([{"AccessKitActionRequest": {
+            "action": action, "targetTree": bytes(16), "targetNode": field, "data": data,
+        }}])
+
+
 def exercise_agent_dock(editor, verifier, provider_directory, sample):
     changed_files = {
         relative: path.read_bytes()
@@ -792,38 +822,12 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
         for relative, content in changed_files.items():
             assert (editor.scene.parent / relative).read_bytes() == content, relative
 
-    def composer():
-        return next((node for node in editor.nodes()
-                     if node[1] == "multilineTextInput" and "Shift+Enter" in node[2]
-                     and node[3] is not None), None)
-
-    def click_checkbox(label):
-        def find():
-            return next((node[3] for node in editor.nodes()
-                         if node[1] == "checkBox" and node[2] == label and node[3]), None)
-        x0, y0, x1, y1 = wait_until(find)
-        center = f"{(x0+x1)/2},{(y0+y1)/2}"
-        editor.pointer("down", center)
-        editor.pointer("up", center)
-
-    def open_agent():
-        editor.click("Window")
-        click_checkbox("Agent")
-        return wait_until(composer)
-
-    def set_draft(prompt):
-        field, _, _, _, _ = wait_until(composer)
-        for action, data in (("focus", None), ("setValue", {"value": prompt})):
-            editor.events([{"AccessKitActionRequest": {
-                "action": action, "targetTree": bytes(16), "targetNode": field, "data": data,
-            }}])
-
     def draft():
-        field, _, _, _, _ = wait_until(composer)
+        field, _, _, _, _ = wait_until(lambda: agent_composer(editor))
         return dict(editor.tree()[2][0])[field][-1].get("value", "")
 
     def enter(prompt):
-        set_draft(prompt)
+        set_agent_draft(editor, prompt)
         editor.key("Enter")
 
     def waiting_for_approval():
@@ -855,10 +859,10 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     assert base["active_object_id"] == "marker", base
     original = current_object(verifier, "marker")["transform"]
 
-    open_agent()
-    click_checkbox("Attach selection · Marker")
+    open_agent(editor)
+    click_checkbox(editor, "Attach selection · Marker")
     editor.wait_for("Send")
-    compact = wait_until(composer)[3]
+    compact = wait_until(lambda: agent_composer(editor))[3]
     enter(agent_fixture.FIRST_PROMPT)
     waiting_for_approval()
     assert guards(snapshot(verifier)) == guards(base)
@@ -887,13 +891,13 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     editor.call({"Resize": {"width": 1280, "height": 800}})
     time.sleep(.5)
     # The responsive layouts keep their own panel visibility.
-    x0, y0, x1, y1 = (composer() or open_agent())[3]
+    x0, y0, x1, y1 = (agent_composer(editor) or open_agent(editor))[3]
     docked_width = x1 - x0
     editor.pointer("move", f"{(x0+x1)/2},{(y0+y1)/2}")
     editor.key("shift+Space")
 
     def expanded():
-        node = composer()
+        node = agent_composer(editor)
         if node is None:
             return None
         left, top, right, bottom = node[3]
@@ -966,18 +970,18 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
                    for row in success(call(verifier, "project_list"))["projects"])
 
     def show_conversation(filename):
-        if composer() is None:
+        if agent_composer(editor) is None:
             if any(role == "button" and label == "Agent" and bounds
                    for _, role, label, bounds, _ in editor.nodes()):
                 editor.click("Agent")
             else:
-                open_agent()
+                open_agent(editor)
         editor.wait_for(f"Scene · {filename}")
-        x0, y0, x1, y1 = wait_until(composer)[3]
+        x0, y0, x1, y1 = wait_until(lambda: agent_composer(editor))[3]
         if x1 - x0 < 950:
             editor.pointer("move", f"{(x0+x1)/2},{(y0+y1)/2}")
             editor.key("shift+Space")
-        wait_until(lambda: (node := composer()) and node[3][2] - node[3][0] > 950)
+        wait_until(lambda: (node := agent_composer(editor)) and node[3][2] - node[3][0] > 950)
 
     def switch_scene(filename):
         menu(editor, "File", "Open Scene")
@@ -999,7 +1003,7 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     counter, tally = "counter.scene.json", "tally.scene.json"
     counter_draft = "Unsent Counter request."
     show_conversation(editor.scene.name)
-    set_draft(counter_draft)
+    set_agent_draft(editor, counter_draft)
     assert draft() == counter_draft
 
     switch_scene(tally)
@@ -1009,7 +1013,7 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     expect_error(retired, "connection_changed")
     assert draft() == ""
     assert not {agent_fixture.FINAL_REPLY, thumbnail}.intersection(editor.labels())
-    set_draft(agent_fixture.TALLY_PROMPT)
+    set_agent_draft(editor, agent_fixture.TALLY_PROMPT)
     assert draft() == agent_fixture.TALLY_PROMPT
     editor.shot("agent-tally-own-draft")
 
@@ -1058,7 +1062,7 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     editor.wait_for(agent_fixture.RESUME_REPLY, seconds=25)
     editor.wait_for("Send")
     editor.wait_for(thumbnail)
-    set_draft(counter_draft)
+    set_agent_draft(editor, counter_draft)
     assert draft() == counter_draft
 
     switch_scene(tally)
@@ -1179,6 +1183,133 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
           "and opens the creator-named Landing with fresh approval.", flush=True)
 
 
+def exercise_agent_build(editor, verifier, provider_directory, sample):
+    project = editor.scene.parent
+    destination = editor.out.parent / "Reviewed Counter"
+    relocated = editor.out.parent / "Relocated Counter"
+    original = {
+        path.relative_to(sample): path.read_bytes()
+        for path in sample.rglob("*")
+        if path.is_file() and not {".rot-cache", ".rot"}.intersection(path.relative_to(sample).parts)
+    }
+    title = "Build Application"
+    review = "Review Build Request"
+    inspect_request = "creation_build_request_inspect"
+
+    def verify_source():
+        for path, content in original.items():
+            assert (project / path).read_bytes() == content, path
+
+    def build_state():
+        return success(call_extra(verifier, "creation_export_inspect", {}))
+
+    def receipt(request_id):
+        result = success(call_extra(verifier, inspect_request, {"request_id": request_id}))
+        assert result["request_id"] == request_id, result
+        return result
+
+    def request_build():
+        set_agent_draft(editor, agent_fixture.BUILD_PROMPT)
+        editor.key("Enter")
+        editor.wait_for("Allow Codex in Agent to edit this project?", seconds=25)
+        editor.wait_for("Allow Once")
+        assert "Allow Always" not in editor.labels()
+        time.sleep(.75)
+        editor.click("Allow Once")
+        editor.wait_for(agent_fixture.BUILD_REPLY, seconds=25)
+        editor.wait_for("Send")
+        request_id = int((provider_directory / "build-request-id").read_text(encoding="utf-8"))
+        pending = receipt(request_id)
+        assert pending["state"] == "awaiting_review" and not pending["published"], pending
+        state = build_state()
+        assert state["build"]["state"] == "idle", state
+        assert state["request_readiness"]["reason"]["code"] == "build_request_busy", state
+        assert title not in editor.labels() and not destination.exists()
+        verify_source()
+        return request_id
+
+    def open_review(request_id):
+        connection_panel(editor)
+        editor.wait_for("Build requested by Codex in Agent")
+        editor.wait_for(review)
+        editor.click(review)
+        editor.wait_for(title)
+        editor.wait_for("Startup Scene  counter.scene.json")
+        editor.wait_for("Build Folder")
+        wait_until(lambda: "Preparing startup scene…" not in editor.labels(), seconds=25)
+        assert "Build and Run" not in editor.labels()
+        result = receipt(request_id)
+        assert result["state"] == "reviewing" and not result["published"], result
+        assert not destination.exists()
+
+    approval(editor, verifier, "Allow Once")
+    editor.call({"Resize": {"width": 1280, "height": 800}})
+    time.sleep(.5)
+    base = snapshot(verifier)
+    assert base["scene_id"] == "button-counter" and not base["dirty"], base
+    marker = current_object(verifier, "marker")["transform"]
+    success(edit(verifier, "marker", moved(marker, .25), base))
+    readiness = build_state()["request_readiness"]
+    assert readiness["state"] == "blocked" and readiness["reason"]["code"] == "scene_unsaved", readiness
+    menu(editor, "Edit", "Undo ")
+    assert not snapshot(verifier)["dirty"]
+    assert current_object(verifier, "marker")["transform"] == marker
+    wait_until(lambda: build_state()["request_readiness"]["state"] == "available", seconds=25)
+    open_agent(editor)
+
+    abandoned = request_build()
+    open_review(abandoned)
+    editor.key("Escape")
+    wait_until(lambda: title not in editor.labels() and review not in editor.labels())
+    cancelled = receipt(abandoned)
+    assert cancelled["state"] == "cancelled" and not cancelled["published"], cancelled
+    assert not destination.exists()
+    verify_source()
+
+    request_id = request_build()
+    assert request_id != abandoned
+    open_review(request_id)
+    assert editor.focused() and editor.focused()[0] == "textInput", editor.focused()
+    editor.key("ctrl+A")
+    editor.text(str(destination))
+    tree = editor.tree()[2]
+    field = dict(tree[0])[tree[3]][-1]
+    assert field.get("value") == str(destination), field
+    assert not destination.exists()
+    editor.shot("agent-build-review")
+    editor.click("Build")
+
+    def completed():
+        result = receipt(request_id)
+        assert result["state"] in ("running", "completed"), result
+        return result if result["state"] == "completed" else None
+
+    result = wait_until(completed, seconds=90)
+    assert result["published"] is True and result["output_format"] == "folder", result
+    assert Path(result["destination"]).resolve(strict=True) == destination.resolve(strict=True), result
+    wrong_id = next(candidate for candidate in range(1, 4) if candidate not in (abandoned, request_id))
+    expect_error(call_extra(verifier, inspect_request, {"request_id": wrong_id}), "unknown_build_request")
+    editor.wait_for("Open Build Folder")
+    editor.shot("agent-build-completed")
+    verify_source()
+
+    destination.rename(relocated)
+    application = relocated / ("application.exe" if os.name == "nt" else "application")
+    descriptor = relocated / "app.json"
+    assert application.is_file() and descriptor.is_file()
+    run = subprocess.run(
+        [str(application), "--creation", str(descriptor), "--headless", "--ticks", "2"],
+        cwd=relocated.parent, env={**os.environ, **editor.extra_env},
+        check=True, capture_output=True, text=True, encoding="utf-8", timeout=30,
+    )
+    player = json.loads(run.stdout)
+    assert player["scene_id"] == base["scene_id"] and player["tick"] == "2", player
+    assert player["initialized"] is True and player["input"]["ended"] == "ticks", player
+    verify_source()
+    print("Agent Build verified dirty readiness, stale guards, Cancel, exact publication and a "
+          "relocated two-tick Counter run.", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("editor", type=Path)
@@ -1197,16 +1328,21 @@ def main():
                           help="exercise creator-approved opening of a saved Button Counter scene")
     scenario.add_argument("--agent-dock", action="store_true",
                           help="exercise the docked Agent with a private provider and stock MCP")
+    scenario.add_argument("--agent-build", action="store_true",
+                          help="exercise Agent Build review with a player beside the editor")
     args = parser.parse_args()
     if args.measure and (os.name == "nt" or not args.isolated_display):
         parser.error("latency measurement requires a private Linux compositor")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    if args.visual_script_write or args.visual_script_review or args.scene_open or args.agent_dock:
+    agent_scenario = args.agent_dock or args.agent_build
+    if args.visual_script_write or args.visual_script_review or args.scene_open or agent_scenario:
         sample = ROOT / "examples" / "content" / "button-counter"
         fixture = out / "Button Counter"
         scene = fixture / "counter.scene.json"
-        if args.agent_dock:
+        if args.agent_build:
+            names = ("Agent Build Verifier",)
+        elif args.agent_dock:
             names = ("Agent Dock Verifier",)
         elif args.scene_open:
             names = (SCENE_OPEN_ASSISTANT,)
@@ -1224,7 +1360,7 @@ def main():
     with ExitStack() as stack:
         env = windows_profile(stack) if os.name == "nt" else {}
         provider_directory = None
-        if args.agent_dock:
+        if agent_scenario:
             provider_directory = Path(stack.enter_context(
                 tempfile.TemporaryDirectory(prefix="rot-agent-fixture-", dir=out)
             ))
@@ -1249,6 +1385,8 @@ def main():
                 exercise_scene_open(editor, clients[0])
             elif args.agent_dock:
                 exercise_agent_dock(editor, clients[0], provider_directory, sample)
+            elif args.agent_build:
+                exercise_agent_build(editor, clients[0], provider_directory, sample)
             else:
                 exercise(editor, *clients, args.measure, out)
         except BaseException:
