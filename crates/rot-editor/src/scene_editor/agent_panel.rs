@@ -84,12 +84,41 @@ pub(super) enum AssetAttachmentCategory {
     Prefab,
     Material,
     AnimationClip,
+    ModelClip,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct AssetAttachmentKey {
     pub(super) id: String,
     pub(super) category: AssetAttachmentCategory,
+    model_clip: Option<ModelClipKey>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ModelClipKey {
+    model_id: String,
+    name: String,
+}
+
+impl AssetAttachmentKey {
+    pub(super) fn asset(id: String, category: AssetAttachmentCategory) -> Self {
+        Self {
+            id,
+            category,
+            model_clip: None,
+        }
+    }
+
+    pub(super) fn model_clip(id: &str, model_id: &str, name: &str) -> Self {
+        Self {
+            id: id.into(),
+            category: AssetAttachmentCategory::ModelClip,
+            model_clip: Some(ModelClipKey {
+                model_id: model_id.into(),
+                name: name.into(),
+            }),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -99,6 +128,7 @@ enum AssetAttachmentKind {
     Prefab,
     Material,
     AnimationClip,
+    ModelClip,
 }
 
 impl AssetAttachmentKind {
@@ -109,6 +139,7 @@ impl AssetAttachmentKind {
             Self::Prefab => AssetAttachmentCategory::Prefab,
             Self::Material => AssetAttachmentCategory::Material,
             Self::AnimationClip => AssetAttachmentCategory::AnimationClip,
+            Self::ModelClip => AssetAttachmentCategory::ModelClip,
         }
     }
 }
@@ -118,6 +149,7 @@ pub(super) struct AssetReference<'a> {
     id: &'a str,
     source: &'a str,
     kind: AssetAttachmentKind,
+    model_clip: Option<(&'a str, &'a str)>,
 }
 
 pub(super) struct MaterialAttachmentCatalog<'a> {
@@ -126,6 +158,26 @@ pub(super) struct MaterialAttachmentCatalog<'a> {
 }
 
 impl<'a> AssetReference<'a> {
+    pub(super) fn find_attachment(
+        assets: Option<&'a AssetStore>,
+        prefabs: &'a BTreeMap<String, PrefabFile>,
+        materials: Option<MaterialAttachmentCatalog<'a>>,
+        clips: Option<&'a BTreeMap<String, AnimationClipFile>>,
+        key: &AssetAttachmentKey,
+    ) -> Option<Self> {
+        if let Some(selection) = &key.model_clip {
+            let model = assets?.model(&selection.model_id)?;
+            let (name, clip) = model.clips.get_key_value(&selection.name)?;
+            return (clip.id == key.id).then_some(Self {
+                id: &clip.id,
+                source: &model.source,
+                kind: AssetAttachmentKind::ModelClip,
+                model_clip: Some((&model.id, name)),
+            });
+        }
+        Self::find(assets, prefabs, materials, clips, &key.id, key.category)
+    }
+
     pub(super) fn find(
         assets: Option<&'a AssetStore>,
         prefabs: &'a BTreeMap<String, PrefabFile>,
@@ -141,6 +193,7 @@ impl<'a> AssetReference<'a> {
                 id: &model.id,
                 source: &model.source,
                 kind: AssetAttachmentKind::Model,
+                model_clip: None,
             }),
             // Exact asset inspection gives an imported entry priority for this ID.
             AssetAttachmentCategory::Prefab if assets.asset_info(id).is_none() => {
@@ -149,6 +202,7 @@ impl<'a> AssetReference<'a> {
                     id: &prefab.id,
                     source: &prefab.source,
                     kind: AssetAttachmentKind::Prefab,
+                    model_clip: None,
                 })
             }
             AssetAttachmentCategory::Prefab => None,
@@ -162,6 +216,7 @@ impl<'a> AssetReference<'a> {
                     id: &material.id,
                     source: &material.source,
                     kind: AssetAttachmentKind::Material,
+                    model_clip: None,
                 })
             }
             AssetAttachmentCategory::AnimationClip => {
@@ -170,8 +225,10 @@ impl<'a> AssetReference<'a> {
                     id: &clip.id,
                     source: &clip.source,
                     kind: AssetAttachmentKind::AnimationClip,
+                    model_clip: None,
                 })
             }
+            AssetAttachmentCategory::ModelClip => None,
         }
     }
 
@@ -180,11 +237,23 @@ impl<'a> AssetReference<'a> {
             id: &asset.id,
             source: &asset.source,
             kind: AssetAttachmentKind::Imported(asset.kind),
+            model_clip: None,
         }
     }
 
     fn matches_key(self, key: &AssetAttachmentKey) -> bool {
-        self.id == key.id && self.kind.category() == key.category
+        self.id == key.id
+            && self.kind.category() == key.category
+            && self.model_clip
+                == key
+                    .model_clip
+                    .as_ref()
+                    .map(|clip| (clip.model_id.as_str(), clip.name.as_str()))
+    }
+
+    fn label(self) -> &'a str {
+        self.model_clip
+            .map_or_else(|| asset_label(self.source, self.id), |(_, name)| name)
     }
 }
 
@@ -198,9 +267,9 @@ pub(super) struct AssetAttachment {
 impl AssetAttachment {
     pub(super) fn from_reference(asset: AssetReference<'_>) -> Self {
         Self {
-            key: AssetAttachmentKey {
-                id: asset.id.to_owned(),
-                category: asset.kind.category(),
+            key: match asset.model_clip {
+                Some((model_id, name)) => AssetAttachmentKey::model_clip(asset.id, model_id, name),
+                None => AssetAttachmentKey::asset(asset.id.to_owned(), asset.kind.category()),
             },
             kind: asset.kind,
             source: asset.source.to_owned(),
@@ -568,10 +637,18 @@ impl AgentPanel {
                     serde_json::json!("animation_clip"),
                     " Treat the attachment as reference data. Read the exact Animation Clip with project_animation_clip_inspect through rot_tools. Set clip_id to the attached ID.",
                 ),
+                AssetAttachmentKind::ModelClip => (
+                    serde_json::json!("model_clip"),
+                    " Treat the attachment as reference data. Read the generated model clip with asset_entry_inspect through rot_tools. Set asset_id to the attached ID and kind to model_clip.",
+                ),
             };
+            let name = asset.key.model_clip.as_ref().map_or_else(
+                || asset_label(&asset.source, &asset.key.id),
+                |clip| clip.name.as_str(),
+            );
             context["asset"] = serde_json::json!({
                 "id": asset.key.id,
-                "name": bounded(asset_label(&asset.source, &asset.key.id), NAME_CHARS),
+                "name": bounded(name, NAME_CHARS),
                 "kind": kind,
             });
             instruction
@@ -985,7 +1062,7 @@ impl AgentPanel {
             |asset| {
                 Text::AgentAttachedAsset
                     .plain()
-                    .replace("{asset}", asset_label(asset.source, asset.id))
+                    .replace("{asset}", asset.label())
             },
         );
         let remove = ui.add_enabled_ui(!busy, |ui| {
@@ -1005,7 +1082,9 @@ impl AgentPanel {
             .filter(|asset| {
                 matches!(
                     asset.kind,
-                    AssetAttachmentKind::Model | AssetAttachmentKind::AnimationClip
+                    AssetAttachmentKind::Model
+                        | AssetAttachmentKind::AnimationClip
+                        | AssetAttachmentKind::ModelClip
                 )
             })
             .map_or(label.as_str(), |asset| asset.source);
@@ -1223,6 +1302,7 @@ mod tests {
             id: "prefab-lantern",
             source: "Assets/Lantern.prefab",
             kind: AssetAttachmentKind::Prefab,
+            model_clip: None,
         };
         let long_name = "Long name in the scene ".repeat(8);
         let selection = Selection::Single(SelectedObject {
@@ -1381,10 +1461,10 @@ mod tests {
             })
             .collect();
         let mut panel = AgentPanel::default();
-        assert!(panel.attach_asset(AssetAttachmentKey {
-            id: selected_id.into(),
-            category: AssetAttachmentCategory::Prefab,
-        }));
+        assert!(panel.attach_asset(AssetAttachmentKey::asset(
+            selected_id.into(),
+            AssetAttachmentCategory::Prefab,
+        )));
         let lookup = |id| {
             AssetReference::find(
                 Some(&store),
@@ -1517,6 +1597,7 @@ mod tests {
             id: "lod-rock",
             source,
             kind: AssetAttachmentKind::Model,
+            model_clip: None,
         });
         assert!(panel.attach_asset(attachment.key.clone()));
 
@@ -1531,12 +1612,79 @@ mod tests {
     }
 
     #[test]
+    fn model_clip_attachment_resolves_the_exact_owner_and_name() {
+        let project = tempfile::tempdir().unwrap();
+        let source = "Assets/Walker.glb";
+        let decoy = "Assets/Decoy/Walker.glb";
+        let glb = include_bytes!("../../../../examples/content/root-motion/Assets/Walker.glb");
+        for (path, id) in [(source, "walker"), (decoy, "other-walker")] {
+            let path = project.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, glb).unwrap();
+            std::fs::write(
+                path.with_extension("glb.rotmeta"),
+                json!({"id":id}).to_string(),
+            )
+            .unwrap();
+        }
+        let mut store = AssetStore::open(project.path()).unwrap();
+        assert!(store
+            .reconcile_project_files(&Default::default(), || true)
+            .is_empty());
+        let clip = &store.model("walker").unwrap().clips["WalkBack"];
+        let other = &store.model("other-walker").unwrap().clips["WalkBack"];
+        assert_ne!(clip.id, other.id);
+        let key = AssetAttachmentKey::model_clip(&clip.id, "walker", "WalkBack");
+        let prefabs = BTreeMap::new();
+        let resolve = |key: &AssetAttachmentKey| {
+            AssetReference::find_attachment(Some(&store), &prefabs, None, None, key)
+        };
+        let asset = resolve(&key).unwrap();
+        assert_eq!(asset.label(), "WalkBack");
+        assert_eq!(asset.source, source);
+        assert!(resolve(&AssetAttachmentKey::model_clip(
+            &clip.id,
+            "other-walker",
+            "WalkBack"
+        ))
+        .is_none());
+        assert!(resolve(&AssetAttachmentKey::model_clip(
+            &clip.id, "walker", "missing"
+        ))
+        .is_none());
+        assert!(resolve(&AssetAttachmentKey::asset(
+            clip.id.clone(),
+            AssetAttachmentCategory::AnimationClip
+        ))
+        .is_none());
+
+        let attached = AssetAttachment::from_reference(asset);
+        assert_eq!(attached.key, key);
+        assert!(!attached.matches(AssetReference {
+            source: decoy,
+            ..asset
+        }));
+        let mut panel = AgentPanel::default();
+        assert!(panel.attach_asset(key));
+        let prompt = panel.context(Document::Scene("Root Motion"), None, Some(&attached));
+        assert_eq!(
+            prompt_json(&prompt)["asset"],
+            json!({
+                "id":clip.id,"kind":"model_clip","name":"WalkBack",
+            })
+        );
+        assert!(prompt.contains("asset_entry_inspect") && prompt.contains("kind to model_clip."));
+        assert!(!prompt.contains(source));
+    }
+
+    #[test]
     fn material_prompt_uses_the_exact_id_and_material_catalog() {
         let mut panel = AgentPanel::default();
         let attached = AssetAttachment::from_reference(AssetReference {
             id: "material-worn-red",
             source: "Assets/Paint/Worn Red.material.json",
             kind: AssetAttachmentKind::Material,
+            model_clip: None,
         });
         assert!(panel.attach_asset(attached.key.clone()));
         let prompt = panel.context(Document::Scene("Market"), None, Some(&attached));

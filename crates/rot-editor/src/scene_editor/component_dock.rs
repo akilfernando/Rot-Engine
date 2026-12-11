@@ -1429,13 +1429,12 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn assets_panel(&mut self, ui: &mut egui::Ui, blocked: bool) {
-        let loading = self.assets_loading();
         let actions = self.asset_browser_actions(blocked);
         let (selected, place) = self.asset_browser.show(
             ui,
             &self.meshes,
             &self.textures,
-            loading,
+            self.assets.as_ref(),
             self.asset_error.is_some(),
             actions,
         );
@@ -2076,7 +2075,13 @@ impl ComponentWorkspace {
                         }
                     }
                     self.update_sound_audition();
-                    if let Some(asset) = self.asset_browser.inspect(ui, &self.meshes, actions) {
+                    if let Some(asset) = self.asset_browser.inspect(
+                        ui,
+                        &self.meshes,
+                        #[cfg(target_os = "linux")]
+                        self.assets.as_ref(),
+                        actions,
+                    ) {
                         self.place_asset(&asset, None);
                     }
                     self.sound_audition_controls(ui, blocked);

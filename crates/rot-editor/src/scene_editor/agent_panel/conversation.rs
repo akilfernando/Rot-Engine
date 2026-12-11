@@ -342,10 +342,10 @@ mod tests {
         let lift = || key("lift.scene.json", "lift", 1);
         let river = || key("river.scene.json", "river", 1);
         let mut panel = AgentPanel::default();
-        let prefab = AssetAttachmentKey {
-            id: "fixture-prefab".into(),
-            category: super::super::AssetAttachmentCategory::Prefab,
-        };
+        let prefab = AssetAttachmentKey::asset(
+            "fixture-prefab".into(),
+            super::super::AssetAttachmentCategory::Prefab,
+        );
         assert!(panel.attach_asset(prefab.clone()));
         assert!(panel.has_scene_conversations());
         let mut sibling = panel.for_sibling_scene(Some(lift()), river());

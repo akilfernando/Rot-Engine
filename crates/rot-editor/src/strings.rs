@@ -123,6 +123,7 @@ editor_text! {
     AgentPanelMissingFromPath => "{provider} (unavailable)",
     AgentPanelScene => "Scene · {scene}",
     AgentAttachAsset => "Attach to Agent",
+    AgentAttachModelClip => "Attach Clip to Agent",
     AgentChooseAsset => "Select a registered asset in Assets.",
     AgentAttachedAsset => "Asset · {asset}",
     AgentAssetUnavailable => "Attached asset unavailable",

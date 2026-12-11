@@ -34,6 +34,9 @@ must have a ready parent. Hover an attached Model to see its project path.
 You can also select it and use **Assets → Attach to Agent** or the
 command palette. To include a Hierarchy object as well, select it
 and enable **Attach selection**.
+To attach one animation from a Model, right-click its Assets tile or
+open its **Asset Actions** menu and choose the clip under **Attach Clip
+to Agent**. Hover the attachment to see the owning model's path.
 The asset stays named in your conversation while the editor is open.
 Use **Remove Asset Attachment** to clear it or to send after the asset
 leaves the catalog.

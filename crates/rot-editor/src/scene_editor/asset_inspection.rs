@@ -192,6 +192,16 @@ pub(super) fn model_entry(model: &rot_assets::ModelInfo) -> Value {
     })
 }
 
+/// Compact readback of an accepted clip and its owning Model.
+pub(super) fn model_clip_entry(model: &rot_assets::ModelInfo, name: &str) -> Value {
+    let clip = &model.clips[name];
+    json!({
+        "id":clip.id, "kind":"model_clip", "model_id":model.id,
+        "source":model.source, "name":name, "duration":clip.duration,
+        "target_count":clip.targets.len(), "status":"accepted",
+    })
+}
+
 /// Model source metadata only: never serialize node/material graphs into a page.
 /// Clip summaries are catalog-bounded structure, never key times or values.
 pub(super) fn model_summary(model: &rot_assets::ModelInfo) -> Value {

@@ -526,13 +526,15 @@ impl ComponentWorkspace {
             let invalid_entry = || {
                 (
                     "invalid_arguments",
-                    "Supply one registered asset_id with optional kind material or model.".into(),
+                    "Supply one exact asset_id with optional kind material, model or model_clip."
+                        .into(),
                 )
             };
             let kind = match map.get("kind") {
                 None => None,
                 Some(value) if value == "material" => Some("material"),
                 Some(value) if value == "model" => Some("model"),
+                Some(value) if value == "model_clip" => Some("model_clip"),
                 _ => return Err(invalid_entry()),
             };
             let id = args["asset_id"]
@@ -1744,6 +1746,11 @@ impl ComponentWorkspace {
         let asset = if kind == Some("model") {
             let model = store.model(id).ok_or_else(not_found)?;
             let mut asset = asset_inspection::model_entry(model);
+            self.add_source_vcs(&mut asset);
+            asset
+        } else if kind == Some("model_clip") {
+            let (model, name) = store.clip_owner(id).ok_or_else(not_found)?;
+            let mut asset = asset_inspection::model_clip_entry(model, name);
             self.add_source_vcs(&mut asset);
             asset
         } else if let Some(info) = store.asset_info(id).filter(|_| kind.is_none()) {
@@ -3690,6 +3697,123 @@ mod tests {
         assert_eq!(untyped["error"]["code"], "asset_not_found");
         assert_eq!(project.files(), files);
         assert_eq!(editor.session.revision().to_string(), original_revision);
+    }
+
+    #[test]
+    fn asset_entry_inspect_reads_an_exact_model_clip_without_file_fallback() {
+        use crate::scene_editor::play_checks::suite::tests::Project;
+        use std::fs;
+
+        const WALK_BACK: &str =
+            "glb-clip-ef3943390d3647aefd0e7a0574f0f56dc5e5274b3937f889bcb7532e2994ef46";
+        let project = Project::new();
+        project.scene("clip-lookup", None);
+        let path = project.root.join("clip-lookup.scene.json");
+        let session = ComponentSession::open(&path).unwrap();
+        let mut editor = ComponentWorkspace::new(path, session);
+        let mut store = rot_assets::AssetStore::open(&project.root).unwrap();
+        let walker = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/content/root-motion/Assets/Walker.glb"
+        ));
+        fs::create_dir(project.root.join("Assets/Decoy")).unwrap();
+        for (id, source) in [
+            ("walker", "Assets/Walker.glb"),
+            ("walker-decoy", "Assets/Decoy/Walker.glb"),
+        ] {
+            fs::write(project.root.join(source), walker).unwrap();
+            fs::write(
+                project.root.join(format!("{source}.rotmeta")),
+                json!({"id":id}).to_string(),
+            )
+            .unwrap();
+            store.import_glb_at(store.revision(), id, source).unwrap();
+        }
+        let decoy_clip = store.model("walker-decoy").unwrap().clips["WalkBack"]
+            .id
+            .clone();
+        assert_ne!(decoy_clip, WALK_BACK);
+        fs::write(
+            project.root.join("Assets/WalkBack.anim.json"),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../examples/content/animation-clips/Assets/Bob.anim.json"
+            )),
+        )
+        .unwrap();
+        fs::write(
+            project.root.join("Assets/WalkBack.anim.json.rotmeta"),
+            r#"{"id":"walkback-file"}"#,
+        )
+        .unwrap();
+        let (clips, issues) = store.read_project_animation_clips();
+        assert!(issues.is_empty(), "{issues:?}");
+        editor.animation_clip_files = clips
+            .into_iter()
+            .map(|file| (file.id.clone(), file))
+            .collect();
+        let asset_revision = store.revision().to_string();
+        editor.assets = Some(store);
+        let files = project.files();
+
+        let inspect = |editor: &mut ComponentWorkspace, args| {
+            editor.ai_command("session", "asset_entry_inspect", &args)
+        };
+        let exact = inspect(
+            &mut editor,
+            json!({"asset_id":WALK_BACK, "kind":"model_clip"}),
+        );
+        assert_eq!(exact["ok"], true, "{exact}");
+        assert_eq!(
+            exact["result"],
+            json!({"asset":{
+                "id":WALK_BACK, "kind":"model_clip", "model_id":"walker",
+                "source":"Assets/Walker.glb", "name":"WalkBack", "duration":1.25,
+                "target_count":8, "status":"accepted",
+            }, "asset_revision":asset_revision, "session_token":"session", "revision":"0"})
+        );
+        let decoy = inspect(
+            &mut editor,
+            json!({"asset_id":decoy_clip, "kind":"model_clip"}),
+        );
+        assert_eq!(
+            decoy["result"]["asset"]["source"],
+            "Assets/Decoy/Walker.glb"
+        );
+        for args in [
+            json!({"asset_id":"walkback-file", "kind":"model_clip"}),
+            json!({"asset_id":"walker", "kind":"model_clip"}),
+            json!({"asset_id":"WalkBack", "kind":"model_clip"}),
+            json!({"asset_id":WALK_BACK, "kind":"model"}),
+        ] {
+            assert_eq!(
+                inspect(&mut editor, args)["error"]["code"],
+                "asset_not_found"
+            );
+        }
+        let invalid = inspect(
+            &mut editor,
+            json!({"asset_id":"Assets/Walker.glb", "kind":"model_clip"}),
+        );
+        assert_eq!(invalid["error"]["code"], "invalid_arguments");
+
+        let editable = |editor: &mut ComponentWorkspace, id| {
+            editor.ai_command(
+                "session",
+                "project_animation_clip_inspect",
+                &json!({"clip_id":id}),
+            )
+        };
+        assert_eq!(
+            editable(&mut editor, "walkback-file")["result"]["clip_id"],
+            "walkback-file"
+        );
+        assert_eq!(
+            editable(&mut editor, WALK_BACK)["error"]["code"],
+            "clip_not_found"
+        );
+        assert_eq!(editor.session.revision(), 0);
+        assert_eq!(project.files(), files);
     }
 
     #[test]

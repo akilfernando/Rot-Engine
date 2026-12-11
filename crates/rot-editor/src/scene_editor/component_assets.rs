@@ -12,8 +12,8 @@ use crate::ui_kit::tokens::{SPACE_L, SPACE_XS};
 use crate::{editor_theme, strings::Text};
 use eframe::egui;
 use rot_assets::{
-    AssetKind, AssetStateIdentity, AssetStatus, MaterialFile, MeshNormalPolicy, ModelInfo,
-    ModelNode, PrefabFile, ProjectFileIssue, TextureRole,
+    AssetKind, AssetStateIdentity, AssetStatus, AssetStore, MaterialFile, MeshNormalPolicy,
+    ModelInfo, ModelNode, PrefabFile, ProjectFileIssue, TextureRole,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
@@ -220,6 +220,16 @@ impl AssetRow {
         } else {
             None
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn model_with_clips<'a>(&self, assets: Option<&'a AssetStore>) -> Option<&'a ModelInfo> {
+        if !self.model {
+            return None;
+        }
+        assets?
+            .model(&self.id)
+            .filter(|model| model.source == self.source && !model.clips.is_empty())
     }
 
     /// The tooltip: kind, import status, source and any Git status.
@@ -1364,7 +1374,7 @@ impl Browser {
         ui: &mut egui::Ui,
         meshes: &rot_app::MeshMap,
         textures: &rot_app::TextureMap,
-        loading: bool,
+        assets: Option<&AssetStore>,
         failed: bool,
         actions: BrowserActions,
     ) -> (Option<String>, Option<AssetDrag>) {
@@ -1579,7 +1589,7 @@ impl Browser {
             .and_then(|id| self.by_id.get(&id).copied());
         if self.visible.is_empty() {
             self.hide_thumbnails();
-            let status = if loading {
+            let status = if assets.is_none() && !failed {
                 Text::ImportingAssets
             } else if failed && self.catalog.is_none() {
                 Text::AssetsUnavailable
@@ -1734,14 +1744,22 @@ impl Browser {
                                             .clicked()
                                         });
                                         if let Some(category) = attach {
-                                            self.context_action = Some(
-                                                ContextAction::AttachToAgent(AssetAttachmentKey {
-                                                    id: row.id.clone(),
-                                                    category,
-                                                }),
-                                            );
+                                            self.context_action =
+                                                Some(ContextAction::AttachToAgent(
+                                                    AssetAttachmentKey::asset(
+                                                        row.id.clone(),
+                                                        category,
+                                                    ),
+                                                ));
                                             ui.close();
-                                        } else if let Some(action) = file_actions(ui, row) {
+                                        } else if let Some(action) = model_clip_action(
+                                            ui,
+                                            row,
+                                            assets,
+                                            actions.attach_agent_shortcut.is_some(),
+                                        )
+                                        .or_else(|| file_actions(ui, row))
+                                        {
                                             self.context_action = Some(action);
                                         }
                                     }
@@ -1798,6 +1816,7 @@ impl Browser {
         &mut self,
         ui: &mut egui::Ui,
         meshes: &rot_app::MeshMap,
+        #[cfg(target_os = "linux")] assets: Option<&AssetStore>,
         actions: BrowserActions,
     ) -> Option<AssetDrag> {
         let row = &self.rows[*self.by_id.get(self.selected.as_ref()?)?];
@@ -1883,7 +1902,11 @@ impl Browser {
         }
         #[cfg(target_os = "linux")]
         ui.menu_button(Text::AssetActions.plain(), |ui| {
-            if let Some(action) = file_actions(ui, row) {
+            let attach = actions.attach_agent_shortcut.is_some()
+                && !self.ambiguous_agent_assets.contains(&row.id);
+            if let Some(action) =
+                model_clip_action(ui, row, assets, attach).or_else(|| file_actions(ui, row))
+            {
                 self.context_action = Some(action);
             }
         });
@@ -1953,6 +1976,48 @@ pub(super) struct BrowserActions {
     pub(super) place_prefabs: bool,
     #[cfg(target_os = "linux")]
     pub(super) attach_agent_shortcut: Option<String>,
+}
+
+#[cfg(target_os = "linux")]
+fn model_clip_action(
+    ui: &mut egui::Ui,
+    row: &AssetRow,
+    assets: Option<&AssetStore>,
+    enabled: bool,
+) -> Option<ContextAction> {
+    let model = row.model_with_clips(assets)?;
+    let config = egui::menu::MenuConfig::find(ui)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let (_, popup) = ui
+        .add_enabled_ui(enabled, |ui| {
+            egui::menu::SubMenuButton::new(Text::AgentAttachModelClip.plain())
+                .config(config)
+                .ui(ui, |ui| {
+                    ui.set_max_width(280.0);
+                    let height = (ui.ctx().content_rect().height() * 0.5).min(240.0);
+                    egui::ScrollArea::vertical()
+                        .max_height(height)
+                        .show(ui, |ui| {
+                            for (name, clip) in &model.clips {
+                                if ui
+                                    .add(egui::Button::new(name.as_str()).truncate())
+                                    .on_hover_text(name)
+                                    .clicked()
+                                {
+                                    return Some(AssetAttachmentKey::model_clip(
+                                        &clip.id, &model.id, name,
+                                    ));
+                                }
+                            }
+                            None
+                        })
+                        .inner
+                })
+        })
+        .inner;
+    let key = popup?.inner?;
+    ui.close();
+    Some(ContextAction::AttachToAgent(key))
 }
 
 #[cfg(target_os = "linux")]
@@ -2314,6 +2379,23 @@ impl ComponentWorkspace {
     }
 
     #[cfg(target_os = "linux")]
+    pub(in crate::scene_editor) fn agent_attachment_reference(
+        &self,
+        key: &AssetAttachmentKey,
+    ) -> Option<AssetReference<'_>> {
+        AssetReference::find_attachment(
+            self.assets.as_ref(),
+            &self.prefab_files,
+            Some(MaterialAttachmentCatalog {
+                files: &self.material_files,
+                resolved: &self.material_resolved,
+            }),
+            Some(&self.animation_clip_files),
+            key,
+        )
+    }
+
+    #[cfg(target_os = "linux")]
     pub(super) fn can_attach_selected_asset_to_agent(&self) -> bool {
         !self.authored_edit_pending()
             && self.agent_panel.active_app().is_none()
@@ -2328,9 +2410,7 @@ impl ComponentWorkspace {
         if self.authored_edit_pending() {
             return;
         }
-        let Some(key) =
-            key.filter(|key| self.agent_asset_reference(&key.id, key.category).is_some())
-        else {
+        let Some(key) = key.filter(|key| self.agent_attachment_reference(key).is_some()) else {
             self.error = Some(Text::AgentChooseAsset.plain().into());
             return;
         };
@@ -3008,7 +3088,7 @@ mod tests {
                         ui,
                         &BTreeMap::new(),
                         &BTreeMap::new(),
-                        false,
+                        Some(&store),
                         false,
                         BrowserActions {
                             place: false,
@@ -3104,10 +3184,7 @@ mod tests {
         editor.prefab_files.insert(prefab_id.into(), prefab.clone());
 
         let attach = |id: &str, category| {
-            ContextAction::AttachToAgent(AssetAttachmentKey {
-                id: id.into(),
-                category,
-            })
+            ContextAction::AttachToAgent(AssetAttachmentKey::asset(id.into(), category))
         };
         let ctx = egui::Context::default();
         editor.asset_browser.selected = Some("rail-a".into());
@@ -3213,11 +3290,9 @@ mod tests {
         editor.assets = Some(store);
 
         editor.asset_browser.selected = Some("metal-a".into());
-        editor.asset_browser.context_action =
-            Some(ContextAction::AttachToAgent(AssetAttachmentKey {
-                id: "metal-b".into(),
-                category: AssetAttachmentCategory::Material,
-            }));
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent(
+            AssetAttachmentKey::asset("metal-b".into(), AssetAttachmentCategory::Material),
+        ));
         editor.asset_context_frame(&egui::Context::default(), false);
         assert_eq!(editor.agent_panel.attached_asset_id(), Some("metal-b"));
         assert_eq!(editor.asset_browser.selected.as_deref(), Some("metal-a"));
@@ -3281,11 +3356,9 @@ mod tests {
         let category = AssetAttachmentCategory::Model;
         assert!(editor.agent_asset_reference(pending, category).is_none());
         editor.asset_browser.selected = Some("model-a".into());
-        editor.asset_browser.context_action =
-            Some(ContextAction::AttachToAgent(AssetAttachmentKey {
-                id: "model-b".into(),
-                category,
-            }));
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent(
+            AssetAttachmentKey::asset("model-b".into(), category),
+        ));
         editor.asset_context_frame(&egui::Context::default(), false);
         let key = editor.agent_panel.attached_asset_key().unwrap();
         assert_eq!(key.id, "model-b");
@@ -3314,6 +3387,63 @@ mod tests {
             .reconcile_project_files(&BTreeSet::new(), || true);
         assert!(!snapshot.matches(editor.agent_asset_reference("model-b", category).unwrap()));
         assert_eq!(editor.session.scene(), &scene);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn agent_model_clip_chooser_resolves_the_clicked_model_and_keeps_selection() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let bytes = include_bytes!("../../../../examples/content/root-motion/Assets/Walker.glb");
+        let mut store = AssetStore::open(root).unwrap();
+        for (source, id) in [
+            ("Assets/A/Walker.glb", "walker-a"),
+            ("Assets/B/Walker.glb", "walker-b"),
+        ] {
+            let path = root.join(source);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+            store.import_glb_at(store.revision(), id, source).unwrap();
+        }
+        let path = root.join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor
+            .asset_browser
+            .refresh(&store, Vec::new(), &[], &[], &[]);
+
+        let mut stale_row = AssetRow::new(
+            "walker-b",
+            "Assets/A/Walker.glb",
+            "Model",
+            AssetStatus::Ready,
+        );
+        stale_row.model = true;
+        assert!(stale_row.model_with_clips(Some(&store)).is_none());
+        let row = &editor.asset_browser.rows[editor.asset_browser.by_id["walker-b"]];
+        let model = row.model_with_clips(Some(&store)).unwrap();
+        let name = "WalkBack";
+        let id = &model.clips[name].id;
+        assert_ne!(id, &store.model("walker-a").unwrap().clips[name].id);
+        let key = AssetAttachmentKey::model_clip(id, &model.id, name);
+        let wrong_owner = AssetAttachmentKey::model_clip(id, "walker-a", name);
+        let clip_id = id.clone();
+        editor.assets = Some(store);
+        editor.asset_browser.selected = Some("walker-a".into());
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent(key));
+        let ctx = egui::Context::default();
+        editor.asset_context_frame(&ctx, false);
+
+        assert_eq!(
+            editor.agent_panel.attached_asset_id(),
+            Some(clip_id.as_str())
+        );
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some("walker-a"));
+        assert!(editor.agent_attachment_reference(&wrong_owner).is_none());
+        assert_eq!(editor.session.scene(), &scene);
+        assert!(editor.agent_panel.take_request().is_none());
     }
 
     #[test]
@@ -3383,11 +3513,9 @@ mod tests {
         let category = AssetAttachmentCategory::AnimationClip;
         assert!(editor.agent_asset_reference("timeline", category).is_none());
         editor.asset_browser.selected = Some("clip-a".into());
-        editor.asset_browser.context_action =
-            Some(ContextAction::AttachToAgent(AssetAttachmentKey {
-                id: "clip-b".into(),
-                category,
-            }));
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent(
+            AssetAttachmentKey::asset("clip-b".into(), category),
+        ));
         editor.asset_context_frame(&egui::Context::default(), false);
         assert_eq!(editor.agent_panel.attached_asset_id(), Some("clip-b"));
         assert_eq!(editor.asset_browser.selected.as_deref(), Some("clip-a"));
@@ -3504,7 +3632,7 @@ mod tests {
                             ui,
                             &editor.meshes,
                             &editor.textures,
-                            false,
+                            editor.assets.as_ref(),
                             false,
                             BrowserActions {
                                 place: false,
