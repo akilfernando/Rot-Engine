@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-WINDOWS-HANDOFF](briefs/P5B-AI-WINDOWS-HANDOFF.md) | Review an approved app’s asset or object handoff in Windows | in progress — Sol, 2026-12-11 |
 
 ### Authoring guidance rollout
 
