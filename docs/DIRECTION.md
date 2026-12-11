@@ -584,6 +584,17 @@ opened AI Preferences. The app-scoped Linux checks covered 1280×800 and
 960×600.
 [Agent connection setup](https://github.com/akilfernando/Rot-Engine/pull/182)
 
+In Basalt Pass, native Play stopped at the Lua fault on `Assets/Walk.lua:23`.
+**Draft in Agent** brought that fault alongside the creator's draft.
+App-scoped keyboard checks at 1440×900 and 960×600 verified attachment,
+removal and preserved draft text. With one Allow Once, stock Codex read
+the exact source and suggested the repair in chat. In a fresh turn that
+explicitly requested native review, Codex queued the two-byte correction.
+The creator reviewed and applied it. The original Grounded Dodge check
+passed both assertions at tick 13. The scene and saved check matched
+their original bytes.
+[Console fault handoff](https://github.com/akilfernando/Rot-Engine/pull/184)
+
 Antigravity CLI 1.5.26 negotiated ACP v1 over stdio in two fresh Linux
 profiles with no credentials and no network access. Creating a session
 with one declared stdio MCP server and creating one with an empty list

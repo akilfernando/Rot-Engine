@@ -41,7 +41,8 @@ When Play stops on a Lua error, select its row in **Console** and choose
 **Draft in Agent** beside **Open Source**. Agent shows the fault's source
 and line alongside your editable request. **Remove Lua Fault** clears the
 reference while keeping your draft. **Send** shares the selected fault
-with the provider and Rot asks for project access as usual.
+with the provider and Rot asks for project access as usual. To stage a
+correction, ask Agent to queue it for Lua review in Rot.
 
 Sending a prompt shares the asset's name, type and ID with the provider
 you chose. **Allow Once** gives the provider access to project reads and

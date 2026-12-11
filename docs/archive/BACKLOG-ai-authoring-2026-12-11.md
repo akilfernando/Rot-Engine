@@ -1,0 +1,27 @@
+# Completed AI authoring packages through Build readiness
+
+- P5B-GUIDANCE-LOOK — Harbor Bell lighting guide for editor and MCP
+- P5B-GUIDANCE-WALK — Basic 3D Walk Controller guide and starter
+- P5B-AGENT-PANEL — Linux in-editor Agent pilot
+- P5B-AI-GAME-CAPTURE — Game capture with Scene active
+- P5B-AI-PLAY-FOCUS — Pane ownership during AI Play
+- P5B-AI-LUA-REVIEW — Reviewed runtime Lua edits
+- P5B-AI-SCENE-LIST — Saved scene discovery for approved apps
+- P5B-AI-SHARED-PLAYER — Two-room player reuse and handoff trial
+- P5B-AI-PLAY-CHECK — Rot Yard diagnosis and repaired replay
+- P5B-AI-BUILD-REQUEST — Creator-controlled Build requests and relocated standalone replay
+- P5B-AI-FIRST-PLAYABLE — Basalt Pass traversal and offline Inspector handoff
+- P5B-AGENT-REPLY — Inline formatting in completed docked Agent replies
+- P5B-AI-EXTERNAL-HANDOFF — External Cart Course editing and reconnect
+- P5B-AI-SCENE-OPEN — Creator-reviewed opening of a saved scene
+- P5B-AI-SCENE-CREATE — Creator-reviewed creation of a new scene
+- P5B-AI-REQUEST-FEEDBACK — Accurate completion feedback for AI proposals
+- P5B-AI-LUA-DIAGNOSTIC — Basalt Pass Lua fault and reviewed recovery
+- P5B-AI-ROOM-TRANSITION — Playable room transition and relocated replay
+- P5B-AI-PLAIN-LUA — Plain Lua starters from approved apps
+- P5B-AI-BUILD-SCENES — Saved build positions and reordered catalog proof
+- P5B-AGENT-CODE-BLOCKS — Agent code blocks
+- P5B-AI-CHECK-READINESS — Visible stale reasons and asset readiness for Play Checks
+- P5B-AI-TOOL-DISCOVERY — Measured and improved external tool discovery
+- P5B-AI-SHARED-LUA — Reviewed shared Lua module edits
+- P5B-AI-BUILD-READINESS — Read-only AI Build request readiness
