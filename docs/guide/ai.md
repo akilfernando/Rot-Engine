@@ -136,14 +136,15 @@ A successful request or edit leaves a brief completion message. The
 
 ## Start a project with an external app
 
-On Linux, ask a local app connected to `rot-mcp` to open **New Project**.
-Rot uses an idle Project Hub on the same desktop when available. With no
-matching idle Hub, Rot opens a fresh one. Choose the template, name and
-folder in Rot, then select **Create Project** or **Cancel**. If Rot asks
+On Linux or Windows, ask a local app connected to `rot-mcp` to open
+**New Project**. Windows opens a fresh Project Hub. Linux uses an idle Hub
+on the same desktop when available and opens a fresh one otherwise.
+Choose the template, name and folder in Rot, then select **Create Project**
+or **Cancel**. If Rot asks
 you to choose a style on first launch, finish that step to reach the form.
-If an existing Codex connection can inspect a scene but cannot open New
-Project, reconnect through **Connect an AI App…** to pass the desktop
-session to Rot.
+On Linux, if an existing Codex connection can inspect a scene but cannot
+open New Project, reconnect through **Connect an AI App…** to pass the
+desktop session to Rot.
 
 If another AI app already requested New Project, finish or cancel that
 form in Rot before asking again. The app that opened the form receives
