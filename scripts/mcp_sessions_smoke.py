@@ -1562,10 +1562,15 @@ def exercise_agent_imported_asset(editor, provider_directory, fixture, imports):
     assert read_agent_draft(editor) == stale_draft
     source = fixture / imports[0]["source"]
     original = source.read_bytes()
-    reasons = {"Attached asset unavailable", "The attached asset changed. Check it and send again."}
+    reasons = {
+        "Attached asset unavailable",
+        "The attached asset changed. Remove it or attach the current asset.",
+    }
     try:
         source.unlink()
-        # Attempt Send immediately, without waiting for the asset watcher to refresh.
+        if os.name != "nt":
+            editor.wait_for("Attached asset unavailable", seconds=25)
+        # On Windows attempt Send without waiting for the asset watcher to refresh.
         editor.key("Enter")
         wait_until(lambda: reasons.intersection(editor.labels()), seconds=25)
         assert read_agent_draft(editor) == stale_draft
