@@ -11,6 +11,7 @@ from pathlib import Path
 import shutil
 import socket
 from statistics import median
+from struct import pack, unpack
 import subprocess
 import tempfile
 import time
@@ -1609,7 +1610,12 @@ def seed_agent_prefab(fixture):
         "document": {"kind": "prefab", "asset_id": sidecar["id"], "source": agent_fixture.PREFAB_SOURCE,
                      "source_hash": sha256(content).hexdigest(), "root_id": scene["id"],
                      "host_scene_id": "button-counter"},
-        "roof_transform": roof["transform"],
+        # Rot deserializes transforms as f32. MCP exposes those same values
+        # as JSON numbers, including the single-precision representation of 2.15.
+        "roof_transform": {
+            field: [unpack("!f", pack("!f", value))[0] for value in values]
+            for field, values in roof["transform"].items()
+        },
     }
 
 

@@ -620,10 +620,16 @@ def main():
                 assert time.monotonic() < deadline
                 time.sleep(.05)
         emit("turn.completed")
-    except (Exception, SystemExit):
-        # Never print arguments, prompts, adapter replies or turn credentials.
-        progress.write_text(f"Fixture failed during {stage}.", encoding="utf-8")
-        emit("turn.failed", error={"message": f"Fixture failed during {stage}."})
+    except (Exception, SystemExit) as error:
+        # Keep the failing assertion identifiable without printing arguments,
+        # prompts, adapter replies or turn credentials.
+        frame = error.__traceback__
+        while frame.tb_next is not None:
+            frame = frame.tb_next
+        location = f"{Path(frame.tb_frame.f_code.co_filename).name}:{frame.tb_lineno}"
+        message = f"Fixture failed during {stage} ({type(error).__name__} at {location})."
+        progress.write_text(message, encoding="utf-8")
+        emit("turn.failed", error={"message": message})
         return 1
     return 0
 
