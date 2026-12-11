@@ -29,7 +29,7 @@ in the Linux editor or through MCP, then bind inputs and tune speed and framing.
 Export for Windows and Linux.
 [Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs Codex on
 Linux and Windows with selection, model choice, Game captures, shared Undo, scene chats and Console faults.
-Both attach imported assets. Linux adds Claude Code, prefab mode and saved chats.
+Both attach imports and work in Prefab Mode. Linux adds Claude Code and saved chats.
 Approved apps start Play, read Profiler frames and reverb, and capture
 stopped or paused Game and Canvas menus.
 Both platforms create Lua and Visual Script starters and review source in AI Connection.

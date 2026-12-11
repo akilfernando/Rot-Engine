@@ -396,6 +396,19 @@ approval without editing.
 [Windows asset attachment](https://github.com/akilfernando/Rot-Engine/pull/205) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48860916472/artifacts/16564831904)
 
+Hosted Windows started a fresh Agent conversation in the Riverside
+prefab draft. The approval card named that draft. After Allow Once,
+the stock adapter read its exact registration and moved the roof 0.5
+units along X. Native Undo restored it. Back to Scene restored the
+Counter reply, unsent request and Marker.lua attachment. Entering
+Prefab Mode retired an outstanding Counter approval, and leaving
+retired a running prefab turn. The independent app stayed connected
+in the focused test. Every seeded authored file matched. Both hosted
+gates passed with SwiftShader and a private provider fixture.
+Signed-in Linux Codex also read the active prefab after Allow Once.
+[Windows Prefab Mode](https://github.com/akilfernando/Rot-Engine/pull/206) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48872851385/artifacts/16568669959)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
