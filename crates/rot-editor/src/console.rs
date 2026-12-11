@@ -4,13 +4,15 @@
 //! diagnostics (with file and line), import and build results, and engine
 //! warnings from the `log` crate. The status bar shows the latest one; the
 //! Console lists them all; toasts confirm what the creator just did.
+use crate::scene_editor::script_assets::ProjectSource;
 use crate::strings::Text;
 use crate::ui_kit::tokens::*;
 use eframe::egui::{self, RichText};
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub(crate) const CAPACITY: usize = 2000;
+const FAULT_MESSAGE_CHARS: usize = 512;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
@@ -47,6 +49,54 @@ pub struct Location {
     pub asset: Option<(String, String)>,
 }
 
+/// A project-backed Lua runtime fault captured with its Console row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ScriptFault {
+    pub(crate) document_epoch: u64,
+    pub(crate) scene_id: String,
+    pub(crate) source: ProjectSource,
+    pub(crate) line: u32,
+    pub(crate) message: String,
+}
+
+/// The fault identity borrowed from the runtime until a new row is logged.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ScriptFaultOrigin<'a> {
+    pub(crate) document_epoch: u64,
+    pub(crate) scene_id: &'a str,
+    pub(crate) source: &'a ProjectSource,
+    pub(crate) line: u32,
+}
+
+impl ScriptFaultOrigin<'_> {
+    fn capture(self, text: &str) -> ScriptFault {
+        let mut characters = text.chars();
+        let mut message: String = characters.by_ref().take(FAULT_MESSAGE_CHARS).collect();
+        if characters.next().is_some() {
+            message.pop();
+            message.push('…');
+        }
+        ScriptFault {
+            document_epoch: self.document_epoch,
+            scene_id: self.scene_id.to_owned(),
+            source: self.source.clone(),
+            line: self.line,
+            message,
+        }
+    }
+}
+
+impl ScriptFault {
+    fn origin(&self) -> ScriptFaultOrigin<'_> {
+        ScriptFaultOrigin {
+            document_epoch: self.document_epoch,
+            scene_id: &self.scene_id,
+            source: &self.source,
+            line: self.line,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub level: Level,
@@ -55,11 +105,19 @@ pub struct Entry {
     pub text: String,
     /// Script source and line, for double-click to open.
     pub location: Option<Location>,
+    pub(crate) fault: Option<Arc<ScriptFault>>,
     /// Identical consecutive messages count up instead of repeating.
     pub repeats: u32,
 }
 
 impl Entry {
+    fn same_message(&self, other: &Self) -> bool {
+        self.text == other.text
+            && self.level == other.level
+            && self.location == other.location
+            && self.fault == other.fault
+    }
+
     pub fn summary(&self) -> &str {
         self.text
             .lines()
@@ -86,12 +144,19 @@ pub fn engine_log(level: log::Level, text: String) {
     }
 }
 
+#[derive(Default)]
+struct Observation {
+    text: String,
+    location: Option<Location>,
+    fault: Option<Arc<ScriptFault>>,
+}
+
 pub struct Console {
     entries: VecDeque<Entry>,
     counts: [usize; 3],
     /// The last text seen from each observed slot, so a message set once
     /// and kept on screen is logged once.
-    observed: Vec<(&'static str, String, Option<Location>)>,
+    observed: Vec<(&'static str, Observation)>,
     query: String,
     pub clear_on_play: bool,
     focus_query: bool,
@@ -120,6 +185,8 @@ impl Default for Console {
 pub enum Request {
     /// Open a script in the configured code editor at this line.
     OpenSource(Location),
+    #[cfg(target_os = "linux")]
+    DraftInAgent(ScriptFault),
 }
 
 impl Console {
@@ -129,6 +196,7 @@ impl Console {
             source,
             text: text.into(),
             location: None,
+            fault: None,
             repeats: 1,
         });
     }
@@ -138,11 +206,7 @@ impl Console {
             return;
         }
         if let Some(last) = self.entries.back_mut() {
-            if last.level == entry.level
-                && last.text == entry.text
-                && last.source == entry.source
-                && last.location == entry.location
-            {
+            if last.source == entry.source && last.same_message(&entry) {
                 last.repeats += 1;
                 return;
             }
@@ -167,7 +231,7 @@ impl Console {
         level: Level,
         text: &str,
     ) -> bool {
-        self.observe_at(slot, source, level, text, None)
+        self.observe_at(slot, source, level, text, None, None)
     }
 
     pub fn observe_at(
@@ -177,19 +241,28 @@ impl Console {
         level: Level,
         text: &str,
         location: Option<Location>,
+        fault: Option<ScriptFaultOrigin<'_>>,
     ) -> bool {
-        let slot = match self.observed.iter().position(|(name, ..)| *name == slot) {
+        let index = match self.observed.iter().position(|(name, _)| *name == slot) {
             Some(index) => index,
             None => {
-                self.observed.push((slot, String::new(), None));
+                self.observed.push((slot, Observation::default()));
                 self.observed.len() - 1
             }
         };
-        if self.observed[slot].1 == text && self.observed[slot].2 == location {
+        let observed = &self.observed[index].1;
+        if observed.text == text
+            && observed.location == location
+            && observed.fault.as_deref().map(ScriptFault::origin) == fault
+        {
             return false;
         }
-        self.observed[slot].1 = text.to_owned();
-        self.observed[slot].2 = location.clone();
+        let fault = fault.map(|origin| Arc::new(origin.capture(text)));
+        self.observed[index].1 = Observation {
+            text: text.to_owned(),
+            location: location.clone(),
+            fault: fault.clone(),
+        };
         if text.trim().is_empty() {
             return false;
         }
@@ -198,6 +271,7 @@ impl Console {
             source,
             text: text.to_owned(),
             location,
+            fault,
             repeats: 1,
         });
         true
@@ -238,13 +312,12 @@ impl Console {
         if self.clear_on_play {
             self.clear();
         }
-        if let Some((_, text, location)) = self
+        if let Some((_, observed)) = self
             .observed
             .iter_mut()
-            .find(|(slot, ..)| *slot == "script_error")
+            .find(|(slot, _)| *slot == "script_error")
         {
-            text.clear();
-            *location = None;
+            *observed = Observation::default();
         }
     }
 
@@ -321,11 +394,11 @@ impl Console {
             .filter(|(index, entry)| {
                 // Collapse keeps the latest of each identical message.
                 !self.collapse
-                    || !self.entries.iter().skip(index + 1).any(|later| {
-                        later.text == entry.text
-                            && later.level == entry.level
-                            && later.location == entry.location
-                    })
+                    || !self
+                        .entries
+                        .iter()
+                        .skip(index + 1)
+                        .any(|later| later.same_message(entry))
             })
             .map(|(index, _)| index)
             .collect();
@@ -366,11 +439,7 @@ impl Console {
                             let repeats = if self.collapse {
                                 self.entries
                                     .iter()
-                                    .filter(|other| {
-                                        other.text == entry.text
-                                            && other.level == entry.level
-                                            && other.location == entry.location
-                                    })
+                                    .filter(|other| other.same_message(entry))
                                     .map(|other| other.repeats)
                                     .sum()
                             } else {
@@ -443,6 +512,15 @@ impl Console {
                             {
                                 request = Some(Request::OpenSource(location.clone()));
                             }
+                            #[cfg(target_os = "linux")]
+                            if let Some(fault) = &entry.fault {
+                                let draft =
+                                    crate::ui_kit::button(ui, Text::ConsoleDraftInAgent.plain());
+                                crate::editor_theme::paint_focus_ring(ui, &draft);
+                                if draft.clicked() {
+                                    request = Some(Request::DraftInAgent(fault.as_ref().clone()));
+                                }
+                            }
                         });
                     }
                     ui.add(
@@ -513,6 +591,7 @@ mod tests {
                 line: 12,
                 asset: None,
             }),
+            fault: None,
             repeats: 1,
         });
         let ctx = egui::Context::default();
@@ -565,8 +644,69 @@ mod tests {
             Some(Request::OpenSource(location)) => {
                 assert_eq!((location.path.as_str(), location.line), ("mover", 12));
             }
-            None => panic!("double-click must request the script location"),
+            _ => panic!("double-click must request the script location"),
         }
+    }
+
+    #[test]
+    fn identical_script_logs_and_faults_keep_their_own_console_rows() {
+        let mut console = Console::default();
+        let source = ProjectSource {
+            asset_id: "walk".into(),
+            source: "Assets/Walk.lua".into(),
+            accepted_hash: "f".repeat(64),
+        };
+        let message = "attempt to call a nil value";
+        let location = Location {
+            path: source.source.clone(),
+            line: 23,
+            asset: Some((source.asset_id.clone(), source.accepted_hash.clone())),
+        };
+        let origin = ScriptFaultOrigin {
+            document_epoch: 4,
+            scene_id: "basalt",
+            source: &source,
+            line: location.line,
+        };
+        let ordinary = Entry {
+            level: Level::Error,
+            source: "Script",
+            text: message.into(),
+            location: Some(location.clone()),
+            fault: None,
+            repeats: 1,
+        };
+        let observe_fault = |console: &mut Console, origin| {
+            console.observe_at(
+                "script_error",
+                "Script",
+                Level::Error,
+                message,
+                Some(location.clone()),
+                Some(origin),
+            )
+        };
+        console.push_entry(ordinary.clone());
+        assert!(observe_fault(&mut console, origin));
+        assert!(!observe_fault(&mut console, origin));
+        console.push_entry(ordinary);
+        assert!(observe_fault(
+            &mut console,
+            ScriptFaultOrigin {
+                document_epoch: 5,
+                ..origin
+            }
+        ));
+
+        let rows: Vec<_> = console.entries().collect();
+        assert_eq!(rows.len(), 4);
+        assert!(rows[0].fault.is_none() && rows[2].fault.is_none());
+        let captured = rows[1].fault.as_deref().unwrap();
+        assert!(captured.origin() == origin);
+        assert_eq!(captured.message, message);
+        assert_eq!(rows[3].fault.as_deref().unwrap().document_epoch, 5);
+        assert!(!rows[1].same_message(rows[2]));
+        assert!(!rows[1].same_message(rows[3]));
     }
 
     #[test]

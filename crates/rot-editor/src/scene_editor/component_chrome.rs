@@ -581,6 +581,7 @@ impl ComponentWorkspace {
                 location: log.location.as_ref().map(|(source, line)| {
                     self.console_location(source, *line, self.runtime.project_script_source(source))
                 }),
+                fault: None,
                 repeats: 1,
             });
         }
@@ -589,13 +590,27 @@ impl ComponentWorkspace {
             .as_ref()
             .and_then(|draft| draft.error.as_deref());
         let diagnostic = self.runtime.diagnostic.as_ref();
+        let project_source = self.runtime.project_error_source();
         let location = diagnostic.and_then(|error| {
-            Some(self.console_location(
-                error.source_id.as_deref()?,
-                error.line?,
-                self.runtime.project_error_source(),
-            ))
+            Some(self.console_location(error.source_id.as_deref()?, error.line?, project_source))
         });
+        #[cfg(target_os = "linux")]
+        let fault = diagnostic
+            .zip(project_source)
+            .filter(|_| self.prefab_stage.is_none())
+            .and_then(|(diagnostic, source)| {
+                script_fault_origin(
+                    self.document_epoch,
+                    self.session.scene().id.as_str(),
+                    self.runtime
+                        .authored_fault_frame()
+                        .map(|frame| frame.scene.id.as_str()),
+                    diagnostic,
+                    source,
+                )
+            });
+        #[cfg(not(target_os = "linux"))]
+        let fault = None;
         let mut message =
             std::borrow::Cow::Borrowed(diagnostic.map_or("", |error| error.message.as_str()));
         if let Some((source, location)) =
@@ -620,6 +635,7 @@ impl ComponentWorkspace {
             Level::Error,
             &message,
             location,
+            fault,
         );
         let prefab_error = self
             .prefab_feedback
@@ -839,6 +855,28 @@ impl ComponentWorkspace {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn script_fault_origin<'a>(
+    document_epoch: u64,
+    scene_id: &'a str,
+    runtime_scene: Option<&str>,
+    diagnostic: &rot_behavior::Diagnostic,
+    source: &'a crate::scene_editor::script_assets::ProjectSource,
+) -> Option<crate::console::ScriptFaultOrigin<'a>> {
+    if runtime_scene != Some(scene_id)
+        || diagnostic.code != rot_behavior::DiagnosticCode::Runtime
+        || diagnostic.source_hash.as_deref() != Some(source.accepted_hash.as_str())
+    {
+        return None;
+    }
+    Some(crate::console::ScriptFaultOrigin {
+        document_epoch,
+        scene_id,
+        source,
+        line: diagnostic.line?,
+    })
+}
+
 pub(super) fn viewport_tool_menu(
     ui: &mut egui::Ui,
     workspace: &Workspace,
@@ -912,4 +950,49 @@ pub(super) fn viewport_shortcut(
 fn status_progress(ui: &mut egui::Ui, status: Text) {
     ui.add(egui::Spinner::new().size(ICON));
     ui.add(egui::Label::new(egui::RichText::new(status.plain()).small()).truncate());
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::script_fault_origin;
+    use crate::scene_editor::script_assets::ProjectSource;
+    use rot_behavior::{Diagnostic, DiagnosticCode, Phase};
+
+    #[test]
+    fn console_fault_origin_requires_the_authored_runtime_scene_and_source_digest() {
+        let source = ProjectSource {
+            asset_id: "walk".into(),
+            source: "Assets/Walk.lua".into(),
+            accepted_hash: "a".repeat(64),
+        };
+        let fault = Diagnostic {
+            code: DiagnosticCode::Runtime,
+            source_id: Some("lua-walk".into()),
+            source_hash: Some(source.accepted_hash.as_str().into()),
+            binding_id: None,
+            object_id: Some("wayfarer".into()),
+            phase: Phase::Update,
+            message: "attempt to call a nil value".into(),
+            line: Some(23),
+        };
+
+        let origin = script_fault_origin(11, "basalt", Some("basalt"), &fault, &source).unwrap();
+        assert_eq!(
+            (origin.document_epoch, origin.scene_id, origin.line),
+            (11, "basalt", 23)
+        );
+        assert_eq!(origin.source, &source);
+        assert!(script_fault_origin(11, "basalt", Some("terrace"), &fault, &source).is_none());
+        assert!(script_fault_origin(11, "basalt", None, &fault, &source).is_none());
+
+        let mut other_fault = fault.clone();
+        other_fault.source_hash = Some("b".repeat(64).into_boxed_str());
+        assert!(script_fault_origin(11, "basalt", Some("basalt"), &other_fault, &source).is_none());
+        other_fault = fault.clone();
+        other_fault.line = None;
+        assert!(script_fault_origin(11, "basalt", Some("basalt"), &other_fault, &source).is_none());
+        other_fault = fault;
+        other_fault.code = DiagnosticCode::Compile;
+        assert!(script_fault_origin(11, "basalt", Some("basalt"), &other_fault, &source).is_none());
+    }
 }
