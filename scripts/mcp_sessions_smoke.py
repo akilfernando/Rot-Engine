@@ -393,7 +393,8 @@ def exercise_scene_open(editor, client):
     os.replace(parked, target)
     editor.click(open_request)
     editor.wait_for(f"{target.name} changed. Refresh Project Scenes and choose it again.")
-    editor.click("Close")
+    editor.wait_for("Close")
+    editor.key("Escape")
     wait_for_review_end()
     verify_source(clean)
 
