@@ -977,7 +977,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if name == "asset_entry_inspect" {
         return exact_keys(args, &["asset_id"], &["kind"])
-            && args.get("kind").is_none_or(|kind| kind == "material")
+            && args
+                .get("kind")
+                .is_none_or(|kind| kind == "material" || kind == "model")
             && args["asset_id"]
                 .as_str()
                 .is_some_and(|id| rot_scene::validate_id(id).is_ok());
@@ -1679,8 +1681,8 @@ fn tools() -> Value {
         "name":"asset_entry_inspect",
         "inputSchema":object_schema(json!({
             "asset_id":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$",
-                "description":"Exact registered ID from the assets, prefabs or materials page of asset_inspect."},
-            "kind":{"const":"material","description":"Select the material namespace when another asset kind may share this ID."}
+                "description":"Exact registered ID from asset_inspect."},
+            "kind":{"type":"string","enum":["material","model"],"description":"Select the model namespace for an imported model or the material namespace for a registered material."}
         }), vec!["asset_id"]),
         "annotations":{"readOnlyHint":true,"openWorldHint":false}
     }));
@@ -2711,6 +2713,10 @@ mod tests {
             description["result"]["inputSchema"]["required"],
             json!(["asset_id"])
         );
+        assert_eq!(
+            description["result"]["inputSchema"]["properties"]["kind"]["enum"],
+            json!(["material", "model"])
+        );
         let call = |arguments| json!({"action":"call","name":tool,"arguments":arguments});
         for arguments in [
             json!({}),
@@ -2730,9 +2736,16 @@ mod tests {
         let material = json!({"asset_id":"material-red","kind":"material"});
         let reply = tool_catalog::handle(&mut server, &call(material.clone()), &mut bridge);
         assert_eq!(reply["ok"], true);
+        let model = json!({"asset_id":"lod-rock","kind":"model"});
+        let reply = tool_catalog::handle(&mut server, &call(model.clone()), &mut bridge);
+        assert_eq!(reply["ok"], true);
         assert_eq!(
             calls,
-            vec![(tool.to_owned(), id), (tool.to_owned(), material)]
+            vec![
+                (tool.to_owned(), id),
+                (tool.to_owned(), material),
+                (tool.to_owned(), model)
+            ]
         );
     }
 
