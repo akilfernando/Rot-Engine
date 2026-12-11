@@ -372,6 +372,17 @@ Codex created and attached the same kind of starter from a plain prompt.
 [Windows Lua starter](https://github.com/akilfernando/Rot-Engine/pull/203) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48839856478/artifacts/16555004302)
 
+Hosted Windows used Allow Once to create GroundSpin in Button Counter,
+read its exact authored graph and attach it to Ground. The worker
+confirmed the graph digest and accepted compiled Lua. The Play capture
+shows 41.25 degrees of Y rotation at tick 55. Native Undo removed the
+attachment and kept the new graph and its sidecar. All original bytes
+matched. Both hosted checks passed with SwiftShader, the stock adapter
+and a private provider fixture. Signed-in Linux Codex also created
+and attached a graph from a plain request.
+[Windows Visual Script starter](https://github.com/akilfernando/Rot-Engine/pull/204) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48848981541/artifacts/16560287387)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the

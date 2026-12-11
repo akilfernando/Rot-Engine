@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-11. Plan reviewed against code on 2026-11-27.
+Updated 2026-12-12. Plan reviewed against code on 2026-11-27.
 [Checks through 2026-12-03](archive/STATUS-2026-12-03.md),
 [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
@@ -32,7 +32,7 @@ Linux and Windows with selection, model choice, Game captures, shared Undo, scen
 Linux also runs Claude Code, works in prefabs, attaches assets and saves chats.
 Approved apps start Play, read Profiler frames and reverb, and capture
 stopped or paused Game and Canvas menus.
-Both platforms create Lua starters and review Lua or Visual Script in AI Connection.
+Both platforms create Lua and Visual Script starters and review source in AI Connection.
 Apps list saved scenes and Build order and read asset, prefab or material IDs.
 Linux and Windows AI Connection reviews scene opens, new scenes and reveals.
 Apps check and request Build on both. Linux apps also request New Project.
