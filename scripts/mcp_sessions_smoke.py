@@ -1,8 +1,9 @@
-"""Exercise independent approvals and creator handoffs through real editor and rot-mcp processes."""
+"""Exercise approvals, handoffs and guarded writes through real editor and rot-mcp processes."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import csv
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,8 @@ SOUTH = "South Layout Assistant"
 DECLINED = "Declined Layout Assistant"
 PROGRESS_ID = "platformer-progress-lua"
 PROGRESS_SOURCE = "Assets/Scripts/progress.lua"
+COUNTER_ID = "asset-b7c3e1a95d2f4a6c8e0b1d3f"
+COUNTER_SOURCE = "Assets/Counter.vscript"
 
 
 class WindowsEditor(Editor):
@@ -262,6 +265,78 @@ def exercise_asset_handoff(editor, client):
     editor.shot("approved-asset-handoff")
 
 
+def exercise_visual_script_write(editor, client):
+    approval(editor, client, "Allow Once")
+    graph = editor.scene.parent / COUNTER_SOURCE
+    sidecar = graph.with_suffix(".vscript.rotmeta")
+    original = graph.read_bytes()
+    preserved = {path: path.read_bytes() for path in (editor.scene, sidecar)}
+    assert json.loads(preserved[sidecar])["id"] == COUNTER_ID
+
+    def inspect():
+        reply = call_extra(client, "visual_script_source_inspect", {"asset_id": COUNTER_ID})
+        if reply.get("error", {}).get("code") == "assets_unavailable":
+            return None
+        result = success(reply)
+        assert result["asset_id"] == COUNTER_ID and result["next_offset"] is None, result
+        return result
+
+    before = wait_until(inspect, seconds=25)
+    original_digest = sha256(original).hexdigest()
+    assert before["text"].encode("utf-8") == original, before
+    assert before["source_digest"] == original_digest, before
+    threshold = b'"right": 3'
+    assert original.count(threshold) == 1
+    start = original.index(threshold) + len(threshold) - 1
+    expected = original[:start] + b"4" + original[start + 1:]
+    expected_digest = sha256(expected).hexdigest()
+
+    def replace(state, digest, digit):
+        return call_extra(client, "visual_script_source_replace", {
+            "asset_id": COUNTER_ID, "expected_asset_revision": state["asset_revision"],
+            "expected_source_digest": digest, "start": start, "end": start + 1,
+            "text": digit, **guards(state),
+        })
+
+    written = success(replace(before, original_digest, "4"))
+    assert written["asset_id"] == COUNTER_ID and written["source_digest"] == expected_digest, written
+    assert guards(written) == guards(before), written
+    assert graph.read_bytes() == expected
+    assert {path: path.read_bytes() for path in preserved} == preserved
+
+    accepted = wait_until(inspect, seconds=25)
+    assert accepted["asset_revision"] == written["asset_revision"], accepted
+    assert accepted["source_digest"] == expected_digest, accepted
+    assert accepted["text"].encode("utf-8") == expected, accepted
+    assert guards(accepted) == guards(before), accepted
+    expect_error(replace(accepted, original_digest, "5"), "source_changed")
+    after_refusal = wait_until(inspect, seconds=25)
+    assert after_refusal["source_digest"] == expected_digest, after_refusal
+    assert after_refusal["text"].encode("utf-8") == expected, after_refusal
+    assert guards(after_refusal) == guards(before), after_refusal
+    assert graph.read_bytes() == expected
+    assert {path: path.read_bytes() for path in preserved} == preserved
+
+    connection_panel(editor)
+    offer = success(call_extra(client, "asset_reveal_request", {
+        "asset_id": COUNTER_ID, "expected_asset_revision": after_refusal["asset_revision"],
+        **guards(after_refusal),
+    }))
+    assert offer["status"] == "awaiting_creator" and offer["asset_id"] == COUNTER_ID, offer
+    assert offer["source"] == COUNTER_SOURCE and guards(offer) == guards(before), offer
+    editor.wait_for("Show in Assets")
+    editor.click("Show in Assets")
+    wait_until(lambda: "Recent Activity" not in editor.labels())
+    editor.wait_for(COUNTER_SOURCE)
+    editor.wait_for("Edit Visual Script…")
+    editor.click("Edit Visual Script…")
+    editor.wait_for("Add Variable")
+    editor.shot("accepted-counter-graph")
+    assert graph.read_bytes() == expected
+    assert {path: path.read_bytes() for path in preserved} == preserved
+    print("Exact Visual Script replacement, native graph open, and stale digest refusal passed.", flush=True)
+
+
 def measure(pair, original):
     samples = []
     for index in range(210):
@@ -405,27 +480,41 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("--isolated-display", action="store_true",
                         help="Linux private compositor already selected by the caller")
-    parser.add_argument("--measure", action="store_true",
-                        help="measure the Linux reference budget with release executables")
+    scenario = parser.add_mutually_exclusive_group()
+    scenario.add_argument("--measure", action="store_true",
+                          help="measure the Linux reference budget with release executables")
+    scenario.add_argument("--visual-script-write", action="store_true",
+                          help="exercise an exact guarded replacement in Button Counter")
     args = parser.parse_args()
     if args.measure and (os.name == "nt" or not args.isolated_display):
         parser.error("latency measurement requires a private Linux compositor")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    fixture = out / "Canopy Session"
-    shutil.copytree(ROOT / "examples" / "rot-platformer", fixture,
+    if args.visual_script_write:
+        sample = ROOT / "examples" / "content" / "button-counter"
+        fixture = out / "Button Counter"
+        scene = fixture / "counter.scene.json"
+        names = ("Counter Script Assistant",)
+    else:
+        sample = ROOT / "examples" / "rot-platformer"
+        fixture = out / "Canopy Session"
+        scene = fixture / "level-1.scene.json"
+        names = (NORTH, SOUTH, DECLINED)
+    shutil.copytree(sample, fixture,
                     ignore=shutil.ignore_patterns(".rot-cache", ".rot"))
     with ExitStack() as stack:
         env = windows_profile(stack) if os.name == "nt" else {}
         driver = WindowsEditor if os.name == "nt" else Editor
-        editor = stack.enter_context(driver(args.editor, out / "Editor",
-                                            fixture / "level-1.scene.json", in_place=True,
+        editor = stack.enter_context(driver(args.editor, out / "Editor", scene, in_place=True,
                                             env=env, foreground=args.isolated_display, lease=220))
         editor.wait_for("File", 85)
         clients = [launch_client(stack, args.adapter.resolve(strict=True), editor, env, name)
-                   for name in (NORTH, SOUTH, DECLINED)]
+                   for name in names]
         try:
-            exercise(editor, *clients, args.measure, out)
+            if args.visual_script_write:
+                exercise_visual_script_write(editor, clients[0])
+            else:
+                exercise(editor, *clients, args.measure, out)
         except BaseException:
             editor.dump_labels("failure")
             editor.shot("failure")

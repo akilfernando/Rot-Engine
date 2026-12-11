@@ -950,7 +950,6 @@ fn publish_visual_script(
     job: &VisualScriptWrite,
     active: impl Fn() -> bool,
 ) -> Result<String, (String, String)> {
-    use rot_assets::visual_script::{replace_catalog_visual_script, source_digest, SOURCE_CHANGED};
     if !store.matches_identity(&job.catalog)
         || store.asset_info(&job.id).is_none_or(|info| {
             info.kind != rot_assets::AssetKind::Script || info.source != job.source
@@ -961,16 +960,31 @@ fn publish_visual_script(
             "Inspect the active Visual Script again.".into(),
         ));
     }
-    replace_catalog_visual_script(store, &job.source, &job.expected_digest, &job.text, active)
-        .map_err(|error| {
-            let code = match error.0.as_str() {
-                SOURCE_CHANGED => "source_changed",
-                "asset catalog changed on disk; reopen before retrying" => "stale_asset_revision",
-                _ => "source_write_failed",
-            };
-            (code.into(), error.0.chars().take(1024).collect())
-        })?;
-    Ok(source_digest(&job.text))
+    #[cfg(windows)]
+    crate::platform::guarded_visual_script::publish(
+        store,
+        &job.source,
+        &job.expected_digest,
+        &job.text,
+        active,
+    )?;
+    #[cfg(not(windows))]
+    {
+        use rot_assets::visual_script::{replace_catalog_visual_script, SOURCE_CHANGED};
+
+        replace_catalog_visual_script(store, &job.source, &job.expected_digest, &job.text, active)
+            .map_err(|error| {
+                let code = match error.0.as_str() {
+                    SOURCE_CHANGED => "source_changed",
+                    "asset catalog changed on disk; reopen before retrying" => {
+                        "stale_asset_revision"
+                    }
+                    _ => "source_write_failed",
+                };
+                (code.into(), error.0.chars().take(1024).collect())
+            })?;
+    }
+    Ok(rot_assets::visual_script::source_digest(&job.text))
 }
 
 fn finish_asset_write(
