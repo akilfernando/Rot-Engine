@@ -503,6 +503,7 @@ impl ComponentWorkspace {
                                 .as_ref()
                                 .ok()
                                 .map(|project| (project, self.path.as_path())),
+                            &self.input_action_map,
                         ),
                         RUNTIME_GENERATION,
                         blocked

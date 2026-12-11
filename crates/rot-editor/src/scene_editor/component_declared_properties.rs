@@ -347,8 +347,12 @@ pub(in crate::scene_editor) struct Edits {
     pub(in crate::scene_editor) sound: Option<String>,
 }
 
+/// The declared fields of the Script component `component`, in the order
+/// and groups the script's layout gives them, then any saved values the
+/// script no longer reads.
 pub(in crate::scene_editor) fn controls(
     ui: &mut egui::Ui,
+    component: &str,
     declared: Option<&ScriptProperties>,
     properties: &mut BTreeMap<String, PropertyValue>,
     references: &References<'_>,
@@ -362,24 +366,44 @@ pub(in crate::scene_editor) fn controls(
     ui.add_enabled_ui(allow_edits, |ui| {
         if let Some(declared) = declared {
             let fields = &declared.fields;
-            for (name, default) in fields {
-                let hint = declared.hint(name);
-                // A saved number outside the range shows clamped; the
-                // file keeps it until the creator edits the field.
-                let value = fitted_property(properties.get(name), default, hint)
-                    .map_or_else(|| default.clone(), std::borrow::Cow::into_owned);
-                let mut edited = value.clone();
-                ui.push_id(("declared-property", name), |ui| {
-                    field(ui, name, &mut edited, hint, references, &mut edits);
-                });
-                if edited != value {
-                    if &edited == default {
-                        properties.remove(name);
-                    } else {
-                        properties.insert(name.clone(), edited);
+            if let Some(warning) = &declared.layout_warning {
+                ui_kit::status_warning(ui, warning).on_hover_text(warning);
+            }
+            let rows = declared.rows();
+            let mut rows = rows.as_slice();
+            while let Some(&(field, row)) = rows.first() {
+                let group = row.and_then(|row| row.group);
+                let (Some(group), Some(layout)) = (group, declared.layout.as_ref()) else {
+                    rows = &rows[1..];
+                    if row.is_none_or(|row| declared.shown(row, properties)) {
+                        declared_row(ui, declared, field, row, properties, references, &mut edits);
                     }
-                    edits.changed = true;
+                    continue;
+                };
+                // A heading owns the rows up to the next heading.
+                let owned = rows
+                    .iter()
+                    .take_while(|(_, row)| row.is_some_and(|row| row.group == Some(group)))
+                    .count();
+                let (members, rest) = rows.split_at(owned);
+                rows = rest;
+                // The group's condition is each member's condition.
+                if row.is_some_and(|row| !declared.shown(row, properties)) {
+                    continue;
                 }
+                let heading = &layout.groups[group];
+                egui::CollapsingHeader::new(egui::RichText::new(&heading.heading).strong())
+                    .id_salt(("script-layout-group", component, &heading.heading))
+                    .default_open(heading.open)
+                    .show(ui, |ui| {
+                        for &(field, row) in members {
+                            if row.is_none_or(|row| declared.shown(row, properties)) {
+                                declared_row(
+                                    ui, declared, field, row, properties, references, &mut edits,
+                                );
+                            }
+                        }
+                    });
             }
             let unused: Vec<_> = properties
                 .iter()
@@ -432,6 +456,40 @@ pub(in crate::scene_editor) fn controls(
         component_field::note(ui, Text::ScriptPropertyValue);
     }
     edits
+}
+
+/// One declared field, with its layout tip as the label's hover text. Only
+/// a value the creator changed is written.
+fn declared_row(
+    ui: &mut egui::Ui,
+    declared: &ScriptProperties,
+    field_index: usize,
+    row: Option<&rot_behavior::LayoutRow>,
+    properties: &mut BTreeMap<String, PropertyValue>,
+    references: &References<'_>,
+    edits: &mut Edits,
+) {
+    let (name, default) = &declared.fields[field_index];
+    let hint = declared.hint(name);
+    // A saved number outside the range shows clamped; the file keeps it
+    // until the creator edits the field.
+    let value = fitted_property(properties.get(name), default, hint)
+        .map_or_else(|| default.clone(), std::borrow::Cow::into_owned);
+    let mut edited = value.clone();
+    let tip = row.and_then(|row| row.tip.as_deref());
+    ui.push_id(("declared-property", name), |ui| {
+        ui_kit::with_row_tip(ui, tip, |ui| {
+            field(ui, name, &mut edited, hint, references, edits);
+        });
+    });
+    if edited != value {
+        if &edited == default {
+            properties.remove(name);
+        } else {
+            properties.insert(name.clone(), edited);
+        }
+        edits.changed = true;
+    }
 }
 
 fn unused_value(value: &PropertyValue) -> String {

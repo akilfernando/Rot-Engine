@@ -27,6 +27,7 @@ mod project_start;
 mod reflection_tools;
 mod runtime_tools;
 mod sorting_layer_tools;
+mod timeline_file_tools;
 mod timeline_tools;
 mod tool_catalog;
 mod view_tools;
@@ -753,6 +754,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if animation_clip_tools::supported(name) {
         return animation_clip_tools::valid(name, arguments);
+    }
+    if timeline_file_tools::supported(name) {
+        return timeline_file_tools::valid(name, arguments);
     }
     if music_tools::supported(name) {
         return music_tools::valid(name, arguments);
@@ -1694,6 +1698,7 @@ fn tools() -> Value {
     tools.extend(player_view_tools::list());
     tools.extend(localization_tools::list());
     tools.extend(animation_clip_tools::list());
+    tools.extend(timeline_file_tools::list());
     tools.extend(sorting_layer_tools::list());
     tools.extend(game_variable_tools::list());
     tools.extend(animation_tools::list());
@@ -3740,6 +3745,9 @@ mod tests {
                 "project_animation_clip_inspect",
                 "project_animation_clip_create",
                 "project_animation_clip_edit",
+                "project_timeline_inspect",
+                "project_timeline_create",
+                "project_timeline_edit",
                 "project_sorting_layers_set",
                 "project_game_variables_set",
                 "scene_animation_set",

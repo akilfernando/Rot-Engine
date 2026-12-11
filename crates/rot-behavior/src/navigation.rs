@@ -1,8 +1,9 @@
 //! Walkable-ground grid, grid pathfinding and the state of Nav Agents.
 //!
-//! One walkable layer: the highest fixed surface under each cell. The grid is
-//! baked from physics when an agent first asks for a path and again after
-//! physics is rebuilt.
+//! Each cell's ground is the highest fixed surface over it, and, where
+//! colliders overlap, every lower surface with headroom above it (see
+//! [`spans`]). The grid is baked from physics when an agent first asks for a
+//! path and again after physics is rebuilt.
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 use std::f64::consts::{PI, TAU};
@@ -29,6 +30,9 @@ mod query;
 
 #[path = "navigation_areas.rs"]
 mod areas;
+
+#[path = "navigation_spans.rs"]
+mod spans;
 pub(crate) use areas::{
     apply_commands as apply_area_commands, area_boxes, obstacle_owners, AreaCommand, AreaStates,
     NavAreaSlot,
@@ -37,9 +41,11 @@ use areas::{AreaBox, AreaCache, REPLAN_PER_TICK};
 #[cfg(test)]
 pub(crate) use query::{path_of as query_path_of, PathStatus};
 pub(crate) use query::{path_on, NavPath, NavQueries, Skipped as QuerySkipped, MAX_NEAREST};
+pub(crate) use spans::{Column, HEADROOM};
+use spans::{Node, NONE};
 
 type Cell = (usize, usize);
-type SearchPath = (Vec<Cell>, Vec<Option<usize>>);
+type SearchPath = (Vec<Node>, Vec<Option<usize>>);
 
 /// Cell size wanted; a large level grows it to stay within [`MAX_CELLS`].
 pub(crate) const CELL: f64 = 0.2;
@@ -85,11 +91,17 @@ pub(crate) struct NavGrid {
     cell: f64,
     width: usize,
     depth: usize,
-    /// Ground height per cell; NaN where an agent cannot stand.
+    /// Ground height per node: each cell's top span, then the lower spans;
+    /// NaN where an agent cannot stand.
     heights: Vec<f32>,
+    /// The next lower span below each node, or [`NONE`]; empty when no
+    /// cell has a lower span.
+    below: Vec<u32>,
+    /// The cell index of each lower span, in node order.
+    columns: Vec<u32>,
     /// Largest height change between connected neighbours, per unit of travel.
     climb: f64,
-    /// Which connected stretch of ground a cell belongs to; 0 for none.
+    /// Which connected stretch of ground a node belongs to; 0 for none.
     regions: Vec<u32>,
     links: Option<Box<GridLinks>>,
     /// Heights as baked, before Navigation Areas; `None` until areas apply.
@@ -114,8 +126,31 @@ impl NavGrid {
         bounds: ([f64; 3], [f64; 3]),
         ground: &Ground<'_>,
     ) -> Self {
-        Self::bake_until(key, radius, max_slope_degrees, bounds, ground, None)
+        Self::bake_until(key, radius, max_slope_degrees, bounds, ground, None, None)
             .expect("a bake without a cancel flag runs to the end")
+    }
+
+    /// [`Self::bake`], also finding ground below other ground where
+    /// `column` says solids overlap.
+    #[cfg(test)]
+    pub(crate) fn bake_layered(
+        key: GridKey,
+        radius: f64,
+        max_slope_degrees: f64,
+        bounds: ([f64; 3], [f64; 3]),
+        ground: &Ground<'_>,
+        column: &Column<'_>,
+    ) -> Self {
+        Self::bake_until(
+            key,
+            radius,
+            max_slope_degrees,
+            bounds,
+            ground,
+            Some(column),
+            None,
+        )
+        .expect("a bake without a cancel flag runs to the end")
     }
 
     /// The grid for one agent over every fixed collider physics holds, minus
@@ -128,25 +163,52 @@ impl NavGrid {
         cancel: Option<&AtomicBool>,
     ) -> Option<Self> {
         let bounds = physics.nav_bounds(skip)?;
+        let column = Column {
+            footprints: physics.nav_footprints(skip),
+            solids: &|x, top, z, solids| physics.nav_column(skip, x, top, z, solids),
+        };
         Self::bake_until(
             GridKey::new(agent),
             f64::from(agent.radius),
             f64::from(agent.max_slope_degrees),
             bounds,
             &|x, top, z| physics.nav_ground(skip, x, top, z),
+            Some(&column),
             cancel,
         )
     }
 
-    /// Sample the highest ground over `min..max` (X and Z) once per cell, then
-    /// keep the cells with level ground all around them out to the radius,
-    /// checking `cancel` once per row of cells.
+    /// The single-ray bake: the highest ground only, as before lower spans
+    /// existed. Kept to show the layered bake gives the same top heights.
+    #[cfg(test)]
+    pub(crate) fn bake_from_single_ray(
+        physics: &PhysicsState,
+        skip: &[bool],
+        agent: &NavAgent,
+    ) -> Option<Self> {
+        let bounds = physics.nav_bounds(skip)?;
+        Self::bake_until(
+            GridKey::new(agent),
+            f64::from(agent.radius),
+            f64::from(agent.max_slope_degrees),
+            bounds,
+            &|x, top, z| physics.nav_ground(skip, x, top, z),
+            None,
+            None,
+        )
+    }
+
+    /// Sample the highest ground over `min..max` (X and Z) once per cell,
+    /// and every lower surface in the columns `column` marks, then keep the
+    /// spans with level ground all around them out to the radius, checking
+    /// `cancel` once per row of cells.
     fn bake_until(
         key: GridKey,
         radius: f64,
         max_slope_degrees: f64,
         (min, max): ([f64; 3], [f64; 3]),
         ground: &Ground<'_>,
+        column: Option<&Column<'_>>,
         cancel: Option<&AtomicBool>,
     ) -> Option<Self> {
         let extent = [(max[0] - min[0]).max(CELL), (max[2] - min[2]).max(CELL)];
@@ -158,6 +220,11 @@ impl NavGrid {
         let slope = max_slope_degrees.to_radians().tan();
         let mut raw = vec![f32::NAN; width * depth];
         let mut steep = vec![false; width * depth];
+        let covered = column.and_then(|column| column.covered(min, cell, width, depth));
+        // Each lower span's cell, height and steepness, by cell, then from
+        // highest to lowest.
+        let mut lowers: Vec<(u32, f32, bool)> = Vec::new();
+        let mut solids = Vec::new();
         for z in 0..depth {
             if cancel.is_some_and(|cancel| cancel.load(Relaxed)) {
                 return None;
@@ -165,9 +232,20 @@ impl NavGrid {
             for x in 0..width {
                 let px = min[0] + (x as f64 + 0.5) * cell;
                 let pz = min[2] + (z as f64 + 0.5) * cell;
-                if let Some((y, normal_y)) = ground(px, top, pz) {
-                    raw[z * width + x] = y as f32;
-                    steep[z * width + x] = normal_y < flat;
+                let index = z * width + x;
+                let Some((y, normal_y)) = ground(px, top, pz) else {
+                    continue;
+                };
+                raw[index] = y as f32;
+                steep[index] = normal_y < flat;
+                if let (Some(column), Some(covered)) = (column, &covered) {
+                    if covered[index] >= 2 {
+                        solids.clear();
+                        (column.solids)(px, top, pz, &mut solids);
+                        spans::lower_spans(y, &mut solids, |height, normal_y| {
+                            lowers.push((index as u32, height as f32, normal_y < flat));
+                        });
+                    }
                 }
             }
         }
@@ -179,26 +257,48 @@ impl NavGrid {
             .map(|(dx, dz)| (dx, dz, (dx as f64).hypot(dz as f64) * cell))
             .filter(|&(_, _, distance)| distance <= reach)
             .collect();
-        let mut heights = vec![f32::NAN; width * depth];
-        for z in 0..depth {
-            for x in 0..width {
-                let here = raw[z * width + x];
-                if here.is_nan() || steep[z * width + x] {
-                    continue;
-                }
-                let clear = disc.iter().all(|&(dx, dz, distance)| {
-                    let (nx, nz) = (x as i64 + dx, z as i64 + dz);
-                    if nx < 0 || nz < 0 || nx as usize >= width || nz as usize >= depth {
-                        return false;
+        let (mut below, mut columns) = (Vec::new(), Vec::new());
+        let heights = if lowers.is_empty() {
+            let mut heights = vec![f32::NAN; width * depth];
+            for z in 0..depth {
+                for x in 0..width {
+                    let here = raw[z * width + x];
+                    if here.is_nan() || steep[z * width + x] {
+                        continue;
                     }
-                    let there = raw[nz as usize * width + nx as usize];
-                    f64::from((there - here).abs()) <= STEP.max(slope * distance) + 1e-4
-                });
-                if clear {
-                    heights[z * width + x] = here;
+                    let clear = disc.iter().all(|&(dx, dz, distance)| {
+                        let (nx, nz) = (x as i64 + dx, z as i64 + dz);
+                        if nx < 0 || nz < 0 || nx as usize >= width || nz as usize >= depth {
+                            return false;
+                        }
+                        let there = raw[nz as usize * width + nx as usize];
+                        f64::from((there - here).abs()) <= STEP.max(slope * distance) + 1e-4
+                    });
+                    if clear {
+                        heights[z * width + x] = here;
+                    }
                 }
             }
-        }
+            heights
+        } else {
+            // Chain each column's lower spans under its top span, in order.
+            let cells = width * depth;
+            below = vec![NONE; cells + lowers.len()];
+            let mut above: Option<(u32, usize)> = None;
+            for (offset, &(index, height, flagged)) in lowers.iter().enumerate() {
+                let node = cells + offset;
+                match above {
+                    Some((cell, upper)) if cell == index => below[upper] = node as u32,
+                    _ => below[index as usize] = node as u32,
+                }
+                above = Some((index, node));
+                raw.push(height);
+                steep.push(flagged);
+                columns.push(index);
+            }
+            spans::erode(&raw, &steep, &below, &columns, (width, depth), &disc, slope)
+        };
+        let nodes = heights.len();
         let mut grid = Self {
             key,
             min: [min[0], min[2]],
@@ -206,8 +306,10 @@ impl NavGrid {
             width,
             depth,
             heights,
+            below,
+            columns,
             climb: (STEP / cell).max(slope),
-            regions: vec![0; width * depth],
+            regions: vec![0; nodes],
             links: None,
             base: None,
             costs: None,
@@ -228,11 +330,6 @@ impl NavGrid {
         let heights = &self.heights;
         let straight = self.climb * self.cell + 1e-6;
         let diagonal = self.climb * (self.cell * 2.0_f64.sqrt()) + 1e-6;
-        // Whether two cells, the first walkable, can be stepped between.
-        let step = |from: f32, to: usize, limit: f64| {
-            let to = heights[to];
-            !to.is_nan() && (f64::from(from) - f64::from(to)).abs() <= limit
-        };
         let mut regions = vec![0; heights.len()];
         let mut next = 0;
         let mut stack = Vec::new();
@@ -243,14 +340,18 @@ impl NavGrid {
             next += 1;
             regions[start] = next;
             stack.push(start);
-            while let Some(index) = stack.pop() {
-                let here = heights[index];
+            while let Some(node) = stack.pop() {
+                let here = f64::from(heights[node]);
+                let index = self.column_of(node);
                 let (x, z) = (index % width, index / width);
                 let west = (x > 0).then(|| index - 1);
                 let east = (x + 1 < width).then(|| index + 1);
                 let south = (z > 0).then(|| index - width);
                 let north = (z + 1 < depth).then(|| index + width);
-                let open = |side: Option<usize>| side.filter(|&at| step(here, at, straight));
+                // The side cell and the span stepped onto in it.
+                let open = |side: Option<usize>| {
+                    side.and_then(|at| Some((at, self.step_to(here, at, straight)?)))
+                };
                 let sides = [open(west), open(east), open(south), open(north)];
                 let mut visit = |at: usize| {
                     if regions[at] == 0 {
@@ -258,14 +359,13 @@ impl NavGrid {
                         stack.push(at);
                     }
                 };
-                for at in sides.into_iter().flatten() {
+                for (_, at) in sides.into_iter().flatten() {
                     visit(at);
                 }
                 // A diagonal may not cut the corner of a blocked cell.
                 for (across, along) in [(0, 2), (0, 3), (1, 2), (1, 3)] {
-                    if let (Some(a), Some(b)) = (sides[across], sides[along]) {
-                        let corner = a + b - index;
-                        if step(here, corner, diagonal) {
+                    if let (Some((a, _)), Some((b, _))) = (sides[across], sides[along]) {
+                        if let Some(corner) = self.step_to(here, a + b - index, diagonal) {
                             visit(corner);
                         }
                     }
@@ -282,6 +382,7 @@ impl NavGrid {
             .then_some((cx as usize, cz as usize))
     }
 
+    #[cfg(test)]
     fn height_at(&self, (x, z): (usize, usize)) -> Option<f64> {
         let height = self.heights[z * self.width + x];
         (!height.is_nan()).then_some(f64::from(height))
@@ -296,69 +397,72 @@ impl NavGrid {
 
     /// The edges of the ground an agent can stand on: each side a walkable
     /// cell shares with one that is not, or with the end of the grid, as a
-    /// world-space segment at the cell's ground height. Stops at `limit`
+    /// world-space segment at the cell's ground height. A lower span's side
+    /// is open when it steps onto a span of the next cell. Stops at `limit`
     /// segments in `edges` and says whether any were left out.
     pub(crate) fn outline(&self, edges: &mut Vec<[[f64; 3]; 2]>, limit: usize) -> bool {
         /// Lifts the lines clear of the surface they follow.
         const LIFT: f64 = 0.03;
-        let walkable = |x: i64, z: i64| {
-            x >= 0
-                && z >= 0
-                && (x as usize) < self.width
-                && (z as usize) < self.depth
-                && self.height_at((x as usize, z as usize)).is_some()
-        };
-        for z in 0..self.depth {
-            for x in 0..self.width {
-                let Some(height) = self.height_at((x, z)) else {
-                    continue;
-                };
-                let (west, south) = (
-                    self.min[0] + x as f64 * self.cell,
-                    self.min[1] + z as f64 * self.cell,
-                );
-                let (east, north, y) = (west + self.cell, south + self.cell, height + LIFT);
-                let (cx, cz) = (x as i64, z as i64);
-                for (open, from, to) in [
-                    (walkable(cx - 1, cz), [west, y, south], [west, y, north]),
-                    (walkable(cx + 1, cz), [east, y, south], [east, y, north]),
-                    (walkable(cx, cz - 1), [west, y, south], [east, y, south]),
-                    (walkable(cx, cz + 1), [west, y, north], [east, y, north]),
-                ] {
-                    if open {
-                        continue;
-                    }
-                    if edges.len() >= limit {
-                        return true;
-                    }
-                    edges.push([from, to]);
+        let straight = self.climb * self.cell + 1e-6;
+        for node in 0..self.heights.len() {
+            let Some(height) = self.node_height(node) else {
+                continue;
+            };
+            let (x, z) = self.node_cell(node);
+            let walkable = |x: i64, z: i64| {
+                if x < 0 || z < 0 || x as usize >= self.width || z as usize >= self.depth {
+                    return false;
                 }
+                let index = z as usize * self.width + x as usize;
+                if self.layered() {
+                    self.step_to(height, index, straight).is_some()
+                } else {
+                    self.node_height(index).is_some()
+                }
+            };
+            let (west, south) = (
+                self.min[0] + x as f64 * self.cell,
+                self.min[1] + z as f64 * self.cell,
+            );
+            let (east, north, y) = (west + self.cell, south + self.cell, height + LIFT);
+            let (cx, cz) = (x as i64, z as i64);
+            for (open, from, to) in [
+                (walkable(cx - 1, cz), [west, y, south], [west, y, north]),
+                (walkable(cx + 1, cz), [east, y, south], [east, y, north]),
+                (walkable(cx, cz - 1), [west, y, south], [east, y, south]),
+                (walkable(cx, cz + 1), [west, y, north], [east, y, north]),
+            ] {
+                if open {
+                    continue;
+                }
+                if edges.len() >= limit {
+                    return true;
+                }
+                edges.push([from, to]);
             }
         }
         false
     }
 
-    /// Ground height under a point, when an agent can stand there.
+    /// Height of the top ground under a point, when an agent can stand there.
+    #[cfg(test)]
     pub(crate) fn ground(&self, x: f64, z: f64) -> Option<f64> {
         self.height_at(self.cell_of(x, z)?)
     }
 
-    /// The walkable cell at a point, or the closest accepted one within
-    /// [`SNAP`].
-    fn nearest(
-        &self,
-        x: f64,
-        z: f64,
-        accept: impl Fn((usize, usize), f64) -> bool,
-    ) -> Option<(usize, usize)> {
-        let walkable = |cell| self.height_at(cell).filter(|&height| accept(cell, height));
-        if let Some(cell) = self.cell_of(x, z).filter(|&cell| walkable(cell).is_some()) {
-            return Some(cell);
+    /// The node `pick` chooses in the cell at a point, or the closest one it
+    /// chooses within [`SNAP`].
+    fn nearest(&self, x: f64, z: f64, pick: impl Fn(usize) -> Option<Node>) -> Option<Node> {
+        if let Some(node) = self
+            .cell_of(x, z)
+            .and_then(|(cx, cz)| pick(cz * self.width + cx))
+        {
+            return Some(node);
         }
         let reach = (SNAP / self.cell).ceil() as i64;
         let cx = ((x - self.min[0]) / self.cell).floor() as i64;
         let cz = ((z - self.min[1]) / self.cell).floor() as i64;
-        let mut best: Option<((usize, usize), f64)> = None;
+        let mut best: Option<(Node, f64)> = None;
         for dz in -reach..=reach {
             for dx in -reach..=reach {
                 let (nx, nz) = (cx + dx, cz + dz);
@@ -366,45 +470,41 @@ impl NavGrid {
                     continue;
                 }
                 let cell = (nx as usize, nz as usize);
-                if walkable(cell).is_none() {
+                let Some(node) = pick(self.index(cell)) else {
                     continue;
-                }
+                };
                 let [px, pz] = self.center(cell);
                 let distance = (px - x).hypot(pz - z);
                 if distance <= SNAP && best.is_none_or(|(_, nearest)| distance < nearest) {
-                    best = Some((cell, distance));
+                    best = Some((node, distance));
                 }
             }
         }
-        best.map(|(cell, _)| cell)
+        best.map(|(node, _)| node)
     }
 
-    /// Where an agent whose origin is at `position` stands: the cell under
-    /// it, or the closest one whose ground is not above the agent.
-    fn standing_cell(&self, position: [f64; 3]) -> Option<(usize, usize)> {
-        self.nearest(position[0], position[2], |_, height| {
-            height <= position[1] + STEP
+    /// Where an agent whose origin is at `position` stands: the highest span
+    /// under it not above the agent, or the closest such span. On ground
+    /// with lower spans, an agent below all of it takes the span under it
+    /// nearest its height.
+    fn standing_node(&self, position: [f64; 3]) -> Option<Node> {
+        let limit = position[1] + STEP;
+        self.nearest(position[0], position[2], |cell| {
+            self.span_below(cell, limit)
+        })
+        .or_else(|| {
+            let (cx, cz) = self.cell_of(position[0], position[2])?;
+            self.layered()
+                .then(|| self.nearest_span(cz * self.width + cx, position[1], |_| true))?
         })
     }
 
     /// Ground height where an agent at `position` stands.
     pub(crate) fn standing(&self, position: [f64; 3]) -> Option<f64> {
-        self.height_at(self.standing_cell(position)?)
+        self.node_height(self.standing_node(position)?)
     }
 
-    /// Whether an agent can step between two adjacent walkable cells.
-    fn connected(&self, a: (usize, usize), b: (usize, usize)) -> bool {
-        let (Some(from), Some(to)) = (self.height_at(a), self.height_at(b)) else {
-            return false;
-        };
-        let run = self.cell * ((a.0 != b.0) as u8 as f64 + (a.1 != b.1) as u8 as f64).sqrt();
-        (from - to).abs() <= self.climb * run + 1e-6
-    }
-
-    fn neighbours(
-        &self,
-        (x, z): (usize, usize),
-    ) -> impl Iterator<Item = ((usize, usize), f64)> + '_ {
+    fn neighbours(&self, node: Node) -> impl Iterator<Item = (Node, f64)> + '_ {
         const STEPS: [(i64, i64); 8] = [
             (1, 0),
             (-1, 0),
@@ -415,26 +515,33 @@ impl NavGrid {
             (-1, 1),
             (-1, -1),
         ];
+        let (x, z) = self.node_cell(node);
+        let here = self.node_height(node);
+        let straight = self.climb * self.cell + 1e-6;
+        let diagonal = self.climb * (self.cell * 2.0_f64.sqrt()) + 1e-6;
         STEPS.into_iter().filter_map(move |(dx, dz)| {
+            let here = here?;
             let (nx, nz) = (x as i64 + dx, z as i64 + dz);
             if nx < 0 || nz < 0 || nx as usize >= self.width || nz as usize >= self.depth {
                 return None;
             }
-            let next = (nx as usize, nz as usize);
-            if !self.connected((x, z), next) {
-                return None;
-            }
+            let (nx, nz) = (nx as usize, nz as usize);
+            let across = dx != 0 && dz != 0;
+            let next = self.step_to(
+                here,
+                self.index((nx, nz)),
+                if across { diagonal } else { straight },
+            )?;
             // A diagonal may not cut the corner of a blocked cell.
-            if dx != 0
-                && dz != 0
-                && !(self.connected((x, z), (nx as usize, z))
-                    && self.connected((x, z), (x, nz as usize)))
+            if across
+                && !(self.step_to(here, self.index((nx, z)), straight).is_some()
+                    && self.step_to(here, self.index((x, nz)), straight).is_some())
             {
                 return None;
             }
             Some((
                 next,
-                if dx != 0 && dz != 0 {
+                if across {
                     std::f64::consts::SQRT_2
                 } else {
                     1.0
@@ -443,31 +550,34 @@ impl NavGrid {
         })
     }
 
-    /// Whether the straight line between two cells stays on connected ground.
-    fn line_clear(&self, from: (usize, usize), to: (usize, usize)) -> bool {
+    /// Whether the straight line between two nodes stays on connected ground.
+    fn line_clear(&self, from: Node, to: Node) -> bool {
         self.line_walk(from, to, |_| {})
     }
 
-    /// What walking the straight line between two cells costs, in cells,
+    /// What walking the straight line between two nodes costs, in cells,
     /// or `None` when it leaves connected ground: its length times the
-    /// mean cost of the cells it crosses.
-    fn line_cost(&self, from: Cell, to: Cell) -> Option<f64> {
-        let (mut total, mut count) = (f64::from(self.cost_at(self.index(from))), 1.0);
-        self.line_walk(from, to, |cell| {
-            total += f64::from(self.cost_at(self.index(cell)));
+    /// mean cost of the nodes it crosses.
+    fn line_cost(&self, from: Node, to: Node) -> Option<f64> {
+        let (mut total, mut count) = (f64::from(self.cost_at(from)), 1.0);
+        self.line_walk(from, to, |node| {
+            total += f64::from(self.cost_at(node));
             count += 1.0;
         })
         .then(|| {
-            let (dx, dz) = (from.0.abs_diff(to.0) as f64, from.1.abs_diff(to.1) as f64);
+            let (a, b) = (self.node_cell(from), self.node_cell(to));
+            let (dx, dz) = (a.0.abs_diff(b.0) as f64, a.1.abs_diff(b.1) as f64);
             dx.hypot(dz) * total / count
         })
     }
 
-    /// Walk the straight line between two cells, calling `visit` with each
-    /// cell after the first, while it stays on connected ground.
-    fn line_walk(&self, from: Cell, to: Cell, mut visit: impl FnMut(Cell)) -> bool {
-        let [ax, az] = self.center(from);
-        let [bx, bz] = self.center(to);
+    /// Walk the straight line between two nodes, calling `visit` with each
+    /// node after the first, while it stays on connected ground. On ground
+    /// with lower spans it follows the spans it steps onto and must arrive
+    /// on `to` itself.
+    fn line_walk(&self, from: Node, to: Node, mut visit: impl FnMut(Node)) -> bool {
+        let [ax, az] = self.center(self.node_cell(from));
+        let [bx, bz] = self.center(self.node_cell(to));
         let steps = (((bx - ax).hypot(bz - az) / self.cell) * 4.0)
             .ceil()
             .max(1.0) as usize;
@@ -477,73 +587,87 @@ impl NavGrid {
             let Some(cell) = self.cell_of(ax + (bx - ax) * t, az + (bz - az) * t) else {
                 return false;
             };
-            if cell == previous {
+            let last = self.node_cell(previous);
+            if cell == last {
                 continue;
             }
-            let adjacent = cell.0.abs_diff(previous.0) <= 1 && cell.1.abs_diff(previous.1) <= 1;
-            if !adjacent || !self.neighbours(previous).any(|(next, _)| next == cell) {
+            let adjacent = cell.0.abs_diff(last.0) <= 1 && cell.1.abs_diff(last.1) <= 1;
+            let Some((next, _)) = adjacent
+                .then(|| {
+                    self.neighbours(previous)
+                        .find(|&(next, _)| self.node_cell(next) == cell)
+                })
+                .flatten()
+            else {
                 return false;
-            }
-            visit(cell);
-            previous = cell;
+            };
+            visit(next);
+            previous = next;
         }
-        true
+        !self.layered() || previous == to
     }
 
+    /// A top span's node: the cell's index.
     fn index(&self, (x, z): Cell) -> usize {
         z * self.width + x
     }
 
-    fn cell(&self, index: usize) -> Cell {
-        (index % self.width, index / self.width)
-    }
-
-    fn cell_point(&self, cell: Cell) -> [f64; 3] {
-        let [x, z] = self.center(cell);
+    fn cell_point(&self, node: Node) -> [f64; 3] {
+        let [x, z] = self.center(self.node_cell(node));
         [
             x,
-            self.height_at(cell).expect("searched cells are walkable"),
+            self.node_height(node).expect("searched nodes are walkable"),
             z,
         ]
     }
 
-    fn goal_cell(&self, goal: [f64; 3], reachable: impl Fn(u32) -> bool) -> Option<Cell> {
+    /// The node a route to `goal` ends on: in the cell at the goal, the
+    /// highest span at or below a step above it; otherwise the closest
+    /// cell within [`SNAP`] with a span in a region `reachable` accepts,
+    /// taking the highest of its spans at or below that height, or else the
+    /// nearest in height.
+    fn goal_node(&self, goal: [f64; 3], reachable: impl Fn(u32) -> bool) -> Option<Node> {
+        let limit = goal[1] + STEP;
         // A valid ground destination across a gap must be reachable as
         // requested. A point inside a taller wall still snaps beside it.
         if let Some(exact) = self.cell_of(goal[0], goal[2]) {
-            if self
-                .height_at(exact)
-                .is_some_and(|height| height <= goal[1] + STEP)
-            {
-                return reachable(self.regions[self.index(exact)]).then_some(exact);
+            if let Some(node) = self.span_below(self.index(exact), limit) {
+                return reachable(self.regions[node]).then_some(node);
             }
         }
-        self.nearest(goal[0], goal[2], |cell, _| {
-            reachable(self.regions[self.index(cell)])
+        self.nearest(goal[0], goal[2], |cell| {
+            let open = |node: Node| reachable(self.regions[node]);
+            self.spans(cell)
+                .find(|&node| {
+                    self.node_height(node).is_some_and(|height| height <= limit) && open(node)
+                })
+                .or_else(|| self.nearest_span(cell, goal[1], open))
         })
     }
 
     #[cfg(test)]
-    fn search<const LINKED: bool>(&self, from: Cell, to: Cell) -> Option<SearchPath> {
+    fn search<const LINKED: bool>(&self, from: Node, to: Node) -> Option<SearchPath> {
         match self.search_within::<LINKED>(from, to, usize::MAX, &mut 0) {
             Searched::Found(path) => Some(path),
             Searched::Stopped(_) | Searched::Failed => None,
         }
     }
 
-    /// The search, expanding at most `limit` cells and adding the number it
+    /// The search, expanding at most `limit` nodes and adding the number it
     /// expanded to `work`. When it stops at the limit, the route ends at the
-    /// expanded cell estimated nearest the goal.
+    /// expanded node estimated nearest the goal.
     fn search_within<const LINKED: bool>(
         &self,
-        from: Cell,
-        to: Cell,
+        from: Node,
+        to: Node,
         limit: usize,
         work: &mut usize,
     ) -> Searched {
         let floor = self.cost_floor;
-        let estimate = |(x, z): Cell| {
-            let (dx, dz) = (x.abs_diff(to.0) as f64, z.abs_diff(to.1) as f64);
+        let target = self.node_cell(to);
+        let estimate = |node: Node| {
+            let (x, z) = self.node_cell(node);
+            let (dx, dz) = (x.abs_diff(target.0) as f64, z.abs_diff(target.1) as f64);
             let distance = if LINKED {
                 dx.hypot(dz)
             } else {
@@ -564,37 +688,36 @@ impl NavGrid {
             Vec::new()
         };
         let mut open = BinaryHeap::new();
-        cost[self.index(from)] = 0.0;
+        cost[from] = 0.0;
         open.push(Open {
             rank: estimate(from),
-            cell: from,
+            node: from,
         });
-        let trace = |parent: &[usize], incoming: &[Option<usize>], end: Cell| {
-            let mut at = self.index(end);
-            let mut cells = vec![end];
+        let trace = |parent: &[usize], incoming: &[Option<usize>], end: Node| {
+            let mut at = end;
+            let mut nodes = vec![end];
             let mut edges = Vec::new();
             while parent[at] != usize::MAX {
                 if LINKED {
                     edges.push(incoming[at]);
                 }
                 at = parent[at];
-                cells.push(self.cell(at));
+                nodes.push(at);
             }
-            cells.reverse();
+            nodes.reverse();
             edges.reverse();
-            (cells, edges)
+            (nodes, edges)
         };
         let mut expanded = 0;
-        // The expanded cell estimated nearest the goal, for a stopped search.
+        // The expanded node estimated nearest the goal, for a stopped search.
         let mut best = (from, estimate(from));
-        while let Some(Open { rank, cell }) = open.pop() {
-            if cell == to {
+        while let Some(Open { rank, node }) = open.pop() {
+            if node == to {
                 *work += expanded;
                 return Searched::Found(trace(&parent, &incoming, to));
             }
-            let index = self.index(cell);
-            let here = cost[index];
-            if rank > here + estimate(cell) + 1e-9 {
+            let here = cost[node];
+            if rank > here + estimate(node) + 1e-9 {
                 continue;
             }
             if expanded >= limit {
@@ -602,35 +725,34 @@ impl NavGrid {
                 return Searched::Stopped(trace(&parent, &incoming, best.0));
             }
             expanded += 1;
-            let left = estimate(cell);
+            let left = estimate(node);
             if left < best.1 {
-                best = (cell, left);
+                best = (node, left);
             }
-            let mut add = |next, length, edge| {
+            let mut add = |next: Node, length, edge| {
                 let through = here + length;
-                let destination = self.index(next);
-                if through + 1e-9 < cost[destination] {
-                    cost[destination] = through;
-                    parent[destination] = index;
+                if through + 1e-9 < cost[next] {
+                    cost[next] = through;
+                    parent[next] = node;
                     if LINKED {
-                        incoming[destination] = edge;
+                        incoming[next] = edge;
                     }
                     open.push(Open {
                         rank: through + estimate(next),
-                        cell: next,
+                        node: next,
                     });
                 }
             };
-            for (next, length) in self.neighbours(cell) {
+            for (next, length) in self.neighbours(node) {
                 let length = match &self.costs {
                     None => length,
-                    Some(costs) => length * 0.5 * f64::from(costs[index] + costs[self.index(next)]),
+                    Some(costs) => length * 0.5 * f64::from(costs[node] + costs[next]),
                 };
                 add(next, length, None);
             }
             if LINKED {
                 if let Some(links) = &self.links {
-                    for (edge, link) in links.leaving(index) {
+                    for (edge, link) in links.leaving(node) {
                         add(link.to, link.cost, Some(edge));
                     }
                 }
@@ -641,34 +763,34 @@ impl NavGrid {
     }
 
     /// Keep only the corners of a continuous walking part of the route.
-    fn smooth(&self, cells: &[Cell], mut push: impl FnMut([f64; 3])) {
-        // With areas, what the route costs up to each cell: a shortcut may
+    fn smooth(&self, nodes: &[Node], mut push: impl FnMut([f64; 3])) {
+        // With areas, what the route costs up to each node: a shortcut may
         // not cost more than the stretch of route it replaces.
         let spent: Option<Vec<f64>> = self.costs.as_ref().map(|_| {
             let mut total = 0.0;
             std::iter::once(0.0)
-                .chain(cells.windows(2).map(|pair| {
-                    let diagonal = pair[0].0 != pair[1].0 && pair[0].1 != pair[1].1;
+                .chain(nodes.windows(2).map(|pair| {
+                    let (a, b) = (self.node_cell(pair[0]), self.node_cell(pair[1]));
+                    let diagonal = a.0 != b.0 && a.1 != b.1;
                     let length = if diagonal {
                         std::f64::consts::SQRT_2
                     } else {
                         1.0
                     };
-                    let ends =
-                        self.cost_at(self.index(pair[0])) + self.cost_at(self.index(pair[1]));
+                    let ends = self.cost_at(pair[0]) + self.cost_at(pair[1]);
                     total += length * 0.5 * f64::from(ends);
                     total
                 }))
                 .collect()
         });
         let mut anchor = 0;
-        while anchor + 1 < cells.len() {
+        while anchor + 1 < nodes.len() {
             let mut reach = anchor + 1;
-            for candidate in (anchor + 2..cells.len()).rev() {
+            for candidate in (anchor + 2..nodes.len()).rev() {
                 let clear = match &spent {
-                    None => self.line_clear(cells[anchor], cells[candidate]),
+                    None => self.line_clear(nodes[anchor], nodes[candidate]),
                     Some(spent) => self
-                        .line_cost(cells[anchor], cells[candidate])
+                        .line_cost(nodes[anchor], nodes[candidate])
                         .is_some_and(|cost| cost <= spent[candidate] - spent[anchor] + 1e-6),
                 };
                 if clear {
@@ -676,16 +798,16 @@ impl NavGrid {
                     break;
                 }
             }
-            push(self.cell_point(cells[reach]));
+            push(self.cell_point(nodes[reach]));
             anchor = reach;
         }
     }
 
-    fn ground_points(&self, cells: &[Cell], to: Cell, goal: [f64; 3]) -> Vec<[f64; 3]> {
+    fn ground_points(&self, nodes: &[Node], to: Node, goal: [f64; 3]) -> Vec<[f64; 3]> {
         let mut points = Vec::new();
-        self.smooth(cells, |point| points.push(point));
-        if self.cell_of(goal[0], goal[2]) == Some(to) {
-            let end = [goal[0], self.height_at(to).unwrap_or(goal[1]), goal[2]];
+        self.smooth(nodes, |point| points.push(point));
+        if self.cell_of(goal[0], goal[2]) == Some(self.node_cell(to)) {
+            let end = [goal[0], self.node_height(to).unwrap_or(goal[1]), goal[2]];
             match points.last_mut() {
                 Some(last) => *last = end,
                 None => points.push(end),
@@ -697,11 +819,11 @@ impl NavGrid {
     /// The existing walking path without its start.
     #[cfg(test)]
     fn path(&self, start: [f64; 3], goal: [f64; 3]) -> Option<Vec<[f64; 3]>> {
-        let from = self.standing_cell(start)?;
-        let region = self.regions[self.index(from)];
-        let to = self.goal_cell(goal, |target| target == region)?;
-        let (cells, _) = self.search::<false>(from, to)?;
-        Some(self.ground_points(&cells, to, goal))
+        let from = self.standing_node(start)?;
+        let region = self.regions[from];
+        let to = self.goal_node(goal, |target| target == region)?;
+        let (nodes, _) = self.search::<false>(from, to)?;
+        Some(self.ground_points(&nodes, to, goal))
     }
 }
 
@@ -716,7 +838,7 @@ enum Searched {
 
 struct Open {
     rank: f64,
-    cell: (usize, usize),
+    node: Node,
 }
 
 impl PartialEq for Open {
@@ -1386,6 +1508,11 @@ impl NavRuntime {
             };
             let key = GridKey::new(&slot.agent);
             let grid = next.grid(key);
+            // The ground the agent stood on at the start of the tick.
+            let underfoot = from[1] - state.lift;
+            // On ground with lower spans, an agent a headroom or more above
+            // or below is on another floor.
+            let layered = grid.is_some_and(|grid| grid.layered());
             if slot.agent.avoidance && !crossing {
                 // The others near enough to matter this tick.
                 let near = speed * tick.dt * 2.0 + 1e-3;
@@ -1396,6 +1523,7 @@ impl NavRuntime {
                         *owner != slot.owner
                             && (from[0] - theirs[0]).hypot(from[2] - theirs[2])
                                 < own + radius + near
+                            && !(layered && (from[1] - theirs[1]).abs() > HEADROOM)
                     })
                     .map(|&(_, theirs, radius, shares)| (theirs, own + radius, shares))
                     .collect();
@@ -1439,7 +1567,7 @@ impl NavRuntime {
                         point[1],
                         point[2] + push[1] * limit,
                     ];
-                    grid.is_none_or(|grid| grid.ground(pushed[0], pushed[2]).is_some())
+                    grid.is_none_or(|grid| grid.follow(pushed[0], pushed[2], underfoot).is_some())
                         .then_some(pushed)
                 };
                 // Step forward and out of any overlap; but never end deeper
@@ -1475,7 +1603,7 @@ impl NavRuntime {
                     let reach = rx.hypot(rz).max(1e-6);
                     let keep = clear.max(distance) / reach;
                     let point = [theirs[0] + rx * keep, from[1], theirs[2] + rz * keep];
-                    grid.is_none_or(|grid| grid.ground(point[0], point[2]).is_some())
+                    grid.is_none_or(|grid| grid.follow(point[0], point[2], underfoot).is_some())
                         .then_some(point)
                 };
                 at = cleared(at)
@@ -1510,7 +1638,7 @@ impl NavRuntime {
                 state.stalled = 0.0;
             }
             if !crossing {
-                if let Some(ground) = grid.and_then(|grid| grid.ground(at[0], at[2])) {
+                if let Some(ground) = grid.and_then(|grid| grid.follow(at[0], at[2], underfoot)) {
                     at[1] = ground + state.lift;
                 }
             }
@@ -1662,7 +1790,7 @@ mod tests {
         };
         let key = GridKey::new(&NavAgent::default());
         let bounds = ([-5.0, 0.0, -5.0], [5.0, 0.0, 5.0]);
-        let grid = NavGrid::bake_until(key, 0.3, 45.0, bounds, &ground, Some(&cancel));
+        let grid = NavGrid::bake_until(key, 0.3, 45.0, bounds, &ground, None, Some(&cancel));
         assert!(grid.is_none());
         assert_eq!(rows.get(), 50, "one row of a 50 by 50 grid was sampled");
     }

@@ -80,6 +80,7 @@ pub mod sorting_layers;
 pub use component_scene::{JointKind, RigidBodyType, MAX_SKIN_JOINTS};
 pub mod ai_controller;
 pub mod animation_clip;
+pub mod behavior_tree;
 pub mod game_ui;
 pub mod hud;
 pub mod input;
@@ -109,6 +110,7 @@ pub mod timeline;
 pub mod timeline_preview;
 pub mod timeline_property;
 pub mod timeline_record;
+pub mod timeline_sequence;
 pub mod two_bone_ik;
 pub mod vehicle;
 pub mod water;
@@ -128,9 +130,10 @@ pub use material_asset::{
     MaterialSource, MAX_SHADER_PARAMETER_NAME_BYTES, MAX_SHADER_PARAMETER_VALUES,
 };
 pub use material_graph::{
-    MaterialGraph, MaterialGraphError, MaterialNode, MaterialNodeKind, MaterialPort,
-    MaterialTextureChannel, MaterialTextureSlot, MaterialValueType, PublishedMaterialGraph,
-    DEFAULT_FRESNEL_POWER, MAX_MATERIAL_GRAPH_NODES, MAX_MATERIAL_GRAPH_PARAMETERS,
+    MaterialGraph, MaterialGraphError, MaterialInputs, MaterialNode, MaterialNodeKind,
+    MaterialPoint, MaterialPort, MaterialTextureChannel, MaterialTextureSlot, MaterialValue,
+    MaterialValueType, NodeEvaluator, NodeSwatch, PublishedMaterialGraph, DEFAULT_FRESNEL_POWER,
+    MAX_MATERIAL_GRAPH_NODES, MAX_MATERIAL_GRAPH_PARAMETERS,
 };
 pub use material_instance::{
     material_dependents, InstanceOrigin, MaterialDocument, MaterialInstance, MaterialLibrary,

@@ -9,5 +9,25 @@
       "file": "lift.scene.json",
       "scene_id": "lift-dock"
     }
+  },
+  "actions": {
+    "slide_gate": {
+      "label": "Slide Gate",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "space"
+        ]
+      }
+    },
+    "start": {
+      "label": "Start",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "enter"
+        ]
+      }
+    }
   }
 }

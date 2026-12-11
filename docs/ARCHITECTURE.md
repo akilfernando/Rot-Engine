@@ -94,6 +94,12 @@ The editor's Play and the shipped player run the same runtime.
   Nav Agent commands before explicit Lua navigation. The Inspector uses
   `scene_editor/component_ai_controller.rs`. Play Values and component
   inspection read the same committed state IDs from the worker frame.
+- **Behavior Tree:** `rot-scene/src/behavior_tree.rs` validates the tree
+  and names a node by its index path. `rot-behavior/src/behavior_tree.rs`
+  runs inside `AiRuntime` (one Nav Agent command list, staged and committed
+  with the AI Controllers) after scripts, so a blackboard value Lua sets
+  (`lua_behavior_tree.rs`) is read in the same tick. The Inspector card is
+  `scene_editor/component_behavior_tree.rs`.
 - **Networking:** `rot-behavior/src/net.rs` keeps the session state, the
   inbox and the committed outbox; `lua_net.rs` is `host.net` and delivers
   events before `on_update`. The engine opens no socket.
@@ -165,6 +171,13 @@ The editor's Play and the shipped player run the same runtime.
   resolves Button hit targets and focus before the native gameplay latch.
   Button, menu and binding events use the behavior transaction in
   `rot-behavior/src/component_ui.rs` without advancing the simulation clock.
+- **Input Actions** belong to the project: `.rot-project.json` `actions`,
+  read with `Observation::input_actions` (`scene_editor/project_startup.rs`)
+  or `rot_scene::input::read_project_actions` in tests and tools. A saved
+  scene holds none. The page and the `behavior_action*` tools edit the map in
+  `scene_editor/component_input_actions.rs` as one project-file Undo step.
+  `ComponentScene.actions` is only the runtime copy that Play, Play Checks
+  and Build fill from the project map; the cook cache pins it.
 - **Gamepads:** `rot-app/src/gamepad.rs` polls gilrs and routes events
   with `PadRouter` (`rot-scene/src/input/pads.rs`): the first pad feeds
   `GamepadFrame.events` for the existing reads, Canvas navigation and

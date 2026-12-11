@@ -350,7 +350,7 @@ fn a_destination_set_in_on_start_is_followed() {
     assert!((at[0] - 3.9).abs() < 0.01 && at[2] == -5.0, "{at:?}");
 }
 
-fn bench_level() -> ComponentScene {
+pub(crate) fn bench_level() -> ComponentScene {
     let mut scene = base_scene();
     scene.objects.push(box_object(
         "floor",
@@ -841,3 +841,6 @@ mod area_tests;
 
 #[path = "navigation_obstacle_tests.rs"]
 mod obstacle_tests;
+
+#[path = "navigation_layer_tests.rs"]
+mod layer_tests;

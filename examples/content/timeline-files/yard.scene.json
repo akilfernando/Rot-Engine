@@ -1,0 +1,320 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "timeline-files-yard",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Wide Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            5,
+            14
+          ],
+          "rotation": [
+            -0.3,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            -0.6,
+            -0.5,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "intensity": 0.8,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            -0.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            20,
+            1,
+            12
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.46,
+              0.4,
+              1.0
+            ]
+          },
+          {
+            "id": "floor-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "gate",
+        "name": "Gate",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            1.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            3,
+            3,
+            0.3
+          ]
+        },
+        "components": [
+          {
+            "id": "gate-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.35,
+              0.2,
+              1.0
+            ]
+          },
+          {
+            "id": "gate-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "lamp",
+        "name": "Lamp",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.5,
+            3.5,
+            1.5
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "lamp-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              0.8,
+              0.45
+            ],
+            "intensity": 0.0,
+            "kind": {
+              "type": "point",
+              "range": 8.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "close-up",
+        "name": "Close Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            3,
+            2.5,
+            5
+          ],
+          "rotation": [
+            -0.1,
+            0.5,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "close-up-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "director",
+        "name": "Director",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "director-timeline",
+            "enabled": true,
+            "type": "timeline",
+            "duration": 4.0,
+            "play_on_start": true,
+            "looping": true,
+            "speed": 1.0,
+            "tracks": [],
+            "events": [],
+            "activations": [],
+            "audio": [],
+            "camera_cuts": [],
+            "animations": [],
+            "sequence": "timeline-timeline-files-gate",
+            "bindings": {
+              "Door": "gate",
+              "Lamp": "lamp",
+              "Wide": "camera",
+              "Close": "close-up"
+            }
+          }
+        ]
+      }
+    ],
+    "gameplay_camera": "camera-camera"
+  }
+}

@@ -10,7 +10,7 @@ pub(super) fn load_startup(observed: Observation) -> Result<Box<BuildStartup>, S
     match observed.choice() {
         Ok(Some(_)) => {
             let saved = observed.load_startup()?;
-            let transition = observed.load_transition(saved.scene())?;
+            let transition = observed.load_transition()?;
             let scenes = observed.explicit_build_scenes()?;
             Ok(Box::new(BuildStartup {
                 observed,

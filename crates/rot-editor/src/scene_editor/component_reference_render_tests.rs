@@ -28,7 +28,7 @@ fn place(scene: &mut rot_scene::component_scene::ComponentScene, key: &str, samp
         "vehicle" | "joint" => before.push(AddComponent::RigidBody),
         "ui_button" | "ui_slider" | "ui_toggle" | "ui_input_field" | "ui_layout"
         | "ui_dropdown" => before.push(AddComponent::UiRect),
-        "ai_controller" => before.push(AddComponent::NavAgent),
+        "ai_controller" | "behavior_tree" => before.push(AddComponent::NavAgent),
         _ => {}
     }
     for (index, add) in before.into_iter().enumerate() {

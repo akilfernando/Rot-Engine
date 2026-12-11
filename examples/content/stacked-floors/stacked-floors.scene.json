@@ -1,0 +1,719 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "stacked-floors",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.0,
+            24.0,
+            22.0
+          ],
+          "rotation": [
+            -0.86,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -0.436332,
+            -0.436332,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "intensity": 0.85,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            -0.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            32.0,
+            1.0,
+            32.0
+          ]
+        },
+        "components": [
+          {
+            "id": "floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.42,
+              0.46,
+              0.4,
+              1.0
+            ]
+          },
+          {
+            "id": "floor-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "bridge-deck",
+        "name": "Bridge Deck",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            2.9,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0,
+            0.2,
+            10.0
+          ]
+        },
+        "components": [
+          {
+            "id": "bridge-deck-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.42,
+              0.3,
+              1.0
+            ]
+          },
+          {
+            "id": "bridge-deck-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "bridge-ramp-south",
+        "name": "Bridge Ramp South",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            1.410557,
+            -7.955279
+          ],
+          "rotation": [
+            -0.463648,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0,
+            0.2,
+            6.708204
+          ]
+        },
+        "components": [
+          {
+            "id": "bridge-ramp-south-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.62,
+              0.6,
+              0.56,
+              1.0
+            ]
+          },
+          {
+            "id": "bridge-ramp-south-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "bridge-ramp-north",
+        "name": "Bridge Ramp North",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            1.410557,
+            7.955279
+          ],
+          "rotation": [
+            0.463648,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0,
+            0.2,
+            6.708204
+          ]
+        },
+        "components": [
+          {
+            "id": "bridge-ramp-north-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.62,
+              0.6,
+              0.56,
+              1.0
+            ]
+          },
+          {
+            "id": "bridge-ramp-north-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "upper-floor",
+        "name": "Upper Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            10.0,
+            2.9,
+            7.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            6.0,
+            0.2,
+            6.0
+          ]
+        },
+        "components": [
+          {
+            "id": "upper-floor-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.55,
+              0.42,
+              0.3,
+              1.0
+            ]
+          },
+          {
+            "id": "upper-floor-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "upper-ramp",
+        "name": "Upper Ramp",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            10.0,
+            1.410557,
+            1.044721
+          ],
+          "rotation": [
+            -0.463648,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0,
+            0.2,
+            6.708204
+          ]
+        },
+        "components": [
+          {
+            "id": "upper-ramp-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.62,
+              0.6,
+              0.56,
+              1.0
+            ]
+          },
+          {
+            "id": "upper-ramp-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "path-start",
+        "name": "Path Start",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -8.0,
+            0.02,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            0.04,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "path-start-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.25,
+              0.75,
+              0.35,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "path-end",
+        "name": "Path End",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            5.0,
+            0.02,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            0.04,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "path-end-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.25,
+              0.75,
+              0.35,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "upper-goal",
+        "name": "Upper Goal",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            10.0,
+            3.02,
+            8.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.8,
+            0.04,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "upper-goal-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.25,
+              0.75,
+              0.35,
+              1.0
+            ]
+          }
+        ]
+      },
+      {
+        "id": "walker",
+        "name": "Walker",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -8.0,
+            0.6,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.6,
+            1.2,
+            0.6
+          ]
+        },
+        "components": [
+          {
+            "id": "walker-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.95,
+              0.45,
+              0.15,
+              1.0
+            ]
+          },
+          {
+            "id": "walker-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "walker-nav",
+            "enabled": true,
+            "type": "nav_agent",
+            "speed": 4.0,
+            "stopping_distance": 0.1,
+            "radius": 0.4,
+            "max_slope_degrees": 45.0
+          },
+          {
+            "id": "walker-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "walker",
+              "source_id": "asset-096fec4142fbfde3384b4975",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      },
+      {
+        "id": "climber",
+        "name": "Climber",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.6,
+            -14.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.6,
+            1.2,
+            0.6
+          ]
+        },
+        "components": [
+          {
+            "id": "climber-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.2,
+              0.45,
+              0.95,
+              1.0
+            ]
+          },
+          {
+            "id": "climber-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "climber-nav",
+            "enabled": true,
+            "type": "nav_agent",
+            "speed": 3.3,
+            "stopping_distance": 0.1,
+            "radius": 0.4,
+            "max_slope_degrees": 45.0
+          },
+          {
+            "id": "climber-script",
+            "enabled": true,
+            "type": "script",
+            "binding": {
+              "object_id": "climber",
+              "source_id": "asset-0bee6caa9a1ad22ef7d061f1",
+              "enabled": true,
+              "properties": {}
+            },
+            "source_kind": "asset"
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.06,
+      0.08,
+      0.1
+    ],
+    "ambient": {
+      "color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "intensity": 0.08
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

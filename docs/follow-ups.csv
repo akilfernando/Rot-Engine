@@ -93,7 +93,7 @@ Timeline and cinematics,left out,"Curves, multi-select, Animator state previews,
 Navigation and AI,left out,Ground under roofs and bridges (needs stacked ground; agent height waits on it),,package,open
 Navigation and AI,left out,Moving obstacles and crowd avoidance,,package,done
 Navigation and AI,left out,MCP path queries,,small,done
-Navigation and AI,left out,Behavior trees,,package,open
+Navigation and AI,left out,Behavior trees,,package,done
 Lighting and shadows,not verified,First-frame time of a new shadowed Basic 3D project in a focused window,P5B-11,user,open
 Scene view,not verified,Open time and idle frames of the new-scene look in a focused window,P5B-08,user,open
 Visual scripting,left out,"A node canvas, drag to reorder, breakpoints on actions",,package,open
@@ -203,7 +203,7 @@ Prefabs,flaw,Save as Prefab is only in the Hierarchy right-click menu; the menus
 Prefabs,flaw,"A prefab root is stored at scale 1, so copies placed later differ in size from a scaled original (by design; surprised the agent)",dry run 2026-12-04,small,open
 Prefabs,left out,No way to list which scenes and objects use a prefab; asset_inspect usage covers textures only,dry run 2026-12-04,package,done
 Scenes and game flow,flaw,Named input actions belong to each scene; New Scene starts with none and Play stops with unknown input action,dry run 2026-12-04,small,done
-Scenes and game flow,left out,A project-level input action map shared by every scene,dry run 2026-12-04,user,open
+Scenes and game flow,left out,A project-level input action map shared by every scene,dry run 2026-12-04,package,done
 Scenes and game flow,flaw,A course's next scene is a text field on a script; nothing in the editor shows how scenes lead to each other,dry run 2026-12-04,package,open
 Build and platforms,flaw,A build that leaves out a scene the game loads succeeds with no warning and fails in the player,dry run 2026-12-04,small,done
 Build and platforms,flaw,The built player refuses --play-check for component scenes with a message a creator cannot act on,dry run 2026-12-04,package,done
@@ -239,7 +239,7 @@ AI workflow,flaw,"ui_drive's default staging leaves out Lua files of a sample wi
 Prefabs,not verified,A material file edited while another scene is open reaching a scene opened later; it shares the tested prefab path but has no test of its own,P5B-118,small,done
 Prefabs,flaw,"A scene refreshed on open stays unmodified, so its file keeps the old prefab copy until the next save; a watcher refresh marks it modified",P5B-118,small,open
 Build and platforms,not verified,The left-out-scenes line on the Build result card and the New Scene dialog's input-actions line were never seen on screen,P5B-118,small,done
-Scenes and game flow,flaw,Scenes made before this change still lack another scene's input actions; nothing copies actions between two existing scenes,P5B-118,small,open
+Scenes and game flow,flaw,Scenes made before this change still lack another scene's input actions; nothing copies actions between two existing scenes,P5B-118,small,done
 Physics,not verified,Physical keyboard walkthrough of the Walk Controller in focused Play and the relocated build,P5B-GUIDANCE-WALK,user,open
 AI workflow,flaw,"The flattened tools/list merges every edit operation's fields into one list, so it shows name and property_name without saying which operation takes which",P5B-120,small,open
 Inspector,flaw,"The Inspector status line cuts a long refusal at 1280 px, so range messages were shortened to 'Enter 0 to 16.'; multi-object and LOD fields still show no range",P5B-120,small,open
@@ -339,7 +339,7 @@ Post-processing,not verified,"Cost of aberration with FXAA (up to 22 scene sampl
 Localization,left out,"Windows reports no system languages, so a Windows game starts in the default language; macOS reads the Linux variables and was not run",P5B-140,small,open
 Localization,flaw,The localization sample has a ja column but no font (none may be bundled): on a Japanese system it starts in Japanese and shows boxes until the creator adds a font to Game Fonts,P5B-140,small,open
 Localization,flaw,"With Game Fonts listed, Latin text also draws in the first listed font; the old HUD text keeps the built-in font; the editor's own string table shows CJK as boxes (editor fonts are Sol's)",P5B-140,small,open
-Localization,not verified,"Plural rules for 22 languages were written from memory of CLDR, not checked against its data; fr, es, it and pt use 'many' for millions as recent CLDR does. Wants a native reader",P5B-140,user,open
+Localization,not verified,"Plural rules for 22 languages were written from memory of CLDR, not checked against its data; fr, es, it and pt use 'many' for millions as recent CLDR does. Wants a native reader",P5B-140,user,done
 Localization,not verified,"An older editor reports a project that sets a default language or fonts as needing repair (read from the code, not run); a 3,000-glyph CJK page at 40 px costs a 32 MiB atlas",P5B-140,small,open
 Localization,flaw,"A string taken from the fallback language uses the shown language's plural rules; a broken string is reported at format time only, not again when the language changes",P5B-140,small,open
 AI workflow,flaw,Completed Agent replies display raw Markdown table delimiters in the dock,P5B-AI-ASSET-LOOKUP,small,done
@@ -586,11 +586,41 @@ Post-processing,flaw,"Over MCP an unknown camera post_processing choice is refus
 Visual scripting,not verified,"Tab reach was not walked on the Visual Script Functions section; the tab-reach test uses a file without functions",P5B-189,small,open
 AI workflow,flaw,Three Lua reference requests were refused before the Basalt crossing got a valid page. Compare a section selector.,P5B-AI-BASALT-RELEASE,small,open
 AI workflow,not verified,The native Build trial used the Build Folder field. The Linux portal chooser is unverified.,P5B-AI-BASALT-RELEASE,small,open
+Inspector,not verified,Script layout tooltips shown only to a pointer hover in a unit rig; not seen in a window and not shown on keyboard focus,P5B-190,small,open
+Inspector,not verified,Script layout groups and conditions not tried by a human or with a real AI client; unit-rig events and one ui_drive run only,P5B-190,user,open
+Inspector,left out,A row whose show_if field is drawn below it shows or hides one frame after the change rather than in the same frame,P5B-190,small,open
+Scripting,left out,"Script layout: no display labels, notes, nested groups, and/or conditions, read-only fields, layouts for editor-script arguments or multi-selection",P5B-190,package,open
+Shaders,left out,"Node Preview samples one texture mip (64 px edge) at UV 0 to 1; material UV tiling, offset and per-pixel mip choice are not applied",P5B-191,small,open
+Shaders,left out,"Node Preview reads Base Color as the tint on every Output path; on Emission, Roughness, Metallic and Opacity paths the GPU base differs",P5B-191,small,open
+Shaders,not verified,"Node Preview decodes a slot texture by its own role (sRGB unless Data); only Data textures were compared with the GPU",P5B-191,small,open
+Shaders,not verified,No human walkthrough of Node Preview; only injected ui_drive input and in-process tests,P5B-191,user,open
 AI workflow,flaw,Opening Prefab Mode from Agent hid the pane and stopped the turn. A fresh prefab-scoped turn is unavailable.,P5B-AI-CANOPY-UPDATE,package,done
 AI workflow,flaw,Codex left a default mesh on a new point light in Canopy. The creator removed it before replay.,P5B-AI-CANOPY-UPDATE,small,done
+Navigation and AI,flaw,"Projects with a collider 2 or more units above ground (arch, canopy, high shelf) now get walkable ground under it; owner to decide whether any project needs that kept off",P5B-193,user,open
+Navigation and AI,left out,Floors inside one Mesh collider are one solid between its highest and lowest faces there; no ground is found between them,P5B-193,package,open
+Navigation and AI,left out,"Headroom is a fixed 2.0 and is checked at each cell's centre; agents have no Height field, so a short agent cannot use a lower gap",P5B-193,package,open
+Navigation and AI,not verified,scene_nav_path and host.nav with heights on stacked floors were not tried from a real AI client; only Lua and Rust tests ran,P5B-193,small,open
+Navigation and AI,not verified,"Moving-obstacle benchmark median was 4.1 ms in one busy-machine run after P5B-193 against about 3 ms recorded before; rerun on a quiet machine",P5B-193,small,open
+Timeline and cinematics,left out,The Timeline pane and Record do not edit a Timeline file's keys; the file is changed through MCP or by hand (P5B-192 Not now),P5B-192,package,open
+Timeline and cinematics,left out,"A slot uses the first Audio Source, Camera or Animator on its object; Save as Timeline File rebinds a second one to the first",P5B-192,small,open
+Timeline and cinematics,left out,Save as Timeline File has no MCP route of its own; an AI app creates the file and sets sequence and bindings in two Undo steps,P5B-192,small,open
+Timeline and cinematics,not verified,"A kept object (Keep Across Scenes) whose Timeline plays a file was not tried across a scene load; the next scene may lack the file",P5B-192,small,open
+Timeline and cinematics,not verified,What Undo shows when two open documents write the same Timeline file and the byte guard refuses stale bytes,P5B-192,small,open
+Timeline and cinematics,not verified,A Timeline file changed on disk during Play does not reach the running game until Play restarts; not tested,P5B-192,small,open
+Timeline and cinematics,left out,Assets has no Create menu item for an empty Timeline file; files come from Save as Timeline File or MCP,P5B-192,small,open
+Input,not verified,The Input Actions page was captured in each scene of a two-scene project from two editor launches; switching scenes inside one session was not driven,P5B-194,small,open
+Input,not verified,"A moved build's project actions were checked through rot-app's loader in rot-editor tests; the rot-player binary was not run on a moved build",P5B-194,small,open
+Input,flaw,"ui_drive.py's disposable copy leaves out .rot-project.json, so a copied scene shows no project actions; use --in-place on a fixture",P5B-194,small,open
+Scenes and game flow,left out,Scenes saved with their own actions before P5B-194 do not open until the actions are moved to .rot-project.json by hand,P5B-194,small,open
+Input,flaw,Scenes converted from the legacy Authoring format still copy that format's actions into the scene; that path was not changed,P5B-194,small,open
 AI workflow,flaw,rot_tools describe refused scene_create and scene_group_create in real Codex creation turns.,P5B-AI-EMPTY-OBJECTS,small,done
 AI workflow,flaw,Claude Code Sonnet needed two retries to add a Box Collider sensor after creating the empty object.,P5B-AI-EMPTY-OBJECTS,small,done
 AI workflow,flaw,One component definition is returned with the full 147907-byte topic:components catalog.,P5B-AI-DIRECT-DESCRIBE,small,done
+Navigation and AI,left out,"Behavior Tree blackboard start values can be set only through MCP or the scene file; the Inspector card has no field for them",P5B-195,small,open
+Navigation and AI,flaw,"A Behavior Tree Move To an object succeeds on arrival, so a chase beside its target sends the destination again every other tick and Running Node shows None on those ticks",P5B-195,small,open
+Navigation and AI,left out,"A Sequence re-checks only its direct condition children above the running child; a nested Selector or Sequence above it is not run again",P5B-195,small,open
+Navigation and AI,not verified,Behavior Tree authoring was not tried from a real AI client; only the editor's MCP command path ran in tests,P5B-195,small,open
+AI workflow,flaw,Agent pane test stale_save_cannot_replace_a_later_publication_or_recreate_a_forgotten_record failed once on hosted Linux (PR #166 run) and passed in four local gates,CI 2026-12-10,small,open
 AI workflow,flaw,Codex read the 46748-byte unfiltered component edit schema after its focused Collider lookup.,P5B-AI-COMPONENT-REFERENCE,small,done
 AI workflow,left out,Attach to Agent for models and animation clips.,P5B-AGENT-ASSET-CONTEXT,small,open
 AI workflow,flaw,Exact asset_entry_inspect returns asset_not_found for a newly created prefab variant,P5B-AI-PREFAB-VARIANT-REFERENCE,small,done

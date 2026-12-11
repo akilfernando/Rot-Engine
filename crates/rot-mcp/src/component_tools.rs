@@ -1094,6 +1094,33 @@ mod tests {
     }
 
     #[test]
+    fn behavior_tree_is_discoverable_and_accepted_by_generic_edits() {
+        let tools = list();
+        let component = &tools[1]["inputSchema"]["properties"]["edits"]["items"]["oneOf"][0]
+            ["properties"]["component"]["properties"];
+        assert!(component["type"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|name| name == "behavior_tree"));
+        let request = json!({"expected_session_token":"scene","expected_revision":"0","edits":[
+            {"operation":"add","object_id":"guard","component":{
+                "id":"guard-nav", "enabled":true,"type":"nav_agent"
+            }},
+            {"operation":"add","object_id":"guard","component":{
+                "id":"guard-tree", "enabled":true, "type":"behavior_tree",
+                "blackboard":[{"name":"target","type":"object"}],
+                "root":{"type":"selector","children":[
+                    {"type":"sequence","children":[
+                        {"type":"can_see","tag":"visitor","distance":8,"store":"target"},
+                        {"type":"move_to","key":"target"}]},
+                    {"type":"move_to_tag","tag":"post"}]}
+            }}
+        ]});
+        assert!(valid("scene_components_edit", &request));
+    }
+
+    #[test]
     fn ai_controller_graph_is_discoverable_and_accepted_by_generic_edits() {
         let tools = list();
         let component = &tools[1]["inputSchema"]["properties"]["edits"]["items"]["oneOf"][0]

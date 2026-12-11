@@ -1185,6 +1185,53 @@ impl PhysicsState {
         Some((top - hit.time_of_impact, hit.normal.y))
     }
 
+    /// The X and Z bounds of every collider navigation bakes from, as
+    /// `[min x, min z, max x, max z]`.
+    pub(crate) fn nav_footprints(&self, skip: &[bool]) -> Vec<[f64; 4]> {
+        self.world
+            .colliders
+            .iter()
+            .filter(|(_, collider)| self.nav_solid(collider, skip))
+            .map(|(_, collider)| {
+                let aabb = collider.compute_aabb();
+                [aabb.mins.x, aabb.mins.z, aabb.maxs.x, aabb.maxs.z]
+            })
+            .filter(|bounds| bounds.iter().all(|value| value.is_finite()))
+            .collect()
+    }
+
+    /// Every fixed solid a vertical line through `(x, z)` below `top`
+    /// passes through, as `(top, bottom, normal Y at the top)`, in no
+    /// particular order. A collider counts as solid from where the line
+    /// enters it from above to where it enters it from below, so a mesh
+    /// collider is one solid between its highest and lowest faces there.
+    pub(crate) fn nav_column(
+        &self,
+        skip: &[bool],
+        x: f64,
+        top: f64,
+        z: f64,
+        solids: &mut Vec<(f64, f64, f64)>,
+    ) {
+        let down = Ray::new(Vector::new(x, top, z), Vector::new(0.0, -1.0, 0.0));
+        let predicate =
+            |_, collider: &rapier3d_f64::geometry::Collider| self.nav_solid(collider, skip);
+        let filter = QueryFilter::default()
+            .exclude_sensors()
+            .predicate(&predicate);
+        let queries = self.queries(filter);
+        for (_, collider, hit) in queries.intersect_ray(down, 1.0e6, true) {
+            let surface = top - hit.time_of_impact;
+            let below = collider.compute_aabb().mins.y - 1.0;
+            let up = Ray::new(Vector::new(x, below, z), Vector::new(0.0, 1.0, 0.0));
+            let bottom = collider
+                .shape()
+                .cast_ray(collider.position(), &up, surface - below, true)
+                .map_or(surface, |distance| (below + distance).min(surface));
+            solids.push((surface, bottom, hit.normal.y));
+        }
+    }
+
     pub(crate) fn mesh_sensor(&self, owner: usize) -> Option<(Pose, SharedShape)> {
         self.mesh_colliders
             .iter()
@@ -2369,6 +2416,7 @@ pub(crate) mod tests {
             script_files: BTreeMap::new(),
             script_modules: BTreeMap::new(),
             animation_clips: BTreeMap::new(),
+            timeline_sequences: BTreeMap::new(),
             actions: ActionMap::new(),
             hud: Default::default(),
             gameplay_camera: None,

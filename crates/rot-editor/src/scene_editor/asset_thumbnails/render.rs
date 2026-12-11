@@ -463,7 +463,8 @@ fn preview_color(rgb: Vec3, alpha: f32) -> egui::Color32 {
     )
 }
 
-struct Pixels<'a> {
+/// One mip of a texture, read on the CPU as the GPU samples it.
+pub(in crate::scene_editor) struct Pixels<'a> {
     size: [usize; 2],
     bytes: Cow<'a, [u8]>,
     channels: usize,
@@ -471,7 +472,8 @@ struct Pixels<'a> {
 }
 
 impl<'a> Pixels<'a> {
-    fn from_texture(texture: &'a Texture, edge: u32) -> Option<Self> {
+    /// The largest mip no wider or taller than `edge`.
+    pub(in crate::scene_editor) fn from_texture(texture: &'a Texture, edge: u32) -> Option<Self> {
         let mip = texture
             .mips
             .iter()
@@ -519,18 +521,28 @@ impl<'a> Pixels<'a> {
     }
 
     fn sample(&self, uv: Vec2, material: &OpaqueMaterial) -> Vec4 {
+        self.sample_with(uv, material.address, material.filter)
+    }
+
+    /// Linear RGBA at `uv` with the material's wrap and filter.
+    pub(in crate::scene_editor) fn sample_with(
+        &self,
+        uv: Vec2,
+        address: TextureAddress,
+        filter: TextureFilter,
+    ) -> Vec4 {
         let [width, height] = self.size.map(|size| size as i32);
-        let uv = match material.address {
+        let uv = match address {
             TextureAddress::Clamp => uv.clamp(Vec2::ZERO, Vec2::ONE),
             TextureAddress::Repeat => uv - uv.floor(),
         };
         let position = uv * Vec2::new(width as f32, height as f32);
         let texel = |x: i32, y: i32| {
-            let address = |point: i32, size: i32| match material.address {
+            let wrap = |point: i32, size: i32| match address {
                 TextureAddress::Clamp => point.clamp(0, size - 1),
                 TextureAddress::Repeat => point.rem_euclid(size),
             };
-            let [r, g, b, a] = self.rgba((address(y, height) * width + address(x, width)) as usize);
+            let [r, g, b, a] = self.rgba((wrap(y, height) * width + wrap(x, width)) as usize);
             let convert = |value| match self.linear {
                 Some(linear) => linear[value as usize],
                 None => f32::from(value) / 255.0,
@@ -540,7 +552,7 @@ impl<'a> Pixels<'a> {
         if self.size == [1, 1] {
             return texel(0, 0);
         }
-        if material.filter == TextureFilter::Nearest {
+        if filter == TextureFilter::Nearest {
             return texel(position.x as i32, position.y as i32);
         }
         let position = position - Vec2::splat(0.5);

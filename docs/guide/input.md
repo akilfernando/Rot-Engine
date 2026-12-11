@@ -11,7 +11,7 @@ to use them.
 
 Open `walk.scene.json` from the
 [Input Modes sample](../../examples/content/input-modes/walk.scene.json).
-Its actions are `move` (a 2D Axis on W A S D, the arrow keys and the left
+The project's actions, saved in its `.rot-project.json`, are `move` (a 2D Axis on W A S D, the arrow keys and the left
 stick), `jump` (Space or South), `dash` (E or West, a Hold of half a
 second) and `confirm` (Space or Enter, for a menu). `walker.lua` in the
 sample reads them. Open **Edit → Input Actions…** to see how each is set up.
@@ -63,7 +63,7 @@ key's ID, such as `"w"`, `"space"`, `"arrow_up"` or `"left_shift"`; an
 unknown name stops the script with an error. Raw keys are recorded with the
 rest of the input, so a replay reads them the same way. Keys typed into a
 game Input Field are not raw keys. Ctrl and Alt reach scripts only when an
-action in the scene binds them.
+action in the project binds them.
 
 `host.gamepad_connected()` tells whether a gamepad is connected.
 
@@ -105,7 +105,7 @@ sample moves two objects with two pads.
 
 A Visual Script can use the **On Button Pressed**, **On Button Released** and
 **On Button Triggered** events. Set **Input Action** to a Button action; the
-⌄ menu beside the field lists the open scene's buttons. They read the
+⌄ menu beside the field lists the project's buttons. They read the
 same recorded input as `host.button`, so a Play Check or replay runs them
 the same way, and a button in a control set that is off does not fire. See
 [Script without code](visual-scripts.md#count-button-presses-repeat-and-calculate).
@@ -215,13 +215,22 @@ when the player changed it. If you change the action in the editor, whether
 its keys, label, control set, interaction or processors, a player's saved
 rebinding of that action is dropped and the authored controls return.
 
-## Actions belong to each scene
+## Actions belong to the project
 
-Input actions are saved in each scene. **File → New Scene** copies the current
-scene's actions into the new scene, so a second level has the same controls.
-After that, changing one scene's actions does not change the others. A
-scene made earlier does not receive another scene's actions. The Input
-Actions page shows the open scene's actions only.
+Input actions are saved once for the project, in `.rot-project.json` beside
+the scenes, under `actions`. Every scene in the project uses them: a binding
+changed on the Input Actions page works in every scene, after
+`host.load_scene` and with an additive scene, in Play and in a build. Each
+change is one step in **Edit → Undo** and does not mark the scene as
+changed. **File → New Scene** makes a scene that uses the same actions.
+
+A scene that has never been saved has no project, so the page asks you to
+save it first. A scene file that still holds its own `actions`, from before
+actions moved to the project, does not open; move its `actions` into
+`.rot-project.json`. Control sets still start all on in every scene.
+
+Changing any action marks every Play Check in the project as out of date,
+with the input map named as the reason; capture them again.
 
 ## Test with Play Checks
 
@@ -230,9 +239,10 @@ mouse values and each gamepad slot. See [Play and build](play-and-build.md#run-e
 
 ## Work with an AI app
 
-An AI app can read an action with `behavior_action`, create or replace one
-with `behavior_action_set` and delete one with `behavior_action_remove`,
-all through `rot_tools`. `behavior_action_set` takes up to four keys, and a
+An AI app can list the project's actions with `behavior_inspect`, read one
+with `behavior_action`, create or replace one with `behavior_action_set` and
+delete one with `behavior_action_remove`, all through `rot_tools`. Each change
+edits the project's map as one Undo step and leaves the scene unchanged. `behavior_action_set` takes up to four keys, and a
 key of F11 is saved with a warning. See [Work with an AI app](ai.md) for
 connecting an app.
 

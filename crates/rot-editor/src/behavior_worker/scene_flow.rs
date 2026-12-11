@@ -19,6 +19,8 @@ pub(crate) struct PlayScenes {
     pub observation: Arc<crate::scene_editor::project_startup::Observation>,
     pub initial_file: String,
     pub initial_scene: Arc<ComponentScene>,
+    /// The project's Input Actions, given to every scene Play loads.
+    pub actions: Arc<rot_scene::input::ActionMap>,
     pub assets: Option<rot_assets::PlayAssetSnapshot>,
 }
 
@@ -41,6 +43,7 @@ impl PlayScenes {
         let target = saved.and_then(|target| {
             crate::behavior_ui::prepare_start_target(
                 target.session.scene(),
+                &self.actions,
                 self.assets.as_ref().map(AsRef::as_ref),
             )
             .map(|(ready, provenance)| {
@@ -72,7 +75,11 @@ impl PlayScenes {
             }
             &saved
         };
-        crate::behavior_ui::prepare_start_target(scene, self.assets.as_ref().map(AsRef::as_ref))
+        crate::behavior_ui::prepare_start_target(
+            scene,
+            &self.actions,
+            self.assets.as_ref().map(AsRef::as_ref),
+        )
     }
 }
 

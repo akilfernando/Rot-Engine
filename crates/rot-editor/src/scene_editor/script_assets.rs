@@ -335,6 +335,78 @@ mod tests {
     }
 
     #[test]
+    fn changing_a_timeline_file_changes_what_both_scenes_bake() {
+        use rot_scene::timeline::Timeline;
+        use rot_scene::timeline_sequence::resolve_timeline;
+        let dir = tempfile::tempdir().unwrap();
+        let assets_dir = dir.path().join("Assets");
+        std::fs::create_dir_all(&assets_dir).unwrap();
+        let lift = |height: f32| {
+            format!(
+                r#"{{"duration": 2.0, "tracks": [{{"target": "Platform", "keys": [{{"time": 0.0}}, {{"time": 2.0, "translation": [0.0, {height}, 0.0]}}]}}]}}"#
+            )
+        };
+        std::fs::write(assets_dir.join("Lift.timeline.json"), lift(3.0)).unwrap();
+        let store = AssetStore::open(dir.path()).unwrap();
+        let (files, issues) = store.read_project_timeline_files();
+        assert!(issues.is_empty(), "{issues:?}");
+        let id = files[0].id.clone();
+
+        // Two scenes bind the file's one slot to different objects.
+        let scene_binding = |bound: usize| {
+            let mut scene =
+                ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+            let target = scene.objects[bound].id.clone();
+            scene.objects[0].components.push(ComponentInstance {
+                id: "director-timeline".into(),
+                enabled: true,
+                kind: Component::Timeline(Timeline {
+                    sequence: id.clone(),
+                    bindings: [("Platform".to_owned(), target.clone())].into(),
+                    ..Timeline::default()
+                }),
+            });
+            scene.validate().unwrap();
+            assert!(
+                scene.timeline_sequences.is_empty(),
+                "a saved scene holds none"
+            );
+            (scene, target)
+        };
+        let scenes = [scene_binding(0), scene_binding(1)];
+        assert_ne!(scenes[0].1, scenes[1].1);
+        let baked_end = |scene: &ComponentScene| {
+            let (baked, _) = resolved_for_play(scene, Some(&store)).unwrap();
+            let baked = baked.expect("a scene with a Timeline file is resolved for Play");
+            baked.validate().unwrap();
+            let Component::Timeline(timeline) = &baked.objects[0].components.last().unwrap().kind
+            else {
+                unreachable!()
+            };
+            let resolved = resolve_timeline(
+                timeline,
+                &baked.timeline_sequences,
+                &baked.objects,
+                &baked.objects[0].id,
+            );
+            assert!(resolved.warnings.is_empty(), "{:?}", resolved.warnings);
+            let track = &resolved.timeline.tracks[0];
+            (track.target.clone(), track.keys[1].translation[1])
+        };
+        for (scene, target) in &scenes {
+            assert_eq!(baked_end(scene), (target.clone(), 3.0));
+        }
+        std::fs::write(assets_dir.join("Lift.timeline.json"), lift(5.0)).unwrap();
+        for (scene, target) in &scenes {
+            assert_eq!(
+                baked_end(scene),
+                (target.clone(), 5.0),
+                "the changed file reaches every scene that binds it"
+            );
+        }
+    }
+
+    #[test]
     fn file_script_cues_are_independent_and_bake_into_the_sound_closure() {
         use rot_scene::input::{ActionFrame, ActionValue, ButtonState};
         use rot_scene::{PropertyValue, SoundRef};

@@ -11,6 +11,8 @@ mod pads;
 pub use pads::*;
 mod rebinding;
 pub use rebinding::*;
+mod project_actions;
+pub use project_actions::*;
 #[cfg(test)]
 mod action_options_tests;
 #[cfg(test)]

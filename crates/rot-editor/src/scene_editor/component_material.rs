@@ -1342,9 +1342,15 @@ impl ComponentWorkspace {
                 // not compile yet keeps the last image.
                 let mut previewed = draft.value.clone();
                 let preview = previewed.set_material_graph(graph.graph.clone()).is_ok();
+                // The node preview's clock runs only with Animate Materials.
+                let time = self
+                    .animate_materials
+                    .map(|since| since.elapsed().as_secs_f32());
+                let inputs = graph_editor::PreviewInputs::new(&draft.value, &self.textures, time);
                 graph.show(
                     ui,
                     draft.value.alpha_mode != rot_scene::AlphaMode::Opaque,
+                    &inputs,
                     &mut |ui| {
                         self.material_preview(ui, if preview { &previewed } else { &draft.value })
                     },
@@ -1893,7 +1899,12 @@ impl ComponentWorkspace {
         let invalid = || fail("invalid_arguments", "Check the material fields.");
         let map = args.as_object().ok_or_else(invalid)?;
         if op == "material_inspect" {
-            if !exact_keys(map, &[], &["offset", "limit", "graph_material_id"]) {
+            if !exact_keys(
+                map,
+                &[],
+                &["offset", "limit", "graph_material_id", "graph_node_id"],
+            ) || (map.contains_key("graph_node_id") && !map.contains_key("graph_material_id"))
+            {
                 return Err(invalid());
             }
             let offset = args.get("offset").map(number).transpose()?.unwrap_or(0);
@@ -1905,22 +1916,47 @@ impl ComponentWorkspace {
                 let id = id(id_wire)?;
                 let material = self
                     .resolve_material(id)
-                    .map_err(|_| fail("material_unavailable", "Choose an existing material."));
-                let graph = material?
+                    .map_err(|_| fail("material_unavailable", "Choose an existing material."))?;
+                let graph = material
                     .material_graph
+                    .clone()
                     .ok_or_else(|| fail("graph_unavailable", "Choose a graph-backed material."))?;
                 let count = graph.nodes.len() as u64;
                 if offset > count {
                     return Err(invalid());
                 }
                 let end = (offset + limit).min(count);
-                return Ok(json!({
+                // One node's value range over the Node Preview square.
+                let node_range = args
+                    .get("graph_node_id")
+                    .map(|wire| {
+                        let node = crate::scene_editor::material_commands::id(wire)?;
+                        let index = graph
+                            .nodes
+                            .iter()
+                            .position(|candidate| candidate.id == node)
+                            .ok_or_else(|| {
+                                fail("node_unavailable", "Choose a node of this graph.")
+                            })?;
+                        Ok::<_, (String, String)>(graph_editor::node_preview::node_range_json(
+                            graph.authored(),
+                            index,
+                            &material,
+                            &self.textures,
+                        ))
+                    })
+                    .transpose()?;
+                let mut page = json!({
                     "material_id":id,
                     "asset_revision":self.material_asset_revision().to_string(),
                     "nodes":&graph.nodes[offset as usize..end as usize],
                     "node_count":count,
                     "next_offset":(end < count).then(||end.to_string()),
-                }));
+                });
+                if let Some(range) = node_range {
+                    page["node_range"] = range;
+                }
+                return Ok(page);
             }
             if offset > self.session.scene().materials.len() as u64 {
                 return Err(invalid());

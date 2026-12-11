@@ -35,59 +35,6 @@
       "intensity": 0.16
     },
     "gameplay_camera": "chase-view",
-    "actions": {
-      "throttle": {
-        "label": "Throttle",
-        "kind": {
-          "type": "axis1d",
-          "negative": [],
-          "positive": [
-            "w",
-            "arrow_up"
-          ],
-          "gamepad": "right_trigger"
-        }
-      },
-      "reverse": {
-        "label": "Reverse",
-        "kind": {
-          "type": "axis1d",
-          "negative": [],
-          "positive": [
-            "s",
-            "arrow_down"
-          ],
-          "gamepad": "left_trigger"
-        }
-      },
-      "steer": {
-        "label": "Steer",
-        "kind": {
-          "type": "axis1d",
-          "negative": [
-            "a",
-            "arrow_left"
-          ],
-          "positive": [
-            "d",
-            "arrow_right"
-          ],
-          "gamepad": "left_x"
-        }
-      },
-      "brake": {
-        "label": "Brake",
-        "kind": {
-          "type": "button",
-          "keys": [
-            "space"
-          ],
-          "gamepad_buttons": [
-            "south"
-          ]
-        }
-      }
-    },
     "materials": {
       "asphalt": {
         "name": "Blue-gray road",

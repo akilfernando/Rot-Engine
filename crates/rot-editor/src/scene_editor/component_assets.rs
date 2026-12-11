@@ -367,12 +367,23 @@ pub(in crate::scene_editor) struct Browser {
     pub(super) uses_reveal: Option<(PathBuf, String)>,
     /// The selected texture's Build Format and Build Size.
     pub(super) texture_cost: Option<super::component_texture_settings::CostCache>,
-    /// Animation Clip files as (asset ID, file), listed as rows.
+    /// Animation Clip and Timeline files as (asset ID, file), listed as rows.
     clips: Vec<(String, String)>,
 }
 
 /// The row kind of an Animation Clip file.
 pub(super) const ANIMATION_CLIP_KIND: &str = "Animation Clip";
+/// The row kind of a Timeline file.
+pub(super) const TIMELINE_FILE_KIND: &str = "Timeline";
+
+/// The row kind of a keyed-motion file by its ending.
+fn motion_kind(source: &str) -> &'static str {
+    if source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION) {
+        TIMELINE_FILE_KIND
+    } else {
+        ANIMATION_CLIP_KIND
+    }
+}
 
 impl Default for Browser {
     fn default() -> Self {
@@ -1040,7 +1051,7 @@ impl Browser {
             row
         }));
         self.rows.extend(self.clips.iter().map(|(id, source)| {
-            AssetRow::new(id, source, ANIMATION_CLIP_KIND, AssetStatus::Ready)
+            AssetRow::new(id, source, motion_kind(source), AssetStatus::Ready)
         }));
         drop(previous_rows);
         self.issues.clear();
@@ -1150,8 +1161,10 @@ impl Browser {
                 if represented {
                     return None;
                 }
-                let kind = if source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION) {
-                    ANIMATION_CLIP_KIND
+                let kind = if source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
+                    || source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
+                {
+                    motion_kind(source)
                 } else if source.ends_with(rot_assets::MATERIAL_EXTENSION) {
                     "Material"
                 } else if rot_assets::TextureSourceFormat::from_path(Path::new(source)).is_some() {
@@ -1945,6 +1958,7 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
             || row.model
             || row.source.ends_with(rot_assets::MATERIAL_EXTENSION)
             || row.source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
+            || row.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
             || row.source.ends_with(".prefab"));
     let action = if row.source_restore == Some(SourceRestore::Candidate)
         && ui.button(Text::AssetRestoreMissingSource.plain()).clicked()

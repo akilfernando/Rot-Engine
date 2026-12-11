@@ -93,6 +93,8 @@ mod component_build_scenes;
 mod component_display;
 #[path = "component_game_variables.rs"]
 mod component_game_variables;
+#[path = "component_input_actions.rs"]
+mod component_input_actions;
 #[path = "component_input_settings.rs"]
 mod component_input_settings;
 #[path = "component_localization.rs"]
@@ -190,6 +192,8 @@ pub(super) mod component_project_uses;
 pub(super) mod component_sound_audition;
 #[path = "component_texture_settings.rs"]
 pub(super) mod component_texture_settings;
+#[path = "component_timeline_file.rs"]
+pub(super) mod component_timeline_file;
 #[path = "component_music_composer.rs"]
 pub(super) mod music_composer;
 #[cfg(any(target_os = "linux", windows))]
@@ -208,6 +212,9 @@ pub(super) mod component_declared_properties;
 
 #[path = "script_curve_field.rs"]
 pub(super) mod script_curve_field;
+
+#[path = "script_layout_mcp.rs"]
+mod script_layout_mcp;
 
 #[path = "component_sound.rs"]
 pub(super) mod component_sound;
@@ -302,6 +309,9 @@ mod prefabs;
 #[path = "audio_zone_mcp_tests.rs"]
 mod audio_zone_mcp_tests;
 #[cfg(test)]
+#[path = "component_behavior_tree_tests.rs"]
+mod component_behavior_tree_tests;
+#[cfg(test)]
 #[path = "component_inspector_commit_tests.rs"]
 mod component_inspector_commit_tests;
 #[cfg(test)]
@@ -337,6 +347,9 @@ mod script_curve_tests;
 #[cfg(test)]
 #[path = "script_hint_tests.rs"]
 mod script_hint_tests;
+#[cfg(test)]
+#[path = "script_layout_tests.rs"]
+mod script_layout_tests;
 
 const RUNTIME_GENERATION: u64 = 1;
 
@@ -566,6 +579,10 @@ pub(super) struct ComponentWorkspace {
     material_files: BTreeMap<String, rot_assets::MaterialFile>,
     /// Animation Clip files in Assets by sidecar ID.
     animation_clip_files: BTreeMap<String, rot_assets::AnimationClipFile>,
+    /// Timeline files in Assets by asset ID, refreshed with the clips.
+    timeline_files: BTreeMap<String, rot_assets::TimelineFile>,
+    /// The readable Timeline files, parsed, for previews and the Inspector.
+    timeline_sequences: BTreeMap<String, rot_scene::timeline_sequence::TimelineSequence>,
     /// Each accepted material file resolved: instances flattened onto
     /// their parents, with effective hashes. Rebuilt with `material_files`.
     material_resolved: BTreeMap<String, rot_scene::ResolvedMaterial>,
@@ -662,6 +679,8 @@ pub(super) struct ComponentWorkspace {
     startup_context_cache: std::cell::RefCell<Option<super::project_startup::Observation>>,
     pub(super) play_checks: super::play_checks::Host,
     input_actions: crate::input_ui::InputUi,
+    /// The project's Input Actions as last read; every scene uses them.
+    pub(super) input_action_map: rot_scene::input::ActionMap,
     meshes: rot_app::MeshMap,
     textures: rot_app::TextureMap,
     navigation: rot_render::NavigationOptions,
@@ -917,6 +936,10 @@ impl ComponentWorkspace {
                 .and_then(|observed| observed.game_variables().ok())
                 .unwrap_or_default(),
         );
+        let input_action_map = observed_settings
+            .as_ref()
+            .and_then(|observed| observed.input_actions().ok())
+            .unwrap_or_default();
         let mut runtime = RuntimeUi::default();
         runtime.set_audio_settings(audio_settings.clone());
         if let Some(input) = observed_settings.and_then(|observed| observed.input_settings().ok()) {
@@ -971,6 +994,14 @@ impl ComponentWorkspace {
         let animation_clip_files = prior
             .as_deref_mut()
             .map(|prior| std::mem::take(&mut prior.animation_clip_files))
+            .unwrap_or_default();
+        let timeline_files = prior
+            .as_deref_mut()
+            .map(|prior| std::mem::take(&mut prior.timeline_files))
+            .unwrap_or_default();
+        let timeline_sequences = prior
+            .as_deref_mut()
+            .map(|prior| std::mem::take(&mut prior.timeline_sequences))
             .unwrap_or_default();
         asset_browser.selected = None;
         let fit = !session.scene().objects.is_empty();
@@ -1039,6 +1070,7 @@ impl ComponentWorkspace {
             startup_context_cache: Default::default(),
             play_checks: Default::default(),
             input_actions: Default::default(),
+            input_action_map,
             session,
             ai_activity: Default::default(),
             prefab_stage: None,
@@ -1061,6 +1093,8 @@ impl ComponentWorkspace {
             prefab_refresh_pending: false,
             material_files,
             animation_clip_files,
+            timeline_files,
+            timeline_sequences,
             material_resolved,
             broken_material_files,
             applied_material_hashes,
@@ -2220,7 +2254,11 @@ impl ComponentWorkspace {
             }
             .map_err(HistoryStepError::Scene);
         }
-        if self.runtime.in_play_mode() && self.session.action_history_pending(undo) {
+        if self.runtime.in_play_mode()
+            && component_input_actions::InputActionsProfile::written_by(
+                self.session.pending_project_file(undo),
+            )
+        {
             return Err(HistoryStepError::PlayActive);
         }
         self.prefab_history(revision, undo)
@@ -3501,7 +3539,11 @@ impl ComponentWorkspace {
         let mut ids = (revision..)
             .map(|suffix| format!("component-{stamp:x}-{suffix:x}"))
             .filter(|id| !used.contains(id.as_str()));
-        let adding_controller = matches!(kind, component_inspector::AddComponent::AiController);
+        let adding_controller = matches!(
+            kind,
+            component_inspector::AddComponent::AiController
+                | component_inspector::AddComponent::BehaviorTree
+        );
         let needs_agent = adding_controller
             && !draft
                 .components
@@ -3514,10 +3556,10 @@ impl ComponentWorkspace {
                 .components
                 .push(component_inspector::AddComponent::NavAgent.instance(companion_id));
         }
+        let label = kind.label();
         draft.components.push(kind.instance(id));
         if self.apply() && adding_controller {
-            self.session
-                .label_edit(revision, Text::AiController.plain());
+            self.session.label_edit(revision, label.plain());
         }
     }
 
@@ -5272,7 +5314,20 @@ impl ComponentWorkspace {
                     if !editable {
                         ui.weak(Text::InputActionsStopPlay.plain());
                     }
-                    edit = self.input_actions.show(ui, &self.session, editable);
+                    if self.project_settings != Some(ProjectPage::InputActions) {
+                        self.refresh_input_actions();
+                    }
+                    if self.input_actions_available() {
+                        ui.weak(Text::InputActionsProjectWide.plain());
+                        let document = component_input_actions::ProjectActions {
+                            scene_id: &self.session.scene().id,
+                            revision: self.session.revision(),
+                            map: &self.input_action_map,
+                        };
+                        edit = self.input_actions.show(ui, &document, editable);
+                    } else {
+                        ui.weak(Text::InputActionsNeedProject.plain());
+                    }
                     if let Some(error) = &self.error {
                         ui.colored_label(editor_theme::colors(ui).error, error);
                     }
@@ -5323,8 +5378,8 @@ impl ComponentWorkspace {
                     revision,
                     id,
                     definition,
-                } => self.session.set_action(revision, &id, Some(definition)),
-                Edit::Remove { revision, id } => self.session.set_action(revision, &id, None),
+                } => self.set_input_action(revision, &id, Some(definition)),
+                Edit::Remove { revision, id } => self.set_input_action(revision, &id, None),
             };
             match result {
                 Ok(_) => {

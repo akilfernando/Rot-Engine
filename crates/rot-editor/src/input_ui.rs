@@ -1,7 +1,6 @@
 //! Recoverable action working copies. The caller owns Session/history authority.
 use crate::strings::Text;
 use eframe::egui;
-use rot_scene::component_scene::ComponentSession;
 use rot_scene::input::{
     validate_action_map, ActionDefinition, ActionInteraction, ActionKind, ActionMap,
     ActionProcessors, GamepadAxis, GamepadButton, GamepadEvent, GamepadFrame, InputKey, MouseAxis,
@@ -37,27 +36,6 @@ impl ActionDocument for Session {
     }
     fn action_map(&self) -> &ActionMap {
         &self.authoring().actions
-    }
-    fn contains_action_id(&self, id: &str) -> bool {
-        self.contains_action_id(id)
-    }
-    fn allocate_action_ids(&self, count: usize) -> Result<Vec<String>, SceneError> {
-        self.allocate_action_ids(count)
-    }
-}
-
-impl ActionDocument for ComponentSession {
-    fn supports_mouse(&self) -> bool {
-        true
-    }
-    fn action_scene_id(&self) -> &str {
-        &self.scene().id
-    }
-    fn action_revision(&self) -> u64 {
-        self.revision()
-    }
-    fn action_map(&self) -> &ActionMap {
-        &self.scene().actions
     }
     fn contains_action_id(&self, id: &str) -> bool {
         self.contains_action_id(id)
@@ -2532,10 +2510,30 @@ mod tests {
         assert_eq!(editor.generation(), before);
         assert_eq!(session.snapshot_bytes().unwrap(), original);
 
-        // A component-scene Button can capture a mouse source through the
-        // same focused editor. A secondary click replaces the selected key.
-        let scene = rot_scene::component_scene::ComponentScene::from_legacy(&session).unwrap();
-        let component = ComponentSession::new(scene).unwrap();
+        // A project Button can capture a mouse source through the same
+        // focused editor. A secondary click replaces the selected key.
+        struct Project(ActionMap);
+        impl ActionDocument for Project {
+            fn supports_mouse(&self) -> bool {
+                true
+            }
+            fn action_scene_id(&self) -> &str {
+                "level"
+            }
+            fn action_revision(&self) -> u64 {
+                0
+            }
+            fn action_map(&self) -> &ActionMap {
+                &self.0
+            }
+            fn contains_action_id(&self, id: &str) -> bool {
+                self.0.contains_key(id)
+            }
+            fn allocate_action_ids(&self, _: usize) -> Result<Vec<String>, SceneError> {
+                Ok(vec!["action-1".into()])
+            }
+        }
+        let component = Project(ActionMap::new());
         let mut editor = InputUi::default();
         editor.begin(
             &component,

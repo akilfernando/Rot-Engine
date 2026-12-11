@@ -14,8 +14,10 @@ use rot_scene::{
     component_scene::{Component, ComponentScene},
     timeline::Timeline,
     timeline_preview::{TimelinePreview, TimelinePreviewSample},
+    timeline_sequence::{resolve_timeline, TimelineSequence},
     SceneDrawFrame,
 };
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -25,7 +27,8 @@ pub(super) struct Sequencer {
     viewport: TimelineSheetViewport,
     pub(super) seconds: f64,
     last_advance: Option<Instant>,
-    prepared_revision: Option<u64>,
+    /// The scene revision prepared from; cleared when Timeline files change.
+    pub(super) prepared_revision: Option<u64>,
     prepared: Option<Prepared>,
     error: Option<String>,
     /// Record: transform commits key tracked objects at the playhead.
@@ -42,7 +45,10 @@ struct Target {
 struct Prepared {
     owner_index: usize,
     component_index: usize,
+    /// The Timeline as played: a Timeline file's resolved for this scene.
     timeline: Timeline,
+    /// The Timeline plays a Timeline file, whose keys the pane does not edit.
+    file_backed: bool,
     evaluator: TimelinePreview,
     sample: TimelinePreviewSample,
 }
@@ -83,7 +89,12 @@ impl Sequencer {
         });
     }
 
-    fn prepare(&mut self, scene: &ComponentScene, revision: u64) {
+    fn prepare(
+        &mut self,
+        scene: &ComponentScene,
+        revision: u64,
+        sequences: &BTreeMap<String, TimelineSequence>,
+    ) {
         if self.prepared_revision == Some(revision) {
             return;
         }
@@ -113,14 +124,17 @@ impl Sequencer {
             self.close();
             return;
         };
+        let file_backed = !timeline.sequence.is_empty();
+        let timeline = resolve_timeline(timeline, sequences, &scene.objects, &owner.id).timeline;
         self.seconds = self.seconds.clamp(0., f64::from(timeline.duration));
         let tick = rot_behavior::DEFAULT_FIXED_TICK.as_secs_f64();
-        match TimelinePreview::new(scene, timeline, tick).and_then(|mut evaluator| {
+        match TimelinePreview::new(scene, &timeline, tick).and_then(|mut evaluator| {
             let sample = evaluator.sample(self.seconds)?;
             Ok(Prepared {
                 owner_index,
                 component_index,
-                timeline: timeline.clone(),
+                timeline,
+                file_backed,
                 evaluator,
                 sample,
             })
@@ -211,8 +225,11 @@ impl ComponentWorkspace {
             self.sequencer.close();
             return;
         }
-        self.sequencer
-            .prepare(self.session.scene(), self.session.revision());
+        self.sequencer.prepare(
+            self.session.scene(),
+            self.session.revision(),
+            &self.timeline_sequences,
+        );
         if self.sequencer.last_advance.is_some() {
             self.sequencer.advance(Instant::now());
             if self.sequencer.last_advance.is_some() {
@@ -301,7 +318,8 @@ impl ComponentWorkspace {
         if self.runtime.in_play_mode() || self.prefab_stage.is_some() {
             return;
         }
-        self.sequencer.prepare(scene, self.session.revision());
+        self.sequencer
+            .prepare(scene, self.session.revision(), &self.timeline_sequences);
         if let Some(error) = &self.sequencer.error {
             ui.weak(error);
         }
@@ -314,7 +332,7 @@ impl ComponentWorkspace {
             .view_flags
             .get(prepared.owner_index)
             .is_none_or(|flags| !flags.locked);
-        let can_edit = enabled && unlocked;
+        let can_edit = enabled && unlocked && !prepared.file_backed;
         let playhead = self.sequencer.seconds;
         let mut seek = None;
         let mut toggle = false;
@@ -367,6 +385,9 @@ impl ComponentWorkspace {
                 self.sequencer.viewport.fit();
             }
         });
+        if prepared.file_backed {
+            ui.weak(Text::SequencerFileKeys.plain());
+        }
         let (edit, _, sheet_focus) = docked_timeline_sheet(
             ui,
             &part.id,
@@ -394,7 +415,9 @@ impl ComponentWorkspace {
             }
             _ => {}
         }
-        let replacement = if matches!(&part.kind,Component::Timeline(t) if t!=&prepared.timeline) {
+        let replacement = if !prepared.file_backed
+            && matches!(&part.kind,Component::Timeline(t) if t!=&prepared.timeline)
+        {
             let mut edited = owner.clone();
             edited.components[prepared.component_index].kind =
                 Component::Timeline(prepared.timeline.clone());

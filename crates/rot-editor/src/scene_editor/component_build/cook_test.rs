@@ -225,6 +225,7 @@ f 1/1 2/2 3/3
         &session.saved_pin().unwrap(),
         files,
         &check_prefabs,
+        &Default::default(),
     )
     .unwrap();
     assert_eq!(

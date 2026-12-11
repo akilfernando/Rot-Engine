@@ -6,6 +6,7 @@ use rot_scene::animation_clip::{clip_ids, AnimationClip};
 use rot_scene::component_scene::{
     Component, ComponentScene, PrefabLibrary, PrefabSource, RuntimePrefab, ScriptFile,
 };
+use rot_scene::timeline_sequence::{sequence_ids, TimelineSequence};
 use rot_scene::PropertyValue;
 
 /// Prefab files and saved scenes reachable by saved Script references. Pin
@@ -27,6 +28,9 @@ pub(super) struct ScriptPrefabs {
     /// ID, with each file's hash. A clip that is missing or cannot be read
     /// is left out; its player warns in the Console and plays nothing.
     clips: BTreeMap<String, (String, AnimationClip)>,
+    /// Timeline files the same scenes play, by asset ID, with each file's
+    /// hash, read as clips are.
+    sequences: BTreeMap<String, (String, TimelineSequence)>,
 }
 
 impl ScriptPrefabs {
@@ -53,33 +57,42 @@ impl ScriptPrefabs {
             .map(|prefabs| prefabs.with_clips(scene, assets))
     }
 
-    /// Read the Animation Clips the scene and the captured prefabs and
-    /// parts name.
+    /// Read the Animation Clips and Timeline files the scene and the
+    /// captured prefabs and parts name.
     fn with_clips(mut self, scene: &ComponentScene, assets: Option<&AssetStore>) -> Self {
         let Some(store) = assets else {
             return self;
         };
-        let mut ids: BTreeSet<String> = clip_ids(&scene.objects)
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
-        for (_, source) in self.sources.values() {
-            ids.extend(
-                clip_ids(&source.scene().objects)
+        let mut ids: BTreeSet<String> = BTreeSet::new();
+        let mut sequences: BTreeSet<String> = BTreeSet::new();
+        let scenes = std::iter::once(scene)
+            .chain(self.sources.values().map(|(_, source)| source.scene()))
+            .chain(self.scenes.values().map(|(_, part)| part));
+        for document in scenes {
+            ids.extend(clip_ids(&document.objects).into_iter().map(str::to_owned));
+            sequences.extend(
+                sequence_ids(&document.objects)
                     .into_iter()
                     .map(str::to_owned),
             );
         }
-        for (_, part) in self.scenes.values() {
-            ids.extend(clip_ids(&part.objects).into_iter().map(str::to_owned));
+        if !ids.is_empty() {
+            let (files, _) = store.read_project_animation_clips();
+            for file in files.into_iter().filter(|file| ids.contains(&file.id)) {
+                if let Ok(clip) = AnimationClip::read_json(&file.bytes) {
+                    self.clips.insert(file.id, (file.hash, clip));
+                }
+            }
         }
-        if ids.is_empty() {
-            return self;
-        }
-        let (files, _) = store.read_project_animation_clips();
-        for file in files.into_iter().filter(|file| ids.contains(&file.id)) {
-            if let Ok(clip) = AnimationClip::read_json(&file.bytes) {
-                self.clips.insert(file.id, (file.hash, clip));
+        if !sequences.is_empty() {
+            let (files, _) = store.read_project_timeline_files();
+            for file in files
+                .into_iter()
+                .filter(|file| sequences.contains(&file.id))
+            {
+                if let Ok(sequence) = TimelineSequence::read_json(&file.bytes) {
+                    self.sequences.insert(file.id, (file.hash, sequence));
+                }
             }
         }
         self
@@ -181,11 +194,15 @@ impl ScriptPrefabs {
             scenes,
             warnings,
             clips: BTreeMap::new(),
+            sequences: BTreeMap::new(),
         })
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.sources.is_empty() && self.scenes.is_empty() && self.clips.is_empty()
+        self.sources.is_empty()
+            && self.scenes.is_empty()
+            && self.clips.is_empty()
+            && self.sequences.is_empty()
     }
 
     /// Put the captured clips into a runtime copy of a scene. Prefabs and
@@ -195,6 +212,11 @@ impl ScriptPrefabs {
             self.clips
                 .iter()
                 .map(|(id, (_, clip))| (id.clone(), clip.clone())),
+        );
+        scene.timeline_sequences.extend(
+            self.sequences
+                .iter()
+                .map(|(id, (_, sequence))| (id.clone(), sequence.clone())),
         );
     }
 
@@ -222,12 +244,18 @@ impl ScriptPrefabs {
         Ok(())
     }
 
-    /// Prefab and Animation Clip files as (asset ID, content hash).
+    /// Prefab, Animation Clip and Timeline files as (asset ID, content
+    /// hash).
     pub(super) fn identities(&self) -> impl Iterator<Item = (&str, &str)> {
         self.files()
             .map(|file| (file.id.as_str(), file.hash.as_str()))
             .chain(
                 self.clips
+                    .iter()
+                    .map(|(id, (hash, _))| (id.as_str(), hash.as_str())),
+            )
+            .chain(
+                self.sequences
                     .iter()
                     .map(|(id, (hash, _))| (id.as_str(), hash.as_str())),
             )

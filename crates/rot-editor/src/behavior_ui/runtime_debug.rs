@@ -1057,7 +1057,7 @@ mod tests {
         let session = rot_scene::component_scene::ComponentSession::new(scene).unwrap();
         let ctx = egui::Context::default();
         let mut runtime = RuntimeUi::default();
-        let source = RuntimeSource::Components(&session, None);
+        let source = RuntimeSource::Components(&session, None, &session.scene().actions);
         let call = |runtime: &mut RuntimeUi, op: &str, args: &Value| {
             runtime
                 .runtime_api_for_source(op, args, source, 1, None)

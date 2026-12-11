@@ -118,6 +118,28 @@ An AI app sets the keys with the `set_script_curve` operation of
 `scene_components_edit`. The full rules are in
 [Curves](../LUA-API.md#curves).
 
+## Arrange the Inspector for a script
+
+Open `examples/content/script-layout/drones.scene.json` and select
+**Walker**. Its script declares ten properties, and a `layout` list beside
+them arranges the **Script** section, like `[Header]` and `[Tooltip]` in
+Unity or categories and `EditCondition` in Unreal.
+
+1. `{ group = "Motion" }` starts a heading that folds; the rows after it
+   belong to it until the next heading. `open = false` starts it folded, as
+   **Debug** is. Click a heading, or Tab to it and press Space.
+2. `{ "speed", tip = "Metres per second." }` gives a property a tip: hover
+   its name to read it.
+3. `show_if = { mode = "fly" }` on **Flying** shows that group only while
+   `mode` is `fly`. Choose **fly** and it appears at once; Undo hides it
+   again. A hidden field keeps its value, and the script still reads it.
+4. Properties the list leaves out follow at the end, in the order
+   `properties` declares them.
+
+If the layout has a mistake, every property still shows, in declaration
+order, under one warning line that names the row. The rules are in
+[Inspector layout](../LUA-API.md#inspector-layout).
+
 ## Complete Lua in your code editor
 
 Choose **Assets → Create → Lua Completion Files**. Rot writes

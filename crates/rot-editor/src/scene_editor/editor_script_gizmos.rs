@@ -224,6 +224,9 @@ impl ComponentWorkspace {
             let rot_behavior::ScriptProperties {
                 fields: mut properties,
                 hints,
+                // The layout shapes the Inspector only; gizmos read values.
+                layout: _,
+                layout_warning: _,
             } = declared;
             for (name, value) in &binding.properties {
                 match properties.iter_mut().find(|(field, _)| field == name) {

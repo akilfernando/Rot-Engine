@@ -16,5 +16,20 @@
   "player": {
     "title": "Loading Screen",
     "product_version": "1.0.0"
+  },
+  "actions": {
+    "continue": {
+      "label": "Continue",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "enter"
+        ],
+        "mouse_buttons": [],
+        "gamepad_buttons": [
+          "south"
+        ]
+      }
+    }
   }
 }

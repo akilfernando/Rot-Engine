@@ -92,8 +92,8 @@ it lists every scene in the project folder: **Passed**, **Failed** with each
 failed assertion's expected and actual values, the tick it was checked at
 and, for an assertion on an object, the object's world position,
 **Script error** with the
-file and line, **Out of date** when the scene, its input actions, scripts or
-assets changed since the check was captured, **Invalid check**, **Timed out**
+file and line, **Out of date** when the scene, the project's input actions,
+scripts or assets changed since the check was captured, **Invalid check**, **Timed out**
 or **No check**. The Console gets an error row for each failure and one
 summary line; double-click a script error to open the script at that line.
 
@@ -116,8 +116,8 @@ can end the recording. Run the saved check to verify the result.
 
 To check a doorway between saved scenes, open **Edit Check** on its
 starting scene. Enter the exact filename from **Scenes in Build** in
-**Expected destination**. Use the same input map in both scenes and a
-single Lua scene load. Choose scenes without additive parts for this
+**Expected destination**. Both scenes use the project's Input Actions.
+Use a single Lua scene load. Choose scenes without additive parts for this
 check. Click **Capture Saved Scene**, then **Save Check**. The captured
 scene list and both rooms’ saved content identify the route.
 
@@ -290,7 +290,8 @@ the attachment without later passes applied.
 ## Add keyboard and mouse controls
 
 Actions, bindings, control sets, Hold and Tap, rebinding and gamepads are
-set up in **Edit → Input Actions…**. The [Set up input](input.md) page
+set up once for the project in **Edit → Input Actions…**; every scene uses
+them, and Play and Build give each scene the project's map. The [Set up input](input.md) page
 covers them, and the [Lua input API](../LUA-API.md#input-objects-and-audio)
 lists the functions that read them.
 

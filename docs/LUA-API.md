@@ -207,6 +207,42 @@ A curve holds its own copy of the keys, so a script may keep it in a
 module local. Editor script arguments cannot be curves; an editor script's
 gizmos read a Script's curve as Play does.
 
+### Inspector layout
+
+A `layout` list beside `properties` sets how the Inspector shows them,
+like Unity's `[Header]` and `[Tooltip]` or Unreal's categories and
+`EditCondition`. Play does not read it.
+
+```lua
+layout = {
+    { group = "Motion" },
+    "speed",
+    { "mode", tip = "How the walker travels." },
+    { group = "Flying", open = false, show_if = { mode = "fly" } },
+    "fly_height",
+},
+```
+
+Rows are drawn in list order. A row is a property name, a table with the
+name first and a `tip`, or a group heading, which owns the rows after it up
+to the next heading. A heading folds; `open = false` starts it folded, and
+folding it later is not saved. A tip is the property label's hover text.
+`show_if` holds one pair: a declared Boolean, text or number property and
+a value of the same kind. The row, or every row of the group, is drawn only
+while that property has the value; a hidden field keeps its saved value and
+the script still reads it. Properties the list leaves out follow in
+declaration order outside any group.
+
+A heading is 1 to 40 characters and a tip 1 to 256 bytes, neither with
+control characters, and no property or heading appears twice. A condition
+must be able to hold: inside the property's range or among its options.
+A row cannot depend on itself, a row in a group with a condition cannot add
+its own, and a group cannot hide the property its condition reads. A bad
+layout hides nothing: the Inspector shows every property in declaration
+order with one warning line naming the row, and MCP returns the same line
+as `script_layout_warning`. MCP property rows add `group`, `tooltip`,
+`show_if` and `shown` when the layout declares them.
+
 A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets, the [`vec3` and `euler`](#vector-and-rotation-maths) libraries and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert` and `error`.
 
 ## Project modules and random numbers
@@ -764,7 +800,7 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_enabled(enabled)` | Stages the object's Boolean enabled flag. |
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
-| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
 
 ### Light
 
@@ -1519,7 +1555,7 @@ A Hinge or Slider joint with **Motor** ticked drives itself at a target velocity
 
 ### NavAgent
 
-A Nav Agent walks its object to a destination across the ground, around fixed colliders. The ground is the highest fixed, solid surface under each point, sampled when an agent first asks for a path. Colliders on a Dynamic or Kinematic body, sensors, and the agent's own colliders are not obstacles. A request takes effect in the tick that makes it; `status` and the other fields show the result from the next callback on. The agent turns so that its +Z axis faces its motion, unless it has a parent. With Avoid Other Agents on, it steps round other agents that also have it on, and one stopped by a crowd within 2 units of its destination reports `"arrived"`.
+A Nav Agent walks its object to a destination across the ground, around fixed colliders. The ground is every fixed, solid surface an agent can stand on with at least 2 units of clear height above it: the top of a bridge and the floor under it, a roof and the room below, sampled when an agent first asks for a path. Floors are joined by ramps and stairs an agent can walk up, as on one floor. An agent follows the floor it is on, and agents more than 2 units apart in height do not step round each other. Colliders on a Dynamic or Kinematic body, sensors, and the agent's own colliders are not obstacles. A request takes effect in the tick that makes it; `status` and the other fields show the result from the next callback on. The agent turns so that its +Z axis faces its motion, unless it has a parent. With Avoid Other Agents on, it steps round other agents that also have it on, and one stopped by a crowd within 2 units of its destination reports `"arrived"`.
 
 | Signature | Behavior and limits |
 | --- | --- |
@@ -1529,7 +1565,7 @@ A Nav Agent walks its object to a destination across the ground, around fixed co
 | `NavAgent.speed` | Units per second: the authored Speed, or the value from `set_speed`. |
 | `NavAgent.stopping_distance` | Authored Stopping Distance. |
 | `NavAgent.enabled` | Authored component enabled flag. A disabled agent keeps its path and does not move. |
-| `NavAgent:set_destination(position)` | Finds a path to a finite world position `{x, y, z}` and starts walking. Height is ignored. A point off the walkable ground takes the nearest walkable point within 2 units that the agent can reach. Requires a writable pose. |
+| `NavAgent:set_destination(position)` | Finds a path to a finite world position `{x, y, z}` and starts walking. Height chooses the floor: the highest ground at or below 0.3 units above the point, or else the ground nearest its height. A point off the walkable ground takes the nearest walkable point within 2 units that the agent can reach. Requires a writable pose. |
 | `NavAgent:stop()` | Drops the path and the destination. |
 | `NavAgent:set_speed(speed)` | Sets the speed for this Play session, in `[0, 1000]`. |
 
@@ -1549,7 +1585,8 @@ change nothing, so they are safe to call every tick.
 
 Points are `{x, y, z}` tables of finite numbers within 1,000,000 of 0.
 `from` is where an agent stands: ground more than 0.3 units above it is not
-used. `options` is `{ radius = r }` (0.05 to 100) or `{ agent = nav_agent }`
+used, so its height chooses the floor. `to` chooses its floor by height as
+`set_destination` does. `options` is `{ radius = r }` (0.05 to 100) or `{ agent = nav_agent }`
 to use that NavAgent's Radius and Slope Limit; without options the default
 agent's are used (0.4 and 45 degrees). A bad argument raises an error that
 names it.
@@ -1637,7 +1674,7 @@ A Timeline's Property Tracks write a keyed value each tick it plays, in the same
 | Signature | Behavior and limits |
 | --- | --- |
 | `Timeline.time` | Current time in seconds, from 0 to the duration. |
-| `Timeline.duration` | Authored length in seconds. |
+| `Timeline.duration` | Authored length in seconds; for a Timeline that plays a Timeline file, the file's. |
 | `Timeline.playing` | Whether the timeline is advancing. A one-shot stops itself on its last key. |
 | `Timeline.looping` | Authored Loop flag. |
 | `Timeline.speed` | Seconds of timeline per second of game time: the authored Speed, or the value from `set_speed`. |
@@ -1706,6 +1743,21 @@ does nothing and scripts may move the bones.
 | --- | --- |
 | `TwoBoneIk.weight` | How far the bones reach for the target: `0` keeps the animated pose, `1` reaches it. Reads include a weight set earlier in the same tick. Assign a number in `[0, 1]`; it lasts for the Play session. |
 | `TwoBoneIk.target` | The Object the end bone reaches for, or `nil` when none is set. Read only. |
+
+### BehaviorTree
+
+Use `host.self:component("BehaviorTree")` on an agent that carries a
+[Behavior Tree](guide/physics.md#give-an-agent-a-behavior-tree). Scripts
+run before the tree in each tick, so a value a script sets is read by the
+tree in the same tick. Values a script sets are staged with the tick; a
+rejected tick discards them. They last until changed, and Reset restores
+the authored values. A key that is not declared, or a value of the wrong
+type, raises an error naming the key.
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `BehaviorTree:get(key)` | The key's value: a number, a Boolean, a string, an `{x, y, z}` table for a vector, an Object for an object key, or `nil` when unset. Reads include a value set earlier in the same tick. |
+| `BehaviorTree:set(key, value)` | Sets the key to a value of its declared type: a finite number, a Boolean, a string of at most 1024 bytes, three finite numbers `{x, y, z}`, or an Object from this Play session. `nil` clears it. |
 
 ### Vehicle
 

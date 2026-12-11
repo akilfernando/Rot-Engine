@@ -1,20 +1,20 @@
 # Hands-on checklist
 
-This covers all 64 open rows of size `user` in
-[follow-ups.csv](follow-ups.csv) on 2026-12-09. They are of two kinds:
+This covers all 67 open rows of size `user` in
+[follow-ups.csv](follow-ups.csv) on 2026-12-10. They are of two kinds:
 
-- **Hands-on checks** (52 rows): something you do at the keyboard, mouse,
-  controller or speakers and see a result. They are in sections A to Q,
-  grouped so each project is opened once. About 158 minutes of checks plus
+- **Hands-on checks** (56 rows): something you do at the keyboard, mouse,
+  controller or speakers and see a result. They are in sections A to S,
+  grouped so each project is opened once. About 168 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
-- **Decisions and supplies** (12 rows): a question only you can answer, or
+- **Decisions and supplies** (11 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
   section, [Decisions and things only you can supply](#decisions-and-things-only-you-can-supply).
 
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, and I3, I4 and D4 on 2026-12-09) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, and P2, R1, S1 and N2 on 2026-12-10) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -351,6 +351,12 @@ menu, Space closes it.
 - Works: The app builds a graph that drives **Output** **Emission**, and its edits are in Undo. In Play the pad pulses once a second, the westbound stripes scroll and the eastbound arrows glow. The build looks and moves the same.
 - Fault: The app cannot make or apply the graph, the pad does not pulse in Play, or the build shows plain or still materials.
 
+### N2. Shaders — No human walkthrough of Node Preview; only injected ui_drive input and in-process tests (3 min)
+- Open: Belt Crossing, after N1. Needs an editor installed from main after P5B-191.
+- Do: 1. Select **Eastbound Conveyor**, choose **Edit Material…**, expand **Surface Shader** and choose **Edit Graph…**. 2. Click the **Sample Texture** card that reads the color and look at **Node Preview** under the material preview. 3. Click the **Mix** card, then the **UV U** card, and read **Min** and **Max** each time. 4. Disconnect one input of **Mix** with its input picker, read Node Preview, then connect it again with the same picker. 5. Turn on **Animate Materials**, click the **Time** card and watch for a few seconds. 6. Press Escape.
+- Works: The Sample Texture square shows the arrow the same way up as on the belt; Mix shows the dark belt with the arrow over it; UV U is a dark-to-light ramp from left to right with **Min** near 0 and **Max** near 1. With an input disconnected, Node Preview names **Mix** and that input, and reconnecting brings the image back. With Animate Materials on, the Time square and its **Min** and **Max** keep changing.
+- Fault: A square is blank, upside down or does not match what the belt shows in the Scene view, Min and Max do not match the image, the message names the wrong node, or the editor stalls while the preview updates.
+
 ---
 
 ## Rows the owner cannot fully finish alone on this laptop
@@ -399,6 +405,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/nested-prefabs ~/ro
 - Fault: No mark or row appears, **Revert** leaves the value, the dialog lists no files, or one Undo steps back more or less than one action.
 - Also covers (P5B-153): "Nobody has dragged an asset into the Scene view by hand or used Isolate Selection". While here (2 min, needs an editor from main after P5B-153): 1. Drag **Lantern.prefab** from Assets onto the stall's counter, then onto the ground, then into empty sky. 2. Select one **Market Stall** and choose **View Presets → Isolate Selection**, then **Exit Isolation**. Works: the lantern rests on whatever is under the pointer and each drop is one Undo step; only the stall is drawn while the **Isolation View** notice shows, and everything returns. Fault: a drop lands at the origin or sinks into a surface, or objects stay hidden after leaving.
 
+### P2. Scene view — Nobody has dragged a vertex onto a vertex by hand; the drag is covered by in-process injected-event tests only (2 min)
+- Open: the copy above. Needs an editor installed from main after P5B-187. Select one **Market Stall** in the Scene view.
+- Do: 1. Choose **Tools → Snap Vertex to Vertex** in the viewport, or press **Shift+V**. 2. Move the pointer over the stall and watch for a handle on its nearest corner. 3. Drag that handle onto a corner of another object and release. 4. Press **Ctrl+Z**. 5. Arm it again and press **Escape**.
+- Works: The handle follows the nearest vertex of the selection; on release the stall moves so the two corners meet exactly; one Undo puts it back; Escape leaves the mode. **V** alone still arms Snap Selection to Surface.
+- Fault: No handle shows, the drag moves the camera or selects something else, the corners end apart, Undo takes more than one step, or the mode stays armed after Escape.
+
 ## Q. Graphics Settings copy (`~/rot-hands-on/graphics-settings`, open `settings.scene.json`)
 
 Copy it first: `cp -r ~/Projects/rot_engine/examples/content/graphics-settings ~/rot-hands-on/`. Needs an editor installed from main after P5B-148.
@@ -408,6 +420,27 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/graphics-settings ~
 - Do: **The game's window changes size and fills the screen; your display mode is not changed.** 1. Click **Smaller**, then **Larger**. 2. Click the window mode button to go Borderless, then back. 3. Toggle vertical sync. 4. Close the game and run the build again.
 - Works: The window takes each size; Borderless fills the screen and the status line says Borderless; the second start comes up with the mode, size and vertical sync you left.
 - Fault: A size is not applied, the status line still says Windowed while the window fills the screen, the game state resets on a switch, or the second start ignores the choice.
+
+## R. Button Counter copy (`~/rot-hands-on/button-counter`, open `counter.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/button-counter ~/rot-hands-on/`. Needs an editor installed from main after P5B-189.
+
+### R1. Visual scripting — Whether Function Input, Inputs and Add Input read clearly beside Input Action in the Visual Script dialog; a wording judgement for a person (2 min)
+- Open: the copy above. In Assets, select **Counter.vscript** and choose **Edit Visual Script…** in the Inspector.
+- Do: 1. Open **Functions** and read `show_presses`: its **Inputs** row, **Add Input**, and the `count` value in **Set Scale**. 2. Open a value's **⌄** menu inside the function and find **Function Input**. 3. Open **Events → On Button Pressed** and compare its **Input Action** field with the **Run Function** rows. 4. **Cancel**.
+- Works: You can tell at a glance that an input of a function is not an Input Action, and which value each **Run Function** row sets.
+- Fault: The two uses of "input" read as the same thing, or a row leaves you unsure what it sets. Say which wording you would rather see.
+
+## S. Script Layout copy (`~/rot-hands-on/script-layout`, open `drones.scene.json`)
+
+Copy it first: `cp -r ~/Projects/rot_engine/examples/content/script-layout ~/rot-hands-on/`. Needs an editor installed from main after P5B-190.
+
+### S1. Inspector — Script layout groups and conditions not tried by a human or with a real AI client; unit-rig events and one ui_drive run only (3 min)
+- Open: the copy above. Select **Walker** and find its **Script** section in the Inspector.
+- Do: 1. Rest the pointer on `speed` under **Motion** and read the tip. 2. Click the **Debug** heading to open it, then Tab to it and press Space to fold it. 3. Set `mode` to **fly**. 4. Press **Ctrl+Z**. 5. Select **Flyer**.
+- Works: The tip reads "Metres per second."; **Debug** opens and folds without marking the scene changed; **Flying** appears as soon as `mode` is fly and goes again on Undo; **Flyer** shows **Flying** with three sliders.
+- Fault: No tip shows, folding a heading marks the scene changed, **Flying** stays hidden or shows a frame late in a way you notice, or Undo takes more than one step.
+- Also covers (P5B-190): "Script layout tooltips shown only to a pointer hover in a unit rig; not seen in a window and not shown on keyboard focus". Step 1 is that check; a tip does not show on keyboard focus, which is recorded.
 
 ## Decisions and things only you can supply
 
@@ -425,3 +458,4 @@ decided by you.
 - **Assets and import — "The second FBX bind-matrix reading (Transform as the mesh's world matrix)"** (P5B-119). Supply: a skinned character FBX from Maya, 3ds Max or Mixamo (a Mixamo character download is one). Now: that reading is backed only by a file the tests write. Closes when such a file imports with its skin in place.
 - **Assets and import — "FBX curved keys: tangent slopes are read as value per second"** (P5B-123). Supply: an FBX animation with curved (not linear) keys, and one at a frame rate other than 30 fps, from a tool other than Blender, which writes linear keys. Now: the reading has no real file behind it. Closes when such files import and play as in their source tool.
 - **Scripting — "Lua Completion Files were never loaded in a Lua language server"** (P5B-150). Supply: your go-ahead for an agent to install `lua-language-server` (a download) and check the files, or try it yourself: in any project choose **Assets → Create → Lua Completion Files**, open a script in an editor with a Lua language server, and see whether `host.` and `vec3.` complete. Now: the files are written and are valid Lua; nothing has read them.
+- **Navigation and AI — "Projects with a collider 2 or more units above ground now get walkable ground under it"** (P5B-193). Question: should a project be able to keep the ground under a high collider (an arch, a canopy, a high shelf) off, so agents do not walk beneath it? Now: a helper agent made navigation find ground on every surface with 2.0 of headroom above it, so walkable ground appears under such colliders in existing projects; single-level samples bake the same ground as before. Closes when you say existing behaviour is fine (the row is dropped) or ask for a setting to keep it off (a package).

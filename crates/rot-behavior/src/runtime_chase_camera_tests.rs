@@ -17,8 +17,10 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 fn course() -> ComponentScene {
-    let mut scene = ComponentScene::read_json(
-        &include_bytes!("../../../examples/content/chase-camera/cart-course.scene.json")[..],
+    // Read at run time with the project's Input Actions, as Play gives them.
+    let mut scene = ComponentScene::read_project_scene(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/chase-camera/cart-course.scene.json"),
     )
     .unwrap();
     let id = "chase-cursor-lock".to_owned();

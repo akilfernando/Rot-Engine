@@ -1,0 +1,420 @@
+//! A behaviour tree with a per-agent blackboard, run without Lua on a Nav Agent.
+//!
+//! Nodes are named by their index path from the root, for example
+//! `root.children[0].children[1]`; refusals and Play report that path.
+
+use crate::{
+    component_scene::{Component, ComponentInstance},
+    validate_id, validate_name, SceneError,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+pub const MAX_NODES: usize = 256;
+pub const MAX_DEPTH: usize = 32;
+pub const MAX_KEYS: usize = 256;
+pub const MAX_TEXT_BYTES: usize = 1024;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BehaviorTree {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blackboard: Vec<BlackboardEntry>,
+    #[serde(skip_serializing_if = "root_is_default")]
+    pub root: BtNode,
+}
+
+impl Default for BehaviorTree {
+    fn default() -> Self {
+        Self {
+            blackboard: Vec::new(),
+            root: default_root(),
+        }
+    }
+}
+
+fn default_root() -> BtNode {
+    BtNode::Selector {
+        children: vec![BtNode::Wait { seconds: 1.0 }],
+    }
+}
+
+fn root_is_default(root: &BtNode) -> bool {
+    *root == default_root()
+}
+
+/// One named, typed value the tree and scripts read and write.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlackboardEntry {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: BlackboardType,
+    /// The value at the start of Play; unset when absent. An object is its ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<BlackboardValue>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlackboardType {
+    #[default]
+    Number,
+    Boolean,
+    Text,
+    Vector,
+    Object,
+}
+
+impl BlackboardType {
+    pub const ALL: [Self; 5] = [
+        Self::Number,
+        Self::Boolean,
+        Self::Text,
+        Self::Vector,
+        Self::Object,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Number => "number",
+            Self::Boolean => "boolean",
+            Self::Text => "text",
+            Self::Vector => "vector",
+            Self::Object => "object",
+        }
+    }
+
+    /// A value of this type for a new row or a new Set Blackboard node.
+    pub fn sample(self) -> BlackboardValue {
+        match self {
+            Self::Number => BlackboardValue::Number(0.0),
+            Self::Boolean => BlackboardValue::Boolean(true),
+            Self::Text => BlackboardValue::Text(String::new()),
+            Self::Vector => BlackboardValue::Vector([0.0; 3]),
+            Self::Object => BlackboardValue::Text("object".into()),
+        }
+    }
+}
+
+/// An authored value. Objects are written as their object ID.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum BlackboardValue {
+    Boolean(bool),
+    Number(f64),
+    Vector([f64; 3]),
+    Text(String),
+}
+
+impl BlackboardValue {
+    /// Whether this value can be stored in a key of `kind`.
+    pub fn fits(&self, kind: BlackboardType) -> Result<(), String> {
+        let fits = match (self, kind) {
+            (Self::Number(value), BlackboardType::Number) => value.is_finite(),
+            (Self::Boolean(_), BlackboardType::Boolean) => true,
+            (Self::Text(text), BlackboardType::Text) => text.len() <= MAX_TEXT_BYTES,
+            (Self::Vector(value), BlackboardType::Vector) => value.iter().all(|v| v.is_finite()),
+            (Self::Text(id), BlackboardType::Object) => validate_id(id).is_ok(),
+            _ => false,
+        };
+        if fits {
+            Ok(())
+        } else {
+            Err(format!("Use {} {} value.", article(kind), kind.name()))
+        }
+    }
+}
+
+fn article(kind: BlackboardType) -> &'static str {
+    if kind == BlackboardType::Object {
+        "an"
+    } else {
+        "a"
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BtNode {
+    /// Tries its children from the first and stops at the first that does
+    /// not fail, so a higher child pre-empts a lower one every tick.
+    Selector {
+        #[serde(default)]
+        children: Vec<BtNode>,
+    },
+    /// Runs its children in order and stops at the first that does not
+    /// succeed; it resumes a running child on the next tick.
+    Sequence {
+        #[serde(default)]
+        children: Vec<BtNode>,
+    },
+    TargetWithin {
+        tag: String,
+        distance: f64,
+    },
+    CanSee {
+        tag: String,
+        distance: f64,
+        /// An object key that receives the object seen.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        store: Option<String>,
+    },
+    BlackboardIsSet {
+        key: String,
+    },
+    MoveToTag {
+        tag: String,
+    },
+    /// Walks to the object or position in a blackboard key.
+    MoveTo {
+        key: String,
+    },
+    Wait {
+        seconds: f64,
+    },
+    /// Sets the key, or clears it when there is no value.
+    SetBlackboard {
+        key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<BlackboardValue>,
+    },
+}
+
+impl BtNode {
+    pub fn children(&self) -> Option<&[BtNode]> {
+        match self {
+            Self::Selector { children } | Self::Sequence { children } => Some(children),
+            _ => None,
+        }
+    }
+
+    pub fn children_mut(&mut self) -> Option<&mut Vec<BtNode>> {
+        match self {
+            Self::Selector { children } | Self::Sequence { children } => Some(children),
+            _ => None,
+        }
+    }
+
+    /// Conditions answer at once and change nothing but a store key.
+    pub fn is_condition(&self) -> bool {
+        matches!(
+            self,
+            Self::TargetWithin { .. } | Self::CanSee { .. } | Self::BlackboardIsSet { .. }
+        )
+    }
+
+    /// Visits this node and its descendants in order with their paths and depths.
+    pub fn walk(&self, path: &str, depth: usize, visit: &mut impl FnMut(&BtNode, &str, usize)) {
+        visit(self, path, depth);
+        if let Some(children) = self.children() {
+            for (index, child) in children.iter().enumerate() {
+                child.walk(&format!("{path}.children[{index}]"), depth + 1, visit);
+            }
+        }
+    }
+
+    /// The node at an index path such as `root.children[0]`.
+    pub fn at_path(&self, path: &str) -> Option<&BtNode> {
+        let mut node = self;
+        let mut rest = path.strip_prefix("root")?;
+        while !rest.is_empty() {
+            let after = rest.strip_prefix(".children[")?;
+            let end = after.find(']')?;
+            let index: usize = after[..end].parse().ok()?;
+            node = node.children()?.get(index)?;
+            rest = &after[end + 1..];
+        }
+        Some(node)
+    }
+}
+
+impl BehaviorTree {
+    pub fn key(&self, name: &str) -> Option<&BlackboardEntry> {
+        self.blackboard.iter().find(|entry| entry.name == name)
+    }
+
+    pub fn validate(&self) -> Result<(), SceneError> {
+        let invalid = |at: &str, reason: &str| {
+            SceneError::Invalid(format!("Invalid Behavior Tree. {at}: {reason}"))
+        };
+        if self.blackboard.len() > MAX_KEYS {
+            return Err(invalid(
+                "blackboard",
+                &format!("Use at most {MAX_KEYS} keys."),
+            ));
+        }
+        let mut keys = HashMap::with_capacity(self.blackboard.len());
+        for (index, entry) in self.blackboard.iter().enumerate() {
+            let at = format!("blackboard[{index}]");
+            validate_id(&entry.name).map_err(|_| {
+                invalid(
+                    &at,
+                    "Key names use 1 to 128 ASCII letters, digits, '-', '_' or '.'.",
+                )
+            })?;
+            if keys.insert(entry.name.as_str(), entry.kind).is_some() {
+                return Err(invalid(&at, &format!("Key {} is repeated.", entry.name)));
+            }
+            if let Some(value) = &entry.value {
+                value
+                    .fits(entry.kind)
+                    .map_err(|reason| invalid(&at, &reason))?;
+            }
+        }
+        let mut count = 0;
+        let mut failure = None;
+        self.root.walk("root", 1, &mut |node, path, depth| {
+            if failure.is_some() {
+                return;
+            }
+            count += 1;
+            failure = check_node(node, path, depth, count, &keys).err();
+        });
+        failure.map_or(Ok(()), |(path, reason)| Err(invalid(&path, &reason)))
+    }
+}
+
+fn check_node(
+    node: &BtNode,
+    path: &str,
+    depth: usize,
+    count: usize,
+    keys: &HashMap<&str, BlackboardType>,
+) -> Result<(), (String, String)> {
+    let fail = |reason: String| Err((path.to_owned(), reason));
+    if count > MAX_NODES {
+        return fail(format!("Use at most {MAX_NODES} nodes."));
+    }
+    if depth > MAX_DEPTH {
+        return fail(format!("Nest at most {MAX_DEPTH} levels."));
+    }
+    let key =
+        |name: &str, allowed: &[BlackboardType]| -> Result<BlackboardType, (String, String)> {
+            let Some(&kind) = keys.get(name) else {
+                return Err((
+                    path.to_owned(),
+                    format!("Blackboard key {name} is not declared."),
+                ));
+            };
+            if !allowed.is_empty() && !allowed.contains(&kind) {
+                let names: Vec<_> = allowed.iter().map(|kind| kind.name()).collect();
+                return Err((
+                    path.to_owned(),
+                    format!(
+                        "Key {name} is {}; use {} {} key.",
+                        kind.name(),
+                        article(allowed[0]),
+                        names.join(" or ")
+                    ),
+                ));
+            }
+            Ok(kind)
+        };
+    let tag = |tag: &str| {
+        validate_name(Some(tag)).map_err(|_| {
+            (
+                path.to_owned(),
+                "Tags use 1 to 128 bytes without surrounding spaces.".to_owned(),
+            )
+        })
+    };
+    let amount = |value: f64| {
+        if value.is_finite() && value >= 0.0 {
+            Ok(())
+        } else {
+            Err((
+                path.to_owned(),
+                "Distances and times must be finite and nonnegative.".to_owned(),
+            ))
+        }
+    };
+    match node {
+        BtNode::Selector { children } | BtNode::Sequence { children } => {
+            if children.is_empty() {
+                let name = if matches!(node, BtNode::Selector { .. }) {
+                    "Selector"
+                } else {
+                    "Sequence"
+                };
+                return fail(format!("Add at least one child to the {name}."));
+            }
+        }
+        BtNode::TargetWithin {
+            tag: name,
+            distance,
+        } => {
+            tag(name)?;
+            amount(*distance)?;
+        }
+        BtNode::CanSee {
+            tag: name,
+            distance,
+            store,
+        } => {
+            tag(name)?;
+            amount(*distance)?;
+            if let Some(store) = store {
+                key(store, &[BlackboardType::Object])?;
+            }
+        }
+        BtNode::BlackboardIsSet { key: name } => {
+            key(name, &[])?;
+        }
+        BtNode::MoveToTag { tag: name } => tag(name)?,
+        BtNode::MoveTo { key: name } => {
+            key(name, &[BlackboardType::Object, BlackboardType::Vector])?;
+        }
+        BtNode::Wait { seconds } => amount(*seconds)?,
+        BtNode::SetBlackboard { key: name, value } => {
+            let kind = key(name, &[])?;
+            if let Some(value) = value {
+                value
+                    .fits(kind)
+                    .map_err(|reason| (path.to_owned(), format!("Key {name}: {reason}")))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// An object carries an AI Controller or a Behavior Tree, not both; a tree
+/// needs a Nav Agent and is the only one on its object.
+pub(crate) fn validate_owner(
+    object: &str,
+    components: &[ComponentInstance],
+) -> Result<(), SceneError> {
+    let mut trees = components.iter().filter_map(|part| match &part.kind {
+        Component::BehaviorTree(tree) => Some(tree),
+        _ => None,
+    });
+    let Some(tree) = trees.next() else {
+        return Ok(());
+    };
+    if trees.next().is_some() {
+        return Err(SceneError::Invalid(format!(
+            "Object {object} can have one Behavior Tree."
+        )));
+    }
+    if components
+        .iter()
+        .any(|part| matches!(part.kind, Component::AiController(_)))
+    {
+        return Err(SceneError::Invalid(format!(
+            "Object {object} has an AI Controller and a Behavior Tree. Keep one."
+        )));
+    }
+    if !components
+        .iter()
+        .any(|part| matches!(part.kind, Component::NavAgent(_)))
+    {
+        return Err(SceneError::Invalid(format!(
+            "Object {object} needs a Nav Agent for its Behavior Tree."
+        )));
+    }
+    tree.validate()
+}
+
+#[cfg(test)]
+#[path = "behavior_tree_tests.rs"]
+mod tests;

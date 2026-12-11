@@ -19,9 +19,7 @@ fn sheet_sample_plays_its_runner_and_keeps_the_frame_over_the_disc() {
     }
     let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
     assert!(issues.is_empty(), "{issues:?}");
-    let scene =
-        ComponentScene::read_json(fs::File::open(example.join("sheet.scene.json")).unwrap())
-            .unwrap();
+    let scene = ComponentScene::read_project_scene(&example.join("sheet.scene.json")).unwrap();
     let runner = scene
         .objects
         .iter()

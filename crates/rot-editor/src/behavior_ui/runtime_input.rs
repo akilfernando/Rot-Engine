@@ -829,31 +829,32 @@ mod tests {
         use rot_scene::component_scene::{ComponentScene, ComponentSession};
 
         let legacy = Session::new(rot_scene::Scene::empty("focus")).unwrap();
-        let mut scene =
-            ComponentSession::new(ComponentScene::from_legacy(&legacy).unwrap()).unwrap();
-        scene
-            .set_action(
-                0,
-                "move",
-                Some(ActionDefinition {
-                    set: None,
-                    interaction: None,
-                    processors: Default::default(),
-                    label: None,
-                    kind: ActionKind::Axis1d {
-                        negative: vec![InputKey::A],
-                        positive: vec![InputKey::D],
-                        mouse: None,
-                        gamepad: None,
-                        sensitivity: 1.0,
-                    },
-                }),
-            )
-            .unwrap();
+        let scene = ComponentSession::new(ComponentScene::from_legacy(&legacy).unwrap()).unwrap();
+        let actions = rot_scene::input::ActionMap::from([(
+            "move".into(),
+            ActionDefinition {
+                set: None,
+                interaction: None,
+                processors: Default::default(),
+                label: None,
+                kind: ActionKind::Axis1d {
+                    negative: vec![InputKey::A],
+                    positive: vec![InputKey::D],
+                    mouse: None,
+                    gamepad: None,
+                    sensitivity: 1.0,
+                },
+            },
+        )]);
         let ctx = egui::Context::default();
         let mut runtime = RuntimeUi::default();
         let key = runtime
-            .reset_source(&ctx, RuntimeSource::Components(&scene, None), 1, None)
+            .reset_source(
+                &ctx,
+                RuntimeSource::Components(&scene, None, &actions),
+                1,
+                None,
+            )
             .unwrap();
         let wait = |runtime: &mut RuntimeUi, ready: fn(&RuntimeUi) -> bool| {
             let deadline = Instant::now() + Duration::from_secs(5);
@@ -1006,7 +1007,7 @@ mod tests {
         let key = runtime
             .reset_source(
                 &ctx,
-                RuntimeSource::Components(&scene, None),
+                RuntimeSource::Components(&scene, None, &scene.scene().actions),
                 1,
                 Some(&assets),
             )
@@ -1157,6 +1158,7 @@ mod tests {
                     component_visual_overrides: None,
                     component_animators: None,
                     component_ai_controller_states: None,
+                    component_behavior_tree_states: None,
                     component_sprite_states: None,
                     net_owners: None,
                     net_row: None,

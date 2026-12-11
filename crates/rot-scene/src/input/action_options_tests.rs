@@ -212,3 +212,45 @@ fn a_saved_rebinding_keeps_the_interaction_and_resets_when_it_changes() {
         [BindingSource::Key(InputKey::E)]
     );
 }
+
+/// Editing one action of the project map keeps a player's saved rebinding of
+/// another and drops the rebinding of the edited one (P5B-194).
+#[test]
+fn editing_the_project_map_keeps_other_saved_rebindings() {
+    let authored = map(json!({
+        "jump": {"kind":{"type":"button","keys":["space"]}},
+        "dash": {"kind":{"type":"button","keys":["e"]}}
+    }));
+    let change = SessionBindings::new(authored.clone())
+        .propose(
+            &CaptureTarget {
+                action: "jump".into(),
+                slot: 1,
+            },
+            BindingSource::Key(InputKey::J),
+        )
+        .unwrap();
+    let saved = change.bindings.saved_override("jump").unwrap();
+
+    let mut dash_edited = authored.clone();
+    dash_edited.get_mut("dash").unwrap().kind = ActionKind::Button {
+        keys: vec![InputKey::Q],
+        mouse_buttons: vec![],
+        gamepad_buttons: vec![],
+    };
+    let mut kept = SessionBindings::new(dash_edited);
+    kept.restore_override("jump", saved.clone());
+    assert_eq!(
+        kept.sources("jump").unwrap(),
+        [BindingSource::Key(InputKey::J)]
+    );
+
+    let mut jump_edited = authored;
+    jump_edited.get_mut("jump").unwrap().label = Some("Hop".into());
+    let mut dropped = SessionBindings::new(jump_edited);
+    dropped.restore_override("jump", saved);
+    assert_eq!(
+        dropped.sources("jump").unwrap(),
+        [BindingSource::Key(InputKey::Space)]
+    );
+}

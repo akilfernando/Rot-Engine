@@ -2755,38 +2755,6 @@
       ],
       "intensity": 0.61
     },
-    "actions": {
-      "move_x": {
-        "label": "Move Sideways",
-        "kind": {
-          "type": "axis1d",
-          "negative": [
-            "a",
-            "arrow_left"
-          ],
-          "positive": [
-            "d",
-            "arrow_right"
-          ],
-          "gamepad": "left_x"
-        }
-      },
-      "move_z": {
-        "label": "Move Along Bay",
-        "kind": {
-          "type": "axis1d",
-          "negative": [
-            "w",
-            "arrow_up"
-          ],
-          "positive": [
-            "s",
-            "arrow_down"
-          ],
-          "gamepad": "left_y"
-        }
-      }
-    },
     "gameplay_camera": "camera-camera"
   }
 }

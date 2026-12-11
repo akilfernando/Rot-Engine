@@ -1,0 +1,35 @@
+{
+  "actions": {
+    "hop": {
+      "label": "Hop",
+      "kind": {
+        "type": "button",
+        "keys": [
+          "space"
+        ],
+        "gamepad_buttons": [
+          "south"
+        ]
+      }
+    },
+    "move": {
+      "label": "Move",
+      "kind": {
+        "type": "axis2d",
+        "up": [
+          "w"
+        ],
+        "down": [
+          "s"
+        ],
+        "left": [
+          "a"
+        ],
+        "right": [
+          "d"
+        ],
+        "stick": "left"
+      }
+    }
+  }
+}

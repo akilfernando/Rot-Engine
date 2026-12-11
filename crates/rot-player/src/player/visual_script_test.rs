@@ -20,8 +20,7 @@ fn visual_script_sample_opens_the_gate_and_turns_the_fan() {
     let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
     assert!(issues.is_empty(), "{issues:?}");
     let mut scene =
-        ComponentScene::read_json(fs::File::open(example.join("gate-and-fan.scene.json")).unwrap())
-            .unwrap();
+        ComponentScene::read_project_scene(&example.join("gate-and-fan.scene.json")).unwrap();
     let sources = scene
         .script_asset_ids()
         .into_iter()

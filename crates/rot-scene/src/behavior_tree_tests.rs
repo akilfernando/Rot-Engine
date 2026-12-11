@@ -1,0 +1,194 @@
+use super::*;
+use crate::component_scene::{ComponentScene, ObjectNode};
+use crate::{Scene, Session, Transform};
+use serde_json::json;
+
+fn scene() -> ComponentScene {
+    ComponentScene::from_legacy(&Session::new(Scene::empty("yard")).unwrap()).unwrap()
+}
+
+fn node(id: &str) -> ObjectNode {
+    ObjectNode {
+        id: id.into(),
+        name: id.into(),
+        enabled: true,
+        parent: None,
+        transform: Transform::default(),
+        tags: Vec::new(),
+        layer: 0,
+        layer_generation: 0,
+        components: Vec::new(),
+    }
+}
+
+fn tree_from(value: serde_json::Value) -> BehaviorTree {
+    serde_json::from_value(value).unwrap()
+}
+
+fn refusal(value: serde_json::Value) -> String {
+    tree_from(value).validate().unwrap_err().to_string()
+}
+
+fn guard_tree() -> serde_json::Value {
+    json!({
+        "blackboard": [
+            {"name": "target", "type": "object"},
+            {"name": "home", "type": "vector", "value": [1.0, 0.0, 2.0]},
+            {"name": "alert", "type": "boolean", "value": false}
+        ],
+        "root": {"type": "selector", "children": [
+            {"type": "sequence", "children": [
+                {"type": "can_see", "tag": "visitor", "distance": 8.0, "store": "target"},
+                {"type": "set_blackboard", "key": "alert", "value": true},
+                {"type": "move_to", "key": "target"}
+            ]},
+            {"type": "sequence", "children": [
+                {"type": "set_blackboard", "key": "target"},
+                {"type": "move_to_tag", "tag": "north-post"},
+                {"type": "wait", "seconds": 1.0},
+                {"type": "move_to_tag", "tag": "south-post"}
+            ]}
+        ]}
+    })
+}
+
+#[test]
+fn behavior_tree_default_is_empty_on_the_wire_and_valid() {
+    let tree = BehaviorTree::default();
+    assert_eq!(serde_json::to_value(&tree).unwrap(), json!({}));
+    assert_eq!(serde_json::from_str::<BehaviorTree>("{}").unwrap(), tree);
+    tree.validate().unwrap();
+    tree_from(guard_tree()).validate().unwrap();
+}
+
+#[test]
+fn behavior_tree_refusals_name_the_node_by_its_path() {
+    let cases = [
+        (
+            json!({"root": {"type": "sequence", "children": [
+                {"type": "selector", "children": []}
+            ]}}),
+            "root.children[0]: Add at least one child to the Selector.",
+        ),
+        (
+            json!({"root": {"type": "selector", "children": [
+                {"type": "wait", "seconds": 1.0},
+                {"type": "move_to", "key": "missing"}
+            ]}}),
+            "root.children[1]: Blackboard key missing is not declared.",
+        ),
+        (
+            json!({"blackboard": [{"name": "alert", "type": "boolean"}],
+                   "root": {"type": "sequence", "children": [
+                {"type": "can_see", "tag": "visitor", "distance": 4.0, "store": "alert"}
+            ]}}),
+            "root.children[0]: Key alert is boolean; use an object key.",
+        ),
+        (
+            json!({"blackboard": [{"name": "alert", "type": "boolean"}],
+                   "root": {"type": "sequence", "children": [
+                {"type": "wait", "seconds": 0.0},
+                {"type": "set_blackboard", "key": "alert", "value": 2.0}
+            ]}}),
+            "root.children[1]: Key alert: Use a boolean value.",
+        ),
+        (
+            json!({"blackboard": [{"name": "count", "type": "number", "value": "x"}]}),
+            "blackboard[0]: Use a number value.",
+        ),
+        (
+            json!({"root": {"type": "wait", "seconds": -1.0}}),
+            "root: Distances and times must be finite and nonnegative.",
+        ),
+    ];
+    for (value, expected) in cases {
+        let error = refusal(value);
+        assert!(error.contains(expected), "{error}");
+    }
+
+    // 257 nodes: the refusal names the first node past the limit.
+    let waits: Vec<_> = (0..256)
+        .map(|_| json!({"type": "wait", "seconds": 1.0}))
+        .collect();
+    let error = refusal(json!({"root": {"type": "selector", "children": waits}}));
+    assert!(
+        error.contains("root.children[255]: Use at most 256 nodes."),
+        "{error}"
+    );
+
+    // Depth 33: the refusal names the first node past the limit.
+    let mut node = json!({"type": "wait", "seconds": 1.0});
+    for _ in 0..32 {
+        node = json!({"type": "sequence", "children": [node]});
+    }
+    let error = refusal(json!({ "root": node }));
+    let path = format!("root{}", ".children[0]".repeat(32));
+    assert!(
+        error.contains(&format!("{path}: Nest at most 32 levels.")),
+        "{error}"
+    );
+}
+
+#[test]
+fn behavior_tree_paths_find_nodes() {
+    let tree = tree_from(guard_tree());
+    assert!(matches!(
+        tree.root.at_path("root.children[1].children[2]"),
+        Some(BtNode::Wait { .. })
+    ));
+    assert!(tree.root.at_path("root.children[2]").is_none());
+    assert!(tree.root.at_path("rot").is_none());
+}
+
+fn component(id: &str, kind: Component) -> ComponentInstance {
+    ComponentInstance {
+        id: id.into(),
+        enabled: true,
+        kind,
+    }
+}
+
+#[test]
+fn behavior_tree_owner_needs_a_nav_agent_and_no_ai_controller() {
+    let bt = component("tree", Component::BehaviorTree(BehaviorTree::default()));
+    let nav = component("nav", Component::NavAgent(Default::default()));
+    let ai = component("ai", Component::AiController(Default::default()));
+    let error = validate_owner("guard", std::slice::from_ref(&bt)).unwrap_err();
+    assert!(error.to_string().contains("needs a Nav Agent"), "{error}");
+    validate_owner("guard", &[bt.clone(), nav.clone()]).unwrap();
+    let error = validate_owner("guard", &[bt.clone(), nav.clone(), ai.clone()]).unwrap_err();
+    assert!(error.to_string().contains("Keep one"), "{error}");
+    // The same rule holds from the AI Controller's side of a scene.
+    let mut scene = scene();
+    let mut object = node("guard");
+    object.components = vec![ai, nav.clone(), bt.clone()];
+    scene.objects.push(object);
+    assert!(scene.validate().is_err());
+    let error = validate_owner("guard", &[bt.clone(), nav, bt]).unwrap_err();
+    assert!(error.to_string().contains("one Behavior Tree"), "{error}");
+}
+
+#[test]
+fn behavior_tree_scene_round_trips() {
+    let mut scene = scene();
+    let mut post = node("north");
+    post.tags.push("north-post".into());
+    let mut guard = node("guard");
+    guard.components = vec![
+        component("guard-nav", Component::NavAgent(Default::default())),
+        component(
+            "guard-tree",
+            Component::BehaviorTree(tree_from(guard_tree())),
+        ),
+    ];
+    scene.objects.extend([post, guard]);
+    scene.validate().unwrap();
+    let mut bytes = Vec::new();
+    scene.write_json(&mut bytes).unwrap();
+    let read = ComponentScene::read_json(bytes.as_slice()).unwrap();
+    assert_eq!(read, scene);
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(
+        text.contains("\"type\":\"behavior_tree\"") || text.contains("\"type\": \"behavior_tree\"")
+    );
+}
