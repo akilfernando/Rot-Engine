@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-WINDOWS-BUILD-REVIEW](briefs/P5B-AI-WINDOWS-BUILD-REVIEW.md) | Request and review a standalone Windows build from Agent. | Sol in progress |
 
 ### Authoring guidance rollout
 
