@@ -595,7 +595,7 @@ impl ComponentWorkspace {
         let location = diagnostic.and_then(|error| {
             Some(self.console_location(error.source_id.as_deref()?, error.line?, project_source))
         });
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let fault = diagnostic
             .zip(project_source)
             .filter(|_| self.prefab_stage.is_none())
@@ -610,7 +610,7 @@ impl ComponentWorkspace {
                     source,
                 )
             });
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let fault = None;
         let mut message =
             std::borrow::Cow::Borrowed(diagnostic.map_or("", |error| error.message.as_str()));
@@ -856,7 +856,7 @@ impl ComponentWorkspace {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn script_fault_origin<'a>(
     document_epoch: u64,
     scene_id: &'a str,
@@ -953,7 +953,7 @@ fn status_progress(ui: &mut egui::Ui, status: Text) {
     ui.add(egui::Label::new(egui::RichText::new(status.plain()).small()).truncate());
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", windows)))]
 mod tests {
     use super::script_fault_origin;
     use crate::scene_editor::script_assets::ProjectSource;
@@ -993,7 +993,11 @@ mod tests {
         other_fault.line = None;
         assert!(script_fault_origin(11, "basalt", Some("basalt"), &other_fault, &source).is_none());
         other_fault = fault;
-        other_fault.code = DiagnosticCode::Compile;
-        assert!(script_fault_origin(11, "basalt", Some("basalt"), &other_fault, &source).is_none());
+        for code in [DiagnosticCode::Compile, DiagnosticCode::MissingSource] {
+            other_fault.code = code;
+            assert!(
+                script_fault_origin(11, "basalt", Some("basalt"), &other_fault, &source).is_none()
+            );
+        }
     }
 }

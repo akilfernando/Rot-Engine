@@ -514,7 +514,6 @@ mod tests {
                 prompt: "Queued send".into(),
                 #[cfg(target_os = "linux")]
                 asset: None,
-                #[cfg(target_os = "linux")]
                 fault: None,
                 model: None,
             }),

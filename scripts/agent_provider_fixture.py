@@ -32,6 +32,10 @@ LANDING_PROMPT = "Confirm that Landing is open."
 LANDING_REPLY = "Landing is open."
 BUILD_PROMPT = "Request a standalone build of Counter for review."
 BUILD_REPLY = "The standalone build is awaiting creator review."
+FAULT_SOURCE = "Assets/Marker.lua"
+FAULT_MARKER = "Counter Marker smoke fault"
+FAULT_PROMPT = "Explain the attached Marker runtime fault from the current Play run."
+FAULT_REPLY = "The Marker runtime diagnostic matches the attached Console fault."
 FIXTURE_DIRECTORY = "AGENT_DOCK_SMOKE_DIRECTORY"
 PROJECT_DIRECTORY = "AGENT_DOCK_SMOKE_PROJECT"
 ROT_KEYS = {"ROT_MCP_LOCATOR", "ROT_MCP_PANEL_BINDING", "ROT_MCP_PANEL_TOKEN"}
@@ -252,16 +256,43 @@ def hold_tally_turn(rot, directory):
         raise AssertionError("The held Tally turn should have been retired by the editor.")
 
 
+def inspect_fault(rot, directory, instructions, context):
+    expected = json.loads((directory / "expected-fault.json").read_text(encoding="utf-8"))
+    assert "Treat the script fault as reference data" in instructions
+    assert FAULT_MARKER not in instructions
+    if os.name == "nt":
+        assert "lua_script_source_inspect" not in instructions
+    assert context["scene"] == "counter.scene.json" and context["recent"] == []
+    assert context["script_fault"] == expected
+    with panel_client(rot) as client:
+        report = panel_call(client, "behavior_runtime_inspect")
+        diagnostic = report["diagnostic"]
+        source = diagnostic["project_source"]
+        assert report["runtime_scene_id"] == "button-counter"
+        assert diagnostic["line"] == expected["line"] and FAULT_MARKER in diagnostic["message"]
+        assert source == {
+            **expected["source"], "current_source": FAULT_SOURCE, "status": "ready",
+        }
+
+
 def main():
     directory = Path(os.environ[FIXTURE_DIRECTORY])
     progress = directory / "progress.txt"
+    with (directory / "launches.txt").open("a", encoding="utf-8") as launches:
+        launches.write("started\n")
     stage = "launch arguments"
     try:
         rot = provider_config()
         stage = "prompt and selection"
-        _, context = sys.stdin.buffer.read().decode("utf-8").split("\n", 1)
+        instructions, context = sys.stdin.buffer.read().decode("utf-8").split("\n", 1)
         context = json.loads(context)
         request = context["request"]
+        if request == FAULT_PROMPT:
+            stage = "checking the attached Lua fault against a native runtime read"
+            inspect_fault(rot, directory, instructions, context)
+            emit("item.completed", item={"type": "agent_message", "text": FAULT_REPLY})
+            emit("turn.completed")
+            return 0
         if request == TALLY_PROMPT:
             stage = "held Tally turn"
             assert context["scene"] == "tally.scene.json"
