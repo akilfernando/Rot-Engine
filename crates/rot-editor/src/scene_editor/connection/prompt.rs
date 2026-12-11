@@ -124,7 +124,7 @@ impl Host {
                             .replace("{project}", &self.editor.document_label()),
                     );
                 }
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 if panel {
                     if let Some(prefab) = self
                         .editor

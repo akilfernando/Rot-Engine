@@ -2463,10 +2463,6 @@ impl ComponentWorkspace {
 
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn can_attach_asset_to_agent(&self) -> bool {
-        #[cfg(windows)]
-        if !self.windows_agent_can_run() {
-            return false;
-        }
         !self.authored_edit_pending()
             && !self.ai_transition_pending()
             && self.agent_panel.active_app().is_none()

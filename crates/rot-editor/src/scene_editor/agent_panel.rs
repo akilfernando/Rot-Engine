@@ -376,7 +376,6 @@ impl AssetAttachment {
 #[derive(Clone, Copy)]
 pub(in crate::scene_editor) enum Document<'a> {
     Scene(&'a str),
-    #[cfg(target_os = "linux")]
     Prefab(&'a str),
 }
 
@@ -384,7 +383,6 @@ impl Document<'_> {
     pub(in crate::scene_editor) fn label(self) -> String {
         match self {
             Self::Scene(name) => Text::AgentPanelScene.plain().replace("{scene}", name),
-            #[cfg(target_os = "linux")]
             Self::Prefab(name) => Text::AgentPanelPrefab.plain().replace("{prefab}", name),
         }
     }
@@ -757,7 +755,6 @@ impl AgentPanel {
         };
         let (kind, name) = match document {
             Document::Scene(name) => ("scene", name),
-            #[cfg(target_os = "linux")]
             Document::Prefab(name) => ("prefab", name),
         };
         let mut context = serde_json::json!({
