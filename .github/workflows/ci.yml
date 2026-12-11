@@ -212,8 +212,8 @@ jobs:
         if: steps.setup.outputs.scope != 'docs'
         shell: bash
         run: |
-          cargo test -p rot-support --locked windows_empty_lock
-          cargo test -p rot-editor --locked request_claim_survives
+          cargo test -p rot-support --locked --features ipc windows_empty_lock
+          cargo test -p rot-editor --locked scene_editor::project_picker::request::tests::request_
           cargo test -p rot-mcp --locked project_start
           cargo test -p rot-mcp --locked tool_list_is_small_and_every_tool_is_described
 
