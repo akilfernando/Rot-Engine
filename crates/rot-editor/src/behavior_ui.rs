@@ -2225,7 +2225,7 @@ pub(super) struct RuntimeUi {
 
     reload_asset_revision: Option<u64>,
     reload_observed: BTreeMap<String, String>,
-    reload_error_source: Option<crate::scene_editor::script_assets::ProjectSource>,
+    reload_error_source: Option<(String, crate::scene_editor::script_assets::ProjectSource)>,
     #[cfg(target_os = "linux")]
     pub(super) open_project_error: Option<(String, String, Option<u32>)>,
     hud_activation: hud_activation::HudActivationControl,
@@ -2248,6 +2248,8 @@ pub(super) struct RuntimeUi {
     playing: bool,
     pub status: String,
     pub diagnostic: Option<rot_behavior::Diagnostic>,
+    #[cfg(target_os = "linux")]
+    authored_fault_run: Option<RunKey>,
     pub captured: Option<Arc<rot_scene::Authoring>>,
     shutdown: bool,
     stop_logs: Vec<rot_behavior::ScriptLog>,
@@ -2411,13 +2413,15 @@ impl RuntimeUi {
         &self,
     ) -> Option<&crate::scene_editor::script_assets::ProjectSource> {
         let diagnostic = self.diagnostic.as_ref()?;
-        if let Some(source) = &self.reload_error_source {
-            if diagnostic.source_hash.as_deref()? == source.accepted_hash {
+        let id = diagnostic.source_id.as_deref()?;
+        let hash = diagnostic.source_hash.as_deref()?;
+        if let Some((reloaded_id, source)) = &self.reload_error_source {
+            if id == reloaded_id && hash == source.accepted_hash {
                 return Some(source);
             }
         }
-        let source = self.project_sources.get(diagnostic.source_id.as_deref()?)?;
-        (diagnostic.source_hash.as_deref()? == source.accepted_hash).then_some(source)
+        let source = self.project_sources.get(id)?;
+        (hash == source.accepted_hash).then_some(source)
     }
 
     pub(super) fn reload_scripts(
@@ -2646,6 +2650,18 @@ impl RuntimeUi {
     pub(crate) fn displayed_frame(&self) -> Option<&Frame> {
         self.frame.as_ref().filter(|_| self.visible)
     }
+    #[cfg(target_os = "linux")]
+    pub(super) fn authored_fault_frame(&self) -> Option<&Frame> {
+        self.frame.as_ref().filter(|frame| {
+            self.authored_fault_run == Some(frame.key) && frame.scene_visit.is_none()
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn invalidate_authored_fault_run(&mut self) {
+        self.authored_fault_run = None;
+    }
+
     pub(crate) fn present_audio(&self, frame: &Frame) {
         if self.is_playing() && frame.audio_enabled {
             if let Some(worker) = &self.worker {
@@ -3065,11 +3081,15 @@ impl RuntimeUi {
         self.interrupt_input_recording(Text::PlayCheckRecordingInterrupted.plain());
         self.supersede_hud_activation("Runtime Reset superseded HUD activation");
         self.supersede_operation();
-        self.worker
+        let key = self
+            .worker
             .as_mut()
             .unwrap()
             .advance(generation, revision)
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        #[cfg(target_os = "linux")]
+        self.invalidate_authored_fault_run();
+        Ok(key)
     }
 
     fn finish_reset_submission(&mut self, key: RunKey) {
@@ -3086,6 +3106,10 @@ impl RuntimeUi {
         self.after_reset = None;
     }
     fn begin_reset(&mut self, key: RunKey) {
+        #[cfg(target_os = "linux")]
+        {
+            self.authored_fault_run = Some(key);
+        }
         self.clear_script_reload();
         self.invocation = InvocationDraft::default();
         self.spatial_feedback_index = 0;
@@ -3268,7 +3292,7 @@ impl RuntimeUi {
                                     );
                                     self.status =
                                         format!("{} {location}", Text::PlayRefreshFailed.plain());
-                                    self.reload_error_source = Some(provenance);
+                                    self.reload_error_source = Some((source_id, provenance));
                                     self.diagnostic = Some(diagnostic);
                                 }
                             }
@@ -3334,6 +3358,7 @@ impl RuntimeUi {
                                 );
                                 let recorded = stop_output.and_then(|output| {
                                     self.stop_logs.extend(output.logs);
+                                    self.reload_error_source = None;
                                     self.diagnostic = output.diagnostic;
                                     output.recording
                                 });
@@ -5148,6 +5173,37 @@ mod tests {
         ));
     }
     #[test]
+    fn project_diagnostic_source_matches_script_id_as_well_as_digest() {
+        use crate::scene_editor::script_assets::ProjectSource;
+
+        let source = |name: &str| ProjectSource {
+            asset_id: name.to_owned(),
+            source: format!("Assets/{name}.lua"),
+            accepted_hash: "same-digest".into(),
+        };
+        let mut runtime = RuntimeUi {
+            reload_error_source: Some(("reload-source".into(), source("Reload"))),
+            project_sources: BTreeMap::from([("play-source".into(), source("Play"))]),
+            diagnostic: Some(rot_behavior::Diagnostic {
+                code: rot_behavior::DiagnosticCode::Runtime,
+                source_id: Some("play-source".into()),
+                source_hash: Some("same-digest".into()),
+                binding_id: None,
+                object_id: None,
+                phase: rot_behavior::Phase::Update,
+                message: "fault".into(),
+                line: Some(1),
+            }),
+            ..Default::default()
+        };
+        assert_eq!(runtime.project_error_source().unwrap().asset_id, "Play");
+        runtime.diagnostic.as_mut().unwrap().source_id = Some("reload-source".into());
+        assert_eq!(runtime.project_error_source().unwrap().asset_id, "Reload");
+        runtime.diagnostic.as_mut().unwrap().source_hash = Some("different-digest".into());
+        assert!(runtime.project_error_source().is_none());
+    }
+
+    #[test]
     fn reset_ack_waits_for_matching_frame_and_superseding_reset_discards_old_pair() {
         let old = RunKey {
             generation: 1,
@@ -5208,6 +5264,8 @@ mod tests {
             ..Default::default()
         };
         runtime.begin_reset(first);
+        #[cfg(target_os = "linux")]
+        assert!(runtime.authored_fault_frame().is_none());
         runtime.acknowledge_reset(first, 0);
         #[cfg(any(unix, windows))]
         assert!(runtime.play_transition_pending());
@@ -5312,6 +5370,23 @@ mod tests {
         assert_eq!(runtime.frame.as_ref().unwrap().scene.id, "new-assets");
         assert!(runtime.ready);
         assert!(!runtime.stale);
+        #[cfg(target_os = "linux")]
+        {
+            let frame = runtime.authored_fault_frame().unwrap().clone();
+            assert_eq!(frame.key, second);
+            let mut visited = frame.clone();
+            visited.scene_visit = Some(Arc::new(crate::behavior_worker::SceneVisit {
+                number: 1,
+                sources: None,
+            }));
+            runtime.accept_frame(visited);
+            assert!(runtime.authored_fault_frame().is_none());
+
+            runtime.invalidate_authored_fault_run();
+            runtime.accept_frame(frame);
+            assert_eq!(runtime.frame.as_ref().unwrap().key, second);
+            assert!(runtime.authored_fault_frame().is_none());
+        }
         #[cfg(any(unix, windows))]
         assert!(!runtime.play_transition_pending());
     }

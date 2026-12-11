@@ -459,6 +459,7 @@ mod tests {
                 provider: Provider::ClaudeCode,
                 prompt: "Queued send".into(),
                 asset: None,
+                fault: None,
                 model: None,
             }),
             ..Default::default()

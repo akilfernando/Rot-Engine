@@ -28,8 +28,8 @@ Layer a gesture over locomotion. Create an editable [Walk Controller](guide/walk
 in the Linux editor or through MCP, then bind inputs and tune speed and framing.
 Export for Windows and Linux.
 On Linux, [Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs
-Codex or Claude Code in scenes and prefabs. Attach objects or assets.
-Set up access, choose models, approve turns and save chats. Scene and Undo name the app.
+Codex or Claude Code in scenes and prefabs. Attach objects, assets or Lua faults.
+Connect, pick models, approve turns and save chats. Scene and Undo name the app.
 Approved apps start Play, read Profiler frames and reverb, and capture
 stopped or paused Game and Canvas menus. Agent can show those captures.
 On Linux, apps can create Lua starters and propose Lua or Visual Script
@@ -47,7 +47,7 @@ The Visual Script editor gives behaviour without Lua, with functions, Game Varia
 and order. Lua can load scenes behind a loading screen, keep chosen objects across them, set time scale and carry session globals.
 Play Checks explain stale results, record Play input, replay one room load and verify Development Builds. A Development Build has Stats and a Profiler panel.
 Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses in a mixer and cook FLAC. Script particles with noise, sub emitters. Draw lines and trails.
-Wire animated colors and textures in Material Graph with node previews, or write WGSL with its own textures and vertex movement. Performance AA preserves grading and effects.
+Wire animated colors and textures in Material Graph with node previews, or write WGSL with textures and vertex movement. Performance AA preserves grading and effects.
 Preview assets. Profile frames and Lua.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces and vertices, pick component icons and orbit in Orthographic. Play from the Scene view.
 Mesh Renderers have LODs, generated for models, and occlusion by cube walls.

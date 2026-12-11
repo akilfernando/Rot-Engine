@@ -586,10 +586,16 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
             }
             Pane::Console => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    if let Some(crate::console::Request::OpenSource(location)) =
-                        editor.console.ui(ui)
-                    {
-                        editor.open_console_source(location);
+                    match editor.console.ui(ui) {
+                        Some(crate::console::Request::OpenSource(location)) => {
+                            editor.open_console_source(location);
+                        }
+                        #[cfg(target_os = "linux")]
+                        Some(crate::console::Request::DraftInAgent(fault)) if !env.blocked => {
+                            editor.draft_from_console_fault(fault);
+                            ui.ctx().request_repaint();
+                        }
+                        _ => {}
                     }
                 });
             }

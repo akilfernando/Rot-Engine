@@ -299,6 +299,7 @@ impl Suite {
                         asset: script.asset.clone(),
                     })
                 }),
+                fault: None,
                 repeats: 1,
             })
             .collect();
@@ -311,6 +312,7 @@ impl Suite {
             source,
             text: format!("{}: {}", Text::PlayChecks.plain(), self.summary()),
             location: None,
+            fault: None,
             repeats: 1,
         });
         entries
