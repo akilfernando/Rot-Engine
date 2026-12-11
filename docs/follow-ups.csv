@@ -608,3 +608,8 @@ Timeline and cinematics,not verified,"A kept object (Keep Across Scenes) whose T
 Timeline and cinematics,not verified,What Undo shows when two open documents write the same Timeline file and the byte guard refuses stale bytes,P5B-192,small,open
 Timeline and cinematics,not verified,A Timeline file changed on disk during Play does not reach the running game until Play restarts; not tested,P5B-192,small,open
 Timeline and cinematics,left out,Assets has no Create menu item for an empty Timeline file; files come from Save as Timeline File or MCP,P5B-192,small,open
+Rendering at scale,left out,"Static batching (brief steps 3-5) not built: on the modular kit it could save at most 0.06 ms CPU a frame; revisit with a scene of many one-off meshes",P5B-196,package,open
+Rendering at scale,flaw,"The Static checkbox changes nothing until batching exists; whether to keep it, hide it or build batching is the user's call",P5B-196,user,open
+Rendering at scale,left out,"viewport_inspect reports draw calls only for a Scene or Game view that has drawn a frame; the offscreen Game capture and the Profiler have none",P5B-196,small,open
+Rendering at scale,not verified,"Kit numbers are one release run each on a shared machine (load about 7); GPU time was not compared on a quiet machine",P5B-196,small,open
+Rendering at scale,left out,"Lua and Visual Script cannot read or set a Mesh Renderer's Static, and Cast Shadows is still not a prefab override",P5B-196,small,open
