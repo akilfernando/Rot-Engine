@@ -1286,7 +1286,8 @@ def exercise_agent_build(editor, verifier, provider_directory, sample):
 
     result = wait_until(completed, seconds=90)
     assert result["published"] is True and result["output_format"] == "folder", result
-    assert Path(result["destination"]).resolve(strict=True) == destination.resolve(strict=True), result
+    reported = Path(result["destination"])
+    assert reported.samefile(destination), (reported, destination)
     wrong_id = next(candidate for candidate in range(1, 4) if candidate not in (abandoned, request_id))
     expect_error(call_extra(verifier, inspect_request, {"request_id": wrong_id}), "unknown_build_request")
     editor.wait_for("Open Build Folder")
