@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-WINDOWS-SCENE-CONTINUITY](briefs/P5B-AGENT-WINDOWS-SCENE-CONTINUITY.md) | Keep each Agent conversation across saved scene switches on Windows. | Sol in progress |
 
 ### Authoring guidance rollout
 
