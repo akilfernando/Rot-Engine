@@ -342,6 +342,16 @@ the door stayed shut after three presses and rose 2.5 units after four.
 The app-scoped trial left the original sample unchanged.
 [Reviewed Visual Script edits](https://github.com/akilfernando/Rot-Engine/pull/127)
 
+In a disposable Button Counter project, an approved Windows adapter
+changed the graph threshold from three presses to four. The editor
+reimported the exact bytes under the original asset ID and opened the
+graph. Retrying with the old digest preserved the accepted change.
+The sidecar and scene files kept their original bytes. Focused Windows
+tests also covered an edit after staging, changed registration, a
+reparse parent and cancellation. The app-scoped smoke used SwiftShader
+on hosted Windows and ran separately on Linux.
+[Guarded Windows graph replacement](https://github.com/akilfernando/Rot-Engine/pull/189)
+
 In a fresh Basic 3D project, docked Codex created and attached Space Step,
 bound Space to Step Right and saved the scene. Its attempt to test the key
 through Rot returned an input refusal. A separate editor trial opened the
