@@ -844,6 +844,11 @@ impl ComponentWorkspace {
                 part.components
                     .get(id)
                     .map(|id| ("Tint", PrefabProperty::Tint(id.clone())))
+            }))
+            .chain(part.static_overrides.iter().filter_map(|id| {
+                part.components
+                    .get(id)
+                    .map(|id| ("Static", PrefabProperty::Static(id.clone())))
             }));
         let can_edit = self.inspector_scrub.is_none() && !self.runtime.in_play_mode();
         let in_stage = self.prefab_stage.is_some();

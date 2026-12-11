@@ -60,6 +60,7 @@ pub fn scene(objects: usize) -> Result<ComponentScene, String> {
                     material: None,
                     lod_levels: Vec::new(),
                     cast_shadows: Default::default(),
+                    is_static: false,
                 },
             }],
         })

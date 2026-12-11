@@ -447,6 +447,7 @@ fn a_skinned_mesh_on_the_root_bone_travels_with_the_target() {
                 material: None,
                 lod_levels: Vec::new(),
                 cast_shadows: Default::default(),
+                is_static: false,
             },
         },
         ComponentInstance {

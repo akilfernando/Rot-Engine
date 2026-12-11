@@ -888,6 +888,7 @@ mod tests {
                 lod_levels: Vec::new(),
                 tint: [1.; 4],
                 cast_shadows: Default::default(),
+                is_static: false,
             },
         ));
         let frame = ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
@@ -988,6 +989,7 @@ mod tests {
                     lod_levels: Vec::new(),
                     tint: [1.; 4],
                     cast_shadows: Default::default(),
+                    is_static: false,
                 },
             ));
         }

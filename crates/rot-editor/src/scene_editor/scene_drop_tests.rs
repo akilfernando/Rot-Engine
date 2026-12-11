@@ -57,6 +57,7 @@ fn floor(rotation: [f32; 3]) -> ObjectNode {
                 material: None,
                 lod_levels: Vec::new(),
                 cast_shadows: Default::default(),
+                is_static: false,
             },
         }],
         tags: Vec::new(),

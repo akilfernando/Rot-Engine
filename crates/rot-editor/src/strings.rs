@@ -3755,6 +3755,8 @@ editor_text! {
     CastShadowsOff => "Off",
     CastShadowsOnly => "Shadows Only",
     CastShadowsHint => "Shadows Only casts a shadow without drawing; Scene shows it when selected.",
+    MeshStatic => "Static",
+    MeshStaticHint => "Marks scenery that does not move. It does not change how it draws.",
     ShadowSoftness => "Softness",
     ShadowSoftnessHint => "0 is a sharp edge; 1 widens the edge filter to 4 shadow texels.",
     ShadowDistance => "Shadow Distance",

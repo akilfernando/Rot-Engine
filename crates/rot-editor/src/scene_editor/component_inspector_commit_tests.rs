@@ -2673,6 +2673,9 @@ mod component_reference_render;
 #[path = "camera_post_tests.rs"]
 mod camera_post;
 
+#[path = "mesh_static_tests.rs"]
+mod mesh_static;
+
 fn look_at_rig(prefix: &str) -> Rig {
     let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
     std::fs::create_dir_all(&tmp).unwrap();

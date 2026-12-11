@@ -1905,6 +1905,7 @@ fn declared_defaults_references_tags_and_prefab_lifecycle_follow_committed_world
             material: None,
             lod_levels: Vec::new(),
             cast_shadows: Default::default(),
+            is_static: false,
         },
     });
     attach_file_script(
@@ -2295,6 +2296,7 @@ fn component_handles_and_logs_mutate_runtime_components_and_reflect_in_draw_fram
             material: None,
             lod_levels: Vec::new(),
             cast_shadows: Default::default(),
+            is_static: false,
         },
     });
     prop.components.push(ComponentInstance {
@@ -2336,6 +2338,7 @@ fn component_handles_and_logs_mutate_runtime_components_and_reflect_in_draw_fram
             material: None,
             lod_levels: Vec::new(),
             cast_shadows: Default::default(),
+            is_static: false,
         },
     });
     scene.objects.push(hidden);
@@ -2814,6 +2817,7 @@ fn live_component_patch_updates_transforms_props_visuals_and_keeps_state() {
             material: None,
             lod_levels: Vec::new(),
             cast_shadows: Default::default(),
+            is_static: false,
         },
     });
     let mut prop = simple_object("prop", None);

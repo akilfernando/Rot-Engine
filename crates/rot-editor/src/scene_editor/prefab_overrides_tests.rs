@@ -271,6 +271,7 @@ fn material_and_script_rows_and_a_reference_that_cannot_be_applied() {
         .into(),
         transform_overrides: Default::default(),
         tint_overrides: Default::default(),
+        static_overrides: Default::default(),
         material_overrides: [("renderer".to_owned(), "finish".to_owned())].into(),
         script_overrides: [(
             "script".to_owned(),

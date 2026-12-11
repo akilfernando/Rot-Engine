@@ -812,6 +812,7 @@ impl ComponentScene {
                         material,
                         lod_levels,
                         cast_shadows: _,
+                        is_static: _,
                     } => {
                         if !tint.iter().all(|value| (0.0..=1.0).contains(value)) {
                             return Err(SceneError::Invalid(format!(
@@ -1238,6 +1239,7 @@ impl ComponentScene {
                     material: object.material.clone(),
                     lod_levels: Vec::new(),
                     cast_shadows: Default::default(),
+                    is_static: false,
                 },
             }];
             if let Some(collider) = object.collider {
@@ -2436,6 +2438,9 @@ pub enum Component {
         /// Whether it casts a shadow and whether it is drawn.
         #[serde(default, skip_serializing_if = "crate::CastShadows::is_on")]
         cast_shadows: crate::CastShadows,
+        /// Scenery that does not move. Saved only when on.
+        #[serde(rename = "static", default, skip_serializing_if = "std::ops::Not::not")]
+        is_static: bool,
     },
     Light {
         color: [f32; 3],
@@ -4642,6 +4647,7 @@ mod tests {
                 material: None,
                 lod_levels: Vec::new(),
                 cast_shadows: Default::default(),
+                is_static: false,
             },
         });
         cube.components.push(ComponentInstance {
@@ -5216,6 +5222,7 @@ mod tests {
                             material: None,
                             lod_levels: Vec::new(),
                             cast_shadows: Default::default(),
+                            is_static: false,
                         },
                     },
                     ComponentInstance {

@@ -49,6 +49,7 @@ fn build(folder: &Path, name: &str, sidecar: &str) -> PathBuf {
             material: Some("tiles".into()),
             lod_levels: Vec::new(),
             cast_shadows: Default::default(),
+            is_static: false,
         },
     }];
     let path = root.join("scene.json");

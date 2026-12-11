@@ -946,6 +946,8 @@ pub fn project_editor_keeping_lights(
                     material,
                     lod_levels,
                     cast_shadows,
+                    // Static does not change how a renderer draws.
+                    is_static: _,
                 } => {
                     let mut draw = Object::cube(object.id.clone(), Some(object.name.clone()));
                     draw.transform = object.transform.clone();
@@ -1763,6 +1765,7 @@ mod tests {
                             material: None,
                             lod_levels: Vec::new(),
                             cast_shadows: Default::default(),
+                            is_static: false,
                         },
                     },
                     ComponentInstance {
@@ -1823,3 +1826,7 @@ mod shadow_casting_tests;
 #[cfg(test)]
 #[path = "vertex_offset_cull_tests.rs"]
 mod vertex_offset_cull_tests;
+
+#[cfg(test)]
+#[path = "modular_kit_tests.rs"]
+mod modular_kit_tests;

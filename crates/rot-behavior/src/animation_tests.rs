@@ -836,6 +836,7 @@ pub(crate) fn build_sm_scene(
                 material: None,
                 lod_levels: Vec::new(),
                 cast_shadows: Default::default(),
+                is_static: false,
             },
         });
         arm_components.push(ComponentInstance {

@@ -453,7 +453,7 @@ fn prefab_hint(args: &serde_json::Map<String, Value>) -> Option<String> {
                 ],
                 &[],
             ),
-            Some("tint") => (&["object_id", "property", "component_id"], &[]),
+            Some("tint" | "static") => (&["object_id", "property", "component_id"], &[]),
             _ => (&["object_id", "property"], &[]),
         },
         _ => return None,
@@ -1205,7 +1205,7 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
                         &[],
                     ) && bounded("component_id", 128)
                         && has_source_hash()
-                } else if args["property"] == "tint" {
+                } else if args["property"] == "tint" || args["property"] == "static" {
                     keys(&["object_id", "property", "component_id"], &[])
                         && bounded("component_id", 128)
                 } else {
@@ -1576,7 +1576,7 @@ fn tools() -> Value {
             properties.insert("name".into(), json!({"type":"string","minLength":1,"maxLength":120}));
             properties.insert("disposition".into(), json!({"enum":["save","discard"],"description":"Required when closing a dirty draft. Omit to close a clean draft."}));
             properties.insert("source".into(), json!({"type":"string","maxLength":256,"description":"Optional new Assets/*.prefab path for save."}));
-            properties.insert("property".into(), json!({"enum":["position","rotation","scale","tint","material"]}));
+            properties.insert("property".into(), json!({"enum":["position","rotation","scale","tint","static","material"]}));
             properties.insert("component_id".into(), id);
             properties.insert("expected_source_hash".into(), json!({"type":"string","pattern":"^[0-9a-f]{64}$","description":"Read prefab_instance for unpack or prefab_material for material Apply/Revert."}));
             hierarchy_tools::creation_properties(&mut properties);

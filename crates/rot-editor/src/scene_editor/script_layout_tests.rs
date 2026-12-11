@@ -247,6 +247,7 @@ fn a_hidden_field_s_prefab_override_still_lists_under_overrides() {
                 components: [("script".to_owned(), "hinted".to_owned())].into(),
                 transform_overrides: Default::default(),
                 tint_overrides: Default::default(),
+                static_overrides: Default::default(),
                 material_overrides: Default::default(),
                 script_overrides: [(
                     "script".to_owned(),
