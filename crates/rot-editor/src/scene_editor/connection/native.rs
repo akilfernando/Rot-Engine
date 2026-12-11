@@ -189,12 +189,10 @@ impl Host {
                                 if let Some(component) = &mut self.editor.component {
                                     component.show_script_review_entry(ui);
                                     #[cfg(target_os = "linux")]
-                                    {
-                                        component.show_build_review_entry(ui);
-                                        if component.show_scene_request(ui) {
-                                            state.open = false;
-                                            ctx.request_repaint();
-                                        }
+                                    component.show_build_review_entry(ui);
+                                    if component.show_scene_request(ui) {
+                                        state.open = false;
+                                        ctx.request_repaint();
                                     }
                                     if component.show_handoff(ui) {
                                         state.open = false;

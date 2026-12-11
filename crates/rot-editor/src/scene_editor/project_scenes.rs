@@ -134,7 +134,7 @@ impl Picker {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn open_requested(
         ctx: &egui::Context,
         project: ProjectDirectory,
@@ -511,7 +511,7 @@ mod tests {
         vec![key_event(key, true), key_event(key, false)]
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn settle_requested(ctx: &egui::Context, picker: &mut Picker, dirty: bool) -> Option<Outcome> {
         use std::time::{Duration, Instant};
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -528,7 +528,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn save_current(path: &Path, id: &str) {
         rot_scene::component_scene::ComponentScene::from_legacy(
             &rot_scene::Session::new(rot_scene::Scene::empty(id)).unwrap(),
@@ -538,13 +538,13 @@ mod tests {
         .unwrap();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn requested_scene_picker_reuses_clean_open_and_dirty_scene_choices() {
         let fixture = tempfile::tempdir().unwrap();
         let project = ProjectDirectory::capture(fixture.path()).unwrap();
-        let active = fixture.path().join("scene.json");
-        let room = fixture.path().join("Second Room.scene.json");
+        let active = project.root().join("scene.json");
+        let room = project.root().join("Second Room.scene.json");
         save_current(&active, "first");
         save_current(&room, "second");
         let rows = project
@@ -593,7 +593,7 @@ mod tests {
         ));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn requested_scene_picker_leaves_legacy_and_replaced_scenes_untouched() {
         use std::fs;

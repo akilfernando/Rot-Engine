@@ -255,9 +255,27 @@ impl ScenePin {
         Ok(observed.root.join(&self.filename))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn matches_project(&self, project: &ProjectDirectory) -> bool {
         self.project.root == project.root && self.project.identity == project.identity
+    }
+
+    #[cfg(windows)]
+    fn pin_project_directory(&self) -> Result<rot_support::platform::PinnedDirectory, String> {
+        rot_support::platform::PinnedDirectory::open(&self.project.root).map_err(error)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn pin_for_adoption(
+        &self,
+    ) -> Result<(rot_support::platform::PinnedDirectory, File), String> {
+        let project = self.pin_project_directory()?;
+        let path = self.verify()?;
+        let file = file_identity::pin_regular(&path).map_err(error)?;
+        if stamp(&file)? != self.stamp {
+            return Err(self.changed());
+        }
+        Ok((project, file))
     }
 
     fn changed(&self) -> String {
@@ -278,8 +296,12 @@ impl ScenePin {
     }
 
     /// Read the exact pinned, current-format file without migrating it.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn load_current(&self) -> Result<super::OpenedScene, String> {
+        // Windows resolves sibling paths afresh. Hold the ancestors only
+        // while verifying and reading the requested file.
+        #[cfg(windows)]
+        let _root_pin = self.pin_project_directory()?;
         let (observed, path, file) = self.open_pinned()?;
         let session =
             ComponentSession::from_open_file(&path, file).map_err(|failure| match failure {
@@ -2460,6 +2482,18 @@ fn portable_project_scene_paths_reject_replaced_identities() {
     let rows = project.scene_rows(filename, &Default::default()).unwrap();
     let mut pin = project.pin_scene(&rows[0]);
     assert!(pin.load(false).is_ok());
+    let archived = root.join("archived.scene.json");
+    #[cfg(windows)]
+    {
+        let _adoption = pin.pin_for_adoption().unwrap();
+        assert!(fs::rename(&original_path, &archived).is_err());
+        assert!(fs::OpenOptions::new()
+            .write(true)
+            .open(&original_path)
+            .is_err());
+        assert!(fs::rename(&workspace, parent.path().join("moved workspace")).is_err());
+        assert!(ComponentSession::open(&original_path).is_ok());
+    }
     let original = fs::metadata(&original_path).unwrap();
     let replacement = root.join("replacement.scene.json");
     fs::copy(&original_path, &replacement).unwrap();
@@ -2475,8 +2509,10 @@ fn portable_project_scene_paths_reject_replaced_identities() {
     };
     replacement_file.set_times(times).unwrap();
     drop(replacement_file);
-    fs::rename(&original_path, root.join("archived.scene.json")).unwrap();
+    fs::rename(&original_path, archived).unwrap();
     fs::rename(&replacement, &original_path).unwrap();
+    #[cfg(windows)]
+    assert!(pin.pin_for_adoption().is_err());
     assert!(pin.verify().is_err());
     assert!(pin.load(false).is_err());
 

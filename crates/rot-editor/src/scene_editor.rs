@@ -808,6 +808,8 @@ impl SceneEditor {
             });
             return;
         }
+        #[cfg(windows)]
+        let mut picked_scene_guard = None;
         let mut next = match target {
             ReplacementTarget::Prepared(next) => next,
             ReplacementTarget::Document(document, recovered) => {
@@ -816,6 +818,12 @@ impl SceneEditor {
                 Box::new(next)
             }
             ReplacementTarget::Picked(pin, document) => {
+                #[cfg(windows)]
+                let result = pin.pin_for_adoption().map(|guard| {
+                    picked_scene_guard = Some(guard);
+                    self.prepare_document(*document, Some(&pin))
+                });
+                #[cfg(not(windows))]
                 let result = pin
                     .verify()
                     .map(|_| self.prepare_document(*document, Some(&pin)));
@@ -873,6 +881,9 @@ impl SceneEditor {
             );
         }
         *self = *next;
+        // Workspace adoption resolves the scene and project paths.
+        #[cfg(windows)]
+        drop(picked_scene_guard);
         self.recovery.reset_document();
         if parked {
             self.recovery.retire();

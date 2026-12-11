@@ -28,6 +28,7 @@ COUNTER_ID = "asset-b7c3e1a95d2f4a6c8e0b1d3f"
 COUNTER_SOURCE = "Assets/Counter.vscript"
 COUNTER_REVIEW = "Review Visual Script Change"
 COUNTER_APPLY = "Apply Visual Script Change"
+SCENE_OPEN_ASSISTANT = "Scene Open Assistant"
 
 
 class WindowsEditor(Editor):
@@ -266,6 +267,159 @@ def exercise_asset_handoff(editor, client):
     editor.wait_for(PROGRESS_SOURCE)
     assert "Clear on Play" not in editor.labels()
     editor.shot("approved-asset-handoff")
+
+
+def exercise_scene_open(editor, client):
+    source = editor.scene
+    target = source.with_name("tally.scene.json")
+    authored = {path: path.read_bytes() for path in (source, target)}
+    open_request = "Open Requested Scene"
+    dismiss_request = "Dismiss Scene Request"
+    picker = "Project Scenes"
+
+    def editor_at(scene):
+        projects = success(call(client, "project_list"))["projects"]
+        scene = scene.resolve()
+        for row in projects:
+            if row["scene"]:
+                reported = Path(row["scene"]).resolve()
+                # Windows discovery can retain a verbatim prefix after resolving.
+                if reported == scene or reported.samefile(scene):
+                    return row
+        return None
+
+    initial = wait_until(lambda: editor_at(source), seconds=25)
+    editor_choice = {"project": initial["id"]}
+    approval(editor, client, "Allow Once", call(client, "project_connect", editor_choice))
+
+    def list_scenes(observed, opened):
+        listed = success(call_extra(client, "project_scene_list", {}))
+        assert guards(listed) == guards(observed), listed
+        assert listed["scene_count"] == 2 and listed["next_offset"] is None, listed
+        assert {row["file"]: (row["open"], row["startup"], row["build_position"])
+                for row in listed["scenes"]} == {
+                    source.name: (opened == source, True, 1),
+                    target.name: (opened == target, False, 2),
+                }, listed
+        return listed
+
+    def open_args(listed):
+        return {"file": target.name, "expected_listing": listed["listing"], **guards(listed)}
+
+    def verify_files():
+        assert {path: path.read_bytes() for path in authored} == authored
+
+    def verify_source(before):
+        after = snapshot(client)
+        assert after["scene_id"] == before["scene_id"] == "button-counter", after
+        assert after["dirty"] == before["dirty"] and guards(after) == guards(before), after
+        verify_files()
+
+    def stage(before):
+        connection_panel(editor)
+        listed = list_scenes(before, source)
+        reply = success(call_extra(client, "project_scene_open_request", open_args(listed)))
+        assert reply == {"status": "awaiting_creator", "file": target.name,
+                         "review": "AI Connection", "session_token": before["session_token"],
+                         "revision": before["revision"]}, reply
+        editor.wait_for(f"Scene requested by {SCENE_OPEN_ASSISTANT}")
+        editor.wait_for(target.name)
+        editor.wait_for(open_request)
+        editor.wait_for(dismiss_request)
+        assert picker not in editor.labels()
+        verify_source(before)
+
+    def wait_for_review_end():
+        wait_until(lambda: not {open_request, dismiss_request, picker}.intersection(editor.labels()))
+
+    clean = snapshot(client)
+    assert clean["dirty"] is False, clean
+    parked = target.with_suffix(".parked")
+    if os.name == "nt":
+        expect_error(call_extra(client, "project_scene_create_request", {
+            "name": "New Room", **guards(clean),
+        }), "unsupported_platform")
+
+    # A change to the visible inventory invalidates a previously listed target.
+    listed = list_scenes(clean, source)
+    target.rename(parked)
+    try:
+        expect_error(call_extra(client, "project_scene_open_request", open_args(listed)),
+                     "listing_changed")
+    finally:
+        parked.rename(target)
+    verify_source(clean)
+
+    stage(clean)
+    editor.shot("requested-scene-review")
+    editor.click(dismiss_request)
+    wait_for_review_end()
+    verify_source(clean)
+
+    stage(clean)
+    success(call(client, "project_disconnect"))
+    expect_error(call(client, "scene_inspect"), "project_disconnected")
+    wait_until(lambda: any(label.endswith("scene request was withdrawn.") for label in editor.labels()))
+    wait_for_review_end()
+    assert editor_at(source)["id"] == initial["id"]
+    verify_files()
+    approval(editor, client, "Allow Once", call(client, "project_connect", editor_choice))
+    bound = success(call(client, "project_connect", editor_choice))
+    old_binding = bound["connection"]
+    verify_source(clean)
+
+    original = current_object(client, "marker")["transform"]
+    moved_marker = moved(original, .25)
+    success(edit(client, "marker", moved_marker, bound))
+    dirty = snapshot(client)
+    assert dirty["dirty"] is True, dirty
+    stage(dirty)
+    editor.click(open_request)
+    editor.wait_for("Unsaved changes")
+    editor.wait_for("Save and Open")
+    editor.shot("requested-scene-unsaved")
+    editor.click("Cancel")
+    wait_for_review_end()
+    verify_source(dirty)
+    assert current_object(client, "marker")["transform"] == moved_marker
+    success(call(client, "scene_undo", guards(dirty)))
+    clean = snapshot(client)
+    assert clean["dirty"] is False, clean
+    assert current_object(client, "marker")["transform"] == original
+
+    # The name and bytes still match the listing, but the saved file is different.
+    stage(clean)
+    parked.write_bytes(authored[target])
+    os.replace(parked, target)
+    editor.click(open_request)
+    editor.wait_for(f"{target.name} changed. Refresh Project Scenes and choose it again.")
+    editor.wait_for("Close")
+    editor.key("Escape")
+    wait_for_review_end()
+    verify_source(clean)
+
+    stage(clean)
+    editor.click(open_request)
+    opened = wait_until(lambda: editor_at(target), seconds=35)
+    assert opened["id"] == initial["id"] and opened["connected"] is False, opened
+    retired = call(client, "scene_inspect")
+    if retired.get("error", {}).get("code") == "bridge_unavailable":
+        retired = call(client, "scene_inspect")
+    expect_error(retired, "connection_changed")
+    verify_files()
+
+    approval(editor, client, "Allow Once", call(client, "project_connect", editor_choice))
+    after = success(call(client, "project_connect", editor_choice))
+    assert after["scene_id"] == "button-counter-tally" and after["dirty"] is False, after
+    assert after["session_token"] != clean["session_token"], after
+    assert after["connection"] != old_binding, after
+    expect_error(call(client, "scene_inspect", {"connection": old_binding}), "connection_changed")
+    assert current_object(client, "tally")["id"] == "tally"
+    list_scenes(after, target)
+    verify_files()
+    editor.shot("requested-scene-opened")
+    print("Saved-scene listing, Dismiss, disconnect, Cancel, stale target and fresh approval passed.",
+          flush=True)
 
 
 def inspect_counter_graph(client):
@@ -644,16 +798,23 @@ def main():
                           help="exercise an exact guarded replacement in Button Counter")
     scenario.add_argument("--visual-script-review", action="store_true",
                           help="exercise creator review and Play in Button Counter")
+    scenario.add_argument("--scene-open", action="store_true",
+                          help="exercise creator-approved opening of a saved Button Counter scene")
     args = parser.parse_args()
     if args.measure and (os.name == "nt" or not args.isolated_display):
         parser.error("latency measurement requires a private Linux compositor")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    if args.visual_script_write or args.visual_script_review:
+    if args.visual_script_write or args.visual_script_review or args.scene_open:
         sample = ROOT / "examples" / "content" / "button-counter"
         fixture = out / "Button Counter"
         scene = fixture / "counter.scene.json"
-        names = ("Counter Review Assistant",) if args.visual_script_review else ("Counter Script Assistant",)
+        if args.scene_open:
+            names = (SCENE_OPEN_ASSISTANT,)
+        elif args.visual_script_review:
+            names = ("Counter Review Assistant",)
+        else:
+            names = ("Counter Script Assistant",)
     else:
         sample = ROOT / "examples" / "rot-platformer"
         fixture = out / "Canopy Session"
@@ -674,6 +835,8 @@ def main():
                 exercise_visual_script_write(editor, clients[0])
             elif args.visual_script_review:
                 exercise_visual_script_review(editor, clients[0])
+            elif args.scene_open:
+                exercise_scene_open(editor, clients[0])
             else:
                 exercise(editor, *clients, args.measure, out)
         except BaseException:
