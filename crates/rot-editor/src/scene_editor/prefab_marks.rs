@@ -42,6 +42,7 @@ pub(super) struct Mark {
 pub(super) fn override_count(part: &PrefabPart) -> usize {
     part.transform_overrides.len()
         + part.tint_overrides.len()
+        + part.static_overrides.len()
         + part.material_overrides.len()
         + part
             .script_overrides

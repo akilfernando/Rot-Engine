@@ -176,6 +176,7 @@ impl AddComponent {
                     material: None,
                     lod_levels: Vec::new(),
                     cast_shadows: Default::default(),
+                    is_static: false,
                 },
                 Self::Collider => Component::Collider {
                     role: ColliderRole::Blocker,
@@ -771,6 +772,7 @@ pub(super) fn components(
                 material,
                 lod_levels,
                 cast_shadows,
+                is_static,
             } => {
                 if let Some(id) = mesh_fields(
                     ui,
@@ -836,6 +838,7 @@ pub(super) fn components(
                     }
                 });
                 super::component_shadows::cast_shadows_field(ui, cast_shadows);
+                super::component_shadows::static_field(ui, is_static);
                 super::component_lod::fields(
                     ui,
                     geometry,

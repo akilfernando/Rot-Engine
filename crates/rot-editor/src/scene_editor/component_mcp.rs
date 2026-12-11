@@ -1062,6 +1062,7 @@ impl ComponentWorkspace {
                             PrefabProperty::Transform(PrefabFields::Scale)
                         }
                         "tint" => PrefabProperty::Tint(string("component_id")?.into()),
+                        "static" => PrefabProperty::Static(string("component_id")?.into()),
                         "material" => PrefabProperty::Material(string("component_id")?.into()),
                         _ => return Err(invalid()),
                     };
@@ -2625,7 +2626,7 @@ impl ComponentWorkspace {
             } else if let Some(property) = action.script_property()? {
                 self.apply_script_property(&mut changed[index], property, asset_revision)?;
             } else {
-                let kept_casting = crate::scene_editor::component_shadows::cast_shadows_to_keep(
+                let kept_renderer = crate::scene_editor::component_shadows::renderer_to_keep(
                     &changed[index],
                     fields,
                 );
@@ -2637,11 +2638,10 @@ impl ComponentWorkspace {
                     fields.get("playback_speed").is_some(),
                     fields.get("lod_levels").is_some() || fields.get("placements").is_some(),
                 )?;
-                if let Some((id, mode)) = kept_casting {
-                    crate::scene_editor::component_shadows::keep_cast_shadows(
+                if let Some(kept) = kept_renderer {
+                    crate::scene_editor::component_shadows::keep_renderer(
                         &mut changed[index],
-                        &id,
-                        mode,
+                        kept,
                     );
                 }
                 if let Some((id, post)) = kept_look {
@@ -6864,6 +6864,7 @@ mod tests {
                     material: None,
                     lod_levels: Vec::new(),
                     cast_shadows: Default::default(),
+                    is_static: false,
                 },
             }],
         });
@@ -7016,6 +7017,7 @@ mod tests {
                     material: None,
                     lod_levels: Vec::new(),
                     cast_shadows: Default::default(),
+                    is_static: false,
                 },
             }],
         });

@@ -628,3 +628,8 @@ AI workflow,flaw,Hosted Loading Screen test once stepped while a runtime operati
 AI workflow,flaw,At 1280×800 the default Agent dock showed a single clipped reply line with selection and asset controls visible.,P5B-AGENT-PREFAB-ATTACHMENT,small,done
 AI workflow,not verified,Antigravity ACP signed-in session with the Rot-only adapter plus native approval and Stop,P5B-AGENT-ANTIGRAVITY-ACP,package,open
 AI workflow,flaw,An exact asset_inspect of the attached material returned asset_not_found before the paged catalog succeeded.,P5B-AGENT-MATERIAL-ATTACHMENT,small,done
+Rendering at scale,left out,"Static batching (brief steps 3-5) not built: on the modular kit it could save at most 0.06 ms CPU a frame; revisit with a scene of many one-off meshes",P5B-196,package,open
+Rendering at scale,flaw,"The Static checkbox changes nothing until batching exists; whether to keep it, hide it or build batching is the user's call",P5B-196,user,open
+Rendering at scale,left out,"viewport_inspect reports draw calls only for a Scene or Game view that has drawn a frame; the offscreen Game capture and the Profiler have none",P5B-196,small,open
+Rendering at scale,not verified,"Kit numbers are one release run each on a shared machine (load about 7); GPU time was not compared on a quiet machine",P5B-196,small,open
+Rendering at scale,left out,"Lua and Visual Script cannot read or set a Mesh Renderer's Static, and Cast Shadows is still not a prefab override",P5B-196,small,open

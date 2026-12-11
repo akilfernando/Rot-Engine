@@ -28,6 +28,7 @@ fn scene_with(update: &str) -> rot_scene::component_scene::ComponentScene {
             material: None,
             lod_levels: Vec::new(),
             cast_shadows: CastShadows::Off,
+            is_static: false,
         },
     });
     scene.objects.push(prop);

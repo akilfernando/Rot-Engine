@@ -2916,6 +2916,7 @@ impl ComponentWorkspace {
                     material: None,
                     lod_levels: Vec::new(),
                     cast_shadows: Default::default(),
+                    is_static: false,
                 },
             })
             .into_iter()
@@ -7094,6 +7095,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cast_shadows: Default::default(),
+                        is_static: false,
                     },
                 }],
             ),
@@ -9201,6 +9203,7 @@ mod tests {
                         material: Some("m1".into()),
                         lod_levels: Vec::new(),
                         cast_shadows: Default::default(),
+                        is_static: false,
                     },
                 },
                 ComponentInstance {

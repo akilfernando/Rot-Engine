@@ -2939,6 +2939,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cast_shadows: CastShadows::On,
+                        is_static: false,
                     },
                 }],
             });

@@ -2938,6 +2938,7 @@ mod tests {
                     material: None,
                     lod_levels: Vec::new(),
                     cast_shadows: Default::default(),
+                    is_static: false,
                 },
             }],
         });
@@ -3354,6 +3355,7 @@ f 1 2 3
                 material: Some("hidden-material".into()),
                 lod_levels: Vec::new(),
                 cast_shadows: Default::default(),
+                is_static: false,
             },
         };
         let light = |id: &str| ComponentInstance {

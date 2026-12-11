@@ -159,6 +159,10 @@ pub(super) fn list() -> [Value; 2] {
         "enum":["on","off","shadows_only"],
         "description":"Mesh Renderer. off draws without a shadow; shadows_only casts one without drawing. Omit when replacing to keep the current value."
     });
+    component["properties"]["static"] = json!({
+        "type":"boolean",
+        "description":"Mesh Renderer. Marks scenery that does not move; drawing is unchanged. Omit when replacing to keep the current value."
+    });
     component["properties"]["placements"] = json!({
         "type":"array","maxItems":rot_scene::foliage::MAX_PLACEMENTS,
         "description":"Foliage local [x,y,z,yaw,scale] tuples. Omit when replacing to preserve them.",

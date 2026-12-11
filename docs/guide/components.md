@@ -306,6 +306,7 @@ Draws a mesh with a material. Inspector header: **Mesh Renderer**. Catalog type:
 | Tint | `tint` | RGBA | Four numbers in 0..1 | Required |
 | Level of Detail | `lod_levels` | array | Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold. | `[]` |
 | Cast Shadows | `cast_shadows` | string | on, off or shadows_only. off draws without a shadow; shadows_only casts a shadow without drawing, and the editor's Scene view draws it while selected. | `"on"` |
+| Static | `static` | boolean | Marks scenery that does not move. Saved only when true. It does not change how the renderer draws. | `false` |
 
 ## Nav Agent
 

@@ -2835,6 +2835,7 @@ mod tests {
                 material: Some("varnish".into()),
                 lod_levels: Vec::new(),
                 cast_shadows: Default::default(),
+                is_static: false,
             },
         });
         let path = root.join("studio.scene.json");
@@ -2946,6 +2947,7 @@ mod tests {
                 material: None,
                 lod_levels: Vec::new(),
                 cast_shadows: Default::default(),
+                is_static: false,
             },
         });
         scene.save_new(&path).unwrap();

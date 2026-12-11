@@ -1243,6 +1243,8 @@ impl ComponentDrawPlan {
                         material,
                         lod_levels,
                         cast_shadows,
+                        // Static does not change how a renderer draws.
+                        is_static: _,
                     } => {
                         let mut draw = Object::cube(object.id.clone(), Some(object.name.clone()));
                         draw.transform = object.transform.clone();
@@ -2142,6 +2144,7 @@ mod tests {
                 material: None,
                 lod_levels: vec![lod.clone()],
                 cast_shadows: Default::default(),
+                is_static: false,
             },
         });
         let old_profile = serde_json::to_value(&scene.objects[0].components[0]).unwrap();
@@ -2251,6 +2254,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cast_shadows: Default::default(),
+                        is_static: false,
                     },
                 }],
             ),
@@ -2567,6 +2571,7 @@ mod tests {
                             material: None,
                             lod_levels: Vec::new(),
                             cast_shadows: Default::default(),
+                            is_static: false,
                         },
                     },
                 ],

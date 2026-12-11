@@ -31,6 +31,7 @@ fn node(
                     material: None,
                     lod_levels: Vec::new(),
                     cast_shadows: Default::default(),
+                    is_static: false,
                 },
             })
             .collect(),

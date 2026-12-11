@@ -44,6 +44,7 @@ fn renderer(id: &str, material: Option<&str>) -> ComponentInstance {
             material: material.map(str::to_owned),
             lod_levels: Vec::new(),
             cast_shadows: Default::default(),
+            is_static: false,
         },
     }
 }

@@ -75,6 +75,7 @@ fn field(property: &PrefabProperty) -> String {
         PrefabProperty::Transform(PrefabFields::Rotation) => Text::PrefabFieldRotation.plain(),
         PrefabProperty::Transform(PrefabFields::Scale) => Text::PrefabFieldScale.plain(),
         PrefabProperty::Tint(_) => Text::PrefabFieldTint.plain(),
+        PrefabProperty::Static(_) => Text::MeshStatic.plain(),
         PrefabProperty::Material(_) => Text::PrefabFieldMaterial.plain(),
         PrefabProperty::Tags => Text::PrefabFieldTags.plain(),
         PrefabProperty::Layer => Text::PrefabFieldLayer.plain(),
@@ -143,6 +144,11 @@ pub(super) fn rows(
         for source in &part.tint_overrides {
             if let Some(id) = part.components.get(source) {
                 push(PrefabProperty::Tint(id.clone()), None);
+            }
+        }
+        for source in &part.static_overrides {
+            if let Some(id) = part.components.get(source) {
+                push(PrefabProperty::Static(id.clone()), None);
             }
         }
         for source in part.material_overrides.keys() {
@@ -228,6 +234,7 @@ impl ComponentWorkspace {
                     PrefabProperty::Transform(PrefabFields::Rotation) => ("rotation", None, None),
                     PrefabProperty::Transform(PrefabFields::Scale) => ("scale", None, None),
                     PrefabProperty::Tint(id) => ("tint", Some(id), None),
+                    PrefabProperty::Static(id) => ("static", Some(id), None),
                     PrefabProperty::Material(id) => ("material", Some(id), None),
                     PrefabProperty::Tags => ("tags", None, None),
                     PrefabProperty::Layer => ("layer", None, None),

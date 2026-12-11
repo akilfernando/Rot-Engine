@@ -50,6 +50,8 @@ pub enum PrefabProperty {
     Transform(PrefabFields),
     /// Stable component ID from the scene instance.
     Tint(String),
+    /// A Mesh Renderer's Static flag: its stable ID from the scene instance.
+    Static(String),
     /// Stable Mesh Renderer ID from the scene instance.
     Material(String),
     /// The object's tags.
@@ -70,6 +72,8 @@ pub struct PrefabPart {
     pub transform_overrides: BTreeSet<PrefabFields>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub tint_overrides: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub static_overrides: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub material_overrides: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -150,11 +154,25 @@ impl PrefabInstance {
             if let (Some(old_component), Some(new_component)) = (old_component, new_component) {
                 match (&mut old_component.kind, &new_component.kind) {
                     (
-                        Component::MeshRenderer { tint: before, .. },
-                        Component::MeshRenderer { tint: after, .. },
-                    ) if before != after => {
-                        changed |= part.tint_overrides.insert(source.clone());
-                        *before = *after;
+                        Component::MeshRenderer {
+                            tint: before,
+                            is_static: was_static,
+                            ..
+                        },
+                        Component::MeshRenderer {
+                            tint: after,
+                            is_static: now_static,
+                            ..
+                        },
+                    ) => {
+                        if before != after {
+                            changed |= part.tint_overrides.insert(source.clone());
+                            *before = *after;
+                        }
+                        if was_static != now_static {
+                            changed |= part.static_overrides.insert(source.clone());
+                            *was_static = *now_static;
+                        }
                     }
                     (
                         Component::Script {
@@ -212,6 +230,17 @@ impl PrefabInstance {
                     return Err(invalid("This prefab property has no override."));
                 }
                 PrefabProperty::Tint(source.clone())
+            }
+            PrefabProperty::Static(id) => {
+                let source = part
+                    .components
+                    .iter()
+                    .find_map(|(source, actual)| (actual == id).then_some(source))
+                    .ok_or_else(|| invalid("The prefab renderer is missing."))?;
+                if !part.static_overrides.remove(source) {
+                    return Err(invalid("This prefab property has no override."));
+                }
+                PrefabProperty::Static(source.clone())
             }
             PrefabProperty::Material(id) => {
                 let source = part
@@ -308,14 +337,18 @@ pub(super) fn validate_instances(
             if owners.insert(part.object.as_str(), root.as_str()).is_some()
                 || components != mapped
                 || mapped.len() != part.components.len()
-                || part.tint_overrides.iter().any(|source| {
-                    part.components.get(source).is_none_or(|id| {
-                        !object.components.iter().any(|component| {
-                            &component.id == id
-                                && matches!(component.kind, Component::MeshRenderer { .. })
+                || part
+                    .tint_overrides
+                    .iter()
+                    .chain(&part.static_overrides)
+                    .any(|source| {
+                        part.components.get(source).is_none_or(|id| {
+                            !object.components.iter().any(|component| {
+                                &component.id == id
+                                    && matches!(component.kind, Component::MeshRenderer { .. })
+                            })
                         })
                     })
-                })
             {
                 return Err(invalid(format!(
                     "Invalid prefab membership on {}.",
@@ -557,6 +590,7 @@ impl PrefabSource {
                             .collect(),
                         transform_overrides: BTreeSet::new(),
                         tint_overrides: BTreeSet::new(),
+                        static_overrides: BTreeSet::new(),
                         material_overrides: BTreeMap::new(),
                         script_overrides: BTreeMap::new(),
                         tag_override: None,
@@ -572,6 +606,7 @@ impl PrefabSource {
                     components: BTreeMap::new(),
                     transform_overrides: BTreeSet::new(),
                     tint_overrides: BTreeSet::new(),
+                    static_overrides: BTreeSet::new(),
                     material_overrides: BTreeMap::new(),
                     script_overrides: BTreeMap::new(),
                     tag_override: None,
@@ -612,6 +647,7 @@ impl PrefabSource {
             !object_ids.contains(id.as_str())
                 && (!part.transform_overrides.is_empty()
                     || !part.tint_overrides.is_empty()
+                    || !part.static_overrides.is_empty()
                     || !part.material_overrides.is_empty()
                     || !part.script_overrides.is_empty()
                     || part.tag_override.is_some()
@@ -633,6 +669,7 @@ impl PrefabSource {
                     components: BTreeMap::new(),
                     transform_overrides: BTreeSet::new(),
                     tint_overrides: BTreeSet::new(),
+                    static_overrides: BTreeSet::new(),
                     material_overrides: BTreeMap::new(),
                     script_overrides: BTreeMap::new(),
                     tag_override: None,
@@ -646,6 +683,7 @@ impl PrefabSource {
             if part
                 .tint_overrides
                 .iter()
+                .chain(&part.static_overrides)
                 .any(|id| !live.contains(id.as_str()))
             {
                 return Err(invalid(
@@ -751,7 +789,12 @@ impl PrefabSource {
                 let source_id = component.id.clone();
                 component.id.clone_from(&part.components[&source_id]);
                 match &mut component.kind {
-                    Component::MeshRenderer { material, tint, .. } => {
+                    Component::MeshRenderer {
+                        material,
+                        tint,
+                        is_static,
+                        ..
+                    } => {
                         if let Some(local) = part.material_overrides.get(&source_id) {
                             *material = Some(local.clone());
                         } else if let Some(id) = material {
@@ -772,6 +815,24 @@ impl PrefabSource {
                                 ));
                             };
                             *tint = *previous;
+                        }
+                        if part.static_overrides.contains(&source_id) {
+                            let previous = old.and_then(|object| {
+                                object
+                                    .components
+                                    .iter()
+                                    .find(|item| item.id == component.id)
+                            });
+                            let Some(Component::MeshRenderer {
+                                is_static: previous,
+                                ..
+                            }) = previous.map(|component| &component.kind)
+                            else {
+                                return Err(invalid(
+                                    "A prefab renderer changed type while it has a Static override.",
+                                ));
+                            };
+                            *is_static = *previous;
                         }
                     }
                     Component::Foliage(foliage) => {
@@ -967,6 +1028,29 @@ impl PrefabSource {
                     return Err(invalid("The prefab renderer is missing."));
                 };
                 *value = selected;
+            }
+            (PrefabProperty::Static(source), PrefabProperty::Static(id)) => {
+                let selected =
+                    instance
+                        .components
+                        .iter()
+                        .find_map(|component| match component.kind {
+                            Component::MeshRenderer { is_static, .. } if component.id == *id => {
+                                Some(is_static)
+                            }
+                            _ => None,
+                        });
+                let target = object
+                    .components
+                    .iter_mut()
+                    .find(|component| component.id == source)
+                    .map(|component| &mut component.kind);
+                let (Some(Component::MeshRenderer { is_static, .. }), Some(selected)) =
+                    (target, selected)
+                else {
+                    return Err(invalid("The prefab renderer is missing."));
+                };
+                *is_static = selected;
             }
             (PrefabProperty::Material(source), PrefabProperty::Material(id)) => {
                 let target = object
@@ -1778,6 +1862,130 @@ mod tests {
             ComponentSession::open(saved).unwrap().scene(),
             session.scene()
         );
+    }
+
+    #[test]
+    fn a_static_override_is_kept_applied_and_reverted() {
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.objects[1].parent = Some("left".into());
+        let mut session = ComponentSession::new(scene).unwrap();
+        let source = PrefabSource::from_selection(session.scene(), "left").unwrap();
+        let file = RefCell::new(None::<Arc<[u8]>>);
+        let publish = |edit: &PrefabFileEdit| {
+            let mut live = file.borrow_mut();
+            if *live != edit.before {
+                return Err(SceneError::Conflict);
+            }
+            *live = edit.after.clone();
+            Ok(())
+        };
+        let path = "Assets/Stall.prefab";
+        session
+            .link_prefab(0, "stall".into(), path.into(), &source, publish)
+            .unwrap();
+        let original = file.borrow().clone().unwrap();
+        let hash = source.content_hash().unwrap();
+        session
+            .place_prefab(
+                session.revision(),
+                "stall".into(),
+                hash.clone(),
+                &source,
+                "second",
+                Transform {
+                    translation: [8., 0., 0.],
+                    ..Transform::default()
+                },
+                None,
+            )
+            .unwrap();
+        let part = |session: &ComponentSession, root: &str| {
+            let id = &session.scene().prefabs[root].parts["center"].object;
+            session
+                .scene()
+                .objects
+                .iter()
+                .find(|object| &object.id == id)
+                .unwrap()
+                .clone()
+        };
+        let is_static = |object: &ObjectNode| match object.components[0].kind {
+            Component::MeshRenderer { is_static, .. } => is_static,
+            _ => panic!("mesh"),
+        };
+        let mut second = part(&session, "second");
+        let renderer = second.components[0].id.clone();
+        let Component::MeshRenderer {
+            is_static: value, ..
+        } = &mut second.components[0].kind
+        else {
+            panic!("mesh")
+        };
+        *value = true;
+        session
+            .put_object(session.revision(), second.clone())
+            .unwrap();
+        assert_eq!(
+            session.scene().prefabs["second"].parts["center"]
+                .static_overrides
+                .len(),
+            1
+        );
+        assert!(is_static(&part(&session, "second")));
+        assert!(!is_static(&part(&session, "left")));
+
+        let directory = tempfile::tempdir().unwrap();
+        let saved = directory.path().join("scene.json");
+        session.save(&saved).unwrap();
+        assert!(std::fs::read_to_string(&saved)
+            .unwrap()
+            .contains("\"static_overrides\""));
+        assert_eq!(
+            ComponentSession::open(&saved).unwrap().scene(),
+            session.scene()
+        );
+
+        session
+            .apply_prefab_override(
+                session.revision(),
+                "second",
+                &second.id,
+                &PrefabProperty::Static(renderer),
+                original,
+                path.into(),
+                publish,
+            )
+            .unwrap();
+        assert!(is_static(&part(&session, "left")), "applied to the source");
+        assert!(session.scene().prefabs["second"].parts["center"]
+            .static_overrides
+            .is_empty());
+
+        let mut left = part(&session, "left");
+        let renderer = left.components[0].id.clone();
+        let Component::MeshRenderer {
+            is_static: value, ..
+        } = &mut left.components[0].kind
+        else {
+            panic!("mesh")
+        };
+        *value = false;
+        session
+            .put_object(session.revision(), left.clone())
+            .unwrap();
+        assert!(!is_static(&part(&session, "left")));
+        let updated = PrefabSource::read_json(file.borrow().as_ref().unwrap()).unwrap();
+        session
+            .revert_prefab_override(
+                session.revision(),
+                "left",
+                &left.id,
+                &PrefabProperty::Static(renderer),
+                &updated,
+                &updated.content_hash().unwrap(),
+            )
+            .unwrap();
+        assert!(is_static(&part(&session, "left")), "reverted to the source");
     }
 
     #[test]
