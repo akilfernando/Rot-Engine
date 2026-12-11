@@ -36,7 +36,7 @@ Linux apps create Lua starters and propose Lua edits. AI Connection
 reviews Visual Script on Linux and Windows.
 Apps list saved scenes and Build order and read asset, prefab or material IDs.
 Linux and Windows AI Connection reviews scene opens, new scenes and reveals.
-On Linux, apps check or request Build and open New Project for creator review.
+Apps check and request Build on both. Linux apps also request New Project.
 Use Help → Authoring Guides or `rot_tools` for movement, framing and
 [lighting](guide/harbor-bell-lighting.md). Search commands in `rot_tools`.
 Describe components, [Lua](LUA-API.md) headings or one component edit.

@@ -314,6 +314,19 @@ catalog stayed at 34 tools and 14,932 bytes including the newline.
 [Windows scene creation](https://github.com/akilfernando/Rot-Engine/pull/199) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48785202614/artifacts/16525781237)
 
+The hosted Windows editor blocked Build readiness while Counter had an
+unsaved edit. Undo restored readiness. An approved Agent request stayed
+passive until creator review, and Cancel published no output. A second
+request published the folder the creator chose. An independent approved
+app read its exact receipt. The relocated Windows executable opened
+Counter and ran two headless ticks. Both hosted checks passed with the
+stock adapter, a private provider fixture and SwiftShader in the editor.
+The first Windows check stopped at a string comparison between two
+spellings of the same path. The final check compared directory identity.
+Signed-in Linux Codex also presented a Build request for review.
+[Windows Build review](https://github.com/akilfernando/Rot-Engine/pull/200) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48799989855/artifacts/16533006956)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
