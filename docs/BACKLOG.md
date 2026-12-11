@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-WINDOWS-SCENE-OPEN](briefs/P5B-AI-WINDOWS-SCENE-OPEN.md) | Open an approved app's exact saved-scene request in Windows | in progress — Sol, 2026-12-11 |
 
 ### Authoring guidance rollout
 
