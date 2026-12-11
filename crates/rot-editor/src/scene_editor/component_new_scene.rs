@@ -104,7 +104,7 @@ impl ComponentWorkspace {
         });
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn begin_requested_new_scene(&mut self, name: String) -> bool {
         self.begin_scene_sibling(NewScene {
             name,
@@ -325,7 +325,7 @@ mod tests {
         ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn requested_frame(
         ctx: &egui::Context,
         editor: &mut ComponentWorkspace,
@@ -345,7 +345,7 @@ mod tests {
         opened
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn key_event(key: egui::Key, pressed: bool, modifiers: egui::Modifiers) -> egui::Event {
         egui::Event::Key {
             key,
@@ -356,7 +356,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn requested_new_scene_prefills_and_cancel_preserves_the_dirty_source() {
         let folder = tempfile::tempdir().unwrap();
@@ -392,7 +392,7 @@ mod tests {
         assert_eq!(fs::read(&editor.path).unwrap(), source);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn requested_new_scene_requires_fresh_input_and_creates_the_edited_name() {
         let folder = tempfile::tempdir().unwrap();
@@ -440,7 +440,14 @@ mod tests {
         ) else {
             panic!("fresh Enter should Save and Create");
         };
-        assert_eq!(path, folder.path().join("Landing – Upper Deck.scene.json"));
+        assert_eq!(
+            path,
+            folder
+                .path()
+                .canonicalize()
+                .unwrap()
+                .join("Landing – Upper Deck.scene.json")
+        );
         assert!(!folder.path().join("Landing.scene.json").exists());
         assert!(!session.is_dirty());
         assert!(editor.new_scene.is_none());
@@ -502,7 +509,7 @@ mod tests {
         assert_eq!(fs::read(&editor.path).unwrap(), source);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn requested_new_scene_occupied_target_preserves_both_files() {
         let folder = tempfile::tempdir().unwrap();

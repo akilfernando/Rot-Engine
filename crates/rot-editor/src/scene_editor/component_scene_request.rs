@@ -45,33 +45,25 @@ struct Proposal {
 
 enum Target {
     Open(ScenePin),
-    #[cfg(target_os = "linux")]
-    Create {
-        name: String,
-        file: String,
-    },
+    Create { name: String, file: String },
 }
 
 impl Target {
     fn file(&self) -> &str {
         match self {
             Self::Open(pin) => pin.filename(),
-            #[cfg(target_os = "linux")]
             Self::Create { file, .. } => file,
         }
     }
 
     fn receipt(&self) -> Value {
-        let result = json!({
+        let mut result = json!({
             "status": "awaiting_creator",
             "file": self.file(),
             "review": "AI Connection"
         });
-        #[cfg(target_os = "linux")]
         if let Self::Create { name, .. } = self {
-            let mut result = result;
             result["name"] = json!(name);
-            return result;
         }
         result
     }
@@ -119,7 +111,6 @@ impl ComponentWorkspace {
         self.scene_request_available()
             && match target {
                 Target::Open(_) => true,
-                #[cfg(target_os = "linux")]
                 Target::Create { .. } => self.can_begin_scene_sibling(),
             }
     }
@@ -269,7 +260,6 @@ impl ComponentWorkspace {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::scene_editor) fn dispatch_scene_create(
         &mut self,
         ctx: &egui::Context,
@@ -425,7 +415,6 @@ impl ComponentWorkspace {
         };
         let (label, action) = match &proposal.target {
             Target::Open(_) => (Text::SceneOpenRequestedBy, Text::OpenRequestedScene),
-            #[cfg(target_os = "linux")]
             Target::Create { .. } => (Text::NewSceneRequestedBy, Text::ReviewNewSceneRequest),
         };
         ui.label(label.plain().replace("{app}", &proposal.source.label));
@@ -475,7 +464,6 @@ impl ComponentWorkspace {
         };
         match target {
             Target::Open(pin) => self.open_requested_scene(ctx, pin),
-            #[cfg(target_os = "linux")]
             Target::Create { name, .. } => self.begin_requested_new_scene(name),
         }
     }

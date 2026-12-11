@@ -249,12 +249,12 @@ impl Host {
                     return;
                 }
                 if op == "project_scene_create_request" {
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     component.dispatch_scene_create(ctx, &token, &args, lease);
-                    #[cfg(not(target_os = "linux"))]
+                    #[cfg(not(any(target_os = "linux", windows)))]
                     lease.respond(json!({"ok":false,"error":{
                         "code":"unsupported_platform",
-                        "message":"New scene requests are available in the Linux editor. Use File → New Scene here."
+                        "message":"New scene requests are available in the Linux and Windows editors. Use File → New Scene here."
                     }}));
                     return;
                 }

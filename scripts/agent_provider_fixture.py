@@ -24,6 +24,12 @@ TALLY_PROMPT = "Show the current Game frame in Tally."
 TALLY_PARTIAL = "Here is a Game frame from the unfinished Tally turn."
 RESUME_PROMPT = "Confirm the scene and remember the previous completed request."
 RESUME_REPLY = "Back in Counter, with the earlier Game reply."
+PROPOSED_SCENE = "Proposed Room"
+LANDING_FILE = "Landing.scene.json"
+CREATE_PROMPT = "Propose a new room for review."
+CREATE_REPLY = "The new room is awaiting creator review."
+LANDING_PROMPT = "Confirm that Landing is open."
+LANDING_REPLY = "Landing is open."
 FIXTURE_DIRECTORY = "AGENT_DOCK_SMOKE_DIRECTORY"
 PROJECT_DIRECTORY = "AGENT_DOCK_SMOKE_PROJECT"
 ROT_KEYS = {"ROT_MCP_LOCATOR", "ROT_MCP_PANEL_BINDING", "ROT_MCP_PANEL_TOKEN"}
@@ -175,6 +181,35 @@ def inspect_and_move(rot, delta, image_path=None):
             image_path.write_bytes(capture_game(client))
 
 
+def propose_scene(rot):
+    with panel_client(rot) as client:
+        state = panel_call(client, "scene_inspect")
+        assert state["scene_id"] == "button-counter-tally"
+        args = {
+            "name": PROPOSED_SCENE, "expected_session_token": state["session_token"],
+            "expected_revision": state["revision"],
+        }
+        request = {"action": "call", "name": "project_scene_create_request"}
+        stale = client.call("rot_tools", {
+            **request, "arguments": {**args, "expected_revision": str(int(state["revision"]) + 1)},
+        })["structuredContent"]
+        assert stale.get("ok") is False and "result" not in stale
+        assert stale["error"]["code"] == "stale_revision"
+        receipt = panel_call(client, "rot_tools", {**request, "arguments": args})
+        assert receipt == {
+            "status": "awaiting_creator", "file": f"{PROPOSED_SCENE}.scene.json",
+            "name": PROPOSED_SCENE, "review": "AI Connection",
+            "session_token": state["session_token"], "revision": state["revision"],
+        }
+
+
+def verify_landing(rot, directory):
+    scene_id = (directory / "landing-scene-id").read_text(encoding="utf-8")
+    with panel_client(rot) as client:
+        state = panel_call(client, "scene_inspect")
+        assert state["scene_id"] == scene_id and not state["dirty"]
+
+
 def hold_tally_turn(rot, directory):
     with panel_client(rot) as client:
         assert panel_call(client, "scene_inspect")["scene_id"] == "button-counter-tally"
@@ -212,6 +247,20 @@ def main():
             with panel_client(rot) as client:
                 assert panel_call(client, "scene_inspect")["scene_id"] == "button-counter"
             emit("item.completed", item={"type": "agent_message", "text": RESUME_REPLY})
+            emit("turn.completed")
+            return 0
+        if request in (CREATE_PROMPT, LANDING_PROMPT):
+            if request == CREATE_PROMPT:
+                stage = "proposing a Tally sibling"
+                assert context["scene"] == "tally.scene.json"
+                propose_scene(rot)
+                reply = CREATE_REPLY
+            else:
+                stage = "inspecting Landing after fresh approval"
+                assert context["scene"] == LANDING_FILE
+                verify_landing(rot, directory)
+                reply = LANDING_REPLY
+            emit("item.completed", item={"type": "agent_message", "text": reply})
             emit("turn.completed")
             return 0
         opened = "Counter.scene.json" if os.name == "nt" else "counter.scene.json"

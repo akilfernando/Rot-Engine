@@ -336,11 +336,6 @@ def exercise_scene_open(editor, client):
     clean = snapshot(client)
     assert clean["dirty"] is False, clean
     parked = target.with_suffix(".parked")
-    if os.name == "nt":
-        expect_error(call_extra(client, "project_scene_create_request", {
-            "name": "New Room", **guards(clean),
-        }), "unsupported_platform")
-
     # A change to the visible inventory invalidates a previously listed target.
     listed = list_scenes(clean, source)
     target.rename(parked)
@@ -1090,6 +1085,98 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     verify_files()
     print("Agent keeps saved scene drafts and completed Game replies, retires in-flight turns, "
           "requires fresh approval, and clears changed revisions.", flush=True)
+
+    project_root = editor.scene.parent
+    proposed_file = f"{agent_fixture.PROPOSED_SCENE}.scene.json"
+    landing = project_root / agent_fixture.LANDING_FILE
+    original_scenes = {path.name for path in project_root.glob("*.scene.json")}
+
+    def assert_no_new_scene():
+        assert {path.name for path in project_root.glob("*.scene.json")} == original_scenes
+        assert project_scene_is_open(tally)
+        assert guards(snapshot(verifier)) == guards(tally_before)
+        verify_files()
+
+    def submit_proposal():
+        enter(agent_fixture.CREATE_PROMPT)
+        waiting_for_approval()
+        allow_once()
+        editor.wait_for(agent_fixture.CREATE_REPLY, seconds=25)
+        editor.wait_for("Send")
+        connection_panel(editor)
+        editor.wait_for("New scene requested by Codex in Agent")
+        editor.wait_for(proposed_file)
+        editor.wait_for("Review New Scene Request")
+        assert "Scene Name" not in editor.labels()
+        assert_no_new_scene()
+        editor.shot("agent-new-scene-proposed")
+        editor.click("Review New Scene Request")
+        editor.wait_for("Scene Name")
+        editor.wait_for(f"Scene File  {proposed_file}")
+        assert_no_new_scene()
+
+    def rename_scene(current_name, name):
+        def current_field():
+            return next((node_id for node_id, node in editor.tree()[2][0]
+                         if node[0] == "textInput" and isinstance(node[-1], dict)
+                         and node[-1].get("value") == current_name), None)
+
+        field = wait_until(current_field)
+        editor.events([{"AccessKitActionRequest": {
+            "action": "focus", "targetTree": bytes(16), "targetNode": field, "data": None,
+        }}])
+        wait_until(lambda: editor.tree()[2][3] == field)
+        editor.key("ctrl+A")
+        editor.text(name)
+        editor.wait_for(f"Scene File  {name}.scene.json")
+
+    projects = success(call(verifier, "project_list"))["projects"]
+    current, = (row for row in projects if row["scene"] and Path(row["scene"]).name == tally)
+    target = {"project": current["id"]}
+    approval(editor, verifier, "Allow Once", call(verifier, "project_connect", target))
+    tally_before = snapshot(verifier)
+    assert tally_before["scene_id"] == "button-counter-tally" and not tally_before["dirty"]
+
+    submit_proposal()
+    editor.shot("agent-new-scene-cancel")
+    editor.click("Cancel")
+    wait_until(lambda: not {"Scene Name", "Review New Scene Request"}.intersection(editor.labels()))
+    assert_no_new_scene()
+
+    submit_proposal()
+    rename_scene(agent_fixture.PROPOSED_SCENE, "tally")
+    editor.key("Enter")
+    editor.wait_for("That scene filename already exists. Choose another name.")
+    assert_no_new_scene()
+
+    rename_scene("tally", "Landing")
+    editor.shot("agent-new-scene-landing-review")
+    editor.key("Enter")
+    wait_until(lambda: landing.is_file() and project_scene_is_open(landing.name), seconds=35)
+    assert {path.name for path in project_root.glob("*.scene.json")} == original_scenes | {landing.name}
+    saved = json.loads(landing.read_text(encoding="utf-8"))
+    assert saved["format"] == "rot-scene" and saved["format_version"] == 23
+    assert saved["scene"]["id"] != tally_before["scene_id"]
+    components = {component["type"]: component for item in saved["scene"]["objects"]
+                  for component in item["components"]}
+    assert components["camera"]["enabled"]
+    assert components["light"]["enabled"] and components["light"]["kind"]["type"] == "directional"
+    retired = call(verifier, "scene_inspect")
+    if retired.get("error", {}).get("code") == "bridge_unavailable":
+        retired = call(verifier, "scene_inspect")
+    expect_error(retired, "connection_changed")
+
+    (provider_directory / "landing-scene-id").write_text(saved["scene"]["id"], encoding="utf-8")
+    show_conversation(landing.name)
+    enter(agent_fixture.LANDING_PROMPT)
+    waiting_for_approval()
+    editor.shot("agent-new-scene-fresh-approval")
+    allow_once()
+    editor.wait_for(agent_fixture.LANDING_REPLY, seconds=25)
+    editor.wait_for("Send")
+    verify_files()
+    print("Agent proposes a new scene without writing, allows Cancel, refuses an occupied filename, "
+          "and opens the creator-named Landing with fresh approval.", flush=True)
 
 
 def main():
