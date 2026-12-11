@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-WINDOWS-SCRIPT-WRITE](briefs/P5B-AI-WINDOWS-SCRIPT-WRITE.md) | Keep Visual Script replacement bound to the registered Windows asset | in progress — Sol, 2026-12-11 |
 
 ### Authoring guidance rollout
 
