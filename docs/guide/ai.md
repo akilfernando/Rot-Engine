@@ -377,15 +377,15 @@ in the Inspector. Choose **Light** to add a Point Light.
 
 ## Make a first mechanic
 
-Ask the app to make the Basic 3D cube turn while you hold a button. With
-only its Rot connection it can:
+On Linux and Windows, ask the app to make the Basic 3D cube turn while
+you hold a button. The app can make the change through its Rot connection.
 
 1. **Create.** Discover `visual_script_create` through `rot_tools`. It
    takes the session and revision from `scene_inspect`, the
    `asset_revision` from `asset_inspect` and a `name`, such as `Turn`.
    An optional `folder` is `Assets` or a folder inside it. It writes the
-   same template as **Assets → Create → Visual Script** and answers with
-   `asset_id`, `source`, `asset_revision` and `source_digest` once
+   built-in Visual Script starter and answers with `asset_id`, `source`,
+   `asset_revision` and the authored graph's `source_digest` once
    the file has imported. It never replaces a file: a taken name returns
    `asset_exists`. After `create_unconfirmed`, call `asset_inspect` to
    find the file before choosing a new name.
@@ -410,8 +410,6 @@ The file is an ordinary Visual Script. Select it in Assets and choose
 the app holds an older read, its next replacement is refused with
 `source_changed` and your value stays. The app reads the graph again
 with `visual_script_source_inspect` before changing it.
-`visual_script_create` is available in the Linux editor; other platforms
-refuse it with `unsupported_platform`.
 
 ## Build a third-person walk
 
