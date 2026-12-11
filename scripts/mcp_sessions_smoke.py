@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import time
 
+import agent_provider_fixture as agent_fixture
 from mcp_smoke import Adapter
 from ui_drive import Editor, MODS
 
@@ -784,6 +785,140 @@ def exercise(editor, first, second, rejected, timing, out):
     print("Explicit disconnect, editor disconnect, isolated capture, and independent revocation passed.", flush=True)
 
 
+def exercise_agent_dock(editor, verifier, provider_directory, sample):
+    changed_files = {
+        relative: path.read_bytes()
+        for path in sample.rglob("*")
+        if path.is_file()
+        and not {".rot", ".rot-cache"}.intersection((relative := path.relative_to(sample)).parts)
+    }
+
+    def verify_files():
+        for relative, content in changed_files.items():
+            assert (editor.scene.parent / relative).read_bytes() == content, relative
+
+    def composer():
+        return next((node for node in editor.nodes()
+                     if node[1] == "multilineTextInput" and "Shift+Enter" in node[2]
+                     and node[3] is not None), None)
+
+    def click_checkbox(label):
+        def find():
+            return next((node[3] for node in editor.nodes()
+                         if node[1] == "checkBox" and node[2] == label and node[3]), None)
+        x0, y0, x1, y1 = wait_until(find)
+        center = f"{(x0+x1)/2},{(y0+y1)/2}"
+        editor.pointer("down", center)
+        editor.pointer("up", center)
+
+    def open_agent():
+        editor.click("Window")
+        click_checkbox("Agent")
+        return wait_until(composer)
+
+    def enter(prompt):
+        field, _, _, _, _ = wait_until(composer)
+        for action, data in (("focus", None), ("setValue", {"value": prompt})):
+            editor.events([{"AccessKitActionRequest": {
+                "action": action, "targetTree": bytes(16), "targetNode": field, "data": data,
+            }}])
+        editor.key("Enter")
+
+    def waiting_for_approval():
+        editor.wait_for("Allow Codex in Agent to edit this project?", seconds=25)
+        editor.wait_for("Allow Once")
+        assert "Allow Always" not in editor.labels()
+
+    def allow_once():
+        # Approval buttons settle after the prompt first appears.
+        time.sleep(.75)
+        editor.click("Allow Once")
+
+    def agent_stop():
+        candidates = [node for node in editor.nodes() if node[2] == "Stop"]
+        buttons = [(index, node[3][1]) for index, node in enumerate(candidates, start=1)
+                   if node[1] == "button" and node[3] is not None and node[4] & 1]
+        return max(buttons, key=lambda button: button[1])[0] if buttons else None
+
+    verify_files()
+    approval(editor, verifier, "Allow Once")
+    editor.call({"Resize": {"width": 1024, "height": 560}})
+    time.sleep(.5)
+    if "Marker" not in editor.labels():
+        editor.click("Hierarchy")
+    editor.wait_for("Marker")
+    editor.click("Marker")
+    base = snapshot(verifier)
+    assert base["scene_id"] == "button-counter" and not base["dirty"], base
+    assert base["active_object_id"] == "marker", base
+    original = current_object(verifier, "marker")["transform"]
+
+    open_agent()
+    click_checkbox("Attach selection · Marker")
+    editor.wait_for("Send")
+    compact = wait_until(composer)[3]
+    enter(agent_fixture.FIRST_PROMPT)
+    waiting_for_approval()
+    assert guards(snapshot(verifier)) == guards(base)
+    allow_once()
+    editor.wait_for(agent_fixture.FIRST_REPLY, seconds=25)
+    assert agent_stop() is not None, "reply must appear while the first turn is still running"
+    assert current_object(verifier, "marker")["transform"] == moved(original, .25)
+    assert int(snapshot(verifier)["revision"]) == int(base["revision"]) + 1
+    editor.shot("agent-docked-streaming")
+    (provider_directory / "reply-seen").touch()
+    editor.wait_for("Send")
+
+    menu(editor, "Edit", "Undo ")
+    restored = snapshot(verifier)
+    assert not restored["dirty"], restored
+    assert int(restored["revision"]) == int(base["revision"]) + 2
+    assert current_object(verifier, "marker")["transform"] == original
+    verify_files()
+
+    # Expand the pane through the app-scoped shortcut. The composer must
+    # widen and grow from its compact single-row height.
+    editor.call({"Resize": {"width": 1280, "height": 800}})
+    time.sleep(.5)
+    # The responsive layouts keep their own panel visibility.
+    x0, y0, x1, y1 = (composer() or open_agent())[3]
+    docked_width = x1 - x0
+    editor.pointer("move", f"{(x0+x1)/2},{(y0+y1)/2}")
+    editor.key("shift+Space")
+
+    def expanded():
+        node = composer()
+        if node is None:
+            return None
+        left, top, right, bottom = node[3]
+        if right - left > docked_width and bottom - top > compact[3] - compact[1] + 4:
+            return node
+        return None
+
+    wait_until(expanded)
+    enter(agent_fixture.STOP_PROMPT)
+    waiting_for_approval()
+    editor.click("Stop", nth=wait_until(agent_stop))
+    editor.wait_for("Stopped")
+    wait_until(lambda: "Allow Once" not in editor.labels())
+    editor.wait_for("Send")
+    assert guards(snapshot(verifier)) == guards(restored)
+    assert current_object(verifier, "marker")["transform"] == original
+
+    enter(agent_fixture.FINAL_PROMPT)
+    waiting_for_approval()
+    assert guards(snapshot(verifier)) == guards(restored)
+    allow_once()
+    editor.wait_for(agent_fixture.FINAL_REPLY, seconds=25)
+    editor.wait_for("Send")
+    assert current_object(verifier, "marker")["transform"] == moved(original, .5)
+    assert int(snapshot(verifier)["revision"]) == int(restored["revision"]) + 1
+    verify_files()
+    editor.shot("agent-maximized-reply")
+    print("Agent Enter, streamed guarded edit, native Undo, Stop, and fresh Allow Once passed.",
+          flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("editor", type=Path)
@@ -800,16 +935,20 @@ def main():
                           help="exercise creator review and Play in Button Counter")
     scenario.add_argument("--scene-open", action="store_true",
                           help="exercise creator-approved opening of a saved Button Counter scene")
+    scenario.add_argument("--agent-dock", action="store_true",
+                          help="exercise the docked Agent with a private provider and stock MCP")
     args = parser.parse_args()
     if args.measure and (os.name == "nt" or not args.isolated_display):
         parser.error("latency measurement requires a private Linux compositor")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    if args.visual_script_write or args.visual_script_review or args.scene_open:
+    if args.visual_script_write or args.visual_script_review or args.scene_open or args.agent_dock:
         sample = ROOT / "examples" / "content" / "button-counter"
         fixture = out / "Button Counter"
         scene = fixture / "counter.scene.json"
-        if args.scene_open:
+        if args.agent_dock:
+            names = ("Agent Dock Verifier",)
+        elif args.scene_open:
             names = (SCENE_OPEN_ASSISTANT,)
         elif args.visual_script_review:
             names = ("Counter Review Assistant",)
@@ -824,6 +963,12 @@ def main():
                     ignore=shutil.ignore_patterns(".rot-cache", ".rot"))
     with ExitStack() as stack:
         env = windows_profile(stack) if os.name == "nt" else {}
+        provider_directory = None
+        if args.agent_dock:
+            provider_directory = Path(stack.enter_context(
+                tempfile.TemporaryDirectory(prefix="rot-agent-fixture-", dir=out)
+            ))
+            env.update(agent_fixture.launch_environment(provider_directory, fixture))
         driver = WindowsEditor if os.name == "nt" else Editor
         editor = stack.enter_context(driver(args.editor, out / "Editor", scene, in_place=True,
                                             env=env, foreground=args.isolated_display, lease=220))
@@ -837,9 +982,15 @@ def main():
                 exercise_visual_script_review(editor, clients[0])
             elif args.scene_open:
                 exercise_scene_open(editor, clients[0])
+            elif args.agent_dock:
+                exercise_agent_dock(editor, clients[0], provider_directory, sample)
             else:
                 exercise(editor, *clients, args.measure, out)
         except BaseException:
+            if provider_directory is not None:
+                progress = provider_directory / "progress.txt"
+                if progress.is_file():
+                    print(progress.read_text(encoding="utf-8"), flush=True)
             editor.dump_labels("failure")
             editor.shot("failure")
             raise

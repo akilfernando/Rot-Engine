@@ -80,7 +80,7 @@ impl Host {
     }
 
     pub(in crate::scene_editor) fn ai_prompt_ui(&mut self, ctx: &egui::Context) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.fence_panel_document();
         let Some((name, token, owner)) = self.waiting_app() else {
             self.editor.ai_trust.shown = None;

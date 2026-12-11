@@ -33,11 +33,13 @@ egui_tiles = { path = "../../third_party/egui_tiles" }
 # `rot-editor --build` cancels cleanly on Ctrl+C.
 ctrlc = "3.5"
 
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+pulldown-cmark = { version = "0.13", default-features = false }
+
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "0.38.44", features = ["event", "fs", "net", "process"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-pulldown-cmark = { version = "0.13", default-features = false }
 flate2 = "1"
 tar = { version = "0.4", default-features = false }
 # Native file dialogs through the desktop portal on Linux.
@@ -48,8 +50,6 @@ fs-id = "1"
 winsafe = { version = "=0.0.29", features = ["psapi", "raw-dylib"] }
 renamore = "=0.3.2"
 notify = { version = "9.0.0", default-features = false }
-
-[target.'cfg(windows)'.dev-dependencies]
 process-wrap = { version = "=11.0.0", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]

@@ -1,42 +1,40 @@
-#[cfg(target_os = "linux")]
 use eframe::egui;
 #[cfg(target_os = "linux")]
 use rustix::fs::{fcntl_getfl, fcntl_setfl, OFlags};
 #[cfg(target_os = "linux")]
 use rustix::process::{kill_process_group, waitid, Pid, Signal, WaitId, WaitidOptions};
+use serde_json::{json, Value};
+use std::env;
+use std::ffi::OsString;
 #[cfg(target_os = "linux")]
-use serde_json::json;
-use serde_json::Value;
+use std::fs;
 #[cfg(target_os = "linux")]
 use std::io::{self, Read, Write};
 #[cfg(target_os = "linux")]
 use std::os::unix::{fs::PermissionsExt, process::CommandExt};
-#[cfg(target_os = "linux")]
 use std::path::PathBuf;
-use std::process::ExitStatus;
 #[cfg(target_os = "linux")]
-use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
-#[cfg(target_os = "linux")]
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
 use std::time::Duration;
 #[cfg(target_os = "linux")]
-use std::{env, fs, time::Instant};
+use std::time::Instant;
 
 #[cfg(windows)]
 #[path = "process/windows.rs"]
 mod windows;
+#[cfg(windows)]
+use windows::supervise as run_command;
 #[cfg(all(test, windows))]
 #[path = "process/windows_tests.rs"]
 mod windows_tests;
 
-#[cfg(target_os = "linux")]
 const LOCATOR: &str = "ROT_MCP_LOCATOR";
-#[cfg(target_os = "linux")]
 const BINDING: &str = "ROT_MCP_PANEL_BINDING";
-#[cfg(target_os = "linux")]
 const TOKEN: &str = "ROT_MCP_PANEL_TOKEN";
 const MAX_FRAME: usize = 4 * 1024 * 1024;
 const MAX_OUTPUT: usize = 32 * 1024 * 1024;
@@ -44,7 +42,6 @@ const MAX_TEXT: usize = 48 * 1024;
 const MAX_DIAGNOSTIC: usize = 4096;
 const MAX_TURN: Duration = Duration::from_secs(600);
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
-#[cfg(target_os = "linux")]
 const CODEX_DISABLED_FEATURES: &[&str] = &[
     "shell_tool",
     "hooks",
@@ -89,7 +86,6 @@ impl Provider {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn command_name(self) -> &'static str {
         match self {
             Self::Codex => "codex",
@@ -131,13 +127,33 @@ pub(in crate::scene_editor) fn find_executable(name: &str) -> Option<PathBuf> {
         })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(windows)]
+pub(in crate::scene_editor) fn find_executable(name: &str) -> Option<PathBuf> {
+    find_windows_executable(name, &env::var_os("PATH")?)
+}
+
+#[cfg(windows)]
+fn find_windows_executable(name: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
+    let executable = match name {
+        "codex" => "codex.exe",
+        "rot-mcp" => "rot-mcp.exe",
+        _ => return None,
+    };
+    env::split_paths(path)
+        .filter(|directory| directory.is_absolute())
+        .map(|directory| directory.join(executable))
+        .find(|candidate| candidate.is_file())
+}
+
 pub(in crate::scene_editor) struct TurnConfig {
     pub(in crate::scene_editor) provider: Provider,
     pub(in crate::scene_editor) model: Option<String>,
     pub(in crate::scene_editor) executable: PathBuf,
     pub(in crate::scene_editor) mcp: PathBuf,
+    #[cfg(target_os = "linux")]
     pub(in crate::scene_editor) cwd: PathBuf,
+    #[cfg(windows)]
+    pub(in crate::scene_editor) cwd: tempfile::TempDir,
     pub(in crate::scene_editor) locator: PathBuf,
     pub(in crate::scene_editor) binding: Value,
     pub(in crate::scene_editor) app: String,
@@ -145,9 +161,19 @@ pub(in crate::scene_editor) struct TurnConfig {
     pub(in crate::scene_editor) prompt: String,
 }
 
-#[cfg(target_os = "linux")]
 impl TurnConfig {
-    fn command(&self) -> Result<Command, String> {
+    fn command(
+        &self,
+        inherited_keys: impl IntoIterator<Item = OsString>,
+    ) -> Result<Command, String> {
+        #[cfg(windows)]
+        if self
+            .mcp
+            .extension()
+            .is_none_or(|extension| !extension.eq_ignore_ascii_case("exe"))
+        {
+            return Err("Install the native rot-mcp.exe adapter with the editor.".into());
+        }
         let mcp = self
             .mcp
             .to_str()
@@ -155,17 +181,25 @@ impl TurnConfig {
             .ok_or("The rot-mcp executable needs an absolute UTF-8 path.")?;
         let mut command = Command::new(&self.executable);
         // A spawned provider has a fresh Rot identity and sees only this turn's binding.
-        for (key, _) in env::vars_os() {
-            if key.as_encoded_bytes().starts_with(b"ROT_") {
+        for key in inherited_keys {
+            let prefix = key.as_encoded_bytes().get(..4);
+            #[cfg(windows)]
+            let inherited_rot_key =
+                prefix.is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"ROT_"));
+            #[cfg(target_os = "linux")]
+            let inherited_rot_key = prefix == Some(b"ROT_".as_slice());
+            if inherited_rot_key {
                 command.env_remove(key);
             }
         }
+        #[cfg(target_os = "linux")]
+        command.current_dir(&self.cwd).process_group(0);
+        #[cfg(windows)]
+        command.current_dir(self.cwd.path());
         command
-            .current_dir(&self.cwd)
             .env(LOCATOR, &self.locator)
             .env(BINDING, self.binding.to_string())
             .env(TOKEN, &self.token)
-            .process_group(0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -206,6 +240,9 @@ impl TurnConfig {
                     .args(model)
                     .arg("-");
             }
+            #[cfg(windows)]
+            Provider::ClaudeCode => return Err("Use Codex in the Windows Agent panel.".into()),
+            #[cfg(target_os = "linux")]
             Provider::ClaudeCode => {
                 let mcp = json!({
                     "mcpServers": {"rot": {
@@ -263,16 +300,16 @@ pub(super) struct Snapshot {
     pub(super) terminal: Option<Result<(), String>>,
 }
 
-#[cfg(target_os = "linux")]
 pub(super) struct Running {
     cancel: Arc<AtomicBool>,
     state: Arc<Mutex<Snapshot>>,
 }
 
-#[cfg(target_os = "linux")]
 impl Running {
     pub(super) fn start(config: TurnConfig, ctx: egui::Context) -> Result<Self, String> {
-        let mut command = config.command()?;
+        let command = config.command(env::vars_os().map(|(key, _)| key))?;
+        #[cfg(windows)]
+        let working_directory = config.cwd;
         let cancel = Arc::new(AtomicBool::new(false));
         let state = Arc::new(Mutex::new(Snapshot {
             activity: Some(format!("Starting {}…", config.provider.label())),
@@ -287,24 +324,11 @@ impl Running {
             .name("rot-agent-turn".into())
             .spawn(move || {
                 let mut stream = Output::new(provider);
-                let result = (|| {
-                    if worker_cancel.load(Ordering::Acquire) {
-                        return Err("Stopped.".to_owned());
-                    }
-                    let child = command.spawn().map_err(|error| {
-                        if error.kind() == io::ErrorKind::NotFound {
-                            format!("Install {} or add it to your PATH.", provider.label())
-                        } else {
-                            format!(
-                                "Could not start {}. Check the CLI installation.",
-                                provider.label()
-                            )
-                        }
-                    })?;
-                    supervise(child, &prompt, &mut stream, &worker_cancel, |stream| {
-                        update(&worker_state, &ctx, stream.snapshot(&token, None));
-                    })
-                })();
+                let result = run_command(command, &prompt, &mut stream, &worker_cancel, |stream| {
+                    update(&worker_state, &ctx, stream.snapshot(&token, None));
+                });
+                #[cfg(windows)]
+                drop(working_directory);
                 update(&worker_state, &ctx, stream.snapshot(&token, Some(result)));
             })
             .map_err(|_| "Could not start the Agent worker.".to_owned())?;
@@ -320,17 +344,37 @@ impl Running {
     }
 }
 
-#[cfg(target_os = "linux")]
 impl Drop for Running {
     fn drop(&mut self) {
         self.stop();
     }
 }
 
-#[cfg(target_os = "linux")]
 fn update(state: &Mutex<Snapshot>, ctx: &egui::Context, value: Snapshot) {
     *state.lock().unwrap() = value;
     ctx.request_repaint();
+}
+
+#[cfg(target_os = "linux")]
+fn run_command(
+    mut command: Command,
+    prompt: &str,
+    output: &mut Output,
+    cancel: &AtomicBool,
+    publish: impl Fn(&Output),
+) -> Result<(), String> {
+    if cancel.load(Ordering::Acquire) {
+        return Err("Stopped.".into());
+    }
+    let provider = output.provider.label();
+    let child = command.spawn().map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            format!("Install {provider} or add it to your PATH.")
+        } else {
+            format!("Could not start {provider}. Check the CLI installation.")
+        }
+    })?;
+    supervise(child, prompt, output, cancel, publish)
 }
 
 #[cfg(target_os = "linux")]
@@ -821,7 +865,7 @@ mod tests {
     fn commands_only_configure_rot_and_keep_prompt_and_token_out_of_argv() {
         for provider in [Provider::Codex, Provider::ClaudeCode] {
             let config = config(provider);
-            let command = config.command().unwrap();
+            let command = config.command([]).unwrap();
             let args: Vec<_> = command
                 .get_args()
                 .map(|arg| arg.to_str().unwrap())
@@ -894,10 +938,10 @@ mod tests {
             (Provider::ClaudeCode, "sonnet"),
         ] {
             let mut config = config(provider);
-            let baseline = config.command().unwrap();
+            let baseline = config.command([]).unwrap();
             for model in [name, "--tools Bash --no-sandbox"] {
                 config.model = Some(model.into());
-                let command = config.command().unwrap();
+                let command = config.command([]).unwrap();
                 let mut expected: Vec<_> = baseline.get_args().collect();
                 let index = match provider {
                     Provider::Codex => expected.len() - 1,
@@ -914,6 +958,96 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_agent_executable_search_uses_configured_native_paths() {
+        let fixture = tempfile::tempdir().unwrap();
+        let shims = fixture.path().join("script shims");
+        let native = fixture.path().join("native binaries");
+        std::fs::create_dir(&shims).unwrap();
+        std::fs::create_dir(&native).unwrap();
+        std::fs::write(shims.join("codex.cmd"), []).unwrap();
+        std::fs::write(shims.join("rot-mcp.cmd"), []).unwrap();
+        std::fs::write(native.join("claude.exe"), []).unwrap();
+        let path = env::join_paths([PathBuf::from("."), shims, native.clone()]).unwrap();
+        assert!(find_windows_executable("codex", &path).is_none());
+        assert!(find_windows_executable("rot-mcp", &path).is_none());
+        assert!(find_windows_executable("claude", &path).is_none());
+        for name in ["codex", "rot-mcp"] {
+            let executable = native.join(format!("{name}.exe"));
+            std::fs::write(&executable, []).unwrap();
+            assert_eq!(find_windows_executable(name, &path), Some(executable));
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_agent_command_removes_rot_environment_case_insensitively() {
+        let cwd = tempfile::tempdir().unwrap();
+        let executable = cwd.path().join("codex.exe");
+        let mcp = cwd.path().join("Rot Tools").join("rot-mcp.exe");
+        let locator = cwd.path().join("private-locator.json");
+        let mut config = TurnConfig {
+            provider: Provider::Codex,
+            model: Some("gpt-example".into()),
+            executable,
+            mcp,
+            cwd,
+            locator,
+            binding: json!({"key": "frozen"}),
+            app: "Editor Agent".into(),
+            token: "scoped-secret".into(),
+            prompt: "private-prompt".into(),
+        };
+        let command = config
+            .command(
+                [
+                    "ROT_STALE",
+                    "rOt_Mixed",
+                    "rot_mcp_panel_token",
+                    "OPENAI_API_KEY",
+                ]
+                .map(OsString::from),
+            )
+            .unwrap();
+        let value = |name: &str| {
+            command
+                .get_envs()
+                .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                .map(|(_, value)| value)
+        };
+        assert_eq!(value("ROT_STALE"), Some(None));
+        assert_eq!(value("ROT_MIXED"), Some(None));
+        assert_eq!(value("OPENAI_API_KEY"), None);
+        assert_eq!(
+            value(TOKEN).flatten(),
+            Some(std::ffi::OsStr::new(&config.token))
+        );
+        assert_eq!(value(LOCATOR).flatten(), Some(config.locator.as_os_str()));
+        assert_eq!(
+            value(BINDING).flatten(),
+            Some(std::ffi::OsStr::new(r#"{"key":"frozen"}"#))
+        );
+        assert_eq!(command.get_current_dir(), Some(config.cwd.path()));
+
+        let args: Vec<_> = command
+            .get_args()
+            .map(|arg| arg.to_str().unwrap())
+            .collect();
+        let joined = args.join(" ");
+        assert!(args.contains(&"--model=gpt-example"));
+        assert!(joined.contains("--disable shell_tool"));
+        assert!(joined.contains("--sandbox read-only"));
+        assert!(joined.contains(r#"["--panel","Editor Agent"]"#));
+        assert!(joined.contains(&json!(config.mcp.to_str().unwrap()).to_string()));
+        assert!(!joined.contains("private-locator.json"));
+        assert!(!joined.contains(&config.token));
+        assert!(!joined.contains(&config.prompt));
+
+        config.mcp.set_extension("cmd");
+        assert!(config.command([]).is_err());
     }
 
     #[test]

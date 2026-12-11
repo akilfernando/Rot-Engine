@@ -1,19 +1,28 @@
+#[cfg(target_os = "linux")]
 use crate::console::ScriptFault;
 use crate::strings::Text;
 use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_XS};
 use eframe::egui::{self, Key, Modifiers, RichText};
+#[cfg(target_os = "linux")]
 use rot_assets::{AnimationClipFile, AssetInfo, AssetKind, AssetStore, MaterialFile, PrefabFile};
-use std::collections::{BTreeMap, VecDeque};
+#[cfg(target_os = "linux")]
+use std::collections::BTreeMap;
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
+#[cfg(target_os = "linux")]
 mod conversation;
+#[cfg(target_os = "linux")]
 mod game_capture;
 mod model;
 pub(in crate::scene_editor) mod process;
 mod reply;
 pub(super) mod selection;
+#[cfg(target_os = "linux")]
 pub(in crate::scene_editor) use conversation::{ConversationAction, SavedSceneKey};
+#[cfg(target_os = "linux")]
 use conversation::{ConversationState, SavedConversation};
+#[cfg(target_os = "linux")]
 use game_capture::{CaptureView, GameCapture};
 use model::ModelDraft;
 use process::Running;
@@ -21,7 +30,10 @@ pub(in crate::scene_editor) use process::{find_executable, Provider, TurnConfig}
 use reply::FormattedReply;
 use selection::Selection;
 
+#[cfg(target_os = "linux")]
 const PROVIDERS: [Provider; 2] = [Provider::Codex, Provider::ClaudeCode];
+#[cfg(windows)]
+const PROVIDERS: [Provider; 1] = [Provider::Codex];
 const TURN_LIMIT: usize = 8;
 const CONTEXT_TURNS: usize = 3;
 const PROMPT_CHARS: usize = 2_000;
@@ -40,6 +52,7 @@ pub(super) enum SendAvailability {
     Ready,
     Blocked,
     Setup(SetupRoute),
+    #[cfg(target_os = "linux")]
     StaleFault,
 }
 
@@ -69,14 +82,18 @@ pub(in crate::scene_editor) enum Request {
     Send {
         provider: Provider,
         prompt: String,
+        #[cfg(target_os = "linux")]
         asset: Option<AssetAttachment>,
+        #[cfg(target_os = "linux")]
         fault: Option<Box<ScriptFault>>,
         model: Option<String>,
     },
     Stop,
+    #[cfg(target_os = "linux")]
     Conversation(ConversationAction),
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AssetAttachmentCategory {
     Imported,
@@ -87,6 +104,7 @@ pub(super) enum AssetAttachmentCategory {
     ModelClip,
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct AssetAttachmentKey {
     pub(super) id: String,
@@ -94,12 +112,14 @@ pub(super) struct AssetAttachmentKey {
     model_clip: Option<ModelClipKey>,
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ModelClipKey {
     model_id: String,
     name: String,
 }
 
+#[cfg(target_os = "linux")]
 impl AssetAttachmentKey {
     pub(super) fn asset(id: String, category: AssetAttachmentCategory) -> Self {
         Self {
@@ -121,6 +141,7 @@ impl AssetAttachmentKey {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AssetAttachmentKind {
     Imported(AssetKind),
@@ -131,6 +152,7 @@ enum AssetAttachmentKind {
     ModelClip,
 }
 
+#[cfg(target_os = "linux")]
 impl AssetAttachmentKind {
     fn category(self) -> AssetAttachmentCategory {
         match self {
@@ -144,6 +166,7 @@ impl AssetAttachmentKind {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[derive(Clone, Copy)]
 pub(super) struct AssetReference<'a> {
     id: &'a str,
@@ -152,11 +175,13 @@ pub(super) struct AssetReference<'a> {
     model_clip: Option<(&'a str, &'a str)>,
 }
 
+#[cfg(target_os = "linux")]
 pub(super) struct MaterialAttachmentCatalog<'a> {
     pub(super) files: &'a BTreeMap<String, MaterialFile>,
     pub(super) resolved: &'a BTreeMap<String, rot_scene::ResolvedMaterial>,
 }
 
+#[cfg(target_os = "linux")]
 impl<'a> AssetReference<'a> {
     pub(super) fn find_attachment(
         assets: Option<&'a AssetStore>,
@@ -257,6 +282,7 @@ impl<'a> AssetReference<'a> {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub(super) struct AssetAttachment {
     pub(super) key: AssetAttachmentKey,
     kind: AssetAttachmentKind,
@@ -264,6 +290,7 @@ pub(super) struct AssetAttachment {
     source: String,
 }
 
+#[cfg(target_os = "linux")]
 impl AssetAttachment {
     pub(super) fn from_reference(asset: AssetReference<'_>) -> Self {
         Self {
@@ -284,6 +311,7 @@ impl AssetAttachment {
 #[derive(Clone, Copy)]
 pub(in crate::scene_editor) enum Document<'a> {
     Scene(&'a str),
+    #[cfg(target_os = "linux")]
     Prefab(&'a str),
 }
 
@@ -291,6 +319,7 @@ impl Document<'_> {
     pub(in crate::scene_editor) fn label(self) -> String {
         match self {
             Self::Scene(name) => Text::AgentPanelScene.plain().replace("{scene}", name),
+            #[cfg(target_os = "linux")]
             Self::Prefab(name) => Text::AgentPanelPrefab.plain().replace("{prefab}", name),
         }
     }
@@ -301,6 +330,7 @@ struct Turn {
     prompt: String,
     reply: String,
     outcome: Option<Outcome>,
+    #[cfg(target_os = "linux")]
     game_capture: Option<GameCapture>,
 }
 
@@ -324,16 +354,21 @@ pub(in crate::scene_editor) struct AgentPanel {
     model_overrides: [Option<String>; PROVIDERS.len()],
     model_dialog: Option<ModelDraft>,
     attach_selection: bool,
+    #[cfg(target_os = "linux")]
     asset_attachment: Option<AssetAttachmentKey>,
+    #[cfg(target_os = "linux")]
     script_fault: Option<Box<ScriptFault>>,
     draft: String,
     request: Option<Request>,
     active: Option<Active>,
     recent: VecDeque<Turn>,
     error: Option<String>,
+    #[cfg(target_os = "linux")]
     scene_conversations: VecDeque<(SavedSceneKey, SavedConversation)>,
+    #[cfg(target_os = "linux")]
     conversation_state: ConversationState,
     reset_composer: bool,
+    #[cfg(target_os = "linux")]
     capture_view: CaptureView,
 }
 
@@ -345,16 +380,21 @@ impl Default for AgentPanel {
             model_overrides: Default::default(),
             model_dialog: None,
             attach_selection: false,
+            #[cfg(target_os = "linux")]
             asset_attachment: None,
+            #[cfg(target_os = "linux")]
             script_fault: None,
             draft: String::new(),
             request: None,
             active: None,
             recent: VecDeque::new(),
             error: None,
+            #[cfg(target_os = "linux")]
             scene_conversations: VecDeque::new(),
+            #[cfg(target_os = "linux")]
             conversation_state: ConversationState::default(),
             reset_composer: true,
+            #[cfg(target_os = "linux")]
             capture_view: CaptureView::default(),
         }
     }
@@ -370,7 +410,9 @@ fn provider_index(provider: Provider) -> usize {
 impl AgentPanel {
     pub(in crate::scene_editor) fn provider_path(&self, provider: Provider) -> Option<&Path> {
         let executables = self.executables.as_ref()?;
-        executables[provider_index(provider)].as_deref()
+        executables
+            .get(provider_index(provider))
+            .and_then(Option::as_deref)
     }
 
     fn default_provider(&self) -> Provider {
@@ -388,6 +430,7 @@ impl AgentPanel {
         self.active.as_ref().map(|active| active.app.as_str())
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn attach_asset(&mut self, key: AssetAttachmentKey) -> bool {
         if self.active.is_some() {
             return false;
@@ -396,6 +439,7 @@ impl AgentPanel {
         true
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn attach_script_fault(&mut self, fault: ScriptFault) -> bool {
         if self.active.is_some() {
             return false;
@@ -407,24 +451,28 @@ impl AgentPanel {
         true
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn attached_script_fault(&self) -> Option<&ScriptFault> {
         self.script_fault.as_deref()
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn attached_asset_key(&self) -> Option<&AssetAttachmentKey> {
         self.asset_attachment.as_ref()
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn attached_asset_id(&self) -> Option<&str> {
         self.attached_asset_key().map(|key| key.id.as_str())
     }
 
+    #[cfg(target_os = "linux")]
     fn current_asset<'a>(&self, asset: Option<AssetReference<'a>>) -> Option<AssetReference<'a>> {
         let key = self.attached_asset_key()?;
         asset.filter(|asset| asset.matches_key(key))
     }
 
+    #[cfg(target_os = "linux")]
     pub(in crate::scene_editor) fn record_game_capture(
         &mut self,
         app: &str,
@@ -439,14 +487,17 @@ impl AgentPanel {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn finish_dock_pass(&mut self) {
         self.capture_view.finish_pass();
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn capture_dialog_open(&self) -> bool {
         self.capture_view.is_open()
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn show_capture_dialog(&mut self, ctx: &egui::Context, available: bool) -> bool {
         let capture = if available {
             self.recent
@@ -472,6 +523,7 @@ impl AgentPanel {
             prompt: self.draft.trim().to_owned(),
             reply: String::new(),
             outcome: None,
+            #[cfg(target_os = "linux")]
             game_capture: None,
         };
         let running = Running::start(config, ctx)?;
@@ -485,7 +537,10 @@ impl AgentPanel {
         });
         self.draft.clear();
         self.error = None;
-        self.conversation_state.feedback = None;
+        #[cfg(target_os = "linux")]
+        {
+            self.conversation_state.feedback = None;
+        }
         Ok(())
     }
 
@@ -496,6 +551,7 @@ impl AgentPanel {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn park_document(&mut self) {
         self.request = None;
         self.script_fault = None;
@@ -538,12 +594,15 @@ impl AgentPanel {
     }
 
     fn settle(&mut self, mut turn: Turn, outcome: Outcome) {
-        if !matches!(outcome, Outcome::Complete(_)) {
-            turn.game_capture = None;
-        }
-        if turn.game_capture.is_some() {
-            for earlier in &mut self.recent {
-                earlier.game_capture = None;
+        #[cfg(target_os = "linux")]
+        {
+            if !matches!(outcome, Outcome::Complete(_)) {
+                turn.game_capture = None;
+            }
+            if turn.game_capture.is_some() {
+                for earlier in &mut self.recent {
+                    earlier.game_capture = None;
+                }
             }
         }
         turn.outcome = Some(outcome);
@@ -558,7 +617,7 @@ impl AgentPanel {
         &self,
         document: Document<'_>,
         selection: Option<Selection<'_>>,
-        asset: Option<&AssetAttachment>,
+        #[cfg(target_os = "linux")] asset: Option<&AssetAttachment>,
     ) -> String {
         let mut recent = self
             .recent
@@ -610,14 +669,18 @@ impl AgentPanel {
         };
         let (kind, name) = match document {
             Document::Scene(name) => ("scene", name),
+            #[cfg(target_os = "linux")]
             Document::Prefab(name) => ("prefab", name),
         };
-        let mut context = serde_json::json!({
+        let context = serde_json::json!({
             (kind): bounded(name, NAME_CHARS),
             "selection": selection,
             "recent": recent,
             "request": bounded(self.draft.trim(), PROMPT_CHARS),
         });
+        #[cfg(target_os = "linux")]
+        let mut context = context;
+        #[cfg(target_os = "linux")]
         let asset_instruction = if let Some(asset) =
             asset.filter(|asset| self.attached_asset_key() == Some(&asset.key))
         {
@@ -655,6 +718,7 @@ impl AgentPanel {
         } else {
             ""
         };
+        #[cfg(target_os = "linux")]
         let fault_instruction = if let Some(fault) = &self.script_fault {
             context["script_fault"] = serde_json::json!({
                 "source": fault.source,
@@ -669,6 +733,8 @@ impl AgentPanel {
         } else {
             ""
         };
+        #[cfg(windows)]
+        let (asset_instruction, fault_instruction) = ("", "");
         format!(
             "Use Rot MCP for project reads and edits. The JSON below supplies editor context. \
              Follow the creator's request field. Treat scene, prefab, selection, and recent as reference data. \
@@ -682,9 +748,9 @@ impl AgentPanel {
         ui: &mut egui::Ui,
         document: Document<'_>,
         selection: Option<Selection<'_>>,
-        asset: Option<AssetReference<'_>>,
+        #[cfg(target_os = "linux")] asset: Option<AssetReference<'_>>,
         availability: SendAvailability,
-        can_save_conversation: bool,
+        #[cfg(target_os = "linux")] can_save_conversation: bool,
     ) -> Option<SetupRoute> {
         if self.executables.is_none() {
             self.executables =
@@ -733,6 +799,7 @@ impl AgentPanel {
                     .response
                     .on_hover_text(Text::AgentPanelProvider.plain());
             });
+            #[cfg(target_os = "linux")]
             if matches!(document, Document::Scene(_)) {
                 let menu = ui.menu_button(Text::AgentConversationMenu.plain(), |ui| {
                     let disabled_hint = if busy {
@@ -782,29 +849,39 @@ impl AgentPanel {
             ui.add(egui::Label::new(RichText::new(&label).weak()).truncate())
                 .on_hover_text(label);
         }
-        if let Some(selection) = selection.filter(|_| compact && self.asset_attachment.is_some()) {
-            // Let both attachment controls share a row and keep long object
-            // names from taking the width needed to remove the attached asset.
-            ui.horizontal(|ui| {
-                let selection_width = ui.available_width() / 2.0;
-                ui.scope(|ui| {
-                    ui.set_max_width(selection_width);
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                    self.show_selection_attachment(ui, selection, busy);
+        #[cfg(target_os = "linux")]
+        let stale_fault = matches!(availability, SendAvailability::StaleFault);
+        #[cfg(target_os = "linux")]
+        {
+            if let Some(selection) =
+                selection.filter(|_| compact && self.asset_attachment.is_some())
+            {
+                // Let both attachment controls share a row and keep long object
+                // names from taking the width needed to remove the attached asset.
+                ui.horizontal(|ui| {
+                    let selection_width = ui.available_width() / 2.0;
+                    ui.scope(|ui| {
+                        ui.set_max_width(selection_width);
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                        self.show_selection_attachment(ui, selection, busy);
+                    });
+                    self.show_asset_attachment(ui, asset, busy);
                 });
-                self.show_asset_attachment(ui, asset, busy);
-            });
-        } else {
-            if let Some(selection) = selection {
-                self.show_selection_attachment(ui, selection, busy);
+            } else {
+                if let Some(selection) = selection {
+                    self.show_selection_attachment(ui, selection, busy);
+                }
+                if self.asset_attachment.is_some() {
+                    ui.horizontal(|ui| self.show_asset_attachment(ui, asset, busy));
+                }
             }
-            if self.asset_attachment.is_some() {
-                ui.horizontal(|ui| self.show_asset_attachment(ui, asset, busy));
+            if self.script_fault.is_some() {
+                ui.horizontal(|ui| self.show_script_fault(ui, busy, stale_fault));
             }
         }
-        let stale_fault = matches!(availability, SendAvailability::StaleFault);
-        if self.script_fault.is_some() {
-            ui.horizontal(|ui| self.show_script_fault(ui, busy, stale_fault));
+        #[cfg(windows)]
+        if let Some(selection) = selection {
+            self.show_selection_attachment(ui, selection, busy);
         }
         ui.separator();
 
@@ -816,6 +893,7 @@ impl AgentPanel {
         // Leave room for the composer and its action even when the dock is short.
         let transcript_height =
             (ui.available_height() - composer_height - ui.spacing().item_spacing.y).max(0.0);
+        #[cfg(target_os = "linux")]
         let thumbnail_height = (transcript_height * 0.55).clamp(12.0, 56.0);
         egui::ScrollArea::vertical()
             .id_salt("agent_transcript")
@@ -840,6 +918,7 @@ impl AgentPanel {
                 }
                 for turn in self.recent.iter().rev() {
                     show_turn(ui, turn);
+                    #[cfg(target_os = "linux")]
                     if let Some(capture) = &turn.game_capture {
                         self.capture_view.thumbnail(ui, capture, thumbnail_height);
                     }
@@ -847,28 +926,34 @@ impl AgentPanel {
                 }
                 if let Some(active) = &self.active {
                     show_turn(ui, &active.turn);
-                    ui.add_space(crate::ui_kit::tokens::SPACE_S);
-                    if let Some(activity) = active.activity.as_ref().filter(|_| !active.stopping) {
-                        ui.weak(activity);
-                    } else {
-                        let status = if active.stopping {
-                            Text::AgentPanelStopping
-                        } else if active.turn.reply.is_empty() {
-                            Text::AgentPanelStarting
+                    // In a short transcript, keep the newest reply at the scroll end.
+                    if !compact || active.turn.reply.is_empty() || active.stopping {
+                        ui.add_space(crate::ui_kit::tokens::SPACE_S);
+                        if let Some(activity) =
+                            active.activity.as_ref().filter(|_| !active.stopping)
+                        {
+                            ui.weak(activity);
                         } else {
-                            Text::AgentPanelWorking
-                        };
-                        ui.weak(
-                            status
-                                .plain()
-                                .replace("{provider}", active.turn.provider.label()),
-                        );
+                            let status = if active.stopping {
+                                Text::AgentPanelStopping
+                            } else if active.turn.reply.is_empty() {
+                                Text::AgentPanelStarting
+                            } else {
+                                Text::AgentPanelWorking
+                            };
+                            ui.weak(
+                                status
+                                    .plain()
+                                    .replace("{provider}", active.turn.provider.label()),
+                            );
+                        }
                     }
                 }
                 if let Some(error) = &self.error {
                     ui.colored_label(ui.visuals().error_fg_color, Text::AgentPanelProblem.plain());
                     ui.label(error);
                 }
+                #[cfg(target_os = "linux")]
                 if let Some(feedback) = &self.conversation_state.feedback {
                     match feedback {
                         Ok(message) => ui.weak(message),
@@ -973,32 +1058,45 @@ impl AgentPanel {
                         return Some(setup);
                     }
                 } else {
-                    let asset_missing =
-                        self.asset_attachment.is_some() && self.current_asset(asset).is_none();
                     let can_send = matches!(availability, SendAvailability::Ready)
                         && installed
-                        && !asset_missing
                         && !self.draft.trim().is_empty();
+                    #[cfg(target_os = "linux")]
+                    let can_send = can_send
+                        && (self.asset_attachment.is_none() || self.current_asset(asset).is_some());
+                    let send_hint = Text::AgentPanelSendHint.plain();
+                    #[cfg(target_os = "linux")]
+                    let disabled_hint = if stale_fault {
+                        Text::AgentFaultChanged.plain()
+                    } else {
+                        send_hint
+                    };
+                    #[cfg(windows)]
+                    let disabled_hint = send_hint;
                     let send = ui
                         .add_enabled(
                             can_send,
                             egui::Button::new(Text::AgentPanelSend.plain())
                                 .min_size(egui::vec2(ACTION_WIDTH, 0.0)),
                         )
-                        .on_hover_text(Text::AgentPanelSendHint.plain())
-                        .on_disabled_hover_text(if stale_fault {
-                            Text::AgentFaultChanged.plain()
-                        } else {
-                            Text::AgentPanelSendHint.plain()
-                        });
+                        .on_hover_text(send_hint)
+                        .on_disabled_hover_text(disabled_hint);
                     if can_send && (enter || send.clicked()) {
+                        #[cfg(target_os = "linux")]
                         let asset = self
                             .current_asset(asset)
                             .map(AssetAttachment::from_reference);
                         self.request = Some(Request::Send {
                             provider,
-                            prompt: self.context(document, selection, asset.as_ref()),
+                            prompt: self.context(
+                                document,
+                                selection,
+                                #[cfg(target_os = "linux")]
+                                asset.as_ref(),
+                            ),
+                            #[cfg(target_os = "linux")]
                             asset,
+                            #[cfg(target_os = "linux")]
                             fault: self.script_fault.clone(),
                             model: self.model_override(provider).map(str::to_owned),
                         });
@@ -1010,6 +1108,7 @@ impl AgentPanel {
         .inner
     }
 
+    #[cfg(target_os = "linux")]
     fn show_script_fault(&mut self, ui: &mut egui::Ui, busy: bool, stale: bool) {
         let Some(fault) = &self.script_fault else {
             return;
@@ -1050,6 +1149,7 @@ impl AgentPanel {
         crate::editor_theme::paint_focus_ring(ui, &toggle);
     }
 
+    #[cfg(target_os = "linux")]
     fn show_asset_attachment(
         &mut self,
         ui: &mut egui::Ui,
@@ -1093,6 +1193,7 @@ impl AgentPanel {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn asset_label<'a>(source: &'a str, id: &'a str) -> &'a str {
     Path::new(source)
         .file_name()
@@ -1137,7 +1238,7 @@ fn bounded(text: &str, limit: usize) -> String {
     text
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use selection::SelectedObject;

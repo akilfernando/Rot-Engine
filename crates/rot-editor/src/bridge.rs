@@ -1150,8 +1150,7 @@ impl Bridge {
         #[cfg(windows)]
         self.locator_path.clone()
     }
-    // Windows exercises the same lifecycle before its pane has a release caller.
-    #[cfg(any(target_os = "linux", all(test, windows)))]
+    #[cfg(any(target_os = "linux", windows))]
     pub(crate) fn begin_panel_turn(&self, name: String, token: String) -> Option<Value> {
         let generation = self.authority.generation.as_ref()?;
         let _policy = generation.consent.0.lock().ok()?;
@@ -1166,7 +1165,7 @@ impl Bridge {
         Some(binding)
     }
 
-    #[cfg(any(target_os = "linux", all(test, windows)))]
+    #[cfg(any(target_os = "linux", windows))]
     pub(crate) fn end_panel_turn(&self, name: &str) {
         let generation = self.authority.generation.as_ref().unwrap();
         let _policy = generation.consent.0.lock().unwrap();

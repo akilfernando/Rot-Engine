@@ -141,7 +141,7 @@ pub(super) enum Action {
     ToggleTimeline,
     ToggleScriptPanels,
     ToggleAudioMixer,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     ToggleAgent,
     #[cfg(target_os = "linux")]
     AttachAssetToAgent,
@@ -302,7 +302,7 @@ impl Action {
         Self::ToggleTimeline,
         Self::ToggleScriptPanels,
         Self::ToggleAudioMixer,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         Self::ToggleAgent,
         #[cfg(target_os = "linux")]
         Self::AttachAssetToAgent,
@@ -451,7 +451,7 @@ impl Action {
             Self::ToggleTimeline => Text::SequencerTitle.plain(),
             Self::ToggleScriptPanels => Text::ScriptPanelsTitle.plain(),
             Self::ToggleAudioMixer => Text::AudioMixerTitle.plain(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Self::ToggleAgent => Text::AgentPanelTitle.plain(),
             #[cfg(target_os = "linux")]
             Self::AttachAssetToAgent => Text::AgentAttachAsset.plain(),
@@ -600,7 +600,7 @@ impl Action {
             Self::ToggleTimeline => "Toggle Timeline",
             Self::ToggleScriptPanels => "Toggle Script Panels",
             Self::ToggleAudioMixer => "Toggle Audio Mixer",
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Self::ToggleAgent => "Toggle Agent",
             #[cfg(target_os = "linux")]
             Self::AttachAssetToAgent => "Attach Asset to Agent",
@@ -1051,7 +1051,7 @@ impl Default for Preferences {
                         Action::ToggleTimeline,
                         Action::ToggleScriptPanels,
                         Action::ToggleAudioMixer,
-                        #[cfg(target_os = "linux")]
+                        #[cfg(any(target_os = "linux", windows))]
                         Action::ToggleAgent,
                         #[cfg(target_os = "linux")]
                         Action::AttachAssetToAgent,
