@@ -263,7 +263,7 @@ pub(super) mod visual_script_source;
 #[path = "component_script_review.rs"]
 mod script_review;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_build_review.rs"]
 mod build_review;
 
@@ -622,7 +622,7 @@ pub(super) struct ComponentWorkspace {
     ai_visual_script_write: Option<visual_script_source::PendingWrite>,
     #[cfg(any(target_os = "linux", windows))]
     script_review: script_review::ScriptReview,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     build_review: build_review::BuildReview,
     #[cfg(any(target_os = "linux", windows))]
     scene_request_review: scene_request::SceneRequestReview,
@@ -1128,7 +1128,7 @@ impl ComponentWorkspace {
             ai_visual_script_write: None,
             #[cfg(any(target_os = "linux", windows))]
             script_review: Default::default(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             build_review: Default::default(),
             #[cfg(any(target_os = "linux", windows))]
             scene_request_review: Default::default(),
@@ -5088,7 +5088,7 @@ impl ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn poll_build(&mut self) {
         self.build.poll();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.poll_build_review();
     }
 

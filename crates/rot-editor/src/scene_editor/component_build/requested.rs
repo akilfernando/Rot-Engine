@@ -249,7 +249,7 @@ mod tests {
         assert!(sender
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: destination.clone(),
-                directory: fs::File::open(&destination).unwrap(),
+                directory: crate::platform::build::open_directory(&destination).unwrap(),
                 check_warning: None,
             })))
             .is_ok());
@@ -305,7 +305,7 @@ mod tests {
         // handler is accidentally called during retirement.
         assert!(result
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
-                directory: fs::File::open(&destination).unwrap(),
+                directory: crate::platform::build::open_directory(&destination).unwrap(),
                 path: destination,
                 check_warning: None,
             })))
@@ -321,6 +321,7 @@ mod tests {
         host.editor.component_recovery_close = None;
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn attached_build_review_survives_eof_and_closes_on_disconnect() {
         use crate::bridge::{tests::approved, Bridge};

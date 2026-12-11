@@ -553,7 +553,7 @@ impl ComponentWorkspace {
             }
             let result =
                 json!({"build":self.build.inspect(), "project_startup": self.startup_context()});
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             let result = {
                 let mut result = result;
                 result["request_readiness"] = self.build_request_readiness();

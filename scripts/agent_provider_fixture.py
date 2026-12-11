@@ -30,6 +30,8 @@ CREATE_PROMPT = "Propose a new room for review."
 CREATE_REPLY = "The new room is awaiting creator review."
 LANDING_PROMPT = "Confirm that Landing is open."
 LANDING_REPLY = "Landing is open."
+BUILD_PROMPT = "Request a standalone build of Counter for review."
+BUILD_REPLY = "The standalone build is awaiting creator review."
 FIXTURE_DIRECTORY = "AGENT_DOCK_SMOKE_DIRECTORY"
 PROJECT_DIRECTORY = "AGENT_DOCK_SMOKE_PROJECT"
 ROT_KEYS = {"ROT_MCP_LOCATOR", "ROT_MCP_PANEL_BINDING", "ROT_MCP_PANEL_TOKEN"}
@@ -210,6 +212,32 @@ def verify_landing(rot, directory):
         assert state["scene_id"] == scene_id and not state["dirty"]
 
 
+def request_build(rot):
+    with panel_client(rot) as client:
+        state = panel_call(client, "scene_inspect")
+        assert state["scene_id"] == "button-counter" and not state["dirty"]
+        assets = panel_call(client, "asset_inspect")
+        request = {"action": "call", "name": "creation_build_request"}
+        args = {
+            "expected_session_token": state["session_token"],
+            "expected_revision": state["revision"],
+            "expected_asset_revision": assets["asset_revision"],
+        }
+        for guard, code in (("expected_revision", "stale_revision"),
+                            ("expected_asset_revision", "stale_asset_revision")):
+            stale = client.call("rot_tools", {**request, "arguments": {
+                **args, guard: str(int(args[guard]) + 1),
+            }})["structuredContent"]
+            assert stale.get("ok") is False and "result" not in stale
+            assert stale["error"]["code"] == code
+        receipt = panel_call(client, "rot_tools", {**request, "arguments": args})
+        assert receipt["state"] == "awaiting_review"
+        assert receipt["review"] == "AI Connection → Review Build Request"
+        request_id = receipt["request_id"]
+        assert type(request_id) is int and request_id > 0
+        return request_id
+
+
 def hold_tally_turn(rot, directory):
     with panel_client(rot) as client:
         assert panel_call(client, "scene_inspect")["scene_id"] == "button-counter-tally"
@@ -247,6 +275,14 @@ def main():
             with panel_client(rot) as client:
                 assert panel_call(client, "scene_inspect")["scene_id"] == "button-counter"
             emit("item.completed", item={"type": "agent_message", "text": RESUME_REPLY})
+            emit("turn.completed")
+            return 0
+        if request == BUILD_PROMPT:
+            stage = "proposing a Counter standalone build"
+            assert context["scene"] == "counter.scene.json"
+            request_id = request_build(rot)
+            (directory / "build-request-id").write_text(str(request_id), encoding="utf-8")
+            emit("item.completed", item={"type": "agent_message", "text": BUILD_REPLY})
             emit("turn.completed")
             return 0
         if request in (CREATE_PROMPT, LANDING_PROMPT):
