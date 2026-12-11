@@ -294,14 +294,15 @@ mod tests {
     fn refuses_a_reparse_source_parent() {
         let (project, store) = project();
         let outside = tempfile::tempdir().unwrap();
-        let parent = project.path().join("Assets/Logic");
+        let assets = project.path().join("Assets");
+        let parent = assets.join("Logic");
         let original_parent = project.path().join("Original Logic");
         fs::rename(&parent, &original_parent).unwrap();
         fs::write(outside.path().join("Counter.vscript"), ORIGINAL).unwrap();
         fs::write(outside.path().join("Counter.vscript.rotmeta"), METADATA).unwrap();
         let output = std::process::Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(&parent)
+            .current_dir(&assets)
+            .args(["/D", "/C", "mklink", "/J", "Logic"])
             .arg(outside.path())
             .output()
             .unwrap();
