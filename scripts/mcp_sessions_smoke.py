@@ -1,7 +1,7 @@
 """Exercise approvals, handoffs and guarded writes through real editor and rot-mcp processes."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import contextmanager, ExitStack
 import csv
 from hashlib import sha256
 import json
@@ -1480,6 +1480,45 @@ def seed_imported_attachment(fixture):
     return imports
 
 
+def asset_tile(editor, name):
+    return next((node for node in editor.nodes()
+                 if node[1] == "button" and node[2] == name and node[3]), None)
+
+
+def show_asset_browser(editor):
+    if "Thumbnail Size" not in editor.labels():
+        tab = next((bounds for _, _, label, bounds, _ in editor.nodes()
+                    if label == "Assets" and bounds and bounds[1] > 100), None)
+        if tab is None:
+            menu(editor, "Window", "Assets")
+        else:
+            x0, y0, x1, y1 = tab
+            center = f"{(x0 + x1) / 2},{(y0 + y1) / 2}"
+            editor.pointer("down", center)
+            editor.pointer("up", center)
+    editor.wait_for("Thumbnail Size")
+
+
+def open_asset_context(editor, name):
+    show_asset_browser(editor)
+    x0, y0, x1, y1 = wait_until(lambda: asset_tile(editor, name))[3]
+    position = {"x": (x0 + x1) / 2, "y": (y0 + y1) / 2}
+    for pressed in (True, False):
+        editor.events([{"PointerMoved": position}, {"PointerButton": {
+            "pos": position, "button": "Secondary", "pressed": pressed, "modifiers": MODS,
+        }}])
+
+
+def attach_asset_to_agent(editor, name):
+    open_asset_context(editor, name)
+    control = wait_until(lambda: next((label for _, role, label, _, actions in editor.nodes()
+                                        if role == "button" and label.startswith("Attach to Agent")
+                                        and actions & 1), None))
+    editor.click(control)
+    editor.wait_for(f"Asset · {name}")
+    editor.wait_for("Remove Asset Attachment")
+
+
 def exercise_agent_imported_asset(editor, provider_directory, fixture, imports):
     target, decoy = (Path(entry["source"]).name for entry in imports)
     prompt = agent_fixture.IMPORTED_ASSET_PROMPT
@@ -1491,47 +1530,15 @@ def exercise_agent_imported_asset(editor, provider_directory, fixture, imports):
     def launch_count():
         return len(launches.read_text(encoding="utf-8").splitlines()) if launches.exists() else 0
 
-    def asset_tile(name):
-        return next((node for node in editor.nodes()
-                     if node[1] == "button" and node[2] == name and node[3]), None)
-
-    def show_assets():
-        if "Thumbnail Size" not in editor.labels():
-            tab = next((bounds for _, _, label, bounds, _ in editor.nodes()
-                        if label == "Assets" and bounds and bounds[1] > 100), None)
-            if tab is None:
-                menu(editor, "Window", "Assets")
-            else:
-                x0, y0, x1, y1 = tab
-                center = f"{(x0 + x1) / 2},{(y0 + y1) / 2}"
-                editor.pointer("down", center)
-                editor.pointer("up", center)
-        editor.wait_for("Thumbnail Size")
-        wait_until(lambda: asset_tile(target) and asset_tile(decoy))
-
-    def attach(name):
-        show_assets()
-        x0, y0, x1, y1 = asset_tile(name)[3]
-        position = {"x": (x0 + x1) / 2, "y": (y0 + y1) / 2}
-        for pressed in (True, False):
-            editor.events([{"PointerMoved": position}, {"PointerButton": {
-                "pos": position, "button": "Secondary", "pressed": pressed, "modifiers": MODS,
-            }}])
-        control = wait_until(lambda: next((label for _, role, label, _, actions in editor.nodes()
-                                            if role == "button" and label.startswith("Attach to Agent")
-                                            and actions & 1), None))
-        editor.click(control)
-        editor.wait_for(f"Asset · {name}")
-        editor.wait_for(remove)
-
     editor.call({"Resize": {"width": 1280, "height": 800}})
     agent_composer(editor) or open_agent(editor)
     set_agent_draft(editor, prompt)
     assert read_agent_draft(editor) == prompt
-    show_assets()
+    show_asset_browser(editor)
+    wait_until(lambda: asset_tile(editor, target) and asset_tile(editor, decoy))
     editor.click(decoy)
     editor.wait_for(imports[1]["source"])
-    attach(target)
+    attach_asset_to_agent(editor, target)
     assert read_agent_draft(editor) == prompt and launch_count() == 0
     editor.shot("imported-asset-clicked")
     editor.click(remove)
@@ -1539,8 +1546,8 @@ def exercise_agent_imported_asset(editor, provider_directory, fixture, imports):
     assert read_agent_draft(editor) == prompt and launch_count() == 0
     editor.shot("imported-asset-removed")
 
-    attach(decoy)
-    attach(target)
+    attach_asset_to_agent(editor, decoy)
+    attach_asset_to_agent(editor, target)
     assert f"Asset · {decoy}" not in editor.labels()
     assert read_agent_draft(editor) == prompt and launch_count() == 0
     assert approval_prompt not in editor.labels()
@@ -1556,7 +1563,7 @@ def exercise_agent_imported_asset(editor, provider_directory, fixture, imports):
     assert launch_count() == 1
     editor.shot("imported-asset-readback")
 
-    attach(target)
+    attach_asset_to_agent(editor, target)
     stale_draft = "Keep this stale attachment in Counter."
     set_agent_draft(editor, stale_draft)
     assert read_agent_draft(editor) == stale_draft
@@ -1587,6 +1594,158 @@ def exercise_agent_imported_asset(editor, provider_directory, fixture, imports):
           "and stayed out of the sibling scene.", flush=True)
     if os.name == "nt":
         print("Windows refused the missing source before provider launch.", flush=True)
+
+
+def seed_agent_prefab(fixture):
+    assets = ROOT / "examples" / "rot-yard" / "Assets"
+    source = fixture / agent_fixture.PREFAB_SOURCE
+    for name in (source.name, source.name + ".rotmeta", "Gable Roof.obj", "Gable Roof.obj.rotmeta"):
+        shutil.copyfile(assets / name, source.parent / name)
+    content = source.read_bytes()
+    scene = json.loads(content)["scene"]
+    roof = next(obj for obj in scene["objects"] if obj["id"] == agent_fixture.PREFAB_OBJECT)
+    sidecar = json.loads(source.with_suffix(".prefab.rotmeta").read_text(encoding="utf-8"))
+    return {
+        "document": {"kind": "prefab", "asset_id": sidecar["id"], "source": agent_fixture.PREFAB_SOURCE,
+                     "source_hash": sha256(content).hexdigest(), "root_id": scene["id"],
+                     "host_scene_id": "button-counter"},
+        "roof_transform": roof["transform"],
+    }
+
+
+def exercise_agent_prefab(editor, verifier, provider_directory, expected):
+    scene_label = "Scene · counter.scene.json"
+    prefab_label = f"Prefab · {agent_fixture.PREFAB_NAME}"
+    prefab_tile = Path(agent_fixture.PREFAB_SOURCE).name
+    scene_draft = "An unsent Counter draft to restore."
+    prefab_draft = "This unsent Riverside draft belongs to this visit."
+    asset_label = "Asset · Marker.lua"
+    approve_prompt = "Allow Codex in Agent to edit this project?"
+    (provider_directory / "expected-prefab.json").write_text(json.dumps(expected), encoding="utf-8")
+
+    def show_agent(label):
+        if agent_composer(editor) is None:
+            if any(role == "button" and name == "Agent" and bounds
+                   for _, role, name, bounds, _ in editor.nodes()):
+                editor.click("Agent")
+            else:
+                open_agent(editor)
+        editor.wait_for(label)
+
+    def open_prefab():
+        open_asset_context(editor, prefab_tile)
+        editor.wait_for("Open Prefab")
+        editor.click("Open Prefab")
+        editor.wait_for("Back to Scene")
+        show_agent(prefab_label)
+        assert read_agent_draft(editor) == "" and "Remove Asset Attachment" not in editor.labels()
+        assert scene_label not in editor.labels() and agent_fixture.PREFAB_SCENE_REPLY not in editor.labels()
+
+    def leave_prefab():
+        editor.click("Back to Scene")
+        wait_until(lambda: "Back to Scene" not in editor.labels())
+        show_agent(scene_label)
+        editor.wait_for(agent_fixture.PREFAB_SCENE_REPLY)
+        editor.wait_for(asset_label)
+
+    def submit(prompt):
+        set_agent_draft(editor, prompt)
+        editor.click("Send")
+        editor.wait_for(approve_prompt, seconds=25)
+        editor.wait_for("Allow Once")
+        assert "Allow Always" not in editor.labels()
+
+    def allow_panel():
+        time.sleep(.75)
+        editor.click("Allow Once")
+
+    @contextmanager
+    def listen_provider(port_file):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            listener.settimeout(15)
+            (provider_directory / port_file).write_text(str(listener.getsockname()[1]), encoding="utf-8")
+            yield listener
+
+    def wait_retired(connection):
+        connection.settimeout(15)
+        try:
+            assert connection.recv(1) == b""
+        except ConnectionResetError:
+            pass
+        wait_until(lambda: "Allow Once" not in editor.labels())
+
+    editor.call({"Resize": {"width": 1280, "height": 800}})
+    show_agent(scene_label)
+    submit(agent_fixture.PREFAB_SCENE_PROMPT)
+    allow_panel()
+    editor.wait_for(agent_fixture.PREFAB_SCENE_REPLY, seconds=25)
+    editor.wait_for("Send")
+    set_agent_draft(editor, scene_draft)
+    attach_asset_to_agent(editor, "Marker.lua")
+    assert read_agent_draft(editor) == scene_draft
+
+    open_prefab()
+    editor.shot("agent-prefab-fresh")
+    submit(agent_fixture.PREFAB_EDIT_PROMPT)
+    wait_until(lambda: editor.labels().count(prefab_label) >= 2)
+    editor.shot("agent-prefab-allow-once")
+    allow_panel()
+    editor.wait_for(agent_fixture.PREFAB_EDIT_REPLY, seconds=25)
+    editor.wait_for("Send")
+    approval(editor, verifier, "Allow Once")
+    amended = snapshot(verifier)
+    assert amended["document"] == expected["document"] and amended["dirty"]
+    roof = agent_fixture.PREFAB_OBJECT
+    assert current_object(verifier, roof)["transform"] == moved(expected["roof_transform"], .5)
+    editor.shot("agent-prefab-edited")
+    menu(editor, "Edit", "Undo ")
+    restored = snapshot(verifier)
+    assert restored["document"] == expected["document"] and not restored["dirty"]
+    assert current_object(verifier, roof)["transform"] == expected["roof_transform"]
+    editor.shot("agent-prefab-undo")
+    set_agent_draft(editor, prefab_draft)
+    assert read_agent_draft(editor) == prefab_draft
+    leave_prefab()
+    assert read_agent_draft(editor) == scene_draft
+    assert agent_fixture.PREFAB_EDIT_REPLY not in editor.labels()
+    editor.shot("agent-prefab-scene-restored")
+
+    with listen_provider("pending-scene-port") as listener:
+        submit(agent_fixture.PREFAB_PENDING_PROMPT)
+        connection, _ = listener.accept()
+        with connection:
+            connection.settimeout(15)
+            assert connection.recv(1) == b"1"
+            editor.shot("agent-prefab-pending-scene")
+            open_prefab()
+            wait_retired(connection)
+    assert not (provider_directory / "retired-scene-read").exists()
+    assert agent_fixture.PREFAB_EDIT_REPLY not in editor.labels()
+    assert prefab_draft not in editor.labels() and read_agent_draft(editor) == ""
+    editor.shot("agent-prefab-pending-retired")
+
+    with listen_provider("running-prefab-port") as listener:
+        submit(agent_fixture.PREFAB_HOLD_PROMPT)
+        allow_panel()
+        editor.wait_for(agent_fixture.PREFAB_HOLD_REPLY, seconds=25)
+        connection, _ = listener.accept()
+        with connection:
+            connection.settimeout(15)
+            assert connection.recv(1) == b"1"
+            editor.shot("agent-prefab-running")
+            leave_prefab()
+            try:
+                connection.sendall(b"r")
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            wait_retired(connection)
+    assert agent_fixture.PREFAB_HOLD_REPLY not in editor.labels()
+    assert not (provider_directory / "retired-prefab-read").exists()
+    editor.shot("agent-prefab-running-retired")
+    print("Prefab Agent verified a fresh visit, exact draft edit and Undo, restored the scene draft "
+          "and attachment, and retired pending and running turns on document changes.", flush=True)
 
 
 def seed_lua_repair(fixture):
@@ -1807,6 +1966,8 @@ def main():
                           help="create, inspect and play a native Visual Script starter in Agent")
     scenario.add_argument("--agent-imported-asset", action="store_true",
                           help="attach and inspect a registered import in the native Agent dock")
+    scenario.add_argument("--agent-prefab", action="store_true",
+                          help="exercise native Agent across scene and prefab document changes")
     args = parser.parse_args()
     if args.measure and (os.name == "nt" or not args.isolated_display):
         parser.error("latency measurement requires a private Linux compositor")
@@ -1818,7 +1979,7 @@ def main():
     elif args.agent_visual_starter:
         starter = agent_fixture.VISUAL_STARTER
     attachment_scenario = args.agent_fault or args.agent_imported_asset
-    agent_scenario = (args.agent_dock or args.agent_build or attachment_scenario
+    agent_scenario = (args.agent_dock or args.agent_build or attachment_scenario or args.agent_prefab
                       or args.agent_lua_review or starter is not None)
     if args.visual_script_write or args.visual_script_review or args.scene_open or agent_scenario:
         sample = ROOT / "examples" / "content" / "button-counter"
@@ -1826,6 +1987,8 @@ def main():
         scene = fixture / "counter.scene.json"
         if attachment_scenario:
             names = ()
+        elif args.agent_prefab:
+            names = ("Agent Prefab Verifier",)
         elif args.agent_lua_review:
             names = ("Agent Lua Review Verifier",)
         elif starter is not None:
@@ -1852,9 +2015,11 @@ def main():
         fault = seed_agent_fault(fixture)
     if args.agent_imported_asset:
         imports = seed_imported_attachment(fixture)
+    if args.agent_prefab:
+        prefab = seed_agent_prefab(fixture)
     if args.agent_lua_review:
         repair, repaired = seed_lua_repair(fixture)
-    if attachment_scenario or args.agent_lua_review or starter is not None:
+    if attachment_scenario or args.agent_prefab or args.agent_lua_review or starter is not None:
         seeded = {path: path.read_bytes() for path in fixture.rglob("*") if path.is_file()}
     with ExitStack() as stack:
         env = windows_profile(stack) if os.name == "nt" else {}
@@ -1890,6 +2055,8 @@ def main():
                 exercise_agent_fault(editor, provider_directory, fixture, fault)
             elif args.agent_imported_asset:
                 exercise_agent_imported_asset(editor, provider_directory, fixture, imports)
+            elif args.agent_prefab:
+                exercise_agent_prefab(editor, clients[0], provider_directory, prefab)
             elif args.agent_lua_review:
                 exercise_agent_lua_review(editor, clients[0], provider_directory, fixture, repair,
                                           repaired, seeded)
@@ -1905,12 +2072,12 @@ def main():
             editor.dump_labels("failure")
             editor.shot("failure")
             raise
-    if attachment_scenario or args.agent_lua_review or starter is not None:
+    if attachment_scenario or args.agent_prefab or args.agent_lua_review or starter is not None:
         if args.agent_lua_review:
             seeded[fixture / agent_fixture.FAULT_SOURCE] = repaired
         for path, content in seeded.items():
             assert path.read_bytes() == content, path
-        if starter is not None or args.agent_imported_asset:
+        if starter is not None or args.agent_imported_asset or args.agent_prefab:
             added = set()
             for path in fixture.rglob("*"):
                 if (path.is_file() and path not in seeded and not path.name.endswith(".rot-lock")
@@ -1925,7 +2092,7 @@ def main():
             print(f"{starter.kind.title()} starter confirmed exact creation, refused stale/occupied "
                   f"requests, and passed attachment, {play} and native Undo. "
                   "All seeded bytes matched after shutdown.", flush=True)
-        elif args.agent_imported_asset:
+        elif args.agent_imported_asset or args.agent_prefab:
             print("No authored files changed or were created.", flush=True)
         elif args.agent_lua_review:
             print("Repaired Lua and all other seeded files match after editor shutdown.", flush=True)
