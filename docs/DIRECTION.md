@@ -595,6 +595,15 @@ passed both assertions at tick 13. The scene and saved check matched
 their original bytes.
 [Console fault handoff](https://github.com/akilfernando/Rot-Engine/pull/184)
 
+In Animation Clips, the creator attached the original Bob while Open
+stayed selected and a second Bob shared the basename. With Allow Once,
+stock Codex read the attached ID, raised the 1.5-second Y key to 2 and
+read the same clip back. Only the original clip changed. Its other
+keys retained their values and easing. Native Undo restored every
+authored byte. The app-scoped controls also covered the Assets menu,
+palette, remapped shortcut and removal.
+[Animation Clip handoff](https://github.com/akilfernando/Rot-Engine/pull/185)
+
 Antigravity CLI 1.5.26 negotiated ACP v1 over stdio in two fresh Linux
 profiles with no credentials and no network access. Creating a session
 with one declared stdio MCP server and creating one with an empty list
