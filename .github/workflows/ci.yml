@@ -73,7 +73,7 @@ jobs:
   windows-check:
     name: Windows workspace check
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -196,6 +196,7 @@ jobs:
           cargo test -p rot-editor --locked agent_panel::process -- --nocapture
           cargo test -p rot-editor --locked windows_provider_directory
           cargo test -p rot-editor --locked agent_panel_visibility
+          cargo test -p rot-editor --locked agent_panel::conversation
 
       - name: Exercise independent AI sessions on Windows
         if: steps.setup.outputs.scope != 'docs'

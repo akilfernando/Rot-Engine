@@ -1298,7 +1298,7 @@ impl ComponentWorkspace {
         self.prefab_stage.as_ref().map(|stage| stage.name())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn agent_scene_key(&self) -> Option<super::agent_panel::SavedSceneKey> {
         if self.prefab_stage.is_some() {
             return None;
@@ -1306,7 +1306,7 @@ impl ComponentWorkspace {
         super::agent_panel::SavedSceneKey::from_pin(&self.session.saved_pin()?)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn restore_scene_conversation(
         &mut self,
         previous: &mut Self,

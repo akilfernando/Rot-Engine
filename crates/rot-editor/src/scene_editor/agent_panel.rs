@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
-#[cfg(target_os = "linux")]
 mod conversation;
 mod game_capture;
 mod model;
@@ -18,8 +17,8 @@ pub(in crate::scene_editor) mod process;
 mod reply;
 pub(super) mod selection;
 #[cfg(target_os = "linux")]
-pub(in crate::scene_editor) use conversation::{ConversationAction, SavedSceneKey};
-#[cfg(target_os = "linux")]
+pub(in crate::scene_editor) use conversation::ConversationAction;
+pub(in crate::scene_editor) use conversation::SavedSceneKey;
 use conversation::{ConversationState, SavedConversation};
 use game_capture::{CaptureView, GameCapture};
 use model::ModelDraft;
@@ -360,9 +359,7 @@ pub(in crate::scene_editor) struct AgentPanel {
     active: Option<Active>,
     recent: VecDeque<Turn>,
     error: Option<String>,
-    #[cfg(target_os = "linux")]
     scene_conversations: VecDeque<(SavedSceneKey, SavedConversation)>,
-    #[cfg(target_os = "linux")]
     conversation_state: ConversationState,
     reset_composer: bool,
     capture_view: CaptureView,
@@ -385,9 +382,7 @@ impl Default for AgentPanel {
             active: None,
             recent: VecDeque::new(),
             error: None,
-            #[cfg(target_os = "linux")]
             scene_conversations: VecDeque::new(),
-            #[cfg(target_os = "linux")]
             conversation_state: ConversationState::default(),
             reset_composer: true,
             capture_view: CaptureView::default(),
