@@ -143,7 +143,7 @@ pub(super) enum Action {
     ToggleAudioMixer,
     #[cfg(any(target_os = "linux", windows))]
     ToggleAgent,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     AttachAssetToAgent,
     ToggleUndoHistory,
     AiConnection,
@@ -199,7 +199,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 141 + 2 * cfg!(target_os = "linux") as usize + cfg!(windows) as usize] = [
+    pub const ALL: [Self; 141 + 2 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -304,7 +304,7 @@ impl Action {
         Self::ToggleAudioMixer,
         #[cfg(any(target_os = "linux", windows))]
         Self::ToggleAgent,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         Self::AttachAssetToAgent,
         Self::ToggleUndoHistory,
         Self::AiConnection,
@@ -453,7 +453,7 @@ impl Action {
             Self::ToggleAudioMixer => Text::AudioMixerTitle.plain(),
             #[cfg(any(target_os = "linux", windows))]
             Self::ToggleAgent => Text::AgentPanelTitle.plain(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Self::AttachAssetToAgent => Text::AgentAttachAsset.plain(),
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => Text::LabelAiConnection.plain(),
@@ -602,7 +602,7 @@ impl Action {
             Self::ToggleAudioMixer => "Toggle Audio Mixer",
             #[cfg(any(target_os = "linux", windows))]
             Self::ToggleAgent => "Toggle Agent",
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Self::AttachAssetToAgent => "Attach Asset to Agent",
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => "AI connection",
@@ -1053,7 +1053,7 @@ impl Default for Preferences {
                         Action::ToggleAudioMixer,
                         #[cfg(any(target_os = "linux", windows))]
                         Action::ToggleAgent,
-                        #[cfg(target_os = "linux")]
+                        #[cfg(any(target_os = "linux", windows))]
                         Action::AttachAssetToAgent,
                         Action::ToggleUndoHistory,
                         Action::AiConnection,
@@ -2204,12 +2204,12 @@ impl Workspace {
                 );
             let palette_from_row =
                 component_hierarchy && !text_focused && binding.action == Action::CommandPalette;
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             let attach_from_control = component_hierarchy
                 && !text_focused
                 && binding.action == Action::AttachAssetToAgent
                 && !egui::Popup::is_any_open(ctx);
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", windows)))]
             let attach_from_control = false;
             if widget_focused
                 && !focus_search

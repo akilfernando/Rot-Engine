@@ -1,12 +1,11 @@
 //! Read and publish checked project script source on Windows.
 
-use super::file_identity::{open_regular, pin_regular, Identity};
+use super::file_identity::{open_regular, pin_regular, Stamp};
 use rot_assets::visual_script::{compile, is_visual_script, source_digest, SOURCE_CHANGED};
 use rot_assets::{AssetError, AssetStore, MAX_LUA_SOURCE_BYTES, MAX_PROJECT_SIDECAR_BYTES};
 use rot_support::platform::PinnedDirectory;
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 const CATALOG_CHANGED: &str = "asset catalog changed on disk; reopen before retrying";
@@ -45,30 +44,6 @@ impl SourceKind {
             Self::Lua => ".rot-lua-",
             Self::VisualScript => ".rot-visual-script-",
         }
-    }
-}
-
-#[derive(PartialEq, Eq)]
-struct Stamp {
-    identity: Identity,
-    size: u64,
-    last_write: u64,
-}
-
-impl Stamp {
-    fn read(file: &File) -> io::Result<Self> {
-        let metadata = file.metadata()?;
-        Ok(Self {
-            identity: Identity::from_file(file)?,
-            size: metadata.len(),
-            last_write: metadata.last_write_time(),
-        })
-    }
-
-    fn matches(&self, path: &Path) -> bool {
-        open_regular(path)
-            .and_then(|file| Self::read(&file))
-            .is_ok_and(|current| current == *self)
     }
 }
 

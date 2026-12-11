@@ -16,6 +16,8 @@ use std::path::PathBuf;
 #[cfg(target_os = "linux")]
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout};
 use std::process::{Command, ExitStatus, Stdio};
+#[cfg(windows)]
+use std::sync::mpsc;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
@@ -159,6 +161,8 @@ pub(in crate::scene_editor) struct TurnConfig {
     pub(in crate::scene_editor) app: String,
     pub(in crate::scene_editor) token: String,
     pub(in crate::scene_editor) prompt: String,
+    #[cfg(windows)]
+    pub(in crate::scene_editor) source_verification: Option<super::SourceVerification>,
 }
 
 impl TurnConfig {
@@ -298,11 +302,17 @@ pub(super) struct Snapshot {
     pub(super) text: String,
     pub(super) activity: Option<String>,
     pub(super) terminal: Option<Result<(), String>>,
+    #[cfg(windows)]
+    pub(super) asset_refused: bool,
+    #[cfg(windows)]
+    asset_checked: bool,
 }
 
 pub(super) struct Running {
     cancel: Arc<AtomicBool>,
     state: Arc<Mutex<Snapshot>>,
+    #[cfg(windows)]
+    asset_admission: Option<mpsc::Sender<bool>>,
 }
 
 impl Running {
@@ -320,9 +330,48 @@ impl Running {
         let provider = config.provider;
         let prompt = config.prompt;
         let token = config.token;
+        #[cfg(windows)]
+        let (asset_admission, asset_preflight) = match config.source_verification {
+            Some(source) => {
+                let (sender, receiver) = mpsc::channel();
+                (Some(sender), Some((source, receiver)))
+            }
+            None => (None, None),
+        };
         std::thread::Builder::new()
             .name("rot-agent-turn".into())
             .spawn(move || {
+                #[cfg(windows)]
+                if let Some((source, admission)) = asset_preflight {
+                    let accepted = source.verify(&worker_cancel) && {
+                        update(
+                            &worker_state,
+                            &ctx,
+                            Snapshot {
+                                activity: Some("Checking attached asset…".into()),
+                                asset_checked: true,
+                                ..Default::default()
+                            },
+                        );
+                        // The host rechecks the live catalog before authorizing
+                        // launch. Keep both direct files pinned until that point.
+                        admission.recv().unwrap_or(false)
+                    };
+                    if !accepted {
+                        update(
+                            &worker_state,
+                            &ctx,
+                            Snapshot {
+                                terminal: Some(Err(crate::strings::Text::AgentAssetChanged
+                                    .plain()
+                                    .into())),
+                                asset_refused: true,
+                                ..Default::default()
+                            },
+                        );
+                        return;
+                    }
+                }
                 let mut stream = Output::new(provider);
                 let result = run_command(command, &prompt, &mut stream, &worker_cancel, |stream| {
                     update(&worker_state, &ctx, stream.snapshot(&token, None));
@@ -332,7 +381,24 @@ impl Running {
                 update(&worker_state, &ctx, stream.snapshot(&token, Some(result)));
             })
             .map_err(|_| "Could not start the Agent worker.".to_owned())?;
-        Ok(Self { cancel, state })
+        Ok(Self {
+            cancel,
+            state,
+            #[cfg(windows)]
+            asset_admission,
+        })
+    }
+
+    #[cfg(windows)]
+    pub(super) fn awaiting_asset_admission(&self) -> bool {
+        self.asset_admission.is_some() && self.state.lock().unwrap().asset_checked
+    }
+
+    #[cfg(windows)]
+    pub(super) fn admit_asset(&mut self, allowed: bool) {
+        if let Some(admission) = self.asset_admission.take() {
+            let _ = admission.send(allowed);
+        }
     }
 
     pub(super) fn snapshot(&self) -> Snapshot {
@@ -341,6 +407,10 @@ impl Running {
 
     pub(super) fn stop(&self) {
         self.cancel.store(true, Ordering::Release);
+        #[cfg(windows)]
+        if let Some(admission) = &self.asset_admission {
+            let _ = admission.send(false);
+        }
     }
 }
 
@@ -733,6 +803,10 @@ impl Output {
                 without_token(&activity, token)
             }),
             terminal,
+            #[cfg(windows)]
+            asset_refused: false,
+            #[cfg(windows)]
+            asset_checked: false,
         }
     }
 
@@ -1000,6 +1074,7 @@ mod tests {
             app: "Editor Agent".into(),
             token: "scoped-secret".into(),
             prompt: "private-prompt".into(),
+            source_verification: None,
         };
         let command = config
             .command(

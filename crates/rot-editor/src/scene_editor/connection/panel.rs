@@ -1,9 +1,7 @@
 //! Route editor-hosted turns through the same named approval and request queue.
 use super::*;
 use crate::console::ScriptFault;
-#[cfg(target_os = "linux")]
-use crate::scene_editor::agent_panel::AssetAttachment;
-use crate::scene_editor::agent_panel::{Provider, Request, TurnConfig};
+use crate::scene_editor::agent_panel::{AssetAttachment, Provider, Request, TurnConfig};
 
 impl Host {
     pub(in crate::scene_editor) fn tick_agent_panel(&mut self, ctx: &egui::Context) {
@@ -15,6 +13,15 @@ impl Host {
         if matches!(request, Some(Request::Stop)) {
             self.stop_panel_turn();
             return;
+        }
+        #[cfg(windows)]
+        if component.agent_panel.awaiting_asset_admission() {
+            let allowed = component.agent_panel.attached_asset().is_some_and(|asset| {
+                component
+                    .agent_attachment_reference(&asset.key)
+                    .is_some_and(|current| asset.matches(current))
+            });
+            component.agent_panel.admit_asset(allowed);
         }
         if let Some((finished, completed)) = component.agent_panel.poll() {
             if !completed {
@@ -37,7 +44,6 @@ impl Host {
             Some(Request::Send {
                 provider,
                 prompt,
-                #[cfg(target_os = "linux")]
                 asset,
                 fault,
                 model,
@@ -46,7 +52,6 @@ impl Host {
                     ctx,
                     provider,
                     prompt,
-                    #[cfg(target_os = "linux")]
                     asset.as_ref(),
                     fault.as_deref(),
                     model,
@@ -99,7 +104,7 @@ impl Host {
         ctx: &egui::Context,
         provider: Provider,
         prompt: String,
-        #[cfg(target_os = "linux")] asset: Option<&AssetAttachment>,
+        asset: Option<&AssetAttachment>,
         fault: Option<&ScriptFault>,
         model: Option<String>,
     ) -> Result<(), String> {
@@ -117,7 +122,6 @@ impl Host {
         if self.editor.recovery_transition.is_some() || self.editor.close_in_progress() {
             return Err("Wait for the editor to finish changing documents.".into());
         }
-        #[cfg(target_os = "linux")]
         if component.agent_panel.attached_asset_key() != asset.map(|asset| &asset.key)
             || asset.is_some_and(|asset| {
                 component
@@ -127,6 +131,14 @@ impl Host {
         {
             return Err(Text::AgentAssetChanged.plain().into());
         }
+        #[cfg(windows)]
+        let source_verification = asset
+            .map(|asset| {
+                component
+                    .prepare_agent_asset_source(asset)
+                    .ok_or_else(|| Text::AgentAssetChanged.plain().to_owned())
+            })
+            .transpose()?;
         if component.agent_panel.attached_script_fault() != fault
             || fault.is_some_and(|fault| !component.verify_agent_script_fault(fault))
         {
@@ -188,6 +200,8 @@ impl Host {
             app: app.clone(),
             token,
             prompt,
+            #[cfg(windows)]
+            source_verification,
         };
         let component = self.editor.component.as_mut().unwrap();
         if let Err(error) = component.agent_panel.start(config, ctx.clone()) {

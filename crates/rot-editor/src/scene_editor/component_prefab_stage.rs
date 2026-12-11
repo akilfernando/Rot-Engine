@@ -53,10 +53,10 @@ impl ComponentWorkspace {
                 } else {
                     self.can_open_prefab_stage()
                 },
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             attach_agent_shortcut: (!blocked
                 && self.assets.is_some()
-                && self.agent_panel.active_app().is_none())
+                && self.can_attach_asset_to_agent())
             .then(|| self.workspace.shortcut_hint(Action::AttachAssetToAgent)),
         }
     }
@@ -233,7 +233,7 @@ impl ComponentWorkspace {
 
     fn reset_prefab_document_views(&mut self) {
         self.document_epoch = self.document_epoch.wrapping_add(1);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.asset_browser.clear_pending_agent_attachment();
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         self.runtime.invalidate_authored_fault_run();

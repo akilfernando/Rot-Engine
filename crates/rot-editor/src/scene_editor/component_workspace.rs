@@ -1504,13 +1504,17 @@ impl ComponentWorkspace {
                 key,
             )
         });
+        #[cfg(windows)]
+        let asset = self.agent_panel.attached_asset_key().and_then(|key| {
+            self.asset_browser
+                .agent_import(self.assets.as_ref(), &key.id)
+        });
         let setup = ui
             .add_enabled_ui(enabled, |ui| {
                 self.agent_panel.show(
                     ui,
                     document,
                     selection,
-                    #[cfg(target_os = "linux")]
                     asset,
                     availability,
                     #[cfg(target_os = "linux")]
@@ -3872,7 +3876,7 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::Agent);
                 return Handled::Done;
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Action::AttachAssetToAgent => {
                 let key = self
                     .asset_browser
@@ -5739,7 +5743,7 @@ impl ComponentWorkspace {
                     if action == Action::ToggleAgent {
                         return true;
                     }
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     if action == Action::AttachAssetToAgent {
                         return true;
                     }
@@ -5868,7 +5872,7 @@ impl ComponentWorkspace {
                     if action == Action::ToggleAgent && !self.windows_agent_can_run() {
                         return false;
                     }
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     if action == Action::AttachAssetToAgent {
                         return !blocked
                             && !asset_dialog
@@ -5925,7 +5929,7 @@ impl ComponentWorkspace {
             asset_dialog,
             escape_pressed,
         };
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.asset_context_frame(&ctx, blocked || transform_active);
         if let (None, None, Some(trigger), None) = (
             &self.sound_cue,

@@ -146,6 +146,7 @@ jobs:
           cargo test -p rot-editor --locked scene_editor::project_assets::watch_tests::portable_canopy_external_asset_refresh -- --exact
           cargo test -p rot-editor --locked platform::watcher::imp::tests::windows_rescan_notification_rebuilds_assets -- --exact
           cargo test -p rot-editor --locked guarded_script_source::tests
+          cargo test -p rot-editor --locked imported_attachment
           cargo test -p rot-support --locked platform::open_files::tests
           cargo test -p rot-editor --locked project_assets::script_starter::tests
 
@@ -246,6 +247,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-visual-starter" --agent-visual-starter
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-imported-asset" --agent-imported-asset
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "VK_DRIVER_FILES=$($icd.FullName)" >> $env:GITHUB_ENV
           "ROT_VULKAN_LOADER=$loader" >> $env:GITHUB_ENV
 
@@ -312,6 +315,17 @@ jobs:
           path: |
             ${{ runner.temp }}/rot-agent-visual-starter/Editor/visual-starter-*.png
             ${{ runner.temp }}/rot-agent-visual-starter/Editor/failure.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Capture Windows imported asset attachment
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-imported-asset
+          path: |
+            ${{ runner.temp }}/rot-agent-imported-asset/Editor/imported-asset-*.png
+            ${{ runner.temp }}/rot-agent-imported-asset/Editor/failure.png
           if-no-files-found: ignore
           retention-days: 3
 
