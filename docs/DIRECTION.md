@@ -643,6 +643,15 @@ checks also covered the full path tooltip, Assets menu, palette and
 remapped shortcut. The advertised catalog stayed at 14,932 bytes.
 [Model handoff](https://github.com/akilfernando/Rot-Engine/pull/191)
 
+In Root Motion, both Assets chooser paths attached the exact generated
+WalkBack. The fixture included a byte-identical Walker in a second
+folder and a file-backed WalkBack that stayed selected in the Inspector.
+With Allow Once, docked Codex read one 920-byte reply and reported
+`Assets/Walker.glb` and 1.25 seconds. The Animator still showed Route
+at 14.00 seconds and all 12 fixture files kept their bytes. The Linux
+trial used app-scoped input.
+[Generated clip handoff](https://github.com/akilfernando/Rot-Engine/pull/192)
+
 Antigravity CLI 1.5.26 negotiated ACP v1 over stdio in two fresh Linux
 profiles with no credentials and no network access. Creating a session
 with one declared stdio MCP server and creating one with an empty list

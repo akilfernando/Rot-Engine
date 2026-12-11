@@ -622,7 +622,7 @@ Navigation and AI,left out,"A Sequence re-checks only its direct condition child
 Navigation and AI,not verified,Behavior Tree authoring was not tried from a real AI client; only the editor's MCP command path ran in tests,P5B-195,small,open
 AI workflow,flaw,Agent pane test stale_save_cannot_replace_a_later_publication_or_recreate_a_forgotten_record failed once on hosted Linux (PR #166 run) and passed in four local gates,CI 2026-12-10,small,open
 AI workflow,flaw,Codex read the 46748-byte unfiltered component edit schema after its focused Collider lookup.,P5B-AI-COMPONENT-REFERENCE,small,done
-AI workflow,left out,Attach to Agent for generated clips inside imported models.,P5B-AGENT-ASSET-CONTEXT,small,open
+AI workflow,left out,Attach to Agent for generated clips inside imported models.,P5B-AGENT-ASSET-CONTEXT,small,done
 AI workflow,flaw,Exact asset_entry_inspect returns asset_not_found for a newly created prefab variant,P5B-AI-PREFAB-VARIANT-REFERENCE,small,done
 AI workflow,flaw,Hosted Loading Screen test once stepped while a runtime operation was pending. Check the prior receipt in the fixture.,P5B-185,small,open
 AI workflow,flaw,At 1280×800 the default Agent dock showed a single clipped reply line with selection and asset controls visible.,P5B-AGENT-PREFAB-ATTACHMENT,small,done
