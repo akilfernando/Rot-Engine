@@ -925,8 +925,6 @@ impl AgentPanel {
                 if let Some(error) = &self.error {
                     ui.colored_label(ui.visuals().error_fg_color, Text::AgentPanelProblem.plain());
                     ui.label(error);
-                } else if stale_fault {
-                    ui.label(Text::AgentFaultChanged.plain());
                 }
                 #[cfg(target_os = "linux")]
                 if let Some(feedback) = &self.conversation_state.feedback {
@@ -1083,21 +1081,28 @@ impl AgentPanel {
         let Some(fault) = &self.script_fault else {
             return;
         };
-        let label = Text::AgentAttachedFault
+        let source = Text::AgentAttachedFault
             .plain()
             .replace("{source}", &fault.source.source)
             .replace("{line}", &fault.line.to_string());
-        let hover = if stale {
+        let label = if stale {
             Text::AgentFaultChanged.plain()
         } else {
-            &fault.message
+            source.as_str()
         };
         let remove = ui.add_enabled_ui(!busy, |ui| {
             crate::ui_kit::icon_button(ui, "×", Text::AgentRemoveFault.plain(), None, false)
         });
         crate::editor_theme::paint_focus_ring(ui, &remove.inner);
-        ui.add(egui::Label::new(&label).truncate())
-            .on_hover_text(hover);
+        ui.add(egui::Label::new(label).truncate())
+            .on_hover_ui(|ui| {
+                if stale {
+                    ui.label(&source);
+                    ui.label(label);
+                } else {
+                    ui.label(&fault.message);
+                }
+            });
         if remove.inner.clicked() {
             self.script_fault = None;
         }
