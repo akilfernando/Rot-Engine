@@ -897,7 +897,7 @@ impl ComponentWorkspace {
                     ui,
                 );
             });
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.agent_panel.finish_dock_pass();
         if let Some(mut game_tree) = game_tree {
             if focused_view(&game_tree, self.focused_view) == Pane::Scene {

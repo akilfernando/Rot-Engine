@@ -488,7 +488,7 @@ impl ComponentWorkspace {
     ) -> Value {
         let result = self.capture_command(authority, token, op, args);
         let response = self.ai_response(token, result);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if op == "viewport_capture_inspect" {
             // The completed response has already passed the ticket and view checks.
             let result = &response["result"];

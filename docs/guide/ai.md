@@ -87,11 +87,12 @@ Ask for a paused Game capture to see the result. Game captures also show
 a menu built entirely with Canvas without adding a camera. To take over
 a running game, open Game and click inside the view.
 
-On Linux, Agent shows the latest Game image returned to a completed
-docked turn with its reply. The label shows the capture's tick or Timeline
-time when recorded. Select the thumbnail to see it larger, then press
-Escape to return to the editor. The image stays with the scene's recent
-conversation while the editor is open.
+On Linux and Windows, Agent shows the latest Game image returned to a
+completed docked turn with its reply. The label shows the capture's tick or
+Timeline time when recorded. Select the thumbnail to see it larger, then
+press Escape to return to the reply. The image stays in the open scene's
+Agent transcript. On Linux, it is also available when you return to the
+same unchanged scene during the editor session.
 
 **Stop**, closing the panel or switching documents ends the turn's access.
 Completed edits stay in the project's ordinary Undo history. Use

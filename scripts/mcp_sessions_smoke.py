@@ -866,6 +866,10 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     assert current_object(verifier, "marker")["transform"] == moved(original, .25)
     assert int(snapshot(verifier)["revision"]) == int(base["revision"]) + 1
     editor.shot("agent-docked-streaming")
+    # Capture with a separate approved app while the docked turn is active.
+    agent_fixture.capture_game(verifier)
+    external_capture_finished = time.monotonic()
+    assert agent_stop() is not None
     (provider_directory / "reply-seen").touch()
     editor.wait_for("Send")
 
@@ -896,6 +900,9 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
         return None
 
     wait_until(expanded)
+    thumbnail = "Open Game Capture"
+    editor.wait_for(agent_fixture.FIRST_REPLY)
+    assert thumbnail not in editor.labels(), "the verifier's Game image appeared in Agent"
     enter(agent_fixture.STOP_PROMPT)
     waiting_for_approval()
     editor.click("Stop", nth=wait_until(agent_stop))
@@ -905,6 +912,8 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     assert guards(snapshot(verifier)) == guards(restored)
     assert current_object(verifier, "marker")["transform"] == original
 
+    # A finished capture remains owned for five seconds after it starts.
+    time.sleep(max(0, external_capture_finished + 5 - time.monotonic()))
     enter(agent_fixture.FINAL_PROMPT)
     waiting_for_approval()
     assert guards(snapshot(verifier)) == guards(restored)
@@ -913,9 +922,27 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     editor.wait_for("Send")
     assert current_object(verifier, "marker")["transform"] == moved(original, .5)
     assert int(snapshot(verifier)["revision"]) == int(restored["revision"]) + 1
-    verify_files()
+    editor.wait_for(thumbnail)
+    editor.wait_for("Captured Game frame")
+    assert editor.labels().count(thumbnail) == 1
+    (editor.out / "agent-game-mcp.png").write_bytes((provider_directory / "game.png").read_bytes())
     editor.shot("agent-maximized-reply")
+    editor.click(thumbnail)
+    editor.wait_for("Game Capture")
+    wait_until(lambda: editor.focused() == ["button", "Close"])
+    editor.shot("agent-game-preview")
+    editor.key("Escape")
+    wait_until(lambda: "Game Capture" not in editor.labels())
+    wait_until(lambda: editor.focused() == ["button", thumbnail])
+    editor.key("Enter")
+    editor.wait_for("Game Capture")
+    editor.key("Escape")
+    wait_until(lambda: "Game Capture" not in editor.labels())
+    assert int(snapshot(verifier)["revision"]) == int(restored["revision"]) + 1
+    verify_files()
     print("Agent Enter, streamed guarded edit, native Undo, Stop, and fresh Allow Once passed.",
+          flush=True)
+    print("Agent Game image, Escape, keyboard reopening, and separate app isolation passed.",
           flush=True)
 
 

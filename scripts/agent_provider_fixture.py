@@ -1,8 +1,10 @@
 """A private Codex stand-in for the native Agent dock smoke."""
+from base64 import b64decode
 import json
 import os
 from pathlib import Path
 import shlex
+import struct
 import subprocess
 import sys
 import time
@@ -13,9 +15,9 @@ from mcp_smoke import Adapter
 
 FIRST_PROMPT = "Move Marker a quarter unit."
 STOP_PROMPT = "Move Marker three quarters of a unit."
-FINAL_PROMPT = "Move Marker half a unit."
+FINAL_PROMPT = "Move Marker half a unit and show me Game."
 FIRST_REPLY = "Marker moved."
-FINAL_REPLY = "Marker moved again."
+FINAL_REPLY = "Marker moved again. Here is Game."
 FIXTURE_DIRECTORY = "AGENT_DOCK_SMOKE_DIRECTORY"
 PROJECT_DIRECTORY = "AGENT_DOCK_SMOKE_PROJECT"
 ROT_KEYS = {"ROT_MCP_LOCATOR", "ROT_MCP_PANEL_BINDING", "ROT_MCP_PANEL_TOKEN"}
@@ -88,7 +90,24 @@ def provider_config():
     return rot
 
 
-def inspect_and_move(rot, delta):
+def capture_game(client):
+    reply = client.call("viewport_screenshot", {"view": "game"})
+    receipt = reply["structuredContent"]
+    assert receipt["ok"] is True, receipt
+    frame = receipt["result"]
+    assert frame["status"] == "ready" and frame["view"] == "game", frame
+    assert frame["mime_type"] == "image/png" and frame.get("runtime_stale") is not True, frame
+    assert int(frame["capture_id"]) > 0, frame
+    image, = (item for item in reply["content"] if item["type"] == "image")
+    assert image["mimeType"] == "image/png"
+    png = b64decode(image["data"], validate=True)
+    assert 24 <= len(png) <= 40_000 and png[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+    size = (frame["width"], frame["height"])
+    assert size == struct.unpack_from(">II", png, 16) and all(1 <= edge <= 512 for edge in size)
+    return png
+
+
+def inspect_and_move(rot, delta, image_path=None):
     # Give the stock adapter the exact turn environment plus system/profile
     # paths. Provider credentials and unrelated test variables never reach it.
     system_keys = {
@@ -129,6 +148,10 @@ def inspect_and_move(rot, delta):
             "expected_session_token": state["session_token"], "expected_revision": state["revision"],
         })
         assert result["transform"] == transform
+        if image_path is not None:
+            emit("item.started", item={"type": "mcp_tool_call", "server": "rot",
+                                       "tool": "viewport_screenshot"})
+            image_path.write_bytes(capture_game(client))
     finally:
         client.process.stdin.close()
         try:
@@ -158,9 +181,10 @@ def main():
             STOP_PROMPT: (.75, "A stopped request was unexpectedly approved."),
             FINAL_PROMPT: (.5, FINAL_REPLY),
         }[request]
-        stage = "guarded scene edit"
+        image_path = directory / "game.png" if request == FINAL_PROMPT else None
+        stage = "guarded scene edit and Game capture" if image_path else "guarded scene edit"
         progress.write_text(stage, encoding="utf-8")
-        inspect_and_move(rot, delta)
+        inspect_and_move(rot, delta, image_path)
         emit("item.completed", item={"type": "agent_message", "text": reply})
         if request == FIRST_PROMPT:
             stage = "waiting for the streamed reply to be observed"
