@@ -145,7 +145,7 @@ jobs:
         run: |
           cargo test -p rot-editor --locked scene_editor::project_assets::watch_tests::portable_canopy_external_asset_refresh -- --exact
           cargo test -p rot-editor --locked platform::watcher::imp::tests::windows_rescan_notification_rebuilds_assets -- --exact
-          cargo test -p rot-editor --locked guarded_visual_script::tests
+          cargo test -p rot-editor --locked guarded_script_source::tests
 
       - name: Check asset previews on Windows
         if: steps.setup.outputs.scope != 'docs'
@@ -202,6 +202,7 @@ jobs:
           cargo test -p rot-editor --locked reset_ack_waits_for_matching_frame_and_superseding_reset_discards_old_pair
           cargo test -p rot-editor --locked console_fault_origin_requires_the_authored_runtime_scene_and_source_digest
           cargo test -p rot-editor --locked identical_script_logs_and_faults_keep_their_own_console_rows
+          cargo test -p rot-editor --locked lua_source_continuation_refuses_a_moved_asset_with_the_same_digest
 
       - name: Exercise independent AI sessions on Windows
         if: steps.setup.outputs.scope != 'docs'
@@ -237,6 +238,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-fault" --agent-fault
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-lua-review" --agent-lua-review
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "VK_DRIVER_FILES=$($icd.FullName)" >> $env:GITHUB_ENV
           "ROT_VULKAN_LOADER=$loader" >> $env:GITHUB_ENV
 
@@ -270,6 +273,17 @@ jobs:
           path: |
             ${{ runner.temp }}/rot-agent-fault/Editor/agent-fault-*.png
             ${{ runner.temp }}/rot-agent-fault/Editor/failure.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Capture Windows Lua repair review
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-lua-review
+          path: |
+            ${{ runner.temp }}/rot-agent-lua-review/Editor/lua-review-*.png
+            ${{ runner.temp }}/rot-agent-lua-review/Editor/failure.png
           if-no-files-found: ignore
           retention-days: 3
 

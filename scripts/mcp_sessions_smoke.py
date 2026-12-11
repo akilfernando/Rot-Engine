@@ -1330,6 +1330,27 @@ def seed_agent_fault(fixture):
     }
 
 
+def select_agent_fault(editor, marker, location):
+    if "Clear on Play" not in editor.labels():
+        x0, y0, x1, y1 = wait_until(lambda: next(
+            (bounds for _, role, label, bounds, _ in editor.nodes()
+             if role == "button" and bounds and
+             (label == "Console" or label.startswith("Console ("))), None))
+        # An error can change the tab label between finding it and clicking it.
+        point = f"{(x0 + x1) / 2},{(y0 + y1) / 2}"
+        editor.pointer("down", point)
+        editor.pointer("up", point)
+        editor.wait_for("Clear on Play")
+    row = wait_until(lambda: next(
+        (label for _, role, label, bounds, _ in editor.nodes()
+         if role == "button" and bounds and "[Script]" in label and marker in label), None),
+        seconds=30,
+    )
+    editor.click(row)
+    editor.wait_for(location)
+    editor.wait_for("Draft in Agent")
+
+
 def exercise_agent_fault(editor, provider_directory, fixture, fault):
     prompt = agent_fixture.FAULT_PROMPT
     marker = agent_fixture.FAULT_MARKER
@@ -1347,26 +1368,6 @@ def exercise_agent_fault(editor, provider_directory, fixture, fault):
         field, _, _, _, _ = wait_until(lambda: agent_composer(editor))
         return dict(editor.tree()[2][0])[field][-1].get("value", "")
 
-    def select_fault():
-        if "Clear on Play" not in editor.labels():
-            x0, y0, x1, y1 = wait_until(lambda: next(
-                (bounds for _, role, label, bounds, _ in editor.nodes()
-                 if role == "button" and bounds and
-                 (label == "Console" or label.startswith("Console ("))), None))
-            # An error can change the tab label between finding it and clicking it.
-            point = f"{(x0 + x1) / 2},{(y0 + y1) / 2}"
-            editor.pointer("down", point)
-            editor.pointer("up", point)
-            editor.wait_for("Clear on Play")
-        row = wait_until(lambda: next(
-            (label for _, role, label, bounds, _ in editor.nodes()
-             if role == "button" and bounds and "[Script]" in label and marker in label), None),
-            seconds=30,
-        )
-        editor.click(row)
-        editor.wait_for(location)
-        editor.wait_for("Draft in Agent")
-
     def draft_fault():
         editor.click("Draft in Agent")
         editor.wait_for(caption)
@@ -1376,7 +1377,7 @@ def exercise_agent_fault(editor, provider_directory, fixture, fault):
     agent_composer(editor) or open_agent(editor)
     set_agent_draft(editor, "Keep these existing words.")
     editor.click("Play")
-    select_fault()
+    select_agent_fault(editor, marker, location)
     editor.shot("agent-fault-selected-console")
     message = wait_until(lambda: next(
         (label for _, role, label, _, _ in editor.nodes()
@@ -1398,7 +1399,7 @@ def exercise_agent_fault(editor, provider_directory, fixture, fault):
     no_turn()
     editor.shot("agent-fault-removed-draft")
 
-    select_fault()
+    select_agent_fault(editor, marker, location)
     draft_fault()
     assert read_draft() == prompt
     no_turn()
@@ -1415,7 +1416,7 @@ def exercise_agent_fault(editor, provider_directory, fixture, fault):
     assert launches.read_text(encoding="utf-8").splitlines() == ["started"]
     editor.shot("agent-fault-readback")
 
-    select_fault()
+    select_agent_fault(editor, marker, location)
     draft_fault()
     set_agent_draft(editor, "Keep this in Counter.")
     source = fixture / agent_fixture.FAULT_SOURCE
@@ -1459,6 +1460,118 @@ def exercise_agent_fault(editor, provider_directory, fixture, fault):
           flush=True)
 
 
+def seed_lua_repair(fixture):
+    source = fixture / agent_fixture.FAULT_SOURCE
+    repaired = source.read_bytes()
+    assert repaired.count(b"host.button(") == 1
+    typo = repaired.replace(b"host.button(", b"host.buton(")
+    source.write_bytes(typo)
+    sidecar = json.loads(source.with_suffix(".lua.rotmeta").read_text(encoding="utf-8"))
+    return {
+        "line": repaired[:repaired.index(b"host.button(")].count(b"\n") + 1,
+        "source": {"asset_id": sidecar["id"], "source": agent_fixture.FAULT_SOURCE,
+                   "accepted_hash": sha256(typo).hexdigest()},
+        "repaired_hash": sha256(repaired).hexdigest(),
+    }, repaired
+
+
+def exercise_agent_lua_review(editor, verifier, provider_directory, fixture, expected, repaired, seeded):
+    source = fixture / agent_fixture.FAULT_SOURCE
+    location = f"{agent_fixture.FAULT_SOURCE}:{expected['line']}"
+    caption = f"Lua fault · {location}"
+    review = agent_fixture.LUA_REVIEW
+    apply = "Apply Lua Change"
+    approval_prompt = "Allow Codex in Agent to edit this project?"
+    receipt = provider_directory / "lua-proposal-id"
+    launches = provider_directory / "launches.txt"
+    (provider_directory / "expected-repair.json").write_text(
+        json.dumps(expected, ensure_ascii=True), encoding="utf-8")
+
+    def expect_seeded():
+        for path, content in seeded.items():
+            assert path.read_bytes() == content, path
+
+    def stage(previous=None):
+        if agent_composer(editor) is None:
+            editor.click("Agent")
+        editor.wait_for(caption)
+        set_agent_draft(editor, agent_fixture.LUA_REPAIR_PROMPT)
+        editor.click("Send")
+        editor.wait_for(approval_prompt, seconds=25)
+        assert "Allow Always" not in editor.labels() and review not in editor.labels()
+        expect_seeded()
+        time.sleep(.75)
+        editor.click("Allow Once")
+
+        def new_proposal():
+            proposal = receipt.read_text(encoding="utf-8") if receipt.is_file() else ""
+            return proposal if proposal.isdecimal() and proposal != previous else None
+
+        proposal_id = wait_until(new_proposal, seconds=25)
+        editor.wait_for(f"{agent_fixture.LUA_REPAIR_REPLY} Proposal {proposal_id}.", seconds=25)
+        editor.wait_for("Send")
+        expect_seeded()
+        connection_panel(editor)
+        editor.wait_for(review)
+        editor.click(review)
+        editor.wait_for(apply)
+        labels = editor.labels()
+        assert agent_fixture.FAULT_SOURCE in labels, labels
+        assert any(line.startswith("-") and "host.buton(" in line for line in labels), labels
+        assert any(line.startswith("+") and "host.button(" in line for line in labels), labels
+        expect_seeded()
+        return proposal_id
+
+    editor.call({"Resize": {"width": 1280, "height": 800}})
+    agent_composer(editor) or open_agent(editor)
+    editor.click("Play")
+    select_agent_fault(editor, "'buton'", location)
+    editor.shot("lua-review-console")
+    editor.click("Draft in Agent")
+    editor.wait_for(caption)
+    assert not launches.exists() and approval_prompt not in editor.labels()
+    editor.shot("lua-review-draft")
+    editor.click("Stop")
+
+    discarded = stage()
+    editor.shot("lua-review-diff")
+    editor.click("Discard")
+    wait_until(lambda: review not in editor.labels() and apply not in editor.labels())
+    expect_seeded()
+    editor.shot("lua-review-discard")
+
+    stage(discarded)
+    editor.click(apply)
+    editor.wait_for("Lua change imported.", seconds=35)
+    assert source.read_bytes() == repaired
+    assert launches.read_text(encoding="utf-8").splitlines() == ["started", "started"]
+    editor.shot("lua-review-imported")
+
+    approval(editor, verifier, "Allow Once")
+    observed = success(call_extra(verifier, agent_fixture.LUA_INSPECT, {
+        "asset_id": expected["source"]["asset_id"],
+    }))
+    assert observed["asset_id"] == expected["source"]["asset_id"]
+    assert observed["source"] == agent_fixture.FAULT_SOURCE
+    assert observed["source_digest"] == expected["repaired_hash"]
+    assert observed["text"].encode("utf-8") == repaired and observed["next_offset"] is None
+    editor.click("Play")
+
+    def repaired_play():
+        state = success(call(verifier, "behavior_runtime_inspect"))
+        if (state["playing"] and state.get("runtime_scene_id") == "button-counter"
+                and state["tick"] is not None and int(state["tick"]) > 0):
+            assert state["diagnostic"] is None, state["diagnostic"]
+            return True
+        return False
+
+    wait_until(repaired_play, seconds=25)
+    editor.shot("lua-review-play")
+    editor.click("Stop")
+    print("Lua repair checked exact source, rejected no-diff/invalid/stale proposals, "
+          "and passed native Discard, Apply, reimport and Play.", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("editor", type=Path)
@@ -1481,18 +1594,22 @@ def main():
                           help="exercise Agent Build review with a player beside the editor")
     scenario.add_argument("--agent-fault", action="store_true",
                           help="exercise a native Console Lua fault and an approved Agent diagnostic read")
+    scenario.add_argument("--agent-lua-review", action="store_true",
+                          help="exercise a native Console fault, reviewed Lua repair and a fresh Play run")
     args = parser.parse_args()
     if args.measure and (os.name == "nt" or not args.isolated_display):
         parser.error("latency measurement requires a private Linux compositor")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    agent_scenario = args.agent_dock or args.agent_build or args.agent_fault
+    agent_scenario = args.agent_dock or args.agent_build or args.agent_fault or args.agent_lua_review
     if args.visual_script_write or args.visual_script_review or args.scene_open or agent_scenario:
         sample = ROOT / "examples" / "content" / "button-counter"
         fixture = out / "Button Counter"
         scene = fixture / "counter.scene.json"
         if args.agent_fault:
             names = ()
+        elif args.agent_lua_review:
+            names = ("Agent Lua Review Verifier",)
         elif args.agent_build:
             names = ("Agent Build Verifier",)
         elif args.agent_dock:
@@ -1512,6 +1629,9 @@ def main():
                     ignore=shutil.ignore_patterns(".rot-cache", ".rot"))
     if args.agent_fault:
         fault = seed_agent_fault(fixture)
+    if args.agent_lua_review:
+        repair, repaired = seed_lua_repair(fixture)
+    if args.agent_fault or args.agent_lua_review:
         seeded = {path: path.read_bytes() for path in fixture.rglob("*") if path.is_file()}
     with ExitStack() as stack:
         env = windows_profile(stack) if os.name == "nt" else {}
@@ -1545,6 +1665,9 @@ def main():
                 exercise_agent_build(editor, clients[0], provider_directory, sample)
             elif args.agent_fault:
                 exercise_agent_fault(editor, provider_directory, fixture, fault)
+            elif args.agent_lua_review:
+                exercise_agent_lua_review(editor, clients[0], provider_directory, fixture, repair,
+                                          repaired, seeded)
             else:
                 exercise(editor, *clients, args.measure, out)
         except BaseException:
@@ -1555,10 +1678,15 @@ def main():
             editor.dump_labels("failure")
             editor.shot("failure")
             raise
-    if args.agent_fault:
+    if args.agent_fault or args.agent_lua_review:
+        if args.agent_lua_review:
+            seeded[fixture / agent_fixture.FAULT_SOURCE] = repaired
         for path, content in seeded.items():
             assert path.read_bytes() == content, path
-        print("Seeded project files match after editor shutdown.", flush=True)
+        if args.agent_lua_review:
+            print("Repaired Lua and all other seeded files match after editor shutdown.", flush=True)
+        else:
+            print("Seeded project files match after editor shutdown.", flush=True)
 
 
 if __name__ == "__main__":

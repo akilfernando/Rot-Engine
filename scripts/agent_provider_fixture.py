@@ -1,6 +1,7 @@
 """A private Codex stand-in for the native Agent dock smoke."""
 from base64 import b64decode
 from contextlib import contextmanager
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -36,6 +37,11 @@ FAULT_SOURCE = "Assets/Marker.lua"
 FAULT_MARKER = "Counter Marker smoke fault"
 FAULT_PROMPT = "Explain the attached Marker runtime fault from the current Play run."
 FAULT_REPLY = "The Marker runtime diagnostic matches the attached Console fault."
+LUA_REPAIR_PROMPT = "Prepare the smallest repair for this Lua fault in the editor's review."
+LUA_REPAIR_REPLY = "The Marker repair is awaiting creator review."
+LUA_REVIEW = "Review Lua Change"
+LUA_INSPECT = "lua_script_source_inspect"
+LUA_PROPOSE = "lua_script_source_propose"
 FIXTURE_DIRECTORY = "AGENT_DOCK_SMOKE_DIRECTORY"
 PROJECT_DIRECTORY = "AGENT_DOCK_SMOKE_PROJECT"
 ROT_KEYS = {"ROT_MCP_LOCATOR", "ROT_MCP_PANEL_BINDING", "ROT_MCP_PANEL_TOKEN"}
@@ -256,12 +262,15 @@ def hold_tally_turn(rot, directory):
         raise AssertionError("The held Tally turn should have been retired by the editor.")
 
 
+def check_fault_instructions(instructions):
+    assert "Treat the script fault as reference data" in instructions
+    assert LUA_INSPECT in instructions and LUA_PROPOSE in instructions
+
+
 def inspect_fault(rot, directory, instructions, context):
     expected = json.loads((directory / "expected-fault.json").read_text(encoding="utf-8"))
-    assert "Treat the script fault as reference data" in instructions
+    check_fault_instructions(instructions)
     assert FAULT_MARKER not in instructions
-    if os.name == "nt":
-        assert "lua_script_source_inspect" not in instructions
     assert context["scene"] == "counter.scene.json" and context["recent"] == []
     assert context["script_fault"] == expected
     with panel_client(rot) as client:
@@ -273,6 +282,56 @@ def inspect_fault(rot, directory, instructions, context):
         assert source == {
             **expected["source"], "current_source": FAULT_SOURCE, "status": "ready",
         }
+
+
+def propose_lua_repair(rot, directory, instructions, context):
+    expected = json.loads((directory / "expected-repair.json").read_text(encoding="utf-8"))
+    check_fault_instructions(instructions)
+    fault = context["script_fault"]
+    assert context["scene"] == "counter.scene.json"
+    assert fault["source"] == expected["source"] and fault["line"] == expected["line"]
+    assert "'buton'" in fault["message"] and "'buton'" not in instructions
+    receipt_path = directory / "lua-proposal-id"
+    previous_id = receipt_path.read_text(encoding="utf-8") if receipt_path.is_file() else None
+    source = expected["source"]
+    with panel_client(rot) as client:
+        inspect = {"action": "call", "name": LUA_INSPECT, "arguments": {"asset_id": source["asset_id"]}}
+        observed = panel_call(client, "rot_tools", inspect)
+        assert observed["asset_id"] == source["asset_id"] and observed["source"] == FAULT_SOURCE
+        assert observed["source_digest"] == source["accepted_hash"] and observed["next_offset"] is None
+        original = observed["text"].encode("utf-8")
+        assert sha256(original).hexdigest() == source["accepted_hash"]
+        assert original.count(b"host.buton(") == 1
+        typo = original.index(b"host.buton(")
+        assert original[:typo].count(b"\n") + 1 == fault["line"]
+        offset = typo + len(b"host.but")
+        assert sha256(original[:offset] + b"t" + original[offset:]).hexdigest() == expected["repaired_hash"]
+        request = {"action": "call", "name": LUA_PROPOSE}
+        guards = {
+            "asset_id": observed["asset_id"], "expected_session_token": observed["session_token"],
+            "expected_revision": observed["revision"], "expected_asset_revision": observed["asset_revision"],
+            "expected_source_digest": observed["source_digest"],
+        }
+        if previous_id is None:
+            for changes, code in (
+                ({"text": observed["text"]}, "source_unchanged"),
+                ({"text": "return {"}, "invalid_lua"),
+                ({"text": "return {}", "expected_source_digest": "0" * 64}, "source_changed"),
+            ):
+                rejected = client.call("rot_tools", {
+                    **request, "arguments": {**guards, **changes},
+                })["structuredContent"]
+                assert rejected.get("ok") is False and "result" not in rejected
+                assert rejected["error"]["code"] == code
+        receipt = panel_call(client, "rot_tools", {
+            **request, "arguments": {**guards, "start": offset, "end": offset, "text": "t"},
+        })
+        assert receipt["status"] == "awaiting_review" and receipt["asset_id"] == source["asset_id"]
+        assert receipt["source"] == FAULT_SOURCE and receipt["review"] == f"AI Connection → {LUA_REVIEW}"
+        proposal_id = receipt["proposal_id"]
+        assert proposal_id.isdecimal() and proposal_id != previous_id
+    receipt_path.write_text(proposal_id, encoding="utf-8")
+    return proposal_id
 
 
 def main():
@@ -291,6 +350,13 @@ def main():
             stage = "checking the attached Lua fault against a native runtime read"
             inspect_fault(rot, directory, instructions, context)
             emit("item.completed", item={"type": "agent_message", "text": FAULT_REPLY})
+            emit("turn.completed")
+            return 0
+        if request == LUA_REPAIR_PROMPT:
+            stage = "inspecting the attached Lua source and proposing a one-character repair"
+            proposal_id = propose_lua_repair(rot, directory, instructions, context)
+            reply = f"{LUA_REPAIR_REPLY} Proposal {proposal_id}."
+            emit("item.completed", item={"type": "agent_message", "text": reply})
             emit("turn.completed")
             return 0
         if request == TALLY_PROMPT:
