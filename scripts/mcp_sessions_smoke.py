@@ -1,4 +1,4 @@
-"""Exercise independent approvals through real editor and rot-mcp processes."""
+"""Exercise independent approvals and creator handoffs through real editor and rot-mcp processes."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 NORTH = "North Layout Assistant"
 SOUTH = "South Layout Assistant"
 DECLINED = "Declined Layout Assistant"
+PROGRESS_ID = "platformer-progress-lua"
+PROGRESS_SOURCE = "Assets/Scripts/progress.lua"
 
 
 class WindowsEditor(Editor):
@@ -84,6 +86,10 @@ def call(client, operation, args=None):
     return client.call(operation, args)["structuredContent"]
 
 
+def call_extra(client, operation, args):
+    return call(client, "rot_tools", {"action": "call", "name": operation, "arguments": args})
+
+
 def success(reply):
     assert reply.get("ok") is True, reply
     return reply["result"]
@@ -101,6 +107,10 @@ def snapshot(client):
 
 def guards(state):
     return {"expected_session_token": state["session_token"], "expected_revision": state["revision"]}
+
+
+def selection(state):
+    return state["active_object_id"], state["selected_count"], set(state["selected_object_ids"])
 
 
 def current_object(client, object_id):
@@ -202,6 +212,56 @@ def row_button(editor, name, button):
     editor.click(button, nth=nth+1)
 
 
+def request_object_handoff(client, object_id, observed):
+    assert object_id not in selection(observed)[2], observed
+    result = success(call_extra(client, "scene_object_reveal_request", {
+        "object_id": object_id, **guards(observed),
+    }))
+    assert result["status"] == "awaiting_creator" and result["object_id"] == object_id, result
+    assert guards(result) == guards(observed), result
+
+
+def exercise_asset_handoff(editor, client):
+    def inspect_asset():
+        reply = call_extra(client, "asset_entry_inspect", {"asset_id": PROGRESS_ID})
+        if reply.get("error", {}).get("code") != "assets_loading":
+            return success(reply)
+        return None
+
+    # Give premature activation of Assets and premature selection in Inspector
+    # separate visible checks. The offer itself also displays the exact source.
+    editor.click("Console")
+    editor.wait_for("Clear on Play")
+    editor.wait_for("Inspector")
+    assert PROGRESS_SOURCE not in editor.labels()
+    connection_panel(editor)
+    asset = wait_until(inspect_asset)
+    assert asset["asset"]["id"] == PROGRESS_ID and asset["asset"]["source"] == PROGRESS_SOURCE, asset
+    observed = snapshot(client)
+    assert guards(asset) == guards(observed), asset
+    result = success(call_extra(client, "asset_reveal_request", {
+        "asset_id": PROGRESS_ID, "expected_asset_revision": asset["asset_revision"], **guards(asset),
+    }))
+    assert result["status"] == "awaiting_creator", result
+    assert result["asset_id"] == PROGRESS_ID and result["source"] == PROGRESS_SOURCE, result
+    assert guards(result) == guards(observed), result
+    editor.wait_for("Show in Assets")
+    menu(editor, "Window", "AI Connection…")
+    wait_until(lambda: "Recent Activity" not in editor.labels())
+    editor.wait_for("Clear on Play")
+    assert PROGRESS_SOURCE not in editor.labels()
+    assert selection(snapshot(client)) == selection(observed)
+
+    connection_panel(editor)
+    editor.wait_for("Show in Assets")
+    editor.click("Show in Assets")
+    wait_until(lambda: "Recent Activity" not in editor.labels())
+    editor.wait_for("Inspector")
+    editor.wait_for(PROGRESS_SOURCE)
+    assert "Clear on Play" not in editor.labels()
+    editor.shot("approved-asset-handoff")
+
+
 def measure(pair, original):
     samples = []
     for index in range(210):
@@ -272,22 +332,56 @@ def exercise(editor, first, second, rejected, timing, out):
         samples = measure(tuple(zip(ports, ids, strict=True)), original)
         (out / "latency.json").write_text(json.dumps(samples) + "\n")
 
+    revision = snapshot(second)["revision"]
+    progress = editor.scene.parent / PROGRESS_SOURCE
+    authored = {path: path.read_bytes() for path in (
+        editor.scene, progress, progress.with_suffix(".lua.rotmeta"),
+    )}
+    # Close connection settings to make the asset selection check independent
+    # of the label in the offer itself.
+    menu(editor, "Window", "AI Connection…")
+    wait_until(lambda: "Recent Activity" not in editor.labels())
+    exercise_asset_handoff(editor, second)
+
+    connection_panel(editor)
+    observed = snapshot(second)
+    coin_id = next(object_id for object_id in ids if object_id not in selection(observed)[2])
+    request_object_handoff(first, coin_id, observed)
+    editor.wait_for("Show in Hierarchy")
+    assert selection(snapshot(second)) == selection(observed)
     success(call(first, "project_disconnect"))
     expect_error(call(first, "scene_inspect"), "project_disconnected")
-    assert snapshot(second)
+    editor.wait_for("The object request was withdrawn.")
+    assert "Show in Hierarchy" not in editor.labels()
+    assert selection(snapshot(second)) == selection(observed)
+
     target = {"project": str(editor.scene.parent)}
     approval(editor, first, "Allow Always", call(first, "project_connect", target))
     connection_panel(editor)
+    sibling_state = snapshot(second)
+    assert selection(sibling_state) == selection(observed)
+    request_object_handoff(second, coin_id, sibling_state)
+    editor.wait_for("Show in Hierarchy")
+    assert selection(snapshot(second)) == selection(observed)
     row_button(editor, NORTH, "Disconnect")
     wait_until(lambda: not call(first, "scene_inspect").get("ok"))
-    assert snapshot(second)
+    editor.wait_for("Show in Hierarchy")
+    assert selection(snapshot(second)) == selection(observed)
+    editor.click("Show in Hierarchy")
+    wait_until(lambda: "Recent Activity" not in editor.labels())
+    state = snapshot(second)
+    assert selection(state) == (coin_id, 1, {coin_id}), state
+    assert state["revision"] == revision, state
+    assert {path: path.read_bytes() for path in authored} == authored
+    editor.shot("approved-object-handoff")
+    print("Creator-reviewed asset and object handoffs and disconnect isolation passed.", flush=True)
+
     approval(editor, first, "Allow Always", call(first, "project_connect", target))
 
     shot = first.call("viewport_screenshot")
     assert any(item.get("type") == "image" for item in shot.get("content", ())), shot["structuredContent"]
     capture_id = success(shot["structuredContent"])["capture_id"]
-    foreign = call(second, "rot_tools", {"action": "call", "name": "viewport_capture_inspect",
-                                          "arguments": {"capture_id": capture_id}})
+    foreign = call_extra(second, "viewport_capture_inspect", {"capture_id": capture_id})
     expect_error(foreign, "capture_not_owned")
     expect_error(call(second, "viewport_screenshot"), "capture_busy")
 

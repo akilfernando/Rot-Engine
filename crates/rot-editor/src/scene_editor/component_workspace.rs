@@ -271,7 +271,7 @@ mod build_review;
 #[path = "component_scene_request.rs"]
 mod scene_request;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_handoff.rs"]
 mod handoff;
 
@@ -626,7 +626,7 @@ pub(super) struct ComponentWorkspace {
     build_review: build_review::BuildReview,
     #[cfg(target_os = "linux")]
     scene_request_review: scene_request::SceneRequestReview,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     handoff: handoff::Handoff,
     #[cfg(any(unix, windows))]
     ai_scene_list: Option<scene_list::PendingSceneList>,
@@ -1132,7 +1132,7 @@ impl ComponentWorkspace {
             build_review: Default::default(),
             #[cfg(target_os = "linux")]
             scene_request_review: Default::default(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             handoff: Default::default(),
             #[cfg(any(unix, windows))]
             ai_scene_list: None,

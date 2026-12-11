@@ -185,7 +185,10 @@ jobs:
       - name: Run private local MCP transport on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: bash
-        run: cargo test -p rot-support --locked --features ipc windows_
+        run: |
+          cargo test -p rot-support --locked --features ipc windows_
+          cargo test -p rot-editor --locked local_source_review
+          cargo test -p rot-editor --locked handoff::tests
 
       - name: Exercise independent AI sessions on Windows
         if: steps.setup.outputs.scope != 'docs'
