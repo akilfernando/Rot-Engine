@@ -2,7 +2,7 @@
 
 use super::{
     open_source_folder, read_source_input, same_source_input, ReviewedScriptKind,
-    ReviewedScriptWrite, ReviewedScriptWriteResult,
+    ReviewedScriptWrite,
 };
 use rot_assets::visual_script::{source_digest, EXTENSION as VISUAL_SCRIPT_EXTENSION};
 use rot_assets::{AssetError, AssetStore, MAX_LUA_SOURCE_BYTES, MAX_PROJECT_SIDECAR_BYTES};
@@ -174,30 +174,12 @@ pub(super) fn publish(
         })
 }
 
-pub(super) fn confirm(
-    store: &AssetStore,
-    job: &ReviewedScriptWrite,
-    digest: String,
-) -> ReviewedScriptWriteResult {
-    if store.ready_script(&job.id).is_some_and(|(info, _)| {
-        info.source == job.source && info.hash.as_deref() == Some(digest.as_str())
-    }) {
-        Ok((store.revision(), digest))
-    } else {
-        Err(failure(
-            "source_import_failed",
-            format!(
-                "The {} file was replaced. Assets could not confirm the import. Check the file and its import status.",
-                job.kind.kind_name()
-            ),
-        ))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene_editor::project_assets::{ProjectAssets, VISUAL_SCRIPT_TEMPLATE};
+    use crate::scene_editor::project_assets::{
+        confirm_reviewed_source, ProjectAssets, VISUAL_SCRIPT_TEMPLATE,
+    };
     use std::cell::Cell;
     use std::collections::BTreeSet;
     use std::fs;
@@ -285,7 +267,7 @@ mod tests {
         );
         assert_eq!(fs::read_to_string(&source).unwrap(), ORIGINAL);
         assert_eq!(
-            confirm(&original, &job, source_digest(REVIEWED))
+            confirm_reviewed_source(&original, &job, source_digest(REVIEWED))
                 .unwrap_err()
                 .0,
             "source_import_failed"

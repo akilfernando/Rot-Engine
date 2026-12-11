@@ -220,26 +220,21 @@ pub(super) struct VisualScriptWrite {
 
 pub(super) type VisualScriptResult = Result<(u64, String), (String, String)>;
 
-#[cfg(any(target_os = "linux", windows))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ReviewedScriptKind {
-    #[cfg(target_os = "linux")]
     Lua,
     VisualScript,
 }
 
-#[cfg(any(target_os = "linux", windows))]
 impl ReviewedScriptKind {
     pub(super) fn kind_name(self) -> &'static str {
         match self {
-            #[cfg(target_os = "linux")]
             Self::Lua => "Lua",
             Self::VisualScript => "Visual Script",
         }
     }
 }
 
-#[cfg(any(target_os = "linux", windows))]
 pub(super) struct ReviewedScriptWrite {
     pub(super) kind: ReviewedScriptKind,
     pub(super) id: String,
@@ -249,7 +244,6 @@ pub(super) struct ReviewedScriptWrite {
     pub(super) catalog: rot_assets::AssetStateIdentity,
 }
 
-#[cfg(any(target_os = "linux", windows))]
 pub(super) type ReviewedScriptWriteResult = VisualScriptResult;
 
 pub(super) struct PublishedReflection {
@@ -269,7 +263,6 @@ enum Job {
     FileAction(FileJob),
     AssetWrite(Box<AssetJob>),
     VisualScriptWrite(VisualScriptWrite, SyncSender<VisualScriptResult>),
-    #[cfg(target_os = "linux")]
     ReviewedScriptWrite(ReviewedScriptWrite, SyncSender<ReviewedScriptWriteResult>),
     PublishReflection {
         bytes: Vec<u8>,
@@ -397,7 +390,6 @@ impl ProjectAssets {
         Ok(reply)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn write_reviewed_script(
         &self,
         request: ReviewedScriptWrite,
@@ -405,28 +397,6 @@ impl ProjectAssets {
         let (result, reply) = mpsc::sync_channel(1);
         self.submit(Job::ReviewedScriptWrite(request, result))?;
         Ok(reply)
-    }
-
-    #[cfg(windows)]
-    pub(super) fn write_reviewed_script(
-        &self,
-        request: ReviewedScriptWrite,
-    ) -> Result<Receiver<ReviewedScriptWriteResult>, String> {
-        let ReviewedScriptWrite {
-            kind: ReviewedScriptKind::VisualScript,
-            id,
-            source,
-            expected_digest,
-            text,
-            catalog,
-        } = request;
-        self.write_visual_script(VisualScriptWrite {
-            id,
-            source,
-            expected_digest,
-            text,
-            catalog,
-        })
     }
 
     pub(super) fn publish_reflection(
@@ -566,7 +536,6 @@ fn run(
         let mut import = None;
         let mut asset_write = None;
         let mut visual_script_write = None;
-        #[cfg(target_os = "linux")]
         let mut reviewed_source_write = None;
         let mut reflection_write = None;
         let mut reimport = None;
@@ -694,9 +663,11 @@ fn run(
                 }
                 visual_script_write = Some((result, job, outcome));
             }
-            #[cfg(target_os = "linux")]
             Ok(Job::ReviewedScriptWrite(job, result)) => {
+                #[cfg(target_os = "linux")]
                 let outcome = reviewed_source_write::publish(&store, &held_root, &job, active);
+                #[cfg(windows)]
+                let outcome = publish_reviewed_source(&store, &job, active);
                 if outcome.is_ok() {
                     let path = PathBuf::from(&job.source);
                     paths.insert(path.clone());
@@ -744,11 +715,12 @@ fn run(
             }
             Err(_) => {}
         }
-        let operation_pending =
-            asset_write.is_some() || visual_script_write.is_some() || reflection_write.is_some();
+        let operation_pending = asset_write.is_some()
+            || visual_script_write.is_some()
+            || reviewed_source_write.is_some()
+            || reflection_write.is_some();
         #[cfg(target_os = "linux")]
-        let operation_pending =
-            operation_pending || import.is_some() || reviewed_source_write.is_some();
+        let operation_pending = operation_pending || import.is_some();
         if paths.is_empty() && delivered.is_some() && warning.is_none() && !operation_pending {
             let Some(changed) = wait(&mut watcher, wake, editor_changes, _context)? else {
                 break;
@@ -942,10 +914,8 @@ fn run(
             let _ = result.try_send(outcome);
             _context.request_repaint();
         }
-        #[cfg(target_os = "linux")]
         if let Some((result, job, outcome)) = reviewed_source_write {
-            let outcome =
-                outcome.and_then(|digest| reviewed_source_write::confirm(&store, &job, digest));
+            let outcome = outcome.and_then(|digest| confirm_reviewed_source(&store, &job, digest));
             let _ = result.try_send(outcome);
             _context.request_repaint();
         }
@@ -1011,8 +981,9 @@ fn publish_visual_script(
         ));
     }
     #[cfg(windows)]
-    crate::platform::guarded_visual_script::publish(
+    crate::platform::guarded_script_source::publish(
         store,
+        crate::platform::guarded_script_source::SourceKind::VisualScript,
         &job.source,
         &job.expected_digest,
         &job.text,
@@ -1035,6 +1006,65 @@ fn publish_visual_script(
             })?;
     }
     Ok(rot_assets::visual_script::source_digest(&job.text))
+}
+
+#[cfg(windows)]
+fn publish_reviewed_source(
+    store: &AssetStore,
+    job: &ReviewedScriptWrite,
+    active: impl Fn() -> bool,
+) -> Result<String, (String, String)> {
+    use crate::platform::guarded_script_source::{publish, SourceKind};
+
+    let language = job.kind.kind_name();
+    let (info, _) = store
+        .ready_script(&job.id)
+        .filter(|(info, _)| store.matches_identity(&job.catalog) && info.source == job.source)
+        .ok_or_else(|| {
+            (
+                "stale_asset_revision".into(),
+                format!("The accepted {language} asset changed. Review the latest source."),
+            )
+        })?;
+    if info.hash.as_deref() != Some(job.expected_digest.as_str()) {
+        return Err((
+            "source_changed".into(),
+            format!("The {language} source changed. Review the latest source."),
+        ));
+    }
+    let kind = match job.kind {
+        ReviewedScriptKind::Lua => SourceKind::Lua,
+        ReviewedScriptKind::VisualScript => SourceKind::VisualScript,
+    };
+    publish(
+        store,
+        kind,
+        &job.source,
+        &job.expected_digest,
+        &job.text,
+        active,
+    )?;
+    Ok(rot_assets::visual_script::source_digest(&job.text))
+}
+
+fn confirm_reviewed_source(
+    store: &AssetStore,
+    job: &ReviewedScriptWrite,
+    digest: String,
+) -> ReviewedScriptWriteResult {
+    if store.ready_script(&job.id).is_some_and(|(info, _)| {
+        info.source == job.source && info.hash.as_deref() == Some(digest.as_str())
+    }) {
+        Ok((store.revision(), digest))
+    } else {
+        Err((
+            "source_import_failed".into(),
+            format!(
+                "The {} file was replaced. Assets could not confirm the import. Check the file and its import status.",
+                job.kind.kind_name()
+            ),
+        ))
+    }
 }
 
 fn finish_asset_write(

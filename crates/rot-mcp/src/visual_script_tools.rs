@@ -95,6 +95,12 @@ pub(super) fn list() -> Vec<Value> {
     );
     inspect["dependentRequired"] =
         json!({"offset":["expected_source_digest"],"expected_source_digest":["offset"]});
+    let mut lua_inspect = inspect.clone();
+    lua_inspect["properties"]["expected_asset_revision"] = decimal.clone();
+    lua_inspect["properties"]["expected_asset_revision"]["description"] =
+        json!("Asset revision returned on the first source page. Required on Windows for subsequent pages.");
+    lua_inspect["dependentRequired"]["expected_asset_revision"] =
+        json!(["offset", "expected_source_digest"]);
     let replacement = |description: &str| {
         let mut schema = object_schema(
             json!({
@@ -127,7 +133,7 @@ pub(super) fn list() -> Vec<Value> {
         json!({"name":PROPOSE,"inputSchema":replace,"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
         json!({"name":CREATE,"inputSchema":create_schema(false),"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
         json!({"name":LUA_CREATE,"inputSchema":create_schema(true),"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
-        json!({"name":LUA_INSPECT,"inputSchema":inspect,"annotations":{"readOnlyHint":true,"openWorldHint":false}}),
+        json!({"name":LUA_INSPECT,"inputSchema":lua_inspect,"annotations":{"readOnlyHint":true,"openWorldHint":false}}),
         json!({"name":LUA_PROPOSE,"inputSchema":propose,"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}}),
     ]
 }
@@ -174,10 +180,22 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
         return false;
     }
     if matches!(name, INSPECT | LUA_INSPECT) {
-        return exact_keys(map, &["asset_id"], &["offset", "expected_source_digest"])
+        let optional: &[&str] = if name == LUA_INSPECT {
+            &[
+                "offset",
+                "expected_source_digest",
+                "expected_asset_revision",
+            ]
+        } else {
+            &["offset", "expected_source_digest"]
+        };
+        let revision = map.get("expected_asset_revision");
+        return exact_keys(map, &["asset_id"], optional)
             && match map.get("offset") {
-                Some(offset) => offset.as_u64().is_some() && digest(),
-                None => !map.contains_key("expected_source_digest"),
+                Some(offset) => {
+                    offset.as_u64().is_some() && digest() && revision.is_none_or(canonical_u64)
+                }
+                None => !map.contains_key("expected_source_digest") && revision.is_none(),
             };
     }
     matches!(name, REPLACE | PROPOSE | LUA_PROPOSE)
@@ -302,6 +320,24 @@ mod tests {
         for name in [INSPECT, LUA_INSPECT] {
             assert!(!valid(name, &json!({"asset_id":"logic","offset":1})));
         }
+    }
+
+    #[test]
+    fn lua_source_pages_allow_the_existing_catalog_revision_guard() {
+        let mut continuation = json!({
+            "asset_id":"logic",
+            "offset":512,
+            "expected_source_digest":"a".repeat(64),
+            "expected_asset_revision":"5",
+        });
+        assert!(valid(LUA_INSPECT, &continuation));
+        assert!(!valid(INSPECT, &continuation));
+        continuation["expected_asset_revision"] = json!("05");
+        assert!(!valid(LUA_INSPECT, &continuation));
+        assert!(!valid(
+            LUA_INSPECT,
+            &json!({"asset_id":"logic","expected_asset_revision":"5"})
+        ));
     }
 
     #[test]

@@ -51,8 +51,8 @@ and line alongside your editable request. **Remove Lua Fault** clears the
 reference while keeping your draft. **Send** shares the selected fault
 with the provider and the normal project approval still applies. If the
 source changes, Agent asks you to remove the attachment or attach a current
-fault. On Linux, you can also ask Agent to queue a correction for Lua review
-in Rot.
+fault. Ask Agent to stage the correction for review in AI Connection to see
+the proposed source change before applying it.
 
 Sending a prompt shares the asset's name, type and ID with the provider
 you chose. **Allow Once** gives the provider access to project reads and
@@ -274,13 +274,13 @@ The edit writes to the project settings file and shares **Edit → Undo**.
 
 ## Review a Lua change
 
-On Linux, ask your approved app to propose a change to a Ready Lua asset
-in the project's Assets folder. For example, ask it to make the Walk
+On Linux and Windows, ask your approved app to propose a change to a Ready
+Lua asset in the project's Assets folder. For example, ask it to make the Walk
 Controller sprint while a bound sprint button is held, or change a
 movement setting in the module shared by two rooms.
 
-For a new behavior, ask the app to create a plain Lua asset, attach it to
-the object that should run it, and propose the code for review.
+On Linux, for a new behavior, ask the app to create a plain Lua asset,
+attach it to the object that should run it, and propose the code for review.
 
 Open **AI Connection → Review Lua Change**. Compare the removed and added
 lines and check the asset path. Choose **Discard**, or stop Play and choose
@@ -290,8 +290,10 @@ proposal. Assets confirms the import before the editor reports success.
 
 Connected apps can find the module’s asset ID with `asset_inspect` and
 read its accepted source with `lua_script_source_inspect` through `rot_tools`.
+For the next source page, Windows apps send `asset_revision` from the first
+page as `expected_asset_revision` alongside the offset and source digest.
 `lua_script_source_propose` stages the diff using that inspection’s guards.
-Use `lua_script_create` with `plain` for a new behavior and
+On Linux, use `lua_script_create` with `plain` for a new behavior and
 `walk_controller` for the movement starter.
 
 ## Review a Visual Script change

@@ -299,7 +299,7 @@ impl Host {
                     return;
                 }
                 if matches!(op, "lua_script_source_inspect" | "lua_script_source_propose") {
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     if op == "lua_script_source_inspect" {
                         if !lease.is_expired() {
                             lease.respond(component.inspect_lua_source(&token, &args));
@@ -313,10 +313,10 @@ impl Host {
                             lease,
                         );
                     }
-                    #[cfg(not(target_os = "linux"))]
+                    #[cfg(not(any(target_os = "linux", windows)))]
                     lease.respond(json!({"ok":false,"error":{
                         "code":"unsupported_platform",
-                        "message":"Reviewed Lua proposals are available in the Linux editor."
+                        "message":"Reviewed Lua proposals are available in the Linux and Windows editors."
                     }}));
                     return;
                 }

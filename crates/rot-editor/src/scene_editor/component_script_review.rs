@@ -1,5 +1,4 @@
 //! Approved project source can be proposed over MCP, then published by local review.
-#[cfg(target_os = "linux")]
 use super::visual_script_source::source_page;
 use super::visual_script_source::{byte_offset, required_string};
 use super::ComponentWorkspace;
@@ -189,7 +188,6 @@ fn failure(code: &str, message: impl Into<String>) -> ReviewError {
 impl ReviewedScriptKind {
     fn review_text(self) -> Text {
         match self {
-            #[cfg(target_os = "linux")]
             Self::Lua => Text::AiReviewLuaChange,
             Self::VisualScript => Text::AiReviewVisualScriptChange,
         }
@@ -197,7 +195,6 @@ impl ReviewedScriptKind {
 
     fn apply_text(self) -> Text {
         match self {
-            #[cfg(target_os = "linux")]
             Self::Lua => Text::AiApplyLuaChange,
             Self::VisualScript => Text::AiApplyVisualScriptChange,
         }
@@ -205,7 +202,6 @@ impl ReviewedScriptKind {
 
     fn invalid_code(self) -> &'static str {
         match self {
-            #[cfg(target_os = "linux")]
             Self::Lua => "invalid_lua",
             Self::VisualScript => "invalid_visual_script",
         }
@@ -213,7 +209,6 @@ impl ReviewedScriptKind {
 
     fn check_failed_code(self) -> &'static str {
         match self {
-            #[cfg(target_os = "linux")]
             Self::Lua => "lua_check_failed",
             Self::VisualScript => "visual_script_check_failed",
         }
@@ -230,6 +225,50 @@ fn changed_source(kind: ReviewedScriptKind) -> ReviewError {
     )
 }
 
+fn lua_source_offset(
+    args: &Value,
+    accepted_digest: Option<&str>,
+    asset_revision: u64,
+) -> Result<usize, ReviewError> {
+    let expected_revision = args.get("expected_asset_revision");
+    match (args.get("offset"), args.get("expected_source_digest")) {
+        (None, None) if expected_revision.is_none() => Ok(0),
+        (Some(offset), Some(digest)) => {
+            if digest.as_str() != accepted_digest {
+                return Err(changed_source(ReviewedScriptKind::Lua));
+            }
+            if let Some(expected_revision) = expected_revision {
+                if decimal(expected_revision, "expected_asset_revision")? != asset_revision {
+                    return Err(failure(
+                        "stale_asset_revision",
+                        "Assets changed. Read the Lua source again from the first page.",
+                    ));
+                }
+            } else if cfg!(windows) {
+                return Err(failure(
+                    "invalid_arguments",
+                    "Continue with expected_asset_revision from the first Lua source page.",
+                ));
+            }
+            byte_offset(offset)
+        }
+        _ => Err(failure(
+            "invalid_arguments",
+            "Continue with offset and expected_source_digest together.",
+        )),
+    }
+}
+
+#[cfg(windows)]
+fn windows_lua_source(store: &AssetStore, info: &AssetInfo) -> Result<String, ReviewError> {
+    let digest = info
+        .hash
+        .as_deref()
+        .ok_or_else(|| changed_source(ReviewedScriptKind::Lua))?;
+    crate::platform::guarded_script_source::read_lua(store, &info.source, digest)
+        .map_err(|message| failure("source_changed", message))
+}
+
 fn runtime_path(source: &str, kind: ReviewedScriptKind) -> bool {
     source.starts_with("Assets/")
         && !source.contains('\\')
@@ -238,7 +277,6 @@ fn runtime_path(source: &str, kind: ReviewedScriptKind) -> bool {
             .split('/')
             .all(|part| !part.is_empty() && !part.starts_with('.'))
         && match kind {
-            #[cfg(target_os = "linux")]
             ReviewedScriptKind::Lua => source.ends_with(".lua"),
             ReviewedScriptKind::VisualScript => is_visual_script(source),
         }
@@ -296,7 +334,6 @@ impl ComponentWorkspace {
             .as_ref()
             .ok_or_else(|| failure("assets_unavailable", "Wait for the project assets to load."))?;
         let (unavailable, extension) = match kind {
-            #[cfg(target_os = "linux")]
             ReviewedScriptKind::Lua => ("lua_script_unavailable", ".lua"),
             ReviewedScriptKind::VisualScript => ("visual_script_unavailable", ".vscript"),
         };
@@ -340,26 +377,17 @@ impl ComponentWorkspace {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
     pub(in crate::scene_editor) fn inspect_lua_source(&self, token: &str, args: &Value) -> Value {
         let result = (|| {
             let id = required_string(args, "asset_id")?;
-            let (store, info, text) = self.project_script(id, ReviewedScriptKind::Lua)?;
-            let offset = match (args.get("offset"), args.get("expected_source_digest")) {
-                (None, None) => 0,
-                (Some(offset), Some(digest)) => {
-                    if digest.as_str() != info.hash.as_deref() {
-                        return Err(changed_source(ReviewedScriptKind::Lua));
-                    }
-                    byte_offset(offset)?
-                }
-                _ => {
-                    return Err(failure(
-                        "invalid_arguments",
-                        "Continue with offset and expected_source_digest together.",
-                    ));
-                }
-            };
+            let (store, info, _imported) = self.project_script(id, ReviewedScriptKind::Lua)?;
+            let offset = lua_source_offset(args, info.hash.as_deref(), store.revision())?;
+            #[cfg(windows)]
+            let live_source = windows_lua_source(store, info)?;
+            #[cfg(windows)]
+            let text = live_source.as_str();
+            #[cfg(target_os = "linux")]
+            let text = _imported.as_ref();
             let mut page = source_page(text, offset, None)?;
             page["asset_id"] = json!(id);
             page["source"] = json!(info.source);
@@ -395,7 +423,6 @@ impl ComponentWorkspace {
             .name("script-proposal-check".into())
             .spawn(move || {
                 let result = match kind {
-                    #[cfg(target_os = "linux")]
                     ReviewedScriptKind::Lua => rot_behavior::check_lua_syntax(&text),
                     ReviewedScriptKind::VisualScript => compile(&text)
                         .map(|_| ())
@@ -484,14 +511,17 @@ impl ComponentWorkspace {
         let before = match kind {
             #[cfg(target_os = "linux")]
             ReviewedScriptKind::Lua => Arc::clone(_imported),
+            #[cfg(windows)]
+            ReviewedScriptKind::Lua => Arc::from(windows_lua_source(store, info)?),
             ReviewedScriptKind::VisualScript => {
                 // The catalog caches generated Lua. The diff uses the authored graph.
                 #[cfg(target_os = "linux")]
                 let raw = read_project_visual_script(store.root(), &info.source)
                     .map_err(|error| failure("source_unavailable", error.to_string()))?;
                 #[cfg(windows)]
-                let raw = crate::platform::guarded_visual_script::read(store, &info.source)
-                    .map_err(|error| failure("source_unavailable", error))?;
+                let raw =
+                    crate::platform::guarded_script_source::read_visual_script(store, &info.source)
+                        .map_err(|error| failure("source_unavailable", error))?;
                 if source_digest(&raw) != digest {
                     return Err(changed_source(kind));
                 }
@@ -605,7 +635,6 @@ impl ComponentWorkspace {
                             Err(failure(
                                 pending.draft.kind.check_failed_code(),
                                 match pending.draft.kind {
-                                    #[cfg(target_os = "linux")]
                                     ReviewedScriptKind::Lua => "Lua syntax could not be checked.",
                                     ReviewedScriptKind::VisualScript => {
                                         "Visual Script could not be checked."
@@ -826,6 +855,44 @@ impl ComponentWorkspace {
         self.script_review.notice = None;
         self.script_review.publishing = Some(Publishing { kind, reply });
         Ok(())
+    }
+}
+
+#[test]
+fn lua_source_continuation_refuses_a_moved_asset_with_the_same_digest() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("Assets")).unwrap();
+    std::fs::write(root.path().join("Assets/Walk.lua"), "return {}\n").unwrap();
+    let mut store = AssetStore::open(root.path()).unwrap();
+    let before = store.import("walk", "Assets/Walk.lua").unwrap();
+    let mut continuation = json!({
+        "offset": 1,
+        "expected_source_digest": before.hash,
+        "expected_asset_revision": store.revision().to_string(),
+    });
+    assert_eq!(
+        lua_source_offset(&continuation, before.hash.as_deref(), store.revision()),
+        Ok(1)
+    );
+    let moved = store.rename("walk", "Assets/Moved.lua").unwrap();
+    assert_eq!(moved.id, before.id);
+    assert_eq!(moved.hash, before.hash);
+    assert_eq!(
+        lua_source_offset(&continuation, moved.hash.as_deref(), store.revision())
+            .unwrap_err()
+            .0,
+        "stale_asset_revision"
+    );
+    continuation
+        .as_object_mut()
+        .unwrap()
+        .remove("expected_asset_revision");
+    let without_revision =
+        lua_source_offset(&continuation, moved.hash.as_deref(), store.revision());
+    if cfg!(windows) {
+        assert_eq!(without_revision.unwrap_err().0, "invalid_arguments");
+    } else {
+        assert_eq!(without_revision, Ok(1));
     }
 }
 

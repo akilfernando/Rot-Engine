@@ -22,7 +22,8 @@ file and its accepted digest. The published operation list is capped at
 1. Share the exact Lua asset inspection and proposal route with Windows.
    Read only the ready, registered file identified by the asset ID.
    Refuse a changed path, digest or source during inspection and
-   continuation paging. Use the existing scene, catalog, digest and
+   continuation paging. Echo the existing catalog revision when paging
+   Windows Lua source. Use the existing scene, catalog, digest and
    request-lease checks. Keep proposals passive until local Apply.
 2. Reuse the Windows pinned source mechanisms for reviewed Lua
    publication. Check the local project, catalog, sidecar, source and
@@ -51,4 +52,4 @@ file and its accepted digest. The published operation list is capped at
   pass. Inspect the Windows captures and record the provider.
 
 **Not now.** New Lua asset creation on Windows, direct unreviewed Lua
-replacement, tool-schema growth, new approval controls or new providers.
+replacement, new advertised tools, approval controls or providers.
