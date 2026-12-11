@@ -3251,6 +3251,9 @@ mod tests {
         editor.adopt_animation_clips(&mut clips, &mut issues);
         assert_eq!(clips.len(), 2);
         assert_eq!(issues.len(), 1);
+        // The shared browser also lists Timeline files outside the clip map.
+        let timeline = "Assets/Gate.timeline.json";
+        clips.push(clip("timeline", timeline, b""));
         editor.asset_browser.set_clips(&clips);
         let same_id_prefab = PrefabFile::from_bytes(
             "clip-b".into(),
@@ -3271,7 +3274,16 @@ mod tests {
             .unwrap();
         assert!(broken.agent_attachment_category().is_none());
 
+        let timeline = editor
+            .asset_browser
+            .rows
+            .iter()
+            .find(|row| row.source == timeline)
+            .unwrap();
+        assert!(timeline.agent_attachment_category().is_none());
+
         let category = AssetAttachmentCategory::AnimationClip;
+        assert!(editor.agent_asset_reference("timeline", category).is_none());
         editor.asset_browser.selected = Some("clip-a".into());
         editor.asset_browser.context_action =
             Some(ContextAction::AttachToAgent(AssetAttachmentKey {
