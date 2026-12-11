@@ -61,6 +61,8 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-196](briefs/P5B-196.md) | Rendering at scale: combine static meshes | Look | in progress — Opus helper, 2026-12-10 |
 | [P5B-197](briefs/P5B-197.md) | Post-processing: motion blur from the camera | Look | in progress — Opus helper, 2026-12-10 |
+| [P5B-198](briefs/P5B-198.md) | Animation: play one character's clips on another skeleton | Play | ready |
+| [P5B-199](briefs/P5B-199.md) | Shaders: reuse a group of nodes across materials | Look | ready |
 
 ### Phase 5B — Production tools
 
