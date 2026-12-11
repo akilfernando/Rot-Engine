@@ -805,21 +805,6 @@ impl ComponentWorkspace {
             }
             tree.set_visible(tile, false);
         }
-        // Prefab Mode uses the scene's layout. Hide Agent while drawing the
-        // prefab on Windows and restore the saved scene visibility afterward.
-        #[cfg(windows)]
-        let suspended_agent = if self.windows_agent_can_run() {
-            None
-        } else {
-            tile_of(&tree, Pane::Agent).filter(|&tile| tree.is_visible(tile))
-        };
-        #[cfg(windows)]
-        if let Some(tile) = suspended_agent {
-            if self.dock_layouts.maximized_pane() == Some(Pane::Agent) {
-                self.dock_layouts.clear_maximized();
-            }
-            tree.set_visible(tile, false);
-        }
         if self.frame_debugger.active()
             && tile_of(&tree, Pane::FrameDebugger).is_none_or(|tile| !tree.is_visible(tile))
         {
@@ -909,10 +894,6 @@ impl ComponentWorkspace {
         }
         if let Some(pane_tree) = pane_tree {
             self.dock_layouts.put_tree(pane_tree);
-        }
-        #[cfg(windows)]
-        if let Some(tile) = suspended_agent {
-            tree.set_visible(tile, true);
         }
         self.dock = Some(tree);
         self.dock_borrowed = false;
@@ -1134,10 +1115,6 @@ impl ComponentWorkspace {
 
     #[cfg(any(target_os = "linux", windows))]
     pub(in crate::scene_editor) fn agent_panel_visible(&self) -> bool {
-        #[cfg(windows)]
-        if !self.windows_agent_can_run() {
-            return false;
-        }
         self.dock.as_ref().is_some_and(|tree| {
             tile_of(tree, Pane::Agent)
                 .is_some_and(|id| tree.is_visible(id) && !self.closing_tabs.contains(&id))
@@ -1146,10 +1123,6 @@ impl ComponentWorkspace {
 
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn agent_dock_displayed(&self) -> bool {
-        #[cfg(windows)]
-        if !self.windows_agent_can_run() {
-            return false;
-        }
         self.pane_drawn(Pane::Agent)
     }
 
@@ -1388,10 +1361,6 @@ impl ComponentWorkspace {
             #[cfg(any(target_os = "linux", windows))]
             (Action::ToggleAgent, Pane::Agent),
         ] {
-            #[cfg(windows)]
-            if pane == Pane::Agent && !self.windows_agent_can_run() {
-                continue;
-            }
             let mut shown = self.pane_visible(pane);
             let before = shown;
             let item = ui.checkbox(&mut shown, action.label());

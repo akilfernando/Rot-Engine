@@ -20,7 +20,7 @@ install and sign in to Codex or Claude Code in a terminal.
 
 Enable **Allow AI Apps to Connect** and start listening under
 **AI Connection**. Open **Window → Agent**. The pane names the open
-scene. On Linux, it also supports Prefab Mode and provider choice.
+scene or prefab on Linux and Windows. Linux also supports provider choice.
 If setup is still needed, use **AI Connection…** or
 **Preferences…** beside the draft. The draft stays in the dock while you
 enable access or confirm **Start Listening**.

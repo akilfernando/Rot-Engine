@@ -45,6 +45,16 @@ LUA_INSPECT = "lua_script_source_inspect"
 LUA_PROPOSE = "lua_script_source_propose"
 IMPORTED_ASSET_PROMPT = "Tell me the exact source and kind of this attached asset."
 IMPORTED_ASSET_REPLY = "AgentProbe.lua is the attached project Script asset."
+PREFAB_SOURCE = "Assets/Riverside.prefab"
+PREFAB_NAME = "Riverside"
+PREFAB_OBJECT = "roof"
+PREFAB_SCENE_PROMPT = "Confirm that Counter is open before editing the prefab."
+PREFAB_SCENE_REPLY = "Counter is open and unchanged."
+PREFAB_PENDING_PROMPT = "Read Counter again before I open the prefab."
+PREFAB_EDIT_PROMPT = "Move the prefab roof half a unit to the right."
+PREFAB_EDIT_REPLY = "The prefab roof moved half a unit in this draft."
+PREFAB_HOLD_PROMPT = "Read Riverside again while I decide what to change."
+PREFAB_HOLD_REPLY = "I found the original roof in this Riverside visit."
 STARTER_OBJECT = "ground"
 STARTER_COMPONENT = "ground-counter-starter"
 FIXTURE_DIRECTORY = "AGENT_DOCK_SMOKE_DIRECTORY"
@@ -280,16 +290,22 @@ def request_build(rot):
         return request_id
 
 
+@contextmanager
+def observe_held_provider(directory, port_file):
+    port = int((directory / port_file).read_text(encoding="utf-8"))
+    with socket.create_connection(("127.0.0.1", port), timeout=60) as observer:
+        observer.sendall(b"1")
+        yield observer
+
+
 def hold_tally_turn(rot, directory):
     with panel_client(rot) as client:
         assert panel_call(client, "scene_inspect")["scene_id"] == "button-counter-tally"
         capture_game(client)
         emit("item.completed", item={"type": "agent_message", "text": TALLY_PARTIAL})
-        port = int((directory / "tally-turn-port").read_text(encoding="utf-8"))
         # Keep the native provider and its bound adapter live until the editor
         # switches away. The smoke observes EOF from this exact provider.
-        with socket.create_connection(("127.0.0.1", port), timeout=60) as observer:
-            observer.sendall(b"1")
+        with observe_held_provider(directory, "tally-turn-port") as observer:
             observer.recv(1)
         raise AssertionError("The held Tally turn should have been retired by the editor.")
 
@@ -455,6 +471,48 @@ def inspect_imported_attachment(rot, directory, instructions, context):
         assert not after["dirty"] and after["revision"] == before["revision"]
 
 
+def exercise_prefab_turn(rot, directory, context):
+    request = context["request"]
+    if request in (PREFAB_SCENE_PROMPT, PREFAB_PENDING_PROMPT):
+        assert context["scene"] == "counter.scene.json" and "prefab" not in context
+        with panel_client(rot) as client:
+            if request == PREFAB_PENDING_PROMPT:
+                with observe_held_provider(directory, "pending-scene-port"):
+                    panel_call(client, "scene_inspect")
+                    (directory / "retired-scene-read").touch()
+                raise AssertionError("The pending Counter provider should have been retired")
+            state = panel_call(client, "scene_inspect")
+            assert state["document"] == {"kind": "scene", "scene_id": "button-counter"}
+            assert not state["dirty"]
+        return PREFAB_SCENE_REPLY
+
+    assert context["prefab"] == PREFAB_NAME and "scene" not in context
+    assert context["recent"] == [] and "asset" not in context
+    expected = json.loads((directory / "expected-prefab.json").read_text(encoding="utf-8"))
+    with panel_client(rot) as client:
+        state = panel_call(client, "scene_inspect")
+        assert state["document"] == expected["document"] and not state["dirty"]
+        roof = next(item for item in state["objects"] if item["id"] == PREFAB_OBJECT)
+        assert roof["transform"] == expected["roof_transform"]
+        if request == PREFAB_HOLD_PROMPT:
+            with observe_held_provider(directory, "running-prefab-port") as observer:
+                emit("item.completed", item={"type": "agent_message", "text": PREFAB_HOLD_REPLY})
+                if observer.recv(1):
+                    panel_call(client, "scene_inspect")
+                    (directory / "retired-prefab-read").touch()
+            raise AssertionError("The running prefab provider should have been retired")
+        assert request == PREFAB_EDIT_PROMPT
+        transform = {**roof["transform"], "translation": [
+            roof["transform"]["translation"][0] + .5, *roof["transform"]["translation"][1:],
+        ]}
+        result = panel_call(client, "scene_transform", {
+            "object_id": PREFAB_OBJECT, "transform": transform,
+            "expected_session_token": state["session_token"], "expected_revision": state["revision"],
+        })
+        assert result["transform"] == transform
+    return PREFAB_EDIT_REPLY
+
+
 def main():
     directory = Path(os.environ[FIXTURE_DIRECTORY])
     progress = directory / "progress.txt"
@@ -467,6 +525,12 @@ def main():
         instructions, context = sys.stdin.buffer.read().decode("utf-8").split("\n", 1)
         context = json.loads(context)
         request = context["request"]
+        if request in (PREFAB_SCENE_PROMPT, PREFAB_PENDING_PROMPT, PREFAB_EDIT_PROMPT, PREFAB_HOLD_PROMPT):
+            stage = "verifying the active scene or prefab and its isolated turn"
+            reply = exercise_prefab_turn(rot, directory, context)
+            emit("item.completed", item={"type": "agent_message", "text": reply})
+            emit("turn.completed")
+            return 0
         if request == IMPORTED_ASSET_PROMPT:
             stage = "reading the exact attached import through the stock adapter"
             assert context["scene"] == "counter.scene.json" and context["recent"] == []
@@ -556,10 +620,16 @@ def main():
                 assert time.monotonic() < deadline
                 time.sleep(.05)
         emit("turn.completed")
-    except (Exception, SystemExit):
-        # Never print arguments, prompts, adapter replies or turn credentials.
-        progress.write_text(f"Fixture failed during {stage}.", encoding="utf-8")
-        emit("turn.failed", error={"message": f"Fixture failed during {stage}."})
+    except (Exception, SystemExit) as error:
+        # Keep the failing assertion identifiable without printing arguments,
+        # prompts, adapter replies or turn credentials.
+        frame = error.__traceback__
+        while frame.tb_next is not None:
+            frame = frame.tb_next
+        location = f"{Path(frame.tb_frame.f_code.co_filename).name}:{frame.tb_lineno}"
+        message = f"Fixture failed during {stage} ({type(error).__name__} at {location})."
+        progress.write_text(message, encoding="utf-8")
+        emit("turn.failed", error={"message": message})
         return 1
     return 0
 

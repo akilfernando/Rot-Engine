@@ -78,10 +78,6 @@ impl Host {
             return;
         };
         let visible_and_allowed = self.editor.component.as_ref().is_some_and(|component| {
-            #[cfg(windows)]
-            if !component.windows_agent_can_run() {
-                return false;
-            }
             *generation == self.editor.generation
                 && *document_epoch == component.document_epoch
                 && component.agent_panel_visible()
@@ -109,10 +105,6 @@ impl Host {
         model: Option<String>,
     ) -> Result<(), String> {
         let component = self.editor.component.as_ref().unwrap();
-        #[cfg(windows)]
-        if !component.windows_agent_can_run() {
-            return Err("Open a scene to use the Windows Agent pane.".into());
-        }
         if !component.ai_listening_allowed() {
             return Err(Text::AiAccessDisabled.plain().into());
         }

@@ -117,23 +117,24 @@ impl Host {
                     ui.label(Text::AiConnectionKeyChanged.plain());
                 } else {
                     ui.strong(Text::AiPromptAsk.plain().replace("{app}", &app));
-                    ui.label(
-                        Text::AiPromptProject
-                            .plain()
-                            .replace("{app}", &app)
-                            .replace("{project}", &self.editor.document_label()),
-                    );
-                }
-                #[cfg(target_os = "linux")]
-                if panel {
-                    if let Some(prefab) = self
+                    let prefab = self
                         .editor
                         .component
                         .as_ref()
-                        .and_then(|component| component.agent_prefab_name())
-                    {
-                        ui.weak(crate::scene_editor::agent_panel::Document::Prefab(prefab).label());
-                    }
+                        .filter(|_| panel)
+                        .and_then(|component| component.agent_prefab_name());
+                    let scope = if let Some(prefab) = prefab {
+                        Text::AiPromptPrefab
+                            .plain()
+                            .replace("{app}", &app)
+                            .replace("{prefab}", prefab)
+                    } else {
+                        Text::AiPromptProject
+                            .plain()
+                            .replace("{app}", &app)
+                            .replace("{project}", &self.editor.document_label())
+                    };
+                    ui.label(scope);
                 }
                 if !panel && app != name {
                     ui.weak(Text::AiReportedName.plain().replace("{name}", &name));

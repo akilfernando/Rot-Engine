@@ -1293,7 +1293,6 @@ impl ComponentWorkspace {
         editor
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn agent_prefab_name(&self) -> Option<&str> {
         self.prefab_stage.as_ref().map(|stage| stage.name())
     }
@@ -1421,17 +1420,8 @@ impl ComponentWorkspace {
         self.show_pane(component_dock::Pane::Agent, true);
     }
 
-    #[cfg(windows)]
-    pub(in crate::scene_editor) fn windows_agent_can_run(&self) -> bool {
-        self.prefab_stage.is_none()
-    }
-
     #[cfg(any(target_os = "linux", windows))]
     fn agent_pane(&mut self, ui: &mut egui::Ui, env: component_dock::PaneEnv, listening: bool) {
-        #[cfg(windows)]
-        if !self.windows_agent_can_run() {
-            return;
-        }
         let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
         if ui.add_enabled_ui(enabled, |ui| self.show_handoff(ui)).inner {
             return;
@@ -1449,9 +1439,6 @@ impl ComponentWorkspace {
                 .unwrap_or(&self.session.scene().id);
             Document::Scene(scene)
         };
-        #[cfg(windows)]
-        let document = document();
-        #[cfg(target_os = "linux")]
         let document = self
             .prefab_stage
             .as_ref()
@@ -3869,10 +3856,6 @@ impl ComponentWorkspace {
             }
             #[cfg(any(target_os = "linux", windows))]
             Action::ToggleAgent => {
-                #[cfg(windows)]
-                if !self.windows_agent_can_run() {
-                    return Handled::Done;
-                }
                 self.toggle_pane(Pane::Agent);
                 return Handled::Done;
             }
@@ -5868,10 +5851,6 @@ impl ComponentWorkspace {
                             )
                 },
                 |action| {
-                    #[cfg(windows)]
-                    if action == Action::ToggleAgent && !self.windows_agent_can_run() {
-                        return false;
-                    }
                     #[cfg(any(target_os = "linux", windows))]
                     if action == Action::AttachAssetToAgent {
                         return !blocked

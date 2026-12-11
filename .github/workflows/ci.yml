@@ -201,6 +201,7 @@ jobs:
           cargo test -p rot-editor --locked windows_provider_directory
           cargo test -p rot-editor --locked agent_panel_visibility
           cargo test -p rot-editor --locked agent_panel::conversation
+          cargo test -p rot-editor --locked swapping_prefab_documents_retires_only_the_departing_panel_peer
           cargo test -p rot-editor --locked component_build::requested
           cargo test -p rot-editor --locked reset_ack_waits_for_matching_frame_and_superseding_reset_discards_old_pair
           cargo test -p rot-editor --locked console_fault_origin_requires_the_authored_runtime_scene_and_source_digest
@@ -248,6 +249,8 @@ jobs:
           python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-visual-starter" --agent-visual-starter
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-imported-asset" --agent-imported-asset
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-prefab" --agent-prefab
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "VK_DRIVER_FILES=$($icd.FullName)" >> $env:GITHUB_ENV
           "ROT_VULKAN_LOADER=$loader" >> $env:GITHUB_ENV
@@ -326,6 +329,17 @@ jobs:
           path: |
             ${{ runner.temp }}/rot-agent-imported-asset/Editor/imported-asset-*.png
             ${{ runner.temp }}/rot-agent-imported-asset/Editor/failure.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Capture Windows Prefab Mode Agent isolation
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-prefab
+          path: |
+            ${{ runner.temp }}/rot-agent-prefab/Editor/agent-prefab-*.png
+            ${{ runner.temp }}/rot-agent-prefab/Editor/failure.png
           if-no-files-found: ignore
           retention-days: 3
 
