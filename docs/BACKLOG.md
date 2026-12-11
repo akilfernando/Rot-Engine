@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-WINDOWS-LUA-STARTER](briefs/P5B-AI-WINDOWS-LUA-STARTER.md) | Create and attach a plain or Walk Controller Lua starter on Windows. | Sol in progress |
 
 ### Authoring guidance rollout
 
