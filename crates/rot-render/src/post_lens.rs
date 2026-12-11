@@ -1,5 +1,6 @@
-//! Depth of field and auto exposure, run on the resolved HDR scene colour
-//! before bloom and the composite. Both record nothing while off.
+//! Depth of field, motion blur and auto exposure, run in that order on the
+//! resolved HDR scene colour before bloom and the composite. Each records
+//! nothing while off.
 use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
 use std::time::{Duration, Instant};
@@ -37,6 +38,7 @@ pub(super) struct LensShared {
     combine_msaa: wgpu::RenderPipeline,
     exposure_layout: wgpu::BindGroupLayout,
     exposure: wgpu::ComputePipeline,
+    motion: super::post_motion::MotionShared,
 }
 
 struct DofTargets {
@@ -69,6 +71,7 @@ pub(super) struct Lens {
     dof_binds: Option<DofBinds>,
     exposure_uniform: wgpu::Buffer,
     exposure: Option<ExposureState>,
+    motion: super::post_motion::Motion,
     settle: Settle,
     /// Probes step adaptation by a fixed time instead of the wall clock.
     #[cfg(test)]
@@ -132,6 +135,11 @@ pub(super) struct LensInput<'a> {
     pub depth: &'a wgpu::TextureView,
     pub projection: Mat4,
     pub depth_of_field: Option<rot_scene::DepthOfFieldSettings>,
+    /// Motion blur with this frame's place in game time; None while off.
+    pub motion_blur: Option<(
+        rot_scene::post_effects::MotionBlurSettings,
+        super::post_motion::Frame,
+    )>,
     pub auto_exposure: Option<rot_scene::AutoExposureSettings>,
     /// Changes when what the camera sees may have changed.
     pub scene_signature: [f32; 16],
@@ -140,7 +148,7 @@ pub(super) struct LensInput<'a> {
     pub scene_changed: bool,
 }
 
-fn fullscreen(
+pub(super) fn fullscreen(
     device: &wgpu::Device,
     label: &str,
     shader: &wgpu::ShaderModule,
@@ -177,7 +185,7 @@ fn fullscreen(
     })
 }
 
-fn texture_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
+pub(super) fn texture_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE,
@@ -190,7 +198,7 @@ fn texture_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn uniform_entry(binding: u32, bytes: usize) -> wgpu::BindGroupLayoutEntry {
+pub(super) fn uniform_entry(binding: u32, bytes: usize) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE,
@@ -203,7 +211,7 @@ fn uniform_entry(binding: u32, bytes: usize) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn sampler_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+pub(super) fn sampler_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE,
@@ -356,6 +364,7 @@ impl LensShared {
             depth_msaa_layout,
             exposure_layout,
             exposure,
+            motion: super::post_motion::MotionShared::new(device),
         }
     }
 
@@ -409,6 +418,7 @@ impl Lens {
                 size_of::<ExposureUniform>() as u64,
             ),
             exposure: None,
+            motion: Default::default(),
             settle: Settle::default(),
             #[cfg(test)]
             fixed_step: None,
@@ -417,14 +427,22 @@ impl Lens {
 
     pub fn invalidate_views(&mut self) {
         self.dof_binds = None;
+        self.motion.invalidate_views();
         if let Some(exposure) = &mut self.exposure {
             exposure.bind = None;
         }
     }
 
-    /// The blurred scene colour, while depth of field runs.
+    /// The blurred scene colour, while depth of field or motion blur runs.
     pub fn color(&self) -> Option<&wgpu::TextureView> {
-        self.dof_targets.as_ref().map(|t| &t.output)
+        self.motion
+            .output()
+            .or(self.dof_targets.as_ref().map(|t| &t.output))
+    }
+
+    #[cfg(test)]
+    pub fn motion_allocated(&self) -> bool {
+        self.motion.allocated()
     }
 
     /// The adapted exposure the composite adds, 0 stops while off.
@@ -635,6 +653,34 @@ impl Lens {
             self.dof_binds = None;
             rebind = true;
         }
+        // --- Motion blur, on the image after depth of field ---
+        let dof_output = self.dof_targets.as_ref().map(|t| &t.output);
+        let motion = input
+            .motion_blur
+            .map(|(settings, frame)| super::post_motion::MotionInput {
+                size: input.size,
+                samples: input.samples,
+                color: dof_output.unwrap_or(input.color),
+                depth: input.depth,
+                projection: input.projection,
+                view_projection: Mat4::from_cols_array(&input.scene_signature),
+                settings,
+                frame,
+            });
+        if self.motion.run(
+            &shared.motion,
+            &self.sampler,
+            device,
+            queue,
+            encoder,
+            motion,
+            debugger.as_deref_mut(),
+        ) {
+            if let Some(exposure) = &mut self.exposure {
+                exposure.bind = None;
+            }
+            rebind = true;
+        }
         // --- Auto exposure ---
         let mut repaint = false;
         if let Some(settings) = input.auto_exposure.filter(|a| a.enabled) {
@@ -673,7 +719,11 @@ impl Lens {
                 rebind = true;
             }
             let exposure = self.exposure.as_mut().expect("allocated");
-            let source = self.dof_targets.as_ref().map_or(input.color, |t| &t.output);
+            let source = self
+                .motion
+                .output()
+                .or(self.dof_targets.as_ref().map(|t| &t.output))
+                .unwrap_or(input.color);
             let source_key = source as *const wgpu::TextureView as usize;
             if exposure
                 .bind

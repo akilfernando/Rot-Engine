@@ -343,6 +343,7 @@ pub(super) fn scene_packet(
     let view_post = crate::post_volumes::for_view(&draw, view);
     let post = view_post.as_ref().or(draw.post_process);
     SceneCallback {
+        motion: draw.motion_frame(navigation),
         receipt: FrameReceipt(Arc::new(FrameEvidence {
             view_key: navigation.view_key,
             view_content_epoch: navigation.view_content_epoch,

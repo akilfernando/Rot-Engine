@@ -41,6 +41,8 @@ mod matched_sdr;
 mod material_gpu;
 pub mod material_preview;
 mod mesh_lod;
+#[cfg(test)]
+mod motion_blur_probe;
 mod occlusion;
 #[cfg(test)]
 mod occlusion_probe;
@@ -52,6 +54,7 @@ mod post_extras;
 mod post_extras_probe;
 mod post_gpu;
 mod post_lens;
+mod post_motion;
 mod post_volumes;
 mod primitives;
 pub mod probe_capture;
@@ -1256,6 +1259,10 @@ pub struct NavigationOptions {
     /// Depth of Field and Auto Exposure. An editor's Scene view turns them
     /// off, as Unity's does, so the creator edits a sharp, steady image.
     pub lens_effects: bool,
+    /// Motion blur, off by default. A host turns it on for a game view
+    /// only while Play runs and is not paused, so the Scene view, previews,
+    /// render textures and a paused game stay sharp.
+    pub motion_blur: bool,
     /// Seconds for material shaders in this view, in place of the frame's
     /// Play clock. An editor sets it to animate materials while editing.
     pub shader_time: Option<f32>,
@@ -1308,6 +1315,7 @@ impl Default for NavigationOptions {
             shading_mode: ShadingMode::Lit,
             screen_color: None,
             lens_effects: true,
+            motion_blur: false,
             shader_time: None,
             show_stats: false,
             collider_overlay_available: false,
@@ -1615,6 +1623,9 @@ struct DrawScene<'a> {
     /// The Post-processing choice of the camera this view draws; None for
     /// the Scene view and for a camera that follows the scene.
     camera_post: Option<&'a rot_scene::camera_post::CameraPostProcessing>,
+    /// The camera this view draws, by a hash of its component ID; motion
+    /// blur starts again when it changes.
+    camera_key: u64,
     /// Shapes a running game's scripts drew with `host.debug`.
     debug_shapes: Option<&'a Arc<rot_scene::debug_draw::DebugShapes>>,
 }
@@ -1646,6 +1657,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             post_volumes: &[],
             camera_looks: &[],
             camera_post: None,
+            camera_key: 0,
             debug_shapes: None,
         }
     }
@@ -1709,11 +1721,26 @@ impl<'a> DrawScene<'a> {
     /// This draw as the camera with this component ID sees it: with its
     /// Post-processing choice, when that is not Scene.
     fn for_camera(self, camera: Option<&str>) -> Self {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::hash::DefaultHasher::new();
+        camera.hash(&mut hasher);
         Self {
             camera_post: camera
                 .and_then(|id| rot_scene::camera_post::look_of(self.camera_looks, id)),
+            camera_key: hasher.finish(),
             ..self
         }
+    }
+
+    /// Motion blur's place in game time for this view, while the host has
+    /// turned it on.
+    fn motion_frame(&self, navigation: &NavigationOptions) -> Option<post_motion::Frame> {
+        navigation.motion_blur.then(|| {
+            post_motion::Frame::new(
+                material_shader::view_time(navigation.shader_time, self.shader_time),
+                (self.camera_key, self.scene.id.as_str()),
+            )
+        })
     }
 
     #[cfg(test)]
@@ -3456,6 +3483,7 @@ fn render_draw_scene_to(
                 }
                 post
             }),
+            motion: draw.motion_frame(navigation),
             post_extras: post_extras::Input::new(
                 post,
                 textures,
@@ -5786,6 +5814,9 @@ struct SceneCallback {
     light_probes: light_probes::Plan,
     fog: Option<rot_scene::Fog>,
     post_process: Option<rot_scene::PostProcess>,
+    /// Where this frame is in game time and which shot it is, while the
+    /// host draws motion blur in this view.
+    motion: Option<post_motion::Frame>,
     /// The lookup table and the rest of what the effects after the
     /// tonemapper need. Empty for render textures.
     post_extras: post_extras::Input,
@@ -6065,7 +6096,11 @@ impl SceneCallback {
             && post.depth_of_field.enabled
             && post.depth_of_field.blur > 0.0
             && effective_mode == ShadingMode::Lit;
-        let depth_read = ssao_active || dof_active;
+        let motion_active = applied_hdr
+            && self.motion.is_some()
+            && post.motion_blur.strength > 0.0
+            && effective_mode == ShadingMode::Lit;
+        let depth_read = ssao_active || dof_active || motion_active;
         let bloom_intensity =
             if applied_hdr && post.bloom.enabled && effective_mode == ShadingMode::Lit {
                 post.bloom.intensity
@@ -6700,6 +6735,7 @@ impl SceneCallback {
                     p.bloom.enabled = false;
                     p.depth_of_field.enabled = false;
                     p.auto_exposure.enabled = false;
+                    p.motion_blur.strength = 0.0;
                     p
                 }),
                 _ => None,
@@ -6727,6 +6763,7 @@ impl SceneCallback {
                         || sky_bind_changed
                         || display_changed
                         || self.particles.is_some(),
+                    motion: self.motion,
                 },
                 debugger.as_mut(),
             );

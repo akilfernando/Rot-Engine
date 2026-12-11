@@ -96,6 +96,12 @@ fn window_title(options: &HostOptions, development_build: bool) -> String {
     }
 }
 
+/// Motion blur draws only while the game runs and is not paused, by the
+/// host or by its own Game UI, so a held frame is sharp.
+fn motion_blur_draws<A: Application>(runtime: &Runtime<A>) -> bool {
+    runtime.is_running() && !runtime.app().game_ui_session().is_some_and(|ui| ui.paused)
+}
+
 fn initial_navigation(
     camera: Option<rot_render::CameraState>,
     development: bool,
@@ -767,6 +773,7 @@ impl<A: Application> Host<A> {
                 // The player's quality choice, else the project's level.
                 self.navigation.quality = self.runtime.app().quality()
                     .unwrap_or_else(|| self.options.player_window.resolved_quality());
+                self.navigation.motion_blur = motion_blur_draws(&self.runtime);
                 let mut surface = {
                     let app = self.runtime.app();
                     let selected = app.selected();
@@ -1259,6 +1266,43 @@ mod tests {
             texts.iter().any(|(text, _)| text.contains("4.0 ms")),
             "Stats shows the frame time: {texts:?}"
         );
+    }
+
+    #[test]
+    fn motion_blur_draws_only_while_the_game_runs_unpaused() {
+        struct Paused(ProfiledApp, rot_scene::game_ui::UiSession);
+        impl Application for Paused {
+            fn content(&self) -> &Content {
+                self.0.content()
+            }
+            fn tick(&mut self, step: Step) -> Result<(), String> {
+                self.0.tick(step)
+            }
+            fn reset(&mut self) -> Result<(), String> {
+                self.0.reset()
+            }
+            fn game_ui_session(&self) -> Option<&rot_scene::game_ui::UiSession> {
+                Some(&self.1)
+            }
+        }
+        let mut runtime = Runtime::new(ProfiledApp::new(), Duration::from_millis(16)).unwrap();
+        assert!(!motion_blur_draws(&runtime), "stopped");
+        runtime.set_running(true);
+        assert!(motion_blur_draws(&runtime), "running");
+        runtime.set_running(false);
+        assert!(!motion_blur_draws(&runtime), "paused by the host");
+        let session = rot_scene::game_ui::UiSession {
+            paused: true,
+            ..Default::default()
+        };
+        let mut runtime = Runtime::new(
+            Paused(ProfiledApp::new(), session),
+            Duration::from_millis(16),
+        )
+        .unwrap();
+        runtime.set_running(true);
+        assert!(!motion_blur_draws(&runtime), "paused by its Game UI");
+        assert!(!initial_navigation(None, false, false).motion_blur);
     }
 
     struct ProfiledApp {

@@ -563,6 +563,36 @@ mod tests {
     }
 
     #[test]
+    fn motion_blur_blends_in_by_weight_and_its_quality_switches_halfway() {
+        let base = PostProcess::default();
+        let saved = json!({"motion_blur": {"strength": 0.8, "quality": "high"}});
+        let blur = at(volume(saved.clone()), [0.0; 3]);
+        assert_eq!(
+            serde_json::to_value(&blur.volume.overrides).unwrap(),
+            saved,
+            "saved by name"
+        );
+        blur.volume.validate("v").unwrap();
+        let at_x = |x: f64| resolve(&base, std::slice::from_ref(&blur), DVec3::new(x, 0.0, 0.0));
+        // Weight 0.25 three quarters of the way out, 0.5 halfway.
+        let edge = at_x(3.5).unwrap().motion_blur;
+        assert!((edge.strength - 0.2).abs() < 1e-6, "{edge:?}");
+        assert_eq!(edge.quality, crate::post_effects::MotionBlurQuality::Medium);
+        let middle = at_x(3.0).unwrap().motion_blur;
+        assert!((middle.strength - 0.4).abs() < 1e-6, "{middle:?}");
+        assert_eq!(middle.quality, crate::post_effects::MotionBlurQuality::High);
+        assert_eq!(at_x(0.0).unwrap().motion_blur.strength, 0.8);
+        let error = volume(json!({"motion_blur": {"strength": 2.0}}))
+            .validate("v")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("motion_blur.strength must be a number from 0 to 1"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn a_scene_without_volumes_saves_byte_for_byte_and_one_with_a_volume_round_trips() {
         use crate::component_scene::{Component, ComponentInstance, ComponentScene};
         // Example scenes the editor wrote save to the same bytes.

@@ -437,6 +437,7 @@ impl ComponentPreview {
                 .map_or(&[], |volumes| volumes.frames.as_slice()),
             camera_looks: self.camera_looks.as_deref().unwrap_or_default(),
             camera_post: None,
+            camera_key: 0,
             debug_shapes: None,
         }
     }
@@ -1621,6 +1622,7 @@ mod tests {
             post_volumes: &[],
             camera_looks: &[],
             camera_post: None,
+            camera_key: 0,
             debug_shapes: None,
         };
         let meshes = BTreeMap::new();

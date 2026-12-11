@@ -1210,6 +1210,45 @@ fn graded_look_sample_grades_the_frame_and_fades_its_colour() {
 }
 
 #[test]
+fn graded_look_turn_sample_swings_its_camera_with_motion_blur() {
+    let turn = || {
+        let mut run = play("graded-look", "turn.scene.json");
+        let blur = game(&run).draw_frame().post_process().unwrap().motion_blur;
+        assert_eq!(blur.strength, 1.0);
+        assert_eq!(
+            blur.quality,
+            rot_scene::post_effects::MotionBlurQuality::Medium
+        );
+        let mut yaws = Vec::new();
+        let mut times = Vec::new();
+        for _ in 0..ticks(4.0) {
+            run.step().unwrap();
+            let frame = game(&run).draw_frame();
+            let forward = frame.transform_camera().unwrap().forward;
+            yaws.push((-forward[0]).atan2(-forward[2]));
+            times.push(frame.shader_time());
+        }
+        (yaws, times)
+    };
+    let (yaws, times) = turn();
+    // It swings 0.6 radians each way, 1.2 radians a second through the
+    // middle: 0.02 a tick, a blur of about 26 pixels at 1080 lines.
+    let widest = yaws.iter().fold(0_f32, |most, yaw| most.max(yaw.abs()));
+    assert!((widest - 0.6).abs() < 0.01, "{widest}");
+    let fastest = yaws
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]).abs())
+        .fold(0_f32, f32::max);
+    assert!((fastest - 0.02).abs() < 0.001, "{fastest}");
+    // Motion blur reads game time, one tick a step, and the same steps
+    // turn the camera the same way.
+    assert!(times
+        .windows(2)
+        .all(|pair| ((pair[1] - pair[0]) * 60.0 - 1.0).abs() < 1.0e-3));
+    assert_eq!(turn(), (yaws, times));
+}
+
+#[test]
 fn navigation_slow_ground_sample_walks_to_the_nearer_goal_round_the_mud() {
     let walk = || {
         let mut run = play("navigation", "slow-ground.scene.json");
