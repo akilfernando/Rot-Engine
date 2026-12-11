@@ -575,6 +575,15 @@ catalog requests or retries. Scene and asset bytes and Undo History
 stayed unchanged.
 [Exact registered material readback](https://github.com/akilfernando/Rot-Engine/pull/181)
 
+When listening was stopped, the Agent composer opened AI Connection
+with the draft still editable. The creator confirmed Start Listening.
+Closing the panel with the keyboard returned to the draft before any
+provider started. A separate deliberate Send and Allow Once let docked
+Codex name Cube with one scene read. With access disabled, the composer
+opened AI Preferences. The app-scoped Linux checks covered 1280×800 and
+960×600.
+[Agent connection setup](https://github.com/akilfernando/Rot-Engine/pull/182)
+
 Antigravity CLI 1.5.26 negotiated ACP v1 over stdio in two fresh Linux
 profiles with no credentials and no network access. Creating a session
 with one declared stdio MCP server and creating one with an empty list
