@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-WINDOWS-CONSOLE-FAULT](briefs/P5B-AGENT-WINDOWS-CONSOLE-FAULT.md) | Draft in Agent from a selected Windows Console Lua fault. | Sol in progress |
 
 ### Authoring guidance rollout
 
