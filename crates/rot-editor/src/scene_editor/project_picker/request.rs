@@ -366,9 +366,9 @@ mod tests {
         assert!(picker.request.is_none());
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
-    fn disabling_ai_while_the_form_is_open_prevents_creation() {
+    fn request_disabling_ai_while_the_form_is_open_prevents_creation() {
         use serde_json::json;
         let ctx = egui::Context::default();
         let temp = tempfile::tempdir().unwrap();

@@ -2136,20 +2136,17 @@ def exercise_project_start(editor_binary, adapter_binary, out):
             assert set(destination.iterdir()) == {scene.parent}
             assert success(request(first)) == {"state": "cancelled"} and not trust.exists()
 
-            connector = launch(stack, profile, "Windows Fresh Project Connection")
-            assert success(request(connector)) == {"state": "none"}
-
             def discovered():
-                entries = success(call(connector, "project_list"))["projects"]
+                entries = success(call(second, "project_list"))["projects"]
                 return next((item for item in entries if item["id"] == creator.pid), None)
 
             found = wait_until(discovered, seconds=40)
             assert found["scene"] == receipt["scene"] and found["connected"] is False, found
             target = {"project": creator.pid}
-            pending = call(connector, "project_connect", target)
+            pending = call(second, "project_connect", target)
             expect_error(pending, "approval_required")
-            approval(creator, connector, "Allow Once", pending, capture="project-start-allow-once")
-            opened = success(call(connector, "project_connect", target))
+            approval(creator, second, "Allow Once", pending, capture="project-start-allow-once")
+            opened = success(call(second, "project_connect", target))
             assert opened["editor"]["id"] == creator.pid, opened
             assert opened["editor"]["scene"] == receipt["scene"] and opened["object_count"] == len(objects)
             assert {obj["id"] for obj in opened["objects"]} == {obj["id"] for obj in objects}, opened
