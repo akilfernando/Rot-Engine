@@ -25,12 +25,7 @@ impl AcceptedImport {
         if source.size > info.source_byte_limit() as u64 {
             return None;
         }
-        let mut bytes = Vec::new();
-        (&sidecar_file)
-            .take(MAX_PROJECT_SIDECAR_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        store.verify_ready_import_sidecar(&info.id, &bytes).ok()?;
+        verify_sidecar(store, info, &sidecar_file)?;
         Some(Self {
             info: info.clone(),
             source,
@@ -46,6 +41,7 @@ impl AcceptedImport {
         {
             return None;
         }
+        verify_sidecar(store, &self.info, &sidecar)?;
         Some(SourceVerification {
             source,
             size: self.source.size,
@@ -66,7 +62,7 @@ pub(in crate::scene_editor) struct SourceVerification {
 
 impl SourceVerification {
     /// Hash the pinned source on the turn worker, before it launches Codex.
-    pub(super) fn verify(self, cancel: &AtomicBool) -> bool {
+    pub(super) fn verify(&self, cancel: &AtomicBool) -> bool {
         let mut hash = Sha256::new();
         let mut buffer = [0; 32 * 1024];
         let mut remaining = self.size;
@@ -86,6 +82,14 @@ impl SourceVerification {
         }
         false
     }
+}
+
+fn verify_sidecar(store: &AssetStore, info: &AssetInfo, file: &File) -> Option<()> {
+    let mut bytes = Vec::new();
+    file.take(MAX_PROJECT_SIDECAR_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    store.verify_ready_import_sidecar(&info.id, &bytes).ok()
 }
 
 fn paths(store: &AssetStore, source: &str) -> Option<(PathBuf, PathBuf, PinnedDirectory)> {

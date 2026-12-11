@@ -341,11 +341,7 @@ impl AssetAttachment {
             key: AssetAttachmentKey::asset(asset.id.to_owned(), asset.kind.category()),
             kind: asset.kind,
             source: asset.source.to_owned(),
-            import: imported_attachment::AcceptedImport::capture(
-                assets,
-                asset.source,
-                asset.hash?,
-            )?,
+            import: imported_attachment::AcceptedImport::capture(assets, asset.info)?,
         })
     }
 
@@ -517,7 +513,26 @@ impl AgentPanel {
         #[cfg(target_os = "linux")]
         return self.asset_attachment.as_ref();
         #[cfg(windows)]
-        self.asset_attachment.as_ref().map(|asset| &asset.key)
+        self.attached_asset().map(|asset| &asset.key)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn attached_asset(&self) -> Option<&AssetAttachment> {
+        self.asset_attachment.as_ref()
+    }
+
+    #[cfg(windows)]
+    pub(super) fn awaiting_asset_admission(&self) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|active| !active.stopping && active.running.awaiting_asset_admission())
+    }
+
+    #[cfg(windows)]
+    pub(super) fn admit_asset(&mut self, allowed: bool) {
+        if let Some(active) = self.active.as_mut() {
+            active.running.admit_asset(allowed);
+        }
     }
 
     #[cfg(all(test, target_os = "linux"))]

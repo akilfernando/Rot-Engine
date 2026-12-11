@@ -3758,7 +3758,7 @@ mod tests {
         let (mut store, issues) = AssetStore::open_project(project.path()).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
         let id = store.infos().next().unwrap().id.clone();
-        let mut browser = AssetBrowser::default();
+        let mut browser = Browser::default();
         browser.refresh(&store, Vec::new(), &issues, &[], &[]);
         assert!(browser.agent_import(Some(&store), &id).is_some());
 

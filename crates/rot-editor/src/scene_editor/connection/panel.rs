@@ -14,6 +14,15 @@ impl Host {
             self.stop_panel_turn();
             return;
         }
+        #[cfg(windows)]
+        if component.agent_panel.awaiting_asset_admission() {
+            let allowed = component.agent_panel.attached_asset().is_some_and(|asset| {
+                component
+                    .agent_attachment_reference(&asset.key)
+                    .is_some_and(|current| asset.matches(current))
+            });
+            component.agent_panel.admit_asset(allowed);
+        }
         if let Some((finished, completed)) = component.agent_panel.poll() {
             if !completed {
                 component.clear_handoff(Some(&finished));
