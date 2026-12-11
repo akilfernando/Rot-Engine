@@ -241,6 +241,58 @@ fn inside_project() -> io::Error {
     )
 }
 
+#[cfg(test)]
+fn assert_parked_conversation_rejects_stale_save_and_forget(
+    store: &Store,
+    key: &SavedSceneKey,
+    newer_text: &SavedConversation,
+) {
+    use super::{AgentPanel, ConversationState};
+
+    let original_key = || SavedSceneKey {
+        file: key.file.clone(),
+        scene_id: key.scene_id.clone(),
+        saved_digest: key.saved_digest,
+    };
+    for exists in [false, true] {
+        if exists {
+            store.save(key, newer_text, None).unwrap();
+        }
+        let observed = store.load(key).unwrap();
+        assert_eq!(observed.stamp.is_some(), exists);
+        let mut first = AgentPanel {
+            draft: "An unsent note in the first editor".into(),
+            conversation_state: ConversationState {
+                inspected: true,
+                stamp: observed.stamp,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut sibling = first.for_sibling_scene(
+            Some(original_key()),
+            SavedSceneKey {
+                file: "sibling.scene.json".into(),
+                scene_id: "sibling".into(),
+                saved_digest: [5; 32],
+            },
+        );
+        let publication = store.save(key, newer_text, observed.stamp).unwrap();
+        let returned = sibling.for_sibling_scene(None, original_key());
+        assert_eq!(returned.draft, "An unsent note in the first editor");
+        assert!(!returned.needs_conversation_observation());
+        let stamp = returned.conversation_state.stamp;
+        assert_eq!(stamp, observed.stamp);
+        assert!(store
+            .save(key, newer_text, stamp)
+            .unwrap_err()
+            .contains("Reopen"));
+        assert!(store.forget(stamp).unwrap_err().contains("Reopen"));
+        assert_eq!(store.load(key).unwrap().stamp, Some(publication));
+        assert!(store.forget(Some(publication)).unwrap());
+    }
+}
+
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::{platform::lock_directory, *};
@@ -281,6 +333,12 @@ mod tests {
                 game_capture: None,
             }]),
         }
+    }
+
+    #[test]
+    fn parked_conversation_keeps_the_observed_publication_on_linux() {
+        let (_root, store, key) = fixture();
+        assert_parked_conversation_rejects_stale_save_and_forget(&store, &key, &snapshot());
     }
 
     #[test]

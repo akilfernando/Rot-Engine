@@ -211,6 +211,16 @@ mod tests {
     }
 
     #[test]
+    fn windows_conversation_keeps_the_observed_publication_after_a_scene_switch() {
+        let (_profile, _project, store, key) = fixture();
+        super::super::assert_parked_conversation_rejects_stale_save_and_forget(
+            &store,
+            &key,
+            &snapshot(),
+        );
+    }
+
+    #[test]
     fn windows_conversation_admits_one_first_save_and_refuses_stale_writes() {
         use std::{sync::Barrier, thread};
 
@@ -308,6 +318,19 @@ mod tests {
             assert!(!project.join("private").exists());
         }
         fs::remove_dir(alias).unwrap();
+
+        fs::create_dir(project.join("nested")).unwrap();
+        let mixed_separators = PathBuf::from(format!(
+            r"{}/nested\private\agent-conversations",
+            project.display()
+        ));
+        assert!(PrivateDir::open_outside(
+            &mixed_separators,
+            original.identity.folder_identity,
+            true,
+        )
+        .is_err());
+        assert!(!project.join("nested").join("private").exists());
     }
 
     fn junction(path: &Path, target: &Path) {

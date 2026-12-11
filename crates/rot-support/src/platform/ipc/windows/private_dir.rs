@@ -67,6 +67,7 @@ impl PrivateDir {
 
     /// Open private local storage outside the given directory identity.
     /// The identity is the volume serial and the low and high file ID words.
+    /// Accepts an absolute path on a fixed local drive with a drive letter.
     /// Existing ancestry is checked by held handles before any creation.
     pub fn open_outside(path: &Path, excluded: [u64; 3], create: bool) -> io::Result<Option<Self>> {
         let base = path
@@ -354,7 +355,9 @@ fn check_component(component: Component<'_>) -> io::Result<&OsStr> {
         return Err(invalid());
     };
     let display = part.to_string_lossy();
-    if display.ends_with(['.', ' ']) || display.contains(':') {
+    // A verbatim component can contain '/', which PathBuf::push would parse
+    // as a separator and skip a directory in the pinned ancestry walk.
+    if display.ends_with(['.', ' ']) || display.contains([':', '/']) {
         return Err(invalid());
     }
     Ok(part)
