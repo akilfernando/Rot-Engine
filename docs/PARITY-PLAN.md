@@ -78,7 +78,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Materials | 2 | 14 of 15 done, 1 partial | Decals beyond base colour, changing maps or the shader from a script, and the remaining glTF material extensions | 5B |
 | Shaders | 2 | 10 of 17 done, 6 partial | A normal output, noise and subgraphs in the graph, a preview on every node, and per-camera shader settings | 5B |
 | Lighting and shadows | 2 | 13 of 15 done, 1 partial | Baked lightmaps, probe grids and more than one bounce, area lights | 5B |
-| Post-processing | 2 | 16 of 18 done, 0 partial | Motion blur, TAA; bokeh shapes and exposure metering choices; a camera's own anti-aliasing | 5B |
+| Post-processing | 2 | 16 of 18 done, 1 partial | Object motion blur, TAA; bokeh shapes and exposure metering choices; a camera's own anti-aliasing | 5B |
 | Rendering at scale | 2 | 7 of 9 done, 1 partial | Occlusion by meshes other than large cubes, static batching (measured small gain), streaming, an attributed mixed-scene tail | 5A, 5B |
 | Scripting | 2 | 16 of 20 done, 4 partial | Handles to other scripts, per-frame callbacks, nested Inspector fields, completion checked in a language server | Future scripting work |
 | Physics | 2 | 14 of 17 done, 3 partial | Vehicle gears, an engine curve, anti-roll, drift tuning and wheel effects; getting up from a ragdoll, partial ragdolls, self-collision control | 5A, 5B |
@@ -103,7 +103,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 15 of 17 done, 2 partial | A node canvas, drag to reorder, breakpoints, more component properties; functions shared between files | 5B, 6 |
 | Localization | 2 | 13 of 14 done, 1 partial | The system language on Windows, right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 439 done, 70 partial and 15 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 439 done, 71 partial and 14 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine

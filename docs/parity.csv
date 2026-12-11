@@ -204,7 +204,7 @@ Post-processing,Add ambient occlusion,Screen Space Ambient Occlusion,Ambient Occ
 Post-processing,Smooth jagged edges with MSAA or FXAA,MSAA and FXAA,MSAA and FXAA,common,done,
 Post-processing,Use temporal anti-aliasing,TAA,TAA and TSR,common,none,
 Post-processing,Blur what is out of focus,Depth of Field,Depth of Field,common,done,No bokeh shapes or physical aperture (P5B-107)
-Post-processing,Blur fast motion,Motion Blur,Motion Blur,common,none,
+Post-processing,Blur fast motion,Motion Blur,Motion Blur,common,partial,Camera motion only: objects moving past a still camera stay sharp (P5B-197)
 Post-processing,Add distance and height fog,Fog,Exponential Height Fog,common,done,Linear and exponential with height; guide/look.md
 Post-processing,Change post-processing by area of the level,Volume,Post Process Volume,common,done,"A box or Global volume with Blend Distance, Weight and Priority; not anti-aliasing or the lookup (P5B-165)"
 Post-processing,Give one camera its own post-processing,Camera Volume Mask,Camera Post Process Settings,common,done,"Camera Post-Processing: Scene, Off or Own values; no own anti-aliasing or lookup table (P5B-188)"
