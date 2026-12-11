@@ -192,7 +192,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "visual_script_source_replace",
     #[cfg(target_os = "linux")]
     "visual_script_create",
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     "lua_script_create",
     "lua_script_source_inspect",
     "lua_script_source_propose",

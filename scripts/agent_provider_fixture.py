@@ -42,6 +42,11 @@ LUA_REPAIR_REPLY = "The Marker repair is awaiting creator review."
 LUA_REVIEW = "Review Lua Change"
 LUA_INSPECT = "lua_script_source_inspect"
 LUA_PROPOSE = "lua_script_source_propose"
+LUA_STARTER_PROMPT = "Create a plain Lua starter named CounterStarter and attach it to Ground."
+LUA_STARTER_REPLY = "CounterStarter is ready and attached to Ground."
+LUA_STARTER_SOURCE = "Assets/CounterStarter.lua"
+LUA_STARTER_OBJECT = "ground"
+LUA_STARTER_COMPONENT = "ground-counter-starter"
 FIXTURE_DIRECTORY = "AGENT_DOCK_SMOKE_DIRECTORY"
 PROJECT_DIRECTORY = "AGENT_DOCK_SMOKE_PROJECT"
 ROT_KEYS = {"ROT_MCP_LOCATOR", "ROT_MCP_PANEL_BINDING", "ROT_MCP_PANEL_TOKEN"}
@@ -334,6 +339,59 @@ def propose_lua_repair(rot, directory, instructions, context):
     return proposal_id
 
 
+def create_lua_starter(rot):
+    with panel_client(rot) as client:
+        scene = panel_call(client, "scene_inspect")
+        assert scene["scene_id"] == "button-counter" and not scene["dirty"]
+        assets = panel_call(client, "asset_inspect")
+        request = {"action": "call", "name": "lua_script_create"}
+        args = {
+            "name": "CounterStarter", "folder": "Assets", "template": "plain",
+            "expected_session_token": scene["session_token"],
+            "expected_revision": scene["revision"],
+            "expected_asset_revision": assets["asset_revision"],
+        }
+        for changes, code in (
+            ({"name": "CounterStaleStarter",
+              "expected_revision": str(int(scene["revision"]) + 1)}, "stale_revision"),
+            ({"name": "CounterStaleStarter",
+              "expected_asset_revision": str(int(assets["asset_revision"]) + 1)}, "stale_asset_revision"),
+            ({"name": "Marker"}, "asset_exists"),
+        ):
+            refused = client.call("rot_tools", {
+                **request, "arguments": {**args, **changes},
+            })["structuredContent"]
+            assert refused.get("ok") is False and "result" not in refused
+            assert refused["error"]["code"] == code
+        created = panel_call(client, "rot_tools", {**request, "arguments": args})
+        assert created["source"] == LUA_STARTER_SOURCE and created["asset_id"]
+        assert int(created["asset_revision"]) > int(assets["asset_revision"])
+        inspected = panel_call(client, "rot_tools", {
+            "action": "call", "name": LUA_INSPECT, "arguments": {"asset_id": created["asset_id"]},
+        })
+        assert all(inspected[key] == created[key]
+                   for key in ("asset_id", "source", "source_digest", "asset_revision"))
+        assert inspected["next_offset"] is None
+        assert sha256(inspected["text"].encode("utf-8")).hexdigest() == created["source_digest"]
+        assert "on_start = function" in inspected["text"] and "on_update = function" in inspected["text"]
+        assert inspected["revision"] == scene["revision"]
+        attached = panel_call(client, "scene_components_edit", {
+            "expected_session_token": inspected["session_token"],
+            "expected_revision": inspected["revision"],
+            "expected_asset_revision": inspected["asset_revision"],
+            "edits": [{
+                "operation": "add", "object_id": LUA_STARTER_OBJECT,
+                "component": {
+                    "id": LUA_STARTER_COMPONENT, "enabled": True, "type": "script", "source_kind": "asset",
+                    "binding": {"object_id": LUA_STARTER_OBJECT, "source_id": created["asset_id"],
+                                "enabled": True, "properties": {}},
+                },
+            }],
+        })
+        assert attached["changed"] and attached["dirty"]
+        return {**created, "scene_revision": scene["revision"]}
+
+
 def main():
     directory = Path(os.environ[FIXTURE_DIRECTORY])
     progress = directory / "progress.txt"
@@ -346,6 +404,14 @@ def main():
         instructions, context = sys.stdin.buffer.read().decode("utf-8").split("\n", 1)
         context = json.loads(context)
         request = context["request"]
+        if request == LUA_STARTER_PROMPT:
+            stage = "creating, inspecting and attaching a Lua starter"
+            assert context["scene"] == "counter.scene.json"
+            created = create_lua_starter(rot)
+            (directory / "lua-starter.json").write_text(json.dumps(created), encoding="utf-8")
+            emit("item.completed", item={"type": "agent_message", "text": LUA_STARTER_REPLY})
+            emit("turn.completed")
+            return 0
         if request == FAULT_PROMPT:
             stage = "checking the attached Lua fault against a native runtime read"
             inspect_fault(rot, directory, instructions, context)

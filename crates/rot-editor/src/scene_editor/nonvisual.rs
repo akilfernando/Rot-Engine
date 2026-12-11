@@ -35,6 +35,7 @@ impl Host {
         self.tick_agent_panel(ctx);
         #[cfg(any(target_os = "linux", windows))]
         if let Some(component) = &mut self.editor.component {
+            component.poll_script_create(ctx);
             component.poll_script_review(ctx, self.editor.ai_status.paused);
             component.poll_handoff(ctx);
         }
@@ -350,8 +351,10 @@ impl Host {
                     component.dispatch_asset_write(&token, op, &args, lease);
                     return;
                 }
-                #[cfg(target_os = "linux")]
-                if matches!(op, "lua_script_create" | "visual_script_create") {
+                #[cfg(any(target_os = "linux", windows))]
+                if op == "lua_script_create"
+                    || (cfg!(target_os = "linux") && op == "visual_script_create")
+                {
                     component.dispatch_script_create(&token, op, &args, lease);
                     return;
                 }
@@ -365,7 +368,12 @@ impl Host {
                 }
                 #[cfg(not(target_os = "linux"))]
                 if matches!(op, "lua_script_create" | "visual_script_create") {
-                    lease.respond(json!({"ok":false,"error":{"code":"unsupported_platform","message":"Creating a script needs the Linux editor's asset worker."}}));
+                    let message = if op == "lua_script_create" {
+                        "Lua starter creation is available in the Linux and Windows editors."
+                    } else {
+                        "Visual Script creation is available in the Linux editor."
+                    };
+                    lease.respond(json!({"ok":false,"error":{"code":"unsupported_platform","message":message}}));
                     return;
                 }
                 #[cfg(target_os = "linux")]

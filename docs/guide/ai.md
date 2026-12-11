@@ -279,8 +279,9 @@ Lua asset in the project's Assets folder. For example, ask it to make the Walk
 Controller sprint while a bound sprint button is held, or change a
 movement setting in the module shared by two rooms.
 
-On Linux, for a new behavior, ask the app to create a plain Lua asset,
-attach it to the object that should run it, and propose the code for review.
+For a new behavior, ask the app to create a plain Lua asset in Assets or
+an existing subfolder, attach it to the object that should run it, and
+propose the code for review.
 
 Open **AI Connection → Review Lua Change**. Compare the removed and added
 lines and check the asset path. Choose **Discard**, or stop Play and choose
@@ -293,7 +294,7 @@ read its accepted source with `lua_script_source_inspect` through `rot_tools`.
 For the next source page, Windows apps send `asset_revision` from the first
 page as `expected_asset_revision` alongside the offset and source digest.
 `lua_script_source_propose` stages the diff using that inspection’s guards.
-On Linux, use `lua_script_create` with `plain` for a new behavior and
+Use `lua_script_create` with `plain` for a new behavior and
 `walk_controller` for the movement starter.
 
 ## Review a Visual Script change

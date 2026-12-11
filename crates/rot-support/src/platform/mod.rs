@@ -1,6 +1,11 @@
 //! Platform-specific directories and optional local IPC primitives.
 
 pub mod dirs;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod open_files;
+#[cfg(windows)]
+pub use open_files::{delete_open_file, rename_open_file_noclobber};
 #[cfg(feature = "ipc")]
 pub mod ipc;
 pub mod locale;

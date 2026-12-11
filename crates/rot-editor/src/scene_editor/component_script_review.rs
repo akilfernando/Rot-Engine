@@ -816,12 +816,12 @@ impl ComponentWorkspace {
                 ),
             ));
         }
-        let assets_busy = self.ai_asset_write.is_some() || self.ai_visual_script_write.is_some();
+        let assets_busy = self.ai_asset_write.is_some()
+            || self.ai_visual_script_write.is_some()
+            || self.ai_script_create.is_some();
         #[cfg(target_os = "linux")]
-        let assets_busy = assets_busy
-            || self.asset_import.is_some()
-            || self.ai_script_create.is_some()
-            || self.terrain_reply.is_some();
+        let assets_busy =
+            assets_busy || self.asset_import.is_some() || self.terrain_reply.is_some();
         if self.ai_transition_pending() || self.authored_edit_pending() || assets_busy {
             return Err(failure(
                 "drafts_pending",

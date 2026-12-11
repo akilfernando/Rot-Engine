@@ -80,7 +80,9 @@ impl SceneEditor {
     pub(super) fn publication_draining(&self) -> bool {
         #[cfg(any(target_os = "linux", windows))]
         if self.component.as_ref().is_some_and(|component| {
-            component.script_review_publishing() || component.requested_build_draining()
+            component.script_review_publishing()
+                || component.script_create_publishing()
+                || component.requested_build_draining()
         }) {
             return true;
         }

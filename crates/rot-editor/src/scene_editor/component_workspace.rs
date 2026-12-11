@@ -279,7 +279,7 @@ mod handoff;
 #[path = "component_scene_list.rs"]
 mod scene_list;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_script_create.rs"]
 mod script_create;
 
@@ -633,7 +633,7 @@ pub(super) struct ComponentWorkspace {
     #[cfg(target_os = "linux")]
     terrain_reply: Option<asset_writes::TerrainReply>,
     /// A script creation waiting for the new file to import.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     ai_script_create: Option<script_create::PendingCreate>,
     /// Create > 3D Object > Terrain is writing its file: the parent the new
     /// object goes under once the mesh has imported.
@@ -1138,7 +1138,7 @@ impl ComponentWorkspace {
             ai_scene_list: None,
             #[cfg(target_os = "linux")]
             terrain_reply: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             ai_script_create: None,
             #[cfg(target_os = "linux")]
             terrain_placement: None,

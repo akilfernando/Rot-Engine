@@ -31,6 +31,10 @@ use std::sync::{
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
+mod lua_starter;
+#[cfg(windows)]
+pub(super) use lua_starter::{CreatedLuaStarter, PreparedLuaStarter};
 #[cfg(target_os = "linux")]
 mod reviewed_source_write;
 
@@ -264,6 +268,8 @@ enum Job {
     AssetWrite(Box<AssetJob>),
     VisualScriptWrite(VisualScriptWrite, SyncSender<VisualScriptResult>),
     ReviewedScriptWrite(ReviewedScriptWrite, SyncSender<ReviewedScriptWriteResult>),
+    #[cfg(windows)]
+    CreateLuaStarter(PreparedLuaStarter, SyncSender<lua_starter::Result>),
     PublishReflection {
         bytes: Vec<u8>,
         catalog: rot_assets::AssetStateIdentity,
@@ -396,6 +402,33 @@ impl ProjectAssets {
     ) -> Result<Receiver<ReviewedScriptWriteResult>, String> {
         let (result, reply) = mpsc::sync_channel(1);
         self.submit(Job::ReviewedScriptWrite(request, result))?;
+        Ok(reply)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn prepare_lua_starter(
+        &self,
+        store: &AssetStore,
+        parent: PathBuf,
+        name: String,
+        template: ScriptTemplate,
+    ) -> Result<PreparedLuaStarter, (String, String)> {
+        if !self.active.load(Ordering::Acquire) {
+            return Err((
+                "assets_unavailable".into(),
+                "The project asset worker is unavailable.".into(),
+            ));
+        }
+        lua_starter::prepare(store, &parent, &name, template)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn create_lua_starter(
+        &self,
+        prepared: PreparedLuaStarter,
+    ) -> Result<Receiver<lua_starter::Result>, String> {
+        let (result, reply) = mpsc::sync_channel(1);
+        self.submit(Job::CreateLuaStarter(prepared, result))?;
         Ok(reply)
     }
 
@@ -537,6 +570,8 @@ fn run(
         let mut asset_write = None;
         let mut visual_script_write = None;
         let mut reviewed_source_write = None;
+        #[cfg(windows)]
+        let mut lua_starter = None;
         let mut reflection_write = None;
         let mut reimport = None;
         #[cfg(target_os = "linux")]
@@ -675,6 +710,19 @@ fn run(
                 }
                 reviewed_source_write = Some((result, job, outcome));
             }
+            #[cfg(windows)]
+            Ok(Job::CreateLuaStarter(job, result)) => {
+                if !paths.is_empty() {
+                    store.reconcile_project_files(&paths, active);
+                }
+                let outcome = lua_starter::publish(&store, job, active);
+                if let Ok(published) = &outcome {
+                    let path = PathBuf::from(&published.source);
+                    paths.insert(path.clone());
+                    reimport = Some(path);
+                }
+                lua_starter = Some((result, outcome));
+            }
             Ok(Job::PublishReflection {
                 bytes,
                 catalog,
@@ -721,6 +769,8 @@ fn run(
             || reflection_write.is_some();
         #[cfg(target_os = "linux")]
         let operation_pending = operation_pending || import.is_some();
+        #[cfg(windows)]
+        let operation_pending = operation_pending || lua_starter.is_some();
         if paths.is_empty() && delivered.is_some() && warning.is_none() && !operation_pending {
             let Some(changed) = wait(&mut watcher, wake, editor_changes, _context)? else {
                 break;
@@ -917,6 +967,11 @@ fn run(
         if let Some((result, job, outcome)) = reviewed_source_write {
             let outcome = outcome.and_then(|digest| confirm_reviewed_source(&store, &job, digest));
             let _ = result.try_send(outcome);
+            _context.request_repaint();
+        }
+        #[cfg(windows)]
+        if let Some((result, outcome)) = lua_starter {
+            let _ = result.try_send(outcome.and_then(|published| published.confirm(&store)));
             _context.request_repaint();
         }
         if let Some((reply, outcome)) = reflection_write {
@@ -1476,19 +1531,19 @@ fn file_action(
     }
 }
 
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ScriptTemplate {
     Lua,
     WalkController,
+    #[cfg(target_os = "linux")]
     Visual,
 }
 
-#[cfg(target_os = "linux")]
 impl ScriptTemplate {
     pub(super) fn extension(self) -> &'static str {
         match self {
             Self::Lua | Self::WalkController => ".lua",
+            #[cfg(target_os = "linux")]
             Self::Visual => ".vscript",
         }
     }
@@ -1497,10 +1552,12 @@ impl ScriptTemplate {
         match self {
             Self::Lua => OBJECT_LUA_TEMPLATE,
             Self::WalkController => include_str!("../../assets/walk_controller.lua"),
+            #[cfg(target_os = "linux")]
             Self::Visual => VISUAL_SCRIPT_TEMPLATE,
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn imported_text(self) -> std::borrow::Cow<'static, str> {
         match self {
             Self::Lua | Self::WalkController => self.source().into(),
@@ -1511,7 +1568,6 @@ impl ScriptTemplate {
     }
 }
 
-#[cfg(target_os = "linux")]
 const OBJECT_LUA_TEMPLATE: &str = r#"-- Attach this file to an object's Script component.
 return {
     on_start = function(transform, properties, host)
@@ -1794,7 +1850,6 @@ fn create_project_text_asset(
     Ok(source)
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn script_filename(input: &str, template: ScriptTemplate) -> Result<String, String> {
     let input = input.trim();
     let extension = template.extension();
@@ -1802,6 +1857,10 @@ pub(super) fn script_filename(input: &str, template: ScriptTemplate) -> Result<S
     validate_leaf(stem)?;
     if stem.chars().any(char::is_control) || stem.len() > 120 {
         return Err("Use a name up to 120 UTF-8 bytes without control characters.".into());
+    }
+    #[cfg(windows)]
+    if !lua_starter::valid_component(stem) {
+        return Err("Enter a file name Windows supports.".into());
     }
     Ok(format!("{stem}{extension}"))
 }
@@ -2043,7 +2102,6 @@ fn project_script_command(
     Ok(command)
 }
 
-#[cfg(target_os = "linux")]
 fn validate_leaf(name: &str) -> Result<(), String> {
     if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\', '\0']) {
         return Err("Enter a valid name.".into());
