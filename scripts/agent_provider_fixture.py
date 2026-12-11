@@ -45,6 +45,10 @@ LUA_INSPECT = "lua_script_source_inspect"
 LUA_PROPOSE = "lua_script_source_propose"
 IMPORTED_ASSET_PROMPT = "Tell me the exact source and kind of this attached asset."
 IMPORTED_ASSET_REPLY = "AgentProbe.lua is the attached project Script asset."
+CONVERSATION_PROMPT = "Check which saved scene is open."
+CONVERSATION_REPLY = "Counter is open and ready."
+CONVERSATION_DRAFT = "Check Counter again and recall what we confirmed."
+CONVERSATION_FOLLOWUP = "Counter is still open, as we confirmed before."
 PREFAB_SOURCE = "Assets/Riverside.prefab"
 PREFAB_NAME = "Riverside"
 PREFAB_OBJECT = "roof"
@@ -525,6 +529,20 @@ def main():
         instructions, context = sys.stdin.buffer.read().decode("utf-8").split("\n", 1)
         context = json.loads(context)
         request = context["request"]
+        if request in (CONVERSATION_PROMPT, CONVERSATION_DRAFT):
+            stage = "checking the saved conversation and exact scene through stock MCP"
+            assert context["scene"] == "counter.scene.json"
+            expected = [] if request == CONVERSATION_PROMPT else [
+                {"request": CONVERSATION_PROMPT, "reply": CONVERSATION_REPLY},
+            ]
+            assert context["recent"] == expected and "asset" not in context
+            with panel_client(rot) as client:
+                state = panel_call(client, "scene_inspect")
+                assert state["scene_id"] == "button-counter" and not state["dirty"]
+            reply = CONVERSATION_REPLY if request == CONVERSATION_PROMPT else CONVERSATION_FOLLOWUP
+            emit("item.completed", item={"type": "agent_message", "text": reply})
+            emit("turn.completed")
+            return 0
         if request in (PREFAB_SCENE_PROMPT, PREFAB_PENDING_PROMPT, PREFAB_EDIT_PROMPT, PREFAB_HOLD_PROMPT):
             stage = "verifying the active scene or prefab and its isolated turn"
             reply = exercise_prefab_turn(rot, directory, context)

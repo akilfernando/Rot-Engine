@@ -44,7 +44,8 @@ class WindowsEditor(Editor):
             **os.environ,
             **self.extra_env,
             "EGUI_INSPECTION": f"{address[0]}:{address[1]}",
-            "ROT_EDITOR_STATE": str(self.run / "editor.json"),
+            "ROT_EDITOR_STATE": self.extra_env.get(
+                "ROT_EDITOR_STATE", str(self.run / "editor.json")),
             "ROT_RECOVERY_DIR": str(self.run / "recovery"),
         }
         self.log = (self.run / "editor.log").open("wb")
@@ -1451,21 +1452,30 @@ def exercise_agent_fault(editor, provider_directory, fixture, fault):
 
 
 def open_tally_in_agent(editor):
+    open_scene_in_agent(editor, "tally.scene.json")
+
+
+def show_scene_agent(editor, filename):
+    if agent_composer(editor) is None:
+        if any(role == "button" and label == "Agent" and bounds
+               for _, role, label, bounds, _ in editor.nodes()):
+            editor.click("Agent")
+        else:
+            open_agent(editor)
+    editor.wait_for(f"Scene · {filename}", seconds=25)
+
+
+def open_scene_in_agent(editor, filename):
     menu(editor, "File", "Open Scene")
     editor.wait_for("Project Scenes")
-    tally = wait_until(lambda: next(
-        (label for label in editor.labels() if label.startswith("tally.scene.json")), None))
-    editor.click(tally)
+    row = wait_until(lambda: next(
+        (label for label in editor.labels() if label.startswith(filename)), None))
+    editor.click(row)
     if "Project Scenes" in editor.labels():
         editor.wait_for("Open")
         editor.click("Open")
     wait_until(lambda: "Project Scenes" not in editor.labels())
-    if agent_composer(editor) is None:
-        if "Agent" in editor.labels():
-            editor.click("Agent")
-        else:
-            open_agent(editor)
-    editor.wait_for("Scene · tally.scene.json", seconds=25)
+    show_scene_agent(editor, filename)
 
 
 def seed_imported_attachment(fixture):
@@ -2184,6 +2194,121 @@ def exercise_project_start(editor_binary, adapter_binary, out):
           "fresh Allow Once, disabled preferences, and invalid editor startup.", flush=True)
 
 
+def exercise_agent_conversation_save(editor_binary, out, isolated_display):
+    sample = ROOT / "examples" / "content" / "button-counter"
+    fixture = out / "Button Counter"
+    shutil.copytree(sample, fixture, ignore=shutil.ignore_patterns(".rot-cache", ".rot"))
+
+    def authored_files():
+        generated = {".rot", ".rot-cache", ".rot-assets.json", ".rot-assets.lock"}
+        return {path.relative_to(fixture): path.read_bytes()
+                for path in fixture.rglob("*")
+                if path.is_file() and path.relative_to(fixture).parts[0] not in generated
+                and not path.name.endswith(".rot-lock")}
+
+    seeded = authored_files()
+    counter, tally = "counter.scene.json", "tally.scene.json"
+    chat_prompt = agent_fixture.CONVERSATION_PROMPT
+    chat_reply = agent_fixture.CONVERSATION_REPLY
+    draft = agent_fixture.CONVERSATION_DRAFT
+    followup = agent_fixture.CONVERSATION_FOLLOWUP
+    after_followup = "Keep this unsent note open until I close Rot."
+
+    with ExitStack() as stack:
+        provider = Path(stack.enter_context(tempfile.TemporaryDirectory(
+            prefix="rot-agent-conversation-", dir=out,
+        )))
+        env = windows_profile(stack) if os.name == "nt" else {}
+        private_state = Path(env.get("LOCALAPPDATA", provider)) / "Conversation State"
+        private_state.mkdir()
+        env.update(agent_fixture.launch_environment(provider, fixture))
+        env["ROT_EDITOR_STATE"] = str(private_state / "editor.json")
+        launches = provider / "launches.txt"
+        driver = WindowsEditor if os.name == "nt" else Editor
+
+        def launch_count():
+            return len(launches.read_text(encoding="utf-8").splitlines()) if launches.exists() else 0
+
+        @contextmanager
+        def visit(stage, filename):
+            with driver(editor_binary, out / stage, fixture / filename, env=env,
+                        in_place=True, foreground=isolated_display, lease=150) as editor:
+                try:
+                    editor.wait_for("File", 85)
+                    editor.call({"Resize": {"width": 1280, "height": 800}})
+                    show_scene_agent(editor, filename)
+                    yield editor
+                except BaseException:
+                    try:
+                        editor.shot("failure")
+                        editor.dump_labels("failure")
+                    except Exception as error:
+                        print(f"Could not capture Agent Conversation inspection: {error}", flush=True)
+                    raise
+                menu(editor, "File", "Exit")
+                if os.name == "nt":
+                    assert editor.process.wait(timeout=20) == 0
+                else:
+                    wait_until(lambda: not Path(f"/proc/{editor.pid}").exists(), seconds=20)
+
+        def submit(editor, expected_reply, count, capture):
+            assert launch_count() == count
+            editor.click("Send")
+            editor.wait_for("Allow Codex in Agent to edit this project?", seconds=25)
+            editor.wait_for("Allow Once")
+            assert "Allow Always" not in editor.labels() and expected_reply not in editor.labels()
+            assert launch_count() == count
+            time.sleep(.75)
+            editor.shot(capture)
+            editor.click("Allow Once")
+            editor.wait_for(expected_reply, seconds=25)
+            editor.wait_for("Send")
+            assert launch_count() == count + 1
+
+        def assert_empty(editor):
+            assert read_agent_draft(editor) == ""
+            assert {chat_prompt, chat_reply, draft, followup, "Remove Asset Attachment"}.isdisjoint(editor.labels())
+
+        with visit("Save", counter) as editor:
+            assert_empty(editor)
+            set_agent_draft(editor, chat_prompt)
+            submit(editor, chat_reply, 0, "conversation-first-approval")
+            set_agent_draft(editor, draft)
+            attach_asset_to_agent(editor, "Marker.lua")
+            assert read_agent_draft(editor) == draft
+            editor.wait_for("Remove Asset Attachment")
+            menu(editor, "Conversation", "Save Conversation")
+            editor.wait_for("Conversation saved on this machine.")
+            editor.shot("conversation-saved")
+
+        with visit("Reopen", counter) as editor:
+            assert launch_count() == 1
+            editor.wait_for(chat_prompt)
+            editor.wait_for(chat_reply)
+            assert read_agent_draft(editor) == draft and "Remove Asset Attachment" not in editor.labels()
+            editor.shot("conversation-restored")
+            open_scene_in_agent(editor, tally)
+            assert_empty(editor)
+            editor.shot("conversation-sibling")
+            open_scene_in_agent(editor, counter)
+            assert read_agent_draft(editor) == draft
+            submit(editor, followup, 1, "conversation-fresh-approval")
+            set_agent_draft(editor, after_followup)
+            menu(editor, "Conversation", "Forget Saved Conversation")
+            editor.wait_for("Saved conversation removed from this machine.")
+            editor.wait_for(followup)
+            assert read_agent_draft(editor) == after_followup
+            editor.shot("conversation-forgot-in-memory")
+
+        with visit("Forgotten", counter) as editor:
+            assert_empty(editor)
+            assert launch_count() == 2
+            editor.shot("conversation-reopened-empty")
+
+    assert authored_files() == seeded, "Saving and forgetting Conversation changed authored project files"
+    print("Saved Agent text and draft restored only in Counter, required fresh Allow Once, "
+          "and stayed visible after Forget until exit. Authored project bytes matched.", flush=True)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -2217,6 +2342,8 @@ def main():
                           help="attach and inspect a registered import in the native Agent dock")
     scenario.add_argument("--agent-prefab", action="store_true",
                           help="exercise native Agent across scene and prefab document changes")
+    scenario.add_argument("--agent-conversation-save", action="store_true",
+                          help="save, restore and forget a conversation across editor restarts")
     scenario.add_argument("--project-start", action="store_true",
                           help="exercise the New Project form from a stock Windows external MCP app")
     args = parser.parse_args()
@@ -2226,6 +2353,9 @@ def main():
         parser.error("latency measurement requires a private Linux compositor")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
+    if args.agent_conversation_save:
+        exercise_agent_conversation_save(args.editor, out, args.isolated_display)
+        return
     if args.project_start:
         exercise_project_start(args.editor.resolve(strict=True), args.adapter.resolve(strict=True), out)
         return
