@@ -288,6 +288,19 @@ attempt completed its tests and timed out while saving the build cache.
 [Windows Game reply](https://github.com/akilfernando/Rot-Engine/pull/197) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48757912461/artifacts/16514610142)
 
+The hosted Windows editor opened Counter using a filename case variant and
+returned through the on-disk entry. Counter got its draft, reply and Game
+image back. Tally kept its own draft. Leaving during a Tally turn retired
+its provider, and returning to Tally showed only the stopped request.
+A fresh Counter turn asked for approval. A changed saved revision opened
+with a fresh chat, and the sample files matched the originals at the end.
+Windows used SwiftShader and a private provider fixture. A signed-in Linux
+Codex turn correctly recalled Counter's label after the round trip and a
+fresh approval. Both hosted checks passed after the Windows time limit
+increased to accommodate cold builds and cache publication.
+[Windows scene conversations](https://github.com/akilfernando/Rot-Engine/pull/198) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48777406719/artifacts/16521527523)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the

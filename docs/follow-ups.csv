@@ -643,3 +643,4 @@ Post-processing,left out,No player comfort switch or graphics quality level turn
 Post-processing,not verified,"Motion blur judged by eye in a running game: the fixed per-pixel sample offset at blur edges, and judder below 60 frames a second",P5B-197,user,open
 Visual scripting,flaw,Button Counter graph dialog clips the title and Save at 1280×800 on Linux.,P5B-AI-WINDOWS-SCRIPT-WRITE,small,open
 AI workflow,not verified,Signed-in native Windows Codex turn in the Agent dock with one-time approval and Undo,P5B-AGENT-WINDOWS-DOCK,user,open
+AI workflow,left out,Windows scene chat continuity from a DOS short filename or a Unicode case-only alias.,P5B-AGENT-WINDOWS-SCENE-CONTINUITY,small,open
