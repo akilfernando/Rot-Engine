@@ -539,6 +539,8 @@ def main():
             with panel_client(rot) as client:
                 state = panel_call(client, "scene_inspect")
                 assert state["scene_id"] == "button-counter" and not state["dirty"]
+            with (directory / "conversation-reads.txt").open("a", encoding="utf-8") as reads:
+                reads.write("Counter\n")
             reply = CONVERSATION_REPLY if request == CONVERSATION_PROMPT else CONVERSATION_FOLLOWUP
             emit("item.completed", item={"type": "agent_message", "text": reply})
             emit("turn.completed")

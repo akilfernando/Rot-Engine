@@ -2224,10 +2224,11 @@ def exercise_agent_conversation_save(editor_binary, out, isolated_display):
         env.update(agent_fixture.launch_environment(provider, fixture))
         env["ROT_EDITOR_STATE"] = str(private_state / "editor.json")
         launches = provider / "launches.txt"
+        reads = provider / "conversation-reads.txt"
         driver = WindowsEditor if os.name == "nt" else Editor
 
-        def launch_count():
-            return len(launches.read_text(encoding="utf-8").splitlines()) if launches.exists() else 0
+        def line_count(path):
+            return len(path.read_text(encoding="utf-8").splitlines()) if path.exists() else 0
 
         @contextmanager
         def visit(stage, filename):
@@ -2252,18 +2253,18 @@ def exercise_agent_conversation_save(editor_binary, out, isolated_display):
                     wait_until(lambda: not Path(f"/proc/{editor.pid}").exists(), seconds=20)
 
         def submit(editor, expected_reply, count, capture):
-            assert launch_count() == count
+            assert line_count(launches) == line_count(reads) == count
             editor.click("Send")
             editor.wait_for("Allow Codex in Agent to edit this project?", seconds=25)
             editor.wait_for("Allow Once")
-            assert "Allow Always" not in editor.labels() and expected_reply not in editor.labels()
-            assert launch_count() == count
             time.sleep(.75)
+            assert "Allow Always" not in editor.labels() and expected_reply not in editor.labels()
+            assert line_count(reads) == count, "The provider read Counter before approval"
             editor.shot(capture)
             editor.click("Allow Once")
             editor.wait_for(expected_reply, seconds=25)
             editor.wait_for("Send")
-            assert launch_count() == count + 1
+            assert line_count(launches) == line_count(reads) == count + 1
 
         def assert_empty(editor):
             assert read_agent_draft(editor) == ""
@@ -2282,7 +2283,7 @@ def exercise_agent_conversation_save(editor_binary, out, isolated_display):
             editor.shot("conversation-saved")
 
         with visit("Reopen", counter) as editor:
-            assert launch_count() == 1
+            assert line_count(launches) == line_count(reads) == 1
             editor.wait_for(chat_prompt)
             editor.wait_for(chat_reply)
             assert read_agent_draft(editor) == draft and "Remove Asset Attachment" not in editor.labels()
@@ -2302,7 +2303,7 @@ def exercise_agent_conversation_save(editor_binary, out, isolated_display):
 
         with visit("Forgotten", counter) as editor:
             assert_empty(editor)
-            assert launch_count() == 2
+            assert line_count(launches) == line_count(reads) == 2
             editor.shot("conversation-reopened-empty")
 
     assert authored_files() == seeded, "Saving and forgetting Conversation changed authored project files"
