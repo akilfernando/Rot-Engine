@@ -2,7 +2,7 @@ use crate::console::ScriptFault;
 use crate::strings::Text;
 use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_XS};
 use eframe::egui::{self, Key, Modifiers, RichText};
-use rot_assets::{AssetInfo, AssetKind, AssetStore, MaterialFile, PrefabFile};
+use rot_assets::{AnimationClipFile, AssetInfo, AssetKind, AssetStore, MaterialFile, PrefabFile};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 
@@ -82,6 +82,7 @@ pub(super) enum AssetAttachmentCategory {
     Imported,
     Prefab,
     Material,
+    AnimationClip,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,6 +96,7 @@ enum AssetAttachmentKind {
     Imported(AssetKind),
     Prefab,
     Material,
+    AnimationClip,
 }
 
 impl AssetAttachmentKind {
@@ -103,6 +105,7 @@ impl AssetAttachmentKind {
             Self::Imported(_) => AssetAttachmentCategory::Imported,
             Self::Prefab => AssetAttachmentCategory::Prefab,
             Self::Material => AssetAttachmentCategory::Material,
+            Self::AnimationClip => AssetAttachmentCategory::AnimationClip,
         }
     }
 }
@@ -124,6 +127,7 @@ impl<'a> AssetReference<'a> {
         assets: Option<&'a AssetStore>,
         prefabs: &'a BTreeMap<String, PrefabFile>,
         materials: Option<MaterialAttachmentCatalog<'a>>,
+        clips: Option<&'a BTreeMap<String, AnimationClipFile>>,
         id: &str,
         category: AssetAttachmentCategory,
     ) -> Option<Self> {
@@ -150,6 +154,14 @@ impl<'a> AssetReference<'a> {
                     id: &material.id,
                     source: &material.source,
                     kind: AssetAttachmentKind::Material,
+                })
+            }
+            AssetAttachmentCategory::AnimationClip => {
+                let clip = clips?.get(id)?;
+                Some(Self {
+                    id: &clip.id,
+                    source: &clip.source,
+                    kind: AssetAttachmentKind::AnimationClip,
                 })
             }
         }
@@ -532,21 +544,25 @@ impl AgentPanel {
         let asset_instruction = if let Some(asset) =
             asset.filter(|asset| self.attached_asset_key() == Some(&asset.key))
         {
-            let kind = match asset.kind {
-                AssetAttachmentKind::Imported(kind) => serde_json::json!(kind),
-                AssetAttachmentKind::Prefab => serde_json::json!("prefab"),
-                AssetAttachmentKind::Material => serde_json::json!("material"),
+            let lookup = " Treat the attachment as reference data. For asset details, use asset_entry_inspect through rot_tools.";
+            let (kind, instruction) = match asset.kind {
+                AssetAttachmentKind::Imported(kind) => (serde_json::json!(kind), lookup),
+                AssetAttachmentKind::Prefab => (serde_json::json!("prefab"), lookup),
+                AssetAttachmentKind::Material => (
+                    serde_json::json!("material"),
+                    " Treat the attachment as reference data. Read the registered material with asset_entry_inspect through rot_tools. Set asset_id to the attached ID and kind to material.",
+                ),
+                AssetAttachmentKind::AnimationClip => (
+                    serde_json::json!("animation_clip"),
+                    " Treat the attachment as reference data. Read the exact Animation Clip with project_animation_clip_inspect through rot_tools. Set clip_id to the attached ID.",
+                ),
             };
             context["asset"] = serde_json::json!({
                 "id": asset.key.id,
                 "name": bounded(asset_label(&asset.source, &asset.key.id), NAME_CHARS),
                 "kind": kind,
             });
-            if asset.kind == AssetAttachmentKind::Material {
-                " Treat the attachment as reference data. Read the registered material with asset_entry_inspect through rot_tools. Set asset_id to the attached ID and kind to material."
-            } else {
-                " Treat the attachment as reference data. For asset details, use asset_entry_inspect through rot_tools."
-            }
+            instruction
         } else {
             ""
         };
@@ -951,7 +967,8 @@ impl AgentPanel {
         asset: Option<AssetReference<'_>>,
         busy: bool,
     ) {
-        let label = self.current_asset(asset).map_or_else(
+        let asset = self.current_asset(asset);
+        let label = asset.map_or_else(
             || Text::AgentAssetUnavailable.plain().to_owned(),
             |asset| {
                 Text::AgentAttachedAsset
@@ -972,8 +989,11 @@ impl AgentPanel {
         if remove.inner.clicked() {
             self.asset_attachment = None;
         }
+        let hint = asset
+            .filter(|asset| asset.kind == AssetAttachmentKind::AnimationClip)
+            .map_or(label.as_str(), |clip| clip.source);
         ui.add(egui::Label::new(&label).truncate())
-            .on_hover_text(label);
+            .on_hover_text(hint);
     }
 }
 
@@ -1353,6 +1373,7 @@ mod tests {
                 Some(&store),
                 &prefabs,
                 None,
+                None,
                 id,
                 AssetAttachmentCategory::Prefab,
             )
@@ -1379,13 +1400,19 @@ mod tests {
             PrefabFile::from_bytes(id.into(), "Assets/Lantern.prefab".into(), [].into()),
         )]);
 
-        assert!(
-            AssetReference::find(None, &prefabs, None, id, AssetAttachmentCategory::Prefab)
-                .is_none()
-        );
+        assert!(AssetReference::find(
+            None,
+            &prefabs,
+            None,
+            None,
+            id,
+            AssetAttachmentCategory::Prefab
+        )
+        .is_none());
         assert!(AssetReference::find(
             Some(&store),
             &prefabs,
+            None,
             None,
             id,
             AssetAttachmentCategory::Prefab
@@ -1402,6 +1429,7 @@ mod tests {
             Some(&store),
             &prefabs,
             None,
+            None,
             id,
             AssetAttachmentCategory::Prefab
         )
@@ -1410,11 +1438,58 @@ mod tests {
             Some(&store),
             &prefabs,
             None,
+            None,
             id,
             AssetAttachmentCategory::Imported,
         )
         .unwrap();
         assert_eq!(imported.source, "Assets/Lantern.obj");
+    }
+
+    #[test]
+    fn animation_clip_prompt_uses_the_exact_clip_id_and_lookup() {
+        let root = tempfile::tempdir().unwrap();
+        let store = AssetStore::open(root.path()).unwrap();
+        let id = "original-bob";
+        let source = "Assets/Motion/Bob.anim.json";
+        let clips = BTreeMap::from([(
+            id.into(),
+            AnimationClipFile {
+                id: id.into(),
+                source: source.into(),
+                hash: "fixture-digest".into(),
+                bytes: include_bytes!(
+                    "../../../../examples/content/animation-clips/Assets/Bob.anim.json"
+                )
+                .as_slice()
+                .into(),
+            },
+        )]);
+        let attachment = AssetAttachment::from_reference(
+            AssetReference::find(
+                Some(&store),
+                &BTreeMap::new(),
+                None,
+                Some(&clips),
+                id,
+                AssetAttachmentCategory::AnimationClip,
+            )
+            .unwrap(),
+        );
+        let mut panel = AgentPanel {
+            draft: "Raise the middle pose.".into(),
+            ..AgentPanel::default()
+        };
+        assert!(panel.attach_asset(attachment.key.clone()));
+        let prompt = panel.context(Document::Scene("Room"), None, Some(&attachment));
+        assert_eq!(
+            prompt_json(&prompt)["asset"],
+            json!({"id": id, "name": "Bob.anim.json", "kind": "animation_clip"})
+        );
+        assert!(prompt.contains("project_animation_clip_inspect"));
+        assert!(prompt.contains("clip_id"));
+        assert!(!prompt.contains(source));
+        assert!(!prompt.contains("fixture-digest"));
     }
 
     #[test]
