@@ -710,6 +710,15 @@ steps. The Linux trials used app-scoped input. An external offer also
 worked by keyboard and expired after target deletion or disconnection.
 [Take over an object edit](https://github.com/akilfernando/Rot-Engine/pull/133)
 
+In Canopy Crossing, two approved adapters offered the registered
+`Assets/Scripts/progress.lua` and an unselected coin in AI Connection.
+Selection held until the creator chose **Show in Assets** or
+**Show in Hierarchy**. An originating disconnect withdrew its offer. A sibling
+disconnect left the other app's offer available. The scene revision
+and saved files stayed intact. The smoke used app-scoped input on
+hosted Windows with SwiftShader and on an isolated Linux display.
+[Windows handoff](https://github.com/akilfernando/Rot-Engine/pull/188)
+
 In Lift and Door, docked Codex saved a Sun ramp from 0.2 to 1.0 over two
 seconds. The title fade and the Sun's saved 0.85 Inspector value remained
 intact. The Game frame at tick 61 matched the image in the reply and its

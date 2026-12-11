@@ -35,8 +35,8 @@ stopped or paused Game and Canvas menus. Agent can show those captures.
 On Linux, apps can create Lua starters and propose Lua or Visual Script
 changes for review in AI Connection.
 Approved apps list saved scenes and Build order and read asset, prefab or material IDs.
-On Linux, apps offer object or asset reveal, open New Project in the Hub,
-and check or request Build. Creators confirm projects and choose folders.
+Apps offer exact reveals in AI Connection on Linux and Windows.
+On Linux, apps check or request Build and open New Project for creator review.
 Use Help → Authoring Guides or `rot_tools` for movement, framing and
 [lighting](guide/harbor-bell-lighting.md). Search commands in `rot_tools`.
 Describe components, [Lua](LUA-API.md) headings or one component edit.
