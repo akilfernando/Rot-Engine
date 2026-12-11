@@ -56,7 +56,13 @@ pub struct ModelInfo {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
     /// Named node-transform clips. Present only in catalog version 7.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    /// Retargeted copies sit beside the model's own clips in memory and are
+    /// never written: they are baked again from their sources on open.
+    #[serde(
+        default,
+        skip_serializing_if = "no_own_clips",
+        serialize_with = "serialize_own_clips"
+    )]
     pub clips: BTreeMap<String, ModelClip>,
     /// Resolved skeletal skin bindings referenced by `ModelNode::skin`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -69,6 +75,27 @@ pub struct ModelInfo {
     /// sidecar. Not written when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lods: Vec<crate::LodRatio>,
+    /// The models whose clips this model takes copies of, from the
+    /// sidecar. Not written when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retarget_from: Vec<String>,
+    /// Edited humanoid bones over the automatic map, from the sidecar.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub humanoid: crate::humanoid::HumanoidMap,
+    /// Why a listed source gave no copies. In memory only, like the copies.
+    #[serde(skip)]
+    pub retarget_problems: Vec<String>,
+}
+
+fn no_own_clips(clips: &BTreeMap<String, ModelClip>) -> bool {
+    clips.values().all(|clip| clip.from.is_some())
+}
+
+fn serialize_own_clips<S: serde::Serializer>(
+    clips: &BTreeMap<String, ModelClip>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_map(clips.iter().filter(|(_, clip)| clip.from.is_none()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -97,9 +124,31 @@ pub struct ModelClip {
     pub duration: f32,
     /// Sorted, unique animated node properties. Structural for Refresh.
     pub targets: Vec<ClipTarget>,
+    /// For a retargeted copy, the model it was baked from. Copies live in
+    /// memory only.
+    #[serde(skip)]
+    pub from: Option<String>,
 }
 
 impl ModelInfo {
+    /// The model's own clips, without retargeted copies.
+    pub fn own_clips(&self) -> impl Iterator<Item = (&String, &ModelClip)> {
+        self.clips.iter().filter(|(_, clip)| clip.from.is_none())
+    }
+
+    /// This entry as the catalog stores it: without retargeted copies or
+    /// their problems.
+    pub fn without_copies(&self) -> std::borrow::Cow<'_, Self> {
+        if self.clips.values().all(|clip| clip.from.is_none()) && self.retarget_problems.is_empty()
+        {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let mut own = self.clone();
+        own.clips.retain(|_, clip| clip.from.is_none());
+        own.retarget_problems.clear();
+        std::borrow::Cow::Owned(own)
+    }
+
     /// Whether the import predates support for vertex colors.
     /// Whether the import predates Unlit materials and left a declared
     /// `KHR_materials_unlit` in its ignored-extension summary.
@@ -129,12 +178,12 @@ impl ModelInfo {
     }
 
     /// Refresh may change key times and values, never what a clip animates.
+    /// Retargeted copies follow their sources and are not compared.
     pub(super) fn same_clip_structure(&self, other: &Self) -> bool {
-        self.clips.len() == other.clips.len()
+        self.own_clips().count() == other.own_clips().count()
             && self
-                .clips
-                .iter()
-                .zip(&other.clips)
+                .own_clips()
+                .zip(other.own_clips())
                 .all(|(a, b)| a.0 == b.0 && a.1.id == b.1.id && a.1.targets == b.1.targets)
     }
 }
@@ -400,25 +449,41 @@ pub(super) struct DecodedModel {
 }
 
 #[derive(Serialize)]
-struct ClipPayload<'a> {
-    format: &'static str,
-    version: u32,
-    duration: f32,
-    tracks: &'a [ClipTrack],
+pub(crate) struct ClipPayload<'a> {
+    pub(crate) format: &'static str,
+    pub(crate) version: u32,
+    pub(crate) duration: f32,
+    pub(crate) tracks: &'a [ClipTrack],
 }
 
-#[derive(Serialize)]
-struct ClipTrack {
-    node: String,
-    property: ClipProperty,
-    interpolation: &'static str,
-    times: Vec<f32>,
+/// A `rot-clip` payload read back, as retargeting reads its source.
+#[derive(Deserialize)]
+pub(crate) struct ClipFile {
+    pub(crate) format: String,
+    pub(crate) version: u32,
+    pub(crate) duration: f32,
+    pub(crate) tracks: Vec<ClipTrack>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Interpolation {
+    Linear,
+    Step,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct ClipTrack {
+    pub(crate) node: String,
+    pub(crate) property: ClipProperty,
+    pub(crate) interpolation: Interpolation,
+    pub(crate) times: Vec<f32>,
     /// Three components for translation and scale; a unit XYZW quaternion for rotation.
-    values: Vec<Vec<f32>>,
+    pub(crate) values: Vec<Vec<f32>>,
 }
 
 impl ClipTrack {
-    fn sample(&self, time: f32) -> Vec<f64> {
+    pub(crate) fn sample(&self, time: f32) -> Vec<f64> {
         let value = |i: usize| {
             self.values[i]
                 .iter()
@@ -434,7 +499,7 @@ impl ClipTrack {
         }
         let next = self.times.partition_point(|key| *key <= time);
         let (a, b) = (value(next - 1), value(next));
-        if self.interpolation == "step" {
+        if self.interpolation == Interpolation::Step {
             return a;
         }
         let (t0, t1) = (self.times[next - 1], self.times[next]);
@@ -2847,6 +2912,56 @@ impl Decoder<'_> {
     }
 }
 
+/// Every key time must leave the whole hierarchy placeable, using the same
+/// storage precision and composition as static placement.
+pub(crate) fn validate_clip_poses(
+    nodes: &BTreeMap<String, ModelNode>,
+    clip: &str,
+    tracks: &[ClipTrack],
+) -> Result<(), AssetError> {
+    let mut times: Vec<f32> = tracks
+        .iter()
+        .flat_map(|track| track.times.iter().copied())
+        .collect();
+    times.sort_by(f32::total_cmp);
+    times.dedup();
+    for time in times {
+        let mut locals = nodes.clone();
+        for track in tracks {
+            let value = track.sample(time);
+            let node = locals.get_mut(&track.node).expect("validated track node");
+            match track.property {
+                ClipProperty::Translation => {
+                    node.translation = [value[0] as f32, value[1] as f32, value[2] as f32];
+                }
+                ClipProperty::Scale => {
+                    node.scale = [value[0] as f32, value[1] as f32, value[2] as f32];
+                }
+                ClipProperty::Rotation => {
+                    let (z, y, x) = DQuat::from_slice(&value)
+                        .normalize()
+                        .to_euler(EulerRot::ZYX);
+                    node.rotation = [x as f32, y as f32, z as f32];
+                }
+            }
+        }
+        for path in locals.keys() {
+            let mut world = PlacementPose::from_local(&locals[path]);
+            let mut parent = locals[path].parent.as_deref();
+            while let Some(id) = parent {
+                world = PlacementPose::from_local(&locals[id]).compose(world);
+                parent = locals[id].parent.as_deref();
+            }
+            world.validate_world().map_err(|e| {
+                error(format!(
+                    "GLB animation {clip:?} node {path:?} at {time} s: {e}"
+                ))
+            })?;
+        }
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct ClipFallbacks {
     missing_target: bool,
@@ -2897,9 +3012,9 @@ impl Decoder<'_> {
             _ => return Err(fail("unknown sampler interpolation")),
         };
         let interpolation = if sampler.interpolation.as_deref() == Some("STEP") {
-            "step"
+            Interpolation::Step
         } else {
-            "linear"
+            Interpolation::Linear
         };
         let times: Vec<f32> = self
             .rows(sampler.input, "SCALAR", 1, 5126, MAX_VERTICES)?
@@ -2967,52 +3082,6 @@ impl Decoder<'_> {
             times,
             values,
         }))
-    }
-
-    /// Every key time must leave the whole hierarchy placeable, using the same
-    /// storage precision and composition as static placement.
-    fn validate_clip_poses(&self, clip: &str, tracks: &[ClipTrack]) -> Result<(), AssetError> {
-        let mut times: Vec<f32> = tracks
-            .iter()
-            .flat_map(|track| track.times.iter().copied())
-            .collect();
-        times.sort_by(f32::total_cmp);
-        times.dedup();
-        for time in times {
-            let mut locals = self.model.info.nodes.clone();
-            for track in tracks {
-                let value = track.sample(time);
-                let node = locals.get_mut(&track.node).expect("validated track node");
-                match track.property {
-                    ClipProperty::Translation => {
-                        node.translation = [value[0] as f32, value[1] as f32, value[2] as f32];
-                    }
-                    ClipProperty::Scale => {
-                        node.scale = [value[0] as f32, value[1] as f32, value[2] as f32];
-                    }
-                    ClipProperty::Rotation => {
-                        let (z, y, x) = DQuat::from_slice(&value)
-                            .normalize()
-                            .to_euler(EulerRot::ZYX);
-                        node.rotation = [x as f32, y as f32, z as f32];
-                    }
-                }
-            }
-            for path in locals.keys() {
-                let mut world = PlacementPose::from_local(&locals[path]);
-                let mut parent = locals[path].parent.as_deref();
-                while let Some(id) = parent {
-                    world = PlacementPose::from_local(&locals[id]).compose(world);
-                    parent = locals[id].parent.as_deref();
-                }
-                world.validate_world().map_err(|e| {
-                    error(format!(
-                        "GLB animation {clip:?} node {path:?} at {time} s: {e}"
-                    ))
-                })?;
-            }
-        }
-        Ok(())
     }
 
     fn animations(&mut self) -> Result<(), AssetError> {
@@ -3125,7 +3194,7 @@ impl Decoder<'_> {
                     "GLB animation {name:?} exceeds {MAX_CLIP_KEYS} total keys"
                 )));
             }
-            self.validate_clip_poses(&name, &tracks)?;
+            validate_clip_poses(&self.model.info.nodes, &name, &tracks)?;
             let bytes = serde_json::to_vec(&ClipPayload {
                 format: "rot-clip",
                 version: 1,
@@ -3150,6 +3219,7 @@ impl Decoder<'_> {
                             property: track.property,
                         })
                         .collect(),
+                    from: None,
                 },
             );
             self.model.clips.insert(id, bytes);
@@ -3452,6 +3522,9 @@ pub(super) fn decode_accepted(
                 skins: Vec::new(),
                 import_scale: None,
                 lods: Vec::new(),
+                retarget_from: Vec::new(),
+                humanoid: BTreeMap::new(),
+                retarget_problems: Vec::new(),
             },
             resources: BTreeMap::new(),
             clips: BTreeMap::new(),

@@ -389,7 +389,11 @@ pub(super) fn decode_generation_cached(
     let mut decoded = decoded;
     apply_import_scale(&mut decoded, info.import_scale)?;
     crate::glb_lod::apply_lods(&mut decoded, &info.lods, cache)?;
-    if &decoded.info != info {
+    // Retargeted copies are baked from other models once every model is
+    // restored; the generation holds only the model's own clips.
+    decoded.info.retarget_from.clone_from(&info.retarget_from);
+    decoded.info.humanoid.clone_from(&info.humanoid);
+    if decoded.info != *info.without_copies() {
         return Err(error(format!(
             "model {:?} accepted GLB structure does not match its catalog",
             info.id
@@ -500,6 +504,7 @@ impl Registry {
                     return Err(error("duplicate static model resource ID"));
                 }
             }
+            crate::glb_retarget::validate_retarget_from(id, &model.retarget_from)?;
             if model.clips.len() > glb::MAX_MODEL_CLIPS {
                 return Err(error(format!(
                     "static model exceeds {} animation clips",
@@ -675,6 +680,10 @@ impl AssetStore {
             &self.sidecar_lods(id, source)?,
             Some(&crate::cook_cache::CookCache(&self.root)),
         )?;
+        (decoded.info.retarget_from, decoded.info.humanoid) = self.sidecar_retarget(id, source)?;
+        let copies =
+            crate::glb_retarget::bake_copies(&mut decoded.info, &self.registry.models, &self.clips);
+        decoded.clips.extend(copies);
         if let Some(prior) = prior {
             // A new Import Scale moves every node by the same ratio.
             let ratio = ImportScale::factor(decoded.info.import_scale)
@@ -763,6 +772,19 @@ impl AssetStore {
                     .collect()
             })
             .unwrap_or_default();
+        // So are clip payloads, such as copies from a source no longer listed.
+        let dropped_clips: Vec<String> = self
+            .registry
+            .models
+            .get(&info.id)
+            .map(|old| {
+                old.clips
+                    .values()
+                    .filter(|clip| !decoded.clips.contains_key(&clip.id))
+                    .map(|clip| clip.id.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
         if digest(&read_candidate(&self.root, &info.source)?) != info.hash {
             return Err(error(
                 "GLB source changed during preparation; inspect and retry explicitly",
@@ -830,7 +852,14 @@ impl AssetStore {
             self.meshes.remove(&id);
             self.textures.remove(&id);
         }
-        Ok(self.install_model(decoded))
+        for id in dropped_clips {
+            self.clips.remove(&id);
+        }
+        let id = decoded.info.id.clone();
+        let info = self.install_model(decoded);
+        // Models that take this one's clips get fresh copies.
+        self.rebake_copies(|model| model.retarget_from.contains(&id));
+        Ok(info)
     }
 
     pub(super) fn restore_models(&mut self) -> Result<(), AssetError> {
@@ -839,7 +868,37 @@ impl AssetStore {
             self.check_model_budget(&decoded)?;
             self.install_model(decoded);
         }
+        // Copies read other models, so they follow once all are restored.
+        self.rebake_copies(|_| true);
         Ok(())
+    }
+
+    /// Bake again, in memory, the retargeted copies of the models `which`
+    /// picks. A source that is missing or does not map leaves its target
+    /// without copies and says why in `retarget_problems`.
+    fn rebake_copies(&mut self, which: impl Fn(&ModelInfo) -> bool) {
+        let targets: Vec<String> = self
+            .registry
+            .models
+            .values()
+            .filter(|model| {
+                (!model.retarget_from.is_empty() || !model.retarget_problems.is_empty())
+                    && which(model)
+            })
+            .map(|model| model.id.clone())
+            .collect();
+        for id in targets {
+            let mut info = self.registry.models[&id].clone();
+            for clip in info.clips.values().filter(|clip| clip.from.is_some()) {
+                self.clips.remove(&clip.id);
+            }
+            let baked =
+                crate::glb_retarget::bake_copies(&mut info, &self.registry.models, &self.clips);
+            for (clip, bytes) in baked {
+                self.clips.insert(clip, Arc::new(bytes));
+            }
+            self.registry.models.insert(id, info);
+        }
     }
 
     fn install_model(&mut self, model: DecodedModel) -> ModelInfo {

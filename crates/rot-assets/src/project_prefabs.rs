@@ -115,6 +115,8 @@ fn metadata(id: String) -> Metadata {
         texture_compression: Default::default(),
         import_scale: None,
         lods: Vec::new(),
+        retarget_from: Vec::new(),
+        humanoid: BTreeMap::new(),
     }
 }
 

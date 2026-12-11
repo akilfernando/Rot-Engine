@@ -44,6 +44,9 @@ pub fn validate_surface_shader_size(source: &str) -> Result<(), SceneError> {
 
 mod imported;
 pub use imported::ImportedPlacement;
+/// The standard humanoid bones, shared by clip retargeting and Create
+/// Ragdoll. It lives in rot-assets because model import bakes the copies.
+pub use rot_assets::humanoid;
 mod draw_frame;
 pub use draw_frame::{
     chase_sample, draw_matrix, raise_camera_priorities, ActiveCamera, CameraBlend,

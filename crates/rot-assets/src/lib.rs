@@ -33,9 +33,18 @@ mod glb_catalog;
 mod glb_lod;
 #[cfg(test)]
 mod glb_lod_tests;
+mod glb_retarget;
+#[cfg(test)]
+mod glb_retarget_tests;
+pub use glb_retarget::{retarget_clip, RetargetedClip};
+pub mod humanoid;
+#[cfg(test)]
+mod humanoid_tests;
 mod mutations;
 mod probe_panorama;
 mod project_files;
+#[cfg(test)]
+mod retarget_import_tests;
 pub mod simplify;
 #[cfg(test)]
 mod simplify_tests;
@@ -2672,10 +2681,11 @@ fn validate_registry(registry: &Registry) -> Result<(), AssetError> {
         .assets
         .values()
         .any(|record| record.kind == AssetKind::Sound);
+    // Retargeted copies are never written, so they do not count.
     let has_clips = registry
         .models
         .values()
-        .any(|model| !model.clips.is_empty());
+        .any(|model| model.own_clips().next().is_some());
     if (registry.version == 7) != has_clips {
         return Err(error(
             "asset catalog version 7 requires model animation clips",
