@@ -28,8 +28,8 @@ Agent can include up to 16 visible, enabled objects from a group and
 shows when the selection exceeds that limit.
 
 To give Agent an exact project asset, right-click a registered mesh,
-texture, sound, script, prefab, material or material instance in Assets
-and choose **Attach to Agent**. Material instances must have a ready parent.
+texture, sound, script, prefab, material, material instance or Animation
+Clip in Assets and choose **Attach to Agent**. Material instances must have a ready parent.
 You can also select it and use **Assets → Attach to Agent** or the
 command palette. To include a Hierarchy object as well, select it
 and enable **Attach selection**.

@@ -210,6 +210,11 @@ impl AssetRow {
             && !self.broken_instance
         {
             Some(AssetAttachmentCategory::Material)
+        } else if self.registered
+            && self.kind == ANIMATION_CLIP_KIND
+            && self.status == AssetStatus::Ready
+        {
+            Some(AssetAttachmentCategory::AnimationClip)
         } else {
             None
         }
@@ -341,7 +346,7 @@ pub(in crate::scene_editor) struct Browser {
     move_folders: Vec<PathBuf>,
     rows: Vec<AssetRow>,
     by_id: HashMap<String, usize>,
-    /// ID-only selection cannot distinguish a prefab or material from another row with that ID.
+    /// ID-only selection cannot distinguish shared IDs across attachment categories.
     #[cfg(target_os = "linux")]
     ambiguous_agent_assets: BTreeSet<String>,
     model_mesh_labels: HashMap<String, String>,
@@ -1230,7 +1235,8 @@ impl Browser {
             #[cfg(target_os = "linux")]
             if _previous.is_some_and(|previous| {
                 [row, &self.rows[previous]].into_iter().any(|candidate| {
-                    candidate.registered && matches!(candidate.kind, "Prefab" | "Material")
+                    candidate.registered
+                        && matches!(candidate.kind, "Prefab" | "Material" | ANIMATION_CLIP_KIND)
                 })
             }) {
                 self.ambiguous_agent_assets.insert(row.id.clone());
@@ -2289,6 +2295,7 @@ impl ComponentWorkspace {
                 files: &self.material_files,
                 resolved: &self.material_resolved,
             }),
+            Some(&self.animation_clip_files),
             id,
             category,
         )
@@ -3208,6 +3215,101 @@ mod tests {
         editor.asset_browser.selected = Some("shared".into());
         assert!(editor.asset_browser.selected_agent_asset().is_none());
         assert!(!editor.can_attach_selected_asset_to_agent());
+        assert_eq!(editor.session.scene(), &scene);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn agent_animation_clip_attachment_uses_the_clicked_kind_and_ready_clip() {
+        use crate::scene_editor::agent_panel::AssetAttachment;
+        use crate::workspace::Action;
+        use rot_scene::component_scene::{ComponentScene, ComponentSession};
+        use rot_scene::{Scene, Session};
+
+        let root = tempfile::tempdir().unwrap();
+        let store = rot_assets::AssetStore::open(root.path()).unwrap();
+        let path = root.path().join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let valid =
+            include_bytes!("../../../../examples/content/animation-clips/Assets/Bob.anim.json");
+        let clip = |id: &str, source: &str, bytes: &[u8]| rot_assets::AnimationClipFile {
+            id: id.into(),
+            source: source.into(),
+            hash: "fixture-digest".into(),
+            bytes: bytes.into(),
+        };
+        let invalid = "Assets/Broken.anim.json";
+        let mut clips = vec![
+            clip("clip-a", "Assets/A/Bob.anim.json", valid),
+            clip("clip-b", "Assets/B/Bob.anim.json", valid),
+            clip("invalid", invalid, b"bad clip"),
+        ];
+        let mut issues = Vec::new();
+        editor.adopt_animation_clips(&mut clips, &mut issues);
+        assert_eq!(clips.len(), 2);
+        assert_eq!(issues.len(), 1);
+        // The shared browser also lists Timeline files outside the clip map.
+        let timeline = "Assets/Gate.timeline.json";
+        clips.push(clip("timeline", timeline, b""));
+        editor.asset_browser.set_clips(&clips);
+        let same_id_prefab = PrefabFile::from_bytes(
+            "clip-b".into(),
+            "Assets/Coin.prefab".into(),
+            include_bytes!("../../../../examples/content/animation-clips/Assets/Coin.prefab")
+                .as_slice()
+                .into(),
+        );
+        editor
+            .asset_browser
+            .refresh(&store, Vec::new(), &issues, &[same_id_prefab], &[]);
+        editor.assets = Some(store);
+        let broken = editor
+            .asset_browser
+            .rows
+            .iter()
+            .find(|row| row.source == invalid)
+            .unwrap();
+        assert!(broken.agent_attachment_category().is_none());
+
+        let timeline = editor
+            .asset_browser
+            .rows
+            .iter()
+            .find(|row| row.source == timeline)
+            .unwrap();
+        assert!(timeline.agent_attachment_category().is_none());
+
+        let category = AssetAttachmentCategory::AnimationClip;
+        assert!(editor.agent_asset_reference("timeline", category).is_none());
+        editor.asset_browser.selected = Some("clip-a".into());
+        editor.asset_browser.context_action =
+            Some(ContextAction::AttachToAgent(AssetAttachmentKey {
+                id: "clip-b".into(),
+                category,
+            }));
+        editor.asset_context_frame(&egui::Context::default(), false);
+        assert_eq!(editor.agent_panel.attached_asset_id(), Some("clip-b"));
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some("clip-a"));
+        editor.command(Action::AttachAssetToAgent);
+        assert_eq!(editor.agent_panel.attached_asset_id(), Some("clip-a"));
+
+        editor.asset_browser.selected = Some("clip-b".into());
+        assert!(!editor.can_attach_selected_asset_to_agent());
+        assert!(editor.agent_asset_reference("invalid", category).is_none());
+        let snapshot = AssetAttachment::from_reference(
+            editor.agent_asset_reference("clip-a", category).unwrap(),
+        );
+        editor
+            .animation_clip_files
+            .get_mut("clip-a")
+            .unwrap()
+            .source = "Assets/Moved/Bob.anim.json".into();
+        assert!(!snapshot.matches(editor.agent_asset_reference("clip-a", category).unwrap()));
+        editor.animation_clip_files.remove("clip-a");
+        assert!(editor.agent_asset_reference("clip-a", category).is_none());
         assert_eq!(editor.session.scene(), &scene);
     }
 

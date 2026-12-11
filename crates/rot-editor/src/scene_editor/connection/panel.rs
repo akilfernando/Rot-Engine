@@ -293,6 +293,7 @@ mod tests {
                 Some(&store),
                 &BTreeMap::new(),
                 None,
+                None,
                 "rail",
                 AssetAttachmentCategory::Imported,
             )
