@@ -4,6 +4,8 @@
 pub(crate) mod build;
 pub mod dialogs;
 pub(crate) mod file_identity;
+#[cfg(windows)]
+pub(crate) mod guarded_visual_script;
 pub mod shell;
 #[cfg(any(target_os = "linux", windows))]
 pub mod watcher;
