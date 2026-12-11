@@ -264,6 +264,15 @@ After the creator refreshed that saved identity, the original case
 passed both assertions at tick 4 in the editor and from the terminal.
 [Play Check readiness](https://github.com/akilfernando/Rot-Engine/pull/114)
 
+In a Linux Canopy Crossing trial, the creator recorded and paused the
+editor Profiler and selected two frames. An approved MCP read matched the
+available values for both visible frames. End returned to follow the
+newest completed frame. Codex reported the selected ID and CPU Work from
+the frozen chart after Allow Once. File bytes, Undo, recording and the
+selection stayed unchanged. The isolated display verified agreement with
+the chart for those recorded frames.
+[Selected Profiler frame](https://github.com/akilfernando/Rot-Engine/pull/176)
+
 A cold tool discovery trial sent 12 plain requests to each client. Codex
 CLI 0.173.0 used the intended hidden command on all ten hidden-command
 requests in each run. Claude Code 2.1.335 used it on seven baseline
@@ -284,6 +293,23 @@ refusals before. The unfiltered catalog was identical, and 34 advertised
 tools fit in 14,439 bytes after the gamepad schema landed. With AI disabled, the editor showed the same
 uses and camera and created a linked variant.
 [Command search trial](https://github.com/akilfernando/Rot-Engine/pull/162)
+
+In a fresh Nested Prefabs trial, Codex and Claude Code both tried the
+variant selector. The baseline refused it and returned 5,720 bytes on
+the subsequent full Describe. Each candidate received 1,942 bytes on the
+first Describe. Both cold candidate turns stopped while approval was
+pending. After a follow-up and native Allow Once, each wrote a valid
+Evening Lantern variant on its first direct call. The original scene and
+asset files were byte-identical. The native Assets menu also made the
+linked variant with AI connections disabled.
+[Focused Prefab Variant inputs](https://github.com/akilfernando/Rot-Engine/pull/174)
+
+Following the variant edit, Claude Code received Allow Once and read
+Evening Lantern by its returned asset ID. One exact lookup returned its
+registered path, the raw hash of its saved prefab file and Lantern as
+its direct base. The regular Lantern read had a null base. Scene and
+asset files were byte-identical, and native Undo History stayed empty.
+[Exact saved prefab readback](https://github.com/akilfernando/Rot-Engine/pull/175)
 
 Consider protocol pagination if host evidence shows that it reduces the
 catalog presented to the model.
@@ -398,6 +424,15 @@ requested the successful creation received the exact scene and needed
 fresh approval to inspect it.
 [One AI-requested New Project form](https://github.com/akilfernando/Rot-Engine/pull/137)
 
+With an idle Linux Hub open, an external Codex request opened New Project
+in the same window. The creator made Frost Garden after that turn ended.
+A fresh Codex turn found the exact scene in the original editor process
+and read it after Allow Once. The Basic 3D scene matched an untouched
+fixture. In separate stdio trials the second app received Busy, a manual
+draft kept its own creation result, and disabling AI before confirmation
+prevented the requested project from being written.
+[Reuse an idle Project Hub](https://github.com/akilfernando/Rot-Engine/pull/173)
+
 In Rot Yard, docked Codex requested a build and the creator chose
 Development Build and the destination. The relocated player's
 `--play-check` reported the saved gate position at tick 120, matching
@@ -494,6 +529,91 @@ stayed unchanged. Group attachments include up to 16 visible, enabled
 objects. The final tooltip was checked without sending another turn.
 [Agent group attachments](https://github.com/akilfernando/Rot-Engine/pull/142)
 
+In a Linux dock trial, the creator attached Gate Latch from Assets and
+then selected Cube. With one Allow Once, Codex used the exact registered
+sound ID despite a similarly named asset. Seven calls added one Audio
+Source with Play On Start off. Native Save verified the reference and
+Undo restored the scene bytes. App-scoped checks reached the attachment
+through the palette and a remapped shortcut, and removed it at 960×900.
+[Agent asset attachment trial](https://github.com/akilfernando/Rot-Engine/pull/171)
+
+In Nested Prefabs, the creator attached Lantern while Blue Stall stayed
+selected and a second Lantern file shared the basename. After Allow
+Once, docked Codex read the attached ID, created Evening Lantern as a
+linked variant, and read its saved path, ID and direct base. Only the
+variant and its sidecar were written. The original scene and assets
+matched byte for byte. App-scoped Linux checks also reached the same
+attachment through the Assets menu, palette and remapped shortcut.
+[Agent prefab attachment trial](https://github.com/akilfernando/Rot-Engine/pull/177)
+
+In a restored five-line Nested Prefabs reply at 1280×800, the default
+Agent dock went from zero complete lines to three with selection and
+Lantern attached. Scrolling reached the whole reply. Agent's controls
+fit after reopening it at 960×600. Dragging the divider to expand the
+dock restored the two-line composer. App-scoped checks reached both
+attachment controls and verified Shift+Enter and Undo. A local test
+process verified Send and Stop. The trial preserved the authored files.
+[Short Agent dock](https://github.com/akilfernando/Rot-Engine/pull/178)
+
+In Material Instances, the creator attached Worn Red while Blue Paint
+stayed selected and a second file shared the Worn Red basename. After
+Allow Once, docked Codex found the attached ID in the paged material
+catalog and assigned it to Swapping Crate's Mesh Renderer. Native Save
+changed only that material binding. Undo restored Blue Paint and the
+whole scene, and all asset and sidecar bytes matched the originals.
+An exact `asset_inspect` request for the material was refused before
+the catalog lookup succeeded. App-scoped compact checks covered the
+attachment menu, palette, remapped shortcut and removal.
+[Agent material attachment trial](https://github.com/akilfernando/Rot-Engine/pull/180)
+
+In a fresh Material Instances copy, docked Codex received Allow Once and
+made one typed exact read of the attached Worn Red. It reported the
+registered source and direct parent, and the returned raw and effective
+hashes matched the accepted fixture. The 1,207-byte exact reply fit the
+same read that previously used a 4,657-byte catalog. The turn made no
+catalog requests or retries. Scene and asset bytes and Undo History
+stayed unchanged.
+[Exact registered material readback](https://github.com/akilfernando/Rot-Engine/pull/181)
+
+When listening was stopped, the Agent composer opened AI Connection
+with the draft still editable. The creator confirmed Start Listening.
+Closing the panel with the keyboard returned to the draft before any
+provider started. A separate deliberate Send and Allow Once let docked
+Codex name Cube with one scene read. With access disabled, the composer
+opened AI Preferences. The app-scoped Linux checks covered 1280×800 and
+960×600.
+[Agent connection setup](https://github.com/akilfernando/Rot-Engine/pull/182)
+
+Antigravity CLI 1.5.26 negotiated ACP v1 over stdio in two fresh Linux
+profiles with no credentials and no network access. Creating a session
+with one declared stdio MCP server and creating one with an empty list
+both returned `Authentication required` (`-32000`). The inert adapter
+never started. Both processes exited cleanly on stdin EOF, and the
+disposable workspaces stayed empty.
+[Google's ACP guide](https://antigravity.google/docs/cli/acp/) ·
+[ACP session setup](https://agentclientprotocol.com/protocol/v1/session-setup)
+
+Keep Antigravity in qualification. In a signed-in disposable workspace,
+verify that the provider routes project access through the one
+turn-bound Rot adapter. Exercise Deny and Allow Once, one undoable edit
+and Stop during approval and during an active turn. Verify that agent
+file and shell tools cannot change the project, and that Stop revokes
+the adapter and retires both processes. Google permits preapproved
+actions and documents a sandbox for terminal commands, so actual tool
+and file access need checking in that signed-in session.
+[Antigravity permissions](https://antigravity.google/docs/ide/extensions/acp/#permissions) ·
+[ACP cancellation](https://agentclientprotocol.com/protocol/v1/prompt-turn#cancellation)
+
+In the Linux dock, choosing `sonnet` started Claude Code on
+`claude-sonnet-5-5`. One Allow Once preceded three successful scene
+reads. Codex accepted an explicit `gpt-6.2-sol` and read the same scene
+with its own Allow Once. Both trials left the scene file byte-identical.
+In a two-scene trial each scene kept its provider choice while the editor
+stayed open. A fresh editor restored the saved draft with the provider
+default. Enter applied or cleared the choice, and the Model field,
+Cancel and Apply were reachable in order at 960×1080.
+[Agent model choice trial](https://github.com/akilfernando/Rot-Engine/pull/172)
+
 Completed replies render closed code blocks in the same selectable
 transcript as the explanation. A live Codex reply with Lua and JSON was
 checked for wrapping, scrolling and selection in narrow and wide docks.
@@ -533,6 +653,13 @@ without the saved conversation. **Forget Saved Conversation** removed
 the local copy. The Linux trials used app-scoped input and preserved
 the scene and assets during conversation actions.
 [Save an Agent conversation](https://github.com/akilfernando/Rot-Engine/pull/134)
+
+Save and Forget release the private directory lock as soon as the
+action ends. A retained descriptor used to delay a stale-save refusal.
+The regression verified immediate stale-record feedback after release.
+An app-scoped Lift Dock replay restored the exact draft after reopening,
+then forgot its saved copy and kept the current draft editable.
+[Conversation lock handoff](https://github.com/akilfernando/Rot-Engine/pull/183)
 
 In Step Practice, docked Codex offered the Visual Script attached to Cube.
 Ground and a different asset with the same filename stayed selected until
@@ -681,6 +808,25 @@ description, the same prompt finished in 11 calls with zero refusals.
 Native Save kept the requested Light and position. A private stdio
 check described all 34 advertised commands before editor connection.
 [Detailed command lookup trial](https://github.com/akilfernando/Rot-Engine/pull/169)
+
+In two matched Box Collider trials, docked Codex and Claude Code Sonnet
+requested one Collider definition. The reply fell from 147,906 to
+3,052 JSON bytes, and both added the sensor on their first Add. The
+native saves verified the 2×2×1 box at (2, 1, 0). Sonnet's baseline
+needed two Add retries. Its serial candidate repeat completed in five
+calls with zero refusals. Both clients reported the role and shape.
+The full reference matched its baseline byte for byte.
+[Single-component lookup trial](https://github.com/akilfernando/Rot-Engine/pull/170)
+
+With the Add template in the focused Collider reference, fresh docked
+Codex and Claude Code Sonnet turns each used that reference and made one
+direct Add after Allow Once. Both saved the requested mesh-free 2×2×1
+sensor with local offset (0, 1, 0). Codex schema replies fell from 30,782
+to 4,176 bytes. Sonnet already used the focused reply on baseline, and
+its schema reply grew from 3,052 to 4,176 bytes. Each pair kept the same
+call count and had zero tool refusals. The native editor also created
+and saved the same sensor with AI disabled.
+[Direct Add template trial](https://github.com/akilfernando/Rot-Engine/pull/179)
 
 Try both exercises with creators who prefer the editor alone and creators
 who normally use an agent. Use fresh projects and the same creative brief.

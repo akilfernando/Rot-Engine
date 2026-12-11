@@ -122,6 +122,60 @@ fn describe_authoring_guides(args: &Map<String, Value>) -> Option<Value> {
     }}))
 }
 
+fn describe_components(args: &Map<String, Value>) -> Option<Value> {
+    use rot_scene::component_catalog::{catalog, COMPONENT_TYPES};
+
+    if args["action"] != "describe" || !exact_keys(args, &["action", "name"], &["arguments"]) {
+        return None;
+    }
+    if let Some(arguments) = args.get("arguments") {
+        let options = arguments.as_object()?;
+        if !exact_keys(options, &["type"], &[]) {
+            return None;
+        }
+        let kind = options["type"]
+            .as_str()
+            .filter(|kind| !kind.trim().is_empty())?;
+        if !COMPONENT_TYPES.contains(&kind) {
+            return Some(domain_error(
+                "unknown_component_type",
+                &format!(
+                    "Choose an exact component type from this list. {}.",
+                    COMPONENT_TYPES.join(", ")
+                ),
+            ));
+        }
+        let fields = catalog().as_object_mut()?.remove(kind)?;
+        return Some(json!({"ok":true,"result":{
+            "name":COMPONENT_TOPIC,"components":{(kind):fields},
+            "add":{
+                "tool":"scene_components_edit",
+                "arguments_template":{
+                    "expected_session_token":"<session_token from scene_inspect>",
+                    "expected_revision":"<revision from scene_inspect>",
+                    "edits":[{
+                        "operation":"add",
+                        "object_id":"<target object ID>",
+                        "component":{"id":"<new component ID>","enabled":true,"type":kind}
+                    }]
+                },
+                "instructions":concat!(
+                    "Fill the placeholders and required fields from this component's definition, then call the tool directly. ",
+                    "For an imported asset reference, pass the current asset_inspect asset_revision as expected_asset_revision."
+                )
+            }
+        }}));
+    }
+    Some(json!({"ok":true,"result":{
+        "name":COMPONENT_TOPIC,"components":catalog(),
+        "object_fields":{
+            "tags":{"kind":"array of unique names","default":[],"edit":"scene_components_edit set_tags"},
+            "layer":{"kind":"collision layer name","default":"Default","edit":"scene_components_edit set_layer",
+                     "choices":"scene_inspect project_physics.layer_names"}
+        }
+    }}))
+}
+
 fn describe_lua_reference(args: &Map<String, Value>) -> Option<Value> {
     if !exact_keys(args, &["action", "name"], &["arguments"]) || args["action"] != "describe" {
         return None;
@@ -227,6 +281,29 @@ fn search_commands(arguments: &Value) -> Option<Value> {
     Some(json!({"ok":true,"result":{"tools":tools,"match_count":ranked.len()}}))
 }
 
+fn select_prefab_variant(schema: &mut Value, arguments: &Value) -> bool {
+    if !arguments
+        .as_object()
+        .is_some_and(|options| exact_keys(options, &["action"], &[]))
+        || arguments["action"] != "variant"
+    {
+        return false;
+    }
+    let properties = schema["properties"]
+        .as_object_mut()
+        .expect("prefab schema properties");
+    properties.retain(|key, _| {
+        matches!(key.as_str(), "action" | "asset_id" | "name")
+            || SCENE_GUARDS.iter().any(|(guard, _)| key == *guard)
+    });
+    properties["action"] = json!({"const":"variant"});
+    properties["asset_id"]["description"] =
+        json!("Exact base prefab ID from asset_inspect's prefabs list, at most 128 UTF-8 bytes.");
+    properties["name"]["description"] = json!("Optional variant name, at most 120 UTF-8 bytes.");
+    schema["required"] = json!(["action", "asset_id"]);
+    true
+}
+
 pub(super) fn handle(
     server: &mut Server,
     args: &Value,
@@ -259,7 +336,7 @@ pub(super) fn handle(
         return json!({"ok":true,"result":{"tools":entries,"topics":[
             {"name":EDITOR_CONTEXT_TOPIC,"description":"Where to inspect selection, authored and live state, diagnostics and saved results during shared editing."},
             {"name":LUA_TOPIC,"description":"Lua callbacks, host API and handles. Pass a section offset or next_offset as arguments.offset to describe."},
-            {"name":COMPONENT_TOPIC,"description":"Component wire types, fields, defaults and ranges."},
+            {"name":COMPONENT_TOPIC,"description":"Component wire types, fields, defaults and ranges. Pass arguments.type for one component."},
             {"name":VISUAL_SCRIPT_TOPIC,"description":".vscript events, actions and the source review workflow."},
             {"name":HARBOR_BELL_LIGHTING_TOPIC,"description":"Compare cool overcast and warm low sun in Harbor Bell, then tune stone roughness."},
             {"name":WALK_CONTROLLER_TOPIC,"description":"Create a Walk Controller in Basic 3D, then bind controls, fit collision and test a third-person route."},
@@ -286,10 +363,17 @@ pub(super) fn handle(
             )
         });
     }
+    if name == COMPONENT_TOPIC {
+        return describe_components(map).unwrap_or_else(|| {
+            domain_error(
+                "invalid_arguments",
+                "Describe topic:components with an optional arguments.type such as collider.",
+            )
+        });
+    }
     if matches!(
         name,
-        COMPONENT_TOPIC
-            | VISUAL_SCRIPT_TOPIC
+        VISUAL_SCRIPT_TOPIC
             | EDITOR_CONTEXT_TOPIC
             | HARBOR_BELL_LIGHTING_TOPIC
             | WALK_CONTROLLER_TOPIC
@@ -317,16 +401,9 @@ pub(super) fn handle(
         } else if name == HARBOR_BELL_LIGHTING_TOPIC {
             json!({"name":name,"format":"markdown",
                 "content":include_str!("../../../docs/guide/harbor-bell-lighting.md")})
-        } else if name == WALK_CONTROLLER_TOPIC {
+        } else {
             json!({"name":name,"format":"markdown",
                 "content":include_str!("../../../docs/guide/walk-controller.md")})
-        } else {
-            json!({"name":name,"components":rot_scene::component_catalog::catalog(),
-            "object_fields":{
-                "tags":{"kind":"array of unique names","default":[],"edit":"scene_components_edit set_tags"},
-                "layer":{"kind":"collision layer name","default":"Default","edit":"scene_components_edit set_layer",
-                         "choices":"scene_inspect project_physics.layer_names"}
-            }})
         };
         return json!({"ok":true,"result":result});
     }
@@ -364,6 +441,15 @@ pub(super) fn handle(
                         };
                         *items = selected;
                     }
+                }
+            } else if name == "scene_prefab" && map.contains_key("arguments") {
+                if !exact_keys(map, &["action", "name", "arguments"], &[])
+                    || !select_prefab_variant(&mut schema, &args["arguments"])
+                {
+                    return domain_error(
+                        "invalid_arguments",
+                        "Pass arguments.action set to variant for variant inputs. Omit arguments for the full scene_prefab schema.",
+                    );
                 }
             } else if !exact_keys(map, &["action", "name"], &[]) {
                 return invalid();
@@ -566,6 +652,90 @@ mod tests {
             &mut local,
         );
         assert_eq!(refused["error"]["code"], "unknown_additional_tool");
+    }
+
+    #[test]
+    fn variant_description_selects_the_direct_prefab_fields_locally() {
+        let mut server = super::super::tests::ready();
+        let name = "scene_prefab";
+        let mut local = |_: &str, _: &Value| panic!("prefab descriptions never call the editor");
+        let full = handle(
+            &mut server,
+            &json!({"action":"describe","name":name}),
+            &mut local,
+        );
+        let result = handle(
+            &mut server,
+            &json!({"action":"describe","name":name,"arguments":{"action":"variant"}}),
+            &mut local,
+        );
+        assert_eq!(result["result"]["advertised"], true);
+        let schema = &result["result"]["inputSchema"];
+        assert_eq!(schema["additionalProperties"], false);
+        assert_eq!(schema["required"], json!(["action", "asset_id"]));
+        let properties = schema["properties"].as_object().unwrap();
+        assert_eq!(properties.len(), 5);
+        assert_eq!(properties["action"], json!({"const":"variant"}));
+        assert_eq!(properties["asset_id"]["maxLength"], 128);
+        assert!(properties["asset_id"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("asset_inspect"));
+        assert_eq!(properties["name"]["maxLength"], 120);
+        for (guard, _) in SCENE_GUARDS {
+            assert_eq!(
+                properties[guard],
+                full["result"]["inputSchema"]["properties"][guard]
+            );
+        }
+        assert_eq!(full["result"]["inputSchema"]["required"], json!(["action"]));
+        assert!(full["result"]["inputSchema"]["properties"]["object_id"].is_object());
+        assert!(result.to_string().len() < full.to_string().len() / 2);
+        for selector in [
+            json!(null),
+            json!([]),
+            json!({}),
+            json!({"action":1}),
+            json!({"action":"place"}),
+            json!({"action":"variant","name":"Night Light"}),
+        ] {
+            let invalid = handle(
+                &mut server,
+                &json!({"action":"describe","name":name,"arguments":selector}),
+                &mut local,
+            );
+            assert_eq!(invalid["error"]["code"], "invalid_arguments");
+            assert!(invalid["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("arguments.action"));
+        }
+        let refused = handle(
+            &mut server,
+            &json!({"action":"call","name":name,"arguments":{"action":"variant","asset_id":"lantern"}}),
+            &mut local,
+        );
+        assert_eq!(refused["error"]["code"], "unknown_additional_tool");
+    }
+
+    #[test]
+    fn variant_description_does_not_change_direct_guard_handling() {
+        let mut server = super::super::tests::ready();
+        server.observe_guards(&json!({"session_token":"scene", "revision":"9"}));
+        let request = json!({"action":"variant", "asset_id":"lantern", "name":"Night Light"});
+        let mut checked = false;
+        let result = invoke(&mut server, "scene_prefab", request, &mut |name, sent| {
+            checked = true;
+            assert_eq!(name, "scene_prefab");
+            assert_eq!(
+                sent,
+                &json!({"action":"variant", "asset_id":"lantern", "name":"Night Light",
+                "expected_session_token":"scene", "expected_revision":"9"})
+            );
+            json!({"ok":false,"error":{"code":"approval_required"}})
+        });
+        assert!(checked);
+        assert_eq!(result["error"]["code"], "approval_required");
     }
 
     #[test]
@@ -840,6 +1010,74 @@ mod tests {
                 }]
             })
         ));
+    }
+
+    #[test]
+    fn describes_one_component_from_the_same_local_catalog() {
+        let mut server = super::super::tests::ready();
+        let mut local = |_: &str, _: &Value| panic!("the component reference must stay local");
+        let full = handle(
+            &mut server,
+            &json!({"action":"describe","name":COMPONENT_TOPIC}),
+            &mut local,
+        );
+        assert!(full["result"]["object_fields"]["layer"].is_object());
+        let mut scoped = |arguments: Value| {
+            handle(
+                &mut server,
+                &json!({"action":"describe","name":COMPONENT_TOPIC,"arguments":arguments}),
+                &mut local,
+            )
+        };
+        for kind in ["collider", "light", "camera"] {
+            let result = scoped(json!({"type":kind}));
+            let fields = &full["result"]["components"][kind];
+            assert!(fields.is_object());
+            assert_eq!(result["ok"], true);
+            assert_eq!(result["result"]["name"], COMPONENT_TOPIC);
+            assert_eq!(result["result"]["components"], json!({(kind):fields}));
+            let add = &result["result"]["add"];
+            assert_eq!(add["tool"], "scene_components_edit");
+            assert_eq!(add["arguments_template"]["edits"][0]["operation"], "add");
+            assert_eq!(
+                add["arguments_template"]["edits"][0]["component"]["type"],
+                kind
+            );
+        }
+        assert!(full["result"].get("add").is_none());
+
+        let collider = scoped(json!({"type":"collider"}));
+        let mut arguments = collider["result"]["add"]["arguments_template"].clone();
+        arguments["expected_session_token"] = json!("project-scene");
+        arguments["expected_revision"] = json!("7");
+        arguments["edits"][0]["object_id"] = json!("gate-trigger");
+        let component = arguments["edits"][0]["component"].as_object_mut().unwrap();
+        component.insert("id".into(), json!("gate-sensor"));
+        component.insert("role".into(), json!("sensor"));
+        component.insert("offset".into(), json!([0, 1, 0]));
+        component.insert(
+            "shape".into(),
+            json!({"type":"box","half_extents":[1, 1, 0.5]}),
+        );
+        assert!(super::super::component_tools::valid(
+            "scene_components_edit",
+            &arguments
+        ));
+
+        let unknown = scoped(json!({"type":"box_collider"}));
+        assert_eq!(unknown["error"]["code"], "unknown_component_type");
+        assert!(unknown["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("collider"));
+        for malformed in [
+            json!({}),
+            json!({"type":" "}),
+            json!({"type":3}),
+            json!({"type":"collider","offset":0}),
+        ] {
+            assert_eq!(scoped(malformed)["error"]["code"], "invalid_arguments");
+        }
     }
 
     #[test]

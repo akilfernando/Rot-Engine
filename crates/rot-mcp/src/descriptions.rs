@@ -1,7 +1,7 @@
 //! What tools/list shows: one or two plain sentences per tool, in the
 //! creator vocabulary. The per-module texts are the detailed contracts.
 pub const DESCRIPTIONS: &[(&str, &str)] = &[
-    ("rot_tools", "List commands with arguments.query (e.g. prefab uses), describe any command, or call additional commands. See topic:authoring_guides. Describe scene_components_edit with arguments.operation."),
+    ("rot_tools", "List with arguments.query, describe, or call extras. See topic:authoring_guides. For Add, describe topic:components with arguments.type. Describe scene_components_edit with arguments.operation."),
     ("project_list", "List open Rot editors with project folder and scene."),
     ("project_scene_list", "List saved project scenes with open, startup and start destination markers. build_position is the one-based position in Scenes in Build, null for an unlisted scene, or omitted when the catalog is unavailable. Continue with next_offset and listing. Start with empty arguments after listing_changed."),
     ("project_scene_open_request", "Ask the creator to open a saved sibling scene in the Linux editor. Use the exact file and listing from project_scene_list and the current scene guards. Returns awaiting_creator for review in AI Connection."),
@@ -17,8 +17,8 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("lua_script_source_propose", "Stage an edit to a Ready project Lua asset, including a shared module, for creator review in the Linux editor’s AI Connection. Supply the scene and asset revisions, session token and source digest from lua_script_source_inspect. Returns awaiting_review and a proposal ID."),
     ("visual_script_create", "Create a Visual Script from the Assets > Create template. Pin the scene revision and asset_revision from asset_inspect; never overwrites. Returns asset_id, source, asset_revision and source_digest."),
     ("asset_inspect", "List assets and scene uses. For one ID, see asset_entry_inspect in rot_tools."),
-    ("asset_entry_inspect", "Read one registered asset's current project-relative source path, import status and asset revision by exact ID. Includes mesh, texture, sound and script entries from the assets page of asset_inspect. Use these guards with asset_reveal_request to offer Show in Assets."),
-    ("asset_reveal_request", "Offer Show in Assets to the creator in the Agent pane or AI Connection. Use the exact asset ID, scene session and revision, and asset revision from asset_entry_inspect. Returns awaiting_creator."),
+    ("asset_entry_inspect", "Read an exact mesh, texture, sound, script, prefab or material ID from asset_inspect. Pass kind material for the material namespace and instance parent and hashes. Prefabs report raw source_hash and direct base_asset_id. Imported entries include status and can be offered through asset_reveal_request."),
+    ("asset_reveal_request", "Offer Show in Assets for a mesh, texture, sound or script. Use the exact asset ID, scene session and revision, and asset revision from asset_entry_inspect. The Agent pane and AI Connection show the request."),
     ("asset_import", "Import a file from the project. Place GLB and FBX models with scene_model_place."),
     ("asset_refresh", "Reimport an asset or edit sound compression, precision and load type in one Undo."),
     ("scene_model_place", "Place a GLB with a new parent and editable lights and cameras."),
@@ -79,6 +79,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("viewport_capture_inspect", "Fetch a requested screenshot or its pending state."),
     ("viewport_screenshot", "Return a Scene or Game screenshot (up to 512 pixels)."),
     ("viewport_frame", "Frame a visible subtree from world front, side or top. Check with viewport_screenshot."),
+    ("editor_profiler_inspect", "Read the selected editor Profiler frame with the chart's track values and units. Pass arguments:{} in the rot_tools call. With no frame pinned, read the latest completed frame."),
     ("creation_export_inspect", "Read Build state, startup and player_window context with no arguments. On Linux, request_readiness gives the current request prerequisite. A finished build reports destination and elapsed_ms."),
     ("creation_build_request", "Ask the creator to review a standalone build of the current saved project in the Linux editor. Pin the current session, scene and asset revisions. Returns request_id. The creator chooses the destination and starts Build."),
     ("creation_build_request_inspect", "Read the status of an exact build request by request_id, including the published destination when available."),

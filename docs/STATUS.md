@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-10. Plan reviewed against code on 2026-11-27.
+Updated 2026-12-11. Plan reviewed against code on 2026-11-27.
 [Checks through 2026-12-03](archive/STATUS-2026-12-03.md),
 [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
@@ -28,15 +28,15 @@ Layer a gesture over locomotion. Create an editable [Walk Controller](guide/walk
 in the Linux editor or through MCP, then bind inputs and tune speed and framing.
 Export for Windows and Linux.
 On Linux, [Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs
-Codex or Claude Code in scenes and prefabs, with per-turn approval and saved scene conversations.
-Scene identifies the active AI app. Undo History attributes edits.
-Approved apps can start Play in place, read bus reverb targets and capture
-stopped or paused Game and Canvas-only menus. Docked replies show the frame.
+Codex or Claude Code in scenes and prefabs. Attach objects or assets.
+Set up access, choose models, approve turns and save chats. Scene and Undo name the app.
+Approved apps start Play, read Profiler frames and reverb, and capture
+stopped or paused Game and Canvas menus. Agent can show those captures.
 On Linux, apps can create Lua starters and propose Lua or Visual Script
 changes for review in AI Connection.
-Approved apps list saved scenes and Build order and find assets by ID.
-On Linux, apps can offer object or asset reveal, request New Project,
-or check and request Build. Creators confirm projects and choose build folders.
+Approved apps list saved scenes and Build order and read asset, prefab or material IDs.
+On Linux, apps offer object or asset reveal, open New Project in the Hub,
+and check or request Build. Creators confirm projects and choose folders.
 Use Help → Authoring Guides or `rot_tools` for movement, framing and
 [lighting](guide/harbor-bell-lighting.md). Search commands in `rot_tools`.
 Describe components, [Lua](LUA-API.md) pages or one component edit.

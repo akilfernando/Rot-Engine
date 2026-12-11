@@ -870,6 +870,23 @@ impl ComponentWorkspace {
         }
     }
 
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn test_adopt_prefabs(&mut self, mut files: Vec<rot_assets::PrefabFile>) {
+        let mut issues = Vec::new();
+        self.adopt_prefabs(&mut files, &mut issues);
+        assert!(issues.is_empty(), "{issues:?}");
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn test_adopt_materials(
+        &mut self,
+        mut files: Vec<rot_assets::MaterialFile>,
+    ) -> Vec<rot_assets::ProjectFileIssue> {
+        let mut issues = Vec::new();
+        self.adopt_material_files(&mut files, &mut issues);
+        issues
+    }
+
     pub(super) fn open_in_project(
         path: PathBuf,
         session: ComponentSession,
@@ -1359,7 +1376,7 @@ impl ComponentWorkspace {
     }
 
     #[cfg(target_os = "linux")]
-    fn agent_pane(&mut self, ui: &mut egui::Ui, env: component_dock::PaneEnv) {
+    fn agent_pane(&mut self, ui: &mut egui::Ui, env: component_dock::PaneEnv, listening: bool) {
         let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
         if ui.add_enabled_ui(enabled, |ui| self.show_handoff(ui)).inner {
             return;
@@ -1369,7 +1386,9 @@ impl ComponentWorkspace {
             self.agent_panel
                 .observe_saved_conversation(self.startup_project.as_ref().ok(), key);
         }
-        use super::agent_panel::Document;
+        use super::agent_panel::{
+            AssetReference, Document, MaterialAttachmentCatalog, SendAvailability, SetupRoute,
+        };
         let document = if let Some(stage) = &self.prefab_stage {
             Document::Prefab(stage.name())
         } else {
@@ -1398,12 +1417,49 @@ impl ComponentWorkspace {
                 resolve: &resolve,
             }),
         };
-        let can_send = enabled && !env.transform_active;
+        let availability = if !enabled || env.transform_active {
+            SendAvailability::Blocked
+        } else if !self.ai_listening_allowed() {
+            SendAvailability::Setup(SetupRoute::Preferences)
+        } else if !listening {
+            SendAvailability::Setup(SetupRoute::Connection)
+        } else {
+            SendAvailability::Ready
+        };
         let can_save_conversation = self.can_manage_saved_conversation();
-        ui.add_enabled_ui(enabled, |ui| {
-            self.agent_panel
-                .show(ui, document, selection, can_send, can_save_conversation);
+        let asset = self.agent_panel.attached_asset_key().and_then(|key| {
+            AssetReference::find(
+                self.assets.as_ref(),
+                &self.prefab_files,
+                Some(MaterialAttachmentCatalog {
+                    files: &self.material_files,
+                    resolved: &self.material_resolved,
+                }),
+                &key.id,
+                key.category,
+            )
         });
+        let setup = ui
+            .add_enabled_ui(enabled, |ui| {
+                self.agent_panel.show(
+                    ui,
+                    document,
+                    selection,
+                    asset,
+                    availability,
+                    can_save_conversation,
+                )
+            })
+            .inner;
+        if let Some(setup) = setup {
+            match setup {
+                SetupRoute::Preferences => self.workspace.open_settings(SettingsPage::Ai),
+                SetupRoute::Connection => {
+                    self.command(Action::AiConnection);
+                }
+            }
+            ui.ctx().request_repaint();
+        }
     }
 
     pub(super) fn adopt_screen_color_cache(&mut self, previous: &mut Self) {
@@ -3744,6 +3800,18 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::Agent);
                 return Handled::Done;
             }
+            #[cfg(target_os = "linux")]
+            Action::AttachAssetToAgent => {
+                let key = self
+                    .asset_browser
+                    .selected_agent_asset()
+                    .map(|(id, category)| super::agent_panel::AssetAttachmentKey {
+                        id: id.to_owned(),
+                        category,
+                    });
+                self.attach_asset_to_agent(key);
+                return Handled::Done;
+            }
             Action::ToggleScriptPanels => {
                 self.toggle_pane(Pane::ScriptPanels);
                 return Handled::Done;
@@ -5397,18 +5465,29 @@ impl ComponentWorkspace {
         {
             self.runtime.input_escape(&ctx);
             #[cfg(target_os = "linux")]
-            self.agent_panel.finish_dock_pass();
+            {
+                self.agent_panel.show_model_dialog(&ctx, false);
+                self.agent_panel.finish_dock_pass();
+            }
             return self.show_project_switch(ui);
         }
         let guides_open = self.show_authoring_guides(&ctx);
         #[cfg(target_os = "linux")]
-        let capture_dialog = {
-            let available = self.agent_panel.capture_dialog_open() && self.agent_dock_displayed();
-            self.agent_panel.show_capture_dialog(&ctx, available)
+        let agent_modal_open = {
+            let capture_requested = self.agent_panel.capture_dialog_open();
+            let displayed = (capture_requested || self.agent_panel.model_dialog_open())
+                && self.agent_dock_displayed();
+            let capture_available = capture_requested && displayed;
+            let capture_open = self
+                .agent_panel
+                .show_capture_dialog(&ctx, capture_available);
+            self.agent_panel
+                .show_model_dialog(&ctx, displayed && !guides_open && !capture_open)
+                || capture_open
         };
         #[cfg(not(target_os = "linux"))]
-        let capture_dialog = false;
-        let workspace_modal_open = guides_open || capture_dialog;
+        let agent_modal_open = false;
+        let workspace_modal_open = guides_open || agent_modal_open;
         if !workspace_modal_open {
             self.runtime.input_escape(&ctx);
         }
@@ -5587,7 +5666,7 @@ impl ComponentWorkspace {
                 tools_enabled,
                 |action| {
                     #[cfg(target_os = "linux")]
-                    if action == Action::ToggleAgent {
+                    if matches!(action, Action::ToggleAgent | Action::AttachAssetToAgent) {
                         return true;
                     }
                     matches!(
@@ -5711,6 +5790,14 @@ impl ComponentWorkspace {
                             )
                 },
                 |action| {
+                    #[cfg(target_os = "linux")]
+                    if action == Action::AttachAssetToAgent {
+                        return !blocked
+                            && !asset_dialog
+                            && !transform_active
+                            && self.project_settings.is_none()
+                            && self.can_attach_selected_asset_to_agent();
+                    }
                     !blocked
                         && self.prefab_stage_allows(action)
                         && (!matches!(

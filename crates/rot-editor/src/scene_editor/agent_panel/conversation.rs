@@ -6,7 +6,10 @@ use crate::scene_editor::project_startup::ProjectDirectory;
 use crate::strings::Text;
 use serde::{Deserialize, Serialize};
 
-use super::{Active, AgentPanel, FormattedReply, GameCapture, Outcome, Provider, Turn, TURN_LIMIT};
+use super::{
+    Active, AgentPanel, AssetAttachmentKey, FormattedReply, GameCapture, Outcome, Provider, Turn,
+    TURN_LIMIT,
+};
 
 mod persistence;
 
@@ -36,6 +39,10 @@ impl SavedSceneKey {
 pub(super) struct SavedConversation {
     provider: Option<Provider>,
     draft: String,
+    #[serde(skip)]
+    asset_attachment: Option<AssetAttachmentKey>,
+    #[serde(skip)]
+    model_overrides: [Option<String>; super::PROVIDERS.len()],
     recent: VecDeque<SavedTurn>,
 }
 
@@ -82,7 +89,13 @@ impl SavedTurn {
 
 impl AgentPanel {
     pub(in crate::scene_editor) fn has_scene_conversations(&self) -> bool {
-        !self.scene_conversations.is_empty() || self.has_current_conversation()
+        !self.scene_conversations.is_empty()
+            || self.has_current_conversation()
+            || self.has_live_choices()
+    }
+
+    fn has_live_choices(&self) -> bool {
+        self.asset_attachment.is_some() || self.model_overrides.iter().any(Option::is_some)
     }
 
     fn has_current_conversation(&self) -> bool {
@@ -98,6 +111,8 @@ impl AgentPanel {
 
     fn restore_conversation(&mut self, saved: SavedConversation) {
         self.selected_provider = saved.provider;
+        self.asset_attachment = saved.asset_attachment;
+        self.model_overrides = saved.model_overrides;
         self.draft = saved.draft;
         self.recent = saved.recent.into_iter().map(SavedTurn::restore).collect();
         self.conversation_state.keep_in_memory = true;
@@ -124,9 +139,18 @@ impl AgentPanel {
             observed.conversation
         });
         match conversation {
-            Ok(Some(saved)) if !self.has_current_conversation() => self.restore_conversation(saved),
-            Ok(_) => {}
+            Ok(Some(saved)) => self.restore_observed_conversation(saved),
+            Ok(None) => {}
             Err(error) => self.conversation_state.feedback = Some(Err(error)),
+        }
+    }
+
+    fn restore_observed_conversation(&mut self, mut saved: SavedConversation) {
+        if !self.has_current_conversation() {
+            // A creator can attach an asset before first opening this saved chat.
+            saved.asset_attachment = self.asset_attachment.take();
+            saved.model_overrides = mem::take(&mut self.model_overrides);
+            self.restore_conversation(saved);
         }
     }
 
@@ -161,6 +185,8 @@ impl AgentPanel {
                 let saved = SavedConversation {
                     provider: self.selected_provider,
                     draft: self.draft.clone(),
+                    asset_attachment: None,
+                    model_overrides: Default::default(),
                     recent: self
                         .recent
                         .iter()
@@ -197,7 +223,8 @@ impl AgentPanel {
         leaving: Option<SavedSceneKey>,
         arriving: SavedSceneKey,
     ) -> Self {
-        let leaving = leaving.filter(|_| self.has_current_conversation());
+        let leaving =
+            leaving.filter(|_| self.has_current_conversation() || self.has_live_choices());
         // Dropping Running cancels supervision of the old document's provider.
         let interrupted = self.active.take().map(|Active { turn, .. }| SavedTurn {
             provider: turn.provider,
@@ -223,6 +250,8 @@ impl AgentPanel {
             let saved = SavedConversation {
                 provider: self.selected_provider,
                 draft: mem::take(&mut self.draft),
+                asset_attachment: self.asset_attachment.take(),
+                model_overrides: mem::take(&mut self.model_overrides),
                 recent,
             };
             scene_conversations.retain(|(key, _)| key.file != leaving.file);
@@ -266,7 +295,7 @@ fn conversation_store(
 mod tests {
     use super::*;
     use crate::scene_editor::agent_panel::{
-        game_capture::test_receipt, Document, Request, TurnConfig,
+        game_capture::test_receipt, Document, Request, SendAvailability, TurnConfig,
     };
     use eframe::egui;
 
@@ -293,10 +322,78 @@ mod tests {
                 events,
                 ..Default::default()
             },
-            |ui| panel.show(ui, Document::Scene("Room"), None, true, true),
+            |ui| {
+                panel.show(
+                    ui,
+                    Document::Scene("Room"),
+                    None,
+                    None,
+                    SendAvailability::Ready,
+                    true,
+                );
+            },
         );
         output.textures_delta.clear();
         output.shapes
+    }
+
+    #[test]
+    fn asset_attachment_follows_its_in_memory_scene_conversation() {
+        let lift = || key("lift.scene.json", "lift", 1);
+        let river = || key("river.scene.json", "river", 1);
+        let mut panel = AgentPanel::default();
+        let prefab = AssetAttachmentKey {
+            id: "fixture-prefab".into(),
+            category: super::super::AssetAttachmentCategory::Prefab,
+        };
+        assert!(panel.attach_asset(prefab.clone()));
+        assert!(panel.has_scene_conversations());
+        let mut sibling = panel.for_sibling_scene(Some(lift()), river());
+        assert!(sibling.attached_asset_id().is_none());
+        let restored = sibling.for_sibling_scene(Some(river()), lift());
+        assert_eq!(restored.attached_asset_key(), Some(&prefab));
+
+        let saved = SavedConversation {
+            provider: None,
+            draft: "Review the scene".into(),
+            asset_attachment: restored.asset_attachment,
+            model_overrides: Default::default(),
+            recent: VecDeque::new(),
+        };
+        let disk = serde_json::to_value(&saved).unwrap();
+        assert!(disk.get("asset_attachment").is_none());
+        let restored: SavedConversation = serde_json::from_value(disk).unwrap();
+        assert!(restored.asset_attachment.is_none());
+    }
+
+    #[test]
+    fn model_choice_lives_with_the_in_memory_scene_chat() {
+        let lift = || key("lift.scene.json", "lift", 1);
+        let river = || key("river.scene.json", "river", 1);
+        let mut panel = AgentPanel::default();
+        panel.model_overrides[super::super::provider_index(Provider::ClaudeCode)] =
+            Some("sonnet".into());
+        assert!(panel.has_scene_conversations());
+        let mut sibling = panel.for_sibling_scene(Some(lift()), river());
+        assert_eq!(sibling.model_override(Provider::ClaudeCode), None);
+        let restored = sibling.for_sibling_scene(Some(river()), lift());
+        assert_eq!(
+            restored.model_override(Provider::ClaudeCode),
+            Some("sonnet")
+        );
+        assert_eq!(restored.model_override(Provider::Codex), None);
+
+        let saved = SavedConversation {
+            provider: None,
+            draft: "Find the lift".into(),
+            asset_attachment: None,
+            model_overrides: restored.model_overrides,
+            recent: VecDeque::new(),
+        };
+        let disk = serde_json::to_value(&saved).unwrap();
+        assert!(disk.get("model_overrides").is_none());
+        let restored: SavedConversation = serde_json::from_value(disk).unwrap();
+        assert!(restored.model_overrides.iter().all(Option::is_none));
     }
 
     #[test]
@@ -307,6 +404,8 @@ mod tests {
         panel.restore_conversation(SavedConversation {
             provider: None,
             draft: "Draft checkpoint".into(),
+            asset_attachment: None,
+            model_overrides: Default::default(),
             recent: VecDeque::new(),
         });
         panel.draft.clear();
@@ -359,6 +458,8 @@ mod tests {
             request: Some(Request::Send {
                 provider: Provider::ClaudeCode,
                 prompt: "Queued send".into(),
+                asset: None,
+                model: None,
             }),
             ..Default::default()
         };
@@ -450,7 +551,7 @@ mod tests {
         };
         assert_eq!(captures(&panel), ["Capture the fade"]);
         assert!(!panel
-            .context(Document::Scene("Lift.rot"), None)
+            .context(Document::Scene("Lift.rot"), None, None)
             .contains("image_base64"));
 
         let mut panel = panel.for_sibling_scene(Some(lift()), river());
@@ -576,6 +677,7 @@ mod tests {
                     provider: Provider::Codex,
                     executable: "/bin/true".into(),
                     mcp: "/test/mcp".into(),
+                    model: None,
                     cwd: "/".into(),
                     locator: "/test/locator".into(),
                     binding: serde_json::Value::Null,
@@ -604,7 +706,7 @@ mod tests {
         assert!(restored.recent[0].game_capture.is_none());
         assert!(
             restored
-                .context(Document::Scene("Lift.rot"), None)
+                .context(Document::Scene("Lift.rot"), None, None)
                 .contains(
                     r#""recent":[{"request":"Make room for the new lift","status":"stopped"}]"#,
                 )

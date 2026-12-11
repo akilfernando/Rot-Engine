@@ -37,6 +37,7 @@ use serde_json::{json, Map, Value};
 use std::io::{self, BufRead, Write};
 
 const PROTOCOL: &str = "2025-06-18";
+const EDITOR_PROFILER_INSPECT: &str = "editor_profiler_inspect";
 /// The server instructions every client reads once. Keep them short.
 const INSTRUCTIONS: &str = concat!(
     "Rot Engine edits the open scene. The creator sees scene changes and shares Undo. ",
@@ -46,7 +47,7 @@ const INSTRUCTIONS: &str = concat!(
     "If the save outcome is unknown, inspect the receipt before taking further action. ",
     "Use rot_tools action list with arguments.query (for example prefab uses or game camera) to find commands. Describe any command with rot_tools. Call advertised matches directly and additional commands through rot_tools. List without arguments for all extras and reference topics. ",
     "Through rot_tools, use project_localization_inspect and project_localization_edit for translations, scene_animation_set for clips, and scene_timeline_shot_inspect for camera blends. ",
-    "Describe scene_components_edit for each edit's arguments, including paint_tiles. Describe topic:components for component fields such as Collider one_way. ",
+    "For Add, describe topic:components with arguments.type (e.g. collider) for fields and a direct Add template. For other edits, describe scene_components_edit with arguments.operation (e.g. paint_tiles). ",
     "Describe topic:editor_context for shared state, topic:lua_api for the paged Lua guide with section offsets, or topic:visual_script for graphs. ",
     "If several editors are open, call project_list and project_connect first."
 );
@@ -569,7 +570,10 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if build_request_tools::supported(name) {
         return build_request_tools::valid(name, arguments);
     }
-    if name == "project_list" || name == "project_disconnect" {
+    if matches!(
+        name,
+        "project_list" | "project_disconnect" | EDITOR_PROFILER_INSPECT
+    ) {
         return arguments.as_object().is_some_and(|o| o.is_empty());
     }
     if name == "project_connect" {
@@ -972,7 +976,8 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             && args.get("issue_offset").is_none_or(canonical_u64);
     }
     if name == "asset_entry_inspect" {
-        return exact_keys(args, &["asset_id"], &[])
+        return exact_keys(args, &["asset_id"], &["kind"])
+            && args.get("kind").is_none_or(|kind| kind == "material")
             && args["asset_id"]
                 .as_str()
                 .is_some_and(|id| rot_scene::validate_id(id).is_ok());
@@ -1663,13 +1668,19 @@ fn tools() -> Value {
     tools.extend(material_tools::list());
     tools.extend(lighting_tools::list());
     tools.extend(view_tools::list());
+    tools.push(json!({
+        "name":EDITOR_PROFILER_INSPECT,
+        "inputSchema":object_schema(json!({}), vec![]),
+        "annotations":{"readOnlyHint":true,"openWorldHint":false}
+    }));
     tools.extend(capture_tools::list());
     tools.extend(export_tools::list());
     tools.push(json!({
         "name":"asset_entry_inspect",
         "inputSchema":object_schema(json!({
             "asset_id":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$",
-                "description":"Exact registered ID from the assets page of asset_inspect."}
+                "description":"Exact registered ID from the assets, prefabs or materials page of asset_inspect."},
+            "kind":{"const":"material","description":"Select the material namespace when another asset kind may share this ID."}
         }), vec!["asset_id"]),
         "annotations":{"readOnlyHint":true,"openWorldHint":false}
     }));
@@ -1793,10 +1804,10 @@ fn listed() -> Value {
         if read_only {
             object.insert("annotations".into(), json!({"readOnlyHint":true}));
         }
-        let description = if name == "scene_components_edit" {
-            "Use rot_tools describe with arguments.operation for exact fields, then call scene_components_edit directly to edit components, foliage or tiles."
-        } else {
-            tool_description(&name)
+        let description = match name.as_str() {
+            "scene_components_edit" => "For Add, describe topic:components with arguments.type. For other edits, use rot_tools describe with arguments.operation. Call scene_components_edit directly.",
+            "scene_prefab" => "Prefab Mode and edits. Describe variants via rot_tools with arguments.action set to variant.",
+            _ => tool_description(&name),
         };
         object.insert("description".into(), json!(description));
     }
@@ -2707,6 +2718,8 @@ mod tests {
             json!({"asset_id":"Assets/Heart Strip.png"}),
             json!({"asset_id":123}),
             json!({"asset_id":"hud-hearts","offset":"16"}),
+            json!({"asset_id":"material-red","kind":"prefab"}),
+            json!({"asset_id":"material-red","kind":null}),
         ] {
             let reply = tool_catalog::handle(&mut server, &call(arguments), &mut bridge);
             assert_eq!(reply["error"]["code"], "invalid_arguments");
@@ -2714,7 +2727,88 @@ mod tests {
         let id = json!({"asset_id":"hud-hearts"});
         let reply = tool_catalog::handle(&mut server, &call(id.clone()), &mut bridge);
         assert_eq!(reply["result"]["asset"]["id"], "hud-hearts");
-        assert_eq!(calls, vec![(tool.to_owned(), id)]);
+        let material = json!({"asset_id":"material-red","kind":"material"});
+        let reply = tool_catalog::handle(&mut server, &call(material.clone()), &mut bridge);
+        assert_eq!(reply["ok"], true);
+        assert_eq!(
+            calls,
+            vec![(tool.to_owned(), id), (tool.to_owned(), material)]
+        );
+    }
+
+    #[test]
+    fn editor_profiler_inspect_is_an_additional_read_with_empty_arguments() {
+        let mut server = ready();
+        let wrapper = |arguments| json!({"name":"rot_tools","arguments":arguments});
+        let search = request(
+            &mut server,
+            "tools/call",
+            wrapper(json!({"action":"list","arguments":{"query":"profiler frame"}})),
+        );
+        let tools = search["result"]["structuredContent"]["result"]["tools"]
+            .as_array()
+            .unwrap();
+        assert_eq!(tools[0]["name"], EDITOR_PROFILER_INSPECT);
+        assert_eq!(tools[0]["advertised"], false);
+
+        let description = request(
+            &mut server,
+            "tools/call",
+            wrapper(json!({"action":"describe","name":EDITOR_PROFILER_INSPECT})),
+        );
+        let definition = &description["result"]["structuredContent"]["result"];
+        assert_eq!(definition["inputSchema"], object_schema(json!({}), vec![]));
+        assert_eq!(
+            definition["annotations"],
+            json!({"readOnlyHint":true,"openWorldHint":false})
+        );
+        assert!(!listed()["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == EDITOR_PROFILER_INSPECT));
+
+        let call = |arguments| {
+            wrapper(json!({"action":"call","name":EDITOR_PROFILER_INSPECT,"arguments":arguments}))
+        };
+        for arguments in [
+            Value::Null,
+            json!([]),
+            json!({"frame_id":"17"}),
+            json!({"recording":true}),
+            json!({"expected_session_token":"scene","expected_revision":"7"}),
+            json!({"connection":{}}),
+        ] {
+            let reply = request(&mut server, "tools/call", call(arguments));
+            assert_eq!(
+                reply["result"]["structuredContent"]["error"]["code"],
+                "invalid_arguments"
+            );
+        }
+
+        let inspected = json!({"ok":true,"result":{
+            "session_token":"scene","revision":"7","recording":false,"frame_count":5,
+            "frame":{"id":"17","selection":"pinned",
+                "tracks":[{"label":"Present Interval","unit":"ms","value":4.25}],
+                "gpu_scene_state":"Pending","resident_sample_age_ms":null
+            }
+        }});
+        let mut calls = 0;
+        let response = server
+            .handle(
+                json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":call(json!({}))})
+                    .to_string()
+                    .as_bytes(),
+                |operation, arguments| {
+                    calls += 1;
+                    assert_eq!(operation, EDITOR_PROFILER_INSPECT);
+                    assert_eq!(*arguments, json!({}));
+                    inspected.clone()
+                },
+            )
+            .unwrap();
+        assert_eq!(calls, 1);
+        assert_eq!(response["result"]["structuredContent"], inspected);
     }
 
     #[test]
@@ -3603,6 +3697,7 @@ mod tests {
                 "scene_display_set",
                 "viewport_inspect",
                 "viewport_frame",
+                "editor_profiler_inspect",
                 "viewport_capture_pick",
                 "viewport_capture_start",
                 "viewport_capture_inspect",

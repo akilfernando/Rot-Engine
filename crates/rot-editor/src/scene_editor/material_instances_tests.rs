@@ -4,7 +4,7 @@ use super::super::*;
 use super::*;
 use rot_scene::component_scene::ComponentSession;
 use rot_scene::{MaterialDocument, MaterialSource};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::path::Path;
 
 struct Project {
@@ -132,6 +132,101 @@ fn project() -> Project {
         renderers,
         asset_revision,
     }
+}
+
+#[test]
+fn exact_material_read_keeps_catalog_metadata_and_uses_the_requested_kind() {
+    let Project {
+        _dir: _keep,
+        root,
+        mut editor,
+        metal,
+        red,
+        blue,
+        ..
+    } = project();
+    write(
+        &root,
+        "Assets/Collision.obj",
+        b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+    );
+    editor
+        .assets
+        .as_mut()
+        .unwrap()
+        .import(&red, "Assets/Collision.obj")
+        .unwrap();
+    let file = editor.material_files[&red].clone();
+    let source = root.join(&file.source);
+    let sidecar = root.join(format!("{}.rotmeta", file.source));
+    let source_bytes = std::fs::read(&source).unwrap();
+    let metadata = std::fs::read(&sidecar).unwrap();
+    let scene = editor.session.scene().clone();
+    let history = editor.session.history_position();
+    let revision = editor.session.revision().to_string();
+    let catalog_revision = editor.material_asset_revision().to_string();
+
+    let page = editor.ai_command("scene", "asset_inspect", &json!({}));
+    let mut expected = page["result"]["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == red)
+        .unwrap()
+        .clone();
+    assert_eq!(expected["parent"], metal);
+    assert_eq!(expected["hash"], editor.material_resolved[&red].hash);
+    assert_ne!(expected["hash"], file.hash);
+    expected["kind"] = json!("material");
+    expected["source_hash"] = json!(file.hash);
+
+    let typed = json!({"asset_id":red,"kind":"material"});
+    let inspect = |editor: &mut ComponentWorkspace, args: &Value| {
+        editor.ai_command("scene", "asset_entry_inspect", args)
+    };
+    let reply = inspect(&mut editor, &typed);
+    assert_eq!(
+        reply["result"],
+        json!({"asset":expected,"asset_revision":catalog_revision,
+            "session_token":"scene","revision":revision})
+    );
+    assert_eq!(
+        inspect(&mut editor, &json!({"asset_id":red}))["result"]["asset"]["kind"],
+        "mesh"
+    );
+    assert_eq!(
+        inspect(&mut editor, &json!({"asset_id":blue}))["result"]["asset"]["kind"],
+        "material"
+    );
+    assert_eq!(
+        inspect(
+            &mut editor,
+            &json!({"asset_id":"missing","kind":"material"})
+        )["error"]["code"],
+        "asset_not_found"
+    );
+
+    let unaccepted = b"unaccepted test edit";
+    std::fs::write(&source, unaccepted).unwrap();
+    assert_eq!(inspect(&mut editor, &typed), reply);
+    assert_eq!(std::fs::read(&source).unwrap(), unaccepted);
+    assert_eq!(std::fs::read(&sidecar).unwrap(), metadata);
+    assert_eq!(editor.session.scene(), &scene);
+    assert_eq!(editor.session.history_position(), history);
+    assert_eq!(
+        editor.material_asset_revision().to_string(),
+        catalog_revision
+    );
+
+    std::fs::write(&source, source_bytes).unwrap();
+    let parent = editor.material_files[&metal].source.clone();
+    write(&root, &parent, b"invalid parent");
+    assert!(!read_files(&mut editor).is_empty());
+    assert!(editor.broken_material_files.contains_key(&blue));
+    assert_eq!(
+        inspect(&mut editor, &json!({"asset_id":blue,"kind":"material"}))["error"]["code"],
+        "asset_not_found"
+    );
 }
 
 #[test]

@@ -195,6 +195,13 @@ impl ComponentWorkspace {
                     #[cfg(any(target_os = "linux", windows))]
                     ui.add_enabled_ui(!blocked, |ui| self.menu_action(ui, Action::RefreshAssets));
                     self.menu_action(ui, Action::FindContent);
+                    #[cfg(target_os = "linux")]
+                    ui.add_enabled_ui(
+                        !blocked && self.can_attach_selected_asset_to_agent(),
+                        |ui| {
+                            self.menu_action(ui, Action::AttachAssetToAgent);
+                        },
+                    );
                 });
                 editor_theme::text_menu(ui, Text::ComponentObjectMenu.plain(), |ui| {
                     self.create_menu(ui);

@@ -1,6 +1,6 @@
 //! Route editor-hosted turns through the same named approval and request queue.
 use super::*;
-use crate::scene_editor::agent_panel::{Provider, Request, TurnConfig};
+use crate::scene_editor::agent_panel::{AssetAttachment, Provider, Request, TurnConfig};
 
 impl Host {
     pub(in crate::scene_editor) fn tick_agent_panel(&mut self, ctx: &egui::Context) {
@@ -30,8 +30,15 @@ impl Host {
             Some(Request::Conversation(action)) if component.agent_panel_visible() => {
                 component.manage_saved_conversation(action);
             }
-            Some(Request::Send { provider, prompt }) if component.agent_panel_visible() => {
-                if let Err(error) = self.start_panel_turn(ctx, provider, prompt) {
+            Some(Request::Send {
+                provider,
+                prompt,
+                asset,
+                model,
+            }) if component.agent_panel_visible() => {
+                if let Err(error) =
+                    self.start_panel_turn(ctx, provider, prompt, asset.as_ref(), model)
+                {
                     self.editor
                         .component
                         .as_mut()
@@ -76,16 +83,27 @@ impl Host {
         ctx: &egui::Context,
         provider: Provider,
         prompt: String,
+        asset: Option<&AssetAttachment>,
+        model: Option<String>,
     ) -> Result<(), String> {
         let component = self.editor.component.as_ref().unwrap();
         if !component.ai_listening_allowed() {
             return Err(Text::AiAccessDisabled.plain().into());
         }
         if !self.editor.ai_listen {
-            return Err("Choose Start Listening in AI Connection first.".into());
+            return Err(Text::AgentListenBeforeSend.plain().into());
         }
         if self.editor.recovery_transition.is_some() || self.editor.close_in_progress() {
             return Err("Wait for the editor to finish changing documents.".into());
+        }
+        if component.agent_panel.attached_asset_key() != asset.map(|asset| &asset.key)
+            || asset.is_some_and(|asset| {
+                component
+                    .agent_asset_reference(&asset.key.id, asset.key.category)
+                    .is_none_or(|current| !asset.matches(current))
+            })
+        {
+            return Err(Text::AgentAssetChanged.plain().into());
         }
         let executable = component
             .agent_panel
@@ -125,6 +143,7 @@ impl Host {
             .ok_or_else(|| "Wait for the previous Agent turn to disconnect.".to_owned())?;
         let config = TurnConfig {
             provider,
+            model,
             executable,
             mcp,
             // Keep provider project configuration and instructions out of the turn.
@@ -171,6 +190,190 @@ impl Host {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene_editor::agent_panel::{
+        AssetAttachmentCategory, AssetAttachmentKey, AssetReference,
+    };
+    use rot_assets::{AssetStore, MaterialFile, PrefabFile};
+    use rot_scene::component_scene::{ComponentScene, PrefabSource};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn a_removed_attachment_refuses_send_before_starting_the_provider() {
+        let mut host = super::super::tests::host("panel-asset-removed");
+        host.editor.ai_listen = true;
+        let component = host.editor.component.as_mut().unwrap();
+        component.ai_workspace().prefs.allow_ai_connections = true;
+        let root = component.ai_document().0.parent().unwrap();
+        std::fs::create_dir_all(root.join("Assets")).unwrap();
+        std::fs::write(
+            root.join("Assets/Rail.obj"),
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+        )
+        .unwrap();
+        let mut store = AssetStore::open(root).unwrap();
+        store.import("rail", "Assets/Rail.obj").unwrap();
+        let attachment = AssetAttachment::from_reference(
+            AssetReference::find(
+                Some(&store),
+                &BTreeMap::new(),
+                None,
+                "rail",
+                AssetAttachmentCategory::Imported,
+            )
+            .unwrap(),
+        );
+        assert!(component.agent_panel.attach_asset(attachment.key.clone()));
+        assert_eq!(
+            host.start_panel_turn(
+                &egui::Context::default(),
+                Provider::Codex,
+                "Use the attached asset".into(),
+                Some(&attachment),
+                None,
+            ),
+            Err(Text::AgentAssetChanged.plain().into())
+        );
+        assert_eq!(
+            host.start_panel_turn(
+                &egui::Context::default(),
+                Provider::Codex,
+                "Send without any asset".into(),
+                None,
+                None,
+            ),
+            Err(Text::AgentAssetChanged.plain().into())
+        );
+        assert!(host.bridge.is_none());
+        assert!(host.editor.agent_panel_document.is_none());
+    }
+
+    #[test]
+    fn prefab_attachment_is_rechecked_before_any_provider_or_bridge_start() {
+        let mut host = super::super::tests::host("panel-prefab-replaced");
+        host.editor.ai_listen = true;
+        let id = "fixture-prefab";
+        let scene = ComponentScene::from_legacy(
+            &rot_scene::Session::new(rot_scene::Scene::demo()).unwrap(),
+        )
+        .unwrap();
+        let bytes = PrefabSource::from_selection(&scene, &scene.objects[0].id)
+            .unwrap()
+            .bytes()
+            .unwrap();
+        let file =
+            |source: &str| PrefabFile::from_bytes(id.into(), source.into(), bytes.clone().into());
+
+        let component = host.editor.component.as_mut().unwrap();
+        component.ai_workspace().prefs.allow_ai_connections = true;
+        let store = AssetStore::open(component.ai_document().0.parent().unwrap()).unwrap();
+        *component.test_parts().1 = Some(store);
+        component.test_adopt_prefabs(vec![file("Assets/Lantern.prefab")]);
+
+        let attachment = AssetAttachment::from_reference(
+            component
+                .agent_asset_reference(id, AssetAttachmentCategory::Prefab)
+                .unwrap(),
+        );
+        assert!(component.agent_panel.attach_asset(attachment.key.clone()));
+        let ctx = egui::Context::default();
+        let send = |host: &mut Host| {
+            host.start_panel_turn(
+                &ctx,
+                Provider::Codex,
+                "Use the attached prefab".into(),
+                Some(&attachment),
+                None,
+            )
+        };
+        // The provider cache has never been initialized in this test.
+        assert_eq!(
+            send(&mut host),
+            Err("Install Codex and sign in first.".into())
+        );
+
+        let component = host.editor.component.as_mut().unwrap();
+        assert!(component.agent_panel.attach_asset(AssetAttachmentKey {
+            id: id.into(),
+            category: AssetAttachmentCategory::Imported,
+        }));
+        let changed = || Err(Text::AgentAssetChanged.plain().into());
+        assert_eq!(send(&mut host), changed());
+
+        let component = host.editor.component.as_mut().unwrap();
+        assert!(component.agent_panel.attach_asset(attachment.key.clone()));
+        component.test_adopt_prefabs(vec![file("Assets/Replacement/Lantern.prefab")]);
+        assert_eq!(send(&mut host), changed());
+
+        let component = host.editor.component.as_mut().unwrap();
+        component.test_adopt_prefabs(Vec::new());
+        assert_eq!(send(&mut host), changed());
+        assert!(host.bridge.is_none());
+        assert!(host.editor.agent_panel_document.is_none());
+    }
+
+    #[test]
+    fn material_attachment_rechecks_source_and_resolution_before_provider_start() {
+        let mut host = super::super::tests::host("panel-material-replaced");
+        host.editor.ai_listen = true;
+        let id = "material-fixture";
+        let material = |source: &str, bytes: &[u8]| {
+            MaterialFile::from_bytes(id.into(), source.into(), bytes.into())
+        };
+        let solid = include_bytes!(
+            "../../../../../examples/content/material-instances/Assets/Materials/Painted Metal.material.json"
+        );
+        let broken_instance = include_bytes!(
+            "../../../../../examples/content/material-instances/Assets/Materials/Worn Red.material.json"
+        );
+        let source = "Assets/Paint.material.json";
+        let component = host.editor.component.as_mut().unwrap();
+        component.ai_workspace().prefs.allow_ai_connections = true;
+        let store = AssetStore::open(component.ai_document().0.parent().unwrap()).unwrap();
+        *component.test_parts().1 = Some(store);
+        assert!(component
+            .test_adopt_materials(vec![material(source, solid)])
+            .is_empty());
+        let attachment = AssetAttachment::from_reference(
+            component
+                .agent_asset_reference(id, AssetAttachmentCategory::Material)
+                .unwrap(),
+        );
+        assert!(component.agent_panel.attach_asset(attachment.key.clone()));
+        let ctx = egui::Context::default();
+        let send = |host: &mut Host| {
+            host.start_panel_turn(
+                &ctx,
+                Provider::Codex,
+                "Apply my material".into(),
+                Some(&attachment),
+                None,
+            )
+        };
+        assert_eq!(
+            send(&mut host),
+            Err("Install Codex and sign in first.".into())
+        );
+        let changed = || Err(Text::AgentAssetChanged.plain().into());
+        for (files, broken) in [
+            (
+                vec![material("Assets/Moved/Paint.material.json", solid)],
+                false,
+            ),
+            (vec![material(source, broken_instance)], true),
+            (vec![], false),
+        ] {
+            let issues = host
+                .editor
+                .component
+                .as_mut()
+                .unwrap()
+                .test_adopt_materials(files);
+            assert_eq!(!issues.is_empty(), broken);
+            assert_eq!(send(&mut host), changed());
+        }
+        assert!(host.bridge.is_none());
+        assert!(host.editor.agent_panel_document.is_none());
+    }
 
     #[test]
     fn sending_cannot_reenable_external_listening() {
@@ -184,7 +387,13 @@ mod tests {
             .prefs
             .allow_ai_connections = true;
         assert_eq!(
-            host.start_panel_turn(&egui::Context::default(), Provider::Codex, "Test".into()),
+            host.start_panel_turn(
+                &egui::Context::default(),
+                Provider::Codex,
+                "Test".into(),
+                None,
+                None,
+            ),
             Err("Choose Start Listening in AI Connection first.".into())
         );
         assert!(host.bridge.is_none());

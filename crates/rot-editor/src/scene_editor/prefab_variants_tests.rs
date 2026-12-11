@@ -130,6 +130,59 @@ fn the_menu_command_and_the_mcp_action_write_a_variant_beside_its_base() {
 }
 
 #[test]
+fn exact_prefab_inspection_reads_the_accepted_file_and_base() {
+    let (folder, mut editor) = sample_editor();
+    let root = folder.path();
+    editor.assets = Some(rot_assets::AssetStore::open(root).unwrap());
+    let history = editor.session.history_position();
+    let scene = std::fs::read(&editor.path).unwrap();
+    let inspect = |editor: &mut ComponentWorkspace, id| {
+        editor.ai_command("scene", "asset_entry_inspect", &json!({"asset_id":id}))
+    };
+
+    let base = inspect(&mut editor, LANTERN);
+    assert_eq!(base["ok"], true, "{base}");
+    assert_eq!(base["result"]["asset"]["kind"], "prefab");
+    assert_eq!(base["result"]["asset"]["id"], LANTERN);
+    assert_eq!(base["result"]["asset"]["source"], "Assets/Lantern.prefab");
+    assert_eq!(base["result"]["asset"]["base_asset_id"], Value::Null);
+
+    let made = mcp(
+        &mut editor,
+        json!({"action":"variant","asset_id":LANTERN,"name":"Evening Lantern"}),
+    );
+    assert_eq!(made["ok"], true, "{made}");
+    let id = made["result"]["asset_id"].as_str().unwrap();
+    let accepted = editor.prefab_files[id].clone();
+    let catalog_revision = editor.assets.as_ref().unwrap().revision().to_string();
+    let looked_up = inspect(&mut editor, id);
+    assert_eq!(
+        looked_up["result"],
+        json!({"asset":{
+            "id":id, "kind":"prefab", "source":"Assets/Evening Lantern.prefab",
+            "source_hash":accepted.hash, "base_asset_id":LANTERN
+        }, "asset_revision":catalog_revision, "session_token":"scene",
+            "revision":editor.session.revision().to_string()})
+    );
+
+    // The next watcher adoption can change this entry. An exact read cannot.
+    let source = root.join(&accepted.source);
+    let unaccepted = b"A later unaccepted disk edit";
+    std::fs::write(&source, unaccepted).unwrap();
+    let sidecar = root.join(format!("{}.rotmeta", accepted.source));
+    let metadata = std::fs::read(&sidecar).unwrap();
+    assert_eq!(inspect(&mut editor, id), looked_up);
+    assert_eq!(std::fs::read(source).unwrap(), unaccepted);
+    assert_eq!(std::fs::read(sidecar).unwrap(), metadata);
+    assert_eq!(std::fs::read(&editor.path).unwrap(), scene);
+    assert_eq!(editor.session.history_position(), history);
+    assert_eq!(
+        inspect(&mut editor, "unknown-prefab")["error"]["code"],
+        "asset_not_found"
+    );
+}
+
+#[test]
 fn prefab_mode_on_a_variant_edits_lists_and_reverts_a_value() {
     let (_folder, mut editor) = sample_editor();
     let (asset, _) = editor

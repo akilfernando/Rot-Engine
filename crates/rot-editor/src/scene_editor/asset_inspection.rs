@@ -1,6 +1,6 @@
 //! Bounded borrowed catalog observations for the native bridge.
 use crate::strings::Text;
-use rot_assets::{AssetInfo, AssetStatus, AssetStore};
+use rot_assets::{AssetInfo, AssetStatus, AssetStore, MaterialFile};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -81,6 +81,21 @@ pub(super) fn build_format_name(cost: &rot_assets::TextureBuildCost) -> &'static
         Ok(TextureFormat::Bc5Unorm) => "bc5",
         Ok(_) | Err(_) => "uncompressed",
     }
+}
+
+pub(super) fn material_row(
+    file: &MaterialFile,
+    resolved: Option<&rot_scene::ResolvedMaterial>,
+) -> Value {
+    let name = resolved.and_then(|entry| entry.material.name.as_ref());
+    // A material instance's effective hash includes its parent's hash.
+    let hash = resolved.map_or(&file.hash, |entry| &entry.hash);
+    let mut row = json!({"id":file.id,"source":file.source,"hash":hash,"name":name});
+    if let Some(origin) = resolved.and_then(|entry| entry.instance.as_ref()) {
+        row["parent"] = json!(origin.parent);
+        row["overridden"] = json!(origin.overrides.keys());
+    }
+    row
 }
 
 pub(super) fn asset_row(store: &AssetStore, info: &AssetInfo) -> Value {

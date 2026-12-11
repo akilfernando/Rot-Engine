@@ -17,10 +17,29 @@ Rot project.
 On Linux, install and sign in to Codex or Claude Code in a terminal. Enable
 **Allow AI Apps to Connect** and start listening under **AI Connection**.
 Open **Window → Agent** and choose a provider. The panel names the open
-scene or prefab.
+scene or prefab. If setup is still needed, use **AI Connection…** or
+**Preferences…** beside the draft. The draft stays in the dock while you
+enable access or confirm **Start Listening**.
+Open **Model…** in the provider menu to use a model supported by that
+provider for this conversation. For example, enter `sonnet` for Claude
+Code. Apply an empty Model field to use the provider default.
 Select one or more objects in Hierarchy and enable **Attach selection**.
 Agent can include up to 16 visible, enabled objects from a group and
 shows when the selection exceeds that limit.
+
+To give Agent an exact project asset, right-click a registered mesh,
+texture, sound, script, prefab, material or material instance in Assets
+and choose **Attach to Agent**. Material instances must have a ready parent.
+You can also select it and use **Assets → Attach to Agent** or the
+command palette. To include a Hierarchy object as well, select it
+and enable **Attach selection**.
+The asset stays named in your conversation while the editor is open.
+Use **Remove Asset Attachment** to clear it or to send after the asset
+leaves the catalog.
+
+Sending a prompt shares the asset's name, type and ID with the provider
+you chose. **Allow Once** gives the provider access to project reads and
+edits through Rot MCP.
 
 Type a request and press Enter or choose **Send**. Shift+Enter adds a line.
 When Rot asks for project access, choose **Allow Once** or **Deny**. Each
@@ -97,13 +116,14 @@ A successful request or edit leaves a brief completion message. The
 
 ## Start a project with an external app
 
-On Linux, a local app already connected to `rot-mcp` can ask Rot to open
-**New Project**. Ask it to bring up the form for a fresh game. Choose the
-template, name and folder in Rot, then select **Create Project** or
-**Cancel**. If Rot asks you to choose a style on first launch, finish that
-step to reach the form. If an existing Codex connection can inspect a
-scene but cannot open New Project, reconnect Codex through **Connect an
-AI App…** to pass the desktop session to Rot.
+On Linux, ask a local app connected to `rot-mcp` to open **New Project**.
+Rot uses an idle Project Hub on the same desktop when available. With no
+matching idle Hub, Rot opens a fresh one. Choose the template, name and
+folder in Rot, then select **Create Project** or **Cancel**. If Rot asks
+you to choose a style on first launch, finish that step to reach the form.
+If an existing Codex connection can inspect a scene but cannot open New
+Project, reconnect through **Connect an AI App…** to pass the desktop
+session to Rot.
 
 If another AI app already requested New Project, finish or cancel that
 form in Rot before asking again. The app that opened the form receives
@@ -191,8 +211,10 @@ To try a gameplay iteration, open Level 1 of a disposable copy of Canopy
 Crossing. Ask your app to find the Player's Script, read its current jump
 height and raise it a little. Try the jump yourself, then tune the same
 property in the Inspector. The next request should use that latest value.
-The app can discover the component and Lua references with `rot_tools`.
-It can jump to a Lua reference section using the offset in the first reply.
+For the fields of one component, describe `topic:components` with
+`arguments.type` set to its wire type, such as `collider` or `light`.
+An unknown type returns the accepted wire names. For Lua, the first
+reference reply gives the offsets for its sections.
 [Canopy's player](../../examples/rot-platformer/Assets/player.lua)
 
 For new behavior, an MCP-only client can create a Visual Script, edit its
@@ -303,8 +325,10 @@ archive, and any warnings. [Build options](play-and-build.md#package-the-game-on
 
 For a point light, camera or box trigger, create an empty object with
 `scene_group_create` and omit `member_ids`. Add its component with
-`scene_components_edit`. To see only the add fields, describe that tool
-with `rot_tools` and set `arguments.operation` to `add`. Verify the
+`scene_components_edit`. Describe `topic:components` with
+`rot_tools` and set `arguments.type` to the wire type, such as
+`collider`. The reply gives the fields and a direct Add template.
+Fill it using the scene guards and target object ID, then verify the
 object with `scene_components_inspect`. To create a visible primitive,
 use `scene_create`. Its default mesh is a cube.
 

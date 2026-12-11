@@ -4,7 +4,7 @@ use crate::behavior_ui::{transform_camera_observation, RuntimeSource};
 use crate::scene_editor::{asset_inspection, component_animation, runtime_commands};
 use crate::strings::Text;
 use rot_scene::component_scene::{
-    Component, ComponentInstance, Geometry, ObjectNode, PrefabFields, PrefabProperty,
+    Component, ComponentInstance, Geometry, ObjectNode, PrefabFields, PrefabProperty, PrefabSource,
     ScriptSourceKind,
 };
 use rot_scene::physics_settings::{PhysicsSettings, LAYER_COUNT};
@@ -320,6 +320,12 @@ impl ComponentWorkspace {
                 args,
             );
         }
+        if op == "editor_profiler_inspect" {
+            return map
+                .is_empty()
+                .then(|| self.profiler.inspect_frame())
+                .ok_or_else(invalid);
+        }
         if op == nav_path_mcp::NAME {
             let meshes = std::sync::Arc::new(self.meshes.clone());
             return nav_path_mcp::path(self.session.scene(), &meshes, token, revision, args);
@@ -517,16 +523,20 @@ impl ComponentWorkspace {
             return self.inspect_assets(args);
         }
         if op == "asset_entry_inspect" {
+            let material_only = args["kind"] == "material";
             let id = args["asset_id"]
                 .as_str()
-                .filter(|id| map.len() == 1 && rot_scene::validate_id(id).is_ok())
+                .filter(|id| {
+                    map.len() == 1 + usize::from(material_only)
+                        && rot_scene::validate_id(id).is_ok()
+                })
                 .ok_or_else(|| {
                     (
                         "invalid_arguments",
-                        "Supply one registered asset_id.".into(),
+                        "Supply one registered asset_id with optional kind material.".into(),
                     )
                 })?;
-            return self.inspect_asset_entry(id);
+            return self.inspect_asset_entry(id, material_only);
         }
         #[cfg(any(target_os = "linux", windows))]
         if op == "creation_export_inspect" {
@@ -1716,16 +1726,37 @@ impl ComponentWorkspace {
         self.add_source_vcs(row);
     }
 
-    fn inspect_asset_entry(&self, id: &str) -> Result<Value, CommandError> {
+    fn inspect_asset_entry(&self, id: &str, material_only: bool) -> Result<Value, CommandError> {
         let store = self.asset_catalog_for_inspection()?;
-        let info = store.asset_info(id).ok_or_else(|| {
-            (
+        let asset = if let Some(info) = store.asset_info(id).filter(|_| !material_only) {
+            let mut asset = asset_inspection::asset_row(store, info);
+            self.add_asset_row_context(&mut asset);
+            asset
+        } else if let Some(file) = self.prefab_files.get(id).filter(|_| !material_only) {
+            let source = PrefabSource::read_json(&file.bytes)
+                .map_err(|error| ("invalid_prefab", error.to_string()))?;
+            let mut asset = json!({
+                "id":file.id, "kind":"prefab", "source":file.source,
+                "source_hash":file.hash, "base_asset_id":source.variant_base()
+            });
+            self.add_source_vcs(&mut asset);
+            asset
+        } else if let Some((file, resolved)) = self
+            .material_files
+            .get(id)
+            .zip(self.material_resolved.get(id))
+        {
+            let mut asset = asset_inspection::material_row(file, Some(resolved));
+            asset["kind"] = json!("material");
+            asset["source_hash"] = json!(file.hash);
+            self.add_source_vcs(&mut asset);
+            asset
+        } else {
+            return Err((
                 "asset_not_found",
                 "Use asset_inspect to find a registered ID in the Assets catalog.".into(),
-            )
-        })?;
-        let mut asset = asset_inspection::asset_row(store, info);
-        self.add_asset_row_context(&mut asset);
+            ));
+        };
         Ok(json!({"asset":asset, "asset_revision":store.revision().to_string()}))
     }
 
@@ -1792,19 +1823,7 @@ impl ComponentWorkspace {
             .values()
             .skip(material_offset)
             .take(16)
-            .map(|file| {
-                // An instance reports its parent and its effective hash: its
-                // file's hash combined with its parent's.
-                let resolved = self.material_resolved.get(&file.id);
-                let name = resolved.and_then(|resolved| resolved.material.name.clone());
-                let hash = resolved.map_or(&file.hash, |resolved| &resolved.hash);
-                let mut row = json!({"id":file.id,"source":file.source,"hash":hash,"name":name});
-                if let Some(origin) = resolved.and_then(|resolved| resolved.instance.as_ref()) {
-                    row["parent"] = json!(origin.parent);
-                    row["overridden"] = json!(origin.overrides.keys());
-                }
-                row
-            })
+            .map(|file| asset_inspection::material_row(file, self.material_resolved.get(&file.id)))
             .collect::<Vec<_>>());
         result["material_count"] = json!(self.material_files.len());
         result["material_next_offset"] = json!((material_offset + 16 < self.material_files.len())
@@ -3428,6 +3447,46 @@ mod tests {
         component_scene::{ComponentScene, ComponentSession},
         Scene, Session,
     };
+
+    #[cfg(unix)]
+    #[test]
+    fn editor_profiler_is_readable_while_ai_edits_are_paused() {
+        use crate::scene_editor::play_checks::suite::tests::Project;
+        use crate::scene_editor::{Host, SceneEditor};
+        use std::time::{Duration, Instant};
+
+        let project = Project::new();
+        project.scene("profile", None);
+        let path = project.root.join("profile.scene.json");
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let malformed = editor.ai_command("profile", "editor_profiler_inspect", &json!({"id":"9"}));
+        assert_eq!(malformed["error"]["code"], "invalid_arguments");
+        let mut host = Host {
+            editor: SceneEditor::with_component_for_test(
+                path.clone(),
+                ComponentSession::open(&path).unwrap(),
+            ),
+            input: Default::default(),
+            bridge: None,
+        };
+        host.editor.component = Some(Box::new(editor));
+        host.editor.ai_status.paused = true;
+        let files = project.files();
+        let (bridge, mut response) = crate::bridge::queued_test_bridge(
+            json!({"operation":"editor_profiler_inspect","arguments":{}}),
+            Instant::now() + Duration::from_secs(5),
+        );
+        host.bridge = Some(bridge);
+        host.service_bridge(&egui::Context::default());
+        let answer = response().unwrap();
+        assert_eq!(answer["ok"], true, "{answer}");
+        assert_eq!(answer["result"]["revision"], "0");
+        assert_eq!(answer["result"]["recording"], false);
+        assert_eq!(answer["result"]["frame_count"], 0);
+        assert_eq!(answer["result"]["frame"], Value::Null);
+        assert_eq!(project.files(), files);
+    }
 
     #[test]
     fn asset_entry_inspect_matches_catalog_rows_and_stays_read_only() {

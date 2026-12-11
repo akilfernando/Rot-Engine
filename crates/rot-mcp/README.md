@@ -24,10 +24,11 @@ project folder contains its working directory, else the only one open.
   Engine on it.
 - With no discoverable scenes, `project_list` is empty. In local Linux
   discovery it gives the `rot_tools` call to `project_new_request` with
-  `{"action":"open"}`. Rot starts a separate Project Hub with **New
-  Project**. The creator chooses the template, name and location and
-  confirms in Rot. Use `{"action":"status"}` in the same connection to
-  check the request. After `created`, wait for the returned `editor_id`
+  `{"action":"open"}`. Rot shows **New Project** in an idle Project Hub
+  on the same display and preferences profile, or opens a Hub when no
+  matching one is available. The creator chooses the template, name and
+  location and confirms in Rot. Use `{"action":"status"}` in the same
+  connection to check the request. After `created`, wait for its `editor_id`
   and `scene` in `project_list`, then pass the editor ID as `project` to
   `project_connect`. The usual editor approval applies. Confirm its
   returned `editor.scene` still matches before editing.
@@ -72,6 +73,11 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   are more matches. Call entries with `advertised:true` directly. For
   other entries, use `rot_tools` with `action:"describe"` to see the inputs
   and `action:"call"` to run the command.
+- To make a linked Prefab Variant, read the base prefab ID from
+  `asset_inspect` and use `rot_tools` with
+  `{"action":"describe","name":"scene_prefab","arguments":{"action":"variant"}}`.
+  Call `scene_prefab` directly with `action:"variant"`, the base `asset_id`,
+  and an optional `name`.
 - `scene_inspect` lists objects 16 at a time; follow `next_offset`.
 - Call `project_scene_list` through `rot_tools` with empty arguments to
   list the connected project's saved scenes. Each record includes its
@@ -132,9 +138,15 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   call `rot_tools` with `action: "call"`, `name: "asset_entry_inspect"`
   and `arguments: {"asset_id":"<id>"}`. The result includes the
   registered row and current asset revision.
-- To hand an asset to the creator in the Linux editor, call
-  `asset_reveal_request` through `rot_tools` with the exact `asset_id` and
-  put `session_token`, `revision` and `asset_revision` from that inspection
+- Use the same lookup with a prefab ID from `asset_inspect`'s `prefabs`
+  list or from a variant creation reply. The `asset` row reports `kind`
+  as `prefab`, its project-relative `source`, the accepted file's
+  `source_hash`, and the direct `base_asset_id`. The base is null for a
+  regular prefab. The catalog `asset_revision` is shared with the other
+  asset reads. Use `source_hash` to compare the saved prefab file.
+- To hand a mesh, texture, sound or script to the creator in the Linux
+  editor, call `asset_reveal_request` through `rot_tools` with the exact
+  `asset_id`. Put `session_token`, `revision` and `asset_revision` from that inspection
   in the corresponding `expected_*` fields. The request returns
   `awaiting_creator`. The creator can choose **Show in Assets** or
   **Dismiss** in the Agent pane or **AI Connection**. **Show in Assets**
@@ -532,6 +544,16 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   the sample ray origin, each as a three-number world-space array. Use
   `scene_transform_many` with parent-relative transforms, the inspected
   session token and revision to apply a placement in one Undo step.
+- After approval, call `rot_tools` with
+  `{"action":"call","name":"editor_profiler_inspect","arguments":{}}`
+  to read the editor Profiler's selected frame. Ask the creator to record and
+  select a frame in Profiler. The reply uses the chart's track labels,
+  units and values. It includes the decimal frame ID, whether the
+  selection is pinned or following latest, GPU timing state and resident
+  sample age in milliseconds. Unavailable measurements are `null`.
+  The `frame` field is `null` when there are no recorded frames.
+  The read leaves recording and frame selection as they are. These
+  measurements are for the whole editor.
 - `scene_undo` and `scene_redo` use the shared Undo history.
 - Changes stay unsaved until `scene_save` (read its token with
   `scene_persistence_inspect`). Asset imports are saved to the project at

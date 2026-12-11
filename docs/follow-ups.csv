@@ -411,7 +411,7 @@ Game UI,not verified,"Nobody has opened a Dropdown or watched a panel slide in o
 Game UI,left out,"Dropdown: one choice only, no search or images. Sliced Image: edges and middle stretch, not tile; no pixels-per-unit. Timed UI changes have no delay or sequence; scripts cannot read or set Font",P5B-152,small,open
 Game UI,not verified,"A Font per Text was tested with egui's built-in fonts only, since no font may be committed; no real font file was chosen on a Text, and no built game was run with the new UI",P5B-152,small,open
 Editor shell,flaw,"scripts/ui_drive.py's staged project copy leaves out the Assets folder of asset-based projects, so textures and scripts are missing unless a helper copies the project itself",P5B-152,small,open
-AI workflow,left out,Reuse an idle Project Hub for a local AI New Project request,P5B-AI-ONE-NEW-PROJECT,package,open
+AI workflow,left out,Reuse an idle Project Hub for a local AI New Project request,P5B-AI-ONE-NEW-PROJECT,package,done
 Inspector,flaw,Waypoints Script reference rows truncate the four Post names in the roughly 400 px Inspector,P5B-AI-LUA-LIST-EDIT-GUIDANCE,small,done
 Inspector,flaw,Script reference rows at roughly 300 px still show short prefixes and need hover for the full target name,P5B-AI-REFERENCE-LIST-READABILITY,small,open
 AI workflow,flaw,Flaky under load: conflict_never_reads_back_and_mismatched_readback_fails_closed (connection/worker.rs) failed once; likely ETXTBSY on a fresh script,BACKLOG inbox,small,open
@@ -462,7 +462,7 @@ Input,not verified,"The legacy flat step path (a runtime with no component world
 Input,flaw,"At time scale 0 on_update stops, so a Hold that completes then is seen only by unscaled coroutines and Canvas events; its one-tick triggered is gone when updates resume",P5B-164,small,open
 Input,left out,"Project Settings action list shows no summary of an action's interaction or processors; Dead Zone Override starts at 0.15, not the project's current value",P5B-164,small,open
 Input,not verified,"behavior_action_set with interaction and processors was not tried from a real AI client (claude -p); only the editor command path and adapter validator were tested",P5B-164,small,open
-AI workflow,flaw,"stale_save_cannot_replace_a_later_publication_or_recreate_a_forgotten_record failed once on hosted Linux (PR 148) and passed on rerun; the cause was not found",P5B-159,small,open
+AI workflow,flaw,"Explicit unlock fixes contention reproduced with a retained directory descriptor. PRs 148 and 182 passed on retry. Their failed assertions omitted the errors.",P5B-159,small,done
 Editor shell,flaw,"Two component_recovery_tests hit a worker Timeout in a full gate at load average 13 and passed alone; the wait in recovery_ui.rs wait_idle has a fixed limit",P5B-162,small,open
 Particles and effects,left out,"Line and Trail Renderer textures, width curves, colour gradients, loops, end caps, corner vertices and HDR colours",P5B-163,package,open
 Particles and effects,left out,Scene view handles to drag Line Renderer points; points are edited as Inspector rows only,P5B-163,small,open
@@ -573,7 +573,7 @@ Inspector,not verified,"Prefab Apply and Revert of a curve checked at the Compon
 Scene view,left out,"Vertex snap is an armed mode (Shift+V), not Unity's hold-V; no edge, face or pivot snap; no MCP route; skinned, foliage, tilemap, decal and water vertices not offered",P5B-187,package,open
 Scene view,not verified,Nobody has dragged a vertex onto a vertex by hand; the drag is covered by in-process injected-event tests only,P5B-187,user,open
 Scene view,flaw,"An armed vertex snap stays armed through frames without window focus, while an armed surface snap is cancelled by them",P5B-187,small,open
-AI workflow,flaw,Both CLI clients retried direct scene_prefab variant arguments. Compare scoped inputs for this existing action.,P5B-AI-COMMAND-SEARCH,small,open
+AI workflow,flaw,Both CLI clients retried direct scene_prefab variant arguments. Compare scoped inputs for this existing action.,P5B-AI-COMMAND-SEARCH,small,done
 Post-processing,not verified,"Frame cost of four split-screen views each on a camera Own look was not measured",P5B-188,hardware,open
 Cameras,left out,"A camera Post-Processing look does not blend across a camera blend: it switches when the blend starts. No Lua Camera:set_post",P5B-188,package,open
 Post-processing,left out,"A camera Own look cannot set anti-aliasing or a lookup table, ignore volumes or take a weight; a render texture camera skips lookup, grain and aberration",P5B-188,package,open
@@ -614,10 +614,17 @@ Input,flaw,"ui_drive.py's disposable copy leaves out .rot-project.json, so a cop
 Scenes and game flow,left out,Scenes saved with their own actions before P5B-194 do not open until the actions are moved to .rot-project.json by hand,P5B-194,small,open
 Input,flaw,Scenes converted from the legacy Authoring format still copy that format's actions into the scene; that path was not changed,P5B-194,small,open
 AI workflow,flaw,rot_tools describe refused scene_create and scene_group_create in real Codex creation turns.,P5B-AI-EMPTY-OBJECTS,small,done
-AI workflow,flaw,Claude Code Sonnet needed two retries to add a Box Collider sensor after creating the empty object.,P5B-AI-EMPTY-OBJECTS,small,open
-AI workflow,flaw,One component definition is returned with the full 147907-byte topic:components catalog.,P5B-AI-DIRECT-DESCRIBE,small,open
+AI workflow,flaw,Claude Code Sonnet needed two retries to add a Box Collider sensor after creating the empty object.,P5B-AI-EMPTY-OBJECTS,small,done
+AI workflow,flaw,One component definition is returned with the full 147907-byte topic:components catalog.,P5B-AI-DIRECT-DESCRIBE,small,done
 Navigation and AI,left out,"Behavior Tree blackboard start values can be set only through MCP or the scene file; the Inspector card has no field for them",P5B-195,small,open
 Navigation and AI,flaw,"A Behavior Tree Move To an object succeeds on arrival, so a chase beside its target sends the destination again every other tick and Running Node shows None on those ticks",P5B-195,small,open
 Navigation and AI,left out,"A Sequence re-checks only its direct condition children above the running child; a nested Selector or Sequence above it is not run again",P5B-195,small,open
 Navigation and AI,not verified,Behavior Tree authoring was not tried from a real AI client; only the editor's MCP command path ran in tests,P5B-195,small,open
 AI workflow,flaw,Agent pane test stale_save_cannot_replace_a_later_publication_or_recreate_a_forgotten_record failed once on hosted Linux (PR #166 run) and passed in four local gates,CI 2026-12-10,small,open
+AI workflow,flaw,Codex read the 46748-byte unfiltered component edit schema after its focused Collider lookup.,P5B-AI-COMPONENT-REFERENCE,small,done
+AI workflow,left out,Attach to Agent for models and animation clips.,P5B-AGENT-ASSET-CONTEXT,small,open
+AI workflow,flaw,Exact asset_entry_inspect returns asset_not_found for a newly created prefab variant,P5B-AI-PREFAB-VARIANT-REFERENCE,small,done
+AI workflow,flaw,Hosted Loading Screen test once stepped while a runtime operation was pending. Check the prior receipt in the fixture.,P5B-185,small,open
+AI workflow,flaw,At 1280×800 the default Agent dock showed a single clipped reply line with selection and asset controls visible.,P5B-AGENT-PREFAB-ATTACHMENT,small,done
+AI workflow,not verified,Antigravity ACP signed-in session with the Rot-only adapter plus native approval and Stop,P5B-AGENT-ANTIGRAVITY-ACP,package,open
+AI workflow,flaw,An exact asset_inspect of the attached material returned asset_not_found before the paged catalog succeeded.,P5B-AGENT-MATERIAL-ATTACHMENT,small,done

@@ -13,6 +13,7 @@ use eframe::egui;
 use rot_render::profiler::{asset_breakdown, AssetBytes, Frame, Gpu, Sample, CAPACITY};
 use rot_render::profiler::{Pending, Receipt, Recorder, EDITOR_TRACKS};
 use rot_scene::component_scene::ComponentScene;
+use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -74,6 +75,26 @@ struct ScriptFrame {
 }
 
 impl Profiler {
+    pub(super) fn inspect_frame(&self) -> Value {
+        let recorder = &self.recorder;
+        let frame = recorder.frames.get(recorder.selection()).map(|frame| {
+            let tracks = EDITOR_TRACKS.map(
+                |(label, unit, read)| json!({"label":label, "unit":unit, "value":read(frame)}),
+            );
+            let selection = if recorder.selected == Some(frame.id) {
+                "pinned"
+            } else {
+                "latest"
+            };
+            json!({
+                "id":frame.id.to_string(), "selection":selection, "tracks":tracks,
+                "gpu_scene_state":recorder.gpu_state_label(frame),
+                "resident_sample_age_ms":frame.resident.map(|(_, age)| age.as_millis())
+            })
+        });
+        json!({"recording":recorder.recording(), "frame_count":recorder.frames.len(), "frame":frame})
+    }
+
     fn set_recording(&mut self, recording: bool) {
         self.script_epoch = if recording {
             SCRIPT_EPOCH.fetch_add(1, Ordering::Relaxed)
@@ -341,6 +362,80 @@ fn resident_bytes() -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inspection_reads_the_same_completed_frame_as_the_chart() {
+        let mut profiler = Profiler::default();
+        assert_eq!(
+            profiler.inspect_frame(),
+            json!({"recording":false,"frame_count":0,"frame":null})
+        );
+        profiler.set_recording(true);
+        assert_eq!(
+            profiler.inspect_frame(),
+            json!({"recording":true,"frame_count":0,"frame":null})
+        );
+        profiler.recorder.frames.extend([
+            Frame {
+                id: 20,
+                cpu_ms: None,
+                present_ms: Some(9.5),
+                lua_ms: None,
+                render: Sample {
+                    asset_bytes: Some(1024 * 1024),
+                    gpu: Gpu::Pending,
+                    ..Default::default()
+                },
+                resident: Some((8 * 1024 * 1024, Duration::from_millis(32))),
+            },
+            Frame {
+                id: 21,
+                cpu_ms: Some(4.0),
+                present_ms: None,
+                lua_ms: None,
+                render: Sample {
+                    prepare_us: Some(250.0),
+                    gpu: Gpu::MeasuredUs(1_500.0),
+                    ..Default::default()
+                },
+                resident: None,
+            },
+        ]);
+        profiler.recorder.gpu_pending = Some((20, Receipt::default()));
+        let latest = profiler.inspect_frame();
+        assert_eq!(latest["frame_count"], 2);
+        assert_eq!(latest["frame"]["id"], "21");
+        assert_eq!(latest["frame"]["selection"], "latest");
+        assert_eq!(latest["frame"]["gpu_scene_state"], "Measured");
+        assert_eq!(
+            latest["frame"]["tracks"],
+            json!([
+                {"label":"CPU Work","unit":"ms","value":4.0},
+                {"label":"Renderer Prepare","unit":"ms","value":0.25},
+                {"label":"Present Interval","unit":"ms","value":null},
+                {"label":"GPU Scene","unit":"ms","value":1.5},
+                {"label":"Process Resident","unit":"MiB","value":null},
+                {"label":"Tracked Assets","unit":"MiB","value":null}
+            ])
+        );
+
+        profiler.recorder.selected = Some(20);
+        let selected = profiler.inspect_frame();
+        assert_eq!(selected["frame"]["id"], "20");
+        assert_eq!(selected["frame"]["selection"], "pinned");
+        assert_eq!(selected["frame"]["gpu_scene_state"], "Pending");
+        assert_eq!(selected["frame"]["tracks"][3]["value"], Value::Null);
+        assert_eq!(selected["frame"]["resident_sample_age_ms"], 32);
+        assert_eq!(profiler.inspect_frame(), selected);
+        assert_eq!(profiler.recorder.selected, Some(20));
+        assert!(profiler.recorder.recording());
+        assert_eq!(profiler.recorder.gpu_pending.as_ref().unwrap().0, 20);
+        profiler.set_recording(false);
+        let paused = profiler.inspect_frame();
+        assert_eq!(paused["recording"], false);
+        assert_eq!(paused["frame"]["id"], "20");
+        assert_eq!(paused["frame"]["gpu_scene_state"], "Unresolved at Pause");
+    }
 
     #[test]
     fn profile_attributes_previous_cpu_and_present_to_unique_frames() {
