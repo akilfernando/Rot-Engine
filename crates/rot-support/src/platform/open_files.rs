@@ -95,7 +95,7 @@ pub fn delete_open_file(file: &File) -> io::Result<()> {
 }
 
 #[cfg(feature = "ipc")]
-mod private_creation {
+mod private_ipc {
     use super::*;
     use std::os::windows::io::FromRawHandle;
     use windows_permissions::{LocalBox, SecurityDescriptor};
@@ -103,10 +103,51 @@ mod private_creation {
         Foundation::{GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE},
         Security::SECURITY_ATTRIBUTES,
         Storage::FileSystem::{
-            CreateDirectoryW, CreateFileW, CREATE_NEW, FILE_FLAG_OPEN_REPARSE_POINT,
-            FILE_SHARE_READ, FILE_SHARE_WRITE,
+            CreateDirectoryW, CreateFileW, GetFinalPathNameByHandleW, CREATE_NEW,
+            FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE, VOLUME_NAME_GUID,
         },
     };
+
+    /// Return a physical volume root for a held drive root. A drive mapped to
+    /// a subdirectory cannot safely be used to walk an entire ancestry.
+    pub(in crate::platform) fn volume_root(file: &File) -> io::Result<std::path::PathBuf> {
+        use std::os::windows::ffi::OsStringExt;
+        use std::path::{Component, PathBuf, Prefix};
+
+        // A volume GUID root fits in 50 UTF-16 code units including the NUL.
+        let mut units = [0u16; 50];
+        // The handle is borrowed and the writable buffer holds its stated
+        // capacity for the duration of this synchronous call.
+        let length = unsafe {
+            GetFinalPathNameByHandleW(
+                file.as_raw_handle(),
+                units.as_mut_ptr(),
+                units.len() as u32,
+                VOLUME_NAME_GUID,
+            )
+        } as usize;
+        if length == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if length < units.len() {
+            let mut name = std::ffi::OsString::from_wide(&units[..length]);
+            if units[length - 1] != u16::from(b'\\') {
+                name.push("\\");
+            }
+            let root = PathBuf::from(name);
+            let mut components = root.components();
+            if matches!(components.next(), Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::Verbatim(_)))
+                && components.next() == Some(Component::RootDir)
+                && components.next().is_none()
+            {
+                return Ok(root);
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Private storage requires a direct local volume root",
+        ))
+    }
 
     pub(in crate::platform) fn create_directory(
         path: &Path,
@@ -170,7 +211,7 @@ mod private_creation {
 }
 
 #[cfg(feature = "ipc")]
-pub(super) use private_creation::{create_directory, create_lock_file};
+pub(super) use private_ipc::{create_directory, create_lock_file, volume_root};
 
 #[cfg(test)]
 mod tests {

@@ -2,27 +2,22 @@
 
 use super::{SavedConversation, SavedSceneKey};
 use crate::scene_editor::agent_panel::{PROMPT_CHARS, REPLY_CHARS, TURN_LIMIT};
-use rustix::fd::OwnedFd;
-use rustix::fs::{
-    fchmod, flock, fstat, fsync, mkdirat, open, openat, renameat, statat, unlinkat, AtFlags,
-    FileType, FlockOperation, Mode, OFlags, Stat,
-};
-use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::ffi::OsStr;
-use std::fs::File;
-use std::io::{self, Read, Write};
-use std::os::unix::ffi::OsStrExt;
-use std::path::{Component, Path, PathBuf};
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[cfg(target_os = "linux")]
+#[path = "persistence/linux.rs"]
+mod platform;
+#[cfg(windows)]
+#[path = "persistence/windows.rs"]
+mod platform;
+use platform::{default_directory, os_bytes, FolderIdentity};
 
 const VERSION: u32 = 1;
 const MAX_RECORD: usize = 512 * 1024;
-const DIRECTORY: OFlags = OFlags::RDONLY
-    .union(OFlags::DIRECTORY)
-    .union(OFlags::NOFOLLOW)
-    .union(OFlags::CLOEXEC);
-const PRIVATE_FILE: Mode = Mode::RUSR.union(Mode::WUSR);
 
 pub(super) struct Store {
     directory: PathBuf,
@@ -39,7 +34,7 @@ pub(super) struct Observation {
 #[serde(deny_unknown_fields)]
 struct SlotIdentity {
     project_root: Vec<u8>,
-    folder_identity: [u64; 2],
+    folder_identity: FolderIdentity,
     filename: Vec<u8>,
 }
 
@@ -57,7 +52,7 @@ struct Record<T> {
 impl Store {
     pub(super) fn for_scene(
         project_root: &Path,
-        folder_identity: [u64; 2],
+        folder_identity: FolderIdentity,
         exact_filename: &OsStr,
     ) -> Result<Self, String> {
         let directory = if let Some(path) = std::env::var_os("ROT_EDITOR_STATE") {
@@ -69,10 +64,7 @@ impl Store {
                 .ok_or("Editor state has no parent directory.")?
                 .join("agent-conversations")
         } else {
-            rot_support::platform::dirs::state_dir_raw()
-                .ok_or("Cannot locate private local conversation storage.")?
-                .join("rot")
-                .join("agent-conversations")
+            default_directory().ok_or("Cannot locate private local conversation storage.")?
         };
         Self::at(directory, project_root, folder_identity, exact_filename)
     }
@@ -80,7 +72,7 @@ impl Store {
     fn at(
         directory: PathBuf,
         project_root: &Path,
-        folder_identity: [u64; 2],
+        folder_identity: FolderIdentity,
         exact_filename: &OsStr,
     ) -> Result<Self, String> {
         if !directory.is_absolute() {
@@ -88,7 +80,8 @@ impl Store {
         }
         if !project_root.is_absolute()
             || Path::new(exact_filename).file_name() != Some(exact_filename)
-            || exact_filename.as_bytes().contains(&0)
+            || exact_filename.as_encoded_bytes().contains(&0)
+            || (cfg!(windows) && exact_filename.as_encoded_bytes().contains(&b':'))
         {
             return Err("Open a saved scene in a verified project folder first.".into());
         }
@@ -96,20 +89,22 @@ impl Store {
             return Err(inside_project().to_string());
         }
         let identity = SlotIdentity {
-            project_root: project_root.as_os_str().as_bytes().to_vec(),
+            project_root: os_bytes(project_root.as_os_str()),
             folder_identity,
-            filename: exact_filename.as_bytes().to_vec(),
+            filename: os_bytes(exact_filename),
         };
         let mut hash = Sha256::new();
         for field in [
             b"rot-agent-conversation-slot-v1".as_slice(),
             &identity.project_root,
             &identity.filename,
-            &folder_identity[0].to_be_bytes(),
-            &folder_identity[1].to_be_bytes(),
         ] {
             hash.update((field.len() as u64).to_be_bytes());
             hash.update(field);
+        }
+        for word in folder_identity {
+            hash.update(8u64.to_be_bytes());
+            hash.update(word.to_be_bytes());
         }
         let record_name = format!("{:x}.json", hash.finalize());
         Ok(Self {
@@ -148,7 +143,6 @@ impl Store {
         // A second publication with the same text must still invalidate an old Forget.
         let publication = crate::connection::unpredictable()
             .map_err(|error| format!("Could not prepare the saved conversation. {error}"))?;
-        let temporary_name = format!(".{publication}.tmp");
         let record = Record {
             version: VERSION,
             slot: self.identity.clone(),
@@ -166,32 +160,18 @@ impl Store {
             .open_directory(expected.is_none())
             .map_err(|error| format!("Could not open private conversation storage. {error}"))?
             .ok_or_else(|| changed_record().to_string())?;
-        self.publish(&dir, &temporary_name, &bytes, expected)
+        self.publish(&dir, &record.publication, &bytes, expected)
             .map_err(|error| format!("Could not save the conversation. {error}"))?;
         Ok(Sha256::digest(&bytes).into())
     }
 
     pub(super) fn forget(&self, expected: Option<[u8; 32]>) -> Result<bool, String> {
-        let remove = || -> io::Result<bool> {
-            let Some(dir) = self.open_directory(false)? else {
-                return Ok(false);
-            };
-            let _lock = lock_directory(&dir)?;
-            let Some(current) = self.record_stamp(&dir)? else {
-                return Ok(false);
-            };
-            if Some(current) != expected {
-                return Err(changed_record());
-            }
-            unlinkat(&dir, self.record_name.as_str(), AtFlags::empty())?;
-            fsync(&dir)?;
-            Ok(true)
-        };
-        remove().map_err(|error| format!("Could not forget the saved conversation. {error}"))
+        self.remove_record(expected)
+            .map_err(|error| format!("Could not forget the saved conversation. {error}"))
     }
 
     fn check_key(&self, key: &SavedSceneKey) -> Result<(), String> {
-        if key.file.as_bytes() != self.identity.filename.as_slice()
+        if os_bytes(&key.file) != self.identity.filename
             || rot_scene::validate_id(&key.scene_id).is_err()
         {
             return Err("The saved scene does not match this conversation slot.".into());
@@ -229,107 +209,6 @@ impl Store {
                 .then_some(record.conversation),
         )
     }
-
-    fn open_directory(&self, create: bool) -> io::Result<Option<OwnedFd>> {
-        let mut dir = open("/", DIRECTORY, Mode::empty())?;
-        let mut stat = fstat(&dir)?;
-        for component in self.directory.components() {
-            let name = match component {
-                Component::RootDir => continue,
-                Component::Normal(name) => name,
-                _ => return Err(io::Error::new(io::ErrorKind::InvalidInput,
-                    "The local conversation folder must use an absolute path without parent traversal.")),
-            };
-            dir = match openat(&dir, name, DIRECTORY, Mode::empty()) {
-                Err(Errno::NOENT) if create => {
-                    match mkdirat(&dir, name, Mode::RWXU) {
-                        Ok(()) => fsync(&dir)?,
-                        Err(Errno::EXIST) => {}
-                        Err(error) => return Err(error.into()),
-                    }
-                    openat(&dir, name, DIRECTORY, Mode::empty())?
-                }
-                Err(Errno::NOENT) => return Ok(None),
-                result => result?,
-            };
-            stat = fstat(&dir)?;
-            if [stat.st_dev, stat.st_ino] == self.identity.folder_identity {
-                return Err(inside_project());
-            }
-        }
-        verify_private(&stat, FileType::Directory)?;
-        Ok(Some(dir))
-    }
-
-    fn record_metadata(&self, dir: &OwnedFd) -> io::Result<Option<Stat>> {
-        match statat(dir, self.record_name.as_str(), AtFlags::SYMLINK_NOFOLLOW) {
-            Ok(stat) => {
-                verify_private(&stat, FileType::RegularFile)?;
-                Ok(Some(stat))
-            }
-            Err(Errno::NOENT) => Ok(None),
-            Err(error) => Err(error.into()),
-        }
-    }
-
-    fn read_record(&self, dir: &OwnedFd) -> io::Result<Option<Vec<u8>>> {
-        if self.record_metadata(dir)?.is_none() {
-            return Ok(None);
-        }
-        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-        let fd = match openat(dir, self.record_name.as_str(), flags, Mode::empty()) {
-            Err(Errno::NOENT) => return Ok(None),
-            result => result?,
-        };
-        let stat = fstat(&fd)?;
-        verify_private(&stat, FileType::RegularFile)?;
-        let size = usize::try_from(stat.st_size).map_err(|_| oversized_record())?;
-        if size > MAX_RECORD {
-            return Err(oversized_record());
-        }
-        let mut bytes = Vec::with_capacity(size);
-        File::from(fd)
-            .take(MAX_RECORD as u64 + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() > MAX_RECORD {
-            return Err(oversized_record());
-        }
-        Ok(Some(bytes))
-    }
-
-    fn record_stamp(&self, dir: &OwnedFd) -> io::Result<Option<[u8; 32]>> {
-        Ok(self
-            .read_record(dir)?
-            .map(|bytes| Sha256::digest(bytes).into()))
-    }
-
-    fn publish(
-        &self,
-        dir: &OwnedFd,
-        temporary_name: &str,
-        bytes: &[u8],
-        expected: Option<[u8; 32]>,
-    ) -> io::Result<()> {
-        let _lock = lock_directory(dir)?;
-        if self.record_stamp(dir)? != expected {
-            return Err(changed_record());
-        }
-        let flags =
-            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-        let mut file = File::from(openat(dir, temporary_name, flags, PRIVATE_FILE)?);
-        let result = (|| -> io::Result<()> {
-            fchmod(&file, PRIVATE_FILE)?;
-            file.write_all(bytes)?;
-            file.sync_all()?;
-            renameat(dir, temporary_name, dir, self.record_name.as_str())?;
-            fsync(dir)?;
-            Ok(())
-        })();
-        if result.is_err() {
-            let _ = unlinkat(dir, temporary_name, AtFlags::empty());
-        }
-        result
-    }
 }
 
 fn check_text(conversation: &SavedConversation) -> Result<(), String> {
@@ -351,49 +230,6 @@ fn check_text(conversation: &SavedConversation) -> Result<(), String> {
     Err("The saved conversation exceeds its text limit.".into())
 }
 
-struct DirectoryLock<'a> {
-    dir: &'a OwnedFd,
-}
-
-impl Drop for DirectoryLock<'_> {
-    fn drop(&mut self) {
-        // A forked child may still hold this open file description until exec.
-        let _ = flock(self.dir, FlockOperation::Unlock);
-    }
-}
-
-fn lock_directory(dir: &OwnedFd) -> io::Result<DirectoryLock<'_>> {
-    match flock(dir, FlockOperation::NonBlockingLockExclusive) {
-        Ok(()) => Ok(DirectoryLock { dir }),
-        Err(Errno::WOULDBLOCK) => Err(io::Error::new(
-            io::ErrorKind::WouldBlock,
-            "Another editor is saving a conversation. Try again.",
-        )),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn verify_private(stat: &Stat, kind: FileType) -> io::Result<()> {
-    if FileType::from_raw_mode(stat.st_mode) != kind
-        || stat.st_uid != rustix::process::geteuid().as_raw()
-        || stat.st_mode & 0o077 != 0
-        || (kind == FileType::RegularFile && stat.st_nlink != 1)
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "Local conversation storage must be owned by this user and private, with no links.",
-        ));
-    }
-    Ok(())
-}
-
-fn oversized_record() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidData,
-        "The saved conversation is too large.",
-    )
-}
-
 fn changed_record() -> io::Error {
     io::Error::other("The saved conversation changed. Reopen this scene before saving or forgetting the conversation.")
 }
@@ -405,13 +241,13 @@ fn inside_project() -> io::Error {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::*;
+    use super::{platform::lock_directory, *};
     use crate::scene_editor::agent_panel::Provider;
     use std::collections::VecDeque;
     use std::ffi::OsString;
-    use std::fs;
+    use std::fs::{self, File};
     use std::os::unix::ffi::OsStringExt;
     use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
 
@@ -586,16 +422,14 @@ mod tests {
         // dup shares the open file description just as a child does before exec.
         let retained = rustix::io::dup(&dir).unwrap();
         let bytes = store.read_record(&dir).unwrap().unwrap();
-        store
-            .publish(&dir, ".current.tmp", &bytes, Some(stamp))
-            .unwrap();
+        store.publish(&dir, "current", &bytes, Some(stamp)).unwrap();
         drop(dir);
         let error = store.save(&key, &text, None).unwrap_err();
         assert!(error.contains("Reopen"), "{error}");
 
         let dir = store.open_directory(false).unwrap().unwrap();
         let retained_after_refusal = rustix::io::dup(&dir).unwrap();
-        let error = store.publish(&dir, ".stale.tmp", &bytes, None).unwrap_err();
+        let error = store.publish(&dir, "stale", &bytes, None).unwrap_err();
         assert!(error.to_string().contains("Reopen"), "{error}");
         drop(dir);
         assert!(store.forget(Some(stamp)).unwrap());
