@@ -1586,12 +1586,12 @@ impl ComponentWorkspace {
             || self.scene_picker.is_some()
             || self.new_scene.is_some();
         #[cfg(target_os = "linux")]
+        let blocked = blocked || self.asset_import.is_some() || self.ai_asset_write.is_some();
+        #[cfg(any(target_os = "linux", windows))]
         let blocked = blocked
             || self.asset_publish_pending()
-            || self.asset_import.is_some()
-            || self.ai_asset_write.is_some();
-        #[cfg(any(target_os = "linux", windows))]
-        let blocked = blocked || self.build.is_open() || self.build_after_save.is_some();
+            || self.build.is_open()
+            || self.build_after_save.is_some();
         blocked
     }
 

@@ -832,7 +832,6 @@ impl ComponentWorkspace {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use crate::scene_editor::{Host, OpenedScene, SceneEditor};
     use rot_scene::component_scene::{
         Component, ComponentInstance, ComponentScene, ComponentSession, ScriptSourceKind,
     };
@@ -1152,9 +1151,19 @@ mod tests {
             ("-- \\u{202e}".into(), false)
         );
     }
+}
+
+#[cfg(test)]
+mod publication_tests {
+    use super::*;
+    use crate::scene_editor::{Host, OpenedScene, SceneEditor};
+    use crate::workspace::Action;
+    use rot_scene::component_scene::{ComponentScene, ComponentSession};
+    use rot_scene::{Scene, Session};
+    use std::time::{Duration, Instant};
 
     #[test]
-    fn local_lua_publication_drains_before_replace_or_close_without_a_bridge() {
+    fn local_script_review_publication_drains_before_commands_replace_or_close() {
         for close in [false, true] {
             let folder = tempfile::tempdir().unwrap();
             let original = folder.path().join("old.scene.json");
@@ -1175,15 +1184,18 @@ mod tests {
                 bridge: None,
             };
             let (release, reply) = mpsc::sync_channel(1);
-            host.editor
-                .component
-                .as_mut()
-                .unwrap()
-                .script_review
-                .publishing = Some(Publishing {
-                kind: ReviewedScriptKind::Lua,
+            let component = host.editor.component.as_mut().unwrap();
+            assert!(!component.asset_publish_pending());
+            assert!(!component.play_check_blocked());
+            component.script_review.publishing = Some(Publishing {
+                kind: ReviewedScriptKind::VisualScript,
                 reply,
             });
+            assert!(component.asset_publish_pending());
+            assert!(component.play_check_blocked());
+            let revision = component.session.revision();
+            component.command(Action::CreateEmpty);
+            assert_eq!(component.session.revision(), revision);
             if close {
                 host.editor.component_recovery_close = Some(host.editor.recovery.retire());
             } else {

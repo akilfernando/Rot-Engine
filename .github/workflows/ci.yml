@@ -190,6 +190,7 @@ jobs:
           cargo test -p rot-support --locked --features ipc windows_
           cargo test -p rot-editor --locked local_source_review
           cargo test -p rot-editor --locked handoff::tests
+          cargo test -p rot-editor --locked local_script_review_publication
 
       - name: Exercise independent AI sessions on Windows
         if: steps.setup.outputs.scope != 'docs'
