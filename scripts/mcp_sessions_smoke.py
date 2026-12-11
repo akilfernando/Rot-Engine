@@ -1349,11 +1349,15 @@ def exercise_agent_fault(editor, provider_directory, fixture, fault):
 
     def select_fault():
         if "Clear on Play" not in editor.labels():
-            console = wait_until(lambda: next(
-                (label for _, role, label, bounds, _ in editor.nodes()
+            x0, y0, x1, y1 = wait_until(lambda: next(
+                (bounds for _, role, label, bounds, _ in editor.nodes()
                  if role == "button" and bounds and
                  (label == "Console" or label.startswith("Console ("))), None))
-            editor.click(console)
+            # An error can change the tab label between finding it and clicking it.
+            point = f"{(x0 + x1) / 2},{(y0 + y1) / 2}"
+            editor.pointer("down", point)
+            editor.pointer("up", point)
+            editor.wait_for("Clear on Play")
         row = wait_until(lambda: next(
             (label for _, role, label, bounds, _ in editor.nodes()
              if role == "button" and bounds and "[Script]" in label and marker in label), None),
