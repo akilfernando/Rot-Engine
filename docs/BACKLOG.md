@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-WINDOWS-PROJECT-START](briefs/P5B-AI-WINDOWS-PROJECT-START.md) | Open the Windows New Project form from a local app | in progress — Sol, 2026-12-12 |
 
 ### Authoring guidance rollout
 
