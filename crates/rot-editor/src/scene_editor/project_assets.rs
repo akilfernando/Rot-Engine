@@ -33,10 +33,6 @@ use std::time::{Duration, Instant};
 
 #[cfg(target_os = "linux")]
 mod reviewed_source_write;
-#[cfg(target_os = "linux")]
-pub(super) use reviewed_source_write::{
-    ReviewedScriptKind, ReviewedScriptWrite, ReviewedScriptWriteResult,
-};
 
 /// Animation Clip files, then Timeline files: both are keyed-motion JSON
 /// files with a sidecar ID, carried in one list and told apart by ending.
@@ -224,6 +220,38 @@ pub(super) struct VisualScriptWrite {
 
 pub(super) type VisualScriptResult = Result<(u64, String), (String, String)>;
 
+#[cfg(any(target_os = "linux", windows))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ReviewedScriptKind {
+    #[cfg(target_os = "linux")]
+    Lua,
+    VisualScript,
+}
+
+#[cfg(any(target_os = "linux", windows))]
+impl ReviewedScriptKind {
+    pub(super) fn kind_name(self) -> &'static str {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Lua => "Lua",
+            Self::VisualScript => "Visual Script",
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", windows))]
+pub(super) struct ReviewedScriptWrite {
+    pub(super) kind: ReviewedScriptKind,
+    pub(super) id: String,
+    pub(super) source: String,
+    pub(super) expected_digest: String,
+    pub(super) text: String,
+    pub(super) catalog: rot_assets::AssetStateIdentity,
+}
+
+#[cfg(any(target_os = "linux", windows))]
+pub(super) type ReviewedScriptWriteResult = VisualScriptResult;
+
 pub(super) struct PublishedReflection {
     pub(super) id: String,
     pub(super) source: String,
@@ -377,6 +405,28 @@ impl ProjectAssets {
         let (result, reply) = mpsc::sync_channel(1);
         self.submit(Job::ReviewedScriptWrite(request, result))?;
         Ok(reply)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn write_reviewed_script(
+        &self,
+        request: ReviewedScriptWrite,
+    ) -> Result<Receiver<ReviewedScriptWriteResult>, String> {
+        let ReviewedScriptWrite {
+            kind: ReviewedScriptKind::VisualScript,
+            id,
+            source,
+            expected_digest,
+            text,
+            catalog,
+        } = request;
+        self.write_visual_script(VisualScriptWrite {
+            id,
+            source,
+            expected_digest,
+            text,
+            catalog,
+        })
     }
 
     pub(super) fn publish_reflection(

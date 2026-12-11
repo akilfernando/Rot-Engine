@@ -1,4 +1,4 @@
-//! Publish a checked Visual Script through the Windows asset worker.
+//! Read and publish checked Visual Script source on Windows.
 
 use super::file_identity::{open_regular, Identity};
 use rot_assets::visual_script::{compile, is_visual_script, source_digest, SOURCE_CHANGED};
@@ -7,7 +7,7 @@ use rot_support::platform::PinnedDirectory;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::windows::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const CATALOG_CHANGED: &str = "asset catalog changed on disk; reopen before retrying";
 const SIDECAR_CHANGED: &str = "The Visual Script import metadata is missing or changed. Refresh the asset and inspect the source again.";
@@ -61,6 +61,32 @@ fn failure(code: &str, message: impl ToString) -> (String, String) {
     )
 }
 
+fn source_path(store: &AssetStore, source: &str) -> Result<PathBuf, &'static str> {
+    if !source.starts_with("Assets/")
+        || !is_visual_script(source)
+        || source.contains(['\\', ':', '\0'])
+        || source
+            .split('/')
+            .any(|part| part.is_empty() || part.starts_with('.') || part.ends_with(['.', ' ']))
+    {
+        return Err("Choose a regular Visual Script in Assets.");
+    }
+    Ok(store.root().join(source))
+}
+
+/// Read the graph resolved from the accepted asset ID without waiting for the catalog lock.
+pub(crate) fn read(store: &AssetStore, source: &str) -> Result<String, String> {
+    let path = source_path(store, source)?;
+    let parent = path.parent().expect("Visual Script is inside Assets");
+    let _pin = PinnedDirectory::open(parent).map_err(|_| SOURCE_CHANGED)?;
+    let file = open_regular(&path).map_err(|_| SOURCE_CHANGED)?;
+    let (stamp, bytes) = read_checked(&file, MAX_LUA_SOURCE_BYTES).map_err(|_| SOURCE_CHANGED)?;
+    if !stamp.matches(&path) {
+        return Err(SOURCE_CHANGED.into());
+    }
+    String::from_utf8(bytes).map_err(|_| "The Visual Script source must be UTF-8 text.".into())
+}
+
 /// The worker resolves `source` from the accepted Visual Script asset ID.
 pub(crate) fn publish(
     store: &AssetStore,
@@ -71,15 +97,7 @@ pub(crate) fn publish(
 ) -> Result<(), (String, String)> {
     let failed = |message: &str| failure("source_write_failed", message);
     let changed = || failure("source_changed", SOURCE_CHANGED);
-    if !source.starts_with("Assets/")
-        || !is_visual_script(source)
-        || source.contains(['\\', ':', '\0'])
-        || source
-            .split('/')
-            .any(|part| part.is_empty() || part.starts_with('.') || part.ends_with(['.', ' ']))
-    {
-        return Err(failed("Choose a regular Visual Script in Assets."));
-    }
+    let path = source_path(store, source).map_err(failed)?;
     if text.len() > MAX_LUA_SOURCE_BYTES {
         return Err(failure(
             "source_write_failed",
@@ -91,7 +109,6 @@ pub(crate) fn publish(
         return Err(failed(PROJECT_CHANGED));
     }
 
-    let path = store.root().join(source);
     let parent = path.parent().expect("Visual Script is inside Assets");
     let _pin = PinnedDirectory::open(parent).map_err(|_| changed())?;
     let original = open_regular(&path).map_err(|_| changed())?;
@@ -228,6 +245,7 @@ mod tests {
     #[test]
     fn replacement_reimports_the_original_id() {
         let (project, mut store) = project();
+        assert_eq!(read(&store, SOURCE).unwrap(), ORIGINAL);
         let replacement = replacement();
         publish(
             &store,
@@ -307,6 +325,7 @@ mod tests {
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
+        let unavailable = read(&store, SOURCE);
         let result = publish(
             &store,
             SOURCE,
@@ -315,6 +334,7 @@ mod tests {
             || true,
         );
         fs::remove_dir(&parent).unwrap();
+        assert_eq!(unavailable.unwrap_err(), SOURCE_CHANGED);
         assert_eq!(result.unwrap_err().0, "source_changed");
         for location in [outside.path(), &original_parent] {
             assert_eq!(

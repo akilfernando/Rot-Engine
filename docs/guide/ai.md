@@ -282,6 +282,20 @@ read its accepted source with `lua_script_source_inspect` through `rot_tools`.
 Use `lua_script_create` with `plain` for a new behavior and
 `walk_controller` for the movement starter.
 
+## Review a Visual Script change
+
+On Linux and Windows, ask an approved app to propose a change to a
+registered Visual Script. Open **AI Connection → Review Visual Script
+Change** and check the asset path and the removed and added lines.
+Choose **Discard**, or stop Play and choose **Apply Visual Script Change**.
+Wait for the import confirmation before testing the change. If the graph
+changed while you were reviewing it, ask the app to read it again and
+make a fresh proposal.
+
+Use `visual_script_source_inspect` and `visual_script_source_propose`
+through `rot_tools` to stage a change using the exact asset ID, scene
+guards, asset revision and source digest.
+
 ## Continue with the same player in another scene
 
 Save the player as a prefab and place an instance in each room. Set each

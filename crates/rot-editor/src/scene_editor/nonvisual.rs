@@ -35,7 +35,6 @@ impl Host {
         self.tick_agent_panel(ctx);
         #[cfg(any(target_os = "linux", windows))]
         if let Some(component) = &mut self.editor.component {
-            #[cfg(target_os = "linux")]
             component.poll_script_review(ctx, self.editor.ai_status.paused);
             component.poll_handoff(ctx);
         }
@@ -283,32 +282,41 @@ impl Host {
                     }}));
                     return;
                 }
-                if matches!(
-                    op,
-                    "lua_script_source_inspect" | "lua_script_source_propose" | "visual_script_source_propose"
-                ) {
+                if op == "visual_script_source_propose" {
+                    #[cfg(any(target_os = "linux", windows))]
+                    component.dispatch_script_proposal(
+                        super::project_assets::ReviewedScriptKind::VisualScript,
+                        ctx,
+                        &token,
+                        &args,
+                        lease,
+                    );
+                    #[cfg(not(any(target_os = "linux", windows)))]
+                    lease.respond(json!({"ok":false,"error":{
+                        "code":"unsupported_platform",
+                        "message":"Reviewed Visual Script proposals are available in the Linux and Windows editors."
+                    }}));
+                    return;
+                }
+                if matches!(op, "lua_script_source_inspect" | "lua_script_source_propose") {
                     #[cfg(target_os = "linux")]
                     if op == "lua_script_source_inspect" {
                         if !lease.is_expired() {
                             lease.respond(component.inspect_lua_source(&token, &args));
                         }
                     } else {
-                        use super::project_assets::ReviewedScriptKind;
-                        let kind = if op == "visual_script_source_propose" {
-                            ReviewedScriptKind::VisualScript
-                        } else {
-                            ReviewedScriptKind::Lua
-                        };
-                        component.dispatch_script_proposal(kind, ctx, &token, &args, lease);
+                        component.dispatch_script_proposal(
+                            super::project_assets::ReviewedScriptKind::Lua,
+                            ctx,
+                            &token,
+                            &args,
+                            lease,
+                        );
                     }
                     #[cfg(not(target_os = "linux"))]
                     lease.respond(json!({"ok":false,"error":{
                         "code":"unsupported_platform",
-                        "message":if op == "visual_script_source_propose" {
-                            "Reviewed Visual Script proposals are available in the Linux editor."
-                        } else {
-                            "Reviewed Lua proposals are available in the Linux editor."
-                        }
+                        "message":"Reviewed Lua proposals are available in the Linux editor."
                     }}));
                     return;
                 }

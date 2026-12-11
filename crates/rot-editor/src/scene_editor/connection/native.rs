@@ -187,9 +187,9 @@ impl Host {
                             .show(ui, |ui| {
                                 #[cfg(any(target_os = "linux", windows))]
                                 if let Some(component) = &mut self.editor.component {
+                                    component.show_script_review_entry(ui);
                                     #[cfg(target_os = "linux")]
                                     {
-                                        component.show_script_review_entry(ui);
                                         component.show_build_review_entry(ui);
                                         if component.show_scene_request(ui) {
                                             state.open = false;
@@ -229,7 +229,7 @@ impl Host {
                 ctx.memory_mut(|memory| memory.request_focus(return_focus));
             }
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(component) = &mut self.editor.component {
             component.show_script_review(&ctx);
         }

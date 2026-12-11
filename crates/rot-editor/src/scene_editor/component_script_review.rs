@@ -1,5 +1,7 @@
 //! Approved project source can be proposed over MCP, then published by local review.
-use super::visual_script_source::{byte_offset, required_string, source_page};
+#[cfg(target_os = "linux")]
+use super::visual_script_source::source_page;
+use super::visual_script_source::{byte_offset, required_string};
 use super::ComponentWorkspace;
 use crate::bridge::{Authority, RequestLease};
 use crate::scene_editor::asset_commands::decimal;
@@ -8,9 +10,9 @@ use crate::scene_editor::project_assets::{
 };
 use crate::strings::Text;
 use eframe::egui;
-use rot_assets::visual_script::{
-    compile, is_visual_script, read_project_visual_script, source_digest,
-};
+#[cfg(target_os = "linux")]
+use rot_assets::visual_script::read_project_visual_script;
+use rot_assets::visual_script::{compile, is_visual_script, source_digest};
 use rot_assets::{AssetInfo, AssetStateIdentity, AssetStore, MAX_LUA_SOURCE_BYTES};
 use serde_json::{json, Value};
 use std::ops::Range;
@@ -187,6 +189,7 @@ fn failure(code: &str, message: impl Into<String>) -> ReviewError {
 impl ReviewedScriptKind {
     fn review_text(self) -> Text {
         match self {
+            #[cfg(target_os = "linux")]
             Self::Lua => Text::AiReviewLuaChange,
             Self::VisualScript => Text::AiReviewVisualScriptChange,
         }
@@ -194,6 +197,7 @@ impl ReviewedScriptKind {
 
     fn apply_text(self) -> Text {
         match self {
+            #[cfg(target_os = "linux")]
             Self::Lua => Text::AiApplyLuaChange,
             Self::VisualScript => Text::AiApplyVisualScriptChange,
         }
@@ -201,6 +205,7 @@ impl ReviewedScriptKind {
 
     fn invalid_code(self) -> &'static str {
         match self {
+            #[cfg(target_os = "linux")]
             Self::Lua => "invalid_lua",
             Self::VisualScript => "invalid_visual_script",
         }
@@ -208,6 +213,7 @@ impl ReviewedScriptKind {
 
     fn check_failed_code(self) -> &'static str {
         match self {
+            #[cfg(target_os = "linux")]
             Self::Lua => "lua_check_failed",
             Self::VisualScript => "visual_script_check_failed",
         }
@@ -232,6 +238,7 @@ fn runtime_path(source: &str, kind: ReviewedScriptKind) -> bool {
             .split('/')
             .all(|part| !part.is_empty() && !part.starts_with('.'))
         && match kind {
+            #[cfg(target_os = "linux")]
             ReviewedScriptKind::Lua => source.ends_with(".lua"),
             ReviewedScriptKind::VisualScript => is_visual_script(source),
         }
@@ -289,6 +296,7 @@ impl ComponentWorkspace {
             .as_ref()
             .ok_or_else(|| failure("assets_unavailable", "Wait for the project assets to load."))?;
         let (unavailable, extension) = match kind {
+            #[cfg(target_os = "linux")]
             ReviewedScriptKind::Lua => ("lua_script_unavailable", ".lua"),
             ReviewedScriptKind::VisualScript => ("visual_script_unavailable", ".vscript"),
         };
@@ -332,6 +340,7 @@ impl ComponentWorkspace {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
     pub(in crate::scene_editor) fn inspect_lua_source(&self, token: &str, args: &Value) -> Value {
         let result = (|| {
             let id = required_string(args, "asset_id")?;
@@ -386,6 +395,7 @@ impl ComponentWorkspace {
             .name("script-proposal-check".into())
             .spawn(move || {
                 let result = match kind {
+                    #[cfg(target_os = "linux")]
                     ReviewedScriptKind::Lua => rot_behavior::check_lua_syntax(&text),
                     ReviewedScriptKind::VisualScript => compile(&text)
                         .map(|_| ())
@@ -453,7 +463,7 @@ impl ComponentWorkspace {
             .ok_or_else(|| failure("authority_required", "Approve this app in AI Connection."))?;
         let asset_id = required_string(args, "asset_id")?;
         self.check_manual_script_edit(asset_id, kind)?;
-        let (store, info, imported) = self.project_script(asset_id, kind)?;
+        let (store, info, _imported) = self.project_script(asset_id, kind)?;
         let digest = required_string(args, "expected_source_digest")?;
         if info.hash.as_deref() != Some(digest) {
             return Err(changed_source(kind));
@@ -472,11 +482,16 @@ impl ComponentWorkspace {
             )
         })?;
         let before = match kind {
-            ReviewedScriptKind::Lua => Arc::clone(imported),
+            #[cfg(target_os = "linux")]
+            ReviewedScriptKind::Lua => Arc::clone(_imported),
             ReviewedScriptKind::VisualScript => {
                 // The catalog caches generated Lua. The diff uses the authored graph.
+                #[cfg(target_os = "linux")]
                 let raw = read_project_visual_script(store.root(), &info.source)
                     .map_err(|error| failure("source_unavailable", error.to_string()))?;
+                #[cfg(windows)]
+                let raw = crate::platform::guarded_visual_script::read(store, &info.source)
+                    .map_err(|error| failure("source_unavailable", error))?;
                 if source_digest(&raw) != digest {
                     return Err(changed_source(kind));
                 }
@@ -590,6 +605,7 @@ impl ComponentWorkspace {
                             Err(failure(
                                 pending.draft.kind.check_failed_code(),
                                 match pending.draft.kind {
+                                    #[cfg(target_os = "linux")]
                                     ReviewedScriptKind::Lua => "Lua syntax could not be checked.",
                                     ReviewedScriptKind::VisualScript => {
                                         "Visual Script could not be checked."
@@ -771,14 +787,13 @@ impl ComponentWorkspace {
                 ),
             ));
         }
-        if self.ai_transition_pending()
-            || self.authored_edit_pending()
-            || self.ai_asset_write.is_some()
-            || self.ai_visual_script_write.is_some()
+        let assets_busy = self.ai_asset_write.is_some() || self.ai_visual_script_write.is_some();
+        #[cfg(target_os = "linux")]
+        let assets_busy = assets_busy
             || self.asset_import.is_some()
             || self.ai_script_create.is_some()
-            || self.terrain_reply.is_some()
-        {
+            || self.terrain_reply.is_some();
+        if self.ai_transition_pending() || self.authored_edit_pending() || assets_busy {
             return Err(failure(
                 "drafts_pending",
                 "Finish the current editor change first.",
@@ -814,7 +829,7 @@ impl ComponentWorkspace {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use crate::scene_editor::{Host, OpenedScene, SceneEditor};

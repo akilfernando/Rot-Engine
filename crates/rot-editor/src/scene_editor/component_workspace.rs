@@ -259,7 +259,7 @@ pub(super) mod asset_writes;
 #[path = "component_visual_script_source.rs"]
 pub(super) mod visual_script_source;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_script_review.rs"]
 mod script_review;
 
@@ -620,7 +620,7 @@ pub(super) struct ComponentWorkspace {
     probe_worker: Option<probe_bake::ProbeWorker>,
     #[cfg(any(target_os = "linux", windows))]
     ai_visual_script_write: Option<visual_script_source::PendingWrite>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     script_review: script_review::ScriptReview,
     #[cfg(target_os = "linux")]
     build_review: build_review::BuildReview,
@@ -1126,7 +1126,7 @@ impl ComponentWorkspace {
             probe_worker: None,
             #[cfg(any(target_os = "linux", windows))]
             ai_visual_script_write: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             script_review: Default::default(),
             #[cfg(target_os = "linux")]
             build_review: Default::default(),
