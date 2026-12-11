@@ -45,25 +45,33 @@ struct Proposal {
 
 enum Target {
     Open(ScenePin),
-    Create { name: String, file: String },
+    #[cfg(target_os = "linux")]
+    Create {
+        name: String,
+        file: String,
+    },
 }
 
 impl Target {
     fn file(&self) -> &str {
         match self {
             Self::Open(pin) => pin.filename(),
+            #[cfg(target_os = "linux")]
             Self::Create { file, .. } => file,
         }
     }
 
     fn receipt(&self) -> Value {
-        let mut result = json!({
+        let result = json!({
             "status": "awaiting_creator",
             "file": self.file(),
             "review": "AI Connection"
         });
+        #[cfg(target_os = "linux")]
         if let Self::Create { name, .. } = self {
+            let mut result = result;
             result["name"] = json!(name);
+            return result;
         }
         result
     }
@@ -109,7 +117,11 @@ impl ComponentWorkspace {
 
     fn scene_review_available(&self, target: &Target) -> bool {
         self.scene_request_available()
-            && (!matches!(target, Target::Create { .. }) || self.can_begin_scene_sibling())
+            && match target {
+                Target::Open(_) => true,
+                #[cfg(target_os = "linux")]
+                Target::Create { .. } => self.can_begin_scene_sibling(),
+            }
     }
 
     fn scene_request_source(
@@ -257,6 +269,7 @@ impl ComponentWorkspace {
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub(in crate::scene_editor) fn dispatch_scene_create(
         &mut self,
         ctx: &egui::Context,
@@ -412,6 +425,7 @@ impl ComponentWorkspace {
         };
         let (label, action) = match &proposal.target {
             Target::Open(_) => (Text::SceneOpenRequestedBy, Text::OpenRequestedScene),
+            #[cfg(target_os = "linux")]
             Target::Create { .. } => (Text::NewSceneRequestedBy, Text::ReviewNewSceneRequest),
         };
         ui.label(label.plain().replace("{app}", &proposal.source.label));
@@ -461,6 +475,7 @@ impl ComponentWorkspace {
         };
         match target {
             Target::Open(pin) => self.open_requested_scene(ctx, pin),
+            #[cfg(target_os = "linux")]
             Target::Create { name, .. } => self.begin_requested_new_scene(name),
         }
     }
@@ -483,7 +498,7 @@ impl ComponentWorkspace {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use crate::bridge::tests::{approved, frame, receive};

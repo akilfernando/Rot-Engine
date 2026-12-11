@@ -267,7 +267,7 @@ mod script_review;
 #[path = "component_build_review.rs"]
 mod build_review;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_scene_request.rs"]
 mod scene_request;
 
@@ -624,7 +624,7 @@ pub(super) struct ComponentWorkspace {
     script_review: script_review::ScriptReview,
     #[cfg(target_os = "linux")]
     build_review: build_review::BuildReview,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     scene_request_review: scene_request::SceneRequestReview,
     #[cfg(any(target_os = "linux", windows))]
     handoff: handoff::Handoff,
@@ -1130,7 +1130,7 @@ impl ComponentWorkspace {
             script_review: Default::default(),
             #[cfg(target_os = "linux")]
             build_review: Default::default(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             scene_request_review: Default::default(),
             #[cfg(any(target_os = "linux", windows))]
             handoff: Default::default(),

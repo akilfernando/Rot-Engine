@@ -146,18 +146,18 @@ new scene before reconnecting.
 
 ## Open a saved scene requested by an app
 
-On Linux, an approved app can list the project's saved scenes and ask
-you to open one. **AI Connection** shows the app and filename. Choose
-**Open Requested Scene** or **Dismiss Scene Request**. Rot asks what to
-do with unsaved changes in the open scene before switching.
+On Linux and Windows, an approved app can list the project's saved scenes
+and ask you to open one. **AI Connection** shows the app and filename.
+Choose **Open Requested Scene** or **Dismiss Scene Request**. Rot asks what
+to do with unsaved changes in the open scene before switching.
 
 The request opens current-format scenes from this project. An app that
 had **Allow Once** asks for approval again when it connects to the new
 scene. You can continue by hand while it reconnects.
 
-An app can also suggest a name for a new scene in the open project. In
-**AI Connection**, choose **Review New Scene Request**. Edit the name in
-New Scene if desired, then create the scene using the usual dialog.
+On Linux, an app can also suggest a name for a new scene in the open
+project. In **AI Connection**, choose **Review New Scene Request**. Edit the
+name in New Scene if desired, then create the scene using the usual dialog.
 
 ## Take over an asset edit
 
