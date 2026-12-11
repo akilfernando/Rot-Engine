@@ -654,6 +654,13 @@ the local copy. The Linux trials used app-scoped input and preserved
 the scene and assets during conversation actions.
 [Save an Agent conversation](https://github.com/akilfernando/Rot-Engine/pull/134)
 
+Save and Forget release the private directory lock as soon as the
+action ends. A retained descriptor used to delay a stale-save refusal.
+The regression verified immediate stale-record feedback after release.
+An app-scoped Lift Dock replay restored the exact draft after reopening,
+then forgot its saved copy and kept the current draft editable.
+[Conversation lock handoff](https://github.com/akilfernando/Rot-Engine/pull/183)
+
 In Step Practice, docked Codex offered the Visual Script attached to Cube.
 Ground and a different asset with the same filename stayed selected until
 the creator chose Show in Assets. Rot focused the exact graph in Tuning.

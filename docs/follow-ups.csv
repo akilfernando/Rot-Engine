@@ -462,7 +462,7 @@ Input,not verified,"The legacy flat step path (a runtime with no component world
 Input,flaw,"At time scale 0 on_update stops, so a Hold that completes then is seen only by unscaled coroutines and Canvas events; its one-tick triggered is gone when updates resume",P5B-164,small,open
 Input,left out,"Project Settings action list shows no summary of an action's interaction or processors; Dead Zone Override starts at 0.15, not the project's current value",P5B-164,small,open
 Input,not verified,"behavior_action_set with interaction and processors was not tried from a real AI client (claude -p); only the editor command path and adapter validator were tested",P5B-164,small,open
-AI workflow,flaw,"Hosted Linux stale-save assertions failed on PRs 148 and 182 and passed on retry. A child retaining the directory lock reproduced contention. CI omitted the actual errors.",P5B-159,small,open
+AI workflow,flaw,"Explicit unlock fixes contention reproduced with a retained directory descriptor. PRs 148 and 182 passed on retry. Their failed assertions omitted the errors.",P5B-159,small,done
 Editor shell,flaw,"Two component_recovery_tests hit a worker Timeout in a full gate at load average 13 and passed alone; the wait in recovery_ui.rs wait_idle has a fixed limit",P5B-162,small,open
 Particles and effects,left out,"Line and Trail Renderer textures, width curves, colour gradients, loops, end caps, corner vertices and HDR colours",P5B-163,package,open
 Particles and effects,left out,Scene view handles to drag Line Renderer points; points are edited as Inspector rows only,P5B-163,small,open
