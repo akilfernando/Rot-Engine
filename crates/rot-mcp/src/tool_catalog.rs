@@ -176,6 +176,18 @@ fn describe_components(args: &Map<String, Value>) -> Option<Value> {
     }}))
 }
 
+fn lua_reference_sections() -> impl Iterator<Item = (&'static str, usize)> {
+    let mut offset = 0;
+    LUA_REFERENCE.split_inclusive('\n').filter_map(move |line| {
+        let start = offset;
+        offset += line.len();
+        let title = line
+            .strip_prefix("## ")
+            .or_else(|| line.strip_prefix("### "))?;
+        Some((title.trim_end(), start))
+    })
+}
+
 fn describe_lua_reference(args: &Map<String, Value>) -> Option<Value> {
     if !exact_keys(args, &["action", "name"], &["arguments"]) || args["action"] != "describe" {
         return None;
@@ -185,10 +197,36 @@ fn describe_lua_reference(args: &Map<String, Value>) -> Option<Value> {
         Some(arguments) => {
             let options = arguments
                 .as_object()
-                .filter(|options| exact_keys(options, &[], &["offset"]))?;
-            options
-                .get("offset")
-                .map_or(Some(0), |value| usize::try_from(value.as_u64()?).ok())?
+                .filter(|options| exact_keys(options, &[], &["offset", "section"]))?;
+            match (options.get("offset"), options.get("section")) {
+                (None, None) => 0,
+                (Some(value), None) => usize::try_from(value.as_u64()?).ok()?,
+                (None, Some(value)) => {
+                    let section = value.as_str()?.trim();
+                    if section.is_empty() {
+                        return None;
+                    }
+                    let offsets: Vec<_> = lua_reference_sections()
+                        .filter_map(|(title, offset)| (title == section).then_some(offset))
+                        .collect();
+                    match offsets.as_slice() {
+                        [offset] => *offset,
+                        [] => return Some(domain_error(
+                            "section_not_found",
+                            "Use an exact title from sections in the first Lua reference page. Describe without arguments to see the index.",
+                        )),
+                        _ => {
+                            let mut error = domain_error(
+                                "ambiguous_section",
+                                "More than one Lua section has that title. Choose one of the returned offsets and pass it as arguments.offset.",
+                            );
+                            error["error"]["offsets"] = json!(offsets);
+                            return Some(error);
+                        }
+                    }
+                }
+                (Some(_), Some(_)) => return None,
+            }
         }
     };
     if offset >= LUA_REFERENCE.len() || !LUA_REFERENCE.is_char_boundary(offset) {
@@ -208,17 +246,8 @@ fn describe_lua_reference(args: &Map<String, Value>) -> Option<Value> {
         "offset": offset, "next_offset": (end < LUA_REFERENCE.len()).then_some(end),
     });
     if offset == 0 {
-        let mut offset = 0;
-        let sections: Vec<_> = LUA_REFERENCE
-            .split_inclusive('\n')
-            .filter_map(|line| {
-                let start = offset;
-                offset += line.len();
-                let title = line
-                    .strip_prefix("## ")
-                    .or_else(|| line.strip_prefix("### "))?;
-                Some(json!({"title":title.trim_end(),"offset":start}))
-            })
+        let sections: Vec<_> = lua_reference_sections()
+            .map(|(title, offset)| json!({"title":title,"offset":offset}))
             .collect();
         result["sections"] = json!(sections);
     }
@@ -335,7 +364,7 @@ pub(super) fn handle(
             .collect();
         return json!({"ok":true,"result":{"tools":entries,"topics":[
             {"name":EDITOR_CONTEXT_TOPIC,"description":"Where to inspect selection, authored and live state, diagnostics and saved results during shared editing."},
-            {"name":LUA_TOPIC,"description":"Lua callbacks, host API and handles. Pass a section offset or next_offset as arguments.offset to describe."},
+            {"name":LUA_TOPIC,"description":"Lua callbacks, host API and handles. Describe with arguments.section for an exact heading or arguments.offset for a byte offset."},
             {"name":COMPONENT_TOPIC,"description":"Component wire types, fields, defaults and ranges. Pass arguments.type for one component."},
             {"name":VISUAL_SCRIPT_TOPIC,"description":".vscript events, actions and the source review workflow."},
             {"name":HARBOR_BELL_LIGHTING_TOPIC,"description":"Compare cool overcast and warm low sun in Harbor Bell, then tune stone roughness."},
@@ -351,7 +380,7 @@ pub(super) fn handle(
         return describe_lua_reference(map).unwrap_or_else(|| {
             domain_error(
                 "invalid_arguments",
-                "Describe topic:lua_api with an optional arguments.offset from the Lua reference.",
+                "Describe topic:lua_api with arguments.section as an exact heading or arguments.offset as a nonnegative byte offset. Use one selector at a time.",
             )
         });
     }
@@ -477,6 +506,54 @@ pub(super) fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lua_heading_uses_the_same_page_as_its_offset() {
+        let mut server = super::super::tests::ready();
+        let mut no_editor = |_: &str, _: &Value| panic!("Lua lookup must not open a bridge");
+        let mut describe = |arguments: Value| {
+            handle(
+                &mut server,
+                &json!({"action":"describe", "name":LUA_TOPIC, "arguments":arguments}),
+                &mut no_editor,
+            )
+        };
+        let heading = "Scenes and time scale";
+        let sections = describe(json!({}))["result"]["sections"].clone();
+        let sections = sections.as_array().unwrap();
+        let offset = sections
+            .iter()
+            .find(|section| section["title"] == heading)
+            .unwrap()["offset"]
+            .clone();
+        let page = describe(json!({"section":heading}));
+        assert_eq!(page["ok"], true);
+        assert_eq!(page, describe(json!({"offset":offset})));
+        let content = page["result"]["content"].as_str().unwrap();
+        assert!(content.starts_with("### Scenes and time scale\n"));
+        assert!(content.contains("`host.load_scene("));
+
+        let save_offsets: Vec<_> = sections
+            .iter()
+            .filter(|section| section["title"] == "Save data")
+            .map(|section| section["offset"].clone())
+            .collect();
+        assert_eq!(save_offsets.len(), 2);
+        let ambiguous = describe(json!({"section":"Save data"}));
+        assert_eq!(ambiguous["error"]["code"], "ambiguous_section");
+        assert_eq!(ambiguous["error"]["offsets"], json!(save_offsets));
+        assert_eq!(
+            describe(json!({"section":"Unknown Lua heading"}))["error"]["code"],
+            "section_not_found"
+        );
+        for arguments in [
+            json!({"section":heading,"offset":0}),
+            json!({"section":1}),
+            json!({"section":" "}),
+        ] {
+            assert_eq!(describe(arguments)["error"]["code"], "invalid_arguments");
+        }
+    }
 
     #[test]
     fn lua_reference_is_complete_and_keeps_stdio_open() {

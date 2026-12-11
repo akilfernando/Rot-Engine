@@ -220,8 +220,10 @@ height and raise it a little. Try the jump yourself, then tune the same
 property in the Inspector. The next request should use that latest value.
 For the fields of one component, describe `topic:components` with
 `arguments.type` set to its wire type, such as `collider` or `light`.
-An unknown type returns the accepted wire names. For Lua, the first
-reference reply gives the offsets for its sections.
+An unknown type returns the accepted wire names. For Lua, describe
+`topic:lua_api` with `arguments.section` set to an exact heading such as
+**Scenes and time scale**. The first page lists the headings when you
+omit the section. Continue by passing `next_offset` as `arguments.offset`.
 [Canopy's player](../../examples/rot-platformer/Assets/player.lua)
 
 For new behavior, an MCP-only client can create a Visual Script, edit its
