@@ -246,6 +246,16 @@ original bytes. Hosted Windows used SwiftShader and app-scoped input.
 The Windows picker and file identity tests and two isolated Linux
 window sizes passed. [Windows saved-scene handoff](https://github.com/akilfernando/Rot-Engine/pull/193)
 
+
+The stock Windows adapter now has a hosted test for an editor-owned
+turn. The named-pipe fixture required one-time approval and refused a
+wrong token. Stop rejected a queued edit and a separately approved
+adapter still read Counter. The stock process refused discovery and
+rejected the retired binding before connecting to the replacement. It
+read Tally after fresh approval with the new binding. This exercises the
+connection layer. The native Windows pane and provider worker are still
+open. [Windows turn binding](https://github.com/akilfernando/Rot-Engine/pull/194)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
