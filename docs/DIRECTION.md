@@ -256,6 +256,15 @@ read Tally after fresh approval with the new binding. This exercises the
 connection layer. The native Windows pane and provider worker are still
 open. [Windows turn binding](https://github.com/akilfernando/Rot-Engine/pull/194)
 
+
+The hosted Windows worker sent the exact prompt and streamed replies
+through native pipes. It refused an oversized event, stopped with input
+blocked and retired a descendant holding stdout after clean leader
+exit in eight repetitions. Terminating the private supervisor after
+assignment retired both job members and left a separate process live.
+The test used a disposable fixture provider. Connection to the Windows
+Agent pane is the next step. [Windows provider worker](https://github.com/akilfernando/Rot-Engine/pull/195)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
