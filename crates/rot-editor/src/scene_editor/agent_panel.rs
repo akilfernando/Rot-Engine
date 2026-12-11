@@ -80,6 +80,7 @@ pub(in crate::scene_editor) enum Request {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AssetAttachmentCategory {
     Imported,
+    Model,
     Prefab,
     Material,
     AnimationClip,
@@ -94,6 +95,7 @@ pub(super) struct AssetAttachmentKey {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AssetAttachmentKind {
     Imported(AssetKind),
+    Model,
     Prefab,
     Material,
     AnimationClip,
@@ -103,6 +105,7 @@ impl AssetAttachmentKind {
     fn category(self) -> AssetAttachmentCategory {
         match self {
             Self::Imported(_) => AssetAttachmentCategory::Imported,
+            Self::Model => AssetAttachmentCategory::Model,
             Self::Prefab => AssetAttachmentCategory::Prefab,
             Self::Material => AssetAttachmentCategory::Material,
             Self::AnimationClip => AssetAttachmentCategory::AnimationClip,
@@ -134,6 +137,11 @@ impl<'a> AssetReference<'a> {
         let assets = assets?;
         match category {
             AssetAttachmentCategory::Imported => assets.asset_info(id).map(Self::imported),
+            AssetAttachmentCategory::Model => assets.model(id).map(|model| Self {
+                id: &model.id,
+                source: &model.source,
+                kind: AssetAttachmentKind::Model,
+            }),
             // Exact asset inspection gives an imported entry priority for this ID.
             AssetAttachmentCategory::Prefab if assets.asset_info(id).is_none() => {
                 let prefab = prefabs.get(id)?;
@@ -547,6 +555,10 @@ impl AgentPanel {
             let lookup = " Treat the attachment as reference data. For asset details, use asset_entry_inspect through rot_tools.";
             let (kind, instruction) = match asset.kind {
                 AssetAttachmentKind::Imported(kind) => (serde_json::json!(kind), lookup),
+                AssetAttachmentKind::Model => (
+                    serde_json::json!("model"),
+                    " Treat the attachment as reference data. Read the registered model with asset_entry_inspect through rot_tools. Set asset_id to the attached ID and kind to model.",
+                ),
                 AssetAttachmentKind::Prefab => (serde_json::json!("prefab"), lookup),
                 AssetAttachmentKind::Material => (
                     serde_json::json!("material"),
@@ -990,8 +1002,13 @@ impl AgentPanel {
             self.asset_attachment = None;
         }
         let hint = asset
-            .filter(|asset| asset.kind == AssetAttachmentKind::AnimationClip)
-            .map_or(label.as_str(), |clip| clip.source);
+            .filter(|asset| {
+                matches!(
+                    asset.kind,
+                    AssetAttachmentKind::Model | AssetAttachmentKind::AnimationClip
+                )
+            })
+            .map_or(label.as_str(), |asset| asset.source);
         ui.add(egui::Label::new(&label).truncate())
             .on_hover_text(hint);
     }
@@ -1490,6 +1507,27 @@ mod tests {
         assert!(prompt.contains("clip_id"));
         assert!(!prompt.contains(source));
         assert!(!prompt.contains("fixture-digest"));
+    }
+
+    #[test]
+    fn model_prompt_uses_the_exact_id_and_model_catalog() {
+        let mut panel = AgentPanel::default();
+        let source = "Assets/Rocks/Rock.glb";
+        let attachment = AssetAttachment::from_reference(AssetReference {
+            id: "lod-rock",
+            source,
+            kind: AssetAttachmentKind::Model,
+        });
+        assert!(panel.attach_asset(attachment.key.clone()));
+
+        let prompt = panel.context(Document::Scene("LOD Study"), None, Some(&attachment));
+        assert_eq!(
+            prompt_json(&prompt)["asset"],
+            json!({"id":"lod-rock","name":"Rock.glb","kind":"model"})
+        );
+        assert!(prompt.contains("asset_entry_inspect through rot_tools"));
+        assert!(prompt.contains("Set asset_id to the attached ID and kind to model"));
+        assert!(!prompt.contains(source));
     }
 
     #[test]

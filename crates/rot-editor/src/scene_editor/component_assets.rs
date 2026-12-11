@@ -202,6 +202,8 @@ impl AssetRow {
     fn agent_attachment_category(&self) -> Option<AssetAttachmentCategory> {
         if self.store_entry {
             Some(AssetAttachmentCategory::Imported)
+        } else if self.model {
+            Some(AssetAttachmentCategory::Model)
         } else if self.registered && self.kind == "Prefab" {
             Some(AssetAttachmentCategory::Prefab)
         } else if self.registered
@@ -1235,8 +1237,9 @@ impl Browser {
             #[cfg(target_os = "linux")]
             if _previous.is_some_and(|previous| {
                 [row, &self.rows[previous]].into_iter().any(|candidate| {
-                    candidate.registered
-                        && matches!(candidate.kind, "Prefab" | "Material" | ANIMATION_CLIP_KIND)
+                    candidate.model
+                        || candidate.registered
+                            && matches!(candidate.kind, "Prefab" | "Material" | ANIMATION_CLIP_KIND)
                 })
             }) {
                 self.ambiguous_agent_assets.insert(row.id.clone());
@@ -1619,7 +1622,16 @@ impl Browser {
                     ui.horizontal(|ui| {
                         for &index in &self.visible[start..end] {
                             let row = &self.rows[index];
-                            ui.push_id(&row.id, |ui| {
+                            #[cfg(target_os = "linux")]
+                            let tile_id = (
+                                &row.id,
+                                self.ambiguous_agent_assets
+                                    .contains(&row.id)
+                                    .then_some(&row.source),
+                            );
+                            #[cfg(not(target_os = "linux"))]
+                            let tile_id = &row.id;
+                            ui.push_id(tile_id, |ui| {
                                 let response = asset_tile(
                                     ui,
                                     row,
@@ -3215,6 +3227,92 @@ mod tests {
         editor.asset_browser.selected = Some("shared".into());
         assert!(editor.asset_browser.selected_agent_asset().is_none());
         assert!(!editor.can_attach_selected_asset_to_agent());
+        assert_eq!(editor.session.scene(), &scene);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn agent_model_attachment_uses_the_accepted_model_and_keeps_selection() {
+        use crate::scene_editor::agent_panel::AssetAttachment;
+        use crate::workspace::Action;
+
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let model_bytes = include_bytes!("../../../../examples/content/auto-lod/Assets/Rock.glb");
+        for (folder, id) in [("A", "model-a"), ("B", "model-b")] {
+            let folder = root.join("Assets").join(folder);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("Rock.glb"), model_bytes).unwrap();
+            fs::write(
+                folder.join("Rock.glb.rotmeta"),
+                format!(r#"{{"id":"{id}"}}"#),
+            )
+            .unwrap();
+        }
+        let pending = "Assets/B/Pending.glb";
+        fs::write(root.join(pending), b"incomplete GLB").unwrap();
+        let mut store = rot_assets::AssetStore::open(root).unwrap();
+        let issues = store.reconcile_project_files(&BTreeSet::new(), || true);
+        let path = root.join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let same_id_prefab = PrefabFile::from_bytes(
+            "model-b".into(),
+            "Assets/B/Coin.prefab".into(),
+            include_bytes!("../../../../examples/content/animation-clips/Assets/Coin.prefab")
+                .as_slice()
+                .into(),
+        );
+        editor
+            .asset_browser
+            .refresh(&store, Vec::new(), &issues, &[same_id_prefab], &[]);
+        editor.assets = Some(store);
+        let row = editor
+            .asset_browser
+            .rows
+            .iter()
+            .find(|row| row.source == pending)
+            .unwrap();
+        assert_eq!(row.kind, "Model");
+        assert!(row.agent_attachment_category().is_none());
+
+        let category = AssetAttachmentCategory::Model;
+        assert!(editor.agent_asset_reference(pending, category).is_none());
+        editor.asset_browser.selected = Some("model-a".into());
+        editor.asset_browser.context_action =
+            Some(ContextAction::AttachToAgent(AssetAttachmentKey {
+                id: "model-b".into(),
+                category,
+            }));
+        editor.asset_context_frame(&egui::Context::default(), false);
+        let key = editor.agent_panel.attached_asset_key().unwrap();
+        assert_eq!(key.id, "model-b");
+        assert_eq!(key.category, category);
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some("model-a"));
+        let snapshot = AssetAttachment::from_reference(
+            editor.agent_asset_reference("model-b", category).unwrap(),
+        );
+
+        editor.command(Action::AttachAssetToAgent);
+        assert_eq!(editor.agent_panel.attached_asset_id(), Some("model-a"));
+        editor.asset_browser.selected = Some("model-b".into());
+        assert!(!editor.can_attach_selected_asset_to_agent());
+
+        let folder = root.join("Assets/B");
+        fs::rename(folder.join("Rock.glb"), folder.join("Moved Rock.glb")).unwrap();
+        fs::rename(
+            folder.join("Rock.glb.rotmeta"),
+            folder.join("Moved Rock.glb.rotmeta"),
+        )
+        .unwrap();
+        editor
+            .assets
+            .as_mut()
+            .unwrap()
+            .reconcile_project_files(&BTreeSet::new(), || true);
+        assert!(!snapshot.matches(editor.agent_asset_reference("model-b", category).unwrap()));
         assert_eq!(editor.session.scene(), &scene);
     }
 

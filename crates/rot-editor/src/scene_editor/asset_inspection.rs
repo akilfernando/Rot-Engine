@@ -180,6 +180,18 @@ pub(super) fn page(store: &AssetStore, offset: usize) -> Result<Value, &'static 
     }))
 }
 
+/// One accepted model's import settings and counts, independent of its graph size.
+pub(super) fn model_entry(model: &rot_assets::ModelInfo) -> Value {
+    json!({
+        "id":model.id, "kind":"model", "source":model.source,
+        "hash":model.hash, "status":"accepted",
+        "node_count":model.nodes.len(), "material_count":model.materials.len(),
+        "skin_count":model.skins.len(), "clip_count":model.clips.len(),
+        "import_scale":rot_assets::ImportScale::factor(model.import_scale),
+        "lods":model.lods.iter().map(|ratio| ratio.0).collect::<Vec<_>>(),
+    })
+}
+
 /// Model source metadata only: never serialize node/material graphs into a page.
 /// Clip summaries are catalog-bounded structure, never key times or values.
 pub(super) fn model_summary(model: &rot_assets::ModelInfo) -> Value {
@@ -357,6 +369,39 @@ pub(super) fn page_with_models(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_entry_reply_does_not_grow_with_clip_details() {
+        let clip = rot_assets::ModelClip {
+            id: "walk".into(),
+            duration: 1.0,
+            targets: (0..16)
+                .map(|index| rot_assets::ClipTarget {
+                    node: format!("{}-{index}", "long-node-path/".repeat(10)),
+                    property: rot_assets::ClipProperty::Translation,
+                })
+                .collect(),
+        };
+        let model = rot_assets::ModelInfo {
+            id: "rig".into(),
+            source: "Assets/Rig.glb".into(),
+            hash: "a".repeat(64),
+            nodes: BTreeMap::new(),
+            materials: BTreeMap::new(),
+            warnings: Vec::new(),
+            clips: (0..rot_assets::MAX_MODEL_CLIPS)
+                .map(|index| (format!("clip-{index}"), clip.clone()))
+                .collect(),
+            skins: Vec::new(),
+            import_scale: None,
+            lods: Vec::new(),
+        };
+        let result = model_entry(&model);
+        assert_eq!(result["clip_count"], rot_assets::MAX_MODEL_CLIPS);
+        assert_eq!(result["lods"], json!([]));
+        assert_eq!(result["import_scale"], json!(1.0));
+        assert!(serde_json::to_vec(&result).unwrap().len() < 512);
+    }
 
     #[test]
     fn import_issue_pages_are_ordered_and_bound_text_independently() {
