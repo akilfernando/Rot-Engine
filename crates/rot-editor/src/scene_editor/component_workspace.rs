@@ -649,7 +649,7 @@ pub(super) struct ComponentWorkspace {
     workspace: Workspace,
     palette: Option<palette::Palette>,
     editor_scripts: editor_scripts::EditorScripts,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(in crate::scene_editor) agent_panel: super::agent_panel::AgentPanel,
     project_settings: Option<ProjectPage>,
     startup_settings: Option<Result<super::project_startup::Observation, String>>,
@@ -1204,7 +1204,7 @@ impl ComponentWorkspace {
             profiler: Default::default(),
             frame_debugger: Default::default(),
             undo_history: Default::default(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             agent_panel: super::agent_panel::AgentPanel::default(),
             dock: None,
             other_dock: None,
@@ -1410,19 +1410,27 @@ impl ComponentWorkspace {
         self.show_pane(component_dock::Pane::Agent, true);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(windows)]
+    pub(in crate::scene_editor) fn windows_agent_can_run(&self) -> bool {
+        self.prefab_stage.is_none()
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
     fn agent_pane(&mut self, ui: &mut egui::Ui, env: component_dock::PaneEnv, listening: bool) {
+        #[cfg(windows)]
+        if !self.windows_agent_can_run() {
+            return;
+        }
         let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
         if ui.add_enabled_ui(enabled, |ui| self.show_handoff(ui)).inner {
             return;
         }
+        #[cfg(target_os = "linux")]
         self.observe_agent_conversation();
-        use super::agent_panel::{
-            AssetReference, Document, MaterialAttachmentCatalog, SendAvailability, SetupRoute,
-        };
-        let document = if let Some(stage) = &self.prefab_stage {
-            Document::Prefab(stage.name())
-        } else {
+        #[cfg(target_os = "linux")]
+        use super::agent_panel::{AssetReference, MaterialAttachmentCatalog};
+        use super::agent_panel::{Document, SendAvailability, SetupRoute};
+        let document = || {
             let scene = self
                 .path
                 .file_name()
@@ -1430,6 +1438,13 @@ impl ComponentWorkspace {
                 .unwrap_or(&self.session.scene().id);
             Document::Scene(scene)
         };
+        #[cfg(windows)]
+        let document = document();
+        #[cfg(target_os = "linux")]
+        let document = self
+            .prefab_stage
+            .as_ref()
+            .map_or_else(document, |stage| Document::Prefab(stage.name()));
         use super::agent_panel::selection::{self, Selection};
         let objects = &self.session.scene().objects;
         let selected = &self.selection;
@@ -1454,16 +1469,25 @@ impl ComponentWorkspace {
             SendAvailability::Setup(SetupRoute::Preferences)
         } else if !listening {
             SendAvailability::Setup(SetupRoute::Connection)
-        } else if self
-            .agent_panel
-            .attached_script_fault()
-            .is_some_and(|fault| !self.agent_script_fault_current(fault))
-        {
-            SendAvailability::StaleFault
         } else {
+            #[cfg(target_os = "linux")]
+            {
+                if self
+                    .agent_panel
+                    .attached_script_fault()
+                    .is_some_and(|fault| !self.agent_script_fault_current(fault))
+                {
+                    SendAvailability::StaleFault
+                } else {
+                    SendAvailability::Ready
+                }
+            }
+            #[cfg(windows)]
             SendAvailability::Ready
         };
+        #[cfg(target_os = "linux")]
         let can_save_conversation = self.can_manage_saved_conversation();
+        #[cfg(target_os = "linux")]
         let asset = self.agent_panel.attached_asset_key().and_then(|key| {
             AssetReference::find_attachment(
                 self.assets.as_ref(),
@@ -1482,8 +1506,10 @@ impl ComponentWorkspace {
                     ui,
                     document,
                     selection,
+                    #[cfg(target_os = "linux")]
                     asset,
                     availability,
+                    #[cfg(target_os = "linux")]
                     can_save_conversation,
                 )
             })
@@ -3833,8 +3859,12 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::Timeline);
                 return Handled::Done;
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Action::ToggleAgent => {
+                #[cfg(windows)]
+                if !self.windows_agent_can_run() {
+                    return Handled::Done;
+                }
                 self.toggle_pane(Pane::Agent);
                 return Handled::Done;
             }
@@ -5501,11 +5531,10 @@ impl ComponentWorkspace {
             && !ctx.input(|input| input.viewport().close_requested())
         {
             self.runtime.input_escape(&ctx);
+            #[cfg(any(target_os = "linux", windows))]
+            self.agent_panel.show_model_dialog(&ctx, false);
             #[cfg(target_os = "linux")]
-            {
-                self.agent_panel.show_model_dialog(&ctx, false);
-                self.agent_panel.finish_dock_pass();
-            }
+            self.agent_panel.finish_dock_pass();
             return self.show_project_switch(ui);
         }
         let guides_open = self.show_authoring_guides(&ctx);
@@ -5522,7 +5551,13 @@ impl ComponentWorkspace {
                 .show_model_dialog(&ctx, displayed && !guides_open && !capture_open)
                 || capture_open
         };
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        let agent_modal_open = {
+            let displayed =
+                self.agent_panel.model_dialog_open() && self.agent_dock_displayed() && !guides_open;
+            self.agent_panel.show_model_dialog(&ctx, displayed)
+        };
+        #[cfg(not(any(target_os = "linux", windows)))]
         let agent_modal_open = false;
         let workspace_modal_open = guides_open || agent_modal_open;
         if !workspace_modal_open {
@@ -5702,8 +5737,12 @@ impl ComponentWorkspace {
                 },
                 tools_enabled,
                 |action| {
+                    #[cfg(any(target_os = "linux", windows))]
+                    if action == Action::ToggleAgent {
+                        return true;
+                    }
                     #[cfg(target_os = "linux")]
-                    if matches!(action, Action::ToggleAgent | Action::AttachAssetToAgent) {
+                    if action == Action::AttachAssetToAgent {
                         return true;
                     }
                     matches!(
@@ -5827,6 +5866,10 @@ impl ComponentWorkspace {
                             )
                 },
                 |action| {
+                    #[cfg(windows)]
+                    if action == Action::ToggleAgent && !self.windows_agent_can_run() {
+                        return false;
+                    }
                     #[cfg(target_os = "linux")]
                     if action == Action::AttachAssetToAgent {
                         return !blocked

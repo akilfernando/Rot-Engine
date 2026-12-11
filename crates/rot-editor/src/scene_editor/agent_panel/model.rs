@@ -10,13 +10,16 @@ pub(super) struct ModelDraft {
 
 impl AgentPanel {
     pub(super) fn model_override(&self, provider: Provider) -> Option<&str> {
-        self.model_overrides[provider_index(provider)].as_deref()
+        self.model_overrides
+            .get(provider_index(provider))
+            .and_then(Option::as_deref)
     }
 
     fn apply_model_override(&mut self, provider: Provider, value: &str) {
-        let value = value.trim();
-        self.model_overrides[provider_index(provider)] =
-            (!value.is_empty()).then(|| value.to_owned());
+        if let Some(override_value) = self.model_overrides.get_mut(provider_index(provider)) {
+            let value = value.trim();
+            *override_value = (!value.is_empty()).then(|| value.to_owned());
+        }
     }
 
     pub(super) fn open_model_dialog(&mut self, provider: Provider) {
@@ -101,7 +104,10 @@ mod tests {
         assert_eq!(panel.model_override(Provider::ClaudeCode), None);
         panel.apply_model_override(Provider::ClaudeCode, "  sonnet ");
         panel.apply_model_override(Provider::Codex, "gpt-example");
-        assert_eq!(panel.model_override(Provider::ClaudeCode), Some("sonnet"));
+        assert_eq!(
+            panel.model_override(Provider::ClaudeCode),
+            cfg!(target_os = "linux").then_some("sonnet")
+        );
         assert_eq!(panel.model_override(Provider::Codex), Some("gpt-example"));
         panel.apply_model_override(Provider::ClaudeCode, "  ");
         assert_eq!(panel.model_override(Provider::ClaudeCode), None);

@@ -1,5 +1,5 @@
 //! v23 scene authoring shell and Project Hub host; Vulkan via eframe/wgpu.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod agent_panel;
 mod ai_indicator;
 mod asset_commands;
@@ -70,10 +70,6 @@ mod script_prefab_assets;
 mod toolbar_icons;
 mod version_control;
 mod view_commands;
-
-#[cfg(all(test, windows))]
-#[path = "scene_editor/agent_panel/process.rs"]
-mod windows_agent_process;
 
 use crate::workspace::Workspace;
 use eframe::{
@@ -265,7 +261,7 @@ impl OpenedScene {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 struct AgentPanelTurn {
     app: String,
     generation: u64,
@@ -291,7 +287,7 @@ pub struct SceneEditor {
     ai_listen: bool,
     ai_listen_retry: Option<Instant>,
     ai_listen_scene: Option<PathBuf>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     agent_panel_document: Option<AgentPanelTurn>,
     #[cfg(any(unix, windows))]
     ai_trust: connection::TrustUi,
@@ -333,7 +329,7 @@ impl SceneEditor {
             ai_listen: false,
             ai_listen_retry: None,
             ai_listen_scene: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             agent_panel_document: None,
             #[cfg(any(unix, windows))]
             ai_trust: Default::default(),

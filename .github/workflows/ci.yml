@@ -193,7 +193,9 @@ jobs:
           cargo test -p rot-editor --locked local_script_review_publication
           cargo test -p rot-editor --locked requested_scene_picker
           cargo test -p rot-editor --locked windows_editor_owned_panel
-          cargo test -p rot-editor --locked windows_agent_process -- --nocapture
+          cargo test -p rot-editor --locked agent_panel::process -- --nocapture
+          cargo test -p rot-editor --locked windows_provider_directory
+          cargo test -p rot-editor --locked agent_panel_visibility
 
       - name: Exercise independent AI sessions on Windows
         if: steps.setup.outputs.scope != 'docs'
@@ -222,8 +224,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-scene-open" --scene-open
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-dock" --agent-dock
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "VK_DRIVER_FILES=$($icd.FullName)" >> $env:GITHUB_ENV
           "ROT_VULKAN_LOADER=$loader" >> $env:GITHUB_ENV
+
+      - name: Capture Windows Agent dock states
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-dock
+          path: |
+            ${{ runner.temp }}/rot-agent-dock/Editor/agent-*.png
+            ${{ runner.temp }}/rot-agent-dock/Editor/failure.png
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Check Game camera outputs on Windows Vulkan
         if: steps.setup.outputs.scope != 'docs'

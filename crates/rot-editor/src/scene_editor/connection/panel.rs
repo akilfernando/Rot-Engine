@@ -1,7 +1,10 @@
 //! Route editor-hosted turns through the same named approval and request queue.
 use super::*;
+#[cfg(target_os = "linux")]
 use crate::console::ScriptFault;
-use crate::scene_editor::agent_panel::{AssetAttachment, Provider, Request, TurnConfig};
+#[cfg(target_os = "linux")]
+use crate::scene_editor::agent_panel::AssetAttachment;
+use crate::scene_editor::agent_panel::{Provider, Request, TurnConfig};
 
 impl Host {
     pub(in crate::scene_editor) fn tick_agent_panel(&mut self, ctx: &egui::Context) {
@@ -28,13 +31,16 @@ impl Host {
             return;
         };
         match request {
+            #[cfg(target_os = "linux")]
             Some(Request::Conversation(action)) if component.agent_panel_visible() => {
                 component.manage_saved_conversation(action);
             }
             Some(Request::Send {
                 provider,
                 prompt,
+                #[cfg(target_os = "linux")]
                 asset,
+                #[cfg(target_os = "linux")]
                 fault,
                 model,
             }) if component.agent_panel_visible() => {
@@ -42,7 +48,9 @@ impl Host {
                     ctx,
                     provider,
                     prompt,
+                    #[cfg(target_os = "linux")]
                     asset.as_ref(),
+                    #[cfg(target_os = "linux")]
                     fault.as_deref(),
                     model,
                 ) {
@@ -68,6 +76,10 @@ impl Host {
             return;
         };
         let visible_and_allowed = self.editor.component.as_ref().is_some_and(|component| {
+            #[cfg(windows)]
+            if !component.windows_agent_can_run() {
+                return false;
+            }
             *generation == self.editor.generation
                 && *document_epoch == component.document_epoch
                 && component.agent_panel_visible()
@@ -90,11 +102,15 @@ impl Host {
         ctx: &egui::Context,
         provider: Provider,
         prompt: String,
-        asset: Option<&AssetAttachment>,
-        fault: Option<&ScriptFault>,
+        #[cfg(target_os = "linux")] asset: Option<&AssetAttachment>,
+        #[cfg(target_os = "linux")] fault: Option<&ScriptFault>,
         model: Option<String>,
     ) -> Result<(), String> {
         let component = self.editor.component.as_ref().unwrap();
+        #[cfg(windows)]
+        if !component.windows_agent_can_run() {
+            return Err("Open a scene to use the Windows Agent pane.".into());
+        }
         if !component.ai_listening_allowed() {
             return Err(Text::AiAccessDisabled.plain().into());
         }
@@ -104,6 +120,7 @@ impl Host {
         if self.editor.recovery_transition.is_some() || self.editor.close_in_progress() {
             return Err("Wait for the editor to finish changing documents.".into());
         }
+        #[cfg(target_os = "linux")]
         if component.agent_panel.attached_asset_key() != asset.map(|asset| &asset.key)
             || asset.is_some_and(|asset| {
                 component
@@ -113,6 +130,7 @@ impl Host {
         {
             return Err(Text::AgentAssetChanged.plain().into());
         }
+        #[cfg(target_os = "linux")]
         if component.agent_panel.attached_script_fault() != fault
             || fault.is_some_and(|fault| !component.agent_script_fault_current(fault))
         {
@@ -125,10 +143,19 @@ impl Host {
             .to_path_buf();
         let mcp = std::env::current_exe()
             .ok()
-            .map(|editor| editor.with_file_name("rot-mcp"))
+            .map(|editor| editor.with_file_name(format!("rot-mcp{}", std::env::consts::EXE_SUFFIX)))
             .filter(|adapter| adapter.is_file())
             .or_else(|| crate::scene_editor::agent_panel::find_executable("rot-mcp"))
             .ok_or_else(|| "Install the Rot MCP adapter with the editor.".to_owned())?;
+        // Keep provider project configuration and instructions out of the turn.
+        #[cfg(target_os = "linux")]
+        let cwd = PathBuf::from("/");
+        #[cfg(windows)]
+        let cwd = windows_provider_directory(
+            component.ai_document().0,
+            std::iter::once(std::env::temp_dir())
+                .chain(rot_support::platform::dirs::state_dir_raw()),
+        )?;
         let nonce = crate::connection::unpredictable().map_err(|error| error.to_string())?;
         let token = crate::connection::unpredictable().map_err(|error| error.to_string())?;
         let provider_id = match provider {
@@ -159,8 +186,7 @@ impl Host {
             model,
             executable,
             mcp,
-            // Keep provider project configuration and instructions out of the turn.
-            cwd: PathBuf::from("/"),
+            cwd,
             locator: bridge.locator_path(),
             binding,
             app: app.clone(),
@@ -190,6 +216,7 @@ impl Host {
         }
         if let Some(component) = &mut self.editor.component {
             component.clear_script_review_from_app(&app);
+            #[cfg(target_os = "linux")]
             component.clear_build_request(Some(&app));
             component.clear_scene_requests(Some(&app));
             component.clear_handoff(Some(&app));
@@ -200,7 +227,50 @@ impl Host {
     }
 }
 
-#[cfg(test)]
+#[cfg(windows)]
+fn windows_provider_directory(
+    scene: &std::path::Path,
+    roots: impl IntoIterator<Item = PathBuf>,
+) -> Result<tempfile::TempDir, String> {
+    let error = "Rot could not prepare a private working folder for the Agent.";
+    let project = component_workspace::project_directory(scene)
+        .canonicalize()
+        .map_err(|_| error)?;
+    for root in roots {
+        let Ok(root) = root.canonicalize() else {
+            continue;
+        };
+        if root.starts_with(&project) {
+            continue;
+        }
+        if let Ok(directory) = tempfile::Builder::new()
+            .prefix("rot-agent-")
+            .tempdir_in(root)
+        {
+            return Ok(directory);
+        }
+    }
+    Err(error.into())
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn windows_provider_directory_skips_roots_inside_the_project() {
+    let project = tempfile::tempdir().unwrap();
+    let inside = project.path().join("temp");
+    std::fs::create_dir(&inside).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let scene = project.path().join("counter.scene.json");
+    assert!(windows_provider_directory(&scene, [inside.clone()]).is_err());
+    let cwd =
+        windows_provider_directory(&scene, [inside.clone(), outside.path().to_owned()]).unwrap();
+    assert!(cwd
+        .path()
+        .starts_with(outside.path().canonicalize().unwrap()));
+    assert_eq!(std::fs::read_dir(inside).unwrap().count(), 0);
+}
+
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use crate::scene_editor::agent_panel::{

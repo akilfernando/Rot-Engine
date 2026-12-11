@@ -1,0 +1,181 @@
+"""A private Codex stand-in for the native Agent dock smoke."""
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import time
+import tomllib
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mcp_smoke import Adapter
+
+FIRST_PROMPT = "Move Marker a quarter unit."
+STOP_PROMPT = "Move Marker three quarters of a unit."
+FINAL_PROMPT = "Move Marker half a unit."
+FIRST_REPLY = "Marker moved."
+FINAL_REPLY = "Marker moved again."
+FIXTURE_DIRECTORY = "AGENT_DOCK_SMOKE_DIRECTORY"
+PROJECT_DIRECTORY = "AGENT_DOCK_SMOKE_PROJECT"
+ROT_KEYS = {"ROT_MCP_LOCATOR", "ROT_MCP_PANEL_BINDING", "ROT_MCP_PANEL_TOKEN"}
+
+# Keep using the editor's normal PATH lookup and process launch. The compiled
+# Windows shim simply hands the private stdio pipes and arguments to Python.
+WINDOWS_SHIM = r"""
+use std::os::windows::process::CommandExt;
+use std::process::{Command, ExitCode};
+
+fn main() -> ExitCode {
+    let status = Command::new(env!("ROT_SMOKE_PYTHON"))
+        .args(["-I", "-B", "-u", env!("ROT_SMOKE_FIXTURE")])
+        .args(std::env::args_os().skip(1))
+        .creation_flags(0x0800_0000)
+        .status();
+    if status.is_ok_and(|status| status.success()) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+"""
+
+
+def launch_environment(directory, project):
+    script = str(Path(__file__).resolve())
+    python = str(Path(sys.executable).resolve(strict=True))
+    if os.name == "nt":
+        subprocess.run(
+            ["rustc", "--edition=2021", "--crate-name", "codex", "-",
+             "-o", str(directory / "codex.exe")],
+            input=WINDOWS_SHIM, text=True, check=True, timeout=60,
+            env={**os.environ, "ROT_SMOKE_PYTHON": python, "ROT_SMOKE_FIXTURE": script},
+        )
+    else:
+        program = directory / "codex"
+        program.write_text("#!/bin/sh\nexec " + shlex.join(
+            [python, "-I", "-B", "-u", script]) + ' "$@"\n', encoding="utf-8")
+        program.chmod(0o700)
+    poison_key = "rOt_Dock_Stale" if os.name == "nt" else "ROT_DOCK_STALE"
+    return {
+        "PATH": os.pathsep.join((str(directory), os.environ["PATH"])),
+        FIXTURE_DIRECTORY: str(directory),
+        PROJECT_DIRECTORY: str(project),
+        poison_key: "the provider must not receive this value",
+    }
+
+
+def emit(kind, **fields):
+    print(json.dumps({"type": kind, **fields}, ensure_ascii=True), flush=True)
+
+
+def provider_config():
+    args = sys.argv[1:]
+    config, = (value for flag, value in zip(args, args[1:]) if flag == "-c"
+               and value.startswith("mcp_servers="))
+    servers = tomllib.loads(config)["mcp_servers"]
+    assert set(servers) == {"rot"}
+    rot = servers["rot"]
+    assert rot["args"][0] == "--panel" and len(rot["args"]) == 2
+    assert rot["args"][1].startswith("rot-panel-codex-")
+    assert set(rot["env_vars"]) == ROT_KEYS
+    assert args[-1] == "-" and "--ignore-user-config" in args and "--ignore-rules" in args
+    assert ("--sandbox", "read-only") in zip(args, args[1:])
+    assert set(key.upper() for key in os.environ if key.upper().startswith("ROT_")) == ROT_KEYS
+    assert Path(rot["command"]).is_absolute()
+    assert Path(rot["command"]).name.lower() == ("rot-mcp.exe" if os.name == "nt" else "rot-mcp")
+    assert not Path.cwd().resolve().is_relative_to(Path(os.environ[PROJECT_DIRECTORY]).resolve())
+    return rot
+
+
+def inspect_and_move(rot, delta):
+    # Give the stock adapter the exact turn environment plus system/profile
+    # paths. Provider credentials and unrelated test variables never reach it.
+    system_keys = {
+        "APPDATA", "COMSPEC", "HOME", "LOCALAPPDATA", "PATH", "SYSTEMROOT",
+        "TEMP", "TMP", "TMPDIR", "USERPROFILE", "WINDIR", "XDG_CONFIG_HOME",
+        "XDG_RUNTIME_DIR",
+    }
+    env = {key: value for key, value in os.environ.items() if key.upper() in system_keys}
+    env.update({key: os.environ[key] for key in ROT_KEYS})
+    client = Adapter.__new__(Adapter)
+    client.next_id = 0
+    client.process = subprocess.Popen(
+        [rot["command"], *rot["args"]], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+    )
+    try:
+        init = client.request("initialize", {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "Agent Dock Smoke", "version": "1"},
+        })
+        assert "result" in init
+        client.notify("notifications/initialized")
+
+        def call(name, arguments=None):
+            emit("item.started", item={"type": "mcp_tool_call", "server": "rot", "tool": name})
+            reply = client.call(name, arguments)["structuredContent"]
+            assert reply.get("ok") is True
+            return reply["result"]
+
+        state = call("scene_inspect")
+        assert state["scene_id"] == "button-counter"
+        marker = next(item for item in state["objects"] if item["id"] == "marker")
+        transform = marker["transform"]
+        transform["translation"][0] += delta
+        result = call("scene_transform", {
+            "object_id": "marker", "transform": transform,
+            "expected_session_token": state["session_token"], "expected_revision": state["revision"],
+        })
+        assert result["transform"] == transform
+    finally:
+        client.process.stdin.close()
+        try:
+            client.process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            client.process.kill()
+            client.process.wait(timeout=5)
+        client.process.stdout.close()
+
+
+def main():
+    directory = Path(os.environ[FIXTURE_DIRECTORY])
+    progress = directory / "progress.txt"
+    stage = "launch arguments"
+    try:
+        rot = provider_config()
+        stage = "prompt and selection"
+        _, context = sys.stdin.buffer.read().decode("utf-8").split("\n", 1)
+        context = json.loads(context)
+        assert context["scene"] == "counter.scene.json"
+        assert context["selection"] == {"id": "marker", "name": "Marker"}
+        request = context["request"]
+        if request == FINAL_PROMPT:
+            assert {"request": STOP_PROMPT, "status": "stopped"} in context["recent"]
+        delta, reply = {
+            FIRST_PROMPT: (.25, FIRST_REPLY),
+            STOP_PROMPT: (.75, "A stopped request was unexpectedly approved."),
+            FINAL_PROMPT: (.5, FINAL_REPLY),
+        }[request]
+        stage = "guarded scene edit"
+        progress.write_text(stage, encoding="utf-8")
+        inspect_and_move(rot, delta)
+        emit("item.completed", item={"type": "agent_message", "text": reply})
+        if request == FIRST_PROMPT:
+            stage = "waiting for the streamed reply to be observed"
+            deadline = time.monotonic() + 30
+            while not (directory / "reply-seen").is_file():
+                assert time.monotonic() < deadline
+                time.sleep(.05)
+        emit("turn.completed")
+    except (Exception, SystemExit):
+        # Never print arguments, prompts, adapter replies or turn credentials.
+        progress.write_text(f"Fixture failed during {stage}.", encoding="utf-8")
+        emit("turn.failed", error={"message": f"Fixture failed during {stage}."})
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

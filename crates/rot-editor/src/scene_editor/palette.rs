@@ -62,7 +62,7 @@ fn tool_label(name: &str) -> String {
 pub(super) fn palette_label(action: Action) -> String {
     use Action::*;
     match action {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         ToggleAgent => action.name().to_owned(),
         LayoutDefault
         | LayoutSideBySide

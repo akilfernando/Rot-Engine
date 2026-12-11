@@ -14,10 +14,14 @@ Rot project.
 
 ## Prompt an agent inside Rot
 
-On Linux, install and sign in to Codex or Claude Code in a terminal. Enable
-**Allow AI Apps to Connect** and start listening under **AI Connection**.
-Open **Window → Agent** and choose a provider. The panel names the open
-scene or prefab. If setup is still needed, use **AI Connection…** or
+On Windows, put the native `codex.exe` on PATH and sign in through its
+terminal. Keep `rot-mcp.exe` beside the editor or on PATH. On Linux,
+install and sign in to Codex or Claude Code in a terminal.
+
+Enable **Allow AI Apps to Connect** and start listening under
+**AI Connection**. Open **Window → Agent**. The pane names the open
+scene. On Linux, it also supports Prefab Mode and provider choice.
+If setup is still needed, use **AI Connection…** or
 **Preferences…** beside the draft. The draft stays in the dock while you
 enable access or confirm **Start Listening**.
 Open **Model…** in the provider menu to use a model supported by that
@@ -27,7 +31,7 @@ Select one or more objects in Hierarchy and enable **Attach selection**.
 Agent can include up to 16 visible, enabled objects from a group and
 shows when the selection exceeds that limit.
 
-To give Agent an exact project asset, right-click a registered mesh,
+On Linux, right-click a registered mesh,
 texture, sound, script, prefab, material, material instance, Animation
 Clip or Model in Assets and choose **Attach to Agent**. Material instances
 must have a ready parent. Hover an attached Model to see its project path.
@@ -41,8 +45,8 @@ The asset stays named in your conversation while the editor is open.
 Use **Remove Asset Attachment** to clear it or to send after the asset
 leaves the catalog.
 
-When Play stops on a Lua error, select its row in **Console** and choose
-**Draft in Agent** beside **Open Source**. Agent shows the fault's source
+On Linux, select a Lua error in **Console** and choose **Draft in Agent**
+beside **Open Source**. Agent shows the fault's source
 and line alongside your editable request. **Remove Lua Fault** clears the
 reference while keeping your draft. **Send** shares the selected fault
 with the provider and Rot asks for project access as usual. To stage a
@@ -56,13 +60,13 @@ Type a request and press Enter or choose **Send**. Shift+Enter adds a line.
 When Rot asks for project access, choose **Allow Once** or **Deny**. Each
 turn uses the selected provider's existing sign-in and talks to the scene
 through Rot MCP. The panel passes recent messages to follow-up turns.
-When you visit another saved scene through Project Scenes and return to
-the same saved revision, Agent restores that scene’s recent conversation
+On Linux, when you return to the same saved revision through Project
+Scenes, Agent restores that scene’s recent conversation
 and unsent prompt. Rot remembers up to 16 other scenes while the editor
 stays open. If you discard unsaved scene changes on leaving, the scene's
 current conversation and draft also go away.
 
-To keep a copy after closing Rot, save the scene, then choose
+On Linux, save the scene, then choose
 **Conversation → Save Conversation** in Agent. Rot stores the recent
 messages and unsent prompt on this machine. Reopen the same saved scene
 to pick them up. A follow-up turn still asks for project access.
@@ -83,8 +87,8 @@ Ask for a paused Game capture to see the result. Game captures also show
 a menu built entirely with Canvas without adding a camera. To take over
 a running game, open Game and click inside the view.
 
-Agent shows the latest Game image returned to a completed docked turn
-with that turn's reply. The label shows the capture's tick or Timeline
+On Linux, Agent shows the latest Game image returned to a completed
+docked turn with its reply. The label shows the capture's tick or Timeline
 time when recorded. Select the thumbnail to see it larger, then press
 Escape to return to the editor. The image stays with the scene's recent
 conversation while the editor is open.
