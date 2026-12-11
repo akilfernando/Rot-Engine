@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-WINDOWS-SCENE-CREATE](briefs/P5B-AI-WINDOWS-SCENE-CREATE.md) | Let Windows agents request a new scene for creator review. | Sol in progress |
 
 ### Authoring guidance rollout
 
