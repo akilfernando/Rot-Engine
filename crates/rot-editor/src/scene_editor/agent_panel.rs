@@ -23,7 +23,7 @@ pub(super) mod selection;
 #[cfg(any(target_os = "linux", windows))]
 pub(in crate::scene_editor) use conversation::ConversationAction;
 pub(in crate::scene_editor) use conversation::SavedSceneKey;
-use conversation::{ConversationState, SavedConversation};
+use conversation::{ConversationState, ParkedConversation};
 use game_capture::{CaptureView, GameCapture};
 use model::ModelDraft;
 use process::Running;
@@ -425,7 +425,7 @@ pub(in crate::scene_editor) struct AgentPanel {
     active: Option<Active>,
     recent: VecDeque<Turn>,
     error: Option<String>,
-    scene_conversations: VecDeque<(SavedSceneKey, SavedConversation)>,
+    scene_conversations: VecDeque<(SavedSceneKey, ParkedConversation)>,
     conversation_state: ConversationState,
     reset_composer: bool,
     capture_view: CaptureView,

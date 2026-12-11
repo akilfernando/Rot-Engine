@@ -100,6 +100,11 @@ pub(super) struct ConversationState {
     pub(super) feedback: Option<Result<String, String>>,
 }
 
+pub(super) struct ParkedConversation {
+    conversation: SavedConversation,
+    state: ConversationState,
+}
+
 impl SavedTurn {
     fn restore(self) -> Turn {
         let outcome = match &self.reply {
@@ -187,7 +192,13 @@ impl AgentPanel {
                 recent,
             };
             scene_conversations.retain(|(key, _)| key.file != leaving.file);
-            scene_conversations.push_front((leaving, saved));
+            scene_conversations.push_front((
+                leaving,
+                ParkedConversation {
+                    conversation: saved,
+                    state: mem::take(&mut self.conversation_state),
+                },
+            ));
         }
 
         let restored = scene_conversations
@@ -201,8 +212,10 @@ impl AgentPanel {
             scene_conversations,
             ..Self::default()
         };
-        if let Some((_, saved)) = restored {
-            panel.restore_conversation(saved);
+        if let Some((_, parked)) = restored {
+            // Keep the publication this text was based on across scene switches.
+            panel.conversation_state = parked.state;
+            panel.restore_conversation(parked.conversation);
         }
         panel
     }
