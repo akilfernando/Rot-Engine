@@ -9,8 +9,7 @@ use crate::strings::Text;
 #[cfg(target_os = "linux")]
 use serde::{Deserialize, Serialize};
 
-#[cfg(target_os = "linux")]
-use super::AssetAttachmentKey;
+use super::DraftAssetAttachment;
 use super::{Active, AgentPanel, FormattedReply, GameCapture, Outcome, Provider, Turn, TURN_LIMIT};
 
 #[cfg(target_os = "linux")]
@@ -62,9 +61,8 @@ impl SavedSceneKey {
 pub(super) struct SavedConversation {
     provider: Option<Provider>,
     draft: String,
-    #[cfg(target_os = "linux")]
-    #[serde(skip)]
-    asset_attachment: Option<AssetAttachmentKey>,
+    #[cfg_attr(target_os = "linux", serde(skip))]
+    asset_attachment: Option<DraftAssetAttachment>,
     #[cfg_attr(target_os = "linux", serde(skip))]
     model_overrides: [Option<String>; super::PROVIDERS.len()],
     recent: VecDeque<SavedTurn>,
@@ -126,7 +124,6 @@ impl AgentPanel {
     }
 
     fn has_live_choices(&self) -> bool {
-        #[cfg(target_os = "linux")]
         if self.asset_attachment.is_some() {
             return true;
         }
@@ -146,10 +143,7 @@ impl AgentPanel {
 
     fn restore_conversation(&mut self, saved: SavedConversation) {
         self.selected_provider = saved.provider;
-        #[cfg(target_os = "linux")]
-        {
-            self.asset_attachment = saved.asset_attachment;
-        }
+        self.asset_attachment = saved.asset_attachment;
         self.model_overrides = saved.model_overrides;
         self.draft = saved.draft;
         self.recent = saved.recent.into_iter().map(SavedTurn::restore).collect();
@@ -188,7 +182,6 @@ impl AgentPanel {
             let saved = SavedConversation {
                 provider: self.selected_provider,
                 draft: mem::take(&mut self.draft),
-                #[cfg(target_os = "linux")]
                 asset_attachment: self.asset_attachment.take(),
                 model_overrides: mem::take(&mut self.model_overrides),
                 recent,
@@ -388,7 +381,7 @@ mod tests {
         let lift = || key("lift.scene.json", "lift", 1);
         let river = || key("river.scene.json", "river", 1);
         let mut panel = AgentPanel::default();
-        let prefab = AssetAttachmentKey::asset(
+        let prefab = super::super::AssetAttachmentKey::asset(
             "fixture-prefab".into(),
             super::super::AssetAttachmentCategory::Prefab,
         );
@@ -512,7 +505,6 @@ mod tests {
             request: Some(Request::Send {
                 provider: first_provider,
                 prompt: "Queued send".into(),
-                #[cfg(target_os = "linux")]
                 asset: None,
                 fault: None,
                 model: None,

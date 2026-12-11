@@ -1,8 +1,10 @@
 //! File-backed Assets panel for the component workspace.
+#[cfg(windows)]
+use super::super::agent_panel::AssetAttachment;
 #[cfg(target_os = "linux")]
-use super::super::agent_panel::{
-    AssetAttachmentCategory, AssetAttachmentKey, AssetReference, MaterialAttachmentCatalog,
-};
+use super::super::agent_panel::MaterialAttachmentCatalog;
+#[cfg(any(target_os = "linux", windows))]
+use super::super::agent_panel::{AssetAttachmentCategory, AssetAttachmentKey, AssetReference};
 use super::super::asset_inspection::{import_issue_text, ImportIssue};
 use super::super::asset_thumbnails::{Recipe, TextureRevisions, Thumbnails};
 use super::super::assets_browser::asset_glyph;
@@ -33,30 +35,42 @@ pub(super) const SCRIPT_CREATION_ENTRIES: [(Text, ScriptTemplate); 3] = [
     (Text::AssetNewVisualScript, ScriptTemplate::Visual),
 ];
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 enum ContextAction {
+    #[cfg(target_os = "linux")]
     File(FileAction),
+    #[cfg(target_os = "linux")]
     Reveal(PathBuf),
     AttachToAgent(AssetAttachmentKey),
+    #[cfg(target_os = "linux")]
     CreateFolder(PathBuf),
+    #[cfg(target_os = "linux")]
     CreateScript(PathBuf, ScriptTemplate),
+    #[cfg(target_os = "linux")]
     CreateMaterial(PathBuf),
+    #[cfg(target_os = "linux")]
     CreateAnimationClip(PathBuf),
+    #[cfg(target_os = "linux")]
     OpenScript {
         id: String,
         source: PathBuf,
     },
     /// Create Prefab Variant on a prefab: its asset ID and file.
+    #[cfg(target_os = "linux")]
     CreatePrefabVariant {
         id: String,
         source: String,
     },
+    #[cfg(target_os = "linux")]
     Rename(PathBuf),
+    #[cfg(target_os = "linux")]
     Move {
         id: String,
         source: PathBuf,
     },
+    #[cfg(target_os = "linux")]
     Delete(PathBuf),
+    #[cfg(target_os = "linux")]
     FindUses {
         id: String,
         source: String,
@@ -152,7 +166,7 @@ struct AssetRow {
     /// opens, to choose another parent.
     broken_instance: bool,
     registered: bool,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     store_entry: bool,
     status: AssetStatus,
     diagnostic: Option<Arc<str>>,
@@ -186,7 +200,7 @@ impl AssetRow {
             model: false,
             broken_instance: false,
             registered: true,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             store_entry: false,
             status,
             diagnostic: None,
@@ -198,8 +212,12 @@ impl AssetRow {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn agent_attachment_category(&self) -> Option<AssetAttachmentCategory> {
+        #[cfg(windows)]
+        return (self.store_entry && self.status == AssetStatus::Ready)
+            .then_some(AssetAttachmentCategory::Imported);
+        #[cfg(target_os = "linux")]
         if self.store_entry {
             Some(AssetAttachmentCategory::Imported)
         } else if self.model {
@@ -359,12 +377,12 @@ pub(in crate::scene_editor) struct Browser {
     rows: Vec<AssetRow>,
     by_id: HashMap<String, usize>,
     /// ID-only selection cannot distinguish shared IDs across attachment categories.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     ambiguous_agent_assets: BTreeSet<String>,
     model_mesh_labels: HashMap<String, String>,
     visible: Vec<usize>,
     thumbnails: Thumbnails,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     context_action: Option<ContextAction>,
     #[cfg(target_os = "linux")]
     file_dialog: Option<(AssetStateIdentity, FileDialog)>,
@@ -419,12 +437,12 @@ impl Default for Browser {
             move_folders: Vec::new(),
             rows: Vec::new(),
             by_id: HashMap::new(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             ambiguous_agent_assets: BTreeSet::new(),
             model_mesh_labels: HashMap::new(),
             visible: Vec::new(),
             thumbnails: Thumbnails::default(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             context_action: None,
             #[cfg(target_os = "linux")]
             file_dialog: None,
@@ -988,7 +1006,7 @@ impl Browser {
                 AssetKind::Script => Text::ComponentScript.plain(),
             };
             let mut row = AssetRow::new(&info.id, &info.source, kind, info.status.clone());
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             {
                 row.store_entry = true;
             }
@@ -1240,11 +1258,11 @@ impl Browser {
             .map(|info| info.source.as_str())
             .collect();
         self.by_id.clear();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.ambiguous_agent_assets.clear();
         for (index, row) in self.rows.iter().enumerate() {
             let _previous = self.by_id.insert(row.id.clone(), index);
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             if _previous.is_some_and(|previous| {
                 [row, &self.rows[previous]].into_iter().any(|candidate| {
                     candidate.model
@@ -1632,14 +1650,14 @@ impl Browser {
                     ui.horizontal(|ui| {
                         for &index in &self.visible[start..end] {
                             let row = &self.rows[index];
-                            #[cfg(target_os = "linux")]
+                            #[cfg(any(target_os = "linux", windows))]
                             let tile_id = (
                                 &row.id,
                                 self.ambiguous_agent_assets
                                     .contains(&row.id)
                                     .then_some(&row.source),
                             );
-                            #[cfg(not(target_os = "linux"))]
+                            #[cfg(not(any(target_os = "linux", windows)))]
                             let tile_id = &row.id;
                             ui.push_id(tile_id, |ui| {
                                 let response = asset_tile(
@@ -1728,9 +1746,14 @@ impl Browser {
                                         self.edit_material = Some(row.id.clone());
                                         ui.close();
                                     }
-                                    #[cfg(target_os = "linux")]
+                                    #[cfg(any(target_os = "linux", windows))]
                                     {
-                                        let attach = row.agent_attachment_category().filter(|_| {
+                                        let category = row.agent_attachment_category();
+                                        #[cfg(windows)]
+                                        let category = category.filter(|_| {
+                                            !self.ambiguous_agent_assets.contains(&row.id)
+                                        });
+                                        let attach = category.filter(|_| {
                                             ui.add_enabled(
                                                 actions.attach_agent_shortcut.is_some(),
                                                 egui::Button::new(Text::AgentAttachAsset.plain())
@@ -1752,7 +1775,10 @@ impl Browser {
                                                     ),
                                                 ));
                                             ui.close();
-                                        } else if let Some(action) = model_clip_action(
+                                            return;
+                                        }
+                                        #[cfg(target_os = "linux")]
+                                        if let Some(action) = model_clip_action(
                                             ui,
                                             row,
                                             assets,
@@ -1782,7 +1808,7 @@ impl Browser {
         self.thumbnails.has_demand
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn selected_agent_asset(&self) -> Option<(&str, AssetAttachmentCategory)> {
         let id = self.selected.as_ref()?;
         if self.ambiguous_agent_assets.contains(id) {
@@ -1792,7 +1818,12 @@ impl Browser {
         Some((&row.id, row.agent_attachment_category()?))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(windows)]
+    pub(super) fn unambiguous_agent_asset(&self, id: &str) -> bool {
+        !self.ambiguous_agent_assets.contains(id)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn clear_pending_agent_attachment(&mut self) {
         if matches!(self.context_action, Some(ContextAction::AttachToAgent(_))) {
             self.context_action = None;
@@ -1974,7 +2005,7 @@ pub(super) struct BrowserActions {
     pub(super) prefabs: bool,
     /// Placing a prefab, also inside an open prefab.
     pub(super) place_prefabs: bool,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) attach_agent_shortcut: Option<String>,
 }
 
@@ -2359,12 +2390,22 @@ impl ComponentWorkspace {
         self.error = (!revealed).then(|| Text::AssetRevealMeshUnavailable.plain().into());
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(in crate::scene_editor) fn agent_asset_reference(
         &self,
         id: &str,
         category: AssetAttachmentCategory,
     ) -> Option<AssetReference<'_>> {
+        #[cfg(windows)]
+        {
+            let AssetAttachmentCategory::Imported = category;
+            return self
+                .asset_browser
+                .unambiguous_agent_asset(id)
+                .then(|| AssetReference::find_imported(self.assets.as_ref(), id))
+                .flatten();
+        }
+        #[cfg(target_os = "linux")]
         AssetReference::find(
             self.assets.as_ref(),
             &self.prefab_files,
@@ -2378,11 +2419,14 @@ impl ComponentWorkspace {
         )
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(in crate::scene_editor) fn agent_attachment_reference(
         &self,
         key: &AssetAttachmentKey,
     ) -> Option<AssetReference<'_>> {
+        #[cfg(windows)]
+        return self.agent_asset_reference(&key.id, key.category);
+        #[cfg(target_os = "linux")]
         AssetReference::find_attachment(
             self.assets.as_ref(),
             &self.prefab_files,
@@ -2395,23 +2439,48 @@ impl ComponentWorkspace {
         )
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn can_attach_selected_asset_to_agent(&self) -> bool {
-        !self.authored_edit_pending()
-            && self.agent_panel.active_app().is_none()
+        self.can_attach_asset_to_agent()
             && self
                 .asset_browser
                 .selected_agent_asset()
                 .is_some_and(|(id, category)| self.agent_asset_reference(id, category).is_some())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn can_attach_asset_to_agent(&self) -> bool {
+        #[cfg(windows)]
+        if !self.windows_agent_can_run() {
+            return false;
+        }
+        !self.authored_edit_pending()
+            && !self.ai_transition_pending()
+            && self.agent_panel.active_app().is_none()
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn attach_asset_to_agent(&mut self, key: Option<AssetAttachmentKey>) {
-        if self.authored_edit_pending() {
+        if !self.can_attach_asset_to_agent() {
             return;
         }
-        let Some(key) = key.filter(|key| self.agent_attachment_reference(key).is_some()) else {
+        let Some(key) = key else {
             self.error = Some(Text::AgentChooseAsset.plain().into());
+            return;
+        };
+        let Some(reference) = self.agent_attachment_reference(&key) else {
+            self.error = Some(Text::AgentChooseAsset.plain().into());
+            return;
+        };
+        #[cfg(target_os = "linux")]
+        let _ = reference;
+        #[cfg(windows)]
+        let Some(key) = self
+            .assets
+            .as_ref()
+            .and_then(|assets| AssetAttachment::from_imported(reference, assets))
+        else {
+            self.error = Some(Text::AgentAssetChanged.plain().into());
             return;
         };
         if !self.agent_panel.attach_asset(key) {
@@ -2421,13 +2490,17 @@ impl ComponentWorkspace {
         self.show_pane(super::Pane::Agent, true);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn asset_context_frame(&mut self, ctx: &egui::Context, blocked: bool) {
         if blocked {
             self.asset_browser.context_action = None;
-            self.asset_browser.file_dialog = None;
+            #[cfg(target_os = "linux")]
+            {
+                self.asset_browser.file_dialog = None;
+            }
             return;
         }
+        #[cfg(target_os = "linux")]
         if let Some((catalog, action)) = self.asset_browser.show_file_dialog(ctx) {
             self.submit_asset_action(catalog, action);
         }
@@ -2436,6 +2509,7 @@ impl ComponentWorkspace {
                 self.attach_asset_to_agent(Some(key));
                 ctx.request_repaint();
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::CreateFolder(parent)) => {
                 self.asset_browser.start_file_dialog(FileDialog::Folder {
                     parent,
@@ -2443,18 +2517,22 @@ impl ComponentWorkspace {
                 });
                 ctx.request_repaint();
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::CreateScript(parent, template)) => {
                 self.asset_browser.open_new_script(parent, template);
                 ctx.request_repaint();
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::CreateMaterial(parent)) => {
                 self.asset_browser.open_new_material(parent);
                 ctx.request_repaint();
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::CreateAnimationClip(parent)) => {
                 self.asset_browser.open_new_animation_clip(parent);
                 ctx.request_repaint();
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::CreatePrefabVariant { id, source }) => {
                 let name = super::prefab_variants::default_variant_name(&source);
                 self.asset_browser
@@ -2465,6 +2543,7 @@ impl ComponentWorkspace {
                     });
                 ctx.request_repaint();
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::OpenScript { id, source }) => {
                 if let Some(catalog) = self.asset_browser.catalog.clone() {
                     self.submit_asset_action(
@@ -2478,6 +2557,7 @@ impl ComponentWorkspace {
                     );
                 }
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::Rename(source)) => {
                 let stem = source
                     .file_name()
@@ -2494,6 +2574,7 @@ impl ComponentWorkspace {
                     .start_file_dialog(FileDialog::Rename { source, stem });
                 ctx.request_repaint();
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::Move { id, source }) => {
                 self.asset_browser.start_file_dialog(FileDialog::Move {
                     id,
@@ -2502,6 +2583,7 @@ impl ComponentWorkspace {
                 });
                 ctx.request_repaint();
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::Delete(source)) => {
                 if let Some(id) = source
                     .to_str()
@@ -2514,10 +2596,12 @@ impl ComponentWorkspace {
                     .start_file_dialog(FileDialog::Delete(source));
                 ctx.request_repaint();
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::FindUses { id, source }) => {
                 self.begin_project_uses(ctx, id, source, true);
                 ctx.request_repaint();
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::Reveal(folder)) => {
                 let result = (|| {
                     let root = self
@@ -2540,6 +2624,7 @@ impl ComponentWorkspace {
                     self.asset_import_error = Some(error.into());
                 }
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::File(action)) => {
                 if let Some(catalog) = self.asset_browser.catalog.clone() {
                     self.submit_asset_action(catalog, action);
@@ -3094,7 +3179,7 @@ mod tests {
                             place: false,
                             prefabs: false,
                             place_prefabs: false,
-                            #[cfg(target_os = "linux")]
+                            #[cfg(any(target_os = "linux", windows))]
                             attach_agent_shortcut: None,
                         },
                     );
@@ -3638,7 +3723,7 @@ mod tests {
                                 place: false,
                                 prefabs: false,
                                 place_prefabs: false,
-                                #[cfg(target_os = "linux")]
+                                #[cfg(any(target_os = "linux", windows))]
                                 attach_agent_shortcut: None,
                             },
                         )

@@ -153,3 +153,30 @@ pub(crate) fn open_regular(path: &std::path::Path) -> io::Result<File> {
 pub(crate) fn pin_regular(path: &std::path::Path) -> io::Result<File> {
     open_entry(path, false, SHARE_READ)
 }
+
+#[cfg(windows)]
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    identity: Identity,
+    pub(crate) size: u64,
+    last_write: u64,
+}
+
+#[cfg(windows)]
+impl Stamp {
+    pub(crate) fn read(file: &File) -> io::Result<Self> {
+        use std::os::windows::fs::MetadataExt;
+        let metadata = file.metadata()?;
+        Ok(Self {
+            identity: Identity::from_file(file)?,
+            size: metadata.len(),
+            last_write: metadata.last_write_time(),
+        })
+    }
+
+    pub(crate) fn matches(&self, path: &std::path::Path) -> bool {
+        open_regular(path)
+            .and_then(|file| Self::read(&file))
+            .is_ok_and(|current| current == *self)
+    }
+}

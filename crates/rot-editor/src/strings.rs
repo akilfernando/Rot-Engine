@@ -127,7 +127,7 @@ editor_text! {
     AgentChooseAsset => "Select a registered asset in Assets.",
     AgentAttachedAsset => "Asset · {asset}",
     AgentAssetUnavailable => "Attached asset unavailable",
-    AgentAssetChanged => "The attached asset changed. Check it and send again.",
+    AgentAssetChanged => "The attached asset changed. Remove it or attach the current asset.",
     AgentFaultDraft => "Explain the attached Lua fault and propose the smallest correction for review.",
     AgentAttachedFault => "Lua fault · {source}:{line}",
     AgentRemoveFault => "Remove Lua Fault",

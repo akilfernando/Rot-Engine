@@ -1,9 +1,7 @@
 //! Route editor-hosted turns through the same named approval and request queue.
 use super::*;
 use crate::console::ScriptFault;
-#[cfg(target_os = "linux")]
-use crate::scene_editor::agent_panel::AssetAttachment;
-use crate::scene_editor::agent_panel::{Provider, Request, TurnConfig};
+use crate::scene_editor::agent_panel::{AssetAttachment, Provider, Request, TurnConfig};
 
 impl Host {
     pub(in crate::scene_editor) fn tick_agent_panel(&mut self, ctx: &egui::Context) {
@@ -37,7 +35,6 @@ impl Host {
             Some(Request::Send {
                 provider,
                 prompt,
-                #[cfg(target_os = "linux")]
                 asset,
                 fault,
                 model,
@@ -46,7 +43,6 @@ impl Host {
                     ctx,
                     provider,
                     prompt,
-                    #[cfg(target_os = "linux")]
                     asset.as_ref(),
                     fault.as_deref(),
                     model,
@@ -99,7 +95,7 @@ impl Host {
         ctx: &egui::Context,
         provider: Provider,
         prompt: String,
-        #[cfg(target_os = "linux")] asset: Option<&AssetAttachment>,
+        asset: Option<&AssetAttachment>,
         fault: Option<&ScriptFault>,
         model: Option<String>,
     ) -> Result<(), String> {
@@ -117,7 +113,6 @@ impl Host {
         if self.editor.recovery_transition.is_some() || self.editor.close_in_progress() {
             return Err("Wait for the editor to finish changing documents.".into());
         }
-        #[cfg(target_os = "linux")]
         if component.agent_panel.attached_asset_key() != asset.map(|asset| &asset.key)
             || asset.is_some_and(|asset| {
                 component
@@ -125,6 +120,15 @@ impl Host {
                     .is_none_or(|current| !asset.matches(current))
             })
         {
+            return Err(Text::AgentAssetChanged.plain().into());
+        }
+        #[cfg(windows)]
+        if asset.is_some_and(|asset| {
+            component
+                .assets
+                .as_ref()
+                .is_none_or(|assets| !asset.verify_source(assets))
+        }) {
             return Err(Text::AgentAssetChanged.plain().into());
         }
         if component.agent_panel.attached_script_fault() != fault
