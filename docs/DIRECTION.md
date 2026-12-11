@@ -634,6 +634,15 @@ authored byte. The app-scoped controls also covered the Assets menu,
 palette, remapped shortcut and removal.
 [Animation Clip handoff](https://github.com/akilfernando/Rot-Engine/pull/185)
 
+In Generated LODs, the creator attached `Assets/Rock.glb` while
+`Other.glb` stayed selected. A byte-identical Rock in another folder
+had a 75% LOD. Docked Codex used Allow Once, read `lod-rock` as a Model
+in one 988-byte reply, and reported the original path and its 50% and
+25% LODs. The nine fixture files kept their bytes. App-scoped Linux
+checks also covered the full path tooltip, Assets menu, palette and
+remapped shortcut. The advertised catalog stayed at 14,932 bytes.
+[Model handoff](https://github.com/akilfernando/Rot-Engine/pull/191)
+
 Antigravity CLI 1.5.26 negotiated ACP v1 over stdio in two fresh Linux
 profiles with no credentials and no network access. Creating a session
 with one declared stdio MCP server and creating one with an empty list
