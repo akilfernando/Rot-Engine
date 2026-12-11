@@ -7233,6 +7233,7 @@ mod tests {
                 material: None,
                 lod_levels: Vec::new(),
                 cast_shadows: Default::default(),
+                is_static: false,
             },
         };
         add_test_object(&mut scene, "visible-child", Some("template"), vec![mesh]);
@@ -7457,6 +7458,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cast_shadows: Default::default(),
+                        is_static: false,
                     },
                 },
             ],
@@ -7693,6 +7695,7 @@ mod tests {
                     material: None,
                     lod_levels: Vec::new(),
                     cast_shadows: Default::default(),
+                    is_static: false,
                 },
             }],
         );
@@ -8055,6 +8058,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cast_shadows: Default::default(),
+                        is_static: false,
                     },
                 },
                 ComponentInstance {
@@ -8097,6 +8101,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cast_shadows: Default::default(),
+                        is_static: false,
                     },
                 },
                 ComponentInstance {
@@ -8177,6 +8182,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cast_shadows: Default::default(),
+                        is_static: false,
                     },
                 },
                 ComponentInstance {
@@ -8252,6 +8258,7 @@ mod tests {
                     material: None,
                     lod_levels: Vec::new(),
                     cast_shadows: Default::default(),
+                    is_static: false,
                 },
             }],
         });
@@ -8293,6 +8300,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cast_shadows: Default::default(),
+                        is_static: false,
                     },
                 },
                 ComponentInstance {
@@ -8304,6 +8312,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cast_shadows: Default::default(),
+                        is_static: false,
                     },
                 },
                 ComponentInstance {
@@ -8465,6 +8474,7 @@ mod tests {
                     material: None,
                     lod_levels: Vec::new(),
                     cast_shadows: Default::default(),
+                    is_static: false,
                 },
             }],
         });
@@ -8487,6 +8497,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cast_shadows: Default::default(),
+                        is_static: false,
                     },
                 },
                 ComponentInstance {
@@ -8526,6 +8537,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cast_shadows: Default::default(),
+                        is_static: false,
                     },
                 }],
             });
@@ -8596,6 +8608,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cast_shadows: Default::default(),
+                        is_static: false,
                     },
                 }],
             })

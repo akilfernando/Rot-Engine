@@ -592,6 +592,11 @@ mod tests {
             json!({"type":"number","minimum":0.0,"maximum":1.0})
         );
         assert_eq!(
+            properties["motion_blur"]["properties"],
+            json!({"strength":{"type":"number","minimum":0.0,"maximum":1.0},
+                "quality":{"enum":["low","medium","high"]}})
+        );
+        assert_eq!(
             properties["ssao"]["properties"]["radius"]["minimum"],
             json!(0.05)
         );
@@ -605,6 +610,7 @@ mod tests {
             json!({"color_lookup":{"texture":null}}),
             json!({"film_grain":{"strength":0.3,"size":2.0},"chromatic_aberration":{"strength":1}}),
             json!({"anti_aliasing":"fxaa","grading":{"saturation":0.5}}),
+            json!({"motion_blur":{"strength":0.5,"quality":"low"}}),
         ] {
             assert!(valid("scene_display_set", &args(good.clone())), "{good}");
         }
@@ -614,6 +620,9 @@ mod tests {
             json!({"film_grain":{"size":8}}),
             json!({"film_grain":{"grain":1}}),
             json!({"chromatic_aberration":0.5}),
+            json!({"motion_blur":{"strength":1.5}}),
+            json!({"motion_blur":{"quality":"ultra"}}),
+            json!({"motion_blur":{"max_length":0.1}}),
             json!({"lens":{}}),
             json!({"auto_exposure":{"min_stops":3,"max_stops":1}}),
         ] {

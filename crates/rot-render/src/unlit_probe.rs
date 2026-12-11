@@ -157,6 +157,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
             .drop_without_applying_deltas();
         material_probe::complete_submitted_assets(device, queue, &context, &mut resources);
         let callback = SceneCallback {
+            motion: None,
             fixed_size: None,
             particles: None,
             background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),

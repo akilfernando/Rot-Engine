@@ -71,6 +71,7 @@ fn label(owner: &str, field: &str, kind: Text) -> Option<Text> {
         ("shadow", "normal_bias_texels") => Text::ComponentShadowNormalOffset,
         ("shadow", "softness") => Text::ShadowSoftness,
         (_, "cast_shadows") => Text::CastShadows,
+        (_, "static") => Text::MeshStatic,
         ("view" | "lens", "type") | (_, "view") => Text::CameraProjection,
         (_, "aspect_ratio") => Text::CameraFixedAspect,
         (_, "geometry") => Text::ComponentGeometry,

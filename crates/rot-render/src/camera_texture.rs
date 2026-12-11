@@ -75,6 +75,7 @@ impl TexturePackets {
                 // Post effects after the tonemapper belong to the screen,
                 // as the screen colour shader does.
                 let scene = SceneCallback {
+                    motion: None,
                     post_extras: Default::default(),
                     // Debug shapes are for the screen, not render textures.
                     debug_lines: None,
@@ -461,6 +462,7 @@ pub(crate) mod tests {
                 lod_levels: Vec::new(),
                 tint: [1.; 4],
                 cast_shadows: Default::default(),
+                is_static: false,
             },
         )
     }

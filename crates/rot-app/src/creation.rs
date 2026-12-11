@@ -1913,6 +1913,7 @@ mod tests {
                     material: Some("metal".into()),
                     lod_levels: Vec::new(),
                     cast_shadows: Default::default(),
+                    is_static: false,
                 },
             }],
             ..sprite("crate", None)
@@ -2019,6 +2020,7 @@ mod tests {
                 material: Some("metal".into()),
                 lod_levels: Vec::new(),
                 cast_shadows: Default::default(),
+                is_static: false,
             },
         });
         let Err(error) = DrawDependencies::from_components(&scene) else {
@@ -2160,6 +2162,7 @@ mod tests {
                             material: None,
                             lod_levels: Vec::new(),
                             cast_shadows: Default::default(),
+                            is_static: false,
                         },
                     },
                     ComponentInstance {
@@ -2242,6 +2245,7 @@ mod tests {
                             material: None,
                             lod_levels: Vec::new(),
                             cast_shadows: Default::default(),
+                            is_static: false,
                         },
                     }]
                 } else {

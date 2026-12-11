@@ -347,6 +347,12 @@ fn has_game_camera(frame: &SceneDrawFrame) -> bool {
         )
 }
 
+/// Whether the Game view draws motion blur: only while Play runs, not
+/// paused by the editor or by the game's own Game UI.
+fn game_motion_blur(playing: bool, session: Option<&rot_scene::game_ui::UiSession>) -> bool {
+    playing && !session.is_some_and(|session| session.paused)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum GameFrameSource {
     Authored,
@@ -597,6 +603,10 @@ impl ComponentWorkspace {
             self.game_view.canvas_design.exit();
         }
         self.game_view.navigation.network = frame.as_ref().and_then(|frame| frame.net_row.clone());
+        // Motion blur only while Play runs: paused, stepped or stopped, the
+        // Game view is sharp, as the Scene view always is.
+        self.game_view.navigation.motion_blur =
+            game_motion_blur(playing, frame.as_ref().map(|frame| &frame.ui_session));
         // Play draws at the player's choice; otherwise the project's level.
         self.game_view.navigation.quality = match frame.as_ref().and_then(|frame| frame.quality) {
             Some(quality) => quality,
@@ -1205,6 +1215,20 @@ impl ComponentWorkspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_game_view_blurs_only_while_play_runs_unpaused() {
+        let paused = rot_scene::game_ui::UiSession {
+            paused: true,
+            ..Default::default()
+        };
+        let running = rot_scene::game_ui::UiSession::default();
+        assert!(game_motion_blur(true, Some(&running)));
+        assert!(!game_motion_blur(true, Some(&paused)), "Game UI pause");
+        assert!(!game_motion_blur(false, Some(&running)), "editor pause");
+        assert!(!game_motion_blur(false, None), "stopped");
+        assert!(!GameView::default().navigation.motion_blur);
+    }
 
     #[cfg(any(unix, windows))]
     #[test]

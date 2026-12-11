@@ -60,6 +60,7 @@ pub fn scene(objects: usize) -> Result<ComponentScene, String> {
                     material: None,
                     lod_levels: Vec::new(),
                     cast_shadows: Default::default(),
+                    is_static: false,
                 },
             }],
         })
@@ -152,12 +153,50 @@ pub fn run_views(counts: &[usize], frames: u64, views: usize) -> Result<(), Stri
     run_selected(counts, frames, false, Some(views), None)
 }
 
+/// A saved scene and its project's meshes and textures, framed whole.
+pub fn run_scene_file(path: &std::path::Path, frames: u64) -> Result<(), String> {
+    let scene = ComponentScene::open(path).map_err(|error| error.to_string())?;
+    let root = path
+        .parent()
+        .filter(|root| !root.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    let (store, issues) =
+        rot_assets::AssetStore::open_project(root).map_err(|error| error.to_string())?;
+    if !issues.is_empty() {
+        return Err(issues.join("; "));
+    }
+    let workload = Workload {
+        label: path.display().to_string(),
+        scene,
+        meshes: store.mesh_snapshots(),
+        textures: store.texture_snapshots(),
+        camera: Framing::Whole,
+        objects: None,
+    };
+    with_renderer(frames, None, |render, target| {
+        measure_workload(render, target, &workload, frames, None, None)
+    })
+}
+
 pub fn run_selected(
     counts: &[usize],
     frames: u64,
     indoor: bool,
     panes: Option<usize>,
     screen_color: Option<&str>,
+) -> Result<(), String> {
+    with_renderer(frames, panes, |render, target| {
+        for &objects in counts {
+            measure_scene(render, target, objects, frames, indoor, panes, screen_color)?;
+        }
+        Ok(())
+    })
+}
+
+fn with_renderer(
+    frames: u64,
+    panes: Option<usize>,
+    measure: impl FnOnce(&egui_wgpu::RenderState, &wgpu::TextureView) -> Result<(), String>,
 ) -> Result<(), String> {
     if panes.is_some_and(|views| !(1..=3).contains(&views)) {
         return Err("Benchmark view count must be 1, 2 or 3.".into());
@@ -215,18 +254,25 @@ pub fn run_selected(
             view_formats: &[],
         })
         .create_view(&Default::default());
-    for &objects in counts {
-        measure_scene(
-            &render,
-            &target,
-            objects,
-            frames,
-            indoor,
-            panes,
-            screen_color,
-        )?;
-    }
-    Ok(())
+    measure(&render, &target)
+}
+
+enum Framing {
+    /// The viewport's own starting camera.
+    Default,
+    Fixed(CameraState),
+    /// Every drawn object in view.
+    Whole,
+}
+
+struct Workload {
+    label: String,
+    scene: ComponentScene,
+    meshes: BTreeMap<String, Arc<rot_assets::Mesh>>,
+    textures: BTreeMap<String, Arc<rot_assets::Texture>>,
+    camera: Framing,
+    /// The drawn object count the workload must reach, when fixed.
+    objects: Option<usize>,
 }
 
 fn measure_scene(
@@ -247,7 +293,55 @@ fn measure_scene(
     } else {
         (scene(objects)?, BTreeMap::new())
     };
-    let preview = component_preview::project(&scene).map_err(|error| error.to_string())?;
+    let workload = Workload {
+        label: format!("{} fixture", if indoor { "Indoor" } else { "Open" }),
+        scene,
+        meshes,
+        textures: BTreeMap::new(),
+        camera: if indoor {
+            Framing::Fixed(INDOOR_CAMERA)
+        } else {
+            Framing::Default
+        },
+        objects: Some(objects),
+    };
+    measure_workload(render, target, &workload, frames, panes, screen_color)
+}
+
+fn measure_workload(
+    render: &egui_wgpu::RenderState,
+    target: &wgpu::TextureView,
+    workload: &Workload,
+    frames: u64,
+    panes: Option<usize>,
+    screen_color: Option<&str>,
+) -> Result<(), String> {
+    let Workload {
+        scene,
+        meshes,
+        textures,
+        ..
+    } = workload;
+    let preview = component_preview::project(scene).map_err(|error| error.to_string())?;
+    let size = panes.map_or(SCREEN, |_| [960, 540]);
+    let camera = match workload.camera {
+        Framing::Default => None,
+        Framing::Fixed(camera) => Some(camera),
+        Framing::Whole => {
+            let ids = preview
+                .scene()
+                .objects
+                .iter()
+                .map(|object| object.id.as_str())
+                .collect();
+            Some(
+                preview
+                    .framed_camera(&ids, meshes, size[0] as f32 / size[1] as f32, None, None)
+                    .ok_or("The scene has nothing to frame.")?,
+            )
+        }
+    };
+    let objects = workload.objects.unwrap_or(preview.scene().objects.len());
     let triangles: usize = preview
         .scene()
         .objects
@@ -280,18 +374,16 @@ fn measure_scene(
         egui::vec2(SCREEN[0] as f32, SCREEN[1] as f32),
     );
     let keys = &ViewKey::ALL[..panes.unwrap_or(1)];
-    let size = panes.map_or(SCREEN, |_| [960, 540]);
     let mut navigation: Vec<_> = keys
         .iter()
         .map(|&key| NavigationOptions {
             view_key: key,
             show_controls: false,
-            camera: indoor.then_some(INDOOR_CAMERA),
+            camera,
             screen_color: effect.clone(),
             ..Default::default()
         })
         .collect();
-    let textures = BTreeMap::new();
     let mut elapsed = Vec::with_capacity(frames as usize);
     let mut cpu_submit = Vec::with_capacity(frames as usize);
     for index in 0..frames + WARMUP {
@@ -321,7 +413,7 @@ fn measure_scene(
                         view.set_clip_rect(bounds);
                         let surface =
                             super::allocate_viewport(&mut view, preview.scene(), &[], navigation);
-                        preview.render(&mut view, &[], &meshes, &textures, navigation, surface);
+                        preview.render(&mut view, &[], meshes, textures, navigation, surface);
                     }
                 });
             },
@@ -399,15 +491,16 @@ fn measure_scene(
     }
     let metrics = &view_reports[0].1;
     println!(
-        "{objects} objects ({} culled) · {triangles} triangles · {} scene draws · {}× MSAA · steady instance upload {} B",
+        "{objects} objects ({} culled) · {triangles} triangles · {} scene draws · {} shadow draws · {}× MSAA · steady instance upload {} B",
         metrics.culled_objects,
         metrics.draw_calls,
+        metrics.shadow_draw_calls,
         metrics.sample_count,
         metrics.last_frame_instance_upload_bytes
     );
     println!(
-        "  {} fixture · {} occlusion candidates · {} occluded objects · {} submitted color indices",
-        if indoor { "Indoor" } else { "Open" },
+        "  {} · {} occlusion candidates · {} occluded objects · {} submitted color indices",
+        workload.label,
         metrics.occlusion_candidates,
         metrics.occlusion_culled,
         metrics.color_submitted_indices,

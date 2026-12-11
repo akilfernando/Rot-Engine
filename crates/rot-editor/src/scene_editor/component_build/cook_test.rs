@@ -112,6 +112,7 @@ f 1/1 2/2 3/3
                     material: None,
                     lod_levels: Vec::new(),
                     cast_shadows: Default::default(),
+                    is_static: false,
                 },
             },
             ComponentInstance {

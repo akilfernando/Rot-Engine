@@ -69,6 +69,7 @@ fn ball(synced: bool) -> RuntimePrefab {
             material: None,
             lod_levels: Vec::new(),
             cast_shadows: Default::default(),
+            is_static: false,
         },
     });
     if synced {

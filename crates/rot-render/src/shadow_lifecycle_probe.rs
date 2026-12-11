@@ -557,6 +557,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
         response: [0.; 4],
     };
     let first = SceneCallback {
+        motion: None,
         fixed_size: None,
         particles: None,
         background: None,
@@ -616,6 +617,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
         wind: [0.0; 4],
     };
     let second = SceneCallback {
+        motion: None,
         particles: None,
         background: None,
         skin_matrices: Vec::new(),
@@ -786,6 +788,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
     // Hold only observation of genuine completion: submit/poll can deliver its
     // callback immediately, so omitting poll is not a deterministic barrier.
     let retained = SceneCallback {
+        motion: None,
         size: egui::vec2(63., 63.),
         shadow: None,
         receipt: FrameReceipt::default(),
@@ -796,6 +799,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
         ..first
     };
     let pending = SceneCallback {
+        motion: None,
         display: rot_scene::DisplayProfile::SurfaceHdr { exposure_stops: 4. },
         receipt: FrameReceipt::default(),
         prepared: AtomicBool::new(false),
@@ -1054,6 +1058,7 @@ fn verify_asset_submission_backpressure(
             }],
         });
         SceneCallback {
+            motion: None,
             fixed_size: None,
             particles: None,
             background: None,

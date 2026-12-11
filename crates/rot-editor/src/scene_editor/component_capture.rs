@@ -780,6 +780,20 @@ impl ComponentWorkspace {
         }) else {
             unreachable!()
         };
+        let metrics = match key {
+            ViewKey::Scene => self.navigation.metrics.as_ref(),
+            ViewKey::Game => self.game_view.navigation.metrics.as_ref(),
+            ViewKey::CameraPreview | ViewKey::MaterialPreview => None,
+        };
+        if let Some(metrics) = metrics
+            .and_then(|metrics| metrics.lock().ok())
+            .filter(|metrics| metrics.frames > 0)
+        {
+            fields.insert(
+                "draw_calls".into(),
+                json!({"scene":metrics.draw_calls,"shadow":metrics.shadow_draw_calls}),
+            );
+        }
         if let Some(preview) = self
             .current_animation_preview()
             .filter(|_| view.animation_preview)
@@ -1782,6 +1796,61 @@ mod tests {
         assert_eq!(
             editor.error.as_deref(),
             Some(crate::strings::Text::ComponentScalePositive.plain())
+        );
+    }
+
+    #[test]
+    fn viewport_inspect_reports_the_views_scene_and_shadow_draw_calls() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("test.scene.json");
+        let legacy = Session::new(Scene::demo()).unwrap();
+        ComponentScene::from_legacy(&legacy)
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut workspace = ComponentWorkspace::new(
+            path.clone(),
+            rot_scene::component_scene::ComponentSession::open(&path).unwrap(),
+        );
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(320., 200.));
+        workspace.capture.scene.view = Some(View {
+            rect,
+            viewport_rect: rect,
+            screen: rect,
+            dpi: 1.0,
+            matrices: Default::default(),
+            camera: None,
+            player_content: None,
+            transform_camera: None,
+            animation_preview: false,
+            scene_revision: workspace.session.revision(),
+            asset_revision: None,
+            epoch: workspace.capture.epoch,
+            runtime_frame: None,
+            runtime_stale: false,
+            player_view: false,
+        });
+        let metrics = rot_render::MetricsHandle::default();
+        workspace.set_metrics(Some(metrics.clone()));
+        let owner = Authority::test_approved();
+        let inspect = |workspace: &mut ComponentWorkspace| {
+            workspace
+                .capture_command(&owner, "scene", "viewport_inspect", &json!({}))
+                .unwrap()
+        };
+        assert!(
+            inspect(&mut workspace).get("draw_calls").is_none(),
+            "a view that has not drawn reports none"
+        );
+        {
+            let mut metrics = metrics.lock().unwrap();
+            metrics.frames = 12;
+            metrics.draw_calls = 3;
+            metrics.shadow_draw_calls = 8;
+        }
+        assert_eq!(
+            inspect(&mut workspace)["draw_calls"],
+            json!({"scene":3,"shadow":8})
         );
     }
 

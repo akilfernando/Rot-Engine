@@ -200,6 +200,7 @@ pub(super) fn verify_vulkan(device: &wgpu::Device, queue: &wgpu::Queue) {
         assert_eq!(result.groups[0].key.as_deref(), Some(expected_key));
         assert_eq!(result.triangles, expected_triangles);
         let callback = SceneCallback {
+            motion: None,
             particles: None,
             background: None,
             skin_matrices: Vec::new(),
@@ -339,6 +340,7 @@ pub(super) fn verify_sample(device: &wgpu::Device, queue: &wgpu::Queue) {
         "rocks and the ground"
     );
     let callback = SceneCallback {
+        motion: None,
         particles: None,
         background: None,
         skin_matrices: Vec::new(),

@@ -1,4 +1,5 @@
-//! Inspector controls for per-object shadow casting and shadow softness.
+//! Inspector controls for a Mesh Renderer's shadow casting and Static flag,
+//! and for shadow softness.
 use super::combo_focus::ComboFocus;
 use super::component_field;
 use crate::{strings::Text, ui_kit};
@@ -45,6 +46,30 @@ pub(super) fn cast_shadows_field(ui: &mut egui::Ui, mode: &mut CastShadows) -> b
         component_field::note(ui, Text::CastShadows);
     }
     before != *mode
+}
+
+/// The Mesh Renderer's **Static** checkbox.
+pub(super) fn static_field(ui: &mut egui::Ui, is_static: &mut bool) -> bool {
+    let before = *is_static;
+    ui_kit::property_row_with_label(ui, Text::MeshStatic.plain(), |ui, label| {
+        let response = ui.checkbox(is_static, "").labelled_by(label);
+        #[cfg(test)]
+        component_field::remember_test_field(ui, Text::MeshStatic, response.id);
+        let (enabled, selected) = (response.enabled(), *is_static);
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::Role::CheckBox,
+                enabled,
+                selected,
+                Text::MeshStatic.plain(),
+            )
+        });
+        response.on_hover_text(Text::MeshStaticHint.plain());
+    });
+    if before != *is_static {
+        component_field::note(ui, Text::MeshStatic);
+    }
+    before != *is_static
 }
 
 /// A light's shadow **Softness**, from 0 (sharp) to 1.
@@ -118,13 +143,25 @@ pub(super) fn edit_shadow_distance(ui: &mut egui::Ui, draft: &mut ShadowDistance
     });
 }
 
-/// A Mesh Renderer replaced through MCP without `cast_shadows` keeps its
-/// setting, as it keeps its LODs: the component ID and its current mode.
-pub(super) fn cast_shadows_to_keep(
+/// What a Mesh Renderer replaced through MCP keeps, as it keeps its LODs:
+/// its Cast Shadows when `cast_shadows` is omitted and its Static flag when
+/// `static` is omitted.
+pub(super) struct KeptRenderer {
+    id: String,
+    cast_shadows: Option<CastShadows>,
+    is_static: Option<bool>,
+}
+
+pub(super) fn renderer_to_keep(
     object: &rot_scene::component_scene::ObjectNode,
     fields: &serde_json::Value,
-) -> Option<(String, CastShadows)> {
-    if fields.get("cast_shadows").is_some() || fields["type"] != "mesh_renderer" {
+) -> Option<KeptRenderer> {
+    if fields["type"] != "mesh_renderer" {
+        return None;
+    }
+    let keep_casting = fields.get("cast_shadows").is_none();
+    let keep_static = fields.get("static").is_none();
+    if !keep_casting && !keep_static {
         return None;
     }
     let id = fields["id"].as_str()?;
@@ -132,26 +169,37 @@ pub(super) fn cast_shadows_to_keep(
         .components
         .iter()
         .find_map(|component| match &component.kind {
-            rot_scene::component_scene::Component::MeshRenderer { cast_shadows, .. }
-                if component.id == id =>
-            {
-                Some((id.to_owned(), *cast_shadows))
-            }
+            rot_scene::component_scene::Component::MeshRenderer {
+                cast_shadows,
+                is_static,
+                ..
+            } if component.id == id => Some(KeptRenderer {
+                id: id.to_owned(),
+                cast_shadows: keep_casting.then_some(*cast_shadows),
+                is_static: keep_static.then_some(*is_static),
+            }),
             _ => None,
         })
 }
 
-pub(super) fn keep_cast_shadows(
+pub(super) fn keep_renderer(
     object: &mut rot_scene::component_scene::ObjectNode,
-    id: &str,
-    mode: CastShadows,
+    kept: KeptRenderer,
 ) {
     for component in &mut object.components {
-        if let rot_scene::component_scene::Component::MeshRenderer { cast_shadows, .. } =
-            &mut component.kind
+        if let rot_scene::component_scene::Component::MeshRenderer {
+            cast_shadows,
+            is_static,
+            ..
+        } = &mut component.kind
         {
-            if component.id == id {
-                *cast_shadows = mode;
+            if component.id == kept.id {
+                if let Some(mode) = kept.cast_shadows {
+                    *cast_shadows = mode;
+                }
+                if let Some(value) = kept.is_static {
+                    *is_static = value;
+                }
             }
         }
     }

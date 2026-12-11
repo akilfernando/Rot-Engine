@@ -4195,6 +4195,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cast_shadows: Default::default(),
+                        is_static: false,
                     },
                 },
                 rot_scene::component_scene::ComponentInstance {
@@ -4502,6 +4503,7 @@ mod tests {
                         material: None,
                         lod_levels: Vec::new(),
                         cast_shadows: Default::default(),
+                        is_static: false,
                     },
                 },
                 rot_scene::component_scene::ComponentInstance {
