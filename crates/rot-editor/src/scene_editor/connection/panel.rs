@@ -1,5 +1,6 @@
 //! Route editor-hosted turns through the same named approval and request queue.
 use super::*;
+use crate::console::ScriptFault;
 use crate::scene_editor::agent_panel::{AssetAttachment, Provider, Request, TurnConfig};
 
 impl Host {
@@ -34,11 +35,17 @@ impl Host {
                 provider,
                 prompt,
                 asset,
+                fault,
                 model,
             }) if component.agent_panel_visible() => {
-                if let Err(error) =
-                    self.start_panel_turn(ctx, provider, prompt, asset.as_ref(), model)
-                {
+                if let Err(error) = self.start_panel_turn(
+                    ctx,
+                    provider,
+                    prompt,
+                    asset.as_ref(),
+                    fault.as_deref(),
+                    model,
+                ) {
                     self.editor
                         .component
                         .as_mut()
@@ -84,6 +91,7 @@ impl Host {
         provider: Provider,
         prompt: String,
         asset: Option<&AssetAttachment>,
+        fault: Option<&ScriptFault>,
         model: Option<String>,
     ) -> Result<(), String> {
         let component = self.editor.component.as_ref().unwrap();
@@ -104,6 +112,11 @@ impl Host {
             })
         {
             return Err(Text::AgentAssetChanged.plain().into());
+        }
+        if component.agent_panel.attached_script_fault() != fault
+            || fault.is_some_and(|fault| !component.agent_script_fault_current(fault))
+        {
+            return Err(Text::AgentFaultChanged.plain().into());
         }
         let executable = component
             .agent_panel
@@ -198,6 +211,69 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn script_fault_is_rechecked_before_starting_a_provider() {
+        let mut host = super::super::tests::host("panel-script-fault");
+        host.editor.ai_listen = true;
+        let component = host.editor.component.as_mut().unwrap();
+        component.ai_workspace().prefs.allow_ai_connections = true;
+        let (path, scene, _) = component.ai_document();
+        let root = path.parent().unwrap();
+        let source = "Assets/Walk.lua";
+        std::fs::create_dir_all(root.join("Assets")).unwrap();
+        std::fs::write(root.join(source), "return {}\n").unwrap();
+        let mut store = AssetStore::open(root).unwrap();
+        store.import("walk", source).unwrap();
+        let fault = ScriptFault {
+            document_epoch: component.document_epoch,
+            scene_id: scene.into(),
+            source: crate::scene_editor::script_assets::ProjectSource {
+                asset_id: "walk".into(),
+                source: source.into(),
+                accepted_hash: store.asset_info("walk").unwrap().hash.clone().unwrap(),
+            },
+            line: 23,
+            message: "attempt to call a nil value".into(),
+        };
+        *component.test_parts().1 = Some(store);
+        assert!(component.agent_panel.attach_script_fault(fault.clone()));
+        let send = |host: &mut Host, fault: Option<&ScriptFault>| {
+            host.start_panel_turn(
+                &egui::Context::default(),
+                Provider::Codex,
+                "Read the attached fault".into(),
+                None,
+                fault,
+                None,
+            )
+        };
+        assert_eq!(
+            send(&mut host, Some(&fault)),
+            Err("Install Codex and sign in first.".into())
+        );
+
+        let component = host.editor.component.as_mut().unwrap();
+        component.document_epoch += 1;
+        assert!(!component.agent_script_fault_current(&fault));
+        assert_eq!(
+            send(&mut host, Some(&fault)),
+            Err(Text::AgentFaultChanged.plain().into())
+        );
+
+        let component = host.editor.component.as_mut().unwrap();
+        let mut stale = fault;
+        stale.document_epoch = component.document_epoch;
+        stale.source.accepted_hash = "00".repeat(32);
+        assert!(!component.agent_script_fault_current(&stale));
+        assert!(component.agent_panel.attach_script_fault(stale.clone()));
+        assert_eq!(
+            send(&mut host, Some(&stale)),
+            Err(Text::AgentFaultChanged.plain().into())
+        );
+        assert!(host.bridge.is_none());
+        assert!(host.editor.agent_panel_document.is_none());
+    }
+
+    #[test]
     fn a_removed_attachment_refuses_send_before_starting_the_provider() {
         let mut host = super::super::tests::host("panel-asset-removed");
         host.editor.ai_listen = true;
@@ -230,6 +306,7 @@ mod tests {
                 "Use the attached asset".into(),
                 Some(&attachment),
                 None,
+                None,
             ),
             Err(Text::AgentAssetChanged.plain().into())
         );
@@ -238,6 +315,7 @@ mod tests {
                 &egui::Context::default(),
                 Provider::Codex,
                 "Send without any asset".into(),
+                None,
                 None,
                 None,
             ),
@@ -282,6 +360,7 @@ mod tests {
                 Provider::Codex,
                 "Use the attached prefab".into(),
                 Some(&attachment),
+                None,
                 None,
             )
         };
@@ -347,6 +426,7 @@ mod tests {
                 "Apply my material".into(),
                 Some(&attachment),
                 None,
+                None,
             )
         };
         assert_eq!(
@@ -391,6 +471,7 @@ mod tests {
                 &egui::Context::default(),
                 Provider::Codex,
                 "Test".into(),
+                None,
                 None,
                 None,
             ),

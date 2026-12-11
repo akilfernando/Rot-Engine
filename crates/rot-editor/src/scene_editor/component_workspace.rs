@@ -1342,16 +1342,47 @@ impl ComponentWorkspace {
     }
 
     #[cfg(target_os = "linux")]
-    fn agent_pane(&mut self, ui: &mut egui::Ui, env: component_dock::PaneEnv, listening: bool) {
-        let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
-        if ui.add_enabled_ui(enabled, |ui| self.show_handoff(ui)).inner {
-            return;
-        }
+    fn observe_agent_conversation(&mut self) {
         if self.prefab_stage.is_none() && self.agent_panel.needs_conversation_observation() {
             let key = self.agent_scene_key();
             self.agent_panel
                 .observe_saved_conversation(self.startup_project.as_ref().ok(), key);
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn agent_script_fault_current(&self, fault: &crate::console::ScriptFault) -> bool {
+        self.prefab_stage.is_none()
+            && self.document_epoch == fault.document_epoch
+            && self.session.scene().id == fault.scene_id
+            && fault.source.observe(self.assets.as_ref()).status
+                == super::script_assets::SourceStatus::Ready
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn draft_from_console_fault(&mut self, fault: crate::console::ScriptFault) {
+        if self.authored_edit_pending() {
+            return;
+        }
+        if !self.agent_script_fault_current(&fault) {
+            self.error = Some(Text::AgentFaultChanged.plain().into());
+            return;
+        }
+        self.observe_agent_conversation();
+        if !self.agent_panel.attach_script_fault(fault) {
+            self.error = Some(Text::AgentPanelAlreadyRunning.plain().into());
+            return;
+        }
+        self.show_pane(component_dock::Pane::Agent, true);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn agent_pane(&mut self, ui: &mut egui::Ui, env: component_dock::PaneEnv, listening: bool) {
+        let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
+        if ui.add_enabled_ui(enabled, |ui| self.show_handoff(ui)).inner {
+            return;
+        }
+        self.observe_agent_conversation();
         use super::agent_panel::{
             AssetReference, Document, MaterialAttachmentCatalog, SendAvailability, SetupRoute,
         };
@@ -1389,6 +1420,12 @@ impl ComponentWorkspace {
             SendAvailability::Setup(SetupRoute::Preferences)
         } else if !listening {
             SendAvailability::Setup(SetupRoute::Connection)
+        } else if self
+            .agent_panel
+            .attached_script_fault()
+            .is_some_and(|fault| !self.agent_script_fault_current(fault))
+        {
+            SendAvailability::StaleFault
         } else {
             SendAvailability::Ready
         };

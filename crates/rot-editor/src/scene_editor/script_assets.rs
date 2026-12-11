@@ -62,7 +62,7 @@ pub(crate) fn reload_candidate(
     })
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub(crate) struct ProjectSource {
     pub asset_id: String,
     pub source: String,
