@@ -59,10 +59,16 @@ fn fixture_is_running(directory: &Path, role: &str) -> bool {
 }
 
 fn assert_reaped(directory: &Path, role: &str) {
-    assert!(
-        !fixture_is_running(directory, role),
-        "fixture {role} is still running"
-    );
+    // Job termination initiates exit and pipe closure can precede the
+    // process handle becoming signaled. The fixture otherwise lives for 30 s.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while fixture_is_running(directory, role) {
+        assert!(
+            Instant::now() < deadline,
+            "fixture {role} survived job closure"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
 }
 
 fn emit(event: Value) {
@@ -206,12 +212,15 @@ fn windows_agent_provider_delivers_prompt_and_streams_events() {
 
 #[test]
 fn windows_agent_provider_reaps_descendant_on_leader_exit() {
-    let fixture = tempfile::tempdir().unwrap();
-    let (result, reply) = run_provider("leader-exits", fixture.path(), String::new(), |_, _| {});
-    assert_eq!(result, Ok(()));
-    assert_eq!(reply, REPLY);
-    assert_reaped(fixture.path(), "leader");
-    assert_reaped(fixture.path(), "descendant");
+    for _ in 0..8 {
+        let fixture = tempfile::tempdir().unwrap();
+        let (result, reply) =
+            run_provider("leader-exits", fixture.path(), String::new(), |_, _| {});
+        assert_eq!(result, Ok(()));
+        assert_eq!(reply, REPLY);
+        assert_reaped(fixture.path(), "leader");
+        assert_reaped(fixture.path(), "descendant");
+    }
 }
 
 #[test]
@@ -284,15 +293,8 @@ fn windows_agent_provider_job_closes_when_supervisor_is_terminated() {
     // Terminate the process that owns the job without running Rust destructors.
     supervisor.0.kill().unwrap();
     assert!(!supervisor.0.wait().unwrap().success());
-    let deadline = Instant::now() + TEST_TIMEOUT;
     for role in ["leader", "descendant"] {
-        while fixture_is_running(fixture.path(), role) {
-            assert!(
-                Instant::now() < deadline,
-                "fixture {role} survived job closure"
-            );
-            thread::sleep(Duration::from_millis(10));
-        }
+        assert_reaped(fixture.path(), role);
     }
     assert!(
         sibling.0.try_wait().unwrap().is_none(),
