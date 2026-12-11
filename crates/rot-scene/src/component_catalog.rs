@@ -192,7 +192,7 @@ fn post_process_volume_entry() -> Value {
         "blend_distance": optional("number", volume.blend_distance, "0..1000 scene units outside the box over which the change fades to none."),
         "weight": optional("number", volume.weight, "0..1. How much of the change applies inside."),
         "priority": optional("integer", volume.priority, "-1000..1000. Volumes apply lowest first, Global before local at equal priority, so the highest has the last word."),
-        "overrides": optional("object", json!({}), &format!("Only the overridden values, shaped like the scene's post_process, for example {{\"grading\": {{\"saturation\": 0.2}}}}. Each keeps its post_process range. They apply over the scene's own values and over host.post.set. Numbers blend by weight; an effect turned on fades in from intensity 0; grading.tonemapper and auto_exposure.enabled switch at half weight. Names: {names}. Anti-aliasing and the lookup texture are set for the whole scene."))
+        "overrides": optional("object", json!({}), &format!("Only the overridden values, shaped like the scene's post_process, for example {{\"grading\": {{\"saturation\": 0.2}}}}. Each keeps its post_process range. They apply over the scene's own values and over host.post.set. Numbers blend by weight; an effect turned on fades in from intensity 0; grading.tonemapper, auto_exposure.enabled and motion_blur.quality switch at half weight. Names: {names}. Anti-aliasing and the lookup texture are set for the whole scene."))
     })
 }
 
@@ -634,7 +634,7 @@ pub fn catalog() -> Value {
     catalog["camera"]["post_processing"] = optional(
         "string or object",
         "scene",
-        "scene: the scene's post_process, host.post.set values and volumes. off: default values with the scene's anti_aliasing. {own: values shaped like a post_process_volume's overrides}: set at full weight after volumes; values not named still follow volumes. Same names, ranges and refusals as the volume's overrides. A texture output does not draw color_lookup, film_grain or chromatic_aberration. Omit when replacing to keep it.",
+        "scene: the scene's post_process, host.post.set values and volumes. off: default values with the scene's anti_aliasing. {own: values shaped like a post_process_volume's overrides}: set at full weight after volumes; values not named still follow volumes. Same names, ranges and refusals as the volume's overrides. A texture output does not draw color_lookup, film_grain, chromatic_aberration or motion_blur. Omit when replacing to keep it.",
     );
     catalog["timeline"]["property_tracks"] = property_tracks_entry();
     catalog["timeline"]["sequence"] = optional(

@@ -11,6 +11,7 @@ use crate::{
     ui_kit,
 };
 use eframe::egui;
+use rot_scene::post_effects::{MotionBlurQuality, MotionBlurSettings};
 use rot_scene::{
     AntiAliasing, AutoExposureSettings, BackgroundColor, BloomSettings, ColorGradingSettings,
     DepthOfFieldSettings, DisplayProfile, Fog, FogMode, PostProcess, SceneError, Sky, SkyImage,
@@ -415,6 +416,8 @@ struct PostProcessDraft {
     grain_strength: String,
     grain_size: String,
     aberration: String,
+    motion_strength: String,
+    motion_quality: MotionBlurQuality,
 }
 
 impl PostProcessDraft {
@@ -452,6 +455,8 @@ impl PostProcessDraft {
             grain_strength: format!("{}", p.film_grain.strength),
             grain_size: format!("{}", p.film_grain.size),
             aberration: format!("{}", p.chromatic_aberration.strength),
+            motion_strength: format!("{}", p.motion_blur.strength),
+            motion_quality: p.motion_blur.quality,
         }
     }
 
@@ -527,6 +532,10 @@ impl PostProcessDraft {
             },
             chromatic_aberration: rot_scene::post_effects::ChromaticAberrationSettings {
                 strength: parse(&self.aberration)?,
+            },
+            motion_blur: MotionBlurSettings {
+                strength: parse(&self.motion_strength)?,
+                quality: self.motion_quality,
             },
         };
         candidate
@@ -770,6 +779,52 @@ fn edit_post_effects(ui: &mut egui::Ui, draft: &mut PostProcessDraft) {
         Text::ScenePostAberrationHint,
         &mut draft.aberration,
     );
+    edit_hinted_field(
+        ui,
+        Text::ScenePostMotionBlur,
+        Text::ScenePostMotionBlurHint,
+        &mut draft.motion_strength,
+    );
+    if draft
+        .motion_strength
+        .trim()
+        .parse::<f32>()
+        .is_ok_and(|strength| strength > 0.0)
+    {
+        edit_motion_quality(ui, &mut draft.motion_quality);
+    }
+}
+
+fn edit_motion_quality(ui: &mut egui::Ui, quality: &mut MotionBlurQuality) {
+    let label = |quality| match quality {
+        MotionBlurQuality::Low => Text::PlayerQualityLow,
+        MotionBlurQuality::Medium => Text::PlayerQualityMedium,
+        MotionBlurQuality::High => Text::PlayerQualityHigh,
+    };
+    ui_kit::property_row_with_label(ui, Text::ScenePostMotionQuality.plain(), |ui, id| {
+        let _combo = egui::ComboBox::from_id_salt("post_motion_quality")
+            .selected_text(label(*quality).plain())
+            .show_ui(ui, |ui| {
+                for choice in [
+                    MotionBlurQuality::Low,
+                    MotionBlurQuality::Medium,
+                    MotionBlurQuality::High,
+                ] {
+                    if ui
+                        .selectable_value(quality, choice, label(choice).plain())
+                        .clicked()
+                    {
+                        component_field::note(ui, Text::ScenePostMotionQuality);
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .labelled_by(id)
+            .on_hover_text(Text::ScenePostMotionQualityHint.plain());
+        #[cfg(test)]
+        component_field::remember_test_field(ui, Text::ScenePostMotionQuality, _combo.id);
+    });
 }
 
 fn srgb_hex(color: BackgroundColor) -> String {
@@ -2860,6 +2915,56 @@ mod tests {
         assert_eq!(draft.value(), Ok(Some(post)));
         let mut draft = draft;
         draft.grain_size = "9".into();
+        assert_eq!(draft.value(), Err(Text::ScenePostInvalid));
+    }
+
+    #[test]
+    fn mcp_and_the_dialog_set_motion_blur_and_refuse_out_of_range_values() {
+        let (_directory, mut editor) = graded_workspace();
+        let set = |editor: &mut ComponentWorkspace, post: serde_json::Value| {
+            editor.ai_command(
+                "scene",
+                "scene_display_set",
+                &json!({
+                    "expected_session_token":"scene",
+                    "expected_revision":editor.session.revision().to_string(),
+                    "post_process":post,
+                }),
+            )
+        };
+        let reply = set(
+            &mut editor,
+            json!({"motion_blur":{"strength":0.5,"quality":"high"}}),
+        );
+        assert_eq!(reply["ok"], true, "{reply}");
+        let post = editor.session.scene().post_process.clone().unwrap();
+        assert_eq!(
+            post.motion_blur,
+            MotionBlurSettings {
+                strength: 0.5,
+                quality: MotionBlurQuality::High
+            }
+        );
+        assert_eq!(
+            reply["result"]["post_process"]["motion_blur"],
+            json!({"strength":0.5,"quality":"high"})
+        );
+        let revision = editor.session.revision();
+        for bad in [
+            json!({"motion_blur":{"strength":1.5}}),
+            json!({"motion_blur":{"quality":"ultra"}}),
+        ] {
+            let reply = set(&mut editor, bad.clone());
+            assert_eq!(reply["ok"], false, "{bad}: {reply}");
+            assert_eq!(editor.session.revision(), revision);
+        }
+        // The dialog shows the values and gives them back unchanged.
+        let draft = PostProcessDraft::new(Some(post.clone()));
+        assert_eq!(draft.motion_strength, "0.5");
+        assert_eq!(draft.motion_quality, MotionBlurQuality::High);
+        assert_eq!(draft.value(), Ok(Some(post)));
+        let mut draft = draft;
+        draft.motion_strength = "2".into();
         assert_eq!(draft.value(), Err(Text::ScenePostInvalid));
     }
 

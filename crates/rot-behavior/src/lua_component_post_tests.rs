@@ -143,6 +143,14 @@ fn host_post_refusals_are_named_errors() {
              reinhard, none",
         ),
         (
+            "host.post.set({ motion_blur = { quality = \"ultra\" } })",
+            "host.post.set: motion_blur.quality must be one of low, medium, high",
+        ),
+        (
+            "host.post.set({ motion_blur = { strength = 2 } })",
+            "host.post.set: motion_blur.strength must be a number from 0 to 1",
+        ),
+        (
             "host.post.set({ grading = { sharpness = 1 } })",
             "host.post.set: unknown value \"grading.sharpness\"; host.post.get() lists the names",
         ),

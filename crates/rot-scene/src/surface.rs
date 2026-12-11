@@ -600,6 +600,12 @@ pub struct PostProcess {
         skip_serializing_if = "crate::post_effects::ChromaticAberrationSettings::is_default"
     )]
     pub chromatic_aberration: crate::post_effects::ChromaticAberrationSettings,
+    /// Blur along the camera's motion since the previous tick.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::post_effects::MotionBlurSettings::is_default"
+    )]
+    pub motion_blur: crate::post_effects::MotionBlurSettings,
 }
 
 impl PostProcess {

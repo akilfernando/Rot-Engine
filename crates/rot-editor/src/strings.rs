@@ -2629,6 +2629,10 @@ editor_text! {
     ScenePostGrainSizeHint => "0.5 to 4. The same share of the view at any resolution.",
     ScenePostAberration => "Chromatic Aberration",
     ScenePostAberrationHint => "0 to 1: red and blue drawn apart towards the edges, none at the centre.",
+    ScenePostMotionBlur => "Motion Blur",
+    ScenePostMotionBlurHint => "0 to 1: blur as the camera turns or moves. 1 covers one 1/60 s tick.",
+    ScenePostMotionQuality => "Motion Blur Quality",
+    ScenePostMotionQualityHint => "Samples along each pixel's blur: Low 4, Medium 8, High 16.",
 
     // Export Commands
     BuildCancel => "Cancel Build",

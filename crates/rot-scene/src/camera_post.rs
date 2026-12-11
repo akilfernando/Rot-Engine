@@ -258,6 +258,10 @@ mod tests {
         for (choice, text) in [
             (CameraPostProcessing::Off, "\"post_processing\": \"off\""),
             (own(json!({"grading": {"saturation": 0.0}})), "\"own\": {"),
+            (
+                own(json!({"motion_blur": {"strength": 0.6, "quality": "low"}})),
+                "\"motion_blur\": {",
+            ),
         ] {
             let scene = camera(choice);
             scene.validate().unwrap();
