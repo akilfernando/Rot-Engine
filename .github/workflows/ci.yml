@@ -190,6 +190,7 @@ jobs:
           cargo test -p rot-support --locked --features ipc windows_
           cargo test -p rot-editor --locked local_source_review
           cargo test -p rot-editor --locked handoff::tests
+          cargo test -p rot-editor --locked local_script_review_publication
 
       - name: Exercise independent AI sessions on Windows
         if: steps.setup.outputs.scope != 'docs'
@@ -209,6 +210,8 @@ jobs:
           python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-session-smoke"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-visual-script-write" --visual-script-write
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-visual-script-review" --visual-script-review
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "VK_DRIVER_FILES=$($icd.FullName)" >> $env:GITHUB_ENV
           "ROT_VULKAN_LOADER=$loader" >> $env:GITHUB_ENV

@@ -749,7 +749,6 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn asset_publish_pending(&self) -> bool {
-        #[cfg(target_os = "linux")]
         if self.script_review_publishing() {
             return true;
         }

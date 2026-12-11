@@ -302,7 +302,6 @@ impl Authority {
         })
     }
 
-    #[cfg(unix)]
     pub(crate) fn key(&self) -> Option<PeerKey> {
         self.state.lock().ok()?.owner.clone()
     }

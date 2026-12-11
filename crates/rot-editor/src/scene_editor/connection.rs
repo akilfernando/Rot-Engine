@@ -48,9 +48,10 @@ impl SceneEditor {
         if let Some(component) = &mut self.component {
             component.clear_ai_capture();
             component.clear_ai_scene_list();
+            #[cfg(any(target_os = "linux", windows))]
+            component.clear_script_review();
             #[cfg(target_os = "linux")]
             {
-                component.clear_script_review();
                 component.clear_build_request(None);
                 component.clear_scene_requests(None);
             }
@@ -78,9 +79,12 @@ impl SceneEditor {
 
     /// Locally admitted work has its own lifetime, including after peer EOF.
     pub(super) fn publication_draining(&self) -> bool {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if self.component.as_ref().is_some_and(|component| {
-            component.script_review_publishing() || component.requested_build_draining()
+            let publishing = component.script_review_publishing();
+            #[cfg(target_os = "linux")]
+            let publishing = publishing || component.requested_build_draining();
+            publishing
         }) {
             return true;
         }

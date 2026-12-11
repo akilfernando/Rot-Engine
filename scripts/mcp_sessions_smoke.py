@@ -5,6 +5,7 @@ from contextlib import ExitStack
 import csv
 from hashlib import sha256
 import json
+from math import isclose
 import os
 from pathlib import Path
 import shutil
@@ -25,6 +26,8 @@ PROGRESS_ID = "platformer-progress-lua"
 PROGRESS_SOURCE = "Assets/Scripts/progress.lua"
 COUNTER_ID = "asset-b7c3e1a95d2f4a6c8e0b1d3f"
 COUNTER_SOURCE = "Assets/Counter.vscript"
+COUNTER_REVIEW = "Review Visual Script Change"
+COUNTER_APPLY = "Apply Visual Script Change"
 
 
 class WindowsEditor(Editor):
@@ -265,14 +268,7 @@ def exercise_asset_handoff(editor, client):
     editor.shot("approved-asset-handoff")
 
 
-def exercise_visual_script_write(editor, client):
-    approval(editor, client, "Allow Once")
-    graph = editor.scene.parent / COUNTER_SOURCE
-    sidecar = graph.with_suffix(".vscript.rotmeta")
-    original = graph.read_bytes()
-    preserved = {path: path.read_bytes() for path in (editor.scene, sidecar)}
-    assert json.loads(preserved[sidecar])["id"] == COUNTER_ID
-
+def inspect_counter_graph(client):
     def inspect():
         reply = call_extra(client, "visual_script_source_inspect", {"asset_id": COUNTER_ID})
         if reply.get("error", {}).get("code") == "assets_unavailable":
@@ -281,7 +277,18 @@ def exercise_visual_script_write(editor, client):
         assert result["asset_id"] == COUNTER_ID and result["next_offset"] is None, result
         return result
 
-    before = wait_until(inspect, seconds=25)
+    return wait_until(inspect, seconds=25)
+
+
+def exercise_visual_script_write(editor, client):
+    approval(editor, client, "Allow Once")
+    graph = editor.scene.parent / COUNTER_SOURCE
+    sidecar = graph.with_suffix(".vscript.rotmeta")
+    original = graph.read_bytes()
+    preserved = {path: path.read_bytes() for path in (editor.scene, sidecar)}
+    assert json.loads(preserved[sidecar])["id"] == COUNTER_ID
+
+    before = inspect_counter_graph(client)
     original_digest = sha256(original).hexdigest()
     assert before["text"].encode("utf-8") == original, before
     assert before["source_digest"] == original_digest, before
@@ -304,13 +311,13 @@ def exercise_visual_script_write(editor, client):
     assert graph.read_bytes() == expected
     assert {path: path.read_bytes() for path in preserved} == preserved
 
-    accepted = wait_until(inspect, seconds=25)
+    accepted = inspect_counter_graph(client)
     assert accepted["asset_revision"] == written["asset_revision"], accepted
     assert accepted["source_digest"] == expected_digest, accepted
     assert accepted["text"].encode("utf-8") == expected, accepted
     assert guards(accepted) == guards(before), accepted
     expect_error(replace(accepted, original_digest, "5"), "source_changed")
-    after_refusal = wait_until(inspect, seconds=25)
+    after_refusal = inspect_counter_graph(client)
     assert after_refusal["source_digest"] == expected_digest, after_refusal
     assert after_refusal["text"].encode("utf-8") == expected, after_refusal
     assert guards(after_refusal) == guards(before), after_refusal
@@ -335,6 +342,156 @@ def exercise_visual_script_write(editor, client):
     assert graph.read_bytes() == expected
     assert {path: path.read_bytes() for path in preserved} == preserved
     print("Exact Visual Script replacement, native graph open, and stale digest refusal passed.", flush=True)
+
+
+def verify_counter_play(client, document):
+    def operate(action, **args):
+        queued = success(call(client, f"behavior_runtime_{action}", {**document, **args}))
+
+        def completed():
+            result = success(call(client, "behavior_runtime_inspect", {"operation_id": queued["operation_id"]}))
+            receipt = result["operation"]
+            if receipt is None or receipt["state"] in {"pending", "unverified"} or result["busy"]:
+                return None
+            assert receipt["state"] == "completed" and result["diagnostic"] is None, result
+            return result
+
+        return wait_until(completed, seconds=15)
+
+    state = operate("reset")
+    assert state["ready"] and not state["playing"] and state["tick"] == "0", state
+
+    def step(frame):
+        nonlocal state
+        previous = state
+        inputs = previous["input"]
+        assert inputs["status"] == "available" and not inputs["claimed"], previous
+        state = operate("step", expected_run_id=previous["run_id"], expected_tick=previous["tick"],
+                        expected_map_identity=inputs["map_identity"], expected_input_epoch=inputs["epoch"],
+                        input_frame=frame)
+        assert int(state["tick"]) == int(previous["tick"]) + 1 and not state["playing"], state
+        assert state["runtime_scene_id"] == "button-counter", state
+        assert state["last_committed_input"]["origin"] == "programmatic", state
+
+    step({})
+    for presses in range(1, 5):
+        step({"press": {"type": "button", "held": True, "pressed": True, "released": False}})
+        step({"press": {"type": "button", "held": False, "pressed": False, "released": True}})
+        if presses >= 3:
+            for _ in range(45):
+                step({})
+            door = next(row for row in state["objects"] if row["id"] == "door")
+            expected = (1.5, 1.0 if presses == 3 else 3.5, 0.0)
+            actual = door["transform"]["translation"]
+            assert all(isclose(a, b, abs_tol=0.0001) for a, b in zip(actual, expected, strict=True)), door
+
+    stopped = operate("stop", expected_run_id=state["run_id"])
+    assert not stopped["visible"], stopped
+
+
+def exercise_visual_script_review(editor, client):
+    approval(editor, client, "Allow Once")
+    graph = editor.scene.parent / COUNTER_SOURCE
+    sidecar = graph.with_suffix(".vscript.rotmeta")
+    original = graph.read_bytes()
+    preserved = {path: path.read_bytes() for path in (editor.scene, sidecar)}
+    assert json.loads(preserved[sidecar])["id"] == COUNTER_ID
+    threshold = b'"right": 3'
+    assert original.count(threshold) == 1
+    start = original.index(threshold) + len(threshold) - 1
+
+    def expect_bytes(source):
+        assert graph.read_bytes() == source
+        assert {path: path.read_bytes() for path in preserved} == preserved
+
+    def stage(source):
+        observed = inspect_counter_graph(client)
+        assert observed["text"].encode("utf-8") == source, observed
+        assert observed["source_digest"] == sha256(source).hexdigest(), observed
+        assert source[start:start + 1] == b"3"
+        offer = success(call_extra(client, "visual_script_source_propose", {
+            "asset_id": COUNTER_ID, "expected_asset_revision": observed["asset_revision"],
+            "expected_source_digest": observed["source_digest"], "start": start, "end": start + 1,
+            "text": "4", **guards(observed),
+        }))
+        assert offer["status"] == "awaiting_review" and offer["asset_id"] == COUNTER_ID, offer
+        assert offer["source"] == COUNTER_SOURCE and offer["proposal_id"], offer
+        assert offer["review"] == f"AI Connection → {COUNTER_REVIEW}", offer
+        assert guards(offer) == guards(observed), offer
+
+        connection_panel(editor)
+        editor.wait_for(COUNTER_REVIEW)
+        editor.click(COUNTER_REVIEW)
+        editor.wait_for(COUNTER_APPLY)
+        labels = editor.labels()
+        assert COUNTER_SOURCE in labels, labels
+        assert any(line.startswith("-") and '"right": 3' in line for line in labels), labels
+        assert any(line.startswith("+") and '"right": 4' in line for line in labels), labels
+        expect_bytes(source)
+        return observed
+
+    def wait_for_withdrawal():
+        def absent():
+            labels = editor.labels()
+            return COUNTER_REVIEW not in labels and COUNTER_APPLY not in labels
+        wait_until(absent)
+
+    stage(original)
+    editor.click("Discard")
+    wait_for_withdrawal()
+    expect_bytes(original)
+
+    observed = stage(original)
+    # Model a save by an external editor after review opens. The message edit
+    # leaves inputs and graph behavior identical for the later Play checks.
+    assert original.count(b'"Door open"') == 1
+    manual = original.replace(b'"Door open"', b'"Door opened"')
+    graph.write_bytes(manual)
+
+    def accepted_manual_edit():
+        reply = call_extra(client, "asset_entry_inspect", {"asset_id": COUNTER_ID})
+        if reply.get("error", {}).get("code") == "assets_loading":
+            return None
+        result = success(reply)
+        entry = result["asset"]
+        assert entry["id"] == COUNTER_ID and entry["source"] == COUNTER_SOURCE, entry
+        return (entry["status"] == "ready" and entry["hash"] == sha256(manual).hexdigest()
+                and result["asset_revision"] != observed["asset_revision"])
+
+    wait_until(accepted_manual_edit, seconds=25)
+    editor.click(COUNTER_APPLY)
+    editor.wait_for("The accepted Visual Script source changed. Inspect it again before proposing an edit.")
+    expect_bytes(manual)
+    editor.shot("counter-review-conflict")
+    editor.click("Discard")
+    wait_for_withdrawal()
+
+    stage(manual)
+    success(call(client, "project_disconnect"))
+    expect_error(call(client, "scene_inspect"), "project_disconnected")
+    wait_for_withdrawal()
+    expect_bytes(manual)
+
+    target = {"project": str(editor.scene.parent)}
+    approval(editor, client, "Allow Once", call(client, "project_connect", target))
+    observed = stage(manual)
+    editor.shot("counter-review-before-apply")
+    editor.click(COUNTER_APPLY)
+    editor.wait_for("Visual Script change imported.", seconds=35)
+    expected = manual[:start] + b"4" + manual[start + 1:]
+    expect_bytes(expected)
+    result = inspect_counter_graph(client)
+    assert result["text"].encode("utf-8") == expected, result
+    assert result["source_digest"] == sha256(expected).hexdigest(), result
+    assert result["asset_revision"] != observed["asset_revision"], result
+    assert guards(result) == guards(observed), result
+    editor.shot("counter-review-imported")
+
+    verify_counter_play(client, guards(result))
+    expect_bytes(expected)
+    assert guards(snapshot(client)) == guards(result)
+    print("Visual Script review, discard, conflict, withdrawal, exact Apply, and three/four-press Play passed.",
+          flush=True)
 
 
 def measure(pair, original):
@@ -485,16 +642,18 @@ def main():
                           help="measure the Linux reference budget with release executables")
     scenario.add_argument("--visual-script-write", action="store_true",
                           help="exercise an exact guarded replacement in Button Counter")
+    scenario.add_argument("--visual-script-review", action="store_true",
+                          help="exercise creator review and Play in Button Counter")
     args = parser.parse_args()
     if args.measure and (os.name == "nt" or not args.isolated_display):
         parser.error("latency measurement requires a private Linux compositor")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    if args.visual_script_write:
+    if args.visual_script_write or args.visual_script_review:
         sample = ROOT / "examples" / "content" / "button-counter"
         fixture = out / "Button Counter"
         scene = fixture / "counter.scene.json"
-        names = ("Counter Script Assistant",)
+        names = ("Counter Review Assistant",) if args.visual_script_review else ("Counter Script Assistant",)
     else:
         sample = ROOT / "examples" / "rot-platformer"
         fixture = out / "Canopy Session"
@@ -513,6 +672,8 @@ def main():
         try:
             if args.visual_script_write:
                 exercise_visual_script_write(editor, clients[0])
+            elif args.visual_script_review:
+                exercise_visual_script_review(editor, clients[0])
             else:
                 exercise(editor, *clients, args.measure, out)
         except BaseException:
