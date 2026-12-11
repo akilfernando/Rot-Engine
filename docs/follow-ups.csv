@@ -584,7 +584,7 @@ Visual scripting,flaw,"Only in a file with functions does just the first loop to
 Visual scripting,flaw,"A drawn Run Function that lacks a value for an input gets the input default in the draft, so a hand-edited file shows as changed",P5B-189,small,open
 Post-processing,flaw,"Over MCP an unknown camera post_processing choice is refused with the general component message and not by name",P5B-188,small,open
 Visual scripting,not verified,"Tab reach was not walked on the Visual Script Functions section; the tab-reach test uses a file without functions",P5B-189,small,open
-AI workflow,flaw,Three Lua reference requests were refused before the Basalt crossing got a valid page. Compare a section selector.,P5B-AI-BASALT-RELEASE,small,open
+AI workflow,flaw,The section selector saved one fetch and 23313 Lua reply bytes in both first paired trials. The earlier refusals did not recur.,P5B-AI-BASALT-RELEASE,small,done
 AI workflow,not verified,The native Build trial used the Build Folder field. The Linux portal chooser is unverified.,P5B-AI-BASALT-RELEASE,small,open
 Inspector,not verified,Script layout tooltips shown only to a pointer hover in a unit rig; not seen in a window and not shown on keyboard focus,P5B-190,small,open
 Inspector,not verified,Script layout groups and conditions not tried by a human or with a real AI client; unit-rig events and one ui_drive run only,P5B-190,user,open

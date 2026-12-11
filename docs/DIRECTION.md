@@ -219,6 +219,16 @@ Dodge assertions still passed at tick 13 after an identity refresh.
 File → Build reproduced the scene order and crossing with AI disabled.
 [Basalt Pass release trial](https://github.com/akilfernando/Rot-Engine/pull/164)
 
+In a read-only lookup for **Scenes and time scale**, stock Codex and
+Sonnet both gave the exact Glacier Terrace load call and correctly
+explained its deferred commit. Each went from two Lua reference calls
+and 40,314 reply bytes to one named call and 17,001 bytes. Codex
+repeated the result after the parity merge. Sonnet reached its account
+limit before the repeat lookup. The named reply matched its numeric
+page, and the updated base and candidate advertised identical tools
+at 14,932 bytes including the newline.
+[Named Lua reference pages](https://github.com/akilfernando/Rot-Engine/pull/187)
+
 In the Linux Two Rooms trial, docked Codex listed both rooms and
 requested Atrium. The creator chose **Open Requested Scene** in AI
 Connection. A new approved turn found the second room's player. A live

@@ -39,7 +39,7 @@ On Linux, apps offer object or asset reveal, open New Project in the Hub,
 and check or request Build. Creators confirm projects and choose folders.
 Use Help → Authoring Guides or `rot_tools` for movement, framing and
 [lighting](guide/harbor-bell-lighting.md). Search commands in `rot_tools`.
-Describe components, [Lua](LUA-API.md) pages or one component edit.
+Describe components, [Lua](LUA-API.md) headings or one component edit.
 Help → Documentation opens the [guide](guide/README.md).
 Lock the Inspector to an object. Script properties take sliders, dropdowns, curves and groups. Component menus reset, copy, paste, move or remove.
 Edit Canvas HUDs in Game. Canvas controls take mouse, keys and gamepad. Sculpt and paint terrain, stamp swaying foliage, add water. Paint tilemaps with Rule Tiles. Agents cross linked gaps and walk under roofs. Author patrols, pursuit and Behavior Trees without Lua. Dock Timeline to scrub shots, record keys and reuse sequences. Key poses, activation, sounds, cuts and Animator states in a dope sheet.
