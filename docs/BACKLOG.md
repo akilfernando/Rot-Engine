@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-MODEL-CLIP](briefs/P5B-AGENT-MODEL-CLIP.md) | Attach one exact animation clip from an imported Model | in progress — Sol, 2026-12-11 |
 
 ### Authoring guidance rollout
 
