@@ -107,7 +107,7 @@ impl Host {
         if component.agent_panel.attached_asset_key() != asset.map(|asset| &asset.key)
             || asset.is_some_and(|asset| {
                 component
-                    .agent_asset_reference(&asset.key.id, asset.key.category)
+                    .agent_attachment_reference(&asset.key)
                     .is_none_or(|current| !asset.matches(current))
             })
         {
@@ -372,10 +372,12 @@ mod tests {
         );
 
         let component = host.editor.component.as_mut().unwrap();
-        assert!(component.agent_panel.attach_asset(AssetAttachmentKey {
-            id: id.into(),
-            category: AssetAttachmentCategory::Imported,
-        }));
+        assert!(component
+            .agent_panel
+            .attach_asset(AssetAttachmentKey::asset(
+                id.into(),
+                AssetAttachmentCategory::Imported,
+            )));
         let changed = || Err(Text::AgentAssetChanged.plain().into());
         assert_eq!(send(&mut host), changed());
 

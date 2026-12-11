@@ -455,10 +455,10 @@ mod tests {
         let saved = snapshot();
         store.save(&key, &saved, None).unwrap();
         let mut panel = super::super::AgentPanel::default();
-        assert!(panel.attach_asset(AssetAttachmentKey {
-            id: "gate-latch".into(),
-            category: AssetAttachmentCategory::Imported,
-        }));
+        assert!(panel.attach_asset(AssetAttachmentKey::asset(
+            "gate-latch".into(),
+            AssetAttachmentCategory::Imported,
+        )));
         let restored = store.load(&key).unwrap().conversation.unwrap().unwrap();
         panel.restore_observed_conversation(restored);
         assert_eq!(panel.draft, saved.draft);

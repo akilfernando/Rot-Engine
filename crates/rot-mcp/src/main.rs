@@ -977,9 +977,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if name == "asset_entry_inspect" {
         return exact_keys(args, &["asset_id"], &["kind"])
-            && args
-                .get("kind")
-                .is_none_or(|kind| kind == "material" || kind == "model")
+            && args.get("kind").is_none_or(|kind| {
+                matches!(kind.as_str(), Some("material" | "model" | "model_clip"))
+            })
             && args["asset_id"]
                 .as_str()
                 .is_some_and(|id| rot_scene::validate_id(id).is_ok());
@@ -1681,8 +1681,8 @@ fn tools() -> Value {
         "name":"asset_entry_inspect",
         "inputSchema":object_schema(json!({
             "asset_id":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$",
-                "description":"Exact registered ID from asset_inspect."},
-            "kind":{"type":"string","enum":["material","model"],"description":"Select the model namespace for an imported model or the material namespace for a registered material."}
+                "description":"Exact registered asset or generated clip ID from asset_inspect."},
+            "kind":{"type":"string","enum":["material","model","model_clip"],"description":"Select the namespace for a registered material, imported model or generated model clip."}
         }), vec!["asset_id"]),
         "annotations":{"readOnlyHint":true,"openWorldHint":false}
     }));
@@ -2715,9 +2715,10 @@ mod tests {
         );
         assert_eq!(
             description["result"]["inputSchema"]["properties"]["kind"]["enum"],
-            json!(["material", "model"])
+            json!(["material", "model", "model_clip"])
         );
         let call = |arguments| json!({"action":"call","name":tool,"arguments":arguments});
+        let model_clip_id = format!("glb-clip-{}", "a".repeat(64));
         for arguments in [
             json!({}),
             json!({"asset_id":""}),
@@ -2726,6 +2727,8 @@ mod tests {
             json!({"asset_id":"hud-hearts","offset":"16"}),
             json!({"asset_id":"material-red","kind":"prefab"}),
             json!({"asset_id":"material-red","kind":null}),
+            json!({"asset_id":"Assets/Walker.glb","kind":"model_clip"}),
+            json!({"asset_id":model_clip_id,"kind":"model_clip","name":"WalkBack"}),
         ] {
             let reply = tool_catalog::handle(&mut server, &call(arguments), &mut bridge);
             assert_eq!(reply["error"]["code"], "invalid_arguments");
@@ -2739,12 +2742,16 @@ mod tests {
         let model = json!({"asset_id":"lod-rock","kind":"model"});
         let reply = tool_catalog::handle(&mut server, &call(model.clone()), &mut bridge);
         assert_eq!(reply["ok"], true);
+        let model_clip = json!({"asset_id":model_clip_id,"kind":"model_clip"});
+        let reply = tool_catalog::handle(&mut server, &call(model_clip.clone()), &mut bridge);
+        assert_eq!(reply["ok"], true);
         assert_eq!(
             calls,
             vec![
                 (tool.to_owned(), id),
                 (tool.to_owned(), material),
-                (tool.to_owned(), model)
+                (tool.to_owned(), model),
+                (tool.to_owned(), model_clip)
             ]
         );
     }

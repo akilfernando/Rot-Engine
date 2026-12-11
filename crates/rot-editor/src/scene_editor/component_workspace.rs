@@ -1465,7 +1465,7 @@ impl ComponentWorkspace {
         };
         let can_save_conversation = self.can_manage_saved_conversation();
         let asset = self.agent_panel.attached_asset_key().and_then(|key| {
-            AssetReference::find(
+            AssetReference::find_attachment(
                 self.assets.as_ref(),
                 &self.prefab_files,
                 Some(MaterialAttachmentCatalog {
@@ -1473,8 +1473,7 @@ impl ComponentWorkspace {
                     resolved: &self.material_resolved,
                 }),
                 Some(&self.animation_clip_files),
-                &key.id,
-                key.category,
+                key,
             )
         });
         let setup = ui
@@ -3844,9 +3843,8 @@ impl ComponentWorkspace {
                 let key = self
                     .asset_browser
                     .selected_agent_asset()
-                    .map(|(id, category)| super::agent_panel::AssetAttachmentKey {
-                        id: id.to_owned(),
-                        category,
+                    .map(|(id, category)| {
+                        super::agent_panel::AssetAttachmentKey::asset(id.to_owned(), category)
                     });
                 self.attach_asset_to_agent(key);
                 return Handled::Done;
