@@ -37,7 +37,7 @@ impl Host {
             return;
         };
         match request {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Some(Request::Conversation(action)) if component.agent_panel_visible() => {
                 component.manage_saved_conversation(action);
             }

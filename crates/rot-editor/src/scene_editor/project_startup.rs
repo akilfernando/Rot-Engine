@@ -12,6 +12,14 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
+#[cfg(any(target_os = "linux", windows))]
+pub(super) struct ConversationScenePin {
+    #[cfg(windows)]
+    _project: rot_support::platform::PinnedDirectory,
+    #[cfg(windows)]
+    _scene: File,
+}
+
 const SETTINGS: &str = ".rot-project.json";
 const LIMIT: u64 = rot_app::creation::MAX_DESCRIPTOR_BYTES as u64;
 const MAX_BUILD_SCENES: usize = 4096;
@@ -357,11 +365,17 @@ impl ProjectDirectory {
         Ok(self.identity.device_and_inode())
     }
 
+    #[cfg(windows)]
+    pub(super) fn conversation_identity(&self) -> Result<[u64; 3], String> {
+        self.verify()?;
+        Ok(self.identity.volume_and_file_id())
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) fn verify_conversation_scene(
         &self,
         saved: &rot_scene::component_scene::SavedComponentPin,
-    ) -> Result<(), String> {
+    ) -> Result<ConversationScenePin, String> {
         let changed = crate::strings::Text::AgentConversationSceneChanged.plain();
         let name = saved.path().file_name().ok_or(changed)?;
         let observed = Observation::rooted(&self.root, Some(&self.identity))?;
@@ -379,7 +393,33 @@ impl ProjectDirectory {
         {
             return Err(changed.into());
         }
-        observed.verify_root()
+        observed.verify_root()?;
+        Ok(ConversationScenePin {})
+    }
+
+    #[cfg(windows)]
+    pub(super) fn verify_conversation_scene(
+        &self,
+        saved: &rot_scene::component_scene::SavedComponentPin,
+    ) -> Result<ConversationScenePin, String> {
+        let changed = crate::strings::Text::AgentConversationSceneChanged.plain();
+        let project = rot_support::platform::PinnedDirectory::open(&self.root).map_err(error)?;
+        self.verify()?;
+        if !same_project_parent(saved.path(), &self.root, &self.identity) {
+            return Err(changed.into());
+        }
+        let name = saved.path().file_name().ok_or(changed)?;
+        let file = file_identity::pin_regular(&self.root.join(name)).map_err(|_| changed)?;
+        if !saved
+            .matches_open_file(file.try_clone().map_err(error)?)
+            .map_err(error)?
+        {
+            return Err(changed.into());
+        }
+        Ok(ConversationScenePin {
+            _project: project,
+            _scene: file,
+        })
     }
 
     /// The name a build of this project gives its game: the folder's name,
@@ -2524,6 +2564,50 @@ fn portable_project_scene_paths_reject_replaced_identities() {
     assert!(project.scene_rows(filename, &Default::default()).is_err());
 }
 
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[test]
+fn conversation_save_refuses_replaced_scene_bytes_without_creating_a_lock() {
+    use std::fs;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.scene.json");
+    ComponentScene::from_legacy(
+        &rot_scene::Session::new(rot_scene::Scene::empty("alpha")).unwrap(),
+    )
+    .unwrap()
+    .save_new(&path)
+    .unwrap();
+    let session = ComponentSession::open(&path).unwrap();
+    let saved = session.saved_pin().unwrap();
+    let project = ProjectDirectory::capture(dir.path()).unwrap();
+    let lock = dir.path().join(".a.scene.json.rot-lock");
+    fs::remove_file(&lock).unwrap();
+    {
+        let _pin = project.verify_conversation_scene(&saved).unwrap();
+        #[cfg(windows)]
+        {
+            assert!(fs::OpenOptions::new().write(true).open(&path).is_err());
+            assert!(fs::rename(&path, dir.path().join("moved.scene.json")).is_err());
+        }
+    }
+    assert!(!lock.exists());
+
+    let mut bytes = fs::read(&path).unwrap();
+    let id = bytes
+        .windows(5)
+        .position(|bytes| bytes == b"alpha")
+        .unwrap();
+    bytes[id..id + 5].copy_from_slice(b"bravo");
+    let replacement = dir.path().join("replacement.scene.json");
+    fs::write(&replacement, bytes).unwrap();
+    fs::rename(replacement, path).unwrap();
+    assert_eq!(
+        project.verify_conversation_scene(&saved).err().as_deref(),
+        Some(crate::strings::Text::AgentConversationSceneChanged.plain())
+    );
+    assert!(!lock.exists());
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -2536,35 +2620,6 @@ mod tests {
             .save_new(path)
             .unwrap();
         ComponentSession::open(path).unwrap()
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn conversation_save_refuses_replaced_scene_bytes_without_creating_a_lock() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.scene.json");
-        let session = scene(&path, "alpha");
-        let saved = session.saved_pin().unwrap();
-        let project = ProjectDirectory::capture(dir.path()).unwrap();
-        let lock = dir.path().join(".a.scene.json.rot-lock");
-        fs::remove_file(&lock).unwrap();
-        project.verify_conversation_scene(&saved).unwrap();
-        assert!(!lock.exists());
-
-        let mut bytes = fs::read(&path).unwrap();
-        let id = bytes
-            .windows(5)
-            .position(|bytes| bytes == b"alpha")
-            .unwrap();
-        bytes[id..id + 5].copy_from_slice(b"bravo");
-        let replacement = dir.path().join("replacement.scene.json");
-        fs::write(&replacement, bytes).unwrap();
-        fs::rename(replacement, path).unwrap();
-        assert_eq!(
-            project.verify_conversation_scene(&saved).unwrap_err(),
-            crate::strings::Text::AgentConversationSceneChanged.plain()
-        );
-        assert!(!lock.exists());
     }
 
     #[test]

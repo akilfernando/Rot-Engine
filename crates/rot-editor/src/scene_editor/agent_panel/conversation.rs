@@ -2,17 +2,17 @@ use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::mem;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use crate::scene_editor::project_startup::ProjectDirectory;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use crate::strings::Text;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use serde::{Deserialize, Serialize};
 
 use super::DraftAssetAttachment;
 use super::{Active, AgentPanel, FormattedReply, GameCapture, Outcome, Provider, Turn, TURN_LIMIT};
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod persistence;
 
 const SCENE_LIMIT: usize = 16;
@@ -54,22 +54,22 @@ impl SavedSceneKey {
 }
 
 #[cfg_attr(
-    target_os = "linux",
+    any(target_os = "linux", windows),
     derive(Serialize, Deserialize),
     serde(deny_unknown_fields)
 )]
 pub(super) struct SavedConversation {
     provider: Option<Provider>,
     draft: String,
-    #[cfg_attr(target_os = "linux", serde(skip))]
+    #[cfg_attr(any(target_os = "linux", windows), serde(skip))]
     asset_attachment: Option<DraftAssetAttachment>,
-    #[cfg_attr(target_os = "linux", serde(skip))]
+    #[cfg_attr(any(target_os = "linux", windows), serde(skip))]
     model_overrides: [Option<String>; super::PROVIDERS.len()],
     recent: VecDeque<SavedTurn>,
 }
 
 #[cfg_attr(
-    target_os = "linux",
+    any(target_os = "linux", windows),
     derive(Serialize, Deserialize),
     serde(deny_unknown_fields)
 )]
@@ -78,11 +78,11 @@ struct SavedTurn {
     prompt: String,
     // A stopped turn has only the creator's request. A completed reply can be empty.
     reply: Option<String>,
-    #[cfg_attr(target_os = "linux", serde(skip))]
+    #[cfg_attr(any(target_os = "linux", windows), serde(skip))]
     game_capture: Option<GameCapture>,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[derive(Clone, Copy)]
 pub(in crate::scene_editor) enum ConversationAction {
     Save,
@@ -91,12 +91,12 @@ pub(in crate::scene_editor) enum ConversationAction {
 
 #[derive(Default)]
 pub(super) struct ConversationState {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     inspected: bool,
     keep_in_memory: bool,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     stamp: Option<[u8; 32]>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) feedback: Option<Result<String, String>>,
 }
 
@@ -208,7 +208,7 @@ impl AgentPanel {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 impl AgentPanel {
     pub(in crate::scene_editor) fn needs_conversation_observation(&self) -> bool {
         !self.conversation_state.inspected
@@ -319,7 +319,7 @@ fn settled_reply(turn: &Turn) -> Option<Option<&str>> {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn conversation_store(
     project: &ProjectDirectory,
     key: &SavedSceneKey,
@@ -456,7 +456,7 @@ mod tests {
         assert!(panel.draft.is_empty());
         assert!(panel.has_current_conversation());
         assert!(!panel.has_conversation_text());
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             let mut panel = panel;
             panel.observe_saved_conversation(None, None);
