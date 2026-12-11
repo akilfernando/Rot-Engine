@@ -190,8 +190,13 @@ pub(super) fn model_summary(model: &rot_assets::ModelInfo) -> Value {
         .map(|(name, clip)| {
             // Tracks are bounded per clip, but a full page of models must stay small.
             let targets: Vec<_> = clip.targets.iter().take(PAGE_SIZE).collect();
-            json!({"name":name,"id":clip.id,"duration":clip.duration,"targets":targets,
-                "target_count":clip.targets.len(),"targets_truncated":clip.targets.len()>PAGE_SIZE})
+            let mut summary = json!({"name":name,"id":clip.id,"duration":clip.duration,"targets":targets,
+                "target_count":clip.targets.len(),"targets_truncated":clip.targets.len()>PAGE_SIZE});
+            // A retargeted copy names the model it was baked from.
+            if let Some(from) = &clip.from {
+                summary["from"] = json!(from);
+            }
+            summary
         })
         .collect();
     let mut result = json!({"id":model.id,"source":source,"source_truncated":source.len()!=model.source.len(),
@@ -199,6 +204,28 @@ pub(super) fn model_summary(model: &rot_assets::ModelInfo) -> Value {
         "clips":clips});
     if let Some(scale) = model.import_scale {
         result["import_scale"] = json!(scale.0);
+    }
+    if !model.retarget_from.is_empty() {
+        result["retarget_from"] = json!(model.retarget_from);
+    }
+    if !model.retarget_problems.is_empty() {
+        let problems: Vec<String> = model
+            .retarget_problems
+            .iter()
+            .map(|message| message.chars().take(DIAGNOSTIC_CHARS).collect())
+            .collect();
+        result["retarget_problems"] = json!(problems);
+    }
+    // A skeleton lists the required humanoid bones nothing maps to, so an
+    // agent can tell whether it can give or take clips.
+    let humanoid = rot_scene::humanoid::Humanoid::of(model);
+    if !humanoid.bones.is_empty() {
+        result["humanoid_bone_count"] = json!(humanoid.bones.len());
+        result["humanoid_missing"] = json!(humanoid
+            .missing
+            .iter()
+            .map(|bone| bone.label())
+            .collect::<Vec<_>>());
     }
     if !model.lods.is_empty() {
         result["lods"] = json!(model.lods.iter().map(|ratio| ratio.0).collect::<Vec<_>>());

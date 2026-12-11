@@ -27,7 +27,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("terrain_create", "Make a flat terrain mesh asset, or one from a height image. Give it to an object with scene_mesh."),
     ("terrain_sculpt", "Raise, lower, smooth, flatten or paint a terrain under a round brush, as one Undo step."),
     ("asset_texture_settings", "Set a texture's Max Size, Compression (automatic or none), Filter (smooth or pixel) and Edges (repeat or clamp)."),
-    ("asset_import_scale", "Set an OBJ's or model's Import Scale, or a model's generated LOD ratios."),
+    ("asset_import_scale", "Set an OBJ's or model's Import Scale, a model's generated LOD ratios, or the models it takes clips from."),
     ("asset_find_uses", "List the saved scenes, prefabs, materials and settings that use an asset."),
     ("scene_inspect", "Page or search scene objects. Find the exact ID to offer Show in Hierarchy with scene_object_reveal_request in rot_tools. Read WGSL with screen_color:true."),
     ("scene_object_reveal_request", "Offer Show in Hierarchy to the creator in the Linux editor's Agent pane or AI Connection. Use the stable object ID, session token and scene revision from scene_inspect. Returns awaiting_creator with the object's hierarchy path."),

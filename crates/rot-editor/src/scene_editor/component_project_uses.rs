@@ -528,7 +528,7 @@ impl ComponentWorkspace {
             } else {
                 (
                     &["expected_session_token", "expected_revision", "asset_id"],
-                    &["import_scale", "lods"],
+                    &["import_scale", "lods", "retarget_from"],
                 )
             };
             if map
@@ -565,6 +565,35 @@ impl ComponentWorkspace {
             let source = self
                 .asset_source(&id)
                 .ok_or_else(|| failed("unknown_asset", "No asset has this ID."))?;
+            if let Some(from) = map.get("retarget_from") {
+                if map.contains_key("import_scale") || map.contains_key("lods") {
+                    return Err(failed(
+                        "invalid_arguments",
+                        "Set retarget_from in its own call.",
+                    ));
+                }
+                let from = from
+                    .as_array()
+                    .and_then(|from| {
+                        from.iter()
+                            .map(|id| id.as_str().map(str::to_owned))
+                            .collect::<Option<Vec<_>>>()
+                    })
+                    .ok_or_else(|| {
+                        failed(
+                            "invalid_arguments",
+                            "retarget_from must be a list of model IDs",
+                        )
+                    })?;
+                self.set_model_retarget(&id, &from)
+                    .map_err(|message| failed("asset_error", &message))?;
+                return Ok(json!({
+                    "asset_id": id,
+                    "source": source,
+                    "retarget_from": from,
+                    "reimport": "The Assets watcher re-imports the model and bakes its copies.",
+                }));
+            }
             if op == "asset_import_scale" {
                 let lods = map
                     .get("lods")

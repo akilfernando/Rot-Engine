@@ -568,7 +568,7 @@ impl ComponentWorkspace {
             .inner
     }
 
-    fn log_frame_messages(&mut self) {
+    pub(super) fn log_frame_messages(&mut self) {
         self.console.drain_engine_log();
         for log in self.runtime.take_script_logs() {
             let level = match log.level {
@@ -671,6 +671,21 @@ impl ComponentWorkspace {
             self.console
                 .observe(slot, source, level, message.unwrap_or_default());
         }
+        // Why a model that takes clips got no copies from a source.
+        let retarget = self
+            .assets
+            .as_ref()
+            .map(|store| {
+                store
+                    .models()
+                    .flat_map(|model| &model.retarget_problems)
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default();
+        self.console
+            .observe("retarget", "Assets", Level::Warning, &retarget);
         #[cfg(any(target_os = "linux", windows))]
         {
             self.console.observe(
