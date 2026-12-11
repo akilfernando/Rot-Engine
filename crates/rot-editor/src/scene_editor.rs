@@ -71,6 +71,10 @@ mod toolbar_icons;
 mod version_control;
 mod view_commands;
 
+#[cfg(all(test, windows))]
+#[path = "scene_editor/agent_panel/process.rs"]
+mod windows_agent_process;
+
 use crate::workspace::Workspace;
 use eframe::{
     egui,
