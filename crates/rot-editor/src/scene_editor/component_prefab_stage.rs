@@ -1205,7 +1205,9 @@ mod tests {
         host.tick_agent_panel(&ctx);
         assert!(host.editor.agent_panel_document.is_none());
         let bridge = host.bridge.as_mut().unwrap();
-        bridge.dispatch_command(|_, _, _| panic!("departed prefab turn read the scene"));
+        bridge.dispatch_request(|_, _, _, lease| {
+            lease.run_immediate(|| panic!("departed prefab turn read the scene"));
+        });
         assert_eq!(queued.join().unwrap()["ok"], false);
         assert_eq!(bridge.approved_peers().len(), 1, "external app stays live");
         assert!(external.poll_approval().unwrap());
