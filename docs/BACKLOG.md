@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-WINDOWS-LUA-REVIEW](briefs/P5B-AI-WINDOWS-LUA-REVIEW.md) | Review and apply a diagnosed Lua repair in the Windows editor. | Sol in progress |
 
 ### Authoring guidance rollout
 
