@@ -749,7 +749,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn asset_publish_pending(&self) -> bool {
-        if self.script_review_publishing() {
+        if self.script_review_publishing() || self.ai_script_create.is_some() {
             return true;
         }
         self.ai_visual_script_write.is_some()

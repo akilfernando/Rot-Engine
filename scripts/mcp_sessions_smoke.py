@@ -1572,6 +1572,74 @@ def exercise_agent_lua_review(editor, verifier, provider_directory, fixture, exp
           "and passed native Discard, Apply, reimport and Play.", flush=True)
 
 
+def exercise_agent_lua_starter(editor, verifier, provider_directory, fixture):
+    source = fixture / agent_fixture.LUA_STARTER_SOURCE
+    sidecar = source.with_suffix(".lua.rotmeta")
+    approval_prompt = "Allow Codex in Agent to edit this project?"
+    launches = provider_directory / "launches.txt"
+    editor.call({"Resize": {"width": 1280, "height": 800}})
+    agent_composer(editor) or open_agent(editor)
+    set_agent_draft(editor, agent_fixture.LUA_STARTER_PROMPT)
+    assert not launches.exists() and not source.exists() and not sidecar.exists()
+    editor.click("Send")
+    editor.wait_for(approval_prompt, seconds=25)
+    assert "Allow Always" not in editor.labels()
+    assert not source.exists() and not sidecar.exists()
+    editor.shot("lua-starter-approval")
+    time.sleep(.75)
+    editor.click("Allow Once")
+    editor.wait_for(agent_fixture.LUA_STARTER_REPLY, seconds=30)
+    editor.wait_for("Send")
+    assert launches.read_text(encoding="utf-8").splitlines() == ["started"]
+    receipt = json.loads((provider_directory / "lua-starter.json").read_text(encoding="utf-8"))
+    assert receipt["source"] == agent_fixture.LUA_STARTER_SOURCE
+    digest = receipt["source_digest"]
+    assert sha256(source.read_bytes()).hexdigest() == digest
+    assert json.loads(sidecar.read_text(encoding="utf-8"))["id"] == receipt["asset_id"]
+
+    approval(editor, verifier, "Allow Once")
+    attachment = {
+        "object_id": agent_fixture.LUA_STARTER_OBJECT,
+        "component_id": agent_fixture.LUA_STARTER_COMPONENT,
+    }
+    component = success(call(verifier, "scene_components_inspect", attachment))["component"]
+    assert component["type"] == "script" and component["source_kind"] == "asset"
+    assert component["binding"]["source_id"] == receipt["asset_id"]
+    attached_revision = snapshot(verifier)["revision"]
+    assert int(attached_revision) == int(receipt["scene_revision"]) + 1
+    editor.click("Ground")
+    editor.shot("lua-starter-attached")
+    editor.click("Play")
+
+    def starter_play():
+        state = success(call(verifier, "behavior_runtime_inspect"))
+        if (state["playing"] and state.get("runtime_scene_id") == "button-counter"
+                and state["tick"] is not None and int(state["tick"]) > 0):
+            assert state["diagnostic"] is None, state["diagnostic"]
+            assert state["state_captured_revision"] == attached_revision
+            return True
+        return False
+
+    wait_until(starter_play, seconds=25)
+    editor.shot("lua-starter-play")
+    editor.click("Stop")
+
+    def stopped():
+        state = success(call(verifier, "behavior_runtime_inspect"))
+        return not state["playing"] and not state["busy"]
+
+    wait_until(stopped)
+    menu(editor, "Edit", "Undo ")
+    undone = snapshot(verifier)
+    assert not undone["dirty"]
+    assert int(undone["revision"]) == int(receipt["scene_revision"]) + 2
+    assert sha256(source.read_bytes()).hexdigest() == digest and sidecar.is_file()
+    expect_error(call(verifier, "scene_components_inspect", attachment), "component_not_found")
+    expect_error(call(verifier, "scene_undo", guards(undone)), "no_undo")
+    editor.shot("lua-starter-undo")
+    return {source: source.read_bytes(), sidecar: sidecar.read_bytes()}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("editor", type=Path)
@@ -1596,12 +1664,15 @@ def main():
                           help="exercise a native Console Lua fault and an approved Agent diagnostic read")
     scenario.add_argument("--agent-lua-review", action="store_true",
                           help="exercise a native Console fault, reviewed Lua repair and a fresh Play run")
+    scenario.add_argument("--agent-lua-starter", action="store_true",
+                          help="create, inspect and attach a native Lua starter in Agent")
     args = parser.parse_args()
     if args.measure and (os.name == "nt" or not args.isolated_display):
         parser.error("latency measurement requires a private Linux compositor")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    agent_scenario = args.agent_dock or args.agent_build or args.agent_fault or args.agent_lua_review
+    agent_scenario = (args.agent_dock or args.agent_build or args.agent_fault
+                      or args.agent_lua_review or args.agent_lua_starter)
     if args.visual_script_write or args.visual_script_review or args.scene_open or agent_scenario:
         sample = ROOT / "examples" / "content" / "button-counter"
         fixture = out / "Button Counter"
@@ -1610,6 +1681,8 @@ def main():
             names = ()
         elif args.agent_lua_review:
             names = ("Agent Lua Review Verifier",)
+        elif args.agent_lua_starter:
+            names = ("Agent Lua Starter Verifier",)
         elif args.agent_build:
             names = ("Agent Build Verifier",)
         elif args.agent_dock:
@@ -1631,7 +1704,7 @@ def main():
         fault = seed_agent_fault(fixture)
     if args.agent_lua_review:
         repair, repaired = seed_lua_repair(fixture)
-    if args.agent_fault or args.agent_lua_review:
+    if args.agent_fault or args.agent_lua_review or args.agent_lua_starter:
         seeded = {path: path.read_bytes() for path in fixture.rglob("*") if path.is_file()}
     with ExitStack() as stack:
         env = windows_profile(stack) if os.name == "nt" else {}
@@ -1668,6 +1741,8 @@ def main():
             elif args.agent_lua_review:
                 exercise_agent_lua_review(editor, clients[0], provider_directory, fixture, repair,
                                           repaired, seeded)
+            elif args.agent_lua_starter:
+                created = exercise_agent_lua_starter(editor, clients[0], provider_directory, fixture)
             else:
                 exercise(editor, *clients, args.measure, out)
         except BaseException:
@@ -1678,12 +1753,24 @@ def main():
             editor.dump_labels("failure")
             editor.shot("failure")
             raise
-    if args.agent_fault or args.agent_lua_review:
+    if args.agent_fault or args.agent_lua_review or args.agent_lua_starter:
         if args.agent_lua_review:
             seeded[fixture / agent_fixture.FAULT_SOURCE] = repaired
         for path, content in seeded.items():
             assert path.read_bytes() == content, path
-        if args.agent_lua_review:
+        if args.agent_lua_starter:
+            added = set()
+            for path in fixture.rglob("*"):
+                if (path.is_file() and path not in seeded and not path.name.endswith(".rot-lock")
+                        and path.relative_to(fixture).parts[0] not in
+                        {".rot", ".rot-cache", ".rot-assets.json", ".rot-assets.lock"}):
+                    added.add(path)
+            assert added == set(created), added
+            for path, content in created.items():
+                assert path.read_bytes() == content, path
+            print("Lua starter confirmed exact creation, refused stale/occupied requests, and passed "
+                  "attachment, Play and native Undo. All seeded bytes matched after shutdown.", flush=True)
+        elif args.agent_lua_review:
             print("Repaired Lua and all other seeded files match after editor shutdown.", flush=True)
         else:
             print("Seeded project files match after editor shutdown.", flush=True)
