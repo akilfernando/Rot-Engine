@@ -78,7 +78,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-
+| [P5B-AGENT-CONVERSATION-LOCK](briefs/P5B-AGENT-CONVERSATION-LOCK.md) | Release the saved conversation lock at the end of the action | in progress — Sol, 2026-12-11 |
 
 ### Authoring guidance rollout
 
