@@ -2150,7 +2150,12 @@ def exercise_project_start(editor_binary, adapter_binary, out):
             assert opened["editor"]["id"] == creator.pid, opened
             assert opened["editor"]["scene"] == receipt["scene"] and opened["object_count"] == len(objects)
             assert {obj["id"] for obj in opened["objects"]} == {obj["id"] for obj in objects}, opened
-            assert not trust.exists() and scene.read_bytes() == saved
+            assert scene.read_bytes() == saved, "Opening the approved project changed its scene bytes"
+            if trust.exists():
+                # The adapter registers its identity before asking for approval.
+                # Allow Once must leave every record without persistent access.
+                apps = json.loads(trust.read_text(encoding="utf-8"))["apps"]
+                assert all(app["allowed"] is False for app in apps), "Allow Once persisted project access"
             creator.shot("project-start-opened")
 
     with ExitStack() as stack:
