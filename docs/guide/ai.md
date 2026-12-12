@@ -54,8 +54,8 @@ and line alongside your editable request. **Remove Lua Fault** clears the
 reference while keeping your draft. **Send** shares the selected fault
 with the provider and the normal project approval still applies. If the
 source changes, Agent asks you to remove the attachment or attach a current
-fault. Ask Agent to stage the correction for review in AI Connection to see
-the proposed source change before applying it.
+fault. Ask Agent to stage the correction, then choose **Review Lua
+Change** in Agent to compare the source before applying it.
 
 Sending a prompt shares the asset's name, type and ID with the provider
 you chose. **Allow Once** gives the provider access to project reads and
@@ -287,11 +287,13 @@ For a new behavior, ask the app to create a plain Lua asset in Assets or
 an existing subfolder, attach it to the object that should run it, and
 propose the code for review.
 
-Open **AI Connection → Review Lua Change**. Compare the removed and added
-lines and check the asset path. Choose **Discard**, or stop Play and choose
-**Apply Lua Change**. A proposal stays available when the app finishes its
-turn. If the source has changed, inspect it again before asking for a new
-proposal. Assets confirms the import before the editor reports success.
+For a docked turn, choose **Review Lua Change** in Agent. For an external
+app, open **AI Connection → Review Lua Change**. Compare the removed and
+added lines and check the asset path. Choose **Discard**, or stop Play and
+choose **Apply Lua Change**. A proposal stays available when the app
+finishes its turn. If the source has changed, inspect it again before
+asking for a new proposal. Assets confirms the import before the editor
+reports success.
 
 Connected apps can find the module’s asset ID with `asset_inspect` and
 read its accepted source with `lua_script_source_inspect` through `rot_tools`.
@@ -304,9 +306,10 @@ Use `lua_script_create` with `plain` for a new behavior and
 ## Review a Visual Script change
 
 On Linux and Windows, ask an approved app to propose a change to a
-registered Visual Script. Open **AI Connection → Review Visual Script
-Change** and check the asset path and the removed and added lines.
-Choose **Discard**, or stop Play and choose **Apply Visual Script Change**.
+registered Visual Script. Choose **Review Visual Script Change** in Agent
+for a docked turn or in **AI Connection** for an external app. Check
+the asset path and the removed and added lines. Choose **Discard**, or
+stop Play and choose **Apply Visual Script Change**.
 Wait for the import confirmation before testing the change. If the graph
 changed while you were reviewing it, ask the app to read it again and
 make a fresh proposal.
