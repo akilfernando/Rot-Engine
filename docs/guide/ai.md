@@ -347,8 +347,9 @@ with the current scene and asset guards, then use `play_check_inspect`
 with the returned operation ID and details enabled.
 
 On Linux and Windows, ask an approved app to refresh an out-of-date
-single-scene check with `play_check_refresh_request`. Review the named
-check in **AI Connection** and choose **Confirm Play Check Refresh**.
+single-scene check with `play_check_refresh_request`. Review a docked app's
+request in **Agent** or an external app's request in **AI Connection**.
+Check the name and what will change, then choose **Confirm Play Check Refresh**.
 Rot records the current saved identity and keeps the recorded inputs
 and expectations. The app can inspect the request by operation ID,
 then run the refreshed check. The request stays available when the app

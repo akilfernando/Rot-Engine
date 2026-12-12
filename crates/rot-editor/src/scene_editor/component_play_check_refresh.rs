@@ -15,6 +15,7 @@ pub(super) struct RefreshRequest {
     id: u64,
     origin: Authority,
     app_label: String,
+    from_agent: bool,
     document_epoch: u64,
     scene_revision: u64,
     asset_identity: Option<AssetStateIdentity>,
@@ -22,6 +23,14 @@ pub(super) struct RefreshRequest {
 }
 
 impl RefreshRequest {
+    fn review_location(&self) -> &'static str {
+        if self.from_agent {
+            "Agent"
+        } else {
+            "AI Connection"
+        }
+    }
+
     fn invalid_reason(
         &self,
         workspace: &ComponentWorkspace,
@@ -77,10 +86,13 @@ impl ComponentWorkspace {
                 "Inspect the project assets again.",
             ));
         }
-        if self.play_check_refresh.is_some() {
+        if let Some(request) = &self.play_check_refresh {
             return Err(error(
                 "play_check_busy",
-                "Finish the current Play Check refresh in AI Connection.",
+                format!(
+                    "Finish the current Play Check refresh in {}.",
+                    request.review_location()
+                ),
             ));
         }
         if self.session.is_dirty() || self.inspector_changed() || self.authored_edit_pending() {
@@ -118,18 +130,29 @@ impl ComponentWorkspace {
                 return;
             }
         };
+        let from_agent = origin
+            .client_name()
+            .as_deref()
+            .is_some_and(crate::trust::is_panel_name);
         lease.run_immediate(|| {
             let result = self.start_play_check_refresh(ctx).map(|id| {
-                self.play_check_refresh = Some(RefreshRequest {
+                let request = RefreshRequest {
                     id,
                     origin,
                     app_label,
+                    from_agent,
                     document_epoch: self.document_epoch,
                     scene_revision: self.session.revision(),
                     asset_identity: self.assets.as_ref().map(AssetStore::state_identity),
                     next_origin_check: Instant::now(),
+                };
+                let response = json!({
+                    "operation_id": id.to_string(),
+                    "state": "preparing",
+                    "review": request.review_location(),
                 });
-                json!({"operation_id":id.to_string(),"state":"preparing","review":"AI Connection"})
+                self.play_check_refresh = Some(request);
+                response
             });
             self.ai_response(
                 token,
@@ -176,7 +199,20 @@ impl ComponentWorkspace {
     }
 
     pub(in crate::scene_editor) fn show_play_check_refresh_request(&mut self, ui: &mut egui::Ui) {
-        let Some(request) = &self.play_check_refresh else {
+        self.show_play_check_refresh_request_on(ui, false);
+    }
+
+    pub(super) fn show_agent_play_check_refresh_request(&mut self, ui: &mut egui::Ui) {
+        self.show_play_check_refresh_request_on(ui, true);
+    }
+
+    fn show_play_check_refresh_request_on(&mut self, ui: &mut egui::Ui, in_agent: bool) {
+        let Some(request) = self.play_check_refresh.as_ref().filter(|request| {
+            !in_agent
+                || request.from_agent
+                    && request.document_epoch == self.document_epoch
+                    && self.ai_listening_allowed()
+        }) else {
             return;
         };
         let can_confirm = match self.play_check_refresh_status(request.id) {
