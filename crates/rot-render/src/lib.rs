@@ -309,6 +309,11 @@ pub fn configure_setup(setup: &mut egui_wgpu::WgpuSetupCreateNew) {
     let enable_bc = std::env::var("ROT_DISABLE_BC").as_deref() != Ok("1");
     setup.device_descriptor = Arc::new(move |adapter| {
         let mut desc = previous(adapter);
+        // Smaller initial Vulkan blocks keep the hub and small scenes lean.
+        // Leave explicit allocation ranges from the caller intact.
+        if matches!(desc.memory_hints, wgpu::MemoryHints::Performance) {
+            desc.memory_hints = wgpu::MemoryHints::MemoryUsage;
+        }
         desc.required_features |= adapter.features()
             & (wgpu::Features::TIMESTAMP_QUERY
                 | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
