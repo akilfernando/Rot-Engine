@@ -81,13 +81,15 @@ def cargo() -> str:
     return found
 
 
-def metadata(root: Path, application: str = APP) -> dict:
+def metadata(root: Path, application: str | tuple[str, ...] = APP) -> dict:
     result = json.loads(subprocess.check_output(
         [cargo(), "metadata", "--locked", "--offline", "--format-version", "1",
          "--filter-platform", TARGET], cwd=root, text=True))
     # Workspace metadata unifies features with unrelated editor/viewer members.
     # Cargo tree's selected package view avoids shipping those as app dependencies.
-    tree = subprocess.check_output([cargo(), "tree", "--locked", "--offline", "-p", application,
+    applications = (application,) if isinstance(application, str) else application
+    selected = [arg for name in applications for arg in ("-p", name)]
+    tree = subprocess.check_output([cargo(), "tree", "--locked", "--offline", *selected,
                                     "--target", TARGET, "--edges", "normal,build",
                                     "--prefix", "none", "--format", "{p}"], cwd=root, text=True)
     result["selected_packages"] = {tuple(match) for match in
@@ -145,19 +147,24 @@ def notices(root: Path, packages: list[dict]) -> tuple[bytes, list[dict]]:
     return "".join(parts).encode(), inventory
 
 
-def elf_requirements(binary: Path) -> dict:
-    header = subprocess.check_output(["readelf", "-h", str(binary)], text=True)
+def elf_requirements(binary: Path, *, include_glibc_tags: bool = False) -> dict:
+    def readelf(flag: str) -> str:
+        return subprocess.check_output(["readelf", flag, str(binary)], text=True,
+                                       env={**os.environ, "LC_ALL": "C"})
+
+    header = readelf("-h")
     if "ELF64" not in header or "X86-64" not in header:
         raise ValueError("only Linux x86_64 ELF binaries are packaged")
-    dynamic = subprocess.check_output(["readelf", "-d", str(binary)], text=True)
+    dynamic = readelf("-d")
     if re.search(r"\((?:RPATH|RUNPATH)\)", dynamic):
         raise ValueError("binary RPATH/RUNPATH needs explicit distribution review")
-    program = subprocess.check_output(["readelf", "-l", str(binary)], text=True)
-    versions = subprocess.check_output(["readelf", "--version-info", str(binary)], text=True)
+    program = readelf("-l")
+    versions = readelf("--version-info")
     interpreter = re.search(r"Requesting program interpreter: ([^\]]+)", program)
+    glibc_tag = r"\bGLIBC_[A-Za-z0-9_.]+" if include_glibc_tags else r"\bGLIBC_[0-9.]+"
     return {"needed": sorted(set(re.findall(r"Shared library: \[([^\]]+)\]", dynamic))),
             "interpreter": interpreter.group(1) if interpreter else None,
-            "glibc_symbols": sorted(set(re.findall(r"\bGLIBC_[0-9.]+", versions)))}
+            "glibc_symbols": sorted(set(re.findall(glibc_tag, versions)))}
 
 
 def file_manifest(stage: Path) -> list[dict]:
