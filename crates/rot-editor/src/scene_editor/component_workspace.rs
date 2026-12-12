@@ -1521,6 +1521,7 @@ impl ComponentWorkspace {
         let asset = self.agent_panel.attached_asset_key().and_then(|key| {
             self.asset_browser.agent_asset_reference(
                 self.assets.as_ref(),
+                &self.prefab_files,
                 MaterialAttachmentCatalog {
                     files: &self.material_files,
                     resolved: &self.material_resolved,

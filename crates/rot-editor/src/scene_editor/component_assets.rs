@@ -221,15 +221,21 @@ impl AssetRow {
         {
             return Some(AssetAttachmentCategory::Material);
         }
+        let prefab = self.registered && self.kind == "Prefab";
         #[cfg(windows)]
-        return (self.store_entry && self.status == AssetStatus::Ready)
-            .then_some(AssetAttachmentCategory::Imported);
+        return if self.status != AssetStatus::Ready {
+            None
+        } else if self.store_entry {
+            Some(AssetAttachmentCategory::Imported)
+        } else {
+            prefab.then_some(AssetAttachmentCategory::Prefab)
+        };
         #[cfg(target_os = "linux")]
         if self.store_entry {
             Some(AssetAttachmentCategory::Imported)
         } else if self.model {
             Some(AssetAttachmentCategory::Model)
-        } else if self.registered && self.kind == "Prefab" {
+        } else if prefab {
             Some(AssetAttachmentCategory::Prefab)
         } else if self.registered
             && self.kind == ANIMATION_CLIP_KIND
@@ -1829,6 +1835,7 @@ impl Browser {
     pub(super) fn agent_asset_reference<'a>(
         &self,
         assets: Option<&'a AssetStore>,
+        prefabs: &'a BTreeMap<String, PrefabFile>,
         materials: MaterialAttachmentCatalog<'a>,
         id: &str,
         category: AssetAttachmentCategory,
@@ -1840,6 +1847,9 @@ impl Browser {
         match category {
             AssetAttachmentCategory::Imported => {
                 AssetReference::find_imported(assets, id, &row.source)
+            }
+            AssetAttachmentCategory::Prefab => {
+                AssetReference::find_prefab(assets?, prefabs, id, &row.source)
             }
             AssetAttachmentCategory::Material => {
                 AssetReference::find_material(assets?, materials, id, &row.source)
@@ -2423,6 +2433,7 @@ impl ComponentWorkspace {
         #[cfg(windows)]
         return self.asset_browser.agent_asset_reference(
             self.assets.as_ref(),
+            &self.prefab_files,
             MaterialAttachmentCatalog {
                 files: &self.material_files,
                 resolved: &self.material_resolved,
@@ -3784,10 +3795,12 @@ mod tests {
         let id = store.infos().next().unwrap().id.clone();
         let files = BTreeMap::new();
         let resolved = BTreeMap::new();
+        let prefabs = BTreeMap::new();
         let is_available = |browser: &Browser, store: &AssetStore| {
             browser
                 .agent_asset_reference(
                     Some(store),
+                    &prefabs,
                     MaterialAttachmentCatalog {
                         files: &files,
                         resolved: &resolved,
@@ -3911,6 +3924,102 @@ mod tests {
             &issues,
             &[],
             &materials,
+        );
+        assert!(editor.agent_attachment_reference(&attached.key).is_none());
+        assert_eq!(editor.session.scene(), &scene);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn prefab_attachment_uses_exact_ready_row_and_live_catalog() {
+        use crate::workspace::Action;
+
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let store = AssetStore::open(root).unwrap();
+        let base_id = "prefab-nested-stall";
+        let variant_id = "prefab-nested-blue-stall";
+        let base_source = "Assets/Market Stall.prefab";
+        let variant_source = "Assets/Blue Stall.prefab";
+        let invalid_source = "Assets/Invalid.prefab";
+        let base_bytes = include_bytes!(
+            "../../../../examples/content/nested-prefabs/Assets/Market Stall.prefab"
+        );
+        let variant_bytes =
+            include_bytes!("../../../../examples/content/nested-prefabs/Assets/Blue Stall.prefab");
+        for (id, source, bytes) in [
+            (base_id, base_source, base_bytes.as_slice()),
+            (variant_id, variant_source, variant_bytes.as_slice()),
+            ("prefab-invalid", invalid_source, b"invalid".as_slice()),
+        ] {
+            rot_assets::publish_project_prefab(root, source, id, None, Some(bytes)).unwrap();
+        }
+        let (mut prefabs, mut issues) = store.read_project_prefabs();
+        let path = root.join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.adopt_prefabs(&mut prefabs, &mut issues);
+        editor
+            .asset_browser
+            .refresh(&store, Vec::new(), &issues, &prefabs, &[]);
+        editor.assets = Some(store);
+
+        let category = AssetAttachmentCategory::Prefab;
+        editor.asset_browser.selected = Some(base_id.into());
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent(
+            AssetAttachmentKey::asset(variant_id.into(), category),
+        ));
+        editor.asset_context_frame(&egui::Context::default(), false);
+        let attached = editor.agent_panel.attached_asset().unwrap().clone();
+        assert_eq!(attached.key.id, variant_id);
+        assert_eq!(attached.key.category, category);
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some(base_id));
+        assert!(editor.agent_panel_visible());
+        assert!(attached.matches(editor.agent_attachment_reference(&attached.key).unwrap()));
+        assert!(editor.prepare_agent_asset_source(&attached).is_some());
+        assert!(editor
+            .agent_asset_reference(variant_id, AssetAttachmentCategory::Imported)
+            .is_none());
+
+        assert!(editor.can_attach_selected_asset_to_agent());
+        editor.command(Action::AttachAssetToAgent);
+        assert_eq!(editor.agent_panel.attached_asset_key().unwrap().id, base_id);
+        editor.asset_browser.selected = Some(invalid_source.into());
+        assert!(!editor.can_attach_selected_asset_to_agent());
+
+        let file = editor.prefab_files.remove(variant_id).unwrap();
+        assert!(editor.agent_attachment_reference(&attached.key).is_none());
+        editor.prefab_files.insert(
+            variant_id.into(),
+            PrefabFile::from_bytes(variant_id.into(), base_source.into(), file.bytes.clone()),
+        );
+        assert!(editor.agent_attachment_reference(&attached.key).is_none());
+        editor.prefab_files.insert(
+            variant_id.into(),
+            PrefabFile::from_bytes(
+                variant_id.into(),
+                variant_source.into(),
+                base_bytes.as_slice().into(),
+            ),
+        );
+        assert!(!attached.matches(editor.agent_attachment_reference(&attached.key).unwrap()));
+        editor.prefab_files.insert(variant_id.into(), file);
+
+        let duplicate = MaterialFile::from_bytes(
+            variant_id.into(),
+            "Assets/Paint.material.json".into(),
+            include_bytes!("../../../../examples/content/material-instances/Assets/Materials/Painted Metal.material.json")
+                .as_slice()
+                .into(),
+        );
+        editor.asset_browser.refresh(
+            editor.assets.as_ref().unwrap(),
+            Vec::new(),
+            &issues,
+            &prefabs,
+            &[duplicate],
         );
         assert!(editor.agent_attachment_reference(&attached.key).is_none());
         assert_eq!(editor.session.scene(), &scene);

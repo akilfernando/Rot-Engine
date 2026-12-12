@@ -137,6 +137,14 @@ fn prefab_metadata(entries: &[Metadata]) -> Result<&Metadata, AssetError> {
     }
 }
 
+/// Validate a prefab sidecar read from an already opened file.
+pub fn verify_project_prefab_sidecar(id: &str, bytes: &[u8]) -> Result<(), AssetError> {
+    if prefab_metadata(&parse_metadata(bytes)?)?.id != id {
+        return Err(error("The prefab sidecar ID has changed."));
+    }
+    Ok(())
+}
+
 /// Compare an accepted prefab source and sidecar without writing either file.
 pub fn verify_project_prefab(
     project_root: &Path,
@@ -278,4 +286,16 @@ fn observing_a_captured_prefab_leaves_the_project_lock_absent() {
     fs::write(&path, b"modified prefab bytes").unwrap();
     assert!(verify_project_prefab_read_only(root, source, "door", bytes).is_err());
     assert!(!root.join(".rot-assets.lock").exists());
+}
+
+#[test]
+fn prefab_attachment_sidecar_requires_one_matching_prefab_id() {
+    verify_project_prefab_sidecar("door", br#"{"id":"door"}"#).unwrap();
+    for bytes in [
+        br#"{"id":"gate"}"#.as_slice(),
+        br#"{"id":"door","texture_max_size":512}"#,
+        br#"{"imports":[{"id":"door"},{"id":"gate"}]}"#,
+    ] {
+        assert!(verify_project_prefab_sidecar("door", bytes).is_err());
+    }
 }

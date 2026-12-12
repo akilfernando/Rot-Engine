@@ -1,7 +1,8 @@
 //! Windows attachment identity and preflight for project sources and sidecars.
 use crate::platform::file_identity::{pin_regular, Stamp};
 use rot_assets::{
-    verify_project_material_sidecar, AssetInfo, AssetStore, MaterialFile, MAX_PROJECT_SIDECAR_BYTES,
+    verify_project_material_sidecar, verify_project_prefab_sidecar, AssetInfo, AssetStore,
+    MaterialFile, PrefabFile, MAX_PROJECT_SIDECAR_BYTES,
 };
 use rot_support::platform::PinnedDirectory;
 use sha2::{Digest, Sha256};
@@ -13,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[derive(Clone, Copy)]
 pub(super) enum Registration<'a> {
     Imported(&'a AssetInfo),
+    Prefab(&'a PrefabFile),
     Material {
         file: &'a MaterialFile,
         resolved_hash: &'a str,
@@ -22,6 +24,10 @@ pub(super) enum Registration<'a> {
 #[derive(Clone)]
 enum AcceptedRegistration {
     Imported(AssetInfo),
+    Prefab {
+        id: String,
+        source_hash: String,
+    },
     Material {
         id: String,
         source_hash: String,
@@ -51,6 +57,13 @@ impl AcceptedSource {
                     info.source_byte_limit(),
                 )
             }
+            Registration::Prefab(file) => (
+                AcceptedRegistration::Prefab {
+                    id: file.id.clone(),
+                    source_hash: file.hash.clone(),
+                },
+                file.bytes.len(),
+            ),
             Registration::Material {
                 file,
                 resolved_hash,
@@ -82,6 +95,9 @@ impl AcceptedSource {
         match (&self.registration, registration) {
             (AcceptedRegistration::Imported(accepted), Registration::Imported(info)) => {
                 accepted == info
+            }
+            (AcceptedRegistration::Prefab { id, source_hash }, Registration::Prefab(file)) => {
+                id == &file.id && source_hash == &file.hash
             }
             (
                 AcceptedRegistration::Material {
@@ -117,7 +133,8 @@ impl AcceptedSource {
         self.registration.verify_sidecar(store, &sidecar_bytes)?;
         let expected_hash = match &self.registration {
             AcceptedRegistration::Imported(info) => info.hash.clone()?,
-            AcceptedRegistration::Material { source_hash, .. } => source_hash.clone(),
+            AcceptedRegistration::Prefab { source_hash, .. }
+            | AcceptedRegistration::Material { source_hash, .. } => source_hash.clone(),
         };
         Some(SourceVerification {
             files,
@@ -131,6 +148,7 @@ impl AcceptedRegistration {
     fn verify_sidecar(&self, store: &AssetStore, bytes: &[u8]) -> Option<()> {
         match self {
             Self::Imported(info) => store.verify_ready_import_sidecar(&info.id, bytes).ok(),
+            Self::Prefab { id, .. } => verify_project_prefab_sidecar(id, bytes).ok(),
             Self::Material { id, .. } => verify_project_material_sidecar(id, bytes).ok(),
         }
     }
@@ -318,5 +336,53 @@ mod tests {
         fs::write(&sidecar, original_sidecar).unwrap();
         assert!(attachment.prepare(&store, source).is_none());
         assert!(verify(&capture().unwrap()));
+    }
+
+    #[test]
+    fn prefab_attachment_rejects_pre_watcher_source_and_sidecar_changes() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let source = "Assets/Door.prefab";
+        let path = root.join(source);
+        let sidecar = root.join("Assets/Door.prefab.rotmeta");
+        let original = b"accepted prefab bytes";
+        let replacement = b"replaced prefab bytes";
+        let store = AssetStore::open(root).unwrap();
+        rot_assets::publish_project_prefab(root, source, "door", None, Some(original)).unwrap();
+        let (prefabs, issues) = store.read_project_prefabs();
+        assert!(issues.is_empty(), "{issues:?}");
+        let capture = || AcceptedSource::capture(&store, source, Registration::Prefab(&prefabs[0]));
+        let attachment = capture().unwrap();
+        let cancel = AtomicBool::new(false);
+        assert!(attachment.prepare(&store, source).unwrap().verify(&cancel));
+
+        fs::write(&path, replacement).unwrap();
+        // An attachment made while the accepted catalog is still old must
+        // also refuse an equal-length edit on the turn worker.
+        assert!(!capture()
+            .unwrap()
+            .prepare(&store, source)
+            .unwrap()
+            .verify(&cancel));
+        fs::rename(&path, root.join("old-prefab")).unwrap();
+        assert!(attachment.prepare(&store, source).is_none());
+        fs::write(&path, original).unwrap();
+        assert!(attachment.prepare(&store, source).is_none());
+
+        let attachment = capture().unwrap();
+        let expected_sidecar = fs::read(&sidecar).unwrap();
+        fs::write(&sidecar, br#"{"id":"gate"}"#).unwrap();
+        assert!(attachment.prepare(&store, source).is_none());
+        assert!(capture().is_none());
+        fs::rename(&sidecar, root.join("old-sidecar")).unwrap();
+        assert!(attachment.prepare(&store, source).is_none());
+        assert!(capture().is_none());
+        fs::write(&sidecar, expected_sidecar).unwrap();
+        assert!(attachment.prepare(&store, source).is_none());
+        assert!(capture()
+            .unwrap()
+            .prepare(&store, source)
+            .unwrap()
+            .verify(&cancel));
     }
 }
