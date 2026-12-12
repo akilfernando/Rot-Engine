@@ -616,9 +616,10 @@ mod tests {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let visible = |editor: &mut ComponentWorkspace, label: &str| {
-            let output = ctx.run_ui(Default::default(), |ui| {
+            let mut output = ctx.run_ui(Default::default(), |ui| {
                 editor.show_agent_handoff(ui);
             });
+            output.textures_delta.clear();
             output
                 .platform_output
                 .accesskit_update
