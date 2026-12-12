@@ -85,6 +85,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("creation_build_request_inspect", "Read the status of an exact build request by request_id, including the published destination when available."),
     ("play_check_inspect", "Read Play Check results. A scene-load check reports its expected room, actual room and crossing frame."),
     ("play_check_start", "Run a saved scene's Play Check in isolation. Returns operation_id; poll play_check_inspect."),
+    ("play_check_refresh_request", "Ask the creator to refresh a stale single-scene Play Check. Confirm in Rot to keep the same inputs and expectations. Pin session, scene and asset revisions. Poll play_check_inspect with operation_id."),
     ("play_check_cancel", "Cancel a running play check."),
     ("scene_persistence_inspect", "Read the save guards, destination, blockers and last receipt. Inspect here after an unknown save outcome."),
     ("scene_save", "Save the active scene in place with all three guards from scene_persistence_inspect."),
