@@ -142,7 +142,7 @@ mod tests {
             json!({"ok":false,"error":{"code":"stale_session"}}),
             json!({"ok":true,"result":{
                 "status":"awaiting_creator","asset_id":"step-right","source":"Assets/Step Right.vscript",
-                "review":"Show in Assets in Agent or AI Connection"
+                "review":"Choose Show in Assets in Agent."
             }}),
         ] {
             let mut calls = 0;
@@ -241,7 +241,7 @@ mod tests {
                 json!(7),
                 json!({"ok":true,"result":{
                     "status":"awaiting_creator","object_id":"low","path":"Menu / Low",
-                    "review":"Show in Hierarchy in Agent or AI Connection"
+                    "review":"Choose Show in Hierarchy in AI Connection."
                 }}),
             ),
         ] {

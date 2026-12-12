@@ -22,6 +22,12 @@ STOP_PROMPT = "Move Marker three quarters of a unit."
 FINAL_PROMPT = "Move Marker half a unit and show me Game."
 FIRST_REPLY = "Marker moved."
 FINAL_REPLY = "Marker moved again. Here is Game."
+REVEAL_OBJECT_PROMPT = "Offer to show Door in the Hierarchy."
+REVEAL_OBJECT_REPLY = "Door is ready to show in the Hierarchy."
+REVEAL_ASSET_PROMPT = "Offer to show Marker.lua in Assets."
+REVEAL_ASSET_REPLY = "Marker.lua is ready to show in Assets."
+REVEAL_ASSET_SOURCE = "Assets/Marker.lua"
+REVEAL_ASSET_ID = "asset-adca9d5e69b1fdf1e92f735e"
 TALLY_PROMPT = "Show the current Game frame in Tally."
 TALLY_PARTIAL = "Here is a Game frame from the unfinished Tally turn."
 RESUME_PROMPT = "Confirm the scene and remember the previous completed request."
@@ -249,6 +255,38 @@ def inspect_and_move(rot, delta, image_path=None):
             emit("item.started", item={"type": "mcp_tool_call", "server": "rot",
                                        "tool": "viewport_screenshot"})
             image_path.write_bytes(capture_game(client))
+
+
+def request_reveal(rot, request):
+    with panel_client(rot) as client:
+        state = panel_call(client, "scene_inspect")
+        assert state["scene_id"] == "button-counter"
+        guards = {
+            "expected_session_token": state["session_token"], "expected_revision": state["revision"],
+        }
+        if request == REVEAL_OBJECT_PROMPT:
+            assert "door" not in state["selected_object_ids"]
+            name = "scene_object_reveal_request"
+            args = {"object_id": "door", **guards}
+            target = {"object_id": "door", "path": "Door"}
+            action, reply = "Show in Hierarchy", REVEAL_OBJECT_REPLY
+        else:
+            entry = panel_call(client, "rot_tools", {
+                "action": "call", "name": "asset_entry_inspect",
+                "arguments": {"asset_id": REVEAL_ASSET_ID},
+            })
+            asset = entry["asset"]
+            assert (asset["id"], asset["source"]) == (REVEAL_ASSET_ID, REVEAL_ASSET_SOURCE)
+            name = "asset_reveal_request"
+            args = {"asset_id": REVEAL_ASSET_ID, "expected_asset_revision": entry["asset_revision"],
+                    **guards}
+            target = {"asset_id": REVEAL_ASSET_ID, "source": REVEAL_ASSET_SOURCE}
+            action, reply = "Show in Assets", REVEAL_ASSET_REPLY
+        receipt = panel_call(client, "rot_tools", {"action": "call", "name": name, "arguments": args})
+        assert receipt == {"status": "awaiting_creator", "review": f"Choose {action} in Agent.",
+                           "session_token": state["session_token"], "revision": state["revision"],
+                           **target}, receipt
+    return reply
 
 
 def propose_scene(rot):
@@ -674,6 +712,12 @@ def main():
         instructions, context = sys.stdin.buffer.read().decode("utf-8").split("\n", 1)
         context = json.loads(context)
         request = context["request"]
+        if request in (REVEAL_OBJECT_PROMPT, REVEAL_ASSET_PROMPT):
+            stage = "requesting a creator reveal through the stock adapter"
+            reply = request_reveal(rot, request)
+            emit("item.completed", item={"type": "agent_message", "text": reply})
+            emit("turn.completed")
+            return 0
         if request in (CONVERSATION_PROMPT, CONVERSATION_DRAFT):
             stage = "checking the saved conversation and exact scene through stock MCP"
             assert context["scene"] == "counter.scene.json"

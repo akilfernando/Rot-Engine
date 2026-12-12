@@ -144,13 +144,17 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   `source_hash`, and the direct `base_asset_id`. The base is null for a
   regular prefab. The catalog `asset_revision` is shared with the other
   asset reads. Use `source_hash` to compare the saved prefab file.
-- To hand a mesh, texture, sound or script to the creator in the Linux
-  editor, call `asset_reveal_request` through `rot_tools` with the exact
+- To hand a mesh, texture, sound or script to the creator on Linux
+  or Windows, call `asset_reveal_request` through `rot_tools` with the exact
   `asset_id`. Put `session_token`, `revision` and `asset_revision` from that inspection
   in the corresponding `expected_*` fields. The request returns
   `awaiting_creator`. The creator can choose **Show in Assets** or
-  **Dismiss** in the Agent pane or **AI Connection**. **Show in Assets**
-  selects the registered asset in its folder.
+  **Dismiss**. **Show in Assets** selects the registered asset in its folder.
+- To offer **Show in Hierarchy**, call `scene_object_reveal_request` through
+  `rot_tools` with the exact `object_id`, `expected_session_token` and
+  `expected_revision` from `scene_inspect`. Both reveal commands leave
+  selection unchanged until the creator acts. Follow the reply's `review`
+  field. Docked turns point to **Agent**, external apps to **AI Connection**.
 - To find uses of one exact v23 texture, call
   `asset_inspect {"usage_asset_id":"<texture-id>"}` with the ID from the
   catalog or a material slot. The reply lists material IDs and slots, exact

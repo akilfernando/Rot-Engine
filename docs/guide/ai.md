@@ -178,8 +178,8 @@ your current scene.
 ## Take over an asset edit
 
 On Linux and Windows, ask the approved app to show you the asset it
-worked on. Open **AI Connection** to see its project path. On Linux, the
-offer also appears in **Agent**. Choose **Show in Assets** to select the
+worked on. Review the project path in **Agent** for a docked request.
+Open **AI Connection** for an external app. Choose **Show in Assets** to select the
 exact asset in its folder, or **Dismiss** to keep your current selection.
 For a Visual Script, choose **Edit Visual Script…** in the Inspector to
 continue by hand.
@@ -187,8 +187,8 @@ continue by hand.
 ## Take over a scene object edit
 
 On Linux and Windows, ask the approved app to show you the object it
-edited. Open **AI Connection** to see the object's Hierarchy path. On
-Linux, the offer also appears in **Agent**. Choose **Show in Hierarchy**
+edited. Review the object's path in **Agent** for a docked request.
+Open **AI Connection** for an external app. Choose **Show in Hierarchy**
 to select the exact object and inspect it, or **Dismiss** to keep your
 current selection. Use **Edit → Undo** to reverse the scene edit.
 

@@ -14,6 +14,8 @@ static NEXT_OFFER_ID: AtomicU64 = AtomicU64::new(1);
 #[derive(Default)]
 pub(super) struct Handoff {
     pending: Option<Offer>,
+    // Keep the origin through withdrawal so the notice follows the same route.
+    agent_epoch: Option<u64>,
     notice: Option<String>,
     next_trust_check: Option<Instant>,
 }
@@ -86,8 +88,13 @@ impl ComponentWorkspace {
                 return;
             }
         };
-        let review_panel = if cfg!(target_os = "linux") {
-            "Agent or AI Connection"
+        let agent_epoch = offer
+            .app
+            .as_deref()
+            .is_some_and(crate::trust::is_panel_name)
+            .then_some(offer.document_epoch);
+        let review_panel = if agent_epoch.is_some() {
+            "Agent"
         } else {
             "AI Connection"
         };
@@ -107,9 +114,11 @@ impl ComponentWorkspace {
         };
         let response = self.ai_response(token, Ok(result));
         lease.run_immediate(|| {
-            self.handoff.pending = Some(offer);
-            self.handoff.notice = None;
-            self.handoff.next_trust_check = None;
+            self.handoff = Handoff {
+                pending: Some(offer),
+                agent_epoch,
+                ..Default::default()
+            };
             ctx.request_repaint_after(TRUST_CHECK_INTERVAL);
             response
         });
@@ -163,17 +172,15 @@ impl ComponentWorkspace {
             ));
         }
         if self.handoff.pending.is_some() {
-            return Err(if object {
-                refusal(
-                    "object_handoff_busy",
-                    "Finish or dismiss the current handoff in Rot.",
-                )
+            let code = if object {
+                "object_handoff_busy"
             } else {
-                refusal(
-                    "asset_handoff_busy",
-                    "Finish or dismiss the previous asset handoff in Rot.",
-                )
-            });
+                "asset_handoff_busy"
+            };
+            return Err(refusal(
+                code,
+                "Finish or dismiss the current handoff in AI Connection.",
+            ));
         }
         if !self.ai_listening_allowed()
             || self.ai_transition_pending()
@@ -331,6 +338,12 @@ impl ComponentWorkspace {
         }
     }
 
+    pub(super) fn show_agent_handoff(&mut self, ui: &mut egui::Ui) -> bool {
+        self.handoff.agent_epoch == Some(self.document_epoch)
+            && self.ai_listening_allowed()
+            && self.show_handoff(ui)
+    }
+
     pub(in crate::scene_editor) fn show_handoff(&mut self, ui: &mut egui::Ui) -> bool {
         let Some(offer) = &self.handoff.pending else {
             if let Some(notice) = &self.handoff.notice {
@@ -384,9 +397,7 @@ impl ComponentWorkspace {
             })
             .inner;
         if dismiss {
-            self.handoff.pending = None;
-            self.handoff.notice = None;
-            self.handoff.next_trust_check = None;
+            self.handoff = Handoff::default();
         }
         reveal && self.accept_handoff(ui.ctx())
     }
@@ -434,7 +445,7 @@ impl ComponentWorkspace {
                     }
                 }) {
                     Some(true) => {
-                        self.handoff.notice = None;
+                        self.handoff = Handoff::default();
                         if !offer.is_object() {
                             self.show_pane(Pane::Assets, false);
                         }
@@ -596,6 +607,47 @@ mod tests {
             submit_object(&mut editor)["error"]["code"],
             "object_not_found"
         );
+    }
+
+    #[test]
+    fn only_docked_offers_and_notices_appear_in_the_originating_agent_document() {
+        let root = tempfile::tempdir().unwrap();
+        let mut editor = workspace(root.path());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let visible = |editor: &mut ComponentWorkspace, label: &str| {
+            let mut output = ctx.run_ui(Default::default(), |ui| {
+                editor.show_agent_handoff(ui);
+            });
+            output.textures_delta.clear();
+            output
+                .platform_output
+                .accesskit_update
+                .unwrap()
+                .nodes
+                .iter()
+                .any(|(_, node)| node.label() == Some(label) || node.value() == Some(label))
+        };
+        for (app, docked, panel) in [
+            ("codex", false, "AI Connection"),
+            ("rot-panel-codex-000000000000000000000001", true, "Agent"),
+        ] {
+            let (reply, _) = submit(&mut editor, app, "target");
+            assert_eq!(
+                reply["result"]["review"],
+                format!("Choose Show in Assets in {panel}.")
+            );
+            assert_eq!(
+                visible(&mut editor, Text::AiShowAssetInAssets.plain()),
+                docked
+            );
+            editor.clear_handoff(Some(app));
+            let reason = Text::AiAssetHandoffWithdrawn.plain();
+            assert_eq!(editor.handoff.notice.as_deref(), Some(reason));
+            assert_eq!(visible(&mut editor, reason), docked);
+            editor.document_epoch += 1;
+            assert!(!visible(&mut editor, reason));
+        }
     }
 
     #[test]
