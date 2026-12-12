@@ -347,7 +347,8 @@ single-scene check with `play_check_refresh_request`. Review the named
 check in **AI Connection** and choose **Confirm Play Check Refresh**.
 Rot records the current saved identity and keeps the recorded inputs
 and expectations. The app can inspect the request by operation ID,
-then run the refreshed check.
+then run the refreshed check. The request stays available when the app
+finishes its turn. Disconnecting the app withdraws the pending review.
 
 To refresh a check by hand after applying a repair, open
 **Window → Play Checks… → Edit Check**. If the saved check is out of date, choose **Reopen Check**,

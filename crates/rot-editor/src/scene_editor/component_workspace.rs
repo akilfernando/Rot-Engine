@@ -1374,7 +1374,7 @@ impl ComponentWorkspace {
     ) -> Result<
         (
             super::agent_panel::SavedSceneKey,
-            Option<super::project_startup::ConversationScenePin>,
+            Option<super::project_startup::SavedSceneReadPin>,
         ),
         String,
     > {
@@ -1384,12 +1384,16 @@ impl ComponentWorkspace {
             .then(|| self.session.saved_pin())
             .flatten()
             .ok_or(save_scene)?;
-        let pin = if matches!(action, super::agent_panel::ConversationAction::Save) {
-            let project = self.startup_project.as_ref().map_err(|_| save_scene)?;
-            Some(project.verify_conversation_scene(&saved)?)
-        } else {
-            None
-        };
+        let pin =
+            if matches!(action, super::agent_panel::ConversationAction::Save) {
+                let project = self.startup_project.as_ref().map_err(|_| save_scene)?;
+                Some(project.verify_saved_scene_for_read(
+                    &saved,
+                    Text::AgentConversationSceneChanged.plain(),
+                )?)
+            } else {
+                None
+            };
         let key = super::agent_panel::SavedSceneKey::from_pin(&saved).ok_or(save_scene)?;
         Ok((key, pin))
     }

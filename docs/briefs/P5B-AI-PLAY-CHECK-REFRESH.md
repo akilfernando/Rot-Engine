@@ -15,7 +15,8 @@ can then run the same check and report its result.
   check. The save worker recomputes dependencies and compares the old
   sidecar before publishing the proposed case.
 - AI Connection already reviews exact scene and Build requests from an
-  approved app and retires them when the requester disconnects.
+  approved app. A creator can review after the app finishes its turn.
+  Explicit project disconnect or revoked access withdraws the request.
 - Start with the current saved single-scene check. Room-load checks
   have separate route and destination pins.
 
@@ -39,7 +40,8 @@ can then run the same check and report its result.
    same input frames and expectations, a fresh receipt for the new
    scene, and unchanged authored scene bytes during the refresh.
    Check that an edited sidecar, a changed scene or assets, a dirty
-   draft, and a requester disconnect prevent stale approval.
+   draft, and explicit project disconnect prevent stale approval.
+   Verify that an ordinary end of the app turn keeps the review visible.
 
 ## Done when
 
