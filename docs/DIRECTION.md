@@ -446,6 +446,17 @@ and left the review available after finishing its turn.
 [Reviewed Play Check refresh](https://github.com/akilfernando/Rot-Engine/pull/209) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48910241740/artifacts/16589254094)
 
+The adapter offers project discovery to external connections that can
+choose an editor. Both bound modes advertise 31 tools in 14,379 bytes.
+External discovery still measures 34 tools in 14,932 bytes including
+the newline. Signed-in docked Codex used the same Rot Yard prompt for
+both trials. It made one external project lookup in 12 calls on the
+earlier build and went to the bound document in 10 calls on the
+revised build. The creator confirmed the refresh after the turn, and
+Sliding Gate Travel passed. Both hosted checks passed.
+[Bound session discovery](https://github.com/akilfernando/Rot-Engine/pull/210) ·
+[Hosted CI](https://github.com/akilfernando/Rot-Engine/actions/runs/48922678441)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
