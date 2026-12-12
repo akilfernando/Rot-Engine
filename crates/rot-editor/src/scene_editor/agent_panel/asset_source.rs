@@ -1,8 +1,9 @@
 //! Windows attachment identity and preflight for project sources and sidecars.
 use crate::platform::file_identity::{pin_regular, Stamp};
 use rot_assets::{
-    verify_project_material_sidecar, verify_project_prefab_sidecar, AssetInfo, AssetStore,
-    MaterialFile, PrefabFile, MAX_PROJECT_SIDECAR_BYTES,
+    verify_project_animation_clip_sidecar, verify_project_material_sidecar,
+    verify_project_prefab_sidecar, AnimationClipFile, AssetInfo, AssetStore, MaterialFile,
+    PrefabFile, MAX_PROJECT_SIDECAR_BYTES,
 };
 use rot_support::platform::PinnedDirectory;
 use sha2::{Digest, Sha256};
@@ -15,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub(super) enum Registration<'a> {
     Imported(&'a AssetInfo),
     Prefab(&'a PrefabFile),
+    AnimationClip(&'a AnimationClipFile),
     Material {
         file: &'a MaterialFile,
         resolved_hash: &'a str,
@@ -25,6 +27,10 @@ pub(super) enum Registration<'a> {
 enum AcceptedRegistration {
     Imported(AssetInfo),
     Prefab {
+        id: String,
+        source_hash: String,
+    },
+    AnimationClip {
         id: String,
         source_hash: String,
     },
@@ -59,6 +65,13 @@ impl AcceptedSource {
             }
             Registration::Prefab(file) => (
                 AcceptedRegistration::Prefab {
+                    id: file.id.clone(),
+                    source_hash: file.hash.clone(),
+                },
+                file.bytes.len(),
+            ),
+            Registration::AnimationClip(file) => (
+                AcceptedRegistration::AnimationClip {
                     id: file.id.clone(),
                     source_hash: file.hash.clone(),
                 },
@@ -100,6 +113,10 @@ impl AcceptedSource {
                 id == &file.id && source_hash == &file.hash
             }
             (
+                AcceptedRegistration::AnimationClip { id, source_hash },
+                Registration::AnimationClip(file),
+            ) => id == &file.id && source_hash == &file.hash,
+            (
                 AcceptedRegistration::Material {
                     id,
                     source_hash,
@@ -134,6 +151,7 @@ impl AcceptedSource {
         let expected_hash = match &self.registration {
             AcceptedRegistration::Imported(info) => info.hash.clone()?,
             AcceptedRegistration::Prefab { source_hash, .. }
+            | AcceptedRegistration::AnimationClip { source_hash, .. }
             | AcceptedRegistration::Material { source_hash, .. } => source_hash.clone(),
         };
         Some(SourceVerification {
@@ -149,6 +167,7 @@ impl AcceptedRegistration {
         match self {
             Self::Imported(info) => store.verify_ready_import_sidecar(&info.id, bytes).ok(),
             Self::Prefab { id, .. } => verify_project_prefab_sidecar(id, bytes).ok(),
+            Self::AnimationClip { id, .. } => verify_project_animation_clip_sidecar(id, bytes).ok(),
             Self::Material { id, .. } => verify_project_material_sidecar(id, bytes).ok(),
         }
     }
@@ -384,5 +403,50 @@ mod tests {
             .prepare(&store, source)
             .unwrap()
             .verify(&cancel));
+    }
+
+    #[test]
+    fn animation_clip_attachment_rejects_pre_watcher_source_and_sidecar_changes() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        fs::create_dir(root.join("Assets")).unwrap();
+        let store = AssetStore::open(root).unwrap();
+        let source = "Assets/Open.anim.json";
+        let path = root.join(source);
+        let sidecar = root.join("Assets/Open.anim.json.rotmeta");
+        let original = br#"{"duration":1}"#;
+        rot_assets::publish_project_animation_clip(root, source, "open", None, Some(original))
+            .unwrap();
+        let (clips, issues) = store.read_project_animation_clips();
+        assert!(issues.is_empty(), "{issues:?}");
+        let capture =
+            || AcceptedSource::capture(&store, source, Registration::AnimationClip(&clips[0]));
+        let verify = |attachment: &AcceptedSource| {
+            attachment
+                .prepare(&store, source)
+                .is_some_and(|source| source.verify(&AtomicBool::new(false)))
+        };
+        let attachment = capture().unwrap();
+        assert!(verify(&attachment));
+
+        fs::write(&path, br#"{"duration":2}"#).unwrap();
+        assert!(!verify(&attachment));
+        // The worker also compares the hash if a draft is attached after the
+        // edit but before the watcher adopts the replacement.
+        let check = capture().unwrap().prepare(&store, source).unwrap();
+        assert!(!check.verify(&AtomicBool::new(false)));
+        drop(check);
+        fs::rename(&path, root.join("old-clip")).unwrap();
+        assert!(capture().is_none());
+        fs::write(&path, original).unwrap();
+        assert!(attachment.prepare(&store, source).is_none());
+
+        let attachment = capture().unwrap();
+        fs::rename(&sidecar, root.join("old-sidecar")).unwrap();
+        assert!(attachment.prepare(&store, source).is_none());
+        assert!(capture().is_none());
+        fs::write(&sidecar, br#"{"id":"spin"}"#).unwrap();
+        assert!(attachment.prepare(&store, source).is_none());
+        assert!(capture().is_none());
     }
 }

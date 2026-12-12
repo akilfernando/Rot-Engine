@@ -166,6 +166,14 @@ fn clip_metadata<'a>(entries: &'a [Metadata], kind: &Kind) -> Result<&'a Metadat
     }
 }
 
+/// Validate an Animation Clip sidecar read from an already opened file.
+pub fn verify_project_animation_clip_sidecar(id: &str, bytes: &[u8]) -> Result<(), AssetError> {
+    if clip_metadata(&parse_metadata(bytes)?, &CLIP)?.id != id {
+        return Err(error("The Animation Clip sidecar ID has changed."));
+    }
+    Ok(())
+}
+
 fn validate_source_path(source: &str, kind: &Kind) -> Result<(), AssetError> {
     if !source.starts_with("Assets/")
         || !source.ends_with(kind.extension)
@@ -266,6 +274,18 @@ fn publish_motion_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn animation_clip_attachment_sidecar_requires_one_matching_clip_id() {
+        verify_project_animation_clip_sidecar("open", br#"{"id":"open"}"#).unwrap();
+        for bytes in [
+            br#"{"id":"spin"}"#.as_slice(),
+            br#"{"id":"open","texture_max_size":512}"#,
+            br#"{"imports":[{"id":"open"},{"id":"spin"}]}"#,
+        ] {
+            assert!(verify_project_animation_clip_sidecar("open", bytes).is_err());
+        }
+    }
 
     #[test]
     fn clip_files_get_a_stable_sidecar_id_and_publish_with_a_guard() {

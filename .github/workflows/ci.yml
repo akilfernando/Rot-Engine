@@ -149,6 +149,7 @@ jobs:
           cargo test -p rot-editor --locked imported_attachment
           cargo test -p rot-editor --locked material_attachment
           cargo test -p rot-editor --locked prefab_attachment
+          cargo test -p rot-editor --locked animation_clip_attachment
           cargo test -p rot-support --locked platform::open_files::tests
           cargo test -p rot-editor --locked project_assets::script_starter::tests
 
@@ -441,6 +442,26 @@ jobs:
             ${{ runner.temp }}/rot-agent-prefab-asset/Editor/prefab-asset-*.png
             ${{ runner.temp }}/rot-agent-prefab-asset/Editor/failure.png
             ${{ runner.temp }}/rot-agent-prefab-asset/Editor/failure-labels.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Attach a registered Animation Clip to Agent on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-animation-clip" --agent-animation-clip
+          exit $LASTEXITCODE
+
+      - name: Capture Windows Agent Animation Clip attachment
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-animation-clip
+          path: |
+            ${{ runner.temp }}/rot-agent-animation-clip/animation-clip-attachment-evidence.json
+            ${{ runner.temp }}/rot-agent-animation-clip/Editor/animation-clip-*.png
+            ${{ runner.temp }}/rot-agent-animation-clip/Editor/failure.png
+            ${{ runner.temp }}/rot-agent-animation-clip/Editor/failure-labels.json
           if-no-files-found: ignore
           retention-days: 3
 

@@ -49,6 +49,8 @@ MATERIAL_PROMPT = "What are the registered source and roughness of this attached
 MATERIAL_REPLY = "The attached material matches its registered source and roughness."
 PREFAB_ASSET_PROMPT = "Which registered prefab is attached, and which prefab is its direct base?"
 PREFAB_ASSET_REPLY = "Blue Stall is a registered variant of Market Stall."
+ANIMATION_CLIP_PROMPT = "When does the opened event fire in the attached Animation Clip?"
+ANIMATION_CLIP_REPLY = "The opened event in Open fires at 1 second."
 CONVERSATION_PROMPT = "Check which saved scene is open."
 CONVERSATION_REPLY = "Counter is open and ready."
 CONVERSATION_DRAFT = "Check Counter again and recall what we confirmed."
@@ -536,6 +538,32 @@ def inspect_prefab_attachment(rot, directory, instructions, context):
     }), encoding="utf-8")
 
 
+def inspect_animation_clip_attachment(rot, directory, instructions, context):
+    expected = json.loads((directory / "expected-animation-clip.json").read_text(encoding="utf-8"))
+    assert "Read the exact Animation Clip with project_animation_clip_inspect through rot_tools." in instructions
+    assert "Set clip_id to the attached ID." in instructions
+    assert context["scene"] == "clips.scene.json" and context["recent"] == []
+    attached = context["asset"]
+    assert attached == {"id": expected["clip_id"], "name": Path(expected["path"]).name,
+                        "kind": "animation_clip"}
+    lookup = {"clip_id": attached["id"]}
+    with panel_client(rot) as client:
+        before = panel_call(client, "scene_inspect")
+        assert before["document"] == {"kind": "scene", "scene_id": "animation-clips"} and not before["dirty"]
+        result = panel_call(client, "rot_tools", {
+            "action": "call", "name": "project_animation_clip_inspect", "arguments": lookup,
+        })
+        actual = {field: result[field] for field in ("clip_id", "path", "digest", "clip")}
+        assert actual == expected, actual
+        assert actual["clip"]["events"] == [{"name": "opened", "time": 1.0}]
+        after = panel_call(client, "scene_inspect")
+        assert not after["dirty"] and result["guards"]["revision"] == before["revision"] == after["revision"]
+    (directory / "animation-clip-readback.json").write_text(json.dumps({
+        "attachment": attached, "lookup": lookup, "clip_entry": actual,
+        "scene_revision_before": before["revision"], "scene_revision_after": after["revision"],
+    }), encoding="utf-8")
+
+
 def exercise_prefab_turn(rot, directory, context):
     request = context["request"]
     if request in (PREFAB_SCENE_PROMPT, PREFAB_PENDING_PROMPT):
@@ -630,6 +658,12 @@ def main():
             stage = "reading the attached prefab and its direct base through the stock adapter"
             inspect_prefab_attachment(rot, directory, instructions, context)
             emit("item.completed", item={"type": "agent_message", "text": PREFAB_ASSET_REPLY})
+            emit("turn.completed")
+            return 0
+        if request == ANIMATION_CLIP_PROMPT:
+            stage = "reading the attached Animation Clip keys and event through the stock adapter"
+            inspect_animation_clip_attachment(rot, directory, instructions, context)
+            emit("item.completed", item={"type": "agent_message", "text": ANIMATION_CLIP_REPLY})
             emit("turn.completed")
             return 0
         starter = next((candidate for candidate in (LUA_STARTER, VISUAL_STARTER)

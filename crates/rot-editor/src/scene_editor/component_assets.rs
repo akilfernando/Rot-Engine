@@ -14,8 +14,8 @@ use crate::ui_kit::tokens::{SPACE_L, SPACE_XS};
 use crate::{editor_theme, strings::Text};
 use eframe::egui;
 use rot_assets::{
-    AssetKind, AssetStateIdentity, AssetStatus, AssetStore, MaterialFile, MeshNormalPolicy,
-    ModelInfo, ModelNode, PrefabFile, ProjectFileIssue, TextureRole,
+    AnimationClipFile, AssetKind, AssetStateIdentity, AssetStatus, AssetStore, MaterialFile,
+    MeshNormalPolicy, ModelInfo, ModelNode, PrefabFile, ProjectFileIssue, TextureRole,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
@@ -222,13 +222,19 @@ impl AssetRow {
             return Some(AssetAttachmentCategory::Material);
         }
         let prefab = self.registered && self.kind == "Prefab";
+        let animation_clip = self.registered
+            && self.kind == ANIMATION_CLIP_KIND
+            && self.status == AssetStatus::Ready
+            && self.source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION);
         #[cfg(windows)]
         return if self.status != AssetStatus::Ready {
             None
         } else if self.store_entry {
             Some(AssetAttachmentCategory::Imported)
+        } else if prefab {
+            Some(AssetAttachmentCategory::Prefab)
         } else {
-            prefab.then_some(AssetAttachmentCategory::Prefab)
+            animation_clip.then_some(AssetAttachmentCategory::AnimationClip)
         };
         #[cfg(target_os = "linux")]
         if self.store_entry {
@@ -237,13 +243,8 @@ impl AssetRow {
             Some(AssetAttachmentCategory::Model)
         } else if prefab {
             Some(AssetAttachmentCategory::Prefab)
-        } else if self.registered
-            && self.kind == ANIMATION_CLIP_KIND
-            && self.status == AssetStatus::Ready
-        {
-            Some(AssetAttachmentCategory::AnimationClip)
         } else {
-            None
+            animation_clip.then_some(AssetAttachmentCategory::AnimationClip)
         }
     }
 
@@ -467,7 +468,7 @@ impl Default for Browser {
 
 impl Browser {
     /// Take the clip files of the next refresh.
-    pub(super) fn set_clips(&mut self, clips: &[rot_assets::AnimationClipFile]) {
+    pub(super) fn set_clips(&mut self, clips: &[AnimationClipFile]) {
         self.clips = clips
             .iter()
             .map(|clip| (clip.id.clone(), clip.source.clone()))
@@ -1837,6 +1838,7 @@ impl Browser {
         assets: Option<&'a AssetStore>,
         prefabs: &'a BTreeMap<String, PrefabFile>,
         materials: MaterialAttachmentCatalog<'a>,
+        clips: &'a BTreeMap<String, AnimationClipFile>,
         id: &str,
         category: AssetAttachmentCategory,
     ) -> Option<AssetReference<'a>> {
@@ -1853,6 +1855,9 @@ impl Browser {
             }
             AssetAttachmentCategory::Material => {
                 AssetReference::find_material(assets?, materials, id, &row.source)
+            }
+            AssetAttachmentCategory::AnimationClip => {
+                AssetReference::find_animation_clip(assets?, clips, id, &row.source)
             }
         }
     }
@@ -2438,6 +2443,7 @@ impl ComponentWorkspace {
                 files: &self.material_files,
                 resolved: &self.material_resolved,
             },
+            &self.animation_clip_files,
             id,
             category,
         );
@@ -3796,6 +3802,7 @@ mod tests {
         let files = BTreeMap::new();
         let resolved = BTreeMap::new();
         let prefabs = BTreeMap::new();
+        let clips = BTreeMap::new();
         let is_available = |browser: &Browser, store: &AssetStore| {
             browser
                 .agent_asset_reference(
@@ -3805,6 +3812,7 @@ mod tests {
                         files: &files,
                         resolved: &resolved,
                     },
+                    &clips,
                     &id,
                     AssetAttachmentCategory::Imported,
                 )
@@ -4022,6 +4030,122 @@ mod tests {
             &[duplicate],
         );
         assert!(editor.agent_attachment_reference(&attached.key).is_none());
+        assert_eq!(editor.session.scene(), &scene);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn animation_clip_attachment_uses_exact_ready_row_and_live_catalog() {
+        use crate::workspace::Action;
+
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        fs::create_dir(root.join("Assets")).unwrap();
+        let store = AssetStore::open(root).unwrap();
+        let open = "clip-open";
+        let spin = "clip-spin";
+        let invalid = "Assets/Invalid.anim.json";
+        for (id, source, bytes) in [
+            (
+                open,
+                "Assets/Open.anim.json",
+                include_bytes!(
+                    "../../../../examples/content/animation-clips/Assets/Open.anim.json"
+                )
+                .as_slice(),
+            ),
+            (
+                spin,
+                "Assets/Spin.anim.json",
+                include_bytes!(
+                    "../../../../examples/content/animation-clips/Assets/Spin.anim.json"
+                )
+                .as_slice(),
+            ),
+            ("clip-invalid", invalid, b"invalid".as_slice()),
+        ] {
+            rot_assets::publish_project_animation_clip(root, source, id, None, Some(bytes))
+                .unwrap();
+        }
+        let timeline = "timeline-gate";
+        let timeline_source = "Assets/Gate.timeline.json";
+        rot_assets::publish_project_timeline_file(
+            root,
+            timeline_source,
+            timeline,
+            None,
+            Some(include_bytes!(
+                "../../../../examples/content/timeline-files/Assets/Gate.timeline.json"
+            )),
+        )
+        .unwrap();
+        let (mut clips, mut issues) = store.read_project_animation_clips();
+        let (timelines, timeline_issues) = store.read_project_timeline_files();
+        clips.extend(timelines);
+        issues.extend(timeline_issues);
+        let path = root.join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.adopt_animation_clips(&mut clips, &mut issues);
+        editor.asset_browser.set_clips(&clips);
+        editor
+            .asset_browser
+            .refresh(&store, Vec::new(), &issues, &[], &[]);
+        editor.assets = Some(store);
+
+        let category = AssetAttachmentCategory::AnimationClip;
+        editor.asset_browser.selected = Some(spin.into());
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent(
+            AssetAttachmentKey::asset(open.into(), category),
+        ));
+        editor.asset_context_frame(&egui::Context::default(), false);
+        let attachment = editor.agent_panel.attached_asset().unwrap().clone();
+        assert_eq!(attachment.key.id, open);
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some(spin));
+        assert!(attachment.matches(editor.agent_attachment_reference(&attachment.key).unwrap()));
+        assert!(editor.prepare_agent_asset_source(&attachment).is_some());
+        assert!(editor
+            .agent_asset_reference(open, AssetAttachmentCategory::Imported)
+            .is_none());
+
+        assert!(editor.can_attach_selected_asset_to_agent());
+        editor.command(Action::AttachAssetToAgent);
+        assert_eq!(editor.agent_panel.attached_asset_key().unwrap().id, spin);
+        for id in [timeline, invalid] {
+            editor.asset_browser.selected = Some(id.into());
+            assert!(!editor.can_attach_selected_asset_to_agent());
+            assert!(editor.agent_asset_reference(id, category).is_none());
+        }
+
+        let accepted = editor.animation_clip_files.remove(open).unwrap();
+        assert!(editor.agent_attachment_reference(&attachment.key).is_none());
+        let mut changed = accepted.clone();
+        changed.source = "Assets/Moved/Open.anim.json".into();
+        editor.animation_clip_files.insert(open.into(), changed);
+        assert!(editor.agent_attachment_reference(&attachment.key).is_none());
+        let mut changed = accepted.clone();
+        changed.hash = "replacement".into();
+        editor.animation_clip_files.insert(open.into(), changed);
+        assert!(!attachment.matches(editor.agent_attachment_reference(&attachment.key).unwrap()));
+        editor.animation_clip_files.insert(open.into(), accepted);
+
+        clips
+            .iter_mut()
+            .find(|file| file.id == timeline)
+            .unwrap()
+            .id = open.into();
+        editor.asset_browser.set_clips(&clips);
+        editor.asset_browser.refresh(
+            editor.assets.as_ref().unwrap(),
+            Vec::new(),
+            &issues,
+            &[],
+            &[],
+        );
+        assert!(editor.asset_browser.ambiguous_agent_assets.contains(open));
+        assert!(editor.agent_attachment_reference(&attachment.key).is_none());
         assert_eq!(editor.session.scene(), &scene);
     }
 

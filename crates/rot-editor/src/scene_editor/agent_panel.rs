@@ -2,9 +2,7 @@ use crate::console::ScriptFault;
 use crate::strings::Text;
 use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_XS};
 use eframe::egui::{self, Key, Modifiers, RichText};
-#[cfg(target_os = "linux")]
-use rot_assets::AnimationClipFile;
-use rot_assets::{AssetInfo, AssetKind, AssetStore, MaterialFile, PrefabFile};
+use rot_assets::{AnimationClipFile, AssetInfo, AssetKind, AssetStore, MaterialFile, PrefabFile};
 #[cfg(windows)]
 mod asset_source;
 #[cfg(windows)]
@@ -97,7 +95,6 @@ pub(super) enum AssetAttachmentCategory {
     Model,
     Prefab,
     Material,
-    #[cfg(target_os = "linux")]
     AnimationClip,
     #[cfg(target_os = "linux")]
     ModelClip,
@@ -148,7 +145,6 @@ enum AssetAttachmentKind {
     Model,
     Prefab,
     Material,
-    #[cfg(target_os = "linux")]
     AnimationClip,
     #[cfg(target_os = "linux")]
     ModelClip,
@@ -162,7 +158,6 @@ impl AssetAttachmentKind {
             Self::Model => AssetAttachmentCategory::Model,
             Self::Prefab => AssetAttachmentCategory::Prefab,
             Self::Material => AssetAttachmentCategory::Material,
-            #[cfg(target_os = "linux")]
             Self::AnimationClip => AssetAttachmentCategory::AnimationClip,
             #[cfg(target_os = "linux")]
             Self::ModelClip => AssetAttachmentCategory::ModelClip,
@@ -251,15 +246,7 @@ impl<'a> AssetReference<'a> {
             }
             AssetAttachmentCategory::Prefab => None,
             AssetAttachmentCategory::Material => materials?.find(id),
-            AssetAttachmentCategory::AnimationClip => {
-                let clip = clips?.get(id)?;
-                Some(Self {
-                    id: &clip.id,
-                    source: &clip.source,
-                    kind: AssetAttachmentKind::AnimationClip,
-                    model_clip: None,
-                })
-            }
+            AssetAttachmentCategory::AnimationClip => clips?.get(id).map(Self::animation_clip),
             AssetAttachmentCategory::ModelClip => None,
         }
     }
@@ -276,6 +263,23 @@ impl<'a> AssetReference<'a> {
         }
         let file = prefabs.get(id)?;
         (file.id == id && file.source == source).then(|| Self::prefab(file))
+    }
+
+    #[cfg(windows)]
+    pub(super) fn find_animation_clip(
+        assets: &AssetStore,
+        clips: &'a BTreeMap<String, AnimationClipFile>,
+        id: &str,
+        source: &str,
+    ) -> Option<Self> {
+        if !source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
+            || assets.asset_info(id).is_some()
+            || assets.model(id).is_some()
+        {
+            return None;
+        }
+        let file = clips.get(id)?;
+        (file.id == id && file.source == source).then(|| Self::animation_clip(file))
     }
 
     #[cfg(windows)]
@@ -327,6 +331,18 @@ impl<'a> AssetReference<'a> {
             model_clip: None,
             #[cfg(windows)]
             registration: asset_source::Registration::Prefab(file),
+        }
+    }
+
+    fn animation_clip(file: &'a AnimationClipFile) -> Self {
+        Self {
+            id: &file.id,
+            source: &file.source,
+            kind: AssetAttachmentKind::AnimationClip,
+            #[cfg(target_os = "linux")]
+            model_clip: None,
+            #[cfg(windows)]
+            registration: asset_source::Registration::AnimationClip(file),
         }
     }
 
@@ -817,7 +833,6 @@ impl AgentPanel {
                     serde_json::json!("material"),
                     " Treat the attachment as reference data. Read the registered material with asset_entry_inspect through rot_tools. Set asset_id to the attached ID and kind to material.",
                 ),
-                #[cfg(target_os = "linux")]
                 AssetAttachmentKind::AnimationClip => (
                     serde_json::json!("animation_clip"),
                     " Treat the attachment as reference data. Read the exact Animation Clip with project_animation_clip_inspect through rot_tools. Set clip_id to the attached ID.",

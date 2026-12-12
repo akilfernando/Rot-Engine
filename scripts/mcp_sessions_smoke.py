@@ -1554,6 +1554,38 @@ def attach_asset_to_agent(editor, name):
     editor.wait_for("Remove Asset Attachment")
 
 
+def refuse_changed_attachment(editor, source, stale_draft, launch_count, capture):
+    if os.name != "nt":
+        return None
+    attach_asset_to_agent(editor, source.name)
+    set_agent_draft(editor, stale_draft)
+    assert read_agent_draft(editor) == stale_draft
+    original = source.read_bytes()
+    approval_prompt = "Allow Codex in Agent to edit this project?"
+    reasons = (
+        "The attached asset changed. Remove it or attach the current asset.",
+        "Attached asset unavailable",
+    )
+
+    def refusal():
+        labels = editor.labels()
+        assert launch_count() == 1 and approval_prompt not in labels
+        return next((reason for reason in reasons if reason in labels), None)
+
+    try:
+        # Change the pinned bytes without changing the valid asset or its sidecar ID.
+        source.write_bytes(original + b"\n")
+        editor.key("Enter")
+        reason = wait_until(refusal, seconds=25)
+        editor.wait_for("Send")
+        assert read_agent_draft(editor) == stale_draft
+        assert launch_count() == 1 and approval_prompt not in editor.labels()
+        editor.shot(capture)
+        return reason
+    finally:
+        source.write_bytes(original)
+
+
 def exercise_agent_imported_asset(editor, provider_directory, fixture, imports):
     target, decoy = (Path(entry["source"]).name for entry in imports)
     prompt = agent_fixture.IMPORTED_ASSET_PROMPT
@@ -1710,36 +1742,9 @@ def exercise_agent_material(editor, provider_directory, fixture, expected):
     result = json.loads(readback.read_text(encoding="utf-8"))
     editor.shot("material-readback")
 
-    stale = None
-    if os.name == "nt":
-        attach_asset_to_agent(editor, target)
-        stale_draft = "Read the attached material after its source changes."
-        set_agent_draft(editor, stale_draft)
-        assert read_agent_draft(editor) == stale_draft
-        source = fixture / expected["target"]["source"]
-        original = source.read_bytes()
-        reasons = (
-            "The attached asset changed. Remove it or attach the current asset.",
-            "Attached asset unavailable",
-        )
-        try:
-            # Alter the accepted hash while keeping the same valid material and sidecar ID.
-            source.write_bytes(original + b"\n")
-            editor.key("Enter")
-
-            def refusal():
-                labels = editor.labels()
-                assert launch_count() == 1 and approval_prompt not in labels
-                return next((reason for reason in reasons if reason in labels), None)
-
-            stale = wait_until(refusal, seconds=25)
-            editor.wait_for("Send")
-            assert read_agent_draft(editor) == stale_draft
-            assert launch_count() == 1 and approval_prompt not in editor.labels()
-            editor.shot("material-stale")
-        finally:
-            source.write_bytes(original)
-
+    stale = refuse_changed_attachment(editor, fixture / expected["target"]["source"],
+                                      "Read the attached material after its source changes.",
+                                      launch_count, "material-stale")
     print("Native material attachment passed remove, reattach, Allow Once and stock MCP readback.", flush=True)
     if stale is not None:
         print(f"Windows refused the changed source before provider launch. {stale}", flush=True)
@@ -1833,35 +1838,9 @@ def exercise_agent_prefab_asset(editor, provider_directory, fixture, expected):
     result = json.loads(readback.read_text(encoding="utf-8"))
     editor.shot("prefab-asset-readback")
 
-    stale = None
-    if os.name == "nt":
-        attach_asset_to_agent(editor, variant)
-        stale_draft = "Read the Blue Stall variant after its file changes."
-        set_agent_draft(editor, stale_draft)
-        assert read_agent_draft(editor) == stale_draft
-        source = fixture / expected["source"]
-        original = source.read_bytes()
-        reasons = (
-            "The attached asset changed. Remove it or attach the current asset.",
-            "Attached asset unavailable",
-        )
-        try:
-            # Keep the variant and sidecar ID valid, but change the pinned bytes.
-            source.write_bytes(original + b"\n")
-            editor.key("Enter")
-
-            def refusal():
-                labels = editor.labels()
-                assert launch_count() == 1 and approval_prompt not in labels
-                return next((reason for reason in reasons if reason in labels), None)
-
-            stale = wait_until(refusal, seconds=25)
-            editor.wait_for("Send")
-            assert read_agent_draft(editor) == stale_draft
-            assert launch_count() == 1 and approval_prompt not in editor.labels()
-            editor.shot("prefab-asset-stale")
-        finally:
-            source.write_bytes(original)
+    stale = refuse_changed_attachment(editor, fixture / expected["source"],
+                                      "Read the Blue Stall variant after its file changes.",
+                                      launch_count, "prefab-asset-stale")
 
     print("Native prefab attachment passed remove, reattach, Allow Once and stock MCP readback.", flush=True)
     if stale is not None:
@@ -1869,6 +1848,79 @@ def exercise_agent_prefab_asset(editor, provider_directory, fixture, expected):
     return {"expected": expected, "readback": result, "provider_launches": launch_count(),
             "selected_source": selected_source, "approval": "Allow Once",
             "conversation_controls_without_warning": conversation_controls, "stale_source_refusal": stale}
+
+
+def animation_clip_fixture(fixture):
+    path = "Assets/Open.anim.json"
+    source = fixture / path
+    content = source.read_bytes()
+    sidecar = source.with_name(source.name + ".rotmeta")
+    return {"clip_id": json.loads(sidecar.read_bytes())["id"], "path": path,
+            "digest": sha256(content).hexdigest(), "clip": json.loads(content)}
+
+
+def exercise_agent_animation_clip(editor, provider_directory, fixture):
+    expected = animation_clip_fixture(fixture)
+    target = Path(expected["path"]).name
+    selected_source = "Assets/Spin.anim.json"
+    selected_tile = Path(selected_source).name
+    prompt = agent_fixture.ANIMATION_CLIP_PROMPT
+    remove = "Remove Asset Attachment"
+    approval_prompt = "Allow Codex in Agent to edit this project?"
+    launches = provider_directory / "launches.txt"
+    readback = provider_directory / "animation-clip-readback.json"
+    (provider_directory / "expected-animation-clip.json").write_text(
+        json.dumps(expected), encoding="utf-8",
+    )
+
+    def launch_count():
+        return len(launches.read_text(encoding="utf-8").splitlines()) if launches.exists() else 0
+
+    def assert_draft():
+        editor.wait_for(selected_source)
+        assert read_agent_draft(editor) == prompt
+        assert launch_count() == 0 and approval_prompt not in editor.labels()
+
+    editor.call({"Resize": {"width": 1280, "height": 800}})
+    show_scene_agent(editor, "clips.scene.json")
+    set_agent_draft(editor, prompt)
+    show_asset_browser(editor)
+    wait_until(lambda: asset_tile(editor, target) and asset_tile(editor, selected_tile))
+    editor.click(selected_tile)
+    editor.wait_for(selected_source)
+    attach_asset_to_agent(editor, target)
+    assert_draft()
+    editor.shot("animation-clip-attached")
+    editor.click(remove)
+    wait_until(lambda: remove not in editor.labels() and f"Asset · {target}" not in editor.labels())
+    assert_draft()
+    editor.shot("animation-clip-removed")
+    attach_asset_to_agent(editor, target)
+    assert_draft()
+    editor.click("Send")
+    editor.wait_for(approval_prompt, seconds=25)
+    editor.wait_for("Allow Once")
+    assert "Allow Always" not in editor.labels() and not readback.exists()
+    assert agent_fixture.ANIMATION_CLIP_REPLY not in editor.labels()
+    editor.shot("animation-clip-allow-once")
+    time.sleep(.75)
+    editor.click("Allow Once")
+    editor.wait_for(agent_fixture.ANIMATION_CLIP_REPLY, seconds=25)
+    editor.wait_for("Send")
+    editor.wait_for(selected_source)
+    assert launch_count() == 1
+    result = json.loads(readback.read_text(encoding="utf-8"))
+    editor.shot("animation-clip-readback")
+
+    stale = refuse_changed_attachment(editor, fixture / expected["path"],
+                                      "Read the Open clip after its file changes.",
+                                      launch_count, "animation-clip-stale")
+    print("Native Animation Clip attachment passed remove, reattach, Allow Once and stock MCP readback.",
+          flush=True)
+    if stale is not None:
+        print(f"Windows refused the changed Animation Clip before provider launch. {stale}", flush=True)
+    return {"expected": expected, "readback": result, "provider_launches": launch_count(),
+            "selected_source": selected_source, "approval": "Allow Once", "stale_source_refusal": stale}
 
 
 def seed_agent_prefab(fixture):
@@ -2777,6 +2829,8 @@ def main():
                           help="attach and read a registered material in the native Agent dock")
     scenario.add_argument("--agent-prefab-asset", action="store_true",
                           help="attach and read a registered prefab variant in the native Agent dock")
+    scenario.add_argument("--agent-animation-clip", action="store_true",
+                          help="attach and read an Animation Clip in the native Agent dock")
     scenario.add_argument("--agent-prefab", action="store_true",
                           help="exercise native Agent across scene and prefab document changes")
     scenario.add_argument("--agent-conversation-save", action="store_true",
@@ -2807,11 +2861,17 @@ def main():
         starter = agent_fixture.LUA_STARTER
     elif args.agent_visual_starter:
         starter = agent_fixture.VISUAL_STARTER
-    attachment_scenario = (args.agent_fault or args.agent_imported_asset or args.agent_material
-                           or args.agent_prefab_asset)
+    asset_attachment = (args.agent_imported_asset or args.agent_material
+                        or args.agent_prefab_asset or args.agent_animation_clip)
+    attachment_scenario = args.agent_fault or asset_attachment
     agent_scenario = (args.agent_dock or args.agent_build or attachment_scenario or args.agent_prefab
                       or args.agent_lua_review or starter is not None)
-    if args.agent_prefab_asset:
+    if args.agent_animation_clip:
+        sample = ROOT / "examples" / "content" / "animation-clips"
+        fixture = out / "Animation Clips"
+        scene = fixture / "clips.scene.json"
+        names = ()
+    elif args.agent_prefab_asset:
         sample = ROOT / "examples" / "content" / "nested-prefabs"
         fixture = out / "Nested Prefabs"
         scene = fixture / "market.scene.json"
@@ -2900,6 +2960,8 @@ def main():
                 prefab_asset_evidence = exercise_agent_prefab_asset(
                     editor, provider_directory, fixture, prefab_asset,
                 )
+            elif args.agent_animation_clip:
+                animation_clip_evidence = exercise_agent_animation_clip(editor, provider_directory, fixture)
             elif args.agent_prefab:
                 exercise_agent_prefab(editor, clients[0], provider_directory, prefab)
             elif args.agent_lua_review:
@@ -2922,7 +2984,6 @@ def main():
             seeded[fixture / agent_fixture.FAULT_SOURCE] = repaired
         for path, content in seeded.items():
             assert path.read_bytes() == content, path
-        asset_attachment = args.agent_imported_asset or args.agent_material or args.agent_prefab_asset
         if starter is not None or asset_attachment or args.agent_prefab:
             added = set()
             for path in fixture.rglob("*"):
@@ -2953,6 +3014,11 @@ def main():
         prefab_asset_evidence["authored_files_unchanged"] = True
         (out / "prefab-attachment-evidence.json").write_text(
             json.dumps(prefab_asset_evidence, indent=2) + "\n", encoding="utf-8",
+        )
+    if args.agent_animation_clip:
+        animation_clip_evidence["authored_files_unchanged"] = True
+        (out / "animation-clip-attachment-evidence.json").write_text(
+            json.dumps(animation_clip_evidence, indent=2) + "\n", encoding="utf-8",
         )
 
 
