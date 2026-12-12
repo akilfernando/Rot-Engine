@@ -58,6 +58,7 @@ The user asked to prepare Rot for public launch. Test the editor and the moved g
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
 | [P5A-LINUX-EDITOR](briefs/P5A-LINUX-EDITOR.md) | Extract and run the Linux editor with Button Counter | Distribution | in progress — Sol, 2026-12-13 |
+| [P5A-WIN-IMPORT](briefs/P5A-WIN-IMPORT.md) | Import files by picker or drop on Windows | Windows | open |
 
 ### Phase 5A — Ship and scale
 
