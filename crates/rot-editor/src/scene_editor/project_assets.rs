@@ -3,7 +3,6 @@
 use crate::behavior_files::LaunchSpec;
 use crate::platform::watcher::{wake_channel, AssetWatcher, WakeReceiver, WakeSender};
 use eframe::egui::Context;
-#[cfg(target_os = "linux")]
 use rot_assets::MATERIAL_EXTENSION;
 use rot_assets::{AnimationClipFile, AssetStore, MaterialFile, PrefabFile, ProjectFileIssue};
 use rot_assets::{AssetKind, AssetStatus};
@@ -34,6 +33,10 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 mod script_starter;
 #[cfg(windows)]
+mod windows_files;
+#[cfg(windows)]
+mod windows_import;
+#[cfg(windows)]
 pub(super) use script_starter::{CreatedScriptStarter, PreparedScriptStarter};
 #[cfg(target_os = "linux")]
 mod reviewed_source_write;
@@ -62,15 +65,19 @@ pub(super) struct Snapshot {
 type Update = Result<Snapshot, String>;
 type Mailbox = Arc<Mutex<Option<Update>>>;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[derive(Debug)]
 pub(super) struct ImportResult {
     pub(super) errors: Vec<String>,
     pub(super) cancelled: bool,
+    #[cfg(target_os = "linux")]
     pub(super) created_script: Option<(String, PathBuf)>,
+    #[cfg(target_os = "linux")]
     pub(super) created_material: Option<(String, PathBuf)>,
+    #[cfg(target_os = "linux")]
     /// The new terrain's mesh asset ID and file, once it has imported.
     pub(super) created_terrain: Option<(String, PathBuf)>,
+    #[cfg(target_os = "linux")]
     /// The stroke a `SculptTerrain` wrote, for the shared Undo history.
     pub(super) terrain_stroke: Option<TerrainStroke>,
 }
@@ -96,7 +103,7 @@ pub(super) struct TerrainSettings {
     pub(super) rows: Option<usize>,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 struct ImportBatch {
     cancel: Arc<AtomicBool>,
     folder: PathBuf,
@@ -261,7 +268,7 @@ type ReflectionResult = Result<PublishedReflection, (&'static str, String)>;
 
 enum Job {
     Refresh,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     ImportFiles(ImportBatch),
     #[cfg(target_os = "linux")]
     FileAction(FileJob),
@@ -333,7 +340,7 @@ impl ProjectAssets {
         self.submit(Job::Refresh)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn import_files(
         &self,
         folder: PathBuf,
@@ -565,8 +572,9 @@ fn run(
                 }
             }
         }
-        #[cfg(target_os = "linux")]
         let mut import = None;
+        #[cfg(windows)]
+        let mut import_destination = None;
         let mut asset_write = None;
         let mut visual_script_write = None;
         let mut reviewed_source_write = None;
@@ -586,30 +594,36 @@ fn run(
         let mut created_terrain = None;
         #[cfg(target_os = "linux")]
         let mut terrain_stroke = None;
-        #[cfg(target_os = "linux")]
         let mut import_cancelled = false;
         match queued.try_recv() {
             Ok(Job::Refresh) => {
                 paths.insert(PathBuf::from("Assets"));
             }
-            #[cfg(target_os = "linux")]
             Ok(Job::ImportFiles(batch)) => {
-                let keep_copying = || active() && !batch.cancel.load(Ordering::Acquire);
-                let mut failures = Vec::new();
-                for file in &batch.files {
-                    if !keep_copying() {
-                        break;
-                    }
-                    match copy_source(&root, &held_root, &batch.folder, file, false, keep_copying) {
-                        Ok(path) => {
-                            paths.insert(path);
+                let copying = || attached() && !batch.cancel.load(Ordering::Acquire);
+                let keep_copying = || copying() && same_root();
+                #[cfg(target_os = "linux")]
+                let failures = import_files(&batch.files, &mut paths, keep_copying, |file| {
+                    copy_source(&root, &held_root, &batch.folder, file, false, keep_copying)
+                });
+                #[cfg(windows)]
+                let failures = if keep_copying() {
+                    match windows_import::ImportDestination::open(
+                        &root,
+                        &batch.folder,
+                        keep_copying,
+                    ) {
+                        Ok(destination) => {
+                            let destination = import_destination.insert(destination);
+                            import_files(&batch.files, &mut paths, copying, |file| {
+                                destination.copy(&store, file, copying)
+                            })
                         }
-                        Err(error) if keep_copying() => {
-                            failures.push(format!("{}: {error}", file.display()))
-                        }
-                        Err(_) => break,
+                        Err(error) => vec![error],
                     }
-                }
+                } else {
+                    Vec::new()
+                };
                 import_cancelled = batch.cancel.load(Ordering::Acquire);
                 import = Some((batch.result, failures));
             }
@@ -766,9 +780,8 @@ fn run(
         let operation_pending = asset_write.is_some()
             || visual_script_write.is_some()
             || reviewed_source_write.is_some()
-            || reflection_write.is_some();
-        #[cfg(target_os = "linux")]
-        let operation_pending = operation_pending || import.is_some();
+            || reflection_write.is_some()
+            || import.is_some();
         #[cfg(windows)]
         let operation_pending = operation_pending || script_starter.is_some();
         if paths.is_empty() && delivered.is_some() && warning.is_none() && !operation_pending {
@@ -867,8 +880,12 @@ fn run(
                 clips,
             ));
         }
-        #[cfg(target_os = "linux")]
-        if let Some((result, mut failures)) = import {
+        if let Some((result, failures)) = import {
+            #[cfg(windows)]
+            drop(import_destination);
+            #[cfg(target_os = "linux")]
+            let mut failures = failures;
+            #[cfg(target_os = "linux")]
             if let Some((id, path, hash)) = moved {
                 // A model is confirmed by its accepted source and hash; a
                 // material or prefab, read by sidecar ID, by its new file.
@@ -890,6 +907,7 @@ fn run(
                     ));
                 }
             }
+            #[cfg(target_os = "linux")]
             if let Some((id, path, hash)) = restored {
                 if !store.asset_info(&id).is_some_and(|info| {
                     Path::new(&info.source) == path
@@ -902,6 +920,7 @@ fn run(
                     ));
                 }
             }
+            #[cfg(target_os = "linux")]
             let created_script = created_script.and_then(|(path, template)| {
                 let expected = template.imported_text();
                 let ready = store.infos().find(|info| {
@@ -917,6 +936,7 @@ fn run(
                     None
                 }
             });
+            #[cfg(target_os = "linux")]
             let created_material = created_material.and_then(|path| {
                 if let Some(file) = materials.iter().find(|file| Path::new(&file.source) == path) {
                     Some((file.id.clone(), path))
@@ -925,6 +945,7 @@ fn run(
                     None
                 }
             });
+            #[cfg(target_os = "linux")]
             let created_terrain = created_terrain.and_then(|path: PathBuf| {
                 let ready = store.infos().find(|info| {
                     info.kind == AssetKind::Mesh
@@ -941,9 +962,13 @@ fn run(
             let _ = result.try_send(ImportResult {
                 errors: failures,
                 cancelled: import_cancelled,
+                #[cfg(target_os = "linux")]
                 created_script,
+                #[cfg(target_os = "linux")]
                 created_material,
+                #[cfg(target_os = "linux")]
                 created_terrain,
+                #[cfg(target_os = "linux")]
                 terrain_stroke,
             });
             _context.request_repaint();
@@ -1586,7 +1611,6 @@ pub(super) const VISUAL_SCRIPT_TEMPLATE: &str = r#"{
 }
 "#;
 
-#[cfg(target_os = "linux")]
 pub(super) fn split_asset_filename(leaf: &str) -> Option<(&str, &str)> {
     for extension in [
         MATERIAL_EXTENSION,
@@ -1854,7 +1878,7 @@ pub(super) fn script_filename(input: &str, template: ScriptTemplate) -> Result<S
         return Err("Use a name up to 120 UTF-8 bytes without control characters.".into());
     }
     #[cfg(windows)]
-    if !script_starter::valid_component(stem) {
+    if !windows_files::valid_component(stem) {
         return Err("Enter a file name Windows supports.".into());
     }
     Ok(format!("{stem}{extension}"))
@@ -2199,6 +2223,33 @@ fn movable_identity(store: &AssetStore, id: &str, source: &Path) -> Result<Optio
     Err(changed.into())
 }
 
+fn numbered_import_names(leaf: &str) -> Option<impl Iterator<Item = String> + '_> {
+    let (stem, extension) = split_asset_filename(leaf)?;
+    Some(std::iter::once(leaf.into()).chain((2..).map(move |n| format!("{stem} {n}.{extension}"))))
+}
+
+fn import_files(
+    files: &[PathBuf],
+    paths: &mut BTreeSet<PathBuf>,
+    active: impl Fn() -> bool,
+    mut copy: impl FnMut(&Path) -> Result<PathBuf, String>,
+) -> Vec<String> {
+    let mut failures = Vec::new();
+    for file in files {
+        if !active() {
+            break;
+        }
+        match copy(file) {
+            Ok(path) => {
+                paths.insert(path);
+            }
+            Err(error) if active() => failures.push(format!("{}: {error}", file.display())),
+            Err(_) => break,
+        }
+    }
+    failures
+}
+
 #[cfg(target_os = "linux")]
 fn copy_source(
     root: &Path,
@@ -2291,13 +2342,7 @@ fn copy_source(
         .as_file()
         .sync_all()
         .map_err(|error| error.to_string())?;
-    let (stem, extension) = split_asset_filename(leaf).ok_or_else(bad_file)?;
-    for attempt in 1.. {
-        let name = if attempt == 1 {
-            leaf.to_owned()
-        } else {
-            format!("{stem} {attempt}.{extension}")
-        };
+    for name in numbered_import_names(leaf).ok_or_else(bad_file)? {
         let source = folder.join(&name);
         AssetStore::project_source_limit(source.to_str().ok_or_else(bad_file)?)
             .map_err(|error| error.to_string())?;

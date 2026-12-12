@@ -12,10 +12,12 @@ The last successful import stays available while you fix the source.
 
 ## Bring in a model or texture
 
-1. Copy a supported file into `Assets/`. Try a self-contained GLB for
-   a model or a PNG, JPEG, TGA or Radiance HDR file for a texture. For glTF
-   with external files, keep its buffers and textures in their locations
-   relative to the model.
+1. On Linux or Windows, open the destination folder in **Assets**.
+   Choose **Assets → Import…** and select your files, or drop them onto the
+   editor window. Rot copies the files into the open Assets folder and
+   adds a number if a name is taken. Files already in this project's
+   `Assets/` folder keep their location. The status bar shows progress and
+   lets you cancel the remaining copies.
 2. Locate the imported file in the **Assets** panel. Select it to see
    its import status and settings in the **Inspector**.
 3. For a model, click **Place in Scene** in the Inspector. The model's
@@ -30,6 +32,17 @@ The last successful import stays available while you fix the source.
 5. If import fails, select the file and read **Error Details**. Repair or
    replace the source at the same path, then use **Asset Actions →
    Reimport** to retry.
+
+Try a self-contained GLB for a model, or PNG, JPEG, TGA or Radiance HDR
+for a texture. For glTF and FBX files with external buffers or textures,
+copy the model and its dependencies into `Assets/` together with your file
+manager. Keep their paths relative to the model. The picker and drop
+copy the files you select.
+
+To hand off placement to a connected app, import the external files in
+the editor first. The app can find ready project assets with
+`asset_inspect` and place the model with `scene_model_place`. Save the
+scene after placement to keep the new objects when you reopen it.
 
 Tab to an asset tile to see its full filename, type and project path. For
 an imported model mesh, **Mesh Renderer → Geometry** shows the model file

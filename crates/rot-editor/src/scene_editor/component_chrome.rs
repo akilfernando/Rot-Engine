@@ -101,16 +101,10 @@ impl ComponentWorkspace {
                     self.menu_action(ui, Action::CommandPalette);
                 });
                 editor_theme::text_menu(ui, Text::ComponentAssetsMenu.plain(), |ui| {
-                    #[cfg(target_os = "linux")]
-                    ui.add_enabled_ui(
-                        !blocked
-                            && self.asset_picker.is_none()
-                            && self.asset_import.is_none()
-                            && self.ai_asset_write.is_none(),
-                        |ui| {
-                            self.menu_action(ui, Action::ImportAsset);
-                        },
-                    );
+                    #[cfg(any(target_os = "linux", windows))]
+                    ui.add_enabled_ui(!blocked && self.can_pick_asset_files(), |ui| {
+                        self.menu_action(ui, Action::ImportAsset);
+                    });
                     #[cfg(target_os = "linux")]
                     ui.add_enabled_ui(
                         !blocked
@@ -703,10 +697,8 @@ impl ComponentWorkspace {
         let inset = rect.shrink2(egui::vec2(SPACE_S, SPACE_XXS));
         #[cfg(any(target_os = "linux", windows))]
         let build_progress = self.build.progress();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let import_progress = self.asset_import.is_some();
-        #[cfg(windows)]
-        let import_progress = false;
         #[cfg(any(target_os = "linux", windows))]
         let progress_width =
             260.0 * (usize::from(build_progress.is_some()) + usize::from(import_progress)) as f32;
@@ -765,7 +757,6 @@ impl ComponentWorkspace {
                         self.build.cancel_progress();
                     }
                 }
-                #[cfg(target_os = "linux")]
                 if import_progress {
                     use std::sync::atomic::Ordering;
                     let cancelling = self

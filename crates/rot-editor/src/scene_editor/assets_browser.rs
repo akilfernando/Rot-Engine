@@ -1,10 +1,15 @@
 //! Shared asset browser glyphs and OS file picking.
+#[cfg(any(target_os = "linux", windows))]
 use crate::strings::Text;
+#[cfg(any(target_os = "linux", windows))]
 use eframe::egui;
+#[cfg(any(target_os = "linux", windows))]
 use std::path::PathBuf;
+#[cfg(any(target_os = "linux", windows))]
 use std::sync::mpsc;
 
 /// File types the importer reads.
+#[cfg(any(target_os = "linux", windows))]
 const IMPORTABLE: [&str; 15] = [
     "glb", "gltf", "fbx", "obj", "terrain", "png", "jpg", "jpeg", "tga", "hdr", "wav", "ogg",
     "mp3", "flac", "lua",
@@ -20,6 +25,7 @@ pub(super) fn asset_glyph(kind: &str) -> &'static str {
     }
 }
 
+#[cfg(any(target_os = "linux", windows))]
 pub(super) fn pick_asset_files(ctx: egui::Context) -> mpsc::Receiver<Vec<PathBuf>> {
     let (send, receive) = mpsc::sync_channel(1);
     std::thread::spawn(move || {

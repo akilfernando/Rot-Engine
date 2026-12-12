@@ -145,6 +145,9 @@ jobs:
         run: |
           cargo test -p rot-editor --locked scene_editor::project_assets::watch_tests::portable_canopy_external_asset_refresh -- --exact
           cargo test -p rot-editor --locked platform::watcher::imp::tests::windows_rescan_notification_rebuilds_assets -- --exact
+          cargo test -p rot-editor --locked scene_editor::component_workspace::asset_import_tests::dropped_file_event_imports_into_the_open_workspace -- --exact
+          cargo test -p rot-editor --locked scene_editor::component_workspace::asset_import_tests::manual_asset_import_handles_collisions_errors_and_cancellation -- --exact
+          cargo test -p rot-editor --locked project_assets::windows_import::tests
           cargo test -p rot-editor --locked guarded_script_source::tests
           cargo test -p rot-editor --locked imported_attachment
           cargo test -p rot-editor --locked material_attachment
