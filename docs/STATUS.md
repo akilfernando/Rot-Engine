@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-13. Plan reviewed against code on 2026-11-27.
+Updated 2026-12-13.
 [Checks through 2026-12-03](archive/STATUS-2026-12-03.md),
 [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
@@ -16,7 +16,7 @@ Updated 2026-12-13. Plan reviewed against code on 2026-11-27.
 
 ## Now
 
-Phase 5B. [Active packages](BACKLOG.md#next).
+Phase 5B. [Active packages](BACKLOG.md#next). The [private Linux kit](../packaging/EDITOR-BINARY-README.txt) runs without Rust.
 
 ## What a creator can do today
 
@@ -25,7 +25,7 @@ Attach Lua 5.5.1 scripts with shared modules,
 coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
 capsule and mesh colliders, collision layers and a character controller.
 Layer a gesture over locomotion. Create an editable [Walk Controller](guide/walk-controller.md)
-in the Linux editor or through MCP, then bind inputs and tune speed and framing.
+on Linux or via MCP. Tune input, speed and framing.
 Export for Windows and Linux.
 [Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs Codex on
 Linux and Windows with selection, model choice, Game captures, shared Undo, scene chats and Console faults.
@@ -43,7 +43,7 @@ Lock the Inspector to an object. Script properties take sliders, dropdowns, curv
 Edit Canvas HUDs in Game. Canvas controls take mouse, keys and gamepad. Sculpt and paint terrain, stamp swaying foliage, add water. Paint tilemaps with Rule Tiles. Agents cross linked gaps and walk under roofs. Author patrols, pursuit and Behavior Trees without Lua. Dock Timeline to scrub shots, record keys and reuse sequences. Key poses, activation, sounds, cuts and Animator states in a dope sheet.
 The Visual Script editor gives behaviour without Lua, with functions, Game Variables and component properties. Sprites animate from sheets. Animation Clips replay keyed motion on any object. `Editor/*.lua` adds Tools commands with an arguments dialog, Inspector buttons, shortcuts, Scene gizmos and a docked Script Panels pane. `host.net` hosts, joins, messages games or one object and loads a scene for all; Net Sync copies transforms and Animators and `host.net.spawn` creates a prefab in every game, with shared values. Games find local hosts. Project Settings and MCP edit translations; Game previews a language. `rot-editor --build` needs no window. Scenes in Build sets startup
 and order. Lua can load scenes behind a loading screen, keep chosen objects across them, set time scale and carry session globals.
-Play Checks explain stale results, record Play input, replay one room load and verify Development Builds. A Development Build has Stats and a Profiler panel.
+Play Checks explain stale results, record Play input, replay one room load and verify Development Builds. Development Builds show Stats and Profiler.
 Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses and cook FLAC. Script particles with noise, sub emitters. Draw lines and trails.
 Wire animated colors and textures in Material Graph with node previews, or write WGSL with textures and vertex movement. Performance AA preserves grading and effects.
 Preview assets. Profile frames and Lua.
