@@ -504,6 +504,19 @@ clip in one MCP call after Allow Once. Both hosted checks passed.
 [Windows Animation Clip attachment](https://github.com/akilfernando/Rot-Engine/pull/214) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48947235063/artifacts/16607228543)
 
+In Button Counter, Agent kept a Lua proposal available after the
+provider finished and opened its diff directly from the dock.
+Discard preserved the source. A fresh approved proposal applied
+the exact Marker correction, displayed the import result in Agent
+and passed repaired Play. External Visual Script proposals still
+opened through AI Connection. Both hosted checks passed. Signed-in
+Linux Codex staged the same correction and creator Apply restored
+the original script from the dock. A second signed-in turn staged
+and applied a one-line Visual Script change from Agent, moving the
+door threshold from three button presses to four.
+[Docked source review](https://github.com/akilfernando/Rot-Engine/pull/215) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48954590226/artifacts/16610272164)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
