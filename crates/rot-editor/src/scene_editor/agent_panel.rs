@@ -20,10 +20,10 @@ mod model;
 pub(in crate::scene_editor) mod process;
 mod reply;
 pub(super) mod selection;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub(in crate::scene_editor) use conversation::ConversationAction;
 pub(in crate::scene_editor) use conversation::SavedSceneKey;
-use conversation::{ConversationState, SavedConversation};
+use conversation::{ConversationState, ParkedConversation};
 use game_capture::{CaptureView, GameCapture};
 use model::ModelDraft;
 use process::Running;
@@ -87,7 +87,7 @@ pub(in crate::scene_editor) enum Request {
         model: Option<String>,
     },
     Stop,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     Conversation(ConversationAction),
 }
 
@@ -425,7 +425,7 @@ pub(in crate::scene_editor) struct AgentPanel {
     active: Option<Active>,
     recent: VecDeque<Turn>,
     error: Option<String>,
-    scene_conversations: VecDeque<(SavedSceneKey, SavedConversation)>,
+    scene_conversations: VecDeque<(SavedSceneKey, ParkedConversation)>,
     conversation_state: ConversationState,
     reset_composer: bool,
     capture_view: CaptureView,
@@ -618,7 +618,7 @@ impl AgentPanel {
         });
         self.draft.clear();
         self.error = None;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             self.conversation_state.feedback = None;
         }
@@ -840,7 +840,7 @@ impl AgentPanel {
         selection: Option<Selection<'_>>,
         asset: Option<AssetReference<'_>>,
         availability: SendAvailability,
-        #[cfg(target_os = "linux")] can_save_conversation: bool,
+        #[cfg(any(target_os = "linux", windows))] can_save_conversation: bool,
     ) -> Option<SetupRoute> {
         if self.executables.is_none() {
             self.executables =
@@ -889,7 +889,7 @@ impl AgentPanel {
                     .response
                     .on_hover_text(Text::AgentPanelProvider.plain());
             });
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             if matches!(document, Document::Scene(_)) {
                 let menu = ui.menu_button(Text::AgentConversationMenu.plain(), |ui| {
                     let disabled_hint = if busy {
@@ -1031,7 +1031,7 @@ impl AgentPanel {
                     ui.colored_label(ui.visuals().error_fg_color, Text::AgentPanelProblem.plain());
                     ui.label(error);
                 }
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 if let Some(feedback) = &self.conversation_state.feedback {
                     match feedback {
                         Ok(message) => ui.weak(message),

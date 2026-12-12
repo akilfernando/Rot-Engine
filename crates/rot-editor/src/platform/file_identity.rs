@@ -28,6 +28,14 @@ impl Identity {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Identity(fs_id::FileID);
 
+#[cfg(windows)]
+impl Identity {
+    pub(crate) fn volume_and_file_id(&self) -> [u64; 3] {
+        let file = self.0.internal_file_id();
+        [self.0.storage_id(), file as u64, (file >> 64) as u64]
+    }
+}
+
 #[cfg(not(any(unix, windows)))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Identity(std::time::SystemTime);

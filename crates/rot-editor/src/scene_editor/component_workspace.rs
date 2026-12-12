@@ -1332,7 +1332,7 @@ impl ComponentWorkspace {
         self.agent_panel = previous.agent_panel.for_sibling_scene(leaving, arriving);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn can_manage_saved_conversation(&self) -> bool {
         self.prefab_stage.is_none()
             && self.startup_project.is_ok()
@@ -1343,12 +1343,15 @@ impl ComponentWorkspace {
             && !self.ai_transition_pending()
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(in crate::scene_editor) fn manage_saved_conversation(
         &mut self,
         action: super::agent_panel::ConversationAction,
     ) {
-        let key = self.conversation_management_key(action);
+        let (key, _scene_pin) = match self.conversation_management_key(action) {
+            Ok((key, pin)) => (Ok(key), pin),
+            Err(error) => (Err(error), None),
+        };
         self.agent_panel.save_or_forget_conversation(
             action,
             self.startup_project.as_ref().ok(),
@@ -1356,25 +1359,34 @@ impl ComponentWorkspace {
         );
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn conversation_management_key(
         &self,
         action: super::agent_panel::ConversationAction,
-    ) -> Result<super::agent_panel::SavedSceneKey, String> {
+    ) -> Result<
+        (
+            super::agent_panel::SavedSceneKey,
+            Option<super::project_startup::ConversationScenePin>,
+        ),
+        String,
+    > {
         let save_scene = Text::AgentConversationSaveScene.plain();
         let saved = self
             .can_manage_saved_conversation()
             .then(|| self.session.saved_pin())
             .flatten()
             .ok_or(save_scene)?;
-        if matches!(action, super::agent_panel::ConversationAction::Save) {
+        let pin = if matches!(action, super::agent_panel::ConversationAction::Save) {
             let project = self.startup_project.as_ref().map_err(|_| save_scene)?;
-            project.verify_conversation_scene(&saved)?;
-        }
-        super::agent_panel::SavedSceneKey::from_pin(&saved).ok_or_else(|| save_scene.into())
+            Some(project.verify_conversation_scene(&saved)?)
+        } else {
+            None
+        };
+        let key = super::agent_panel::SavedSceneKey::from_pin(&saved).ok_or(save_scene)?;
+        Ok((key, pin))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn observe_agent_conversation(&mut self) {
         if self.prefab_stage.is_none() && self.agent_panel.needs_conversation_observation() {
             let key = self.agent_scene_key();
@@ -1411,7 +1423,7 @@ impl ComponentWorkspace {
             self.error = Some(Text::AgentFaultChanged.plain().into());
             return;
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.observe_agent_conversation();
         if !self.agent_panel.attach_script_fault(fault) {
             self.error = Some(Text::AgentPanelAlreadyRunning.plain().into());
@@ -1426,7 +1438,7 @@ impl ComponentWorkspace {
         if ui.add_enabled_ui(enabled, |ui| self.show_handoff(ui)).inner {
             return;
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.observe_agent_conversation();
         #[cfg(target_os = "linux")]
         use super::agent_panel::{AssetReference, MaterialAttachmentCatalog};
@@ -1476,7 +1488,7 @@ impl ComponentWorkspace {
         } else {
             SendAvailability::Ready
         };
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let can_save_conversation = self.can_manage_saved_conversation();
         #[cfg(target_os = "linux")]
         let asset = self.agent_panel.attached_asset_key().and_then(|key| {
@@ -1504,7 +1516,7 @@ impl ComponentWorkspace {
                     selection,
                     asset,
                     availability,
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     can_save_conversation,
                 )
             })

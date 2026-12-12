@@ -73,7 +73,7 @@ jobs:
   windows-check:
     name: Windows workspace check
     runs-on: windows-latest
-    timeout-minutes: 50
+    timeout-minutes: 65
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -201,6 +201,7 @@ jobs:
           cargo test -p rot-editor --locked windows_provider_directory
           cargo test -p rot-editor --locked agent_panel_visibility
           cargo test -p rot-editor --locked agent_panel::conversation
+          cargo test -p rot-editor --locked conversation_save_refuses_replaced_scene_bytes_without_creating_a_lock
           cargo test -p rot-editor --locked swapping_prefab_documents_retires_only_the_departing_panel_peer
           cargo test -p rot-editor --locked component_build::requested
           cargo test -p rot-editor --locked reset_ack_waits_for_matching_frame_and_superseding_reset_discards_old_pair
@@ -281,6 +282,25 @@ jobs:
             ${{ runner.temp }}/rot-project-start/Create/project-start-*.png
             ${{ runner.temp }}/rot-project-start/*/failure.png
             ${{ runner.temp }}/rot-project-start/*/failure-labels.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Save and reopen an Agent conversation on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-conversation-save" --agent-conversation-save
+          exit $LASTEXITCODE
+
+      - name: Capture Windows Agent conversation persistence
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-conversation-save
+          path: |
+            ${{ runner.temp }}/rot-agent-conversation-save/*/conversation-*.png
+            ${{ runner.temp }}/rot-agent-conversation-save/*/failure.png
+            ${{ runner.temp }}/rot-agent-conversation-save/*/failure-labels.json
           if-no-files-found: ignore
           retention-days: 3
 
