@@ -107,6 +107,7 @@ struct Job {
     id: u64,
     kind: &'static str,
     state: &'static str,
+    dismissed: bool,
     path: PathBuf,
     cancel: Arc<AtomicBool>,
     receiver: Receiver<Result<Completion, String>>,
@@ -469,6 +470,7 @@ impl Host {
             id,
             kind,
             state,
+            dismissed: false,
             path,
             cancel,
             receiver,
@@ -493,6 +495,9 @@ impl Host {
             }
         };
         let job = self.active.take().expect("active completion");
+        if job.dismissed {
+            return;
+        }
         let mut receipt =
             json!({"operation_id":job.id.to_string(),"operation":job.kind,"state":"complete"});
         match result {
@@ -605,7 +610,11 @@ impl Host {
     }
     fn inspect(&self, id: Option<u64>, details: bool) -> Result<Value, String> {
         let mut value = if let Some(id) = id {
-            if let Some(job) = self.active.as_ref().filter(|job| job.id == id) {
+            if let Some(job) = self
+                .active
+                .as_ref()
+                .filter(|job| job.id == id && !job.dismissed)
+            {
                 job.inspect()
             } else if let Some(review) = self.refresh.as_ref().filter(|review| review.id == id) {
                 review.inspect()
@@ -620,6 +629,7 @@ impl Host {
             let active = self
                 .active
                 .as_ref()
+                .filter(|job| !job.dismissed)
                 .map(Job::inspect)
                 .or_else(|| self.refresh.as_ref().map(refresh::Review::inspect));
             json!({"active":active,"receipts":self.receipts,"retained_limit":RETAINED,"editor_draft":self.draft.as_ref().map(|case|json!({"name":case.name,"frames":case.frames.len(),"expectations":case.expectations.len(),"identity":case.identity})),"message":self.message})
@@ -731,7 +741,11 @@ fn execute_guarded(
         status: "stale",
         diagnostic,
     };
-    if target.is_none() && snapshot.saved.with_verified_saved(|| ()).is_err() {
+    if refresh.is_some() {
+        if let Err(diagnostic) = refresh::verify_saved_scene(&snapshot) {
+            return Ok(stale(diagnostic));
+        }
+    } else if target.is_none() && snapshot.saved.with_verified_saved(|| ()).is_err() {
         return Ok(stale(
             "The saved scene changed outside the editor. Reopen it.".into(),
         ));
@@ -2776,6 +2790,7 @@ mod tests {
             id: 2,
             kind: "run",
             state: "running",
+            dismissed: false,
             path: PathBuf::new(),
             cancel: Arc::new(AtomicBool::new(false)),
             receiver,

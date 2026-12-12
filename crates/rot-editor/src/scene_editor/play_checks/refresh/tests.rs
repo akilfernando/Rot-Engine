@@ -62,6 +62,8 @@ fn play_check_refresh_prepares_passively_and_publishes_only_the_new_identity() {
     let mut baseline = fs::read(&sidecar).unwrap();
     baseline.push(b'\n');
     fs::write(&sidecar, &baseline).unwrap();
+    let lock = project.root.join(".room.scene.json.rot-lock");
+    fs::remove_file(&lock).unwrap();
     let before_review = project.files();
 
     let id = editor.start_play_check_refresh(&ctx).unwrap();
@@ -71,6 +73,7 @@ fn play_check_refresh_prepares_passively_and_publishes_only_the_new_identity() {
     ));
     finish(&mut editor);
     assert_eq!(project.files(), before_review);
+    assert!(!lock.exists());
     let receipt = inspect(&mut editor, id);
     assert_eq!(receipt["state"], "awaiting_review");
     assert_eq!(receipt["case_name"], "room check");
@@ -208,10 +211,34 @@ fn play_check_refresh_rejects_dirty_drafts_scenes_and_room_load_checks() {
 fn play_check_refresh_dismisses_preparation_and_refuses_an_externally_changed_scene() {
     let (project, mut editor, ctx, sidecar) = fixture(None);
     let original = fs::read(&sidecar).unwrap();
-    let cancelled = editor.start_play_check_refresh(&ctx).unwrap();
+    let snapshot = editor.check_snapshot(true).unwrap();
+    let path = snapshot.path.clone();
+    let late_result = execute(snapshot, Work::PrepareRefresh, Arc::default()).unwrap();
+    assert!(matches!(late_result, Completion::RefreshPrepared(_)));
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let cancelled = 1;
+    editor.play_checks.next = cancelled;
+    editor.play_checks.active = Some(Job {
+        id: cancelled,
+        kind: "refresh",
+        state: "preparing",
+        dismissed: false,
+        path,
+        cancel: cancel.clone(),
+        receiver,
+    });
     editor.dismiss_play_check_refresh(cancelled, "Your app disconnected.");
+    assert!(cancel.load(Ordering::Acquire));
     assert!(editor.play_check_refresh_status(cancelled).is_none());
     assert_eq!(inspect(&mut editor, cancelled)["state"], "dismissed");
+    assert!(editor
+        .start_play_check_refresh(&ctx)
+        .unwrap_err()
+        .contains("Finish the current Play Check"));
+    sender.send(Ok(late_result)).unwrap();
+    finish(&mut editor);
+    assert!(editor.play_check_refresh_status(cancelled).is_none());
 
     let id = editor.start_play_check_refresh(&ctx).unwrap();
     finish(&mut editor);

@@ -3,7 +3,7 @@
 use super::*;
 use std::path::Path;
 
-#[cfg(test)]
+#[cfg(all(test, any(target_os = "linux", windows)))]
 mod tests;
 
 pub(in crate::scene_editor) enum RefreshStatus<'a> {
@@ -58,6 +58,26 @@ pub(super) fn read_source(path: &Path) -> Result<(PlayCheck, Vec<u8>), String> {
         return Err("Refresh room-load checks manually in Play Checks.".into());
     }
     Ok((case, baseline))
+}
+
+pub(super) fn verify_saved_scene(snapshot: &Snapshot) -> Result<(), String> {
+    // The normal save guard can provision a sibling lock file. An app's
+    // preparation only reads the scene, and confirmation reacquires the guard.
+    #[cfg(any(target_os = "linux", windows))]
+    return snapshot
+        .project
+        .as_ref()
+        .map_err(Clone::clone)?
+        .verify_saved_scene_for_read(
+            &snapshot.saved,
+            "The saved scene changed outside the editor. Reopen it.",
+        )
+        .map(drop);
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = snapshot;
+        Err("Play Check refresh is unavailable on this platform.".into())
+    }
 }
 
 impl ComponentWorkspace {
@@ -150,7 +170,7 @@ impl Host {
         if let Some(job) = self
             .active
             .as_ref()
-            .filter(|job| job.id == id && job.kind == "refresh")
+            .filter(|job| job.id == id && job.kind == "refresh" && !job.dismissed)
         {
             return Some(if job.state == "preparing" {
                 RefreshStatus::Preparing
@@ -200,8 +220,9 @@ impl Host {
         match self.refresh_status(id) {
             Some(RefreshStatus::Ready { .. }) => self.refresh = None,
             Some(RefreshStatus::Preparing) => {
-                let job = self.active.take().expect("active refresh preparation");
+                let job = self.active.as_mut().expect("active refresh preparation");
                 job.cancel.store(true, Ordering::Release);
+                job.dismissed = true;
             }
             Some(RefreshStatus::Publishing) => {
                 let job = self.active.as_ref().expect("active refresh publication");
