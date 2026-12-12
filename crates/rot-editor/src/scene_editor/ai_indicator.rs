@@ -17,11 +17,18 @@ enum ViewportActivity {
     },
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct ConnectedPeer {
+    key: (String, u32),
+    name: String,
+    external: bool,
+}
+
 /// What the AI status indicator shows, refreshed by the host every frame.
 #[derive(Default)]
 pub(super) struct AiStatus {
     /// Connected apps in display order, including separate streams of one app.
-    connected: Vec<((String, u32), String)>,
+    connected: Vec<ConnectedPeer>,
     /// An app is waiting for Allow or Deny.
     pub(super) asking: Option<String>,
     pub(super) last_edit: Option<Instant>,
@@ -45,7 +52,11 @@ impl AiStatus {
         use crate::strings::Text;
 
         let status = if !self.connected.is_empty() {
-            let names: Vec<_> = self.connected.iter().map(|(_, app)| app.as_str()).collect();
+            let names: Vec<_> = self
+                .connected
+                .iter()
+                .map(|peer| peer.name.as_str())
+                .collect();
             Text::AiIndicatorConnected
                 .plain()
                 .replace("{app}", &names.join(", "))
@@ -92,26 +103,28 @@ impl AiStatus {
         }
     }
 
-    /// Report the stream that changed while keeping the others visible.
-    pub(super) fn set_connected(&mut self, connected: Vec<((String, u32), String)>) {
+    /// External streams announce changes. Docked turns show their status in Agent.
+    fn set_connected(&mut self, connected: Vec<ConnectedPeer>) {
         let added = connected
             .iter()
-            .find(|(key, _)| !self.connected.iter().any(|(old, _)| old == key));
+            .filter(|peer| peer.external)
+            .find(|peer| !self.connected.iter().any(|old| old.key == peer.key));
         let removed = self
             .connected
             .iter()
-            .find(|(key, _)| !connected.iter().any(|(new, _)| new == key));
-        let message = if let Some((_, app)) = added {
+            .filter(|peer| peer.external)
+            .find(|peer| !connected.iter().any(|new| new.key == peer.key));
+        let message = if let Some(peer) = added {
             Some(
                 crate::strings::Text::AiConnectedToast
                     .plain()
-                    .replace("{app}", app),
+                    .replace("{app}", &peer.name),
             )
         } else {
-            removed.map(|(_, app)| {
+            removed.map(|peer| {
                 crate::strings::Text::AiDisconnectedToast
                     .plain()
-                    .replace("{app}", app)
+                    .replace("{app}", &peer.name)
             })
         };
         if let Some(message) = message {
@@ -307,7 +320,11 @@ impl Host {
         self.editor.ai_status.set_connected(
             peers
                 .iter()
-                .map(|peer| (peer.key.clone(), display_peer(peer)))
+                .map(|peer| ConnectedPeer {
+                    key: peer.key.clone(),
+                    name: display_peer(peer),
+                    external: !peer.app.as_deref().is_some_and(crate::trust::is_panel_name),
+                })
                 .collect(),
         );
         self.editor.ai_status.last_edit = peers.iter().filter_map(|peer| peer.activity).max();
@@ -404,8 +421,13 @@ mod tests {
     #[test]
     fn connect_and_disconnect_each_show_a_toast() {
         let mut status = AiStatus::default();
-        let claude = (("one".into(), 1), "Claude Code".into());
-        let codex = (("two".into(), 2), "Codex".into());
+        let external = |key: &str, stream, name: &str| ConnectedPeer {
+            key: (key.into(), stream),
+            name: name.into(),
+            external: true,
+        };
+        let claude = external("one", 1, "Claude Code");
+        let codex = external("two", 2, "Codex");
         status.set_connected(vec![claude.clone()]);
         assert_eq!(status.toast.as_ref().unwrap().0, "Claude Code connected");
         status.toast = None;
@@ -416,5 +438,31 @@ mod tests {
         status.set_connected(vec![codex]);
         assert_eq!(status.toast.as_ref().unwrap().0, "Claude Code disconnected");
         assert!(read_only("scene_inspect") && !read_only("scene_transform"));
+    }
+
+    #[test]
+    fn docked_turns_keep_the_connection_indicator_and_external_toasts() {
+        let mut status = AiStatus::default();
+        let agent = ConnectedPeer {
+            key: ("one".into(), 1),
+            name: "Codex in Agent".into(),
+            external: false,
+        };
+        let external = ConnectedPeer {
+            key: ("two".into(), 2),
+            name: "Codex".into(),
+            external: true,
+        };
+        status.set_connected(vec![agent.clone()]);
+        assert_eq!(status.connected[0].name, "Codex in Agent");
+        assert!(status.toast.is_none());
+        status.set_connected(Vec::new());
+        assert!(status.connected.is_empty() && status.toast.is_none());
+
+        status.set_connected(vec![agent, external]);
+        assert_eq!(status.connected.len(), 2);
+        assert_eq!(status.toast.as_ref().unwrap().0, "Codex connected");
+        status.set_connected(Vec::new());
+        assert_eq!(status.toast.as_ref().unwrap().0, "Codex disconnected");
     }
 }

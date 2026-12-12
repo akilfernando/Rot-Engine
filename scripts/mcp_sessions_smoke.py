@@ -674,6 +674,7 @@ def measure(pair, original):
 
 def exercise(editor, first, second, rejected, timing, out):
     approval(editor, first, "Allow Always")
+    editor.wait_for(f"{NORTH} connected")
     approval(editor, second, "Allow Always")
     approval(editor, rejected, "Deny")
     connection_panel(editor)
@@ -742,6 +743,7 @@ def exercise(editor, first, second, rejected, timing, out):
     assert selection(snapshot(second)) == selection(observed)
     success(call(first, "project_disconnect"))
     expect_error(call(first, "scene_inspect"), "project_disconnected")
+    editor.wait_for(f"{NORTH} disconnected")
     editor.wait_for("The object request was withdrawn.")
     assert "Show in Hierarchy" not in editor.labels()
     assert selection(snapshot(second)) == selection(observed)
@@ -786,7 +788,8 @@ def exercise(editor, first, second, rejected, timing, out):
     assert current_object(second, ids[1])["transform"] == transform
     expect_error(call(rejected, "scene_inspect"))
     editor.shot("protected-sibling")
-    print("Explicit disconnect, editor disconnect, isolated capture, and independent revocation passed.", flush=True)
+    print("External arrival and departure toasts, explicit disconnect, editor disconnect, isolated "
+          "capture, and independent revocation passed.", flush=True)
 
 
 def agent_composer(editor):
@@ -822,6 +825,11 @@ def set_agent_draft(editor, prompt):
 def read_agent_draft(editor):
     field, _, _, _, _ = wait_until(lambda: agent_composer(editor))
     return dict(editor.tree()[2][0])[field][-1].get("value", "")
+
+
+def assert_no_docked_transport_toast(editor):
+    toast = {"Codex in Agent connected", "Codex in Agent disconnected"}.intersection(editor.labels())
+    assert not toast, f"Docked Agent displayed a transport toast: {sorted(toast)}"
 
 
 def exercise_agent_dock(editor, verifier, provider_directory, sample):
@@ -880,8 +888,10 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     enter(agent_fixture.FIRST_PROMPT)
     waiting_for_approval()
     assert guards(snapshot(verifier)) == guards(base)
+    editor.shot("agent-docked-approval")
     allow_once()
     editor.wait_for(agent_fixture.FIRST_REPLY, seconds=25)
+    assert_no_docked_transport_toast(editor)
     assert agent_stop() is not None, "reply must appear while the first turn is still running"
     assert current_object(verifier, "marker")["transform"] == moved(original, .25)
     assert int(snapshot(verifier)["revision"]) == int(base["revision"]) + 1
@@ -892,6 +902,10 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     assert agent_stop() is not None
     (provider_directory / "reply-seen").touch()
     editor.wait_for("Send")
+    assert_no_docked_transport_toast(editor)
+    editor.wait_for(agent_fixture.FIRST_REPLY)
+    assert draft() == ""
+    editor.shot("agent-docked-result")
 
     menu(editor, "Edit", "Undo ")
     restored = snapshot(verifier)
@@ -929,6 +943,8 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     editor.wait_for("Stopped")
     wait_until(lambda: "Allow Once" not in editor.labels())
     editor.wait_for("Send")
+    assert_no_docked_transport_toast(editor)
+    editor.shot("agent-docked-stopped")
     assert guards(snapshot(verifier)) == guards(restored)
     assert current_object(verifier, "marker")["transform"] == original
 
@@ -940,6 +956,7 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     allow_once()
     editor.wait_for(agent_fixture.FINAL_REPLY, seconds=25)
     editor.wait_for("Send")
+    assert_no_docked_transport_toast(editor)
     assert current_object(verifier, "marker")["transform"] == moved(original, .5)
     assert int(snapshot(verifier)["revision"]) == int(restored["revision"]) + 1
     editor.wait_for(thumbnail)
@@ -974,7 +991,8 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     wait_until(lambda: editor.focused() == ["button", thumbnail])
     assert int(snapshot(verifier)["revision"]) == int(restored["revision"]) + 1
     verify_files()
-    print("Agent Enter, streamed guarded edit, native Undo, Stop, and fresh Allow Once passed.",
+    print("Agent Enter, streamed guarded edit, native Undo, Stop, and fresh Allow Once passed "
+          "without docked connection toasts.",
           flush=True)
     print("Agent Game image, Escape, keyboard reopening, and separate app isolation passed.",
           flush=True)

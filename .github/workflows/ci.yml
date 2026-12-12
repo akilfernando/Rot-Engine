@@ -202,6 +202,7 @@ jobs:
           cargo test -p rot-editor --locked agent_panel::process -- --nocapture
           cargo test -p rot-editor --locked windows_provider_directory
           cargo test -p rot-editor --locked agent_panel_visibility
+          cargo test -p rot-editor --locked ai_indicator::tests
           cargo test -p rot-editor --locked agent_panel::conversation
           cargo test -p rot-editor --locked conversation_save_refuses_replaced_scene_bytes_without_creating_a_lock
           cargo test -p rot-editor --locked swapping_prefab_documents_retires_only_the_departing_panel_peer
