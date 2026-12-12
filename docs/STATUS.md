@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-12. Plan reviewed against code on 2026-11-27.
+Updated 2026-12-13. Plan reviewed against code on 2026-11-27.
 [Checks through 2026-12-03](archive/STATUS-2026-12-03.md),
 [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
@@ -34,7 +34,7 @@ Approved apps start Play, read Profiler frames and reverb, and capture
 stopped or paused Game and Canvas menus.
 Both create Lua and Visual Script starters. Review source, check refreshes, builds, new scenes and saved-scene opens in Agent or AI Connection.
 Apps list saved scenes and Build order and read asset, prefab or material IDs.
-AI Connection also reviews reveals. Apps can request New Project on both.
+Review object and asset offers in Agent or AI Connection. Apps can request New Project.
 Use Help → Authoring Guides or `rot_tools` for movement, framing and
 [lighting](guide/harbor-bell-lighting.md). Search commands in `rot_tools`.
 Describe components, [Lua](LUA-API.md) headings or one component edit.
