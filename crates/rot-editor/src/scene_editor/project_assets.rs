@@ -611,7 +611,15 @@ fn run(
                     match windows_import::ImportDestination::open(
                         &root,
                         &batch.folder,
-                        keep_copying,
+                        |held_root| {
+                            copying()
+                                && project.conversation_identity().is_ok_and(|project_id| {
+                                    crate::platform::file_identity::Identity::from_file(held_root)
+                                        .is_ok_and(|held_id| {
+                                            held_id.volume_and_file_id() == project_id
+                                        })
+                                })
+                        },
                     ) {
                         Ok(destination) => {
                             let destination = import_destination.insert(destination);
@@ -619,7 +627,8 @@ fn run(
                                 destination.copy(&store, file, copying)
                             })
                         }
-                        Err(error) => vec![error],
+                        Err(error) if copying() => vec![error],
+                        Err(_) => Vec::new(),
                     }
                 } else {
                     Vec::new()
@@ -729,7 +738,11 @@ fn run(
                 if !paths.is_empty() {
                     store.reconcile_project_files(&paths, active);
                 }
-                let outcome = script_starter::publish(&store, job, active);
+                let outcome = script_starter::publish(&store, job, active, |held_id| {
+                    project
+                        .conversation_identity()
+                        .is_ok_and(|project_id| held_id == project_id)
+                });
                 if let Ok(published) = &outcome {
                     let path = PathBuf::from(&published.source);
                     paths.insert(path.clone());
