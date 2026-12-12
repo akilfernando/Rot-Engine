@@ -385,7 +385,7 @@ def propose_lua_repair(rot, directory, instructions, context):
             **request, "arguments": {**guards, "start": offset, "end": offset, "text": "t"},
         })
         assert receipt["status"] == "awaiting_review" and receipt["asset_id"] == source["asset_id"]
-        assert receipt["source"] == FAULT_SOURCE and receipt["review"] == f"AI Connection → {LUA_REVIEW}"
+        assert receipt["source"] == FAULT_SOURCE and receipt["review"] == f"Agent → {LUA_REVIEW}"
         proposal_id = receipt["proposal_id"]
         assert proposal_id.isdecimal() and proposal_id != previous_id
     receipt_path.write_text(proposal_id, encoding="utf-8")
