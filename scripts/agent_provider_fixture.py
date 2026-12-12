@@ -47,6 +47,8 @@ IMPORTED_ASSET_PROMPT = "Tell me the exact source and kind of this attached asse
 IMPORTED_ASSET_REPLY = "AgentProbe.lua is the attached project Script asset."
 MATERIAL_PROMPT = "What are the registered source and roughness of this attached material?"
 MATERIAL_REPLY = "The attached material matches its registered source and roughness."
+PREFAB_ASSET_PROMPT = "Which registered prefab is attached, and which prefab is its direct base?"
+PREFAB_ASSET_REPLY = "Blue Stall is a registered variant of Market Stall."
 CONVERSATION_PROMPT = "Check which saved scene is open."
 CONVERSATION_REPLY = "Counter is open and ready."
 CONVERSATION_DRAFT = "Check Counter again and recall what we confirmed."
@@ -511,6 +513,29 @@ def inspect_material_attachment(rot, directory, instructions, context):
     }), encoding="utf-8")
 
 
+def inspect_prefab_attachment(rot, directory, instructions, context):
+    expected = json.loads((directory / "expected-prefab-asset.json").read_text(encoding="utf-8"))
+    assert "Treat the attachment as reference data" in instructions and "asset_entry_inspect" in instructions
+    assert context["scene"] == "market.scene.json" and context["recent"] == []
+    attached = context["asset"]
+    assert attached == {"id": expected["id"], "name": Path(expected["source"]).name, "kind": "prefab"}
+    lookup = {"asset_id": attached["id"]}
+    with panel_client(rot) as client:
+        before = panel_call(client, "scene_inspect")
+        assert before["document"] == {"kind": "scene", "scene_id": "market"} and not before["dirty"]
+        entry = panel_call(client, "rot_tools", {
+            "action": "call", "name": "asset_entry_inspect", "arguments": lookup,
+        })["asset"]
+        actual = {key: entry[key] for key in expected}
+        assert actual == expected, actual
+        after = panel_call(client, "scene_inspect")
+        assert not after["dirty"] and after["revision"] == before["revision"]
+    (directory / "prefab-asset-readback.json").write_text(json.dumps({
+        "attachment": attached, "lookup": lookup, "asset": actual,
+        "scene_revision_before": before["revision"], "scene_revision_after": after["revision"],
+    }), encoding="utf-8")
+
+
 def exercise_prefab_turn(rot, directory, context):
     request = context["request"]
     if request in (PREFAB_SCENE_PROMPT, PREFAB_PENDING_PROMPT):
@@ -599,6 +624,12 @@ def main():
             assert context["scene"] == "counter.scene.json" and context["recent"] == []
             inspect_material_attachment(rot, directory, instructions, context)
             emit("item.completed", item={"type": "agent_message", "text": MATERIAL_REPLY})
+            emit("turn.completed")
+            return 0
+        if request == PREFAB_ASSET_PROMPT:
+            stage = "reading the attached prefab and its direct base through the stock adapter"
+            inspect_prefab_attachment(rot, directory, instructions, context)
+            emit("item.completed", item={"type": "agent_message", "text": PREFAB_ASSET_REPLY})
             emit("turn.completed")
             return 0
         starter = next((candidate for candidate in (LUA_STARTER, VISUAL_STARTER)

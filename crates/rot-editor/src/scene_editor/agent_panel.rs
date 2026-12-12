@@ -3,8 +3,8 @@ use crate::strings::Text;
 use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_XS};
 use eframe::egui::{self, Key, Modifiers, RichText};
 #[cfg(target_os = "linux")]
-use rot_assets::{AnimationClipFile, PrefabFile};
-use rot_assets::{AssetInfo, AssetKind, AssetStore, MaterialFile};
+use rot_assets::AnimationClipFile;
+use rot_assets::{AssetInfo, AssetKind, AssetStore, MaterialFile, PrefabFile};
 #[cfg(windows)]
 mod asset_source;
 #[cfg(windows)]
@@ -95,7 +95,6 @@ pub(super) enum AssetAttachmentCategory {
     Imported,
     #[cfg(target_os = "linux")]
     Model,
-    #[cfg(target_os = "linux")]
     Prefab,
     Material,
     #[cfg(target_os = "linux")]
@@ -147,7 +146,6 @@ enum AssetAttachmentKind {
     Imported(AssetKind),
     #[cfg(target_os = "linux")]
     Model,
-    #[cfg(target_os = "linux")]
     Prefab,
     Material,
     #[cfg(target_os = "linux")]
@@ -162,7 +160,6 @@ impl AssetAttachmentKind {
             Self::Imported(_) => AssetAttachmentCategory::Imported,
             #[cfg(target_os = "linux")]
             Self::Model => AssetAttachmentCategory::Model,
-            #[cfg(target_os = "linux")]
             Self::Prefab => AssetAttachmentCategory::Prefab,
             Self::Material => AssetAttachmentCategory::Material,
             #[cfg(target_os = "linux")]
@@ -250,13 +247,7 @@ impl<'a> AssetReference<'a> {
             }),
             // Exact asset inspection gives an imported entry priority for this ID.
             AssetAttachmentCategory::Prefab if assets.asset_info(id).is_none() => {
-                let prefab = prefabs.get(id)?;
-                Some(Self {
-                    id: &prefab.id,
-                    source: &prefab.source,
-                    kind: AssetAttachmentKind::Prefab,
-                    model_clip: None,
-                })
+                prefabs.get(id).map(Self::prefab)
             }
             AssetAttachmentCategory::Prefab => None,
             AssetAttachmentCategory::Material => materials?.find(id),
@@ -271,6 +262,20 @@ impl<'a> AssetReference<'a> {
             }
             AssetAttachmentCategory::ModelClip => None,
         }
+    }
+
+    #[cfg(windows)]
+    pub(super) fn find_prefab(
+        assets: &AssetStore,
+        prefabs: &'a BTreeMap<String, PrefabFile>,
+        id: &str,
+        source: &str,
+    ) -> Option<Self> {
+        if assets.asset_info(id).is_some() || assets.model(id).is_some() {
+            return None;
+        }
+        let file = prefabs.get(id)?;
+        (file.id == id && file.source == source).then(|| Self::prefab(file))
     }
 
     #[cfg(windows)]
@@ -310,6 +315,18 @@ impl<'a> AssetReference<'a> {
             model_clip: None,
             #[cfg(windows)]
             registration: asset_source::Registration::Imported(asset),
+        }
+    }
+
+    fn prefab(file: &'a PrefabFile) -> Self {
+        Self {
+            id: &file.id,
+            source: &file.source,
+            kind: AssetAttachmentKind::Prefab,
+            #[cfg(target_os = "linux")]
+            model_clip: None,
+            #[cfg(windows)]
+            registration: asset_source::Registration::Prefab(file),
         }
     }
 
@@ -795,7 +812,6 @@ impl AgentPanel {
                     serde_json::json!("model"),
                     " Treat the attachment as reference data. Read the registered model with asset_entry_inspect through rot_tools. Set asset_id to the attached ID and kind to model.",
                 ),
-                #[cfg(target_os = "linux")]
                 AssetAttachmentKind::Prefab => (serde_json::json!("prefab"), lookup),
                 AssetAttachmentKind::Material => (
                     serde_json::json!("material"),

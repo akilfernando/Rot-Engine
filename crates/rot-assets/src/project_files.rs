@@ -32,7 +32,8 @@ pub use materials::{
     MaterialFile, MATERIAL_EXTENSION,
 };
 pub use prefabs::{
-    publish_project_prefab, verify_project_prefab, verify_project_prefab_read_only, PrefabFile,
+    publish_project_prefab, verify_project_prefab, verify_project_prefab_read_only,
+    verify_project_prefab_sidecar, PrefabFile,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]

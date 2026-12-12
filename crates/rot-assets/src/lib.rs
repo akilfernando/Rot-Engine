@@ -72,8 +72,8 @@ pub use project_files::{
 pub use project_files::{
     publish_project_material, publish_project_prefab, verify_project_material,
     verify_project_material_sidecar, verify_project_prefab, verify_project_prefab_read_only,
-    watched_project_source, MaterialFile, PrefabFile, ProjectFileIssue, MATERIAL_EXTENSION,
-    MAX_PROJECT_SIDECAR_BYTES,
+    verify_project_prefab_sidecar, watched_project_source, MaterialFile, PrefabFile,
+    ProjectFileIssue, MATERIAL_EXTENSION, MAX_PROJECT_SIDECAR_BYTES,
 };
 pub use terrain::{
     publish_project_terrain, read_project_terrain, Terrain, TerrainBrush, TerrainBrushMode,

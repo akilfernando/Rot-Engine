@@ -148,6 +148,7 @@ jobs:
           cargo test -p rot-editor --locked guarded_script_source::tests
           cargo test -p rot-editor --locked imported_attachment
           cargo test -p rot-editor --locked material_attachment
+          cargo test -p rot-editor --locked prefab_attachment
           cargo test -p rot-support --locked platform::open_files::tests
           cargo test -p rot-editor --locked project_assets::script_starter::tests
 
@@ -419,6 +420,26 @@ jobs:
             ${{ runner.temp }}/rot-agent-material/Editor/material-*.png
             ${{ runner.temp }}/rot-agent-material/Editor/failure.png
             ${{ runner.temp }}/rot-agent-material/Editor/failure-labels.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Attach a registered prefab to Agent on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-prefab-asset" --agent-prefab-asset
+          exit $LASTEXITCODE
+
+      - name: Capture Windows Agent prefab attachment
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-prefab-asset
+          path: |
+            ${{ runner.temp }}/rot-agent-prefab-asset/prefab-attachment-evidence.json
+            ${{ runner.temp }}/rot-agent-prefab-asset/Editor/prefab-asset-*.png
+            ${{ runner.temp }}/rot-agent-prefab-asset/Editor/failure.png
+            ${{ runner.temp }}/rot-agent-prefab-asset/Editor/failure-labels.json
           if-no-files-found: ignore
           retention-days: 3
 
