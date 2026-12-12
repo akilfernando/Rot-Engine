@@ -55,7 +55,7 @@ Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-MEM-START](briefs/P5A-MEM-START.md) | Fit the hub and Basic 3D inside the cold memory budget | Desktop performance | open |
+| [P5A-MEM-START](briefs/P5A-MEM-START.md) | Fit the hub and Basic 3D inside the cold memory budget | Desktop performance | in progress — Sol, 2026-12-13 |
 
 ### First desktop release
 
