@@ -1452,7 +1452,7 @@ impl ComponentWorkspace {
                 self.show_agent_script_review_entry(ui);
                 self.show_agent_play_check_refresh_request(ui);
                 self.show_agent_build_review_entry(ui);
-                self.show_handoff(ui)
+                self.show_agent_new_scene_request(ui) || self.show_handoff(ui)
             })
             .inner
         {
