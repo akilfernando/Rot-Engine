@@ -62,13 +62,13 @@ enum ReviewSurface {
 }
 
 impl ReviewSurface {
-    fn visible_in_agent(&self, editor: &ComponentWorkspace) -> bool {
+    fn visible_on(&self, editor: &ComponentWorkspace, in_agent: bool) -> bool {
         match self {
-            Self::Connection => false,
+            Self::Connection => !in_agent,
             Self::Agent {
                 document_epoch,
                 origin,
-            } => editor.agent_review_origin_current(*document_epoch, origin),
+            } => in_agent && editor.agent_review_origin_current(*document_epoch, origin),
         }
     }
 }
@@ -809,7 +809,7 @@ impl ComponentWorkspace {
             .script_review
             .publishing
             .as_ref()
-            .filter(|publishing| !in_agent || publishing.surface.visible_in_agent(self))
+            .filter(|publishing| publishing.surface.visible_on(self, in_agent))
         {
             ui.weak(format!(
                 "Importing the {} change…",
@@ -820,7 +820,7 @@ impl ComponentWorkspace {
             .script_review
             .notice
             .as_ref()
-            .filter(|notice| !in_agent || notice.surface.visible_in_agent(self))
+            .filter(|notice| notice.surface.visible_on(self, in_agent))
         {
             ui.label(&notice.message);
         }
@@ -839,6 +839,12 @@ impl ComponentWorkspace {
             return;
         };
         let can_apply = self.runtime.play_save_data_idle();
+        let in_agent = matches!(open.surface, ReviewSurface::Agent { .. });
+        let notice = self
+            .script_review
+            .notice
+            .as_ref()
+            .filter(|notice| notice.surface.visible_on(self, in_agent));
         let modal = egui::Modal::new(egui::Id::unique(("script_source_review", open.id)))
             .frame(crate::editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
@@ -848,7 +854,7 @@ impl ComponentWorkspace {
                 ui.weak(&draft.label);
                 ui.separator();
                 open.diff.show(ui, draft);
-                if let Some(notice) = &self.script_review.notice {
+                if let Some(notice) = notice {
                     ui.colored_label(ui.visuals().error_fg_color, &notice.message);
                 }
                 ui.horizontal(|ui| {
@@ -1416,13 +1422,9 @@ mod publication_tests {
         editor.open_script_review(true);
         assert!(editor.script_review.open.is_none());
         editor.open_script_review(false);
-        assert!(!editor
-            .script_review
-            .open
-            .as_ref()
-            .unwrap()
-            .surface
-            .visible_in_agent(&editor));
+        let external = &editor.script_review.open.as_ref().unwrap().surface;
+        assert!(!external.visible_on(&editor, true));
+        assert!(external.visible_on(&editor, false));
         editor.clear_script_review();
 
         let (result, origin) = propose(&mut editor, DOCKED, AFTER);
@@ -1438,11 +1440,12 @@ mod publication_tests {
         editor.document_epoch = epoch;
         editor.open_script_review(true);
         let open = editor.script_review.open.take().unwrap();
-        assert!(open.surface.visible_in_agent(&editor));
+        assert!(open.surface.visible_on(&editor, true));
         assert_eq!(fs::read_to_string(&source).unwrap(), BEFORE);
         editor.apply_script_review(open.id, &open.surface).unwrap();
         let publishing = editor.script_review.publishing.as_ref().unwrap();
-        assert!(publishing.surface.visible_in_agent(&editor));
+        assert!(publishing.surface.visible_on(&editor, true));
+        assert!(!publishing.surface.visible_on(&editor, false));
         wait_for(
             || {
                 editor.poll_script_review(&ctx, false);
@@ -1451,11 +1454,13 @@ mod publication_tests {
             "Agent review did not finish publishing",
         );
         let notice = editor.script_review.notice.as_ref().unwrap();
-        assert!(notice.surface.visible_in_agent(&editor));
+        assert!(notice.surface.visible_on(&editor, true));
+        assert!(!notice.surface.visible_on(&editor, false));
         assert_eq!(notice.message, "Lua change imported.");
         assert_eq!(fs::read_to_string(&source).unwrap(), AFTER);
         editor.document_epoch = epoch.wrapping_add(1);
-        assert!(!notice.surface.visible_in_agent(&editor));
+        assert!(!notice.surface.visible_on(&editor, true));
+        assert!(!notice.surface.visible_on(&editor, false));
 
         propose(&mut editor, DOCKED, BEFORE);
         assert!(editor.script_review.notice.is_none());
