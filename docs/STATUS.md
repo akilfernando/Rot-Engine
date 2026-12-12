@@ -20,13 +20,10 @@ Phase 5B. [Active packages](BACKLOG.md#next). The [private Linux kit](../packagi
 
 ## What a creator can do today
 
-Bake local reflections from geometry. Edit prefabs in isolation, make variants and update every instance in one Undo step. Copy, cut and paste objects or hierarchies across scenes. Import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR, emissive and Unlit materials with a preview, lights, HDRI, fog and post-processing with motion blur, volumes by area and a camera's own look.
-Attach Lua 5.5.1 scripts with shared modules,
-coroutines, events, a fixed clock and repeatable randomness. Add rigid bodies, joints,
-capsule and mesh colliders, collision layers and a character controller.
-Layer a gesture over locomotion. Create an editable [Walk Controller](guide/walk-controller.md)
-on Linux or via MCP. Tune input, speed and framing.
-Export for Windows and Linux.
+Bake local reflections. Edit prefabs in isolation, make variants and update all instances with one Undo. Cut, copy and paste hierarchies across scenes. On Linux and Windows, drop files or use Assets → Import for OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR, emissive and Unlit materials with a preview, lights, HDRI, fog and post-processing with motion blur, volumes by area and a camera's own look.
+Use Lua 5.5.1 modules, coroutines, events, fixed steps and seeded randomness. Add rigid bodies, joints, capsule and mesh colliders, collision layers and a character controller.
+Layer gestures over movement. Create a [Walk Controller](guide/walk-controller.md) on Linux or via MCP. Tune input, speed and framing.
+Build for Windows and Linux.
 [Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs Codex on
 Linux and Windows with selection, model choice, Game captures, shared Undo, scene chats and Console faults.
 Both attach imports, materials, prefabs and clips, save chats and use Prefab Mode. Linux adds Claude Code.

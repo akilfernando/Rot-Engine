@@ -1,24 +1,20 @@
 //! Publish built-in script starters through the Windows project asset worker.
 
+use super::windows_files::{AssetDirectory, StagedFile};
 use super::{script_filename, ScriptTemplate};
 use rot_assets::visual_script::source_digest;
 use rot_assets::{AssetStateIdentity, AssetStore};
-use rot_support::platform::{delete_open_file, rename_open_file_noclobber, PinnedDirectory};
-use std::fs::{File, OpenOptions};
-use std::io::{self, Write};
-use std::os::windows::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
-
-const FILE_ACCESS: u32 = 0x8000_0000 | 0x4000_0000 | 0x0001_0000; // Read, write and delete.
-const SHARE_READ: u32 = 1;
+use rot_support::platform::PublicationDirectory;
+use std::io;
+use std::path::Path;
 
 pub(in crate::scene_editor) struct PreparedScriptStarter {
-    directory: PathBuf,
-    directory_pin: PinnedDirectory,
+    directory: AssetDirectory,
     name: String,
     source: String,
     template: ScriptTemplate,
     catalog: AssetStateIdentity,
+    project_identity: [u64; 3],
 }
 
 #[derive(Debug)]
@@ -40,7 +36,7 @@ pub(super) struct Published {
     metadata: Vec<u8>,
     _source_file: StagedFile,
     _sidecar_file: StagedFile,
-    _directory: PinnedDirectory,
+    _directory: AssetDirectory,
 }
 
 impl Published {
@@ -73,82 +69,22 @@ impl Published {
     }
 }
 
-struct StagedFile {
-    file: File,
-    keep: bool,
-}
-
-impl StagedFile {
-    fn new(path: &Path, bytes: &[u8]) -> io::Result<Self> {
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .access_mode(FILE_ACCESS)
-            .share_mode(SHARE_READ)
-            .open(path)?;
-        let mut staged = Self { file, keep: false };
-        staged.file.write_all(bytes)?;
-        staged.file.sync_all()?;
-        Ok(staged)
-    }
-
-    fn publish(&self, target: &Path, occupied: &str) -> std::result::Result<(), CreateError> {
-        rename_open_file_noclobber(&self.file, target).map_err(|error| {
-            if error.kind() == io::ErrorKind::AlreadyExists {
-                failure("asset_exists", occupied)
-            } else {
-                failure("source_write_failed", error)
-            }
-        })
-    }
-}
-
-impl Drop for StagedFile {
-    fn drop(&mut self) {
-        if !self.keep {
-            let _ = delete_open_file(&self.file);
+fn publish_file(
+    staged: &StagedFile,
+    name: &str,
+    occupied: &str,
+) -> std::result::Result<(), CreateError> {
+    staged.publish(name).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            failure("asset_exists", occupied)
+        } else {
+            failure("source_write_failed", error)
         }
-    }
+    })
 }
 
 fn failure(code: &str, message: impl ToString) -> CreateError {
     (code.into(), message.to_string())
-}
-
-pub(super) fn valid_component(name: &str) -> bool {
-    if name.is_empty()
-        || name.starts_with('.')
-        || name.ends_with(['.', ' '])
-        || name.contains(['<', '>', ':', '"', '/', '\\', '|', '?', '*'])
-        || name.chars().any(char::is_control)
-    {
-        return false;
-    }
-    let stem = name
-        .split('.')
-        .next()
-        .unwrap_or(name)
-        .trim_end_matches(' ')
-        .to_ascii_uppercase();
-    !matches!(
-        stem.as_str(),
-        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-    ) && !matches!(
-        (stem.get(..3), stem.get(3..)),
-        (
-            Some("COM" | "LPT"),
-            Some("0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")
-        )
-    )
-}
-
-fn require_vacant(path: &Path, description: &str) -> std::result::Result<(), CreateError> {
-    match path.symlink_metadata() {
-        Ok(_) => Err(failure("asset_exists", description)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(failure("source_write_failed", error)),
-    }
 }
 
 pub(super) fn prepare(
@@ -165,45 +101,23 @@ pub(super) fn prepare(
     };
     let name =
         script_filename(name, template).map_err(|error| failure("invalid_arguments", error))?;
-    let parent = parent.to_str().ok_or_else(folder_error)?.replace('\\', "/");
-    let mut components = parent.split('/');
-    if components.next() != Some("Assets") || !components.all(valid_component) {
-        return Err(folder_error());
-    }
-    let directory = store.root().join(&parent);
     // Hold the destination from admission through import so queued work cannot
     // redirect to a directory installed under the same name.
-    let directory_pin = PinnedDirectory::open(&directory).map_err(|_| folder_error())?;
-    // Use the directory entries' spelling below the importer's fixed Assets root.
-    let directory = directory.canonicalize().map_err(|_| folder_error())?;
-    let relative = directory
-        .strip_prefix(store.root())
-        .ok()
-        .and_then(Path::to_str)
-        .ok_or_else(folder_error)?
-        .replace('\\', "/");
-    let mut components = relative.split('/');
-    if !components
-        .next()
-        .is_some_and(|assets| assets.eq_ignore_ascii_case("Assets"))
-        || !components.clone().all(valid_component)
-    {
-        return Err(folder_error());
-    }
-    let parent = std::iter::once("Assets")
-        .chain(components)
-        .collect::<Vec<_>>()
-        .join("/");
-    let source = format!("{parent}/{name}");
+    let root = PublicationDirectory::open(store.root()).map_err(|_| folder_error())?;
+    let project_identity = crate::platform::file_identity::Identity::from_file(root.as_file())
+        .map_err(|_| folder_error())?
+        .volume_and_file_id();
+    let directory = AssetDirectory::open(root, parent, false).ok_or_else(folder_error)?;
+    let source = format!("{}/{}", directory.source, name);
     AssetStore::project_source_limit(&source)
         .map_err(|error| failure("invalid_arguments", error))?;
     Ok(PreparedScriptStarter {
         directory,
-        directory_pin,
         name,
         source,
         template,
         catalog: store.state_identity(),
+        project_identity,
     })
 }
 
@@ -211,6 +125,7 @@ pub(super) fn publish(
     store: &AssetStore,
     job: PreparedScriptStarter,
     active: impl Fn() -> bool,
+    project_matches: impl FnOnce([u64; 3]) -> bool,
 ) -> std::result::Result<Published, CreateError> {
     let write_failed = |error: io::Error| failure("source_write_failed", error);
     let changed = || {
@@ -219,20 +134,19 @@ pub(super) fn publish(
             "The project or asset catalog changed. Inspect Assets again.",
         )
     };
-    if !active() || !store.matches_identity(&job.catalog) {
+    if !active() || !store.matches_identity(&job.catalog) || !project_matches(job.project_identity)
+    {
         return Err(changed());
     }
     let PreparedScriptStarter {
         directory,
-        directory_pin,
         name,
         source,
         template,
         ..
     } = job;
-    let path = directory.join(&name);
-    let sidecar = directory.join(format!("{name}.rotmeta"));
-    let occupied = "A file with that name already exists.";
+    let sidecar = format!("{name}.rotmeta");
+    let file_occupied = "A file with that name already exists.";
     let sidecar_occupied = "That name already has an import sidecar.";
 
     let mut entropy = [0; 16];
@@ -240,10 +154,12 @@ pub(super) fn publish(
     let nonce = u128::from_le_bytes(entropy);
     let id = format!("asset-{nonce:032x}");
     let metadata = format!("{{\n  \"id\": \"{id}\"\n}}\n").into_bytes();
-    let stage = |kind| directory.join(format!(".rot-script-starter-{nonce:032x}-{kind}"));
+    let stage = |kind| format!(".rot-script-starter-{nonce:032x}-{kind}");
     let mut source_file =
-        StagedFile::new(&stage("source"), template.source().as_bytes()).map_err(write_failed)?;
-    let mut sidecar_file = StagedFile::new(&stage("sidecar"), &metadata).map_err(write_failed)?;
+        StagedFile::write_bytes(&directory, &stage("source"), template.source().as_bytes())
+            .map_err(write_failed)?;
+    let mut sidecar_file =
+        StagedFile::write_bytes(&directory, &stage("sidecar"), &metadata).map_err(write_failed)?;
 
     store
         .with_current_catalog(|| {
@@ -266,16 +182,18 @@ pub(super) fn publish(
                         "That name is already in the asset catalog.",
                     ));
                 }
-                require_vacant(&path, occupied)?;
+                if directory.occupied(&name).map_err(write_failed)? {
+                    return Err(failure("asset_exists", file_occupied));
+                }
                 // The first successful rename reserves the exact new ID. If
                 // the source cannot publish, only our held sidecar is deleted.
-                sidecar_file.publish(&sidecar, sidecar_occupied)?;
+                publish_file(&sidecar_file, &sidecar, sidecar_occupied)?;
                 if !active() {
                     return Err(changed());
                 }
-                source_file.publish(&path, occupied)?;
-                source_file.keep = true;
-                sidecar_file.keep = true;
+                publish_file(&source_file, &name, file_occupied)?;
+                source_file.keep();
+                sidecar_file.keep();
                 Ok(Published {
                     source,
                     id,
@@ -284,7 +202,7 @@ pub(super) fn publish(
                     metadata,
                     _source_file: source_file,
                     _sidecar_file: sidecar_file,
-                    _directory: directory_pin,
+                    _directory: directory,
                 })
             };
             Ok(publish())
@@ -398,7 +316,7 @@ mod tests {
         let sidecar = folder.join("Orphan.lua.rotmeta");
         let external = br#"{"id":"external-registration"}"#;
         fs::write(&sidecar, external).unwrap();
-        let result = publish(&store, prepared, || true);
+        let result = publish(&store, prepared, || true, |_| true);
         assert_eq!(result.err().unwrap().0, "asset_exists");
         assert_eq!(fs::read(sidecar).unwrap(), external);
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
@@ -414,25 +332,30 @@ mod tests {
         let sidecar = folder.join("Existing.lua.rotmeta");
         let source = folder.join("Existing.lua");
         let appeared = Cell::new(false);
-        let result = publish(&store, prepared, || {
-            if sidecar.exists() && !appeared.get() {
-                assert!(fs::rename(&sidecar, folder.join("Foreign.rotmeta")).is_err());
-                let staged = fs::read_dir(&folder)
-                    .unwrap()
-                    .map(|entry| entry.unwrap().path())
-                    .find(|path| {
-                        path.file_name()
-                            .unwrap()
-                            .to_string_lossy()
-                            .starts_with(".rot-script-starter-")
-                    })
-                    .unwrap();
-                assert!(fs::rename(staged, folder.join("Foreign.lua")).is_err());
-                fs::write(&source, b"Original bytes").unwrap();
-                appeared.set(true);
-            }
-            true
-        });
+        let result = publish(
+            &store,
+            prepared,
+            || {
+                if sidecar.exists() && !appeared.get() {
+                    assert!(fs::rename(&sidecar, folder.join("Foreign.rotmeta")).is_err());
+                    let staged = fs::read_dir(&folder)
+                        .unwrap()
+                        .map(|entry| entry.unwrap().path())
+                        .find(|path| {
+                            path.file_name()
+                                .unwrap()
+                                .to_string_lossy()
+                                .starts_with(".rot-script-starter-")
+                        })
+                        .unwrap();
+                    assert!(fs::rename(staged, folder.join("Foreign.lua")).is_err());
+                    fs::write(&source, b"Original bytes").unwrap();
+                    appeared.set(true);
+                }
+                true
+            },
+            |_| true,
+        );
         assert!(appeared.get());
         assert_eq!(result.err().unwrap().0, "asset_exists");
         assert_eq!(fs::read(&source).unwrap(), b"Original bytes");

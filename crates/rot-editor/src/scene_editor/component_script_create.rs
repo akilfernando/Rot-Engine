@@ -173,12 +173,13 @@ impl ComponentWorkspace {
                 crate::strings::Text::PrefabFinishStage.plain(),
             ));
         }
-        let busy = self.ai_asset_write.is_some()
+        let busy = self.asset_import.is_some()
+            || self.ai_asset_write.is_some()
             || self.ai_visual_script_write.is_some()
             || self.ai_script_create.is_some()
             || self.asset_publish_pending();
         #[cfg(target_os = "linux")]
-        let busy = busy || self.asset_import.is_some() || self.terrain_reply.is_some();
+        let busy = busy || self.terrain_reply.is_some();
         if busy {
             return Err(failure("asset_busy", "An asset operation is running."));
         }
