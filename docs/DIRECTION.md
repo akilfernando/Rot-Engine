@@ -517,6 +517,17 @@ door threshold from three button presses to four.
 [Docked source review](https://github.com/akilfernando/Rot-Engine/pull/215) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48954590226/artifacts/16610272164)
 
+In Rot Yard, a saved camera rename made Sliding Gate Travel stale.
+Agent offered **Review Play Check Refresh** after the provider finished.
+The compact dock kept the composer available. Close and Escape kept the
+request pending. Dismiss preserved the saved case. Fresh confirmation
+changed only the identity, then both assertions passed at tick 120.
+The external request still used AI Connection. Isolated Linux and hosted
+Windows exercised both routes. Signed-in Linux Codex prepared the same
+review from a plain request and the creator confirmed through Agent.
+[Docked Play Check review](https://github.com/akilfernando/Rot-Engine/pull/216) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48961213347/artifacts/16614679718)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
