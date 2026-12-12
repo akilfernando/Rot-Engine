@@ -87,6 +87,14 @@ pub(super) fn advertised(name: &str) -> bool {
     )
 }
 
+pub(super) fn available(name: &str, bound_to_editor: bool) -> bool {
+    match name {
+        "project_list" | "project_connect" | "project_disconnect" => !bound_to_editor,
+        super::project_start::NAME => !bound_to_editor && cfg!(any(target_os = "linux", windows)),
+        _ => true,
+    }
+}
+
 pub(super) fn definition() -> Value {
     json!({
         "name":"rot_tools",
@@ -255,7 +263,7 @@ fn describe_lua_reference(args: &Map<String, Value>) -> Option<Value> {
     Some(json!({"ok":true,"result":result}))
 }
 
-fn search_commands(arguments: &Value) -> Option<Value> {
+fn search_commands(arguments: &Value, bound_to_editor: bool) -> Option<Value> {
     fn words(text: &str) -> impl Iterator<Item = &str> {
         text.split(|character: char| !character.is_alphanumeric())
             .filter(|word| !word.is_empty())
@@ -282,6 +290,9 @@ fn search_commands(arguments: &Value) -> Option<Value> {
     let mut ranked = Vec::new();
     for tool in tool_definitions() {
         let name = tool["name"].as_str().unwrap();
+        if !available(name, bound_to_editor) {
+            continue;
+        }
         let description = tool_description(name);
         let name_matches = |term| words(name).any(|word| matches(word, term));
         let rank = if name == query {
@@ -350,7 +361,7 @@ pub(super) fn handle(
     };
     if args["action"] == "list" && exact_keys(map, &["action"], &["arguments"]) {
         if let Some(arguments) = args.get("arguments") {
-            return search_commands(arguments).unwrap_or_else(|| {
+            return search_commands(arguments, server.bound_to_editor).unwrap_or_else(|| {
                 domain_error(
                     "invalid_arguments",
                     &format!("Use list with arguments.query containing 1 to {COMMAND_QUERY_LIMIT} characters and at least one word."),
@@ -360,7 +371,7 @@ pub(super) fn handle(
         let entries: Vec<_> = tool_definitions()
             .iter()
             .map(|tool| tool["name"].as_str().unwrap())
-            .filter(|name| !advertised(name))
+            .filter(|name| !advertised(name) && available(name, server.bound_to_editor))
             .map(|name| json!({"name":name, "description":tool_description(name)}))
             .collect();
         return json!({"ok":true,"result":{"tools":entries,"topics":[
@@ -491,7 +502,8 @@ pub(super) fn handle(
             }
             json!({"ok":true,"result":{
                 "name":name,"description":tool_description(name),"inputSchema":schema,
-                "annotations":tool["annotations"],"advertised":advertised(name)
+                "annotations":tool["annotations"],
+                "advertised":advertised(name) && available(name, server.bound_to_editor)
             }})
         }
         Some("call")
@@ -1234,7 +1246,7 @@ mod tests {
                 assert_eq!(selected, expected, "{operation}");
             }
         }
-        let listed = super::super::listed();
+        let listed = super::super::listed(false);
         let edit = listed["tools"]
             .as_array()
             .unwrap()

@@ -38,8 +38,8 @@ use std::io::{self, BufRead, Write};
 
 const PROTOCOL: &str = "2025-06-18";
 const EDITOR_PROFILER_INSPECT: &str = "editor_profiler_inspect";
-/// The server instructions every client reads once. Keep them short.
-const INSTRUCTIONS: &str = concat!(
+/// The shared server instructions every client reads once. Keep them short.
+const SHARED_INSTRUCTIONS: &str = concat!(
     "Rot Engine edits the open scene. The creator sees scene changes and shares Undo. ",
     "Use scene_inspect to find object IDs. Pin edits with expected_session_token and expected_revision from the read. ",
     "After a stale edit, reread the affected state. viewport_screenshot shows the result. ",
@@ -48,9 +48,11 @@ const INSTRUCTIONS: &str = concat!(
     "Use rot_tools action list with arguments.query (for example prefab uses or game camera) to find commands. Describe any command with rot_tools. Call advertised matches directly and additional commands through rot_tools. List without arguments for all extras and reference topics. ",
     "Through rot_tools, use project_localization_inspect and project_localization_edit for translations, scene_animation_set for clips, and scene_timeline_shot_inspect for camera blends. ",
     "For Add, describe topic:components with arguments.type (e.g. collider) for fields and a direct Add template. For other edits, describe scene_components_edit with arguments.operation (e.g. paint_tiles). ",
-    "Describe topic:editor_context for shared state, topic:lua_api by arguments.section or arguments.offset, or topic:visual_script for graphs. ",
-    "If several editors are open, call project_list and project_connect first."
+    "Describe topic:editor_context for shared state, topic:lua_api by arguments.section or arguments.offset, or topic:visual_script for graphs. "
 );
+const DISCOVERY_INSTRUCTIONS: &str =
+    "If several editors are open, call project_list and project_connect first.";
+const BOUND_INSTRUCTIONS: &str = "This session is already attached to the open editor document.";
 const MAX_FRAME: usize = 64 * 1024;
 const MAX_OUTPUT: usize = 256 * 1024;
 
@@ -65,6 +67,7 @@ enum Lifecycle {
 #[derive(Default)]
 struct Server {
     lifecycle: Lifecycle,
+    bound_to_editor: bool,
     /// clientInfo.name from initialize; names the AI app to the editor.
     client_name: Option<String>,
     /// Last known scene session token and revision, for edits that leave
@@ -1727,7 +1730,7 @@ const SCENE_GUARDS: [(&str, &str); 2] = [
 /// What tools/list shows: the plain description, and only the schema a client
 /// needs to form a call. Bounds and exact shapes are still checked by
 /// valid_arguments and the editor.
-fn listed() -> Value {
+fn listed(bound_to_editor: bool) -> Value {
     fn compact(value: &mut Value) {
         match value {
             Value::Object(map) => {
@@ -1754,7 +1757,10 @@ fn listed() -> Value {
         }
     }
     let mut listed = json!({"tools": tool_definitions().iter()
-        .filter(|tool| tool_catalog::advertised(tool["name"].as_str().unwrap()))
+        .filter(|tool| {
+            let name = tool["name"].as_str().unwrap();
+            tool_catalog::advertised(name) && tool_catalog::available(name, bound_to_editor)
+        })
         .collect::<Vec<_>>()});
     for tool in listed["tools"].as_array_mut().unwrap() {
         let name = tool["name"].as_str().unwrap().to_owned();
@@ -2130,10 +2136,15 @@ impl Server {
                         .as_str()
                         .filter(|name| trust::valid_name(name))
                         .map(str::to_owned);
+                    let routing = if self.bound_to_editor {
+                        BOUND_INSTRUCTIONS
+                    } else {
+                        DISCOVERY_INSTRUCTIONS
+                    };
                     Ok(
                         json!({"protocolVersion":PROTOCOL,"capabilities":{"tools":{}},
                         "serverInfo":{"name":"rot-mcp","version":env!("CARGO_PKG_VERSION")},
-                        "instructions":INSTRUCTIONS}),
+                        "instructions":format!("{SHARED_INSTRUCTIONS}{routing}")}),
                     )
                 }
             }
@@ -2146,7 +2157,7 @@ impl Server {
                     .as_object()
                     .is_some_and(|params| exact_keys(params, &[], &["_meta"]))
                 {
-                    Ok(listed())
+                    Ok(listed(self.bound_to_editor))
                 } else {
                     Err((-32602, "No cursor or other parameters are supported"))
                 }
@@ -2221,9 +2232,12 @@ impl Adapter {
             ..Self::default()
         }
     }
+    fn bound_to_editor(&self) -> bool {
+        self.panel.is_some() || self.discovery.is_none()
+    }
     fn call(&mut self, name: &str, arguments: &Value) -> Value {
         if name == project_start::NAME {
-            if self.panel.is_some() || self.discovery.is_none() {
+            if self.bound_to_editor() {
                 return domain_error(
                     "locator_mode",
                     "Starting a project requires a local external AI connection.",
@@ -2239,7 +2253,7 @@ impl Adapter {
         }
         if (build_request_tools::supported(name) || project_scene_tools::is_review_request(name))
             && arguments.get("connection").is_some()
-            && (self.panel.is_some() || self.discovery.is_none())
+            && self.bound_to_editor()
         {
             return domain_error(
                 "connection_changed",
@@ -2276,7 +2290,10 @@ fn run(
     client: Option<String>,
     mut adapter: Adapter,
 ) -> io::Result<()> {
-    let mut server = Server::default();
+    let mut server = Server {
+        bound_to_editor: adapter.bound_to_editor(),
+        ..Server::default()
+    };
     while let Some(frame) = read_frame(reader, MAX_FRAME)? {
         adapter.client_name = client.clone().or_else(|| server.client_name.clone());
         if let Some(response) = server.handle(&frame, |op, args| adapter.call(op, args)) {
@@ -2675,7 +2692,7 @@ mod tests {
         let next = json!({"usage_asset_id":"panel","offset":"16",
             "expected_session_token":"s","expected_revision":"1","expected_asset_revision":"2"});
         assert!(valid_arguments("asset_inspect", &next));
-        let list = listed();
+        let list = listed(false);
         let tool = list["tools"]
             .as_array()
             .unwrap()
@@ -2704,7 +2721,7 @@ mod tests {
             .unwrap()
             .iter()
             .any(|entry| entry["name"] == tool));
-        let advertised = listed();
+        let advertised = listed(false);
         let advertised = advertised["tools"].as_array().unwrap();
         assert!(!advertised.iter().any(|entry| entry["name"] == tool));
         assert!(advertised
@@ -2790,7 +2807,7 @@ mod tests {
             definition["annotations"],
             json!({"readOnlyHint":true,"openWorldHint":false})
         );
-        assert!(!listed()["tools"]
+        assert!(!listed(false)["tools"]
             .as_array()
             .unwrap()
             .iter()
@@ -2855,7 +2872,7 @@ mod tests {
             "scene_inspect",
             &json!({"search":"Étage","offset":"16","expected_revision":"0","expected_session_token":"s"})
         ));
-        let list = listed();
+        let list = listed(false);
         let tool = list["tools"]
             .as_array()
             .unwrap()
@@ -3233,6 +3250,77 @@ mod tests {
         for name in ["behavior_runtime_play", "behavior_runtime_step"] {
             let text = described(name);
             assert!(text.contains("after Reset"), "{name}: {text}");
+        }
+    }
+
+    #[test]
+    fn catalogs_offer_project_discovery_only_to_clients_that_can_choose_an_editor() {
+        let names_contain = |result: &Value, name: &str| {
+            result["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|tool| tool["name"] == name)
+        };
+        for bound_to_editor in [false, true] {
+            let mut server = Server {
+                bound_to_editor,
+                ..Server::default()
+            };
+            let init = request(
+                &mut server,
+                "initialize",
+                json!({"protocolVersion":PROTOCOL,"capabilities":{},"clientInfo":{"name":"test","version":"1"}}),
+            );
+            let instructions = init["result"]["instructions"].as_str().unwrap();
+            assert_eq!(instructions.contains(BOUND_INSTRUCTIONS), bound_to_editor);
+            assert_eq!(
+                instructions.contains(DISCOVERY_INSTRUCTIONS),
+                !bound_to_editor
+            );
+            assert!(server
+                .handle(
+                    br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+                    |_, _| unreachable!(),
+                )
+                .is_none());
+            let root = request(&mut server, "tools/list", json!({}));
+            assert!(root.to_string().len() < 15_000);
+            let root = &root["result"];
+            assert_eq!(
+                root["tools"].as_array().unwrap().len(),
+                if bound_to_editor { 31 } else { 34 }
+            );
+            assert!(names_contain(root, "scene_inspect"));
+            for name in ["project_list", "project_connect", "project_disconnect"] {
+                assert_eq!(names_contain(root, name), !bound_to_editor, "{name}");
+            }
+            let mut catalog = |arguments| {
+                request(
+                    &mut server,
+                    "tools/call",
+                    json!({"name":"rot_tools","arguments":arguments}),
+                )["result"]["structuredContent"]["result"]
+                    .clone()
+            };
+            let extras = catalog(json!({"action":"list"}));
+            let new_project = !bound_to_editor && cfg!(any(target_os = "linux", windows));
+            assert_eq!(names_contain(&extras, project_start::NAME), new_project);
+            assert!(names_contain(&extras, "play_check_refresh_request"));
+            assert!(extras["topics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| { item["name"] == "topic:authoring_guides" }));
+            for (name, expected) in [
+                ("project_list", !bound_to_editor),
+                ("project_connect", !bound_to_editor),
+                ("project_disconnect", !bound_to_editor),
+                (project_start::NAME, new_project),
+            ] {
+                let matches = catalog(json!({"action":"list","arguments":{"query":name}}));
+                assert_eq!(names_contain(&matches, name), expected, "{name}");
+            }
         }
     }
 
