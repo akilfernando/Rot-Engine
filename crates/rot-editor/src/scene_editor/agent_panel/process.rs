@@ -342,7 +342,7 @@ impl Running {
             .name("rot-agent-turn".into())
             .spawn(move || {
                 #[cfg(windows)]
-                if let Some((source, admission)) = asset_preflight {
+                let verified_asset = if let Some((source, admission)) = asset_preflight {
                     let accepted = source.verify(&worker_cancel) && {
                         update(
                             &worker_state,
@@ -353,8 +353,7 @@ impl Running {
                                 ..Default::default()
                             },
                         );
-                        // The host rechecks the live catalog before authorizing
-                        // launch. Keep both direct files pinned until that point.
+                        // The host rechecks the live catalog before authorizing launch.
                         admission.recv().unwrap_or(false)
                     };
                     if !accepted {
@@ -371,11 +370,20 @@ impl Running {
                         );
                         return;
                     }
-                }
+                    Some(source)
+                } else {
+                    None
+                };
                 let mut stream = Output::new(provider);
-                let result = run_command(command, &prompt, &mut stream, &worker_cancel, |stream| {
-                    update(&worker_state, &ctx, stream.snapshot(&token, None));
-                });
+                let result = run_command(
+                    command,
+                    &prompt,
+                    &mut stream,
+                    &worker_cancel,
+                    #[cfg(windows)]
+                    verified_asset,
+                    |stream| update(&worker_state, &ctx, stream.snapshot(&token, None)),
+                );
                 #[cfg(windows)]
                 drop(working_directory);
                 update(&worker_state, &ctx, stream.snapshot(&token, Some(result)));

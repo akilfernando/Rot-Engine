@@ -137,6 +137,7 @@ fn provider_fixture() {
                 "p",
                 &mut output,
                 &AtomicBool::new(false),
+                None,
                 |output| {
                     if output.text == REPLY {
                         fs::write(directory.join("ready"), []).unwrap();
@@ -176,9 +177,16 @@ fn run_provider(
     let (send, receive) = mpsc::sync_channel(1);
     let worker = thread::spawn(move || {
         let mut output = Output::new(Provider::Codex);
-        let result = windows::supervise(command, &prompt, &mut output, &worker_cancel, |output| {
-            during(&worker_cancel, output);
-        });
+        let result = windows::supervise(
+            command,
+            &prompt,
+            &mut output,
+            &worker_cancel,
+            None,
+            |output| {
+                during(&worker_cancel, output);
+            },
+        );
         let _ = send.send((result, output.text));
     });
     let result = receive.recv_timeout(TEST_TIMEOUT);

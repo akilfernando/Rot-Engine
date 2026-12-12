@@ -1,3 +1,4 @@
+use super::super::SourceVerification;
 use super::{Output, StreamOutput, MAX_TURN, POLL_INTERVAL};
 use process_wrap::std::{ChildWrapper, CommandWrap, CreationFlags, JobObject, KillOnDrop};
 use std::any::Any;
@@ -26,6 +27,7 @@ pub(super) fn supervise(
     prompt: &str,
     output: &mut Output,
     cancel: &AtomicBool,
+    verified_asset: Option<SourceVerification>,
     publish: impl Fn(&Output),
 ) -> Result<(), String> {
     if cancel.load(Ordering::Acquire) {
@@ -61,6 +63,9 @@ pub(super) fn supervise(
                     format!("Could not start {provider}. Check the CLI installation.")
                 }
             })?;
+        // Keep the verified files in place through process creation. The
+        // provider can read or edit project assets during the turn.
+        drop(verified_asset);
         let (sender, events) = mpsc::sync_channel(QUEUED_EVENTS);
         let mut streams = StreamOutput::default();
 
