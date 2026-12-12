@@ -1145,11 +1145,12 @@ controller and material outcomes before generalizing.
 
 ### What to try with creators
 
-**Technical authoring trials, 2026-12-13.** The Linux runs used app-scoped
-editor input and separate AI-off and shared projects. Each went through
-File → Build. All four moved games opened in their own windows with the
-optimized player. Headless runs checked the recorded gameplay. Human
-walkthroughs and physical input and audio remain separate.
+**The four Linux authoring trials passed independent technical review on
+2026-12-13.** They used app-scoped editor input and separate AI-off and
+shared projects. Each went through File → Build. All four moved games
+opened in their own windows with the optimized player. Headless runs
+checked the recorded gameplay. Human walkthroughs, physical controls and
+listening tests remain open.
 
 In two fresh Basic 3D games, D moved Cube in view of Gameplay Camera
 and Space tried the exit. Both room checks failed because a step of 0.5
