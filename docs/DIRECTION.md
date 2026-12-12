@@ -484,6 +484,15 @@ by exact ID after Allow Once. Both hosted checks passed.
 [Windows prefab attachment](https://github.com/akilfernando/Rot-Engine/pull/212) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48935597084/artifacts/16602606310)
 
+A signed-in Linux Codex turn read Blue Stall and its direct base
+after Allow Once. The open pane showed the reply and returned to the
+composer. External app arrival and departure still displayed the
+editor toasts. The native Windows Agent checks exercised a streamed
+reply, Stop and a fresh approval. Docked attachment and turn status
+stayed in Agent. Both hosted checks passed.
+[Docked turn feedback](https://github.com/akilfernando/Rot-Engine/pull/213) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48941975368/artifacts/16603829134)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
