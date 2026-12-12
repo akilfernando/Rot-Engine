@@ -40,12 +40,16 @@ class WindowsEditor(Editor):
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             address = reservation.getsockname()
+        editor_state = self.extra_env.get("ROT_EDITOR_STATE")
+        if editor_state is None:
+            state_dir = Path(self.extra_env["LOCALAPPDATA"]) / "Editor State"
+            state_dir.mkdir(exist_ok=True)
+            editor_state = str(state_dir / "editor.json")
         env = {
             **os.environ,
             **self.extra_env,
             "EGUI_INSPECTION": f"{address[0]}:{address[1]}",
-            "ROT_EDITOR_STATE": self.extra_env.get(
-                "ROT_EDITOR_STATE", str(self.run / "editor.json")),
+            "ROT_EDITOR_STATE": editor_state,
             "ROT_RECOVERY_DIR": str(self.run / "recovery"),
         }
         self.log = (self.run / "editor.log").open("wb")
