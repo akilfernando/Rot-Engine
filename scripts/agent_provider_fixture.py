@@ -30,6 +30,10 @@ PROPOSED_SCENE = "Proposed Room"
 LANDING_FILE = "Landing.scene.json"
 CREATE_PROMPT = "Propose a new room for review."
 CREATE_REPLY = "Open Review New Scene Request in Agent to choose the room's name."
+OPEN_COUNTER_PROMPT = "Ask to open the saved Counter scene."
+OPEN_COUNTER_REPLY = "Open Requested Scene in Agent is ready for creator review."
+CONFIRM_COUNTER_PROMPT = "Confirm which saved Counter document is open."
+CONFIRM_COUNTER_REPLY = "The saved button-counter scene is open."
 LANDING_PROMPT = "Confirm that Landing is open."
 LANDING_REPLY = "Landing is open."
 BUILD_PROMPT = "Request a standalone build of Counter for review."
@@ -274,6 +278,33 @@ def verify_landing(rot, directory):
     with panel_client(rot) as client:
         state = panel_call(client, "scene_inspect")
         assert state["scene_id"] == scene_id and not state["dirty"]
+
+
+def request_open_counter(rot, filename, dirty):
+    with panel_client(rot) as client:
+        before = panel_call(client, "scene_inspect")
+        assert before["document"] == {"kind": "scene", "scene_id": "button-counter-tally"}
+        assert before["dirty"] is dirty, before
+        listed = panel_call(client, "rot_tools", {
+            "action": "call", "name": "project_scene_list", "arguments": {},
+        })
+        expected = {
+            "counter.scene.json": False, "tally.scene.json": True,
+        }
+        expected[filename] = False
+        assert listed["scene_count"] == len(expected) and listed["next_offset"] is None, listed
+        assert {row["file"]: row["open"] for row in listed["scenes"]} == expected, listed
+        assert (listed["session_token"], listed["revision"]) == (before["session_token"], before["revision"])
+        offer = panel_call(client, "rot_tools", {
+            "action": "call", "name": "project_scene_open_request", "arguments": {
+                "file": filename, "expected_listing": listed["listing"],
+                "expected_session_token": listed["session_token"], "expected_revision": listed["revision"],
+            },
+        })
+        assert offer == {
+            "status": "awaiting_creator", "file": filename, "review": "Agent",
+            "session_token": before["session_token"], "revision": before["revision"],
+        }, offer
 
 
 def request_build(rot):
@@ -745,6 +776,32 @@ def main():
             emit("item.completed", item={
                 "type": "agent_message", "text": f"{BUILD_REPLY} Request {request_id}.",
             })
+            emit("turn.completed")
+            return 0
+        if request == OPEN_COUNTER_PROMPT:
+            stage = "requesting the exact saved Counter scene from Tally"
+            assert context["scene"] == "tally.scene.json"
+            offers = directory / "scene-open-offers.txt"
+            requested_file = directory / "scene-open-target.txt"
+            filename = (requested_file.read_text(encoding="utf-8") if requested_file.is_file()
+                        else "counter.scene.json")
+            count = len(offers.read_text(encoding="utf-8").splitlines()) if offers.exists() else 0
+            assert count < 2, count
+            request_open_counter(rot, filename, dirty=count == 0)
+            with offers.open("a", encoding="utf-8") as output:
+                output.write("accepted\n")
+            emit("item.completed", item={
+                "type": "agent_message", "text": f"{OPEN_COUNTER_REPLY} Request {count + 1}.",
+            })
+            emit("turn.completed")
+            return 0
+        if request == CONFIRM_COUNTER_PROMPT:
+            stage = "reading the saved Counter scene after fresh approval"
+            assert context["scene"] == "counter.scene.json" and context["recent"] == [], context
+            with panel_client(rot) as client:
+                state = panel_call(client, "scene_inspect")
+                assert state["document"] == {"kind": "scene", "scene_id": "button-counter"} and not state["dirty"]
+            emit("item.completed", item={"type": "agent_message", "text": CONFIRM_COUNTER_REPLY})
             emit("turn.completed")
             return 0
         if request in (CREATE_PROMPT, LANDING_PROMPT):

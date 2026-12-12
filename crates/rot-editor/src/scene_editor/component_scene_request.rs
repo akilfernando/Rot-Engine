@@ -68,12 +68,10 @@ struct Proposal {
 
 impl Proposal {
     fn opens_in_agent(&self) -> bool {
-        matches!(self.target, Target::Create { .. })
-            && self
-                .source
-                .app
-                .as_deref()
-                .is_some_and(crate::trust::is_panel_name)
+        self.source
+            .app
+            .as_deref()
+            .is_some_and(crate::trust::is_panel_name)
     }
 
     fn review_location(&self) -> &'static str {
@@ -107,6 +105,13 @@ enum Target {
 }
 
 impl Target {
+    fn review_action(&self) -> Text {
+        match self {
+            Self::Open(_) => Text::OpenRequestedScene,
+            Self::Create { .. } => Text::ReviewNewSceneRequest,
+        }
+    }
+
     fn file(&self) -> &str {
         match self {
             Self::Open(pin) => pin.filename(),
@@ -460,9 +465,9 @@ impl ComponentWorkspace {
             }
             return false;
         };
-        let (label, action) = match &proposal.target {
-            Target::Open(_) => (Text::SceneOpenRequestedBy, Text::OpenRequestedScene),
-            Target::Create { .. } => (Text::NewSceneRequestedBy, Text::ReviewNewSceneRequest),
+        let label = match &proposal.target {
+            Target::Open(_) => Text::SceneOpenRequestedBy,
+            Target::Create { .. } => Text::NewSceneRequestedBy,
         };
         ui.label(label.plain().replace("{app}", &proposal.source.label));
         ui.label(proposal.target.file());
@@ -471,7 +476,7 @@ impl ComponentWorkspace {
                 let review = ui
                     .add_enabled(
                         self.scene_review_available(&proposal.target),
-                        egui::Button::new(action.plain()),
+                        egui::Button::new(proposal.target.review_action().plain()),
                     )
                     .on_disabled_hover_text(Text::SceneOpenRequestBusy.plain())
                     .clicked();
@@ -487,7 +492,7 @@ impl ComponentWorkspace {
         false
     }
 
-    pub(super) fn show_agent_new_scene_request(&mut self, ui: &mut egui::Ui) -> bool {
+    pub(super) fn show_agent_scene_request(&mut self, ui: &mut egui::Ui) -> bool {
         if !self.ai_listening_allowed() {
             return false;
         }
@@ -502,14 +507,40 @@ impl ComponentWorkspace {
             }
             return false;
         };
+        let action = proposal.target.review_action().plain();
+        let label = match &proposal.target {
+            Target::Open(pin) => format!("{action} · {}", pin.filename()),
+            Target::Create { .. } => action.to_owned(),
+        };
         let entry = ui
             .add_enabled_ui(self.scene_review_available(&proposal.target), |ui| {
-                crate::ui_kit::button(ui, Text::ReviewNewSceneRequest.plain())
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                crate::ui_kit::button(ui, &label)
             })
             .inner
             .on_disabled_hover_text(Text::SceneOpenRequestBusy.plain());
         crate::editor_theme::paint_focus_ring(ui, &entry);
-        entry.clicked() && self.accept_scene_request(ui.ctx())
+        let clicked = entry.clicked();
+        if let Target::Open(pin) = &proposal.target {
+            if entry
+                .intrinsic_size()
+                .is_some_and(|size| size.x > entry.rect.width())
+            {
+                if !clicked
+                    && entry.has_focus()
+                    && entry.interact_rect.is_positive()
+                    && !egui::Popup::is_any_open(ui.ctx())
+                {
+                    egui::Tooltip::for_widget(&entry).show(|ui| {
+                        ui.set_max_width(ui.spacing().tooltip_width);
+                        ui.add(egui::Label::new(pin.filename()).wrap());
+                    });
+                } else {
+                    entry.on_hover_text(pin.filename());
+                }
+            }
+        }
+        clicked && self.accept_scene_request(ui.ctx())
     }
 
     fn accept_scene_request(&mut self, ctx: &egui::Context) -> bool {
@@ -543,12 +574,17 @@ impl ComponentWorkspace {
             return false;
         };
         match target {
-            Target::Open(pin) => self.open_requested_scene(ctx, pin),
+            Target::Open(pin) => self.open_requested_scene(ctx, pin, agent_epoch),
             Target::Create { name, .. } => self.begin_requested_new_scene(name),
         }
     }
 
-    fn open_requested_scene(&mut self, ctx: &egui::Context, pin: ScenePin) -> bool {
+    fn open_requested_scene(
+        &mut self,
+        ctx: &egui::Context,
+        pin: ScenePin,
+        agent_epoch: Option<u64>,
+    ) -> bool {
         match self.startup_project.clone().and_then(|project| {
             crate::scene_editor::project_scenes::Picker::open_requested(
                 ctx, project, &self.path, pin,
@@ -561,7 +597,7 @@ impl ComponentWorkspace {
             Err(reason) => {
                 self.scene_request_review.notice = Some(ReviewNotice {
                     reason,
-                    agent_epoch: None,
+                    agent_epoch,
                 });
                 false
             }
