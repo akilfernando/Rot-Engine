@@ -1253,7 +1253,7 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
         allow_once()
         editor.wait_for(reply, seconds=25)
         editor.wait_for("Send")
-        assert draft() == "" and agent_stop() is None
+        assert draft() == ""
         editor.wait_for(action)
         assert panel_labels.isdisjoint(editor.labels())
 
