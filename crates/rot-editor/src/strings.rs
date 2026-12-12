@@ -2827,6 +2827,8 @@ editor_text! {
     PlayChecksIsolatedPreview => "Checks run in an isolated preview.",
     PlayChecksRefreshSaved => "Reopen the check in Edit Check, then capture the saved scene and save the check.",
     PreparingPlayCheckRefresh => "Preparing the Play Check refresh…",
+    SavingPlayCheckRefresh => "Saving the Play Check refresh…",
+    ReviewPlayCheckRefresh => "Review Play Check Refresh",
     PlayCheckRefreshRequestedBy => "{app} asks to refresh {check}.",
     PlayCheckRefreshChanges => "Refreshes {changes}.",
     PlayCheckRefreshKeepsExpectations => "Keeps the recorded inputs and expectations.",

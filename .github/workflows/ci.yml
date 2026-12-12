@@ -309,14 +309,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-      - name: Review and replay a saved Play Check on Windows
+      - name: Review and replay a saved Play Check from AI Connection and Agent on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: pwsh
         run: |
           python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-play-check-refresh" --play-check-refresh
           exit $LASTEXITCODE
 
-      - name: Capture the Windows Play Check refresh
+      - name: Capture Windows AI Connection and Agent Play Check refreshes
         if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
