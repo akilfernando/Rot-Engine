@@ -2790,15 +2790,13 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
                 return operation_id
 
             def press_review_key(control):
-                button = wait_until(lambda: next(
-                    (node for node in editor.nodes() if node[1] == "button" and node[2] == control
-                     and node[3] and node[4] & 2),
-                    None,
-                ))
-                editor.events([{"AccessKitActionRequest": {
-                    "action": "focus", "targetTree": bytes(16), "targetNode": button[0], "data": None,
-                }}])
-                wait_until(lambda: editor.focused() == ["button", control])
+                assert control in {confirm, dismiss}, control
+                wait_until(lambda: editor.focused() == ["button", "Close"])
+                editor.key("Tab")
+                wait_until(lambda: editor.focused() == ["button", confirm])
+                if control == dismiss:
+                    editor.key("Tab")
+                    wait_until(lambda: editor.focused() == ["button", dismiss])
                 editor.key("Enter")
 
             def confirm_and_replay(operation_id, before_check, capture_prefix, *, keyboard=False):
@@ -2861,7 +2859,27 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
             )
 
             saved_scene = rename_camera("Lift Dock Review Camera", "Lift Dock Agent Camera")
+            editor.call({"Resize": {"width": 1024, "height": 560}})
+            time.sleep(.5)
             show_scene_agent(editor, scene.name)
+
+            def button_node(label):
+                return wait_until(lambda: next(
+                    (node for node in editor.nodes() if node[1] == "button" and node[2] == label
+                     and node[3] and node[4] & 1),
+                    None,
+                ))
+
+            def capture_compact(capture, *controls):
+                with editor.shot(capture).open("rb") as png:
+                    header = png.read(24)
+                assert header[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", header
+                width, height = unpack(">II", header[16:24])
+                assert (width, height) == (1024, 560), (width, height)
+                for _, _, label, (left, top, right, bottom), _ in controls:
+                    assert 0 <= left < right <= width and 0 <= top < bottom <= height, (
+                        label, (left, top, right, bottom), (width, height),
+                    )
 
             def launch_count():
                 return len(launches.read_text(encoding="utf-8").splitlines()) if launches.exists() else 0
@@ -2877,7 +2895,12 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
             def open_agent_review(operation_id, *, entry_capture=None):
                 wait_for_agent_entry(operation_id)
                 if entry_capture:
-                    editor.shot(entry_capture)
+                    composer = wait_until(lambda: agent_composer(editor))
+                    entry = button_node(agent_entry)
+                    capture_compact(entry_capture, entry, composer)
+                    ex0, ey0, ex1, ey1 = entry[3]
+                    cx0, cy0, cx1, cy1 = composer[3]
+                    assert ex1 <= cx0 or cx1 <= ex0 or ey1 <= cy0 or cy1 <= ey0, (entry[3], composer[3])
                 editor.click(agent_entry)
                 review_card("Codex in Agent")
                 editor.wait_for("Close")
@@ -2915,7 +2938,8 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
             agent_dismissed_offer = docked_review()
             agent_dismissed_id = agent_dismissed_offer["operation_id"]
             open_agent_review(agent_dismissed_id, entry_capture="play-check-refresh-agent-entry")
-            editor.shot("play-check-refresh-agent-proposed")
+            capture_compact("play-check-refresh-agent-proposed",
+                            *(button_node(label) for label in ("Close", confirm, dismiss)))
             editor.click("Close")
             open_agent_review(agent_dismissed_id)
             editor.key("Escape")
@@ -2926,6 +2950,9 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
             assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == external_check
             editor.shot("play-check-refresh-agent-dismissed")
 
+            editor.call({"Resize": {"width": 1280, "height": 800}})
+            time.sleep(.5)
+            show_scene_agent(editor, scene.name)
             agent_confirmed_offer = docked_review(agent_dismissed_id)
             open_agent_review(agent_confirmed_offer["operation_id"])
             editor.shot("play-check-refresh-agent-before-confirm")
