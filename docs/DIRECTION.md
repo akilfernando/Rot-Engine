@@ -421,6 +421,19 @@ same request reused one idle Hub and returned Cancel.
 [Windows New Project](https://github.com/akilfernando/Rot-Engine/pull/207) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48887937359/artifacts/16578716399)
 
+Hosted Windows saved an Agent conversation in Counter and reopened it
+in a new editor. The reply and unsent prompt returned, and the
+Marker.lua attachment stayed local to the first visit. Tally opened
+empty. Counter's follow-up read required fresh Allow Once. Forget
+kept the current text visible, and a third editor opened Counter
+without that text. Authored files matched. Focused tests refused stale Save
+and Forget after a scene switch and rejected storage inside the
+project. Windows used SwiftShader, the
+stock adapter and a private provider fixture. The same restart test
+passed on an isolated Linux display.
+[Windows conversation save](https://github.com/akilfernando/Rot-Engine/pull/208) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48902667091/artifacts/16586073129)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
