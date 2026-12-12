@@ -16,7 +16,7 @@ pub(super) struct RefreshRequest {
     origin: Authority,
     app_label: String,
     from_agent: bool,
-    agent_review_open: bool,
+    agent_review: Option<AgentReview>,
     document_epoch: u64,
     scene_revision: u64,
     asset_identity: Option<AssetStateIdentity>,
@@ -26,6 +26,11 @@ pub(super) struct RefreshRequest {
 enum ReviewCard {
     Connection,
     AgentDialog { focus_close: bool },
+}
+
+struct AgentReview {
+    opener: egui::Id,
+    focus_close: bool,
 }
 
 impl RefreshRequest {
@@ -147,7 +152,7 @@ impl ComponentWorkspace {
                     origin,
                     app_label,
                     from_agent,
-                    agent_review_open: false,
+                    agent_review: None,
                     document_epoch: self.document_epoch,
                     scene_revision: self.session.revision(),
                     asset_identity: self.assets.as_ref().map(AssetStore::state_identity),
@@ -234,29 +239,59 @@ impl ComponentWorkspace {
         let label = Text::ReviewPlayCheckRefresh.plain();
         let entry = crate::ui_kit::button(ui, label);
         crate::editor_theme::paint_focus_ring(ui, &entry);
-        let mut open = ui.is_enabled() && (entry.clicked() || request.agent_review_open);
-        if open {
-            let ctx = ui.ctx();
-            let modal = egui::Modal::new(egui::Id::unique(("agent_play_check_refresh", id)))
-                .frame(crate::editor_theme::dialog_frame(ctx))
-                .show(ctx, |ui| {
-                    ui.set_width((ctx.content_rect().width() - 48.0).clamp(240.0, 520.0));
-                    ui.heading(label);
-                    self.show_play_check_refresh_card(
-                        ui,
-                        ReviewCard::AgentDialog {
-                            focus_close: entry.clicked(),
-                        },
-                    )
+        if entry.clicked() {
+            if let Some(request) = &mut self.play_check_refresh {
+                request.agent_review = Some(AgentReview {
+                    opener: entry.id,
+                    focus_close: true,
                 });
-            open = !(modal.inner || modal.should_close());
-            if !open {
-                entry.request_focus();
+                ui.ctx().request_repaint();
             }
         }
-        if let Some(request) = &mut self.play_check_refresh {
-            request.agent_review_open = open;
+    }
+
+    pub(super) fn show_agent_play_check_refresh_dialog(
+        &mut self,
+        ctx: &egui::Context,
+        available: bool,
+    ) -> bool {
+        let Some((id, mut review)) = self.play_check_refresh.as_mut().and_then(|request| {
+            request
+                .agent_review
+                .take()
+                .map(|review| (request.id, review))
+        }) else {
+            return false;
+        };
+        if !available
+            || !self.agent_dock_displayed()
+            || !matches!(
+                self.play_check_refresh_status(id),
+                Some(RefreshStatus::Ready { .. })
+            )
+        {
+            return false;
         }
+
+        let modal = egui::Modal::new(egui::Id::unique(("agent_play_check_refresh", id)))
+            .frame(crate::editor_theme::dialog_frame(ctx))
+            .show(ctx, |ui| {
+                ui.set_width((ctx.content_rect().width() - 48.0).clamp(240.0, 520.0));
+                ui.heading(Text::ReviewPlayCheckRefresh.plain());
+                self.show_play_check_refresh_card(
+                    ui,
+                    ReviewCard::AgentDialog {
+                        focus_close: review.focus_close,
+                    },
+                )
+            });
+        if modal.inner || modal.should_close() {
+            ctx.memory_mut(|memory| memory.request_focus(review.opener));
+        } else if let Some(request) = &mut self.play_check_refresh {
+            review.focus_close = false;
+            request.agent_review = Some(review);
+        }
+        true
     }
 
     fn show_play_check_refresh_card(&mut self, ui: &mut egui::Ui, card: ReviewCard) -> bool {

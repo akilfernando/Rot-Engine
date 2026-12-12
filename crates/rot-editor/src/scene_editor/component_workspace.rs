@@ -5569,6 +5569,8 @@ impl ComponentWorkspace {
             #[cfg(any(target_os = "linux", windows))]
             self.agent_panel.show_model_dialog(&ctx, false);
             #[cfg(any(target_os = "linux", windows))]
+            self.show_agent_play_check_refresh_dialog(&ctx, false);
+            #[cfg(any(target_os = "linux", windows))]
             self.agent_panel.finish_dock_pass();
             return self.show_project_switch(ui);
         }
@@ -5582,9 +5584,14 @@ impl ComponentWorkspace {
             let capture_open = self
                 .agent_panel
                 .show_capture_dialog(&ctx, capture_available);
-            self.agent_panel
-                .show_model_dialog(&ctx, displayed && !guides_open && !capture_open)
-                || capture_open
+            let model_open = self
+                .agent_panel
+                .show_model_dialog(&ctx, displayed && !guides_open && !capture_open);
+            let refresh_open = self.show_agent_play_check_refresh_dialog(
+                &ctx,
+                !guides_open && !capture_open && !model_open,
+            );
+            capture_open || model_open || refresh_open
         };
         #[cfg(not(any(target_os = "linux", windows)))]
         let agent_modal_open = false;
