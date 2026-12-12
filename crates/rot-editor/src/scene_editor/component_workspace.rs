@@ -1453,8 +1453,10 @@ impl ComponentWorkspace {
         #[cfg(any(target_os = "linux", windows))]
         self.observe_agent_conversation();
         #[cfg(target_os = "linux")]
-        use super::agent_panel::{AssetReference, MaterialAttachmentCatalog};
-        use super::agent_panel::{Document, SendAvailability, SetupRoute};
+        use super::agent_panel::AssetReference;
+        use super::agent_panel::{
+            Document, MaterialAttachmentCatalog, SendAvailability, SetupRoute,
+        };
         let document = || {
             let scene = self
                 .path
@@ -1517,8 +1519,15 @@ impl ComponentWorkspace {
         });
         #[cfg(windows)]
         let asset = self.agent_panel.attached_asset_key().and_then(|key| {
-            self.asset_browser
-                .agent_import(self.assets.as_ref(), &key.id)
+            self.asset_browser.agent_asset_reference(
+                self.assets.as_ref(),
+                MaterialAttachmentCatalog {
+                    files: &self.material_files,
+                    resolved: &self.material_resolved,
+                },
+                &key.id,
+                key.category,
+            )
         });
         let setup = ui
             .add_enabled_ui(enabled, |ui| {
