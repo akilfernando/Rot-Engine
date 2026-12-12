@@ -1,11 +1,17 @@
 # P5B-AGENT-WINDOWS-MATERIAL — Attach a registered material to Agent
 
+## Outcome
+
+Windows creators can attach a registered project material to the Agent draft.
+
+## Why
+
 The Windows Assets browser can attach ready imported assets. A project
 material can already be inspected through MCP, but Windows Assets omits
 its Attach to Agent action. A creator should be able to select a
 registered material and ask about that exact asset with the dock.
 
-## Verified starting points
+## Facts
 
 - `component_assets.rs` limits Windows attachment rows to ready store
   entries. Linux already recognizes registered, ready material rows and
@@ -21,7 +27,7 @@ registered material and ask about that exact asset with the dock.
   verifies the source on the turn worker, and rechecks the live catalog
   before allowing provider launch. Reuse that admission path.
 
-## Steps
+## Do
 
 1. Offer the existing Assets and menu actions for eligible project
    materials. Resolve the exact row and live catalog entry, including
@@ -38,10 +44,18 @@ registered material and ask about that exact asset with the dock.
    files. Exercise stale identity rejection and verify that no provider
    or approval is started for the refused attachment.
 
-## Verification
+## Done when
 
 Cover missing or changed source and sidecar, an unavailable or
 ambiguous catalog entry, and an invalid or broken material. Use the
 workspace gate, the existing imported attachment coverage, and hosted
 Windows with native editor captures. Confirm the Linux material
 attachment still passes its existing focused tests.
+
+## Not now
+
+Additional attachment kinds and changes to material authoring are outside
+this package.
+
+Sample: Select Painted Metal in Assets and ask Agent about the attached
+material while another paint material appears in the same project.
