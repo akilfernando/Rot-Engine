@@ -1226,11 +1226,15 @@ def exercise_agent_build(editor, verifier, provider_directory, sample):
     project = editor.scene.parent
     destination = editor.out.parent / "Reviewed Counter"
     relocated = editor.out.parent / "Relocated Counter"
-    original = {
-        path.relative_to(sample): path.read_bytes()
-        for path in sample.rglob("*")
-        if path.is_file() and not {".rot-cache", ".rot"}.intersection(path.relative_to(sample).parts)
-    }
+    generated = {".rot", ".rot-cache", ".rot-assets.json", ".rot-assets.lock"}
+
+    def authored_files(root):
+        return {path.relative_to(root): path.read_bytes()
+                for path in root.rglob("*")
+                if path.is_file() and path.relative_to(root).parts[0] not in generated
+                and not path.name.endswith(".rot-lock")}
+
+    original = authored_files(sample)
     title = "Build Application"
     review = "Review Build Request"
     dismiss = "Dismiss Build Request"
@@ -1241,8 +1245,10 @@ def exercise_agent_build(editor, verifier, provider_directory, sample):
     inspect_request = "creation_build_request_inspect"
 
     def verify_source():
+        actual = authored_files(project)
+        assert actual.keys() == original.keys(), (actual.keys() - original.keys(), original.keys() - actual.keys())
         for path, content in original.items():
-            assert (project / path).read_bytes() == content, path
+            assert actual[path] == content, path
 
     def build_state():
         return success(call_extra(verifier, "creation_export_inspect", {}))
