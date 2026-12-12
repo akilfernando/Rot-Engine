@@ -457,6 +457,21 @@ Sliding Gate Travel passed. Both hosted checks passed.
 [Bound session discovery](https://github.com/akilfernando/Rot-Engine/pull/210) ·
 [Hosted CI](https://github.com/akilfernando/Rot-Engine/actions/runs/48922678441)
 
+In the hosted Windows Agent dock, the creator attached Agent Copper
+while Agent Copper Patina stayed selected in Inspector. The creator
+removed and reattached it without losing the draft. After Allow Once,
+the stock adapter read the exact registered source and roughness
+from the scratch project. Editing the source blocked a second launch
+and kept the draft. All authored files matched after the editor closed.
+Windows used SwiftShader and a private provider fixture. Signed-in
+Linux Codex read Worn Red and its parent in one typed MCP call after
+Allow Once. Both hosted checks passed. The attachment fixture's
+runner scratch state displayed the saved-conversation warning seen
+in the earlier import smoke. The dedicated Windows save and reopen
+check passed with private state.
+[Windows material attachment](https://github.com/akilfernando/Rot-Engine/pull/211) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48929843549/artifacts/16599282620)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
