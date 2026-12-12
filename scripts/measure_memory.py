@@ -323,7 +323,8 @@ def build_game(args, project, destination):
 def machine(args):
     def run(*argv):
         try:
-            return subprocess.check_output(argv, text=True, stderr=subprocess.STDOUT).strip().splitlines()[0]
+            output = subprocess.check_output(argv, text=True, stderr=subprocess.STDOUT)
+            return output.strip().partition("\n")[0]  # A clean git status prints nothing.
         except (OSError, subprocess.CalledProcessError):
             return None
     cpu = next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
