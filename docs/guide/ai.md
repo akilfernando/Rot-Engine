@@ -370,8 +370,9 @@ For example, it can ask you to save the open scene or wait for Assets.
 Once the request is available, ask the app to request a build and keep
 its request ID. The request stays available when the app finishes its turn.
 
-Open **AI Connection → Review Build Request**. Check the startup scene and
-build options, choose the destination, and press **Build**. Rot's ordinary
+Choose **Review Build Request** in **Agent**, or find an external request
+in **AI Connection**. Check the startup scene and build options, choose the
+destination, and press **Build**. Rot's ordinary
 Build controls show progress and let you cancel. Ask an approved app to
 read the exact request ID to see its outcome, the published folder or
 archive, and any warnings. [Build options](play-and-build.md#package-the-game-on-linux-or-windows)
