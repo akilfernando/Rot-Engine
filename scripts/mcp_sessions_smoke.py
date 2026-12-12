@@ -839,6 +839,35 @@ def assert_no_docked_transport_toast(editor):
     assert not toast, f"Docked Agent displayed a transport toast: {sorted(toast)}"
 
 
+def open_compact_agent_review(editor, review, capture):
+    composer = wait_until(lambda: agent_composer(editor))
+    button = wait_until(lambda: next(
+        (node for node in editor.nodes() if node[1] == "button" and node[2] == review
+         and node[3] and node[4] & 1),
+        None,
+    ))
+    with editor.shot(capture).open("rb") as png:
+        header = png.read(24)
+    assert header[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", header
+    width, height = unpack(">II", header[16:24])
+    assert (width, height) == (1024, 560), (width, height)
+    for left, top, right, bottom in (composer[3], button[3]):
+        assert 0 <= left < right <= width and 0 <= top < bottom <= height, (
+            left, top, right, bottom,
+        )
+    bx0, by0, bx1, by1 = button[3]
+    cx0, cy0, cx1, cy1 = composer[3]
+    assert bx1 <= cx0 or cx1 <= bx0 or by1 <= cy0 or cy1 <= by0, (button[3], composer[3])
+    set_agent_draft(editor, "")
+    wait_until(lambda: (editor.focused() or [None])[0] == "multilineTextInput")
+    for _ in range(12):
+        editor.key("Shift+Tab")
+        if editor.focused() == ["button", review]:
+            break
+    assert editor.focused() == ["button", review], editor.focused()
+    editor.key("Enter")
+
+
 def exercise_agent_dock(editor, verifier, provider_directory, sample):
     changed_files = {
         relative: path.read_bytes()
@@ -1133,6 +1162,10 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     proposed_file = f"{agent_fixture.PROPOSED_SCENE}.scene.json"
     landing = project_root / agent_fixture.LANDING_FILE
     original_scenes = {path.name for path in project_root.glob("*.scene.json")}
+    review = "Review New Scene Request"
+    dismiss = "Dismiss Scene Request"
+    panel_labels = {"Recent Activity", "Connection Settings"}
+    offers = provider_directory / "scene-create-offers.txt"
 
     def assert_no_new_scene():
         assert {path.name for path in project_root.glob("*.scene.json")} == original_scenes
@@ -1140,22 +1173,30 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
         assert guards(snapshot(verifier)) == guards(tally_before)
         verify_files()
 
-    def submit_proposal():
+    def proposal_count():
+        return len(offers.read_text(encoding="utf-8").splitlines()) if offers.exists() else 0
+
+    def submit_proposal(previous, *, compact=False):
+        no_review = panel_labels | {review, "Scene Name"}
+        assert proposal_count() == previous and no_review.isdisjoint(editor.labels())
         enter(agent_fixture.CREATE_PROMPT)
         waiting_for_approval()
-        allow_once()
-        editor.wait_for(agent_fixture.CREATE_REPLY, seconds=25)
-        editor.wait_for("Send")
-        connection_panel(editor)
-        editor.wait_for("New scene requested by Codex in Agent")
-        editor.wait_for(proposed_file)
-        editor.wait_for("Review New Scene Request")
-        assert "Scene Name" not in editor.labels()
+        assert proposal_count() == previous and no_review.isdisjoint(editor.labels())
         assert_no_new_scene()
-        editor.shot("agent-new-scene-proposed")
-        editor.click("Review New Scene Request")
+        allow_once()
+        editor.wait_for(f"{agent_fixture.CREATE_REPLY} Proposal {previous + 1}.", seconds=25)
+        editor.wait_for("Send")
+        assert draft() == "" and proposal_count() == previous + 1
+        editor.wait_for(review)
+        assert (panel_labels | {"Scene Name"}).isdisjoint(editor.labels())
+        assert_no_new_scene()
+        if compact:
+            open_compact_agent_review(editor, review, "agent-new-scene-proposed")
+        else:
+            editor.click(review)
         editor.wait_for("Scene Name")
         editor.wait_for(f"Scene File  {proposed_file}")
+        assert panel_labels.isdisjoint(editor.labels())
         assert_no_new_scene()
 
     def rename_scene(current_name, name):
@@ -1180,17 +1221,48 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     tally_before = snapshot(verifier)
     assert tally_before["scene_id"] == "button-counter-tally" and not tally_before["dirty"]
 
-    submit_proposal()
+    editor.call({"Resize": {"width": 1024, "height": 560}})
+    time.sleep(.5)
+    show_scene_agent(editor, tally)
+    submit_proposal(0, compact=True)
     editor.shot("agent-new-scene-cancel")
     editor.click("Cancel")
-    wait_until(lambda: not {"Scene Name", "Review New Scene Request"}.intersection(editor.labels()))
+    wait_until(lambda: {"Scene Name", review}.isdisjoint(editor.labels()))
     assert_no_new_scene()
 
-    submit_proposal()
+    show_asset_browser(editor)
+    external = success(call_extra(verifier, "project_scene_create_request", {
+        "name": "External Room", **guards(tally_before),
+    }))
+    assert external == {
+        "status": "awaiting_creator", "file": "External Room.scene.json",
+        "name": "External Room", "review": "AI Connection",
+        "session_token": tally_before["session_token"], "revision": tally_before["revision"],
+    }, external
+    show_scene_agent(editor, tally)
+    labels = editor.labels()
+    assert (panel_labels | {review, dismiss, "Scene Name", external["file"]}).isdisjoint(labels), labels
+    connection_panel(editor)
+    editor.wait_for("New scene requested by Agent Dock Verifier")
+    editor.wait_for(external["file"])
+    editor.wait_for(review)
+    editor.wait_for(dismiss)
+    editor.shot("agent-new-scene-external-offer")
+    editor.click(dismiss)
+    wait_until(lambda: {review, dismiss, "Scene Name", external["file"]}.isdisjoint(editor.labels()))
+    row_button(editor, "Recent Activity", "Close")
+    wait_until(lambda: panel_labels.isdisjoint(editor.labels()))
+    assert_no_new_scene()
+
+    editor.call({"Resize": {"width": 1280, "height": 800}})
+    time.sleep(.5)
+    show_conversation(tally)
+    submit_proposal(1)
     rename_scene(agent_fixture.PROPOSED_SCENE, "tally")
     editor.key("Enter")
     editor.wait_for("That scene filename already exists. Choose another name.")
     assert_no_new_scene()
+    editor.shot("agent-new-scene-occupied")
 
     rename_scene("tally", "Landing")
     editor.shot("agent-new-scene-landing-review")
@@ -1218,8 +1290,8 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
     editor.wait_for(agent_fixture.LANDING_REPLY, seconds=25)
     editor.wait_for("Send")
     verify_files()
-    print("Agent proposes a new scene without writing, allows Cancel, refuses an occupied filename, "
-          "and opens the creator-named Landing with fresh approval.", flush=True)
+    print("Agent New Scene review verified Cancel, external Dismiss, occupied filename refusal, "
+          "and the creator-named Landing with fresh approval.", flush=True)
 
 
 def exercise_agent_build(editor, verifier, provider_directory, sample):
@@ -1294,32 +1366,7 @@ def exercise_agent_build(editor, verifier, provider_directory, sample):
         assert panel_labels.isdisjoint(editor.labels())
         editor.wait_for(review)
         if compact:
-            composer = wait_until(lambda: agent_composer(editor))
-            button = wait_until(lambda: next(
-                (node for node in editor.nodes() if node[1] == "button" and node[2] == review
-                 and node[3] and node[4] & 1),
-                None,
-            ))
-            with editor.shot("agent-build-entry").open("rb") as png:
-                header = png.read(24)
-            assert header[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", header
-            width, height = unpack(">II", header[16:24])
-            assert (width, height) == (1024, 560), (width, height)
-            for left, top, right, bottom in (composer[3], button[3]):
-                assert 0 <= left < right <= width and 0 <= top < bottom <= height, (
-                    left, top, right, bottom,
-                )
-            bx0, by0, bx1, by1 = button[3]
-            cx0, cy0, cx1, cy1 = composer[3]
-            assert bx1 <= cx0 or cx1 <= bx0 or by1 <= cy0 or cy1 <= by0, (button[3], composer[3])
-            set_agent_draft(editor, "")
-            wait_until(lambda: (editor.focused() or [None])[0] == "multilineTextInput")
-            for _ in range(12):
-                editor.key("Shift+Tab")
-                if editor.focused() == ["button", review]:
-                    break
-            assert editor.focused() == ["button", review], editor.focused()
-            editor.key("Enter")
+            open_compact_agent_review(editor, review, "agent-build-entry")
         else:
             editor.click(review)
         editor.wait_for(title)

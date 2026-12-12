@@ -29,7 +29,7 @@ RESUME_REPLY = "Back in Counter, with the earlier Game reply."
 PROPOSED_SCENE = "Proposed Room"
 LANDING_FILE = "Landing.scene.json"
 CREATE_PROMPT = "Propose a new room for review."
-CREATE_REPLY = "The new room is awaiting creator review."
+CREATE_REPLY = "Open Review New Scene Request in Agent to choose the room's name."
 LANDING_PROMPT = "Confirm that Landing is open."
 LANDING_REPLY = "Landing is open."
 BUILD_PROMPT = "Request a standalone build of Counter for review."
@@ -264,7 +264,7 @@ def propose_scene(rot):
         receipt = panel_call(client, "rot_tools", {**request, "arguments": args})
         assert receipt == {
             "status": "awaiting_creator", "file": f"{PROPOSED_SCENE}.scene.json",
-            "name": PROPOSED_SCENE, "review": "AI Connection",
+            "name": PROPOSED_SCENE, "review": "Agent",
             "session_token": state["session_token"], "revision": state["revision"],
         }
 
@@ -752,7 +752,11 @@ def main():
                 stage = "proposing a Tally sibling"
                 assert context["scene"] == "tally.scene.json"
                 propose_scene(rot)
-                reply = CREATE_REPLY
+                offers = directory / "scene-create-offers.txt"
+                count = len(offers.read_text(encoding="utf-8").splitlines()) if offers.exists() else 0
+                with offers.open("a", encoding="utf-8") as output:
+                    output.write("accepted\n")
+                reply = f"{CREATE_REPLY} Proposal {count + 1}."
             else:
                 stage = "inspecting Landing after fresh approval"
                 assert context["scene"] == LANDING_FILE
