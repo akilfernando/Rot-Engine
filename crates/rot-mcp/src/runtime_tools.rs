@@ -582,7 +582,7 @@ mod tests {
             step["inputSchema"]["properties"]["input_frame"]["maxProperties"],
             rot_scene::input::MAX_ACTIONS
         );
-        let advertised = super::super::listed();
+        let advertised = super::super::listed(false);
         let brief = advertised["tools"]
             .as_array()
             .unwrap()
