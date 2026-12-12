@@ -401,6 +401,26 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
+      - name: Attach a registered material to Agent on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-material" --agent-material
+          exit $LASTEXITCODE
+
+      - name: Capture Windows Agent material attachment
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-material
+          path: |
+            ${{ runner.temp }}/rot-agent-material/material-attachment-evidence.json
+            ${{ runner.temp }}/rot-agent-material/Editor/material-*.png
+            ${{ runner.temp }}/rot-agent-material/Editor/failure.png
+            ${{ runner.temp }}/rot-agent-material/Editor/failure-labels.json
+          if-no-files-found: ignore
+          retention-days: 3
+
       - name: Capture Windows Prefab Mode Agent isolation
         if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
