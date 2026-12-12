@@ -148,6 +148,7 @@ jobs:
           cargo test -p rot-editor --locked guarded_script_source::tests
           cargo test -p rot-editor --locked imported_attachment
           cargo test -p rot-editor --locked material_attachment
+          cargo test -p rot-editor --locked prefab_attachment
           cargo test -p rot-support --locked platform::open_files::tests
           cargo test -p rot-editor --locked project_assets::script_starter::tests
 
