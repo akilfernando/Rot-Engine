@@ -236,6 +236,7 @@ def request_object_handoff(client, object_id, observed):
     }))
     assert result["status"] == "awaiting_creator" and result["object_id"] == object_id, result
     assert guards(result) == guards(observed), result
+    return result
 
 
 def exercise_asset_handoff(editor, client):
@@ -1225,7 +1226,69 @@ def exercise_agent_dock(editor, verifier, provider_directory, sample):
 
     # Stop at the original saved revision without saving the earlier marker edit.
     menu(editor, "Edit", "Undo ")
-    assert not snapshot(verifier)["dirty"]
+    before = snapshot(verifier)
+    assert not before["dirty"] and selection(before) == ("marker", 1, {"marker"}), before
+    hierarchy_action, asset_action = "Show in Hierarchy", "Show in Assets"
+    panel_labels = {"Recent Activity", "Connection Settings"}
+    editor.wait_for("Send")
+    assert panel_labels.isdisjoint(editor.labels())
+
+    receipt = request_object_handoff(verifier, "door", before)
+    assert receipt["review"] == "Choose Show in Hierarchy in AI Connection.", receipt
+    assert {hierarchy_action, "Dismiss"}.isdisjoint(editor.labels())
+    connection_panel(editor)
+    editor.wait_for(hierarchy_action)
+    editor.wait_for("Dismiss")
+    editor.shot("agent-external-handoff-in-connection")
+    assert selection(snapshot(verifier)) == selection(before)
+    editor.click("Dismiss")
+    wait_until(lambda: hierarchy_action not in editor.labels())
+    assert selection(snapshot(verifier)) == selection(before)
+    menu(editor, "Window", "AI Connection…")
+    wait_until(lambda: panel_labels.isdisjoint(editor.labels()))
+
+    def complete_reveal_turn(prompt, reply, action):
+        enter(prompt)
+        waiting_for_approval()
+        allow_once()
+        editor.wait_for(reply, seconds=25)
+        editor.wait_for("Send")
+        assert draft() == "" and agent_stop() is None
+        editor.wait_for(action)
+        assert panel_labels.isdisjoint(editor.labels())
+
+    complete_reveal_turn(agent_fixture.REVEAL_OBJECT_PROMPT, agent_fixture.REVEAL_OBJECT_REPLY,
+                         hierarchy_action)
+    assert selection(snapshot(verifier)) == selection(before)
+    open_compact_agent_review(editor, hierarchy_action, "agent-handoff-hierarchy", focus_hint="Door")
+    wait_until(lambda: selection(snapshot(verifier)) == ("door", 1, {"door"}))
+    editor.shot("agent-handoff-hierarchy-selected")
+
+    show_asset_browser(editor)
+    decoy = Path(COUNTER_SOURCE).name
+    wait_until(lambda: asset_tile(editor, decoy))
+    editor.click(decoy)
+    if COUNTER_SOURCE not in editor.labels():
+        editor.click("Inspector")
+    editor.wait_for(COUNTER_SOURCE)
+    show_scene_agent(editor, editor.scene.name)
+    complete_reveal_turn(agent_fixture.REVEAL_ASSET_PROMPT, agent_fixture.REVEAL_ASSET_REPLY,
+                         asset_action)
+    editor.wait_for(COUNTER_SOURCE)
+    assert "Thumbnail Size" not in editor.labels()
+    editor.shot("agent-handoff-asset")
+    editor.click(asset_action)
+    editor.wait_for("Thumbnail Size")
+    editor.wait_for(agent_fixture.REVEAL_ASSET_SOURCE)
+    wait_until(lambda: asset_action not in editor.labels())
+    assert COUNTER_SOURCE not in editor.labels()
+    editor.shot("agent-handoff-asset-selected")
+    after = snapshot(verifier)
+    assert guards(after) == guards(before) and not after["dirty"], after
+    verify_files()
+    print("External handoff stayed in AI Connection and Dismiss preserved selection. "
+          "Completed Agent handoffs revealed the exact object and asset on creator action.", flush=True)
+
     editor.call({"Resize": {"width": 1280, "height": 800}})
     counter, tally = "counter.scene.json", "tally.scene.json"
     counter_draft = "Unsent Counter request."
