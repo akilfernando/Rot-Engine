@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-SOURCE-REVIEW](briefs/P5B-AGENT-SOURCE-REVIEW.md) | Docked source review | in progress — Sol, 2026-12-12 |
 
 ### Authoring guidance rollout
 
