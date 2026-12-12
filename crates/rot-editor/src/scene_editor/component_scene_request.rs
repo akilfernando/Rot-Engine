@@ -518,10 +518,29 @@ impl ComponentWorkspace {
                 crate::ui_kit::button(ui, &label)
             })
             .inner
-            .on_hover_text(&label)
             .on_disabled_hover_text(Text::SceneOpenRequestBusy.plain());
         crate::editor_theme::paint_focus_ring(ui, &entry);
-        entry.clicked() && self.accept_scene_request(ui.ctx())
+        let clicked = entry.clicked();
+        if let Target::Open(pin) = &proposal.target {
+            if entry
+                .intrinsic_size()
+                .is_some_and(|size| size.x > entry.rect.width())
+            {
+                if !clicked
+                    && entry.has_focus()
+                    && entry.interact_rect.is_positive()
+                    && !egui::Popup::is_any_open(ui.ctx())
+                {
+                    egui::Tooltip::for_widget(&entry).show(|ui| {
+                        ui.set_max_width(ui.spacing().tooltip_width);
+                        ui.add(egui::Label::new(pin.filename()).wrap());
+                    });
+                } else {
+                    entry.on_hover_text(pin.filename());
+                }
+            }
+        }
+        clicked && self.accept_scene_request(ui.ctx())
     }
 
     fn accept_scene_request(&mut self, ctx: &egui::Context) -> bool {
