@@ -51,6 +51,12 @@ Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The
 
 ## Next
 
+### Desktop performance
+
+| Package | Outcome | Lane | Status |
+| --- | --- | --- | --- |
+| [P5A-MEM-START](briefs/P5A-MEM-START.md) | Fit the hub and Basic 3D inside the cold memory budget | Desktop performance | open |
+
 ### First desktop release
 
 The user asked to prepare Rot for public launch. Test the editor and the moved game separately. Keep hardware and creator acceptance open until tried.
