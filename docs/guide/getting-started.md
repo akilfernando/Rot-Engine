@@ -2,6 +2,14 @@
 
 ## Install on Linux
 
+If you have the private Linux x86-64 archive, extract it into a writable
+folder. In the extracted `rot-engine` folder, run
+`./rot-editor --scene examples/button-counter/counter.scene.json`.
+Keep the three programs together. [Try the sample and build a game](../../packaging/EDITOR-BINARY-README.txt).
+The archive needs no installation.
+
+To install from source instead, follow these steps.
+
 1. In a terminal at the Rot Engine source checkout, run the installer.
 
    ```sh

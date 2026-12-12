@@ -651,3 +651,4 @@ Networking,flaw,Hosted player test lost its loopback port between allocation and
 AI workflow,flaw,Two signed-in trial turns stayed at Waiting for Codex after MCP tool discovery and before project approval. A live retry passed.,P5B-AGENT-NEW-SCENE,small,open
 AI workflow,not verified,Have a creator take Basic 3D and Canopy through both workflows. Technical trials used app-scoped events and recorded gameplay.,P5B-AI-EXIT,user,open
 Audio,flaw,Canopy Level 1 Player shows duplicate widget ID warnings over Audio Source fields in the debug Inspector. The release editor showed no overlay.,P5B-AI-EXIT,small,open
+Build and platforms,not verified,Try the private editor on a second Ubuntu desktop with physical input and audio. Ubuntu isolation and recorded input passed here.,P5A-LINUX-EDITOR,user,open
