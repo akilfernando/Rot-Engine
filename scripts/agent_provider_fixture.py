@@ -33,7 +33,7 @@ CREATE_REPLY = "The new room is awaiting creator review."
 LANDING_PROMPT = "Confirm that Landing is open."
 LANDING_REPLY = "Landing is open."
 BUILD_PROMPT = "Request a standalone build of Counter for review."
-BUILD_REPLY = "The standalone build is awaiting creator review."
+BUILD_REPLY = "Open Review Build Request in Agent to choose a build folder."
 FAULT_SOURCE = "Assets/Marker.lua"
 FAULT_MARKER = "Counter Marker smoke fault"
 FAULT_PROMPT = "Explain the attached Marker runtime fault from the current Play run."
@@ -296,7 +296,7 @@ def request_build(rot):
             assert stale["error"]["code"] == code
         receipt = panel_call(client, "rot_tools", {**request, "arguments": args})
         assert receipt["state"] == "awaiting_review"
-        assert receipt["review"] == "AI Connection → Review Build Request"
+        assert receipt["review"] == "Agent → Review Build Request"
         request_id = receipt["request_id"]
         assert type(request_id) is int and request_id > 0
         return request_id
@@ -742,7 +742,9 @@ def main():
             assert context["scene"] == "counter.scene.json"
             request_id = request_build(rot)
             (directory / "build-request-id").write_text(str(request_id), encoding="utf-8")
-            emit("item.completed", item={"type": "agent_message", "text": BUILD_REPLY})
+            emit("item.completed", item={
+                "type": "agent_message", "text": f"{BUILD_REPLY} Request {request_id}.",
+            })
             emit("turn.completed")
             return 0
         if request in (CREATE_PROMPT, LANDING_PROMPT):
