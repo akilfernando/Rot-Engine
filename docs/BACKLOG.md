@@ -77,7 +77,7 @@ All former Codex lanes are open to Claude.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-AI-EXIT](briefs/P5B-AI-EXIT.md) | Verify both authoring journeys | in progress — Astra, 2026-12-13 |
+| [P5B-AI-EXIT](briefs/P5B-AI-EXIT.md) | Verify both authoring journeys | review — 24787875 |
 
 ### Authoring guidance rollout
 

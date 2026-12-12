@@ -649,3 +649,5 @@ AI workflow,flaw,An outside file replacement can race the final Windows source c
 Scenes and game flow,flaw,Windows New Scene and Save As publication can race a replacement of the project folder or staged file.,P5B-AI-WINDOWS-SCENE-CREATE,package,open
 Networking,flaw,Hosted player test lost its loopback port between allocation and host bind. Full local and focused repeats passed.,P5B-AGENT-NEW-SCENE,small,open
 AI workflow,flaw,Two signed-in trial turns stayed at Waiting for Codex after MCP tool discovery and before project approval. A live retry passed.,P5B-AGENT-NEW-SCENE,small,open
+AI workflow,not verified,Have a creator take Basic 3D and Canopy through both workflows. Technical trials used app-scoped events and recorded gameplay.,P5B-AI-EXIT,user,open
+Audio,flaw,Canopy Level 1 Player shows duplicate widget ID warnings over Audio Source fields in the debug Inspector. The release editor showed no overlay.,P5B-AI-EXIT,small,open

@@ -156,8 +156,9 @@ over at any point in the conventional editor.
 ### AI authoring rollout
 
 On 2026-12-04 the creator asked Sol to orchestrate this work continuously.
-Order the next small package in the [live backlog](BACKLOG.md#ai-authoring)
-by the obstacle a creator or a real client actually encounters.
+On 2026-12-13 the creator set the stopping point at technical verification
+of the [two authoring journeys](#what-to-try-with-creators) in both workflows.
+Human walkthroughs and broader polish remain separate.
 
 | Stage | Creator outcome and exit check |
 | --- | --- |
@@ -1143,6 +1144,31 @@ controller and material outcomes before generalizing.
 [Authoring guidance and presets](AUTHORING-PRESETS.md)
 
 ### What to try with creators
+
+**Technical authoring trials, 2026-12-13.** The Linux runs used app-scoped
+editor input and separate AI-off and shared projects. Each went through
+File → Build. All four moved games opened in their own windows with the
+optimized player. Headless runs checked the recorded gameplay. Human
+walkthroughs and physical input and audio remain separate.
+
+In two fresh Basic 3D games, D moved Cube in view of Gameplay Camera
+and Space tried the exit. Both room checks failed because a step of 0.5
+fell short. One repair edited the Lua file directly. The other used a stock MCP
+client and **Review Lua Change** in AI Connection. Changing the step to
+1 in the shared Lua file kept the two Inspector room values, 1 and 2.
+With the inputs and expectations intact, both checks entered Terrace
+at frame 88. Repeating the inputs in the second room raised Cube to
+Y 1.5 and finished the game. A fresh client read the saved override
+and repaired source and replayed the route.
+
+In Canopy Crossing, the Inspector and MCP produced identical saved Level 1
+scenes with jump height 1.35. Both moved games jumped higher than the
+original at the same tick. Start Game and the original 268 inputs reached
+the flag and unlocked Fern Ravine. In a separate Fern Ledge exercise,
+both an external client and docked Agent read the object before a manual
+Y edit. Rot refused each stale write. After a fresh read, changing X,
+undoing and redoing it preserved Y. Fresh sessions read the saved positions.
+The dock used a test provider with the stock adapter.
 
 **Follow one original project.** Basic 3D starts with ground, a cube, a sun
 and a game camera. Watch a creator turn that scene into a small game of
