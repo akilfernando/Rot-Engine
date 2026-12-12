@@ -2668,12 +2668,22 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
     name = original_case["name"]
     assert name == "Sliding Gate Travel"
     assert len(original_case["frames"]) == 120 and len(original_case["expectations"]) == 2
+    agent_entry = "Review Play Check Refresh"
     confirm = "Confirm Play Check Refresh"
     dismiss = "Dismiss Play Check Refresh"
     requester = "Rot Yard Refresh Assistant"
+    retention = "Keeps the recorded inputs and expectations."
+    panel_labels = {"Recent Activity", "Connection Settings"}
+    approval_prompt = "Allow Codex in Agent to edit this project?"
 
     with ExitStack() as stack:
         env = windows_profile(stack) if os.name == "nt" else {}
+        provider = Path(stack.enter_context(
+            tempfile.TemporaryDirectory(prefix="rot-agent-refresh-", dir=out)
+        ))
+        env.update(agent_fixture.launch_environment(provider, fixture))
+        launches = provider / "launches.txt"
+        agent_request = provider / "play-check-refresh-request.json"
         driver = WindowsEditor if os.name == "nt" else Editor
         editor = stack.enter_context(driver(editor_binary, out / "Editor", scene, env=env,
                                             in_place=True, foreground=isolated_display, lease=240))
@@ -2684,24 +2694,29 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
             client = launch_client(transport, adapter_binary, editor, env, requester)
             approval(editor, client, "Allow Once")
 
-            editor.wait_for("Lift Dock Camera", seconds=25)
-            editor.click("Lift Dock Camera")
-            value = wait_until(lambda: next(
-                (node_id for node_id, node in editor.tree()[2][0] if node[0] == "textInput"
-                 and isinstance(node[-1], dict) and node[-1].get("value") == "Lift Dock Camera"),
-                None,
-            ))
-            editor.events([{"AccessKitActionRequest": {
-                "action": "focus", "targetTree": bytes(16), "targetNode": value, "data": None,
-            }}])
-            wait_until(lambda: editor.tree()[2][3] == value)
-            editor.key("Ctrl+A")
-            editor.text("Lift Dock Review Camera")
-            editor.key("Enter")
-            editor.key("Ctrl+S")
-            wait_until(lambda: b'"name": "Lift Dock Review Camera"' in scene.read_bytes())
-            wait_until(lambda: not snapshot(client)["dirty"])
-            saved_scene = scene.read_bytes()
+            def rename_camera(before, after):
+                prior_scene, prior_check = scene.read_bytes(), sidecar.read_bytes()
+                editor.wait_for(before, seconds=25)
+                editor.click(before)
+                value = wait_until(lambda: next(
+                    (node_id for node_id, node in editor.tree()[2][0] if node[0] == "textInput"
+                     and isinstance(node[-1], dict) and node[-1].get("value") == before),
+                    None,
+                ))
+                editor.events([{"AccessKitActionRequest": {
+                    "action": "focus", "targetTree": bytes(16), "targetNode": value, "data": None,
+                }}])
+                wait_until(lambda: editor.tree()[2][3] == value)
+                editor.key("Ctrl+A")
+                editor.text(after)
+                editor.key("Enter")
+                editor.key("Ctrl+S")
+                wait_until(lambda: f'"name": "{after}"'.encode("utf-8") in scene.read_bytes())
+                wait_until(lambda: not snapshot(client)["dirty"])
+                assert scene.read_bytes() != prior_scene and sidecar.read_bytes() == prior_check
+                return scene.read_bytes()
+
+            saved_scene = rename_camera("Lift Dock Camera", "Lift Dock Review Camera")
             assert saved_scene != original_scene and sidecar.read_bytes() == original_check
 
             def asset_revision():
@@ -2717,6 +2732,8 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
                 result = success(call_extra(client, operation, {
                     **guards(state), "expected_asset_revision": assets,
                 }))
+                if operation == "play_check_refresh_request":
+                    assert result["review"] == "AI Connection", result
                 return result["operation_id"]
 
             def inspect(operation_id, *states):
@@ -2731,10 +2748,15 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
                     return None
                 return wait_until(ready, seconds=60)
 
-            def capture_check(label, capture, *, edit=False):
+            def close_connection():
                 if "Recent Activity" in editor.labels():
                     row_button(editor, "Recent Activity", "Close")
-                    wait_until(lambda: "Recent Activity" not in editor.labels())
+                elif "Connection Settings" in editor.labels():
+                    row_button(editor, "Connection Settings", "Close")
+                wait_until(lambda: panel_labels.isdisjoint(editor.labels()))
+
+            def capture_check(label, capture, *, edit=False):
+                close_connection()
                 menu(editor, "Window", "Play Checks")
                 if edit:
                     editor.click("Edit Check")
@@ -2743,24 +2765,71 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
                 editor.key("Escape")
                 wait_until(lambda: "Play Checks" not in editor.labels())
 
-            def review():
+            def review_card(app):
+                editor.wait_for(f"{app} asks to refresh {name}.")
+                editor.wait_for(retention)
+                labels = editor.labels()
+                assert any(label.startswith("Refreshes ") and "scene/source" in label
+                           for label in labels), labels
+                for button in (confirm, dismiss):
+                    wait_until(lambda: any(label == button and role == "button" and actions & 1
+                                           for _, role, label, _, actions in editor.nodes()))
+
+            def review(*, check_agent=False):
                 operation_id = begin("play_check_refresh_request")
                 inspect(operation_id, "awaiting_review")
+                if check_agent:
+                    close_connection()
+                    show_scene_agent(editor, scene.name)
+                    labels = editor.labels()
+                    assert (panel_labels | {agent_entry, confirm, dismiss, retention,
+                                            f"{requester} asks to refresh {name}."}).isdisjoint(labels), labels
                 connection_panel(editor)
-                editor.wait_for(f"{requester} asks to refresh {name}.")
-                editor.wait_for("Keeps the recorded inputs and expectations.")
-                assert any(label.startswith("Refreshes ") and "scene/source" in label
-                           for label in editor.labels()), editor.labels()
-                editor.wait_for(confirm)
-                editor.wait_for(dismiss)
+                review_card(requester)
                 assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == original_check
                 return operation_id
+
+            def press_review_key(control):
+                assert control in {confirm, dismiss}, control
+                wait_until(lambda: editor.focused() == ["button", "Close"])
+                editor.key("Tab")
+                wait_until(lambda: editor.focused() == ["button", confirm])
+                if control == dismiss:
+                    editor.key("Tab")
+                    wait_until(lambda: editor.focused() == ["button", dismiss])
+                editor.key("Enter")
+
+            def confirm_and_replay(operation_id, before_check, capture_prefix, *, keyboard=False):
+                assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == before_check
+                (press_review_key if keyboard else editor.click)(confirm)
+                refreshed = inspect(operation_id, "complete")
+                check_bytes = sidecar.read_bytes()
+                case = json.loads(check_bytes)
+                assert scene.read_bytes() == saved_scene and check_bytes != before_check
+                assert refreshed["case_name"] == name and refreshed["identity"] == case["identity"], refreshed
+                assert case["identity"]["scene_sha256"] == sha256(saved_scene).hexdigest()
+                assert case["identity"] != json.loads(before_check)["identity"]
+                assert {key: value for key, value in case.items() if key != "identity"} == {
+                    key: value for key, value in original_case.items() if key != "identity"
+                }
+                capture_check("Play check refresh complete.", f"{capture_prefix}-approved", edit=True)
+
+                replay = inspect(begin("play_check_start"), "complete")
+                report = replay["report"]
+                assert report["status"] == "passed" and report["name"] == name, report
+                assert report["completed_tick"] == len(original_case["frames"]), report
+                assert report["identity"] == case["identity"], report
+                assert [row["expectation"] for row in report["results"]] == original_case["expectations"], report
+                assert all(row["passed"] for row in report["results"]), report
+                assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == check_bytes
+                capture_check("Passed", f"{capture_prefix}-replayed")
+                return refreshed, replay, check_bytes
 
             stale = inspect(begin("play_check_start"), "complete")
             assert stale["report"]["status"] == "stale", stale
             capture_check("Out of date", "play-check-refresh-stale")
 
-            dismissed_id = review()
+            dismissed_id = review(check_agent=True)
             editor.shot("play-check-refresh-proposed")
             editor.click(dismiss)
             dismissed = inspect(dismissed_id, "dismissed")
@@ -2784,32 +2853,126 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
             approval(editor, client, "Allow Once")
             inspect(refreshed_id, "awaiting_review")
             connection_panel(editor)
-            editor.wait_for(f"{requester} asks to refresh {name}.")
-            editor.wait_for(confirm)
-            assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == original_check
-            editor.click(confirm)
-            refreshed = inspect(refreshed_id, "complete")
-            refreshed_check = sidecar.read_bytes()
-            refreshed_case = json.loads(refreshed_check)
-            assert scene.read_bytes() == saved_scene and refreshed_check != original_check
-            assert refreshed["case_name"] == name and refreshed["identity"] == refreshed_case["identity"], refreshed
-            assert refreshed_case["identity"]["scene_sha256"] == sha256(saved_scene).hexdigest()
-            assert refreshed_case["identity"] != original_case["identity"]
-            assert {key: value for key, value in refreshed_case.items() if key != "identity"} == {
-                key: value for key, value in original_case.items() if key != "identity"
-            }
-            capture_check("Play check refresh complete.", "play-check-refresh-approved", edit=True)
+            review_card(requester)
+            refreshed, replay, external_check = confirm_and_replay(
+                refreshed_id, original_check, "play-check-refresh",
+            )
 
-            replay = inspect(begin("play_check_start"), "complete")
-            report = replay["report"]
-            assert report["status"] == "passed" and report["name"] == name, report
-            assert report["completed_tick"] == len(original_case["frames"]), report
-            assert report["identity"] == refreshed_case["identity"], report
-            assert [row["expectation"] for row in report["results"]] == original_case["expectations"], report
-            assert all(row["passed"] for row in report["results"]), report
-            assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == refreshed_check
-            capture_check("Passed", "play-check-refresh-replayed")
+            saved_scene = rename_camera("Lift Dock Review Camera", "Lift Dock Agent Camera")
+            editor.call({"Resize": {"width": 1024, "height": 560}})
+            time.sleep(.5)
+            show_scene_agent(editor, scene.name)
+
+            def button_node(label):
+                return wait_until(lambda: next(
+                    (node for node in editor.nodes() if node[1] == "button" and node[2] == label
+                     and node[3] and node[4] & 1),
+                    None,
+                ))
+
+            def capture_compact(capture, *controls):
+                with editor.shot(capture).open("rb") as png:
+                    header = png.read(24)
+                assert header[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", header
+                width, height = unpack(">II", header[16:24])
+                assert (width, height) == (1024, 560), (width, height)
+                for _, _, label, (left, top, right, bottom), _ in controls:
+                    assert 0 <= left < right <= width and 0 <= top < bottom <= height, (
+                        label, (left, top, right, bottom), (width, height),
+                    )
+
+            def launch_count():
+                return len(launches.read_text(encoding="utf-8").splitlines()) if launches.exists() else 0
+
+            def wait_for_agent_entry(operation_id):
+                wait_until(lambda: {confirm, dismiss}.isdisjoint(editor.labels()))
+                editor.wait_for(agent_entry)
+                assert agent_composer(editor) is not None
+                assert panel_labels.isdisjoint(editor.labels())
+                inspect(operation_id, "awaiting_review")
+                assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == external_check
+
+            def open_agent_review(operation_id, *, entry_capture=None):
+                wait_for_agent_entry(operation_id)
+                if entry_capture:
+                    composer = wait_until(lambda: agent_composer(editor))
+                    entry = button_node(agent_entry)
+                    capture_compact(entry_capture, entry, composer)
+                    ex0, ey0, ex1, ey1 = entry[3]
+                    cx0, cy0, cx1, cy1 = composer[3]
+                    assert ex1 <= cx0 or cx1 <= ex0 or ey1 <= cy0 or cy1 <= ey0, (entry[3], composer[3])
+                editor.click(agent_entry)
+                review_card("Codex in Agent")
+                editor.wait_for("Close")
+                assert panel_labels.isdisjoint(editor.labels())
+                assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == external_check
+
+            def docked_review(previous=None):
+                count = 0 if previous is None else 1
+                prompt = agent_fixture.PLAY_CHECK_REFRESH_PROMPT
+                no_review = panel_labels | {agent_entry, confirm, dismiss}
+                prior_offer = agent_request.read_bytes() if agent_request.is_file() else None
+                assert (json.loads(prior_offer)["operation_id"] if prior_offer else None) == previous
+                set_agent_draft(editor, prompt)
+                assert read_agent_draft(editor) == prompt
+                assert launch_count() == count and no_review.isdisjoint(editor.labels())
+                assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == external_check
+                editor.click("Send")
+                editor.wait_for(approval_prompt, seconds=25)
+                editor.wait_for("Allow Once")
+                assert (no_review | {"Allow Always"}).isdisjoint(editor.labels())
+                assert (agent_request.read_bytes() if agent_request.is_file() else None) == prior_offer
+                assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == external_check
+                if previous is None:
+                    editor.shot("play-check-refresh-agent-allow-once")
+                time.sleep(.75)
+                editor.click("Allow Once")
+                editor.wait_for("Send", seconds=25)
+                offer = json.loads(agent_request.read_text(encoding="utf-8"))
+                operation_id = offer["operation_id"]
+                assert offer["review"] == "Agent" and operation_id != previous, offer
+                editor.wait_for(f"{agent_fixture.PLAY_CHECK_REFRESH_REPLY} Request {operation_id}.")
+                assert launch_count() == count + 1 and read_agent_draft(editor) == ""
+                return offer
+
+            agent_dismissed_offer = docked_review()
+            agent_dismissed_id = agent_dismissed_offer["operation_id"]
+            open_agent_review(agent_dismissed_id, entry_capture="play-check-refresh-agent-entry")
+            capture_compact("play-check-refresh-agent-proposed",
+                            *(button_node(label) for label in ("Close", confirm, dismiss)))
+            wait_until(lambda: editor.focused() == ["button", "Close"])
+            before_undo = snapshot(client)
+            editor.key("Ctrl+Z")
+            after_undo = snapshot(client)
+            assert guards(after_undo) == guards(before_undo) and not after_undo["dirty"], after_undo
+            inspect(agent_dismissed_id, "awaiting_review")
+            editor.key("Enter")
+            open_agent_review(agent_dismissed_id)
+            editor.key("Escape")
+            wait_for_agent_entry(agent_dismissed_id)
+            wait_until(lambda: editor.focused() == ["button", agent_entry])
+            editor.key("Enter")
+            review_card("Codex in Agent")
+            press_review_key(dismiss)
+            agent_dismissed = inspect(agent_dismissed_id, "dismissed")
+            wait_until(lambda: {agent_entry, confirm, dismiss}.isdisjoint(editor.labels()))
+            assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == external_check
+            editor.shot("play-check-refresh-agent-dismissed")
+
+            editor.call({"Resize": {"width": 1280, "height": 800}})
+            time.sleep(.5)
+            show_scene_agent(editor, scene.name)
+            agent_confirmed_offer = docked_review(agent_dismissed_id)
+            open_agent_review(agent_confirmed_offer["operation_id"])
+            editor.shot("play-check-refresh-agent-before-confirm")
+            agent_refreshed, agent_replay, refreshed_check = confirm_and_replay(
+                agent_confirmed_offer["operation_id"], external_check, "play-check-refresh-agent",
+                keyboard=True,
+            )
         except BaseException:
+            progress = provider / "progress.txt"
+            if progress.is_file():
+                print(progress.read_text(encoding="utf-8"), flush=True)
             try:
                 editor.shot("failure")
                 editor.dump_labels("failure")
@@ -2821,10 +2984,15 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
     (out / "play-check-refresh-evidence.json").write_text(json.dumps({
         "stale": stale, "dismissed": dismissed, "disconnected": disconnected,
         "refreshed": refreshed, "replay": replay,
+        "agent": {"dismissed_offer": agent_dismissed_offer, "dismissed": agent_dismissed,
+                  "reopened_after_close_and_escape": True,
+                  "dialog_blocks_scene_undo": True,
+                  "confirmed_offer": agent_confirmed_offer, "refreshed": agent_refreshed,
+                  "replay": agent_replay},
     }, indent=2) + "\n", encoding="utf-8")
     print(f"{name} became stale after an Inspector edit. Dismissal and explicit disconnect left "
-          "the check unchanged. The final review survived transport EOF and passed after creator "
-          "confirmation with the same input frames and expectations.", flush=True)
+          "the check unchanged. External and Agent reviews survived transport EOF and passed at "
+          "tick 120 after creator confirmation with the same input frames and expectations.", flush=True)
 
 
 def main():
@@ -2868,7 +3036,7 @@ def main():
     scenario.add_argument("--agent-conversation-save", action="store_true",
                           help="save, restore and forget a conversation across editor restarts")
     scenario.add_argument("--play-check-refresh", action="store_true",
-                          help="request, review and replay a stale saved Play Check")
+                          help="review and replay a stale saved Play Check from AI Connection and Agent")
     scenario.add_argument("--project-start", action="store_true",
                           help="exercise the New Project form from a stock Windows external MCP app")
     args = parser.parse_args()
