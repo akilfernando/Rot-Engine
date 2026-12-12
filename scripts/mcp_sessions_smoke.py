@@ -2394,7 +2394,7 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
                     editor.click("Edit Check")
                 editor.wait_for(label)
                 editor.shot(capture)
-                editor.click("Close")
+                editor.key("Escape")
                 wait_until(lambda: "Play Checks" not in editor.labels())
 
             def review():
