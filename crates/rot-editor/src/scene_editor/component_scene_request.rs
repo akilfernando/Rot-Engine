@@ -13,8 +13,31 @@ type RequestError = (String, String);
 pub(super) struct SceneRequestReview {
     checking: Option<Checking>,
     pending: Option<Proposal>,
-    notice: Option<String>,
+    notice: Option<ReviewNotice>,
     next_trust_check: Option<Instant>,
+}
+
+struct ReviewNotice {
+    reason: String,
+    agent_epoch: Option<u64>,
+}
+
+impl SceneRequestReview {
+    fn withdraw_pending(&mut self, reason: String) {
+        if let Some(proposal) = self.pending.take() {
+            self.notice = Some(ReviewNotice {
+                reason,
+                agent_epoch: proposal.agent_epoch(),
+            });
+        }
+    }
+
+    fn agent_notice(&self, epoch: u64) -> Option<&str> {
+        self.notice
+            .as_ref()
+            .filter(|notice| notice.agent_epoch == Some(epoch))
+            .map(|notice| notice.reason.as_str())
+    }
 }
 
 struct Source {
@@ -59,6 +82,10 @@ impl Proposal {
         } else {
             "AI Connection"
         }
+    }
+
+    fn agent_epoch(&self) -> Option<u64> {
+        self.opens_in_agent().then_some(self.source.document_epoch)
     }
 
     fn receipt(&self) -> Value {
@@ -371,8 +398,7 @@ impl ComponentWorkspace {
             self.scene_request_review.next_trust_check = Some(now + Duration::from_millis(500));
         }
         if let Some((_, reason)) = self.request_source_changed(&proposal.source, check_trust) {
-            self.scene_request_review.pending = None;
-            self.scene_request_review.notice = Some(reason);
+            self.scene_request_review.withdraw_pending(reason);
         } else if let Some(next) = self.scene_request_review.next_trust_check {
             ctx.request_repaint_after(next.saturating_duration_since(now));
         }
@@ -423,15 +449,14 @@ impl ComponentWorkspace {
             .as_ref()
             .is_some_and(|item| item.source.matches_app(app))
         {
-            review.pending = None;
-            review.notice = Some(Text::SceneOpenRequestWithdrawn.plain().into());
+            review.withdraw_pending(Text::SceneOpenRequestWithdrawn.plain().into());
         }
     }
 
     pub(in crate::scene_editor) fn show_scene_request(&mut self, ui: &mut egui::Ui) -> bool {
         let Some(proposal) = &self.scene_request_review.pending else {
             if let Some(notice) = &self.scene_request_review.notice {
-                ui.weak(notice);
+                ui.weak(&notice.reason);
             }
             return false;
         };
@@ -463,16 +488,18 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn show_agent_new_scene_request(&mut self, ui: &mut egui::Ui) -> bool {
+        if !self.ai_listening_allowed() {
+            return false;
+        }
         let Some(proposal) = self
             .scene_request_review
             .pending
             .as_ref()
-            .filter(|proposal| {
-                proposal.opens_in_agent()
-                    && proposal.source.document_epoch == self.document_epoch
-                    && self.ai_listening_allowed()
-            })
+            .filter(|proposal| proposal.agent_epoch() == Some(self.document_epoch))
         else {
+            if let Some(reason) = self.scene_request_review.agent_notice(self.document_epoch) {
+                ui.weak(reason);
+            }
             return false;
         };
         let entry = ui
@@ -482,16 +509,7 @@ impl ComponentWorkspace {
             .inner
             .on_disabled_hover_text(Text::SceneOpenRequestBusy.plain());
         crate::editor_theme::paint_focus_ring(ui, &entry);
-        if !entry.clicked() {
-            return false;
-        }
-        let opened = self.accept_scene_request(ui.ctx());
-        if !opened {
-            if let Some(reason) = self.scene_request_review.notice.take() {
-                self.error = Some(reason);
-            }
-        }
-        opened
+        entry.clicked() && self.accept_scene_request(ui.ctx())
     }
 
     fn accept_scene_request(&mut self, ctx: &egui::Context) -> bool {
@@ -503,17 +521,25 @@ impl ComponentWorkspace {
         {
             return false;
         }
-        let Some(Proposal { source, target }) = self.scene_request_review.pending.take() else {
+        let Some(proposal) = self.scene_request_review.pending.take() else {
             return false;
         };
+        let agent_epoch = proposal.agent_epoch();
+        let Proposal { source, target } = proposal;
         if let Some((_, reason)) = self.request_source_changed(&source, false) {
-            self.scene_request_review.notice = Some(reason);
+            self.scene_request_review.notice = Some(ReviewNotice {
+                reason,
+                agent_epoch,
+            });
             return false;
         }
         // Order the creator's click against an explicit disconnect. The
         // native dialog owns the request after this admission.
         let Some(target) = source.authority.admit_local_review(|| target) else {
-            self.scene_request_review.notice = Some(Text::SceneOpenRequestWithdrawn.plain().into());
+            self.scene_request_review.notice = Some(ReviewNotice {
+                reason: Text::SceneOpenRequestWithdrawn.plain().into(),
+                agent_epoch,
+            });
             return false;
         };
         match target {
@@ -533,7 +559,10 @@ impl ComponentWorkspace {
                 true
             }
             Err(reason) => {
-                self.scene_request_review.notice = Some(reason);
+                self.scene_request_review.notice = Some(ReviewNotice {
+                    reason,
+                    agent_epoch: None,
+                });
                 false
             }
         }
@@ -547,6 +576,48 @@ mod tests {
     use crate::scene_editor::{Host, SceneEditor};
     use rot_scene::component_scene::{ComponentScene, ComponentSession};
     use rot_scene::{Scene, Session};
+
+    #[test]
+    fn stale_creation_notice_in_agent_belongs_to_the_origin_document() {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("current")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut workspace =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let revision = workspace.session.revision();
+        workspace.create(super::super::Action::CreateCube, None);
+        assert_ne!(workspace.session.revision(), revision);
+        let epoch = workspace.document_epoch;
+        let stale = "The open scene changed. Ask for a fresh scene request.";
+
+        for (app, expected) in [
+            ("External Assistant", None),
+            ("rot-panel-codex-000000000000000000000001", Some(stale)),
+        ] {
+            workspace.scene_request_review.pending = Some(Proposal {
+                source: Source {
+                    authority: Authority::test_approved(),
+                    app: Some(app.into()),
+                    label: app.into(),
+                    document_epoch: epoch,
+                    revision,
+                },
+                target: Target::Create {
+                    name: "Landing".into(),
+                    file: "Landing.scene.json".into(),
+                },
+            });
+            workspace.poll_scene_requests(&egui::Context::default(), false);
+            let review = &workspace.scene_request_review;
+            assert!(review.pending.is_none());
+            assert_eq!(review.agent_notice(epoch), expected);
+            assert_eq!(review.agent_notice(epoch + 1), None);
+            assert_eq!(review.notice.as_ref().unwrap().reason, stale);
+        }
+    }
 
     #[test]
     fn scene_requests_are_passive_and_stay_with_the_origin_document() {
