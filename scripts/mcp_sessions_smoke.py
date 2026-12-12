@@ -2387,7 +2387,7 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
 
             def capture_check(label, capture, *, edit=False):
                 if "Recent Activity" in editor.labels():
-                    menu(editor, "Window", "AI Connection")
+                    row_button(editor, "Recent Activity", "Close")
                     wait_until(lambda: "Recent Activity" not in editor.labels())
                 menu(editor, "Window", "Play Checks")
                 if edit:
