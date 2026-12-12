@@ -51,6 +51,8 @@ PREFAB_ASSET_PROMPT = "Which registered prefab is attached, and which prefab is 
 PREFAB_ASSET_REPLY = "Blue Stall is a registered variant of Market Stall."
 ANIMATION_CLIP_PROMPT = "When does the opened event fire in the attached Animation Clip?"
 ANIMATION_CLIP_REPLY = "The opened event in Open fires at 1 second."
+PLAY_CHECK_REFRESH_PROMPT = "Prepare a refresh of the saved Sliding Gate Travel Play Check."
+PLAY_CHECK_REFRESH_REPLY = "The Sliding Gate Travel refresh is ready for creator review."
 CONVERSATION_PROMPT = "Check which saved scene is open."
 CONVERSATION_REPLY = "Counter is open and ready."
 CONVERSATION_DRAFT = "Check Counter again and recall what we confirmed."
@@ -564,6 +566,29 @@ def inspect_animation_clip_attachment(rot, directory, instructions, context):
     }), encoding="utf-8")
 
 
+def request_play_check_refresh(rot, directory, context):
+    assert context["scene"] == "lift.scene.json" and "asset" not in context
+    with panel_client(rot) as client:
+        scene = panel_call(client, "scene_inspect")
+        assert scene["document"] == {"kind": "scene", "scene_id": "lift-dock"} and not scene["dirty"]
+        assets = panel_call(client, "asset_inspect")
+        result = panel_call(client, "rot_tools", {
+            "action": "call", "name": "play_check_refresh_request", "arguments": {
+                "expected_session_token": scene["session_token"],
+                "expected_revision": scene["revision"],
+                "expected_asset_revision": assets["asset_revision"],
+            },
+        })
+        offer = {key: result[key] for key in ("operation_id", "state", "review")}
+        assert offer["review"] == "Agent" and offer["state"] == "preparing", offer
+        assert offer["operation_id"].isdecimal() and int(offer["operation_id"]) > 0, offer
+    # panel_client has closed the stock adapter's stdin and reaped it.
+    (directory / "play-check-refresh-request.json").write_text(
+        json.dumps(offer), encoding="utf-8",
+    )
+    return offer["operation_id"]
+
+
 def exercise_prefab_turn(rot, directory, context):
     request = context["request"]
     if request in (PREFAB_SCENE_PROMPT, PREFAB_PENDING_PROMPT):
@@ -664,6 +689,14 @@ def main():
             stage = "reading the attached Animation Clip keys and event through the stock adapter"
             inspect_animation_clip_attachment(rot, directory, instructions, context)
             emit("item.completed", item={"type": "agent_message", "text": ANIMATION_CLIP_REPLY})
+            emit("turn.completed")
+            return 0
+        if request == PLAY_CHECK_REFRESH_PROMPT:
+            stage = "preparing a saved Play Check refresh through stock MCP"
+            operation_id = request_play_check_refresh(rot, directory, context)
+            emit("item.completed", item={
+                "type": "agent_message", "text": f"{PLAY_CHECK_REFRESH_REPLY} Request {operation_id}.",
+            })
             emit("turn.completed")
             return 0
         starter = next((candidate for candidate in (LUA_STARTER, VISUAL_STARTER)
