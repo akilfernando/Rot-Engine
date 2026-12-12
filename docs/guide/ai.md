@@ -166,10 +166,13 @@ The request opens current-format scenes from this project. An app that
 had **Allow Once** asks for approval again when it connects to the new
 scene. You can continue by hand while it reconnects.
 
-On Linux and Windows, an approved app can also suggest a name for a new
-scene in the open project. In **AI Connection**, choose **Review New Scene
-Request**. Review the name in New Scene, then choose **Create** to write
-and open the scene. Choose **Cancel** to return without creating it.
+## Review a proposed new scene
+
+On Linux and Windows, an approved app can suggest a name for a new scene
+in the open project. Choose **Review New Scene Request** in **Agent**, or
+find an external request in **AI Connection**. Edit the name in New Scene
+and choose **Create** to save and open the scene. **Cancel** returns you to
+your current scene.
 
 ## Take over an asset edit
 

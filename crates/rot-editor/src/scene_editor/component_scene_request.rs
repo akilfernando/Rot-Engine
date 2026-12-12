@@ -43,6 +43,37 @@ struct Proposal {
     target: Target,
 }
 
+impl Proposal {
+    fn opens_in_agent(&self) -> bool {
+        matches!(self.target, Target::Create { .. })
+            && self
+                .source
+                .app
+                .as_deref()
+                .is_some_and(crate::trust::is_panel_name)
+    }
+
+    fn review_location(&self) -> &'static str {
+        if self.opens_in_agent() {
+            "Agent"
+        } else {
+            "AI Connection"
+        }
+    }
+
+    fn receipt(&self) -> Value {
+        let mut result = json!({
+            "status": "awaiting_creator",
+            "file": self.target.file(),
+            "review": self.review_location(),
+        });
+        if let Target::Create { name, .. } = &self.target {
+            result["name"] = json!(name);
+        }
+        result
+    }
+}
+
 enum Target {
     Open(ScenePin),
     Create { name: String, file: String },
@@ -54,18 +85,6 @@ impl Target {
             Self::Open(pin) => pin.filename(),
             Self::Create { file, .. } => file,
         }
-    }
-
-    fn receipt(&self) -> Value {
-        let mut result = json!({
-            "status": "awaiting_creator",
-            "file": self.file(),
-            "review": "AI Connection"
-        });
-        if let Self::Create { name, .. } = self {
-            result["name"] = json!(name);
-        }
-        result
     }
 }
 
@@ -129,12 +148,15 @@ impl ComponentWorkspace {
         if revision != self.session.revision() {
             return Err(error("stale_revision", "Inspect the open scene again."));
         }
-        if self.scene_request_review.checking.is_some()
-            || self.scene_request_review.pending.is_some()
-        {
+        let review = &self.scene_request_review;
+        if review.checking.is_some() || review.pending.is_some() {
+            let location = review
+                .pending
+                .as_ref()
+                .map_or("AI Connection", Proposal::review_location);
             return Err(error(
                 "scene_request_busy",
-                "Finish the previous scene request in AI Connection.",
+                format!("Finish the previous scene request in {location}."),
             ));
         }
         if !self.scene_request_available() {
@@ -302,7 +324,7 @@ impl ComponentWorkspace {
     }
 
     fn publish_scene_request(&mut self, token: &str, lease: RequestLease, proposal: Proposal) {
-        let reply = self.ai_response(token, Ok(proposal.target.receipt()));
+        let reply = self.ai_response(token, Ok(proposal.receipt()));
         lease.run_immediate(|| {
             self.scene_request_review.pending = Some(proposal);
             self.scene_request_review.notice = None;
@@ -438,6 +460,38 @@ impl ComponentWorkspace {
             return self.accept_scene_request(ui.ctx());
         }
         false
+    }
+
+    pub(super) fn show_agent_new_scene_request(&mut self, ui: &mut egui::Ui) -> bool {
+        let Some(proposal) = self
+            .scene_request_review
+            .pending
+            .as_ref()
+            .filter(|proposal| {
+                proposal.opens_in_agent()
+                    && proposal.source.document_epoch == self.document_epoch
+                    && self.ai_listening_allowed()
+            })
+        else {
+            return false;
+        };
+        let entry = ui
+            .add_enabled_ui(self.scene_review_available(&proposal.target), |ui| {
+                crate::ui_kit::button(ui, Text::ReviewNewSceneRequest.plain())
+            })
+            .inner
+            .on_disabled_hover_text(Text::SceneOpenRequestBusy.plain());
+        crate::editor_theme::paint_focus_ring(ui, &entry);
+        if !entry.clicked() {
+            return false;
+        }
+        let opened = self.accept_scene_request(ui.ctx());
+        if !opened {
+            if let Some(reason) = self.scene_request_review.notice.take() {
+                self.error = Some(reason);
+            }
+        }
+        opened
     }
 
     fn accept_scene_request(&mut self, ctx: &egui::Context) -> bool {
