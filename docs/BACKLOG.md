@@ -17,7 +17,7 @@ the row and brief, and add the ID under Done.
 Anyone may add a line that needs ordering or action. The user or planner orders them. Leftovers and unverified notes from a finished package go in [follow-ups.csv](follow-ups.csv), one row each.
 
 - P5A-04 still needs Windows hardware Vulkan, Windows.Gaming.Input controller and stereo device or loopback evidence. Hosted Windows verified native release startup, relocated gameplay and saves, and software Vulkan. [Hosted native release verification](https://github.com/akilfernando/Ruster/actions/runs/46451674906)
-- Next planning pass, per the user's request to cover “the first playable prototype through release, both with and without AI.” Follow one Basic 3D project to a player handoff and a separate Canopy update in both workflows. Use observed obstacles to choose among ready gaps. [Creator trials](DIRECTION.md#what-to-try-with-creators) Claude ran both as an agent dry run on 2026-12-04 (injected events and MCP; not a creator trial); its obstacles are the `dry run 2026-12-04` rows in [follow-ups](follow-ups.csv).
+- The user wants “the first playable prototype through release, both with and without AI.” [Creator trials](DIRECTION.md#what-to-try-with-creators) cover a Basic 3D handoff and a Canopy update. See the dry run 2026-12-04 rows in [follow-ups](follow-ups.csv).
 - The user wants agents to “interface with all aspects of it easily via MCP and iterate rapidly.” Use the [first-draft exercise](DIRECTION.md#from-a-creative-brief-to-a-playable-foundation) to order the remaining connection, Lua, level, profiling and build gaps alongside the breadth queue.
 - The user wants a “comprehensive collection of all best-practices and presets” with room for distinct games. The [Sol handoff](GUIDANCE-ROLLOUT.md) links the investigation to the [rollout lane](#authoring-guidance-rollout).
 - Navigation performance after P5B-169 ([PR #152](https://github.com/akilfernando/Rot-Engine/pull/152)): profile ground updates, route validation and A* separately in the moving-obstacle stress case. Compare reusable A* scratch first, with identical routes and replan counts. Consider tile-local connectivity if whole-grid relabeling remains dominant.
@@ -77,6 +77,7 @@ All former Codex lanes are open to Claude.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-EXIT](briefs/P5B-AI-EXIT.md) | Verify both authoring journeys | in progress — Astra, 2026-12-13 |
 
 ### Authoring guidance rollout
 
