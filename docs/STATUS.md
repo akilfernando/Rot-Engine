@@ -32,7 +32,7 @@ Linux and Windows with selection, model choice, Game captures, shared Undo, scen
 Both attach imports, materials, prefabs and clips, save chats and use Prefab Mode. Linux adds Claude Code.
 Approved apps start Play, read Profiler frames and reverb, and capture
 stopped or paused Game and Canvas menus.
-Both create Lua and Visual Script starters. Review source and check refreshes in Agent or AI Connection.
+Both create Lua and Visual Script starters. Review source, check refreshes and builds in Agent or AI Connection.
 Apps list saved scenes and Build order and read asset, prefab or material IDs.
 Linux and Windows AI Connection reviews scene opens, new scenes and reveals.
 Apps request Build and New Project on both.

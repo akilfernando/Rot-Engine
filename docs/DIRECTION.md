@@ -528,6 +528,18 @@ review from a plain request and the creator confirmed through Agent.
 [Docked Play Check review](https://github.com/akilfernando/Rot-Engine/pull/216) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48961213347/artifacts/16614679718)
 
+In Button Counter, a completed Agent turn left **Review Build Request**
+available in the compact dock. Keyboard activation opened the ordinary
+Build dialog. Cancel left no output. A fresh request published to the
+creator's chosen folder and the relocated player ran two ticks. The
+authored files matched. External review and dismissal stayed in AI
+Connection. Signed-in Linux Codex also prepared a build and read its
+exact publication receipt. Linux used software Vulkan after the local
+NVIDIA driver and library versions diverged. Hosted Windows used
+SwiftShader and the stock adapter.
+[Docked Build review](https://github.com/akilfernando/Rot-Engine/pull/217) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48978142166/artifacts/16619108741)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
