@@ -28,8 +28,10 @@ use std::{
 };
 
 mod recording;
+mod refresh;
 mod scene_load;
 pub(crate) mod suite;
+pub(super) use refresh::RefreshStatus;
 
 const RETAINED: usize = 8;
 const FRAME_PAGE_SIZE: usize = 32;
@@ -60,6 +62,7 @@ pub(super) struct Host {
     edit_message: String,
     next: u64,
     active: Option<Job>,
+    refresh: Option<refresh::Review>,
     receipts: VecDeque<Value>,
     draft: Option<PlayCheck>,
     destination_file: String,
@@ -103,6 +106,7 @@ enum DialogAction {
 struct Job {
     id: u64,
     kind: &'static str,
+    state: &'static str,
     path: PathBuf,
     cancel: Arc<AtomicBool>,
     receiver: Receiver<Result<Completion, String>>,
@@ -112,6 +116,7 @@ enum Completion {
     CapturedSceneLoad(CheckIdentity, check::ExpectedSceneLoad),
     Loaded(PlayCheck, Vec<u8>),
     Saved(PlayCheck, Vec<u8>),
+    RefreshPrepared(refresh::Proposal),
     RecordingVerified(recording::Verified),
     Ran(Report),
     Refused {
@@ -126,6 +131,7 @@ enum Work {
         previous_scene_id: Option<String>,
     },
     Load,
+    PrepareRefresh,
     Save(Box<PlayCheck>, Option<Vec<u8>>),
     VerifyRecording(recording::Verify),
     Run,
@@ -406,22 +412,42 @@ impl Host {
         work: Work,
         ctx: Option<egui::Context>,
     ) -> Result<u64, String> {
-        if self.active.is_some() {
+        self.start_job(snapshot, work, ctx, None)
+    }
+
+    fn start_job(
+        &mut self,
+        snapshot: Snapshot,
+        work: Work,
+        ctx: Option<egui::Context>,
+        approved_refresh: Option<u64>,
+    ) -> Result<u64, String> {
+        if self.active.is_some() || self.refresh.is_some() {
             return Err(
                 "A play-check operation is already active; inspect it or cancel before retrying."
                     .into(),
             );
         }
-        let id = self
-            .next
-            .checked_add(1)
-            .ok_or("Play-check operation IDs exhausted")?;
+        let id = match approved_refresh {
+            Some(id) => id,
+            None => self
+                .next
+                .checked_add(1)
+                .ok_or("Play-check operation IDs exhausted")?,
+        };
         let kind = match &work {
             Work::Capture | Work::CaptureSceneLoad { .. } => "capture",
             Work::VerifyRecording(_) => "verify recording",
             Work::Load => "load",
+            Work::PrepareRefresh => "refresh",
+            Work::Save(..) if approved_refresh.is_some() => "refresh",
             Work::Save(..) => "save",
             Work::Run => "run",
+        };
+        let state = if matches!(work, Work::PrepareRefresh) {
+            "preparing"
+        } else {
+            "running"
         };
         let path = snapshot.path.clone();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -430,17 +456,19 @@ impl Host {
         thread::Builder::new()
             .name("rot-play-check".into())
             .spawn(move || {
-                let result = execute(snapshot, work, cancellation);
+                let result =
+                    execute_guarded(snapshot, work, cancellation, approved_refresh.is_some());
                 let _ = sender.send(result);
                 if let Some(ctx) = ctx {
                     ctx.request_repaint();
                 }
             })
             .map_err(|e| e.to_string())?;
-        self.next = id;
+        self.next = self.next.max(id);
         self.active = Some(Job {
             id,
             kind,
+            state,
             path,
             cancel,
             receiver,
@@ -470,6 +498,14 @@ impl Host {
         match result {
             Ok(Completion::Refused { status, diagnostic }) => {
                 self.message = diagnostic.chars().take(1024).collect();
+                if job.kind == "refresh" {
+                    receipt["state"] = json!(if status == "cancelled" {
+                        "dismissed"
+                    } else {
+                        "failed"
+                    });
+                    receipt["diagnostic"] = json!(self.message);
+                }
                 receipt["report"] = json!({"status":status,"diagnostic":self.message});
             }
             Ok(Completion::Ran(report)) => {
@@ -500,6 +536,9 @@ impl Host {
             }
             Ok(Completion::Loaded(case, bytes)) | Ok(Completion::Saved(case, bytes)) => {
                 receipt["case_name"] = json!(case.name);
+                if job.kind == "refresh" {
+                    receipt["identity"] = json!(case.identity);
+                }
                 if self.draft_path.as_ref() == Some(&job.path) {
                     self.recording.replace_draft();
                     self.destination_file = case
@@ -513,6 +552,31 @@ impl Host {
                     self.baseline = Some(bytes);
                 }
                 self.message = format!("Play check {} complete.", job.kind);
+            }
+            Ok(Completion::RefreshPrepared(proposal)) => {
+                if job.cancel.load(Ordering::Acquire) {
+                    self.record_refresh_end(
+                        job.id,
+                        "dismissed",
+                        "Play Check refresh cancelled before review.",
+                    );
+                    return;
+                }
+                if proposal.changed.is_empty() {
+                    receipt["case_name"] = json!(proposal.case.name);
+                    receipt["identity"] = json!(proposal.case.identity);
+                    receipt["changed"] = json!([]);
+                    self.message = "The saved Play Check is already current.".into();
+                } else {
+                    self.refresh = Some(refresh::Review {
+                        id: job.id,
+                        path: job.path,
+                        proposal,
+                    });
+                    self.message = "Play Check refresh awaiting review in AI Connection.".into();
+                    self.edit_message.clone_from(&self.message);
+                    return;
+                }
             }
             Ok(Completion::RecordingVerified(verified)) => {
                 if job.cancel.load(Ordering::Acquire) {
@@ -531,6 +595,9 @@ impl Host {
         if job.kind != "run" {
             self.edit_message.clone_from(&self.message);
         }
+        self.retain_receipt(receipt);
+    }
+    fn retain_receipt(&mut self, receipt: Value) {
         self.receipts.push_back(receipt);
         while self.receipts.len() > RETAINED {
             self.receipts.pop_front();
@@ -539,7 +606,9 @@ impl Host {
     fn inspect(&self, id: Option<u64>, details: bool) -> Result<Value, String> {
         let mut value = if let Some(id) = id {
             if let Some(job) = self.active.as_ref().filter(|job| job.id == id) {
-                json!({"operation_id":id.to_string(),"operation":job.kind,"state":"running","cancellation_requested":job.cancel.load(Ordering::Acquire)})
+                job.inspect()
+            } else if let Some(review) = self.refresh.as_ref().filter(|review| review.id == id) {
+                review.inspect()
             } else {
                 self.receipts
                     .iter()
@@ -548,13 +617,23 @@ impl Host {
                     .ok_or("Unknown or expired play-check operation ID")?
             }
         } else {
-            let active=self.active.as_ref().map(|job|json!({"operation_id":job.id.to_string(),"operation":job.kind,"state":"running"}));
+            let active = self
+                .active
+                .as_ref()
+                .map(Job::inspect)
+                .or_else(|| self.refresh.as_ref().map(refresh::Review::inspect));
             json!({"active":active,"receipts":self.receipts,"retained_limit":RETAINED,"editor_draft":self.draft.as_ref().map(|case|json!({"name":case.name,"frames":case.frames.len(),"expectations":case.expectations.len(),"identity":case.identity})),"message":self.message})
         };
         if !details || id.is_none() {
             strip_details(&mut value);
         }
         Ok(value)
+    }
+}
+
+impl Job {
+    fn inspect(&self) -> Value {
+        json!({"operation_id":self.id.to_string(),"operation":self.kind,"state":self.state,"cancellation_requested":self.cancel.load(Ordering::Acquire)})
     }
 }
 fn status_label(status: &Value) -> &'static str {
@@ -598,6 +677,15 @@ pub(super) fn read_case(path: &std::path::Path) -> Result<Vec<u8>, String> {
     rot_assets::read_regular_file(path, check::MAX_CASE_BYTES).map_err(|e| e.to_string())
 }
 fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Completion, String> {
+    execute_guarded(snapshot, work, cancel, false)
+}
+
+fn execute_guarded(
+    snapshot: Snapshot,
+    work: Work,
+    cancel: Arc<AtomicBool>,
+    refresh_publication: bool,
+) -> Result<Completion, String> {
     let sidecar = check::sidecar_path(&snapshot.path);
     if cancel.load(Ordering::Acquire) {
         return Ok(Completion::Refused {
@@ -610,6 +698,11 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
         let case = PlayCheck::decode(&bytes)?;
         return Ok(Completion::Loaded(case, bytes));
     }
+    let refresh = if matches!(work, Work::PrepareRefresh) {
+        Some(refresh::read_source(&sidecar)?)
+    } else {
+        None
+    };
     let loaded = if matches!(work, Work::Run) {
         match PlayCheck::decode(&read_case(&sidecar)?) {
             Ok(case) => Some(case),
@@ -703,6 +796,12 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
     }
     match work {
         Work::Capture => Ok(Completion::Captured(identity)),
+        Work::PrepareRefresh => {
+            let (case, baseline) = refresh.expect("read single-scene check");
+            Ok(Completion::RefreshPrepared(refresh::Proposal::new(
+                case, baseline, identity,
+            )))
+        }
         Work::VerifyRecording(verified) => {
             if verified.identity() != &identity {
                 return Err(Text::PlayCheckRecordingSourceChanged.plain().into());
@@ -833,6 +932,15 @@ fn execute(snapshot: Snapshot, work: Work, cancel: Arc<AtomicBool>) -> Result<Co
                     }
                     if let Some(load) = &load {
                         load.verify(&snapshot.saved, &resources, &identity, &physics)?;
+                    }
+                    if refresh_publication {
+                        let observed = project.observe()?;
+                        if observed.input_actions()? != *resources.actions()
+                            || observed.game_variables()?.as_slice() != resources.game_variables.as_ref()
+                            || resources.identity(&snapshot.saved, &physics)?.0 != identity
+                        {
+                            return Err("Play Check inputs changed before publication. Request a new refresh.".into());
+                        }
                     }
                     if read_existing()? != baseline {
                         return Err(
@@ -972,6 +1080,12 @@ impl Host {
         }
         if op == "play_check_cancel" {
             let id = id.expect("required operation id");
+            if self.refresh_status(id).is_some() {
+                return Err(fail(
+                    "review_required",
+                    "Dismiss this Play Check refresh in AI Connection.",
+                ));
+            }
             if let Some(job) = self.active.as_ref().filter(|job| job.id == id) {
                 job.cancel.store(true, Ordering::Release);
             }
@@ -1153,7 +1267,7 @@ impl Host {
             self.open = false;
             return;
         }
-        let busy = self.active.is_some() || self.suite.busy();
+        let busy = self.active.is_some() || self.suite.busy() || self.refresh.is_some();
         if std::mem::take(&mut self.run_all_requested) && !busy {
             action = Some(DialogAction::RunAll);
         }
@@ -2661,6 +2775,7 @@ mod tests {
         host.active = Some(Job {
             id: 2,
             kind: "run",
+            state: "running",
             path: PathBuf::new(),
             cancel: Arc::new(AtomicBool::new(false)),
             receiver,

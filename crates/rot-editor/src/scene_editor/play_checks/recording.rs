@@ -275,6 +275,7 @@ mod tests {
             host.active = Some(Job {
                 id: (index + 1) as u64,
                 kind: "verify recording",
+                state: "running",
                 path: pin.path.clone(),
                 cancel: cancel.clone(),
                 receiver,
