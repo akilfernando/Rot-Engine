@@ -1226,18 +1226,29 @@ def exercise_agent_build(editor, verifier, provider_directory, sample):
     project = editor.scene.parent
     destination = editor.out.parent / "Reviewed Counter"
     relocated = editor.out.parent / "Relocated Counter"
-    original = {
-        path.relative_to(sample): path.read_bytes()
-        for path in sample.rglob("*")
-        if path.is_file() and not {".rot-cache", ".rot"}.intersection(path.relative_to(sample).parts)
-    }
+    generated = {".rot", ".rot-cache", ".rot-assets.json", ".rot-assets.lock"}
+
+    def authored_files(root):
+        return {path.relative_to(root): path.read_bytes()
+                for path in root.rglob("*")
+                if path.is_file() and path.relative_to(root).parts[0] not in generated
+                and not path.name.endswith(".rot-lock")}
+
+    original = authored_files(sample)
     title = "Build Application"
     review = "Review Build Request"
+    dismiss = "Dismiss Build Request"
+    panel_labels = {"Recent Activity", "Connection Settings"}
+    approval_prompt = "Allow Codex in Agent to edit this project?"
+    offer_file = provider_directory / "build-request-id"
+    launches = provider_directory / "launches.txt"
     inspect_request = "creation_build_request_inspect"
 
     def verify_source():
+        actual = authored_files(project)
+        assert actual.keys() == original.keys(), (actual.keys() - original.keys(), original.keys() - actual.keys())
         for path, content in original.items():
-            assert (project / path).read_bytes() == content, path
+            assert actual[path] == content, path
 
     def build_state():
         return success(call_extra(verifier, "creation_export_inspect", {}))
@@ -1247,17 +1258,29 @@ def exercise_agent_build(editor, verifier, provider_directory, sample):
         assert result["request_id"] == request_id, result
         return result
 
-    def request_build():
+    def launch_count():
+        return len(launches.read_text(encoding="utf-8").splitlines()) if launches.exists() else 0
+
+    def request_build(previous=None):
+        count = launch_count()
+        assert (int(offer_file.read_text(encoding="utf-8")) if offer_file.is_file() else None) == previous
         set_agent_draft(editor, agent_fixture.BUILD_PROMPT)
+        assert read_agent_draft(editor) == agent_fixture.BUILD_PROMPT
+        assert launch_count() == count and (panel_labels | {review, title}).isdisjoint(editor.labels())
         editor.key("Enter")
-        editor.wait_for("Allow Codex in Agent to edit this project?", seconds=25)
+        editor.wait_for(approval_prompt, seconds=25)
         editor.wait_for("Allow Once")
-        assert "Allow Always" not in editor.labels()
+        assert (panel_labels | {review, title, "Allow Always"}).isdisjoint(editor.labels())
+        assert (int(offer_file.read_text(encoding="utf-8")) if offer_file.is_file() else None) == previous
+        assert not destination.exists()
+        verify_source()
         time.sleep(.75)
         editor.click("Allow Once")
-        editor.wait_for(agent_fixture.BUILD_REPLY, seconds=25)
-        editor.wait_for("Send")
-        request_id = int((provider_directory / "build-request-id").read_text(encoding="utf-8"))
+        editor.wait_for("Send", seconds=25)
+        request_id = int(offer_file.read_text(encoding="utf-8"))
+        assert request_id != previous and launch_count() == count + 1
+        editor.wait_for(f"{agent_fixture.BUILD_REPLY} Request {request_id}.")
+        assert read_agent_draft(editor) == ""
         pending = receipt(request_id)
         assert pending["state"] == "awaiting_review" and not pending["published"], pending
         state = build_state()
@@ -1267,16 +1290,45 @@ def exercise_agent_build(editor, verifier, provider_directory, sample):
         verify_source()
         return request_id
 
-    def open_review(request_id):
-        connection_panel(editor)
-        editor.wait_for("Build requested by Codex in Agent")
+    def open_review(request_id, *, compact=False):
+        assert panel_labels.isdisjoint(editor.labels())
         editor.wait_for(review)
-        editor.click(review)
+        if compact:
+            composer = wait_until(lambda: agent_composer(editor))
+            button = wait_until(lambda: next(
+                (node for node in editor.nodes() if node[1] == "button" and node[2] == review
+                 and node[3] and node[4] & 1),
+                None,
+            ))
+            with editor.shot("agent-build-entry").open("rb") as png:
+                header = png.read(24)
+            assert header[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", header
+            width, height = unpack(">II", header[16:24])
+            assert (width, height) == (1024, 560), (width, height)
+            for left, top, right, bottom in (composer[3], button[3]):
+                assert 0 <= left < right <= width and 0 <= top < bottom <= height, (
+                    left, top, right, bottom,
+                )
+            bx0, by0, bx1, by1 = button[3]
+            cx0, cy0, cx1, cy1 = composer[3]
+            assert bx1 <= cx0 or cx1 <= bx0 or by1 <= cy0 or cy1 <= by0, (button[3], composer[3])
+            set_agent_draft(editor, "")
+            wait_until(lambda: (editor.focused() or [None])[0] == "multilineTextInput")
+            for _ in range(12):
+                editor.key("Shift+Tab")
+                if editor.focused() == ["button", review]:
+                    break
+            assert editor.focused() == ["button", review], editor.focused()
+            editor.key("Enter")
+        else:
+            editor.click(review)
         editor.wait_for(title)
+        editor.wait_for("Build requested by Codex in Agent")
         editor.wait_for("Startup Scene  counter.scene.json")
         editor.wait_for("Build Folder")
         wait_until(lambda: "Preparing startup scene…" not in editor.labels(), seconds=25)
         assert "Build and Run" not in editor.labels()
+        assert panel_labels.isdisjoint(editor.labels())
         result = receipt(request_id)
         assert result["state"] == "reviewing" and not result["published"], result
         assert not destination.exists()
@@ -1294,10 +1346,13 @@ def exercise_agent_build(editor, verifier, provider_directory, sample):
     assert not snapshot(verifier)["dirty"]
     assert current_object(verifier, "marker")["transform"] == marker
     wait_until(lambda: build_state()["request_readiness"]["state"] == "available", seconds=25)
-    open_agent(editor)
+    editor.call({"Resize": {"width": 1024, "height": 560}})
+    time.sleep(.5)
+    show_scene_agent(editor, editor.scene.name)
 
     abandoned = request_build()
-    open_review(abandoned)
+    open_review(abandoned, compact=True)
+    editor.shot("agent-build-cancel-review")
     editor.key("Escape")
     wait_until(lambda: title not in editor.labels() and review not in editor.labels())
     cancelled = receipt(abandoned)
@@ -1305,8 +1360,37 @@ def exercise_agent_build(editor, verifier, provider_directory, sample):
     assert not destination.exists()
     verify_source()
 
-    request_id = request_build()
-    assert request_id != abandoned
+    editor.call({"Resize": {"width": 1280, "height": 800}})
+    time.sleep(.5)
+    show_asset_browser(editor)
+    state = snapshot(verifier)
+    assets = success(call(verifier, "asset_inspect"))
+    external = success(call_extra(verifier, "creation_build_request", {
+        **guards(state), "expected_asset_revision": assets["asset_revision"],
+    }))
+    external_id = external["request_id"]
+    assert external["state"] == "awaiting_review" and external["review"] == f"AI Connection → {review}", external
+    assert external_id != abandoned
+    assert receipt(external_id)["state"] == "awaiting_review"
+    show_scene_agent(editor, editor.scene.name)
+    assert agent_composer(editor) is not None
+    assert (panel_labels | {review, dismiss, title}).isdisjoint(editor.labels())
+    connection_panel(editor)
+    editor.wait_for("Build requested by Agent Build Verifier")
+    editor.wait_for(review)
+    editor.wait_for(dismiss)
+    editor.shot("agent-build-external-offer")
+    editor.click(dismiss)
+    wait_until(lambda: {review, dismiss, title}.isdisjoint(editor.labels()))
+    discarded = receipt(external_id)
+    assert discarded["state"] == "cancelled" and not discarded["published"], discarded
+    row_button(editor, "Recent Activity", "Close")
+    wait_until(lambda: panel_labels.isdisjoint(editor.labels()))
+    assert not destination.exists()
+    verify_source()
+
+    request_id = request_build(abandoned)
+    assert request_id != external_id
     open_review(request_id)
     assert editor.focused() and editor.focused()[0] == "textInput", editor.focused()
     editor.key("ctrl+A")
@@ -1327,7 +1411,7 @@ def exercise_agent_build(editor, verifier, provider_directory, sample):
     assert result["published"] is True and result["output_format"] == "folder", result
     reported = Path(result["destination"])
     assert reported.samefile(destination), (reported, destination)
-    wrong_id = next(candidate for candidate in range(1, 4) if candidate not in (abandoned, request_id))
+    wrong_id = next(candidate for candidate in range(1, 5) if candidate not in (abandoned, external_id, request_id))
     expect_error(call_extra(verifier, inspect_request, {"request_id": wrong_id}), "unknown_build_request")
     editor.wait_for("Open Build Folder")
     editor.shot("agent-build-completed")
@@ -1346,8 +1430,8 @@ def exercise_agent_build(editor, verifier, provider_directory, sample):
     assert player["scene_id"] == base["scene_id"] and player["tick"] == "2", player
     assert player["initialized"] is True and player["input"]["ended"] == "ticks", player
     verify_source()
-    print("Agent Build verified dirty readiness, stale guards, Cancel, exact publication and a "
-          "relocated two-tick Counter run.", flush=True)
+    print("Agent Build verified dirty readiness, stale guards, Cancel, external Dismiss, exact "
+          "publication and a relocated two-tick Counter run.", flush=True)
 
 
 def seed_agent_fault(fixture):

@@ -34,6 +34,21 @@ struct RequestScope {
 }
 
 impl Proposal {
+    fn is_docked(&self) -> bool {
+        self.build
+            .app
+            .as_deref()
+            .is_some_and(crate::trust::is_panel_name)
+    }
+
+    fn review_location(&self) -> &'static str {
+        if self.is_docked() {
+            "Agent"
+        } else {
+            "AI Connection"
+        }
+    }
+
     fn scope(&self) -> RequestScope {
         RequestScope {
             id: self.build.id,
@@ -101,10 +116,13 @@ impl ComponentWorkspace {
     }
 
     fn check_build_request_readiness(&self) -> Result<(), RequestError> {
-        if self.build_review.pending.is_some() {
+        if let Some(proposal) = &self.build_review.pending {
             return Err(error(
                 "build_request_busy",
-                "Finish the current build request in AI Connection.",
+                format!(
+                    "Finish the current build request in {}.",
+                    proposal.review_location()
+                ),
             ));
         }
         self.build_request_eligible()
@@ -194,7 +212,7 @@ impl ComponentWorkspace {
                     Ok(json!({
                         "request_id": proposal.build.id,
                         "state": "awaiting_review",
-                        "review": "AI Connection → Review Build Request",
+                        "review": format!("{} → Review Build Request", proposal.review_location()),
                     })),
                 );
                 lease.run_immediate(|| {
@@ -319,17 +337,9 @@ impl ComponentWorkspace {
                 .plain()
                 .replace("{app}", &proposal.app_label),
         );
-        let blocked = self.build_request_eligible().err();
         let (review, discard) = ui
             .horizontal_wrapped(|ui| {
-                let review = ui.add_enabled(
-                    blocked.is_none(),
-                    egui::Button::new(Text::ReviewBuildRequest.plain()),
-                );
-                let review = match blocked {
-                    Some((_, reason)) => review.on_disabled_hover_text(reason),
-                    None => review,
-                };
+                let review = self.build_review_button(ui, false);
                 (
                     review.clicked(),
                     ui.button(Text::DismissBuildRequest.plain()).clicked(),
@@ -340,26 +350,60 @@ impl ComponentWorkspace {
             self.build_review
                 .cancel_pending("The creator dismissed the build request.");
         } else if review {
-            self.poll_build_review();
-            if self
-                .build_review
-                .pending
-                .as_ref()
-                .is_some_and(|proposal| !proposal.build.origin.review_origin_valid())
-            {
-                self.build_review
-                    .cancel_pending("The app no longer has access to the build request.");
-            }
-            if let Some(proposal) = self.build_review.pending.take() {
-                let scope = proposal.scope();
-                self.command(Action::Export);
-                if self.build.attach_requested_build(proposal.build) {
-                    self.build_review.attached = Some(scope);
-                } else {
-                    self.build_review.cancelled =
-                        Some((scope, "The requested Build card could not open."));
-                }
-            }
+            self.open_pending_build_review();
+        }
+    }
+
+    pub(super) fn show_agent_build_review_entry(&mut self, ui: &mut egui::Ui) {
+        let available = self.build_review.pending.as_ref().is_some_and(|proposal| {
+            proposal.is_docked()
+                && proposal.document_epoch == self.document_epoch
+                && self.ai_listening_allowed()
+        });
+        if available && self.build_review_button(ui, true).clicked() {
+            self.open_pending_build_review();
+        }
+    }
+
+    fn build_review_button(&self, ui: &mut egui::Ui, in_agent: bool) -> egui::Response {
+        let blocked = self.build_request_eligible().err();
+        let label = Text::ReviewBuildRequest.plain();
+        let response = if in_agent {
+            ui.add_enabled_ui(blocked.is_none(), |ui| crate::ui_kit::button(ui, label))
+                .inner
+        } else {
+            ui.add_enabled(blocked.is_none(), egui::Button::new(label))
+        };
+        crate::editor_theme::paint_focus_ring(ui, &response);
+        match blocked {
+            Some((_, reason)) => response.on_disabled_hover_text(reason),
+            None => response,
+        }
+    }
+
+    fn open_pending_build_review(&mut self) {
+        self.poll_build_review();
+        if self.build_request_eligible().is_err() {
+            return;
+        }
+        if self
+            .build_review
+            .pending
+            .as_ref()
+            .is_some_and(|proposal| !proposal.build.origin.review_origin_valid())
+        {
+            self.build_review
+                .cancel_pending("The app no longer has access to the build request.");
+        }
+        let Some(proposal) = self.build_review.pending.take() else {
+            return;
+        };
+        let scope = proposal.scope();
+        self.command(Action::Export);
+        if self.build.attach_requested_build(proposal.build) {
+            self.build_review.attached = Some(scope);
+        } else {
+            self.build_review.cancelled = Some((scope, "The requested Build card could not open."));
         }
     }
 }

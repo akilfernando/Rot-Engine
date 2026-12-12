@@ -1451,6 +1451,7 @@ impl ComponentWorkspace {
             .add_enabled_ui(enabled, |ui| {
                 self.show_agent_script_review_entry(ui);
                 self.show_agent_play_check_refresh_request(ui);
+                self.show_agent_build_review_entry(ui);
                 self.show_handoff(ui)
             })
             .inner
