@@ -74,6 +74,16 @@ fn slots(fixture: &Fixture) -> usize {
         .count()
 }
 
+fn project_entries(root: &Path) -> Vec<std::ffi::OsString> {
+    let mut files: Vec<_> = fs::read_dir(root)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .filter(|name| name != ".rot-assets.lock" && !name.to_string_lossy().ends_with(".rot-lock"))
+        .collect();
+    files.sort();
+    files
+}
+
 fn workspace(host: &mut Host) -> &mut ComponentWorkspace {
     host.editor.component.as_mut().unwrap()
 }
@@ -156,9 +166,31 @@ fn committed_edit_recovers_as_a_sibling_and_the_slot_waits_for_accept() {
         assert_eq!(fs::read(&fixture.scene).unwrap(), original);
     }
 
+    let occupied = fixture.project.join("Workshop Recovered.scene.json");
+    fs::write(&occupied, b"another recovered scene").unwrap();
+    let before = project_entries(&fixture.project);
+    let (send, receive) = std::sync::mpsc::sync_channel(1);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let prepared = SceneEditor::prepare_recovered_component(&fixture.store, &slot);
+            assert!(prepared.is_ok());
+            assert!(send.send(prepared).is_ok());
+        });
+    });
+    let sibling = fixture.project.join("Workshop Recovered 2.scene.json");
+    assert!(
+        !sibling.exists(),
+        "a worker only stages the recovered scene"
+    );
+    assert_eq!(project_entries(&fixture.project).len(), before.len() + 1);
+    drop(receive);
+    assert_eq!(project_entries(&fixture.project), before);
+    assert_eq!(fs::read(&occupied).unwrap(), b"another recovered scene");
+    assert_eq!(fs::read(&fixture.scene).unwrap(), original);
+    assert!(fixture.store.scan().unwrap()[0].published.is_none());
+
     let mut second = fixture.window(&fixture.scene);
     restore(&mut second, &ctx, &slot);
-    let sibling = fixture.project.join("Workshop Recovered.scene.json");
     {
         let component = workspace(&mut second);
         assert_eq!(component.path, sibling);
@@ -175,6 +207,14 @@ fn committed_edit_recovers_as_a_sibling_and_the_slot_waits_for_accept() {
         "the sibling is a separate scene"
     );
     assert_eq!(fs::read(&fixture.scene).unwrap(), original);
+    assert_eq!(fs::read(&occupied).unwrap(), b"another recovered scene");
+    let mut expected = before;
+    expected.push(sibling.file_name().unwrap().to_owned());
+    expected.sort();
+    assert_eq!(project_entries(&fixture.project), expected);
+    let moved = fixture.project.join("Movable recovered scene");
+    fs::rename(&sibling, &moved).unwrap();
+    fs::rename(&moved, &sibling).unwrap();
     assert!(
         second.editor.recovery.open,
         "Recovery reopens to offer Accept"

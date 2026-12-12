@@ -163,6 +163,17 @@ jobs:
         shell: bash
         run: cargo test -p rot-editor --locked thumbnail
 
+      - name: Check scene creation and recovery on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: bash
+        run: |
+          cargo test --locked -p rot-editor new_scene_staging
+          cargo test --locked -p rot-editor new_scene_name_preview
+          cargo test --locked -p rot-editor new_scene_save_conflict
+          cargo test --locked -p rot-editor save_as_keeps_current_edits
+          cargo test --locked -p rot-editor save_as_refusal
+          cargo test --locked -p rot-editor committed_edit_recovers_as_a_sibling
+
       - name: Check portable folder publication on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: bash

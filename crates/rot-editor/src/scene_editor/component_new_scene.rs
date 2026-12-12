@@ -1,4 +1,5 @@
 //! Create a saved v23 sibling while the active document owns its drafts.
+use super::super::project_startup::PreparedSibling;
 use super::{ComponentWorkspace, OpenedScene};
 use crate::{editor_theme, strings::Text, ui_kit as kit};
 use eframe::egui;
@@ -268,9 +269,21 @@ impl ComponentWorkspace {
         let mut scene = ComponentScene::from_legacy(&empty).map_err(|error| error.to_string())?;
         scene.apply_new_scene_look();
         let prepared = project.prepare_scene(filename, &scene)?;
+        self.publish_new_scene(prepared, save)
+    }
+
+    fn publish_new_scene(
+        &mut self,
+        prepared: PreparedSibling,
+        save: bool,
+    ) -> Result<OpenedScene, String> {
         if save {
-            project.verify()?;
-            self.save_before_new_scene()?;
+            let saved = prepared
+                .verify_project()
+                .and_then(|()| self.save_before_new_scene());
+            if let Err(failure) = saved {
+                return Err(prepared.discard_with_error(failure));
+            }
         }
         let (path, session) = match prepared.publish() {
             Ok(result) => result,
@@ -313,9 +326,20 @@ impl ComponentWorkspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene_editor::project_startup::SCENE_FILENAME_TAKEN;
     use crate::workspace::Action;
     use rot_scene::component_scene::ComponentSession;
     use std::{fs, path::Path};
+
+    fn entries(root: &Path) -> Vec<std::ffi::OsString> {
+        let mut names: Vec<_> = fs::read_dir(root)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .filter(|name| !name.to_string_lossy().ends_with(".rot-lock"))
+            .collect();
+        names.sort();
+        names
+    }
 
     fn workspace(root: &Path) -> ComponentWorkspace {
         let path = root.join("scene.json");
@@ -390,6 +414,7 @@ mod tests {
         assert!(editor.session.is_dirty());
         assert!(!folder.path().join("Landing.scene.json").exists());
         assert_eq!(fs::read(&editor.path).unwrap(), source);
+        assert_eq!(entries(folder.path()), ["scene.json"]);
     }
 
     #[cfg(any(target_os = "linux", windows))]
@@ -725,6 +750,8 @@ mod tests {
         fs::write(&old_path, b"external current scene edit").unwrap();
         assert!(editor.create_sibling("Title.scene.json", true).is_err());
         assert!(!side.exists());
+        assert_eq!(entries(folder.path()), ["scene.json"]);
+        assert_eq!(fs::read(&old_path).unwrap(), b"external current scene edit");
         assert_eq!(editor.session.revision(), revision);
         assert_eq!(editor.session.scene(), &before);
         assert!(editor.selection.contains(&id));
@@ -732,7 +759,13 @@ mod tests {
         assert!(editor.session.is_dirty());
 
         fs::write(&side, b"other creator's scene").unwrap();
-        assert!(editor.create_sibling("Title.scene.json", false).is_err());
+        assert_eq!(
+            editor
+                .create_sibling("Title.scene.json", false)
+                .err()
+                .as_deref(),
+            Some(SCENE_FILENAME_TAKEN)
+        );
         assert_eq!(fs::read(&side).unwrap(), b"other creator's scene");
         assert_eq!(editor.session.scene(), &before);
         assert!(editor.session.is_dirty());
@@ -749,6 +782,49 @@ mod tests {
         ));
         let saved = ComponentSession::open(old_path).unwrap();
         assert_eq!(saved.scene().objects[0].name, "Changed name");
+    }
+
+    #[test]
+    fn new_scene_save_conflict_after_saving_current_keeps_selection_and_undo() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut editor = workspace(folder.path());
+        editor.command(Action::CreateCube);
+        let id = editor.session.scene().objects[0].id.clone();
+        editor.select(Some(id.clone()));
+        editor.draft.as_mut().unwrap().name = "Changed name".into();
+        assert!(editor.apply());
+        let before = editor.session.scene().clone();
+        let revision = editor.session.revision();
+        let filename = "Occupied.scene.json";
+        let prepared = editor
+            .startup_project
+            .as_ref()
+            .unwrap()
+            .prepare_scene(filename, &before)
+            .unwrap();
+        let winner = folder.path().join(filename);
+        fs::write(&winner, b"late competing scene").unwrap();
+
+        let failure = editor.publish_new_scene(prepared, true).err().unwrap();
+        assert_eq!(
+            failure,
+            format!("The current scene was saved. {SCENE_FILENAME_TAKEN}")
+        );
+        assert_eq!(fs::read(winner).unwrap(), b"late competing scene");
+        assert_eq!(
+            entries(folder.path()),
+            ["Occupied.scene.json", "scene.json"]
+        );
+        assert_eq!(
+            ComponentSession::open(&editor.path).unwrap().scene(),
+            &before
+        );
+        assert_eq!(editor.session.scene(), &before);
+        assert_eq!(editor.session.revision(), revision);
+        assert!(editor.selection.contains(&id));
+        assert!(!editor.session.is_dirty());
+        editor.session.undo(revision).unwrap();
+        assert_eq!(editor.session.scene().objects[0].name, "Cube");
     }
 
     #[test]
@@ -800,7 +876,10 @@ mod tests {
         let before = editor.session.scene().clone();
         let occupied = folder.path().join("Occupied.scene.json");
         fs::write(&occupied, b"competing scene").unwrap();
-        assert!(editor.save_variant("Occupied.scene.json").is_err());
+        assert_eq!(
+            editor.save_variant("Occupied.scene.json").err().as_deref(),
+            Some(SCENE_FILENAME_TAKEN)
+        );
         assert_eq!(fs::read(occupied).unwrap(), b"competing scene");
 
         assert!(editor.save_variant("nested/Invalid.scene.json").is_err());
@@ -810,6 +889,10 @@ mod tests {
         assert!(editor.selection.contains(&id));
         assert_eq!(editor.session.scene().objects[0].name, "Changed name");
         assert_eq!(fs::read(&editor.path).unwrap(), original_bytes);
+        assert_eq!(
+            entries(folder.path()),
+            ["Occupied.scene.json", "scene.json"]
+        );
         #[cfg(unix)]
         assert!(!editor.revoke_ai_connection);
         editor.session.undo(revision).unwrap();
@@ -819,7 +902,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn new_scene_staging_cannot_overwrite_a_racing_file_or_retarget_a_project() {
-        use super::super::super::project_startup::ProjectDirectory;
+        use crate::scene_editor::project_startup::ProjectDirectory;
         use std::os::unix::fs::symlink;
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path().join("Project");
@@ -846,5 +929,144 @@ mod tests {
         assert!(staged.publish().is_err());
         assert!(!root.join("Late.scene.json").exists());
         assert!(!moved.join("Late.scene.json").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn new_scene_staging_holds_the_windows_source_until_verified() {
+        use crate::platform::file_identity::Stamp;
+        use crate::scene_editor::project_startup::ProjectDirectory;
+        use std::io::Write;
+
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("Project");
+        fs::create_dir(&root).unwrap();
+        let editor = workspace(&root);
+        let project = ProjectDirectory::capture(&root).unwrap();
+        let target = "Title – 夜.scene.json";
+        let prepared = project
+            .prepare_scene(target, editor.session.scene())
+            .unwrap();
+        let staged = root.join(
+            entries(&root)
+                .into_iter()
+                .find(|name| name != "scene.json")
+                .unwrap(),
+        );
+        let file = fs::File::open(&staged).unwrap();
+        let expected = Stamp::read(&file).unwrap();
+        let original = fs::read(&staged).unwrap();
+        drop(file);
+
+        let moved = root.join("Moved stage");
+        let foreign = b"another creator's temporary file";
+        let move_attempt = fs::rename(&staged, &moved);
+        if move_attempt.is_ok() {
+            fs::write(&staged, foreign).unwrap();
+        }
+        let write_attempt = fs::OpenOptions::new()
+            .write(true)
+            .open(&staged)
+            .and_then(|mut file| file.write_all(foreign));
+
+        let published = prepared.publish();
+        let target = root.join(target);
+        // Check both paths first, including when publication reports failure.
+        let moved_bytes = fs::read(&moved).ok();
+        let staged_bytes = fs::read(&staged).ok();
+        let target_bytes = fs::read(&target).ok();
+        if move_attempt.is_ok() {
+            assert_eq!(moved_bytes.as_deref(), Some(original.as_slice()));
+            assert_eq!(
+                (target_bytes.as_deref(), staged_bytes.as_deref()),
+                (None, Some(foreign.as_slice())),
+                "publication must refuse a replaced source without moving or deleting it"
+            );
+        } else {
+            assert_eq!(target_bytes, Some(original.clone()));
+        }
+        assert!(move_attempt.is_err(), "the held source must stay in place");
+        assert!(
+            write_attempt.is_err(),
+            "the held source must be read-only to other handles"
+        );
+        assert!(
+            expected.matches(&target),
+            "the complete staged stamp must match"
+        );
+        let (_, session) = published.unwrap();
+        assert_eq!(
+            ComponentSession::open(&target).unwrap().scene(),
+            session.scene()
+        );
+        let renamed = root.join("Moved scene");
+        fs::rename(target, &renamed).unwrap();
+        assert_eq!(fs::read(&renamed).unwrap(), original);
+        assert_eq!(entries(&root), ["Moved scene", "scene.json"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn new_scene_staging_holds_the_windows_project_and_refuses_late_owners() {
+        use crate::scene_editor::project_startup::ProjectDirectory;
+
+        let folder = tempfile::tempdir().unwrap();
+        let parent = folder.path().join("Parent");
+        let root = parent.join("Project");
+        fs::create_dir_all(&root).unwrap();
+        let editor = workspace(&root);
+        let original = fs::read(&editor.path).unwrap();
+        let project = ProjectDirectory::capture(&root).unwrap();
+        let moved_parent = folder.path().join("Moved parent");
+        let moved_project = parent.join("Moved project");
+
+        for (directory, moved) in [(&parent, &moved_parent), (&root, &moved_project)] {
+            let prepared = project
+                .prepare_scene("Title.scene.json", editor.session.scene())
+                .unwrap();
+            let attempt = fs::rename(directory, moved);
+            if attempt.is_ok() {
+                fs::create_dir_all(&root).unwrap();
+            }
+            let winner = root.join("Title.scene.json");
+            fs::write(&winner, b"winning publication").unwrap();
+            let result = prepared.publish();
+            assert_eq!(fs::read(&winner).unwrap(), b"winning publication");
+            if attempt.is_ok() {
+                let old_root = if directory == &parent {
+                    moved.join("Project")
+                } else {
+                    moved.clone()
+                };
+                assert_eq!(fs::read(old_root.join("scene.json")).unwrap(), original);
+                assert_eq!(entries(&old_root), ["scene.json"]);
+            }
+            assert!(
+                attempt.is_err(),
+                "the held project and ancestors must stay in place"
+            );
+            assert_eq!(result.err().as_deref(), Some(SCENE_FILENAME_TAKEN));
+            assert_eq!(entries(&root), ["Title.scene.json", "scene.json"]);
+            fs::remove_file(winner).unwrap();
+        }
+
+        let prepared = project
+            .prepare_scene("Title.scene.json", editor.session.scene())
+            .unwrap();
+        let winner = root.join("TITLE.SCENE.JSON");
+        fs::write(&winner, b"case variant").unwrap();
+        // Windows permits case-sensitive directories. Only expect a
+        // case-variant collision when both spellings address the same leaf.
+        let same_leaf = root.join("Title.scene.json").exists();
+        if same_leaf {
+            let result = prepared.publish();
+            assert_eq!(result.err().as_deref(), Some(SCENE_FILENAME_TAKEN));
+            assert_eq!(entries(&root), ["TITLE.SCENE.JSON", "scene.json"]);
+        } else {
+            drop(prepared);
+        }
+        assert_eq!(fs::read(winner).unwrap(), b"case variant");
+        assert_eq!(fs::read(&editor.path).unwrap(), original);
+        fs::rename(root, moved_project).unwrap();
     }
 }
