@@ -77,6 +77,7 @@ Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AGENT-REVEAL](briefs/P5B-AGENT-REVEAL.md) | Reveals | open |
 
 ### Authoring guidance rollout
 
