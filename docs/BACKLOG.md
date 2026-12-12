@@ -63,7 +63,7 @@ The user asked to prepare Rot for public launch. Test the editor and the moved g
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-WIN-SCENE](briefs/P5A-WIN-SCENE.md) | Keep new Windows scenes and recovered copies in the intended project | Windows | open |
+| [P5A-WIN-SCENE](briefs/P5A-WIN-SCENE.md) | Keep new Windows scenes and recovered copies in the intended project | Windows | in progress — Sol, 2026-12-13 |
 
 ### Phase 5A — Ship and scale
 
