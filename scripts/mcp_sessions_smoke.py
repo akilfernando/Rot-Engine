@@ -1609,6 +1609,122 @@ def exercise_agent_imported_asset(editor, provider_directory, fixture, imports):
         print("Windows refused the missing source before provider launch.", flush=True)
 
 
+def seed_agent_materials(fixture):
+    scene_file = fixture / "counter.scene.json"
+    document = json.loads(scene_file.read_text(encoding="utf-8"))
+    scene = document["scene"]
+    expected = {}
+    for role, name, roughness, component_id in (
+        ("target", "Agent Copper", .25, "ground-mesh"),
+        ("decoy", "Agent Copper Patina", .75, "marker-mesh"),
+    ):
+        asset_id = f"material-agent-copper-{role}"
+        relative = f"Assets/{name}.material.json"
+        source = fixture / relative
+        material = {
+            "name": name, "tint": [.75, .5, .25], "filter": "linear", "address": "repeat",
+            "response": {"type": "dielectric", "roughness": roughness},
+        }
+        content = json.dumps({
+            "format": "rot-material", "format_version": 1, "material": material,
+        }).encode("utf-8")
+        source.write_bytes(content)
+        source.with_name(source.name + ".rotmeta").write_text(
+            json.dumps({"id": asset_id}), encoding="utf-8",
+        )
+        scene.setdefault("materials", {})[asset_id] = material
+        renderer, = (component for obj in scene["objects"] for component in obj["components"]
+                     if component["id"] == component_id)
+        renderer["material"] = asset_id
+        expected[role] = {"id": asset_id, "name": name, "source": relative, "kind": "material",
+                          "source_hash": sha256(content).hexdigest(), "roughness": roughness}
+    scene_file.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    return expected
+
+
+def exercise_agent_material(editor, provider_directory, fixture, expected):
+    target, decoy = (Path(expected[role]["source"]).name for role in ("target", "decoy"))
+    prompt = agent_fixture.MATERIAL_PROMPT
+    remove = "Remove Asset Attachment"
+    approval_prompt = "Allow Codex in Agent to edit this project?"
+    launches = provider_directory / "launches.txt"
+    readback = provider_directory / "material-readback.json"
+    (provider_directory / "expected-material.json").write_text(json.dumps(expected), encoding="utf-8")
+
+    def launch_count():
+        return len(launches.read_text(encoding="utf-8").splitlines()) if launches.exists() else 0
+
+    def assert_draft():
+        assert read_agent_draft(editor) == prompt
+        assert launch_count() == 0 and approval_prompt not in editor.labels()
+
+    editor.call({"Resize": {"width": 1280, "height": 800}})
+    agent_composer(editor) or open_agent(editor)
+    set_agent_draft(editor, prompt)
+    show_asset_browser(editor)
+    wait_until(lambda: asset_tile(editor, target) and asset_tile(editor, decoy))
+    editor.click(decoy)
+    editor.wait_for(expected["decoy"]["source"])
+    attach_asset_to_agent(editor, target)
+    assert_draft()
+    editor.shot("material-attached")
+    editor.click(remove)
+    wait_until(lambda: remove not in editor.labels() and f"Asset · {target}" not in editor.labels())
+    assert_draft()
+    editor.shot("material-removed")
+    attach_asset_to_agent(editor, target)
+    assert_draft()
+    editor.click("Send")
+    editor.wait_for(approval_prompt, seconds=25)
+    editor.wait_for("Allow Once")
+    assert "Allow Always" not in editor.labels() and not readback.exists()
+    assert agent_fixture.MATERIAL_REPLY not in editor.labels()
+    editor.shot("material-allow-once")
+    time.sleep(.75)
+    editor.click("Allow Once")
+    editor.wait_for(agent_fixture.MATERIAL_REPLY, seconds=25)
+    editor.wait_for("Send")
+    assert launch_count() == 1
+    result = json.loads(readback.read_text(encoding="utf-8"))
+    editor.shot("material-readback")
+
+    stale = None
+    if os.name == "nt":
+        attach_asset_to_agent(editor, target)
+        stale_draft = "Read the attached material after its source changes."
+        set_agent_draft(editor, stale_draft)
+        assert read_agent_draft(editor) == stale_draft
+        source = fixture / expected["target"]["source"]
+        original = source.read_bytes()
+        reasons = (
+            "The attached asset changed. Remove it or attach the current asset.",
+            "Attached asset unavailable",
+        )
+        try:
+            # Alter the accepted hash while keeping the same valid material and sidecar ID.
+            source.write_bytes(original + b"\n")
+            editor.key("Enter")
+
+            def refusal():
+                labels = editor.labels()
+                assert launch_count() == 1 and approval_prompt not in labels
+                return next((reason for reason in reasons if reason in labels), None)
+
+            stale = wait_until(refusal, seconds=25)
+            editor.wait_for("Send")
+            assert read_agent_draft(editor) == stale_draft
+            assert launch_count() == 1 and approval_prompt not in editor.labels()
+            editor.shot("material-stale")
+        finally:
+            source.write_bytes(original)
+
+    print("Native material attachment passed remove, reattach, Allow Once and stock MCP readback.", flush=True)
+    if stale is not None:
+        print(f"Windows refused the changed source before provider launch. {stale}", flush=True)
+    return {"expected": expected, "readback": result, "provider_launches": launch_count(),
+            "approval": "Allow Once", "stale_source_refusal": stale}
+
+
 def seed_agent_prefab(fixture):
     assets = ROOT / "examples" / "rot-yard" / "Assets"
     source = fixture / agent_fixture.PREFAB_SOURCE
@@ -2511,6 +2627,8 @@ def main():
                           help="create, inspect and play a native Visual Script starter in Agent")
     scenario.add_argument("--agent-imported-asset", action="store_true",
                           help="attach and inspect a registered import in the native Agent dock")
+    scenario.add_argument("--agent-material", action="store_true",
+                          help="attach and read a registered material in the native Agent dock")
     scenario.add_argument("--agent-prefab", action="store_true",
                           help="exercise native Agent across scene and prefab document changes")
     scenario.add_argument("--agent-conversation-save", action="store_true",
@@ -2541,7 +2659,7 @@ def main():
         starter = agent_fixture.LUA_STARTER
     elif args.agent_visual_starter:
         starter = agent_fixture.VISUAL_STARTER
-    attachment_scenario = args.agent_fault or args.agent_imported_asset
+    attachment_scenario = args.agent_fault or args.agent_imported_asset or args.agent_material
     agent_scenario = (args.agent_dock or args.agent_build or attachment_scenario or args.agent_prefab
                       or args.agent_lua_review or starter is not None)
     if args.visual_script_write or args.visual_script_review or args.scene_open or agent_scenario:
@@ -2578,6 +2696,8 @@ def main():
         fault = seed_agent_fault(fixture)
     if args.agent_imported_asset:
         imports = seed_imported_attachment(fixture)
+    if args.agent_material:
+        materials = seed_agent_materials(fixture)
     if args.agent_prefab:
         prefab = seed_agent_prefab(fixture)
     if args.agent_lua_review:
@@ -2618,6 +2738,8 @@ def main():
                 exercise_agent_fault(editor, provider_directory, fixture, fault)
             elif args.agent_imported_asset:
                 exercise_agent_imported_asset(editor, provider_directory, fixture, imports)
+            elif args.agent_material:
+                material_evidence = exercise_agent_material(editor, provider_directory, fixture, materials)
             elif args.agent_prefab:
                 exercise_agent_prefab(editor, clients[0], provider_directory, prefab)
             elif args.agent_lua_review:
@@ -2640,7 +2762,7 @@ def main():
             seeded[fixture / agent_fixture.FAULT_SOURCE] = repaired
         for path, content in seeded.items():
             assert path.read_bytes() == content, path
-        if starter is not None or args.agent_imported_asset or args.agent_prefab:
+        if starter is not None or args.agent_imported_asset or args.agent_material or args.agent_prefab:
             added = set()
             for path in fixture.rglob("*"):
                 if (path.is_file() and path not in seeded and not path.name.endswith(".rot-lock")
@@ -2655,12 +2777,17 @@ def main():
             print(f"{starter.kind.title()} starter confirmed exact creation, refused stale/occupied "
                   f"requests, and passed attachment, {play} and native Undo. "
                   "All seeded bytes matched after shutdown.", flush=True)
-        elif args.agent_imported_asset or args.agent_prefab:
+        elif args.agent_imported_asset or args.agent_material or args.agent_prefab:
             print("No authored files changed or were created.", flush=True)
         elif args.agent_lua_review:
             print("Repaired Lua and all other seeded files match after editor shutdown.", flush=True)
         else:
             print("Seeded project files match after editor shutdown.", flush=True)
+    if args.agent_material:
+        material_evidence["authored_files_unchanged"] = True
+        (out / "material-attachment-evidence.json").write_text(
+            json.dumps(material_evidence, indent=2) + "\n", encoding="utf-8",
+        )
 
 
 if __name__ == "__main__":

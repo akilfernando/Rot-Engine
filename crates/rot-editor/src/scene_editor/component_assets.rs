@@ -1,10 +1,10 @@
 //! File-backed Assets panel for the component workspace.
-#[cfg(target_os = "linux")]
-use super::super::agent_panel::MaterialAttachmentCatalog;
 #[cfg(windows)]
 use super::super::agent_panel::{AssetAttachment, SourceVerification};
 #[cfg(any(target_os = "linux", windows))]
-use super::super::agent_panel::{AssetAttachmentCategory, AssetAttachmentKey, AssetReference};
+use super::super::agent_panel::{
+    AssetAttachmentCategory, AssetAttachmentKey, AssetReference, MaterialAttachmentCatalog,
+};
 use super::super::asset_inspection::{import_issue_text, ImportIssue};
 use super::super::asset_thumbnails::{Recipe, TextureRevisions, Thumbnails};
 use super::super::assets_browser::asset_glyph;
@@ -214,6 +214,13 @@ impl AssetRow {
 
     #[cfg(any(target_os = "linux", windows))]
     fn agent_attachment_category(&self) -> Option<AssetAttachmentCategory> {
+        if self.registered
+            && self.kind == "Material"
+            && self.status == AssetStatus::Ready
+            && !self.broken_instance
+        {
+            return Some(AssetAttachmentCategory::Material);
+        }
         #[cfg(windows)]
         return (self.store_entry && self.status == AssetStatus::Ready)
             .then_some(AssetAttachmentCategory::Imported);
@@ -224,12 +231,6 @@ impl AssetRow {
             Some(AssetAttachmentCategory::Model)
         } else if self.registered && self.kind == "Prefab" {
             Some(AssetAttachmentCategory::Prefab)
-        } else if self.registered
-            && self.kind == "Material"
-            && self.status == AssetStatus::Ready
-            && !self.broken_instance
-        {
-            Some(AssetAttachmentCategory::Material)
         } else if self.registered
             && self.kind == ANIMATION_CLIP_KIND
             && self.status == AssetStatus::Ready
@@ -1811,25 +1812,39 @@ impl Browser {
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn selected_agent_asset(&self) -> Option<(&str, AssetAttachmentCategory)> {
         let id = self.selected.as_ref()?;
+        let (row, category) = self.agent_asset_row(id)?;
+        Some((&row.id, category))
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    fn agent_asset_row(&self, id: &str) -> Option<(&AssetRow, AssetAttachmentCategory)> {
         if self.ambiguous_agent_assets.contains(id) {
             return None;
         }
         let row = self.rows.get(*self.by_id.get(id)?)?;
-        Some((&row.id, row.agent_attachment_category()?))
+        Some((row, row.agent_attachment_category()?))
     }
 
     #[cfg(windows)]
-    pub(super) fn agent_import<'a>(
+    pub(super) fn agent_asset_reference<'a>(
         &self,
         assets: Option<&'a AssetStore>,
+        materials: MaterialAttachmentCatalog<'a>,
         id: &str,
+        category: AssetAttachmentCategory,
     ) -> Option<AssetReference<'a>> {
-        if self.ambiguous_agent_assets.contains(id) {
+        let (row, row_category) = self.agent_asset_row(id)?;
+        if category != row_category {
             return None;
         }
-        let row = self.rows.get(*self.by_id.get(id)?)?;
-        row.agent_attachment_category()?;
-        AssetReference::find_imported(assets, id, &row.source)
+        match category {
+            AssetAttachmentCategory::Imported => {
+                AssetReference::find_imported(assets, id, &row.source)
+            }
+            AssetAttachmentCategory::Material => {
+                AssetReference::find_material(assets?, materials, id, &row.source)
+            }
+        }
     }
 
     #[cfg(any(target_os = "linux", windows))]
@@ -2406,10 +2421,15 @@ impl ComponentWorkspace {
         category: AssetAttachmentCategory,
     ) -> Option<AssetReference<'_>> {
         #[cfg(windows)]
-        {
-            let AssetAttachmentCategory::Imported = category;
-            return self.asset_browser.agent_import(self.assets.as_ref(), id);
-        }
+        return self.asset_browser.agent_asset_reference(
+            self.assets.as_ref(),
+            MaterialAttachmentCatalog {
+                files: &self.material_files,
+                resolved: &self.material_resolved,
+            },
+            id,
+            category,
+        );
         #[cfg(target_os = "linux")]
         AssetReference::find(
             self.assets.as_ref(),
@@ -2487,7 +2507,7 @@ impl ComponentWorkspace {
         let Some(key) = self
             .assets
             .as_ref()
-            .and_then(|assets| AssetAttachment::from_imported(reference, assets))
+            .and_then(|assets| AssetAttachment::from_reference(reference, assets))
         else {
             self.error = Some(Text::AgentAssetChanged.plain().into());
             return;
@@ -3762,9 +3782,24 @@ mod tests {
         let (mut store, issues) = AssetStore::open_project(project.path()).unwrap();
         assert!(issues.is_empty(), "{issues:?}");
         let id = store.infos().next().unwrap().id.clone();
+        let files = BTreeMap::new();
+        let resolved = BTreeMap::new();
+        let is_available = |browser: &Browser, store: &AssetStore| {
+            browser
+                .agent_asset_reference(
+                    Some(store),
+                    MaterialAttachmentCatalog {
+                        files: &files,
+                        resolved: &resolved,
+                    },
+                    &id,
+                    AssetAttachmentCategory::Imported,
+                )
+                .is_some()
+        };
         let mut browser = Browser::default();
         browser.refresh(&store, Vec::new(), &[], &[], &[]);
-        assert!(browser.agent_import(Some(&store), &id).is_some());
+        assert!(is_available(&browser, &store));
 
         fs::write(assets.join("Duplicate.lua"), "return {}").unwrap();
         fs::copy(
@@ -3779,7 +3814,106 @@ mod tests {
         assert_eq!(store.asset_info(&id).unwrap().status, AssetStatus::Ready);
         assert!(issues.iter().any(|issue| issue.path == "Assets/Marker.lua"));
         browser.refresh(&store, Vec::new(), &issues, &[], &[]);
-        assert!(browser.agent_import(Some(&store), &id).is_none());
+        assert!(!is_available(&browser, &store));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn material_attachment_uses_exact_ready_row_and_live_catalog() {
+        use crate::workspace::Action;
+
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let store = AssetStore::open(root).unwrap();
+        let solid = include_bytes!(
+            "../../../../examples/content/material-instances/Assets/Materials/Painted Metal.material.json"
+        );
+        let broken = include_bytes!(
+            "../../../../examples/content/material-instances/Assets/Materials/Worn Red.material.json"
+        );
+        let a = "Assets/A/Paint.material.json";
+        let b = "Assets/B/Paint.material.json";
+        let invalid = "Assets/Invalid.material.json";
+        for (id, source, bytes) in [
+            ("paint-a", a, solid.as_slice()),
+            ("paint-b", b, solid.as_slice()),
+            ("paint-invalid", invalid, b"invalid".as_slice()),
+            (
+                "paint-broken",
+                "Assets/Broken.material.json",
+                broken.as_slice(),
+            ),
+        ] {
+            fs::create_dir_all(root.join(source).parent().unwrap()).unwrap();
+            rot_assets::publish_project_material(root, source, id, None, Some(bytes)).unwrap();
+        }
+        let (mut materials, mut issues) = store.read_project_materials();
+        assert!(issues.is_empty(), "{issues:?}");
+        let path = root.join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.adopt_material_files(&mut materials, &mut issues);
+        editor
+            .asset_browser
+            .refresh(&store, Vec::new(), &issues, &[], &materials);
+        editor.assets = Some(store);
+
+        let category = AssetAttachmentCategory::Material;
+        editor.asset_browser.selected = Some("paint-a".into());
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent(
+            AssetAttachmentKey::asset("paint-b".into(), category),
+        ));
+        editor.asset_context_frame(&egui::Context::default(), false);
+        let attached = editor.agent_panel.attached_asset().unwrap().clone();
+        assert_eq!(attached.key.id, "paint-b");
+        assert_eq!(attached.key.category, category);
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some("paint-a"));
+        assert!(editor.agent_panel_visible());
+        assert!(attached.matches(editor.agent_attachment_reference(&attached.key).unwrap()));
+        assert!(editor.prepare_agent_asset_source(&attached).is_some());
+        assert!(editor
+            .agent_asset_reference("paint-b", AssetAttachmentCategory::Imported)
+            .is_none());
+
+        assert!(editor.can_attach_selected_asset_to_agent());
+        editor.command(Action::AttachAssetToAgent);
+        assert_eq!(
+            editor.agent_panel.attached_asset_key().unwrap().id,
+            "paint-a"
+        );
+        for id in ["paint-broken", invalid] {
+            editor.asset_browser.selected = Some(id.into());
+            assert!(!editor.can_attach_selected_asset_to_agent());
+            assert!(editor.agent_asset_reference(id, category).is_none());
+        }
+
+        let file = editor.material_files.remove("paint-b").unwrap();
+        assert!(editor.agent_attachment_reference(&attached.key).is_none());
+        editor.material_files.insert(
+            "paint-b".into(),
+            MaterialFile::from_bytes("paint-b".into(), a.into(), file.bytes.clone()),
+        );
+        assert!(editor.agent_attachment_reference(&attached.key).is_none());
+        editor.material_files.insert("paint-b".into(), file.clone());
+        editor.material_resolved.get_mut("paint-b").unwrap().hash = "changed".into();
+        assert!(!attached.matches(editor.agent_attachment_reference(&attached.key).unwrap()));
+
+        materials.push(MaterialFile::from_bytes(
+            "paint-b".into(),
+            "Assets/Duplicate/Paint.material.json".into(),
+            file.bytes,
+        ));
+        editor.asset_browser.refresh(
+            editor.assets.as_ref().unwrap(),
+            Vec::new(),
+            &issues,
+            &[],
+            &materials,
+        );
+        assert!(editor.agent_attachment_reference(&attached.key).is_none());
+        assert_eq!(editor.session.scene(), &scene);
     }
 
     #[test]

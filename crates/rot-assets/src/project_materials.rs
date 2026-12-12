@@ -128,6 +128,14 @@ fn material_metadata(entries: &[Metadata]) -> Result<&Metadata, AssetError> {
     }
 }
 
+/// Validate a material sidecar read from an already opened file.
+pub fn verify_project_material_sidecar(id: &str, bytes: &[u8]) -> Result<(), AssetError> {
+    if material_metadata(&parse_metadata(bytes)?)?.id != id {
+        return Err(error("The material sidecar ID has changed."));
+    }
+    Ok(())
+}
+
 fn validate_material_source_path(source: &str) -> Result<(), AssetError> {
     if !source.starts_with("Assets/")
         || !source.ends_with(MATERIAL_EXTENSION)
@@ -293,6 +301,19 @@ mod tests {
         let (files, issues) = store.read_project_materials();
         assert!(files.is_empty());
         assert_eq!(issues.len(), 3);
+    }
+
+    #[test]
+    fn material_sidecar_verification_requires_one_matching_material_id() {
+        let id = "material-brick";
+        verify_project_material_sidecar(id, br#"{"id":"material-brick"}"#).unwrap();
+        for invalid in [
+            br#"{"id":"replacement"}"#.as_slice(),
+            br#"{"id":"material-brick","texture_max_size":512}"#,
+            br#"{"imports":[{"id":"material-brick"},{"id":"other"}]}"#,
+        ] {
+            assert!(verify_project_material_sidecar(id, invalid).is_err());
+        }
     }
 
     #[test]

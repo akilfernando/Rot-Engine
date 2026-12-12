@@ -45,6 +45,8 @@ LUA_INSPECT = "lua_script_source_inspect"
 LUA_PROPOSE = "lua_script_source_propose"
 IMPORTED_ASSET_PROMPT = "Tell me the exact source and kind of this attached asset."
 IMPORTED_ASSET_REPLY = "AgentProbe.lua is the attached project Script asset."
+MATERIAL_PROMPT = "What are the registered source and roughness of this attached material?"
+MATERIAL_REPLY = "The attached material matches its registered source and roughness."
 CONVERSATION_PROMPT = "Check which saved scene is open."
 CONVERSATION_REPLY = "Counter is open and ready."
 CONVERSATION_DRAFT = "Check Counter again and recall what we confirmed."
@@ -475,6 +477,40 @@ def inspect_imported_attachment(rot, directory, instructions, context):
         assert not after["dirty"] and after["revision"] == before["revision"]
 
 
+def inspect_material_attachment(rot, directory, instructions, context):
+    expected = json.loads((directory / "expected-material.json").read_text(encoding="utf-8"))
+    target = expected["target"]
+    assert "Read the registered material with asset_entry_inspect through rot_tools." in instructions
+    assert "Set asset_id to the attached ID and kind to material." in instructions
+    attached = context["asset"]
+    assert attached == {"id": target["id"], "name": Path(target["source"]).name, "kind": "material"}
+    lookup = {"asset_id": attached["id"], "kind": attached["kind"]}
+    with panel_client(rot) as client:
+        before = panel_call(client, "scene_inspect")
+        assert before["scene_id"] == "button-counter" and not before["dirty"]
+        inspected = panel_call(client, "rot_tools", {
+            "action": "call", "name": "asset_entry_inspect", "arguments": lookup,
+        })["asset"]
+        entry = {key: inspected[key] for key in ("id", "name", "kind", "source", "source_hash")}
+        assert entry == {key: target[key] for key in entry}, entry
+        materials = panel_call(client, "rot_tools", {
+            "action": "call", "name": "material_inspect", "arguments": {},
+        })
+        values = {}
+        for expected_entry in expected.values():
+            material, = (row for row in materials["materials"] if row["material_id"] == expected_entry["id"])
+            assert material["asset_source"] == expected_entry["source"], material
+            response = material["material"]["response"]
+            assert response == {"type": "dielectric", "roughness": expected_entry["roughness"]}, response
+            values[material["material_id"]] = response["roughness"]
+        after = panel_call(client, "scene_inspect")
+        assert not after["dirty"] and after["revision"] == before["revision"]
+    (directory / "material-readback.json").write_text(json.dumps({
+        "attachment": attached, "lookup": lookup, "asset": entry, "roughness_by_id": values,
+        "scene_revision_before": before["revision"], "scene_revision_after": after["revision"],
+    }), encoding="utf-8")
+
+
 def exercise_prefab_turn(rot, directory, context):
     request = context["request"]
     if request in (PREFAB_SCENE_PROMPT, PREFAB_PENDING_PROMPT):
@@ -556,6 +592,13 @@ def main():
             assert context["scene"] == "counter.scene.json" and context["recent"] == []
             inspect_imported_attachment(rot, directory, instructions, context)
             emit("item.completed", item={"type": "agent_message", "text": IMPORTED_ASSET_REPLY})
+            emit("turn.completed")
+            return 0
+        if request == MATERIAL_PROMPT:
+            stage = "reading the exact attached material and roughness through the stock adapter"
+            assert context["scene"] == "counter.scene.json" and context["recent"] == []
+            inspect_material_attachment(rot, directory, instructions, context)
+            emit("item.completed", item={"type": "agent_message", "text": MATERIAL_REPLY})
             emit("turn.completed")
             return 0
         starter = next((candidate for candidate in (LUA_STARTER, VISUAL_STARTER)

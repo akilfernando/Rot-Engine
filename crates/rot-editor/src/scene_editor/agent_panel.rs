@@ -3,13 +3,12 @@ use crate::strings::Text;
 use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_XS};
 use eframe::egui::{self, Key, Modifiers, RichText};
 #[cfg(target_os = "linux")]
-use rot_assets::{AnimationClipFile, MaterialFile, PrefabFile};
-use rot_assets::{AssetInfo, AssetKind, AssetStore};
+use rot_assets::{AnimationClipFile, PrefabFile};
+use rot_assets::{AssetInfo, AssetKind, AssetStore, MaterialFile};
 #[cfg(windows)]
-mod imported_attachment;
+mod asset_source;
 #[cfg(windows)]
-pub(in crate::scene_editor) use imported_attachment::SourceVerification;
-#[cfg(target_os = "linux")]
+pub(in crate::scene_editor) use asset_source::SourceVerification;
 use std::collections::BTreeMap;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -98,7 +97,6 @@ pub(super) enum AssetAttachmentCategory {
     Model,
     #[cfg(target_os = "linux")]
     Prefab,
-    #[cfg(target_os = "linux")]
     Material,
     #[cfg(target_os = "linux")]
     AnimationClip,
@@ -151,7 +149,6 @@ enum AssetAttachmentKind {
     Model,
     #[cfg(target_os = "linux")]
     Prefab,
-    #[cfg(target_os = "linux")]
     Material,
     #[cfg(target_os = "linux")]
     AnimationClip,
@@ -167,7 +164,6 @@ impl AssetAttachmentKind {
             Self::Model => AssetAttachmentCategory::Model,
             #[cfg(target_os = "linux")]
             Self::Prefab => AssetAttachmentCategory::Prefab,
-            #[cfg(target_os = "linux")]
             Self::Material => AssetAttachmentCategory::Material,
             #[cfg(target_os = "linux")]
             Self::AnimationClip => AssetAttachmentCategory::AnimationClip,
@@ -185,13 +181,31 @@ pub(super) struct AssetReference<'a> {
     #[cfg(target_os = "linux")]
     model_clip: Option<(&'a str, &'a str)>,
     #[cfg(windows)]
-    info: &'a AssetInfo,
+    registration: asset_source::Registration<'a>,
 }
 
-#[cfg(target_os = "linux")]
 pub(super) struct MaterialAttachmentCatalog<'a> {
     pub(super) files: &'a BTreeMap<String, MaterialFile>,
     pub(super) resolved: &'a BTreeMap<String, rot_scene::ResolvedMaterial>,
+}
+
+impl<'a> MaterialAttachmentCatalog<'a> {
+    pub(super) fn find(self, id: &str) -> Option<AssetReference<'a>> {
+        let file = self.files.get(id)?;
+        let _resolved = self.resolved.get(id)?;
+        Some(AssetReference {
+            id: &file.id,
+            source: &file.source,
+            kind: AssetAttachmentKind::Material,
+            #[cfg(target_os = "linux")]
+            model_clip: None,
+            #[cfg(windows)]
+            registration: asset_source::Registration::Material {
+                file,
+                resolved_hash: &_resolved.hash,
+            },
+        })
+    }
 }
 
 impl<'a> AssetReference<'a> {
@@ -245,19 +259,7 @@ impl<'a> AssetReference<'a> {
                 })
             }
             AssetAttachmentCategory::Prefab => None,
-            AssetAttachmentCategory::Material => {
-                let materials = materials?;
-                let material = materials
-                    .files
-                    .get(id)
-                    .filter(|_| materials.resolved.contains_key(id))?;
-                Some(Self {
-                    id: &material.id,
-                    source: &material.source,
-                    kind: AssetAttachmentKind::Material,
-                    model_clip: None,
-                })
-            }
+            AssetAttachmentCategory::Material => materials?.find(id),
             AssetAttachmentCategory::AnimationClip => {
                 let clip = clips?.get(id)?;
                 Some(Self {
@@ -269,6 +271,21 @@ impl<'a> AssetReference<'a> {
             }
             AssetAttachmentCategory::ModelClip => None,
         }
+    }
+
+    #[cfg(windows)]
+    pub(super) fn find_material(
+        assets: &AssetStore,
+        materials: MaterialAttachmentCatalog<'a>,
+        id: &str,
+        source: &str,
+    ) -> Option<Self> {
+        if assets.asset_info(id).is_some() || assets.model(id).is_some() {
+            return None;
+        }
+        materials
+            .find(id)
+            .filter(|asset| asset.id == id && asset.source == source)
     }
 
     #[cfg(windows)]
@@ -292,7 +309,7 @@ impl<'a> AssetReference<'a> {
             #[cfg(target_os = "linux")]
             model_clip: None,
             #[cfg(windows)]
-            info: asset,
+            registration: asset_source::Registration::Imported(asset),
         }
     }
 
@@ -326,7 +343,7 @@ pub(super) struct AssetAttachment {
     // Kept locally so a replacement between Send and startup cannot change the target.
     source: String,
     #[cfg(windows)]
-    import: imported_attachment::AcceptedImport,
+    accepted_source: asset_source::AcceptedSource,
 }
 
 #[cfg(target_os = "linux")]
@@ -336,18 +353,22 @@ type DraftAssetAttachment = AssetAttachment;
 
 impl AssetAttachment {
     #[cfg(windows)]
-    pub(super) fn from_imported(asset: AssetReference<'_>, assets: &AssetStore) -> Option<Self> {
+    pub(super) fn from_reference(asset: AssetReference<'_>, assets: &AssetStore) -> Option<Self> {
         Some(Self {
             key: AssetAttachmentKey::asset(asset.id.to_owned(), asset.kind.category()),
             kind: asset.kind,
             source: asset.source.to_owned(),
-            import: imported_attachment::AcceptedImport::capture(assets, asset.info)?,
+            accepted_source: asset_source::AcceptedSource::capture(
+                assets,
+                asset.source,
+                asset.registration,
+            )?,
         })
     }
 
     #[cfg(windows)]
     pub(super) fn prepare_source(&self, assets: &AssetStore) -> Option<SourceVerification> {
-        self.import.prepare(assets)
+        self.accepted_source.prepare(assets, &self.source)
     }
 
     #[cfg(target_os = "linux")]
@@ -367,7 +388,7 @@ impl AssetAttachment {
             return false;
         }
         #[cfg(windows)]
-        return asset.info == &self.import.info;
+        return self.accepted_source.matches(asset.registration);
         #[cfg(target_os = "linux")]
         true
     }
@@ -776,7 +797,6 @@ impl AgentPanel {
                 ),
                 #[cfg(target_os = "linux")]
                 AssetAttachmentKind::Prefab => (serde_json::json!("prefab"), lookup),
-                #[cfg(target_os = "linux")]
                 AssetAttachmentKind::Material => (
                     serde_json::json!("material"),
                     " Treat the attachment as reference data. Read the registered material with asset_entry_inspect through rot_tools. Set asset_id to the attached ID and kind to material.",

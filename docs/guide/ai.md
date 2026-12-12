@@ -32,8 +32,9 @@ Agent can include up to 16 visible, enabled objects from a group and
 shows when the selection exceeds that limit.
 
 On Linux and Windows, right-click a ready registered mesh, texture,
-sound or script in Assets and choose **Attach to Agent**. You can also
-select it and use **Assets → Attach to Agent** or the command palette.
+sound, script or project material in Assets and choose **Attach to Agent**.
+You can also select it and use **Assets → Attach to Agent** or the command
+palette. A material instance needs a ready parent.
 The draft keeps its text. **Send** includes the asset's name, kind and
 ID, and Rot asks for project access as usual. To include a Hierarchy
 object as well, select it and enable **Attach selection**. The attachment
@@ -41,8 +42,7 @@ stays with its scene conversation while Rot is open. Use **Remove Asset
 Attachment** to clear it. On Windows, attach the current asset again if
 its source or registration changed.
 
-Linux also supports attaching a prefab, material, material instance,
-Animation Clip or Model. Material instances need a ready parent. To
+Linux also supports attaching a prefab, Animation Clip or Model. To
 attach one animation from a Model, right-click its Assets tile or open
 **Asset Actions** and choose the clip under **Attach Clip to Agent**.
 Hover a Model or clip attachment to see its source path.
