@@ -26,7 +26,7 @@ pub(super) struct ScriptReview {
     draft: Option<Draft>,
     open: Option<OpenedReview>,
     publishing: Option<Publishing>,
-    notice: Option<String>,
+    notice: Option<ReviewNotice>,
 }
 
 impl ScriptReview {
@@ -48,7 +48,34 @@ struct Validation {
 
 struct Publishing {
     kind: ReviewedScriptKind,
+    surface: ReviewSurface,
     reply: mpsc::Receiver<ReviewedScriptWriteResult>,
+}
+
+#[derive(Clone)]
+enum ReviewSurface {
+    Connection,
+    Agent {
+        document_epoch: u64,
+        origin: Authority,
+    },
+}
+
+impl ReviewSurface {
+    fn visible_on(&self, editor: &ComponentWorkspace, in_agent: bool) -> bool {
+        match self {
+            Self::Connection => !in_agent,
+            Self::Agent {
+                document_epoch,
+                origin,
+            } => in_agent && editor.agent_review_origin_current(*document_epoch, origin),
+        }
+    }
+}
+
+struct ReviewNotice {
+    surface: ReviewSurface,
+    message: String,
 }
 
 struct Draft {
@@ -67,8 +94,15 @@ struct Draft {
     label: String,
 }
 
+impl Draft {
+    fn is_docked(&self) -> bool {
+        self.app.as_deref().is_some_and(crate::trust::is_panel_name)
+    }
+}
+
 struct OpenedReview {
     id: u64,
+    surface: ReviewSurface,
     diff: SourceDiff,
     focus_close: bool,
 }
@@ -601,6 +635,11 @@ impl ComponentWorkspace {
                     }
                     Ok(Ok(())) => match self.check_script_draft(&pending.draft) {
                         Ok(()) => {
+                            let entry = if pending.draft.is_docked() {
+                                Text::AgentPanelTitle
+                            } else {
+                                Text::AiConnection
+                            };
                             let response = self.ai_response(
                                 &pending.token,
                                 Ok(json!({
@@ -608,7 +647,7 @@ impl ComponentWorkspace {
                                     "proposal_id": pending.draft.id.to_string(),
                                     "asset_id": pending.draft.asset_id,
                                     "source": pending.draft.source,
-                                    "review": format!("AI Connection → {}", pending.draft.kind.review_text().plain()),
+                                    "review": format!("{} → {}", entry.plain(), pending.draft.kind.review_text().plain()),
                                 })),
                             );
                             pending.lease.run_immediate(|| {
@@ -675,7 +714,10 @@ impl ComponentWorkspace {
                 format!("The result is unknown. Inspect the {name} source and import status before retrying.")
             }
         };
-        self.script_review.notice = Some(message);
+        self.script_review.notice = Some(ReviewNotice {
+            surface: publishing.surface,
+            message,
+        });
     }
 
     pub(in crate::scene_editor) fn clear_script_review(&mut self) {
@@ -701,31 +743,86 @@ impl ComponentWorkspace {
     }
 
     pub(in crate::scene_editor) fn show_script_review_entry(&mut self, ui: &mut egui::Ui) {
-        if let Some(draft) = &self.script_review.draft {
-            let open = ui.button(draft.kind.review_text().plain());
+        self.show_script_review_entry_on(ui, false);
+    }
+
+    pub(super) fn show_agent_script_review_entry(&mut self, ui: &mut egui::Ui) {
+        self.show_script_review_entry_on(ui, true);
+    }
+
+    fn agent_review_origin_current(&self, document_epoch: u64, origin: &Authority) -> bool {
+        document_epoch == self.document_epoch
+            && self.ai_listening_allowed()
+            && origin.review_origin_valid()
+    }
+
+    fn script_review_entry_draft(&self, in_agent: bool) -> Option<&Draft> {
+        self.script_review.draft.as_ref().filter(|draft| {
+            !in_agent
+                || draft.is_docked()
+                    && self.agent_review_origin_current(draft.document_epoch, &draft.origin)
+        })
+    }
+
+    fn open_script_review(&mut self, in_agent: bool) {
+        let Some(draft) = self.script_review_entry_draft(in_agent) else {
+            return;
+        };
+        if !in_agent && !draft.origin.review_origin_valid() {
+            self.clear_script_review();
+            self.script_review.notice = Some(ReviewNotice {
+                surface: ReviewSurface::Connection,
+                message: "The app no longer has access to this review.".into(),
+            });
+            return;
+        }
+        let surface = if in_agent {
+            ReviewSurface::Agent {
+                document_epoch: draft.document_epoch,
+                origin: draft.origin.clone(),
+            }
+        } else {
+            ReviewSurface::Connection
+        };
+        self.script_review.open = Some(OpenedReview {
+            id: draft.id,
+            surface,
+            diff: SourceDiff::new(&draft.before, &draft.text),
+            focus_close: true,
+        });
+    }
+
+    fn show_script_review_entry_on(&mut self, ui: &mut egui::Ui, in_agent: bool) {
+        if let Some(draft) = self.script_review_entry_draft(in_agent) {
+            let label = draft.kind.review_text().plain();
+            let open = if in_agent {
+                crate::ui_kit::button(ui, label)
+            } else {
+                ui.button(label)
+            };
             crate::editor_theme::paint_focus_ring(ui, &open);
             if open.clicked() {
-                if draft.origin.review_origin_valid() {
-                    self.script_review.open = Some(OpenedReview {
-                        id: draft.id,
-                        diff: SourceDiff::new(&draft.before, &draft.text),
-                        focus_close: true,
-                    });
-                } else {
-                    self.clear_script_review();
-                    self.script_review.notice =
-                        Some("The app no longer has access to this review.".into());
-                }
+                self.open_script_review(in_agent);
             }
         }
-        if let Some(publishing) = &self.script_review.publishing {
+        if let Some(publishing) = self
+            .script_review
+            .publishing
+            .as_ref()
+            .filter(|publishing| publishing.surface.visible_on(self, in_agent))
+        {
             ui.weak(format!(
                 "Importing the {} change…",
                 publishing.kind.kind_name()
             ));
         }
-        if let Some(message) = &self.script_review.notice {
-            ui.label(message);
+        if let Some(notice) = self
+            .script_review
+            .notice
+            .as_ref()
+            .filter(|notice| notice.surface.visible_on(self, in_agent))
+        {
+            ui.label(&notice.message);
         }
     }
 
@@ -742,6 +839,12 @@ impl ComponentWorkspace {
             return;
         };
         let can_apply = self.runtime.play_save_data_idle();
+        let in_agent = matches!(open.surface, ReviewSurface::Agent { .. });
+        let notice = self
+            .script_review
+            .notice
+            .as_ref()
+            .filter(|notice| notice.surface.visible_on(self, in_agent));
         let modal = egui::Modal::new(egui::Id::unique(("script_source_review", open.id)))
             .frame(crate::editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
@@ -751,8 +854,8 @@ impl ComponentWorkspace {
                 ui.weak(&draft.label);
                 ui.separator();
                 open.diff.show(ui, draft);
-                if let Some(message) = &self.script_review.notice {
-                    ui.colored_label(ui.visuals().error_fg_color, message);
+                if let Some(notice) = notice {
+                    ui.colored_label(ui.visuals().error_fg_color, &notice.message);
                 }
                 ui.horizontal(|ui| {
                     let close = ui.button(Text::ComponentCancel.plain());
@@ -781,8 +884,11 @@ impl ComponentWorkspace {
             self.clear_script_review();
             self.script_review.notice = None;
         } else if apply {
-            if let Err((code, message)) = self.apply_script_review(open.id) {
-                self.script_review.notice = Some(message);
+            if let Err((code, message)) = self.apply_script_review(open.id, &open.surface) {
+                self.script_review.notice = Some(ReviewNotice {
+                    surface: open.surface.clone(),
+                    message,
+                });
                 if code == "proposal_cancelled" {
                     self.clear_script_review();
                 } else {
@@ -794,7 +900,7 @@ impl ComponentWorkspace {
         }
     }
 
-    fn apply_script_review(&mut self, id: u64) -> Result<(), ReviewError> {
+    fn apply_script_review(&mut self, id: u64, surface: &ReviewSurface) -> Result<(), ReviewError> {
         let draft = self
             .script_review
             .draft
@@ -853,7 +959,11 @@ impl ComponentWorkspace {
             .map_err(|message| failure("asset_busy", message))?;
         self.clear_script_review();
         self.script_review.notice = None;
-        self.script_review.publishing = Some(Publishing { kind, reply });
+        self.script_review.publishing = Some(Publishing {
+            kind,
+            surface: surface.clone(),
+            reply,
+        });
         Ok(())
     }
 }
@@ -896,6 +1006,20 @@ fn lua_source_continuation_refuses_a_moved_asset_with_the_same_digest() {
     }
 }
 
+#[cfg(test)]
+fn wait_for<T>(mut poll: impl FnMut() -> Option<T>, message: &str) -> T {
+    use std::time::{Duration, Instant};
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(value) = poll() {
+            return value;
+        }
+        assert!(Instant::now() < deadline, "{message}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
@@ -905,17 +1029,6 @@ mod tests {
     use rot_scene::{BehaviorBinding, BindingTarget, Scene, Session};
     use std::time::{Duration, Instant};
     use std::{fs, path::Path};
-
-    fn wait_for<T>(mut poll: impl FnMut() -> Option<T>, message: &str) -> T {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            if let Some(value) = poll() {
-                return value;
-            }
-            assert!(Instant::now() < deadline, "{message}");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
 
     #[test]
     fn lua_review_ranges_are_utf8_and_keep_unchanged_source() {
@@ -1129,7 +1242,10 @@ mod tests {
             "Play did not open",
         );
         assert_eq!(
-            editor.apply_script_review(proposal).unwrap_err().0,
+            editor
+                .apply_script_review(proposal, &ReviewSurface::Connection)
+                .unwrap_err()
+                .0,
             "play_active"
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), BEFORE);
@@ -1143,7 +1259,9 @@ mod tests {
             },
             "Play did not stop",
         );
-        editor.apply_script_review(proposal).unwrap();
+        editor
+            .apply_script_review(proposal, &ReviewSurface::Connection)
+            .unwrap();
         wait_for(
             || {
                 editor.poll_script_review(&ctx, false);
@@ -1152,7 +1270,11 @@ mod tests {
             "Lua change did not finish publishing",
         );
         assert_eq!(
-            editor.script_review.notice.as_deref(),
+            editor
+                .script_review
+                .notice
+                .as_ref()
+                .map(|notice| notice.message.as_str()),
             Some("Lua change imported.")
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), REVIEWED);
@@ -1171,7 +1293,10 @@ mod tests {
             "external Lua edit was not imported",
         );
         assert_eq!(
-            editor.apply_script_review(proposal).unwrap_err().0,
+            editor
+                .apply_script_review(proposal, &ReviewSurface::Connection)
+                .unwrap_err()
+                .0,
             "source_changed"
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), EXTERNAL);
@@ -1227,7 +1352,123 @@ mod publication_tests {
     use crate::workspace::Action;
     use rot_scene::component_scene::{ComponentScene, ComponentSession};
     use rot_scene::{Scene, Session};
+    use std::fs;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn agent_script_review_keeps_docked_proposals_after_eof_and_routes_publication() {
+        const DOCKED: &str = "rot-panel-codex-0123456789abcdef01234567";
+        const EXTERNAL: &str = "codex-mcp-client";
+        const BEFORE: &str = "return { value = 1 }\n";
+        const AFTER: &str = "return { value = 2 }\n";
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        fs::create_dir(root.join("Assets")).unwrap();
+        let source = root.join("Assets/Marker.lua");
+        fs::write(&source, BEFORE).unwrap();
+        let scene = root.join("marker.scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("marker")).unwrap())
+            .unwrap()
+            .save_new(&scene)
+            .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(scene.clone(), ComponentSession::open(&scene).unwrap());
+        editor.ai_workspace().prefs.allow_ai_connections = true;
+        let ctx = egui::Context::default();
+        let id = wait_for(
+            || {
+                editor.poll_assets(&ctx);
+                editor
+                    .assets
+                    .as_ref()?
+                    .infos()
+                    .find(|info| info.source == "Assets/Marker.lua")
+                    .map(|info| info.id.clone())
+            },
+            "Marker.lua did not import",
+        );
+        let propose = |editor: &mut ComponentWorkspace, app, text| {
+            let kind = ReviewedScriptKind::Lua;
+            let (store, info, _) = editor.project_script(&id, kind).unwrap();
+            let args = json!({
+                "asset_id": id,
+                "expected_session_token": "test-token",
+                "expected_revision": editor.session.revision().to_string(),
+                "expected_asset_revision": store.revision().to_string(),
+                "expected_source_digest": info.hash,
+                "text": text,
+            });
+            let (lease, mut reply, origin) = crate::bridge::owned_test_lease_from_app(
+                Instant::now() + Duration::from_secs(10),
+                Some(app),
+            );
+            editor.dispatch_script_proposal(kind, &ctx, "test-token", &args, lease);
+            let result = wait_for(
+                || {
+                    editor.poll_script_review(&ctx, false);
+                    reply()
+                },
+                "source proposal did not answer",
+            );
+            assert_eq!(result["result"]["status"], "awaiting_review", "{result}");
+            (result, origin)
+        };
+
+        let (result, _) = propose(&mut editor, EXTERNAL, AFTER);
+        assert_eq!(
+            result["result"]["review"],
+            "AI Connection → Review Lua Change"
+        );
+        editor.open_script_review(true);
+        assert!(editor.script_review.open.is_none());
+        editor.open_script_review(false);
+        let external = &editor.script_review.open.as_ref().unwrap().surface;
+        assert!(!external.visible_on(&editor, true));
+        assert!(external.visible_on(&editor, false));
+        editor.clear_script_review();
+
+        let (result, origin) = propose(&mut editor, DOCKED, AFTER);
+        assert_eq!(result["result"]["review"], "Agent → Review Lua Change");
+        // Peer EOF closes request authority but the accepted local review
+        // remains available through the current document's endpoint.
+        origin.revoke();
+        assert!(!origin.live());
+        let epoch = editor.document_epoch;
+        editor.document_epoch = epoch.wrapping_add(1);
+        editor.open_script_review(true);
+        assert!(editor.script_review.open.is_none());
+        editor.document_epoch = epoch;
+        editor.open_script_review(true);
+        let open = editor.script_review.open.take().unwrap();
+        assert!(open.surface.visible_on(&editor, true));
+        assert_eq!(fs::read_to_string(&source).unwrap(), BEFORE);
+        editor.apply_script_review(open.id, &open.surface).unwrap();
+        let publishing = editor.script_review.publishing.as_ref().unwrap();
+        assert!(publishing.surface.visible_on(&editor, true));
+        assert!(!publishing.surface.visible_on(&editor, false));
+        wait_for(
+            || {
+                editor.poll_script_review(&ctx, false);
+                (!editor.script_review_publishing()).then_some(())
+            },
+            "Agent review did not finish publishing",
+        );
+        let notice = editor.script_review.notice.as_ref().unwrap();
+        assert!(notice.surface.visible_on(&editor, true));
+        assert!(!notice.surface.visible_on(&editor, false));
+        assert_eq!(notice.message, "Lua change imported.");
+        assert_eq!(fs::read_to_string(&source).unwrap(), AFTER);
+        editor.document_epoch = epoch.wrapping_add(1);
+        assert!(!notice.surface.visible_on(&editor, true));
+        assert!(!notice.surface.visible_on(&editor, false));
+
+        propose(&mut editor, DOCKED, BEFORE);
+        assert!(editor.script_review.notice.is_none());
+        assert!(editor.script_review_entry_draft(true).is_some());
+        editor.clear_script_review_from_app(DOCKED);
+        assert!(editor.script_review_entry_draft(true).is_none());
+        assert_eq!(fs::read_to_string(&source).unwrap(), AFTER);
+    }
 
     #[test]
     fn local_script_review_publication_drains_before_commands_replace_or_close() {
@@ -1256,6 +1497,7 @@ mod publication_tests {
             assert!(!component.play_check_blocked());
             component.script_review.publishing = Some(Publishing {
                 kind: ReviewedScriptKind::VisualScript,
+                surface: ReviewSurface::Connection,
                 reply,
             });
             assert!(component.asset_publish_pending());

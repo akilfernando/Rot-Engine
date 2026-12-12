@@ -195,6 +195,7 @@ jobs:
         run: |
           cargo test -p rot-support --locked --features ipc windows_
           cargo test -p rot-editor --locked local_source_review
+          cargo test -p rot-editor --locked agent_script_review
           cargo test -p rot-editor --locked handoff::tests
           cargo test -p rot-editor --locked local_script_review_publication
           cargo test -p rot-editor --locked requested_scene_picker

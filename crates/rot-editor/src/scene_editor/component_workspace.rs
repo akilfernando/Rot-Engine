@@ -1447,7 +1447,13 @@ impl ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     fn agent_pane(&mut self, ui: &mut egui::Ui, env: component_dock::PaneEnv, listening: bool) {
         let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
-        if ui.add_enabled_ui(enabled, |ui| self.show_handoff(ui)).inner {
+        if ui
+            .add_enabled_ui(enabled, |ui| {
+                self.show_agent_script_review_entry(ui);
+                self.show_handoff(ui)
+            })
+            .inner
+        {
             return;
         }
         #[cfg(any(target_os = "linux", windows))]

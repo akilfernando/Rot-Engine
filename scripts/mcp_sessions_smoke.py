@@ -563,7 +563,7 @@ def exercise_visual_script_review(editor, client):
         assert graph.read_bytes() == source
         assert {path: path.read_bytes() for path in preserved} == preserved
 
-    def stage(source):
+    def stage(source, *, check_agent=False):
         observed = inspect_counter_graph(client)
         assert observed["text"].encode("utf-8") == source, observed
         assert observed["source_digest"] == sha256(source).hexdigest(), observed
@@ -578,6 +578,13 @@ def exercise_visual_script_review(editor, client):
         assert offer["review"] == f"AI Connection → {COUNTER_REVIEW}", offer
         assert guards(offer) == guards(observed), offer
 
+        if check_agent:
+            connection_labels = {"Recent Activity", "Connection Settings"}
+            if connection_labels.intersection(editor.labels()):
+                menu(editor, "Window", "AI Connection")
+            show_scene_agent(editor, editor.scene.name)
+            labels = editor.labels()
+            assert (connection_labels | {COUNTER_REVIEW, COUNTER_APPLY}).isdisjoint(labels), labels
         connection_panel(editor)
         editor.wait_for(COUNTER_REVIEW)
         editor.click(COUNTER_REVIEW)
@@ -595,7 +602,7 @@ def exercise_visual_script_review(editor, client):
             return COUNTER_REVIEW not in labels and COUNTER_APPLY not in labels
         wait_until(absent)
 
-    stage(original)
+    stage(original, check_agent=True)
     editor.click("Discard")
     wait_for_withdrawal()
     expect_bytes(original)
@@ -2103,6 +2110,13 @@ def exercise_agent_lua_review(editor, verifier, provider_directory, fixture, exp
     review = agent_fixture.LUA_REVIEW
     apply = "Apply Lua Change"
     approval_prompt = "Allow Codex in Agent to edit this project?"
+    connection_panel_labels = {"Recent Activity", "Connection Settings"}
+    line_number = expected["line"]
+    old_line, new_line = (
+        content.decode("utf-8").split("\n")[line_number - 1].replace("\r", r"\r")
+        for content in (seeded[source], repaired)
+    )
+    expected_diff = {f"-{line_number:>5} {old_line}", f"+{line_number:>5} {new_line}"}
     receipt = provider_directory / "lua-proposal-id"
     launches = provider_directory / "launches.txt"
     (provider_directory / "expected-repair.json").write_text(
@@ -2112,14 +2126,23 @@ def exercise_agent_lua_review(editor, verifier, provider_directory, fixture, exp
         for path, content in seeded.items():
             assert path.read_bytes() == content, path
 
+    def agent_labels():
+        assert agent_composer(editor) is not None
+        labels = editor.labels()
+        assert connection_panel_labels.isdisjoint(labels), labels
+        return labels
+
     def stage(previous=None):
         if agent_composer(editor) is None:
             editor.click("Agent")
         editor.wait_for(caption)
+        assert {review, apply}.isdisjoint(agent_labels())
         set_agent_draft(editor, agent_fixture.LUA_REPAIR_PROMPT)
         editor.click("Send")
         editor.wait_for(approval_prompt, seconds=25)
-        assert "Allow Always" not in editor.labels() and review not in editor.labels()
+        editor.wait_for("Allow Once")
+        assert {review, apply, "Allow Always"}.isdisjoint(agent_labels())
+        assert (receipt.read_text(encoding="utf-8") if receipt.is_file() else None) == previous
         expect_seeded()
         time.sleep(.75)
         editor.click("Allow Once")
@@ -2132,14 +2155,18 @@ def exercise_agent_lua_review(editor, verifier, provider_directory, fixture, exp
         editor.wait_for(f"{agent_fixture.LUA_REPAIR_REPLY} Proposal {proposal_id}.", seconds=25)
         editor.wait_for("Send")
         expect_seeded()
-        connection_panel(editor)
         editor.wait_for(review)
+        assert apply not in agent_labels()
+        if previous is None:
+            editor.shot("lua-review-agent-entry")
         editor.click(review)
         editor.wait_for(apply)
         labels = editor.labels()
+        assert connection_panel_labels.isdisjoint(labels)
         assert agent_fixture.FAULT_SOURCE in labels, labels
-        assert any(line.startswith("-") and "host.buton(" in line for line in labels), labels
-        assert any(line.startswith("+") and "host.button(" in line for line in labels), labels
+        diff = {label for label in labels if label.startswith(("-", "+"))
+                and label[1:6].strip().isdigit() and label[6:7] == " "}
+        assert diff == expected_diff, diff
         expect_seeded()
         return proposal_id
 
@@ -2158,12 +2185,16 @@ def exercise_agent_lua_review(editor, verifier, provider_directory, fixture, exp
     editor.shot("lua-review-diff")
     editor.click("Discard")
     wait_until(lambda: review not in editor.labels() and apply not in editor.labels())
+    agent_labels()
     expect_seeded()
     editor.shot("lua-review-discard")
 
     stage(discarded)
     editor.click(apply)
-    editor.wait_for("Lua change imported.", seconds=35)
+    imported = "Lua change imported."
+    editor.wait_for(imported, seconds=35)
+    labels = agent_labels()
+    assert imported in labels and {review, apply}.isdisjoint(labels), labels
     assert source.read_bytes() == repaired
     assert launches.read_text(encoding="utf-8").splitlines() == ["started", "started"]
     editor.shot("lua-review-imported")
@@ -2190,7 +2221,8 @@ def exercise_agent_lua_review(editor, verifier, provider_directory, fixture, exp
     editor.shot("lua-review-play")
     editor.click("Stop")
     print("Lua repair checked exact source, rejected no-diff/invalid/stale proposals, "
-          "and passed native Discard, Apply, reimport and Play.", flush=True)
+          "and passed native Discard, Apply and reimport directly from Agent, then repaired Play.",
+          flush=True)
 
 
 def exercise_agent_script_starter(editor, verifier, provider_directory, fixture, starter):
