@@ -434,6 +434,18 @@ passed on an isolated Linux display.
 [Windows conversation save](https://github.com/akilfernando/Rot-Engine/pull/208) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48902667091/artifacts/16586073129)
 
+A saved Inspector edit in Rot Yard made Sliding Gate Travel stale.
+On Linux and Windows, Dismiss and explicit disconnect preserved the
+saved case. A final proposal survived ordinary adapter closure and
+stayed available for creator confirmation. Only the saved identity
+changed. Replay passed all 120 frames and both original assertions.
+The authored scene bytes matched after the refresh and replay.
+Windows ran with SwiftShader and the stock adapter. Signed-in Codex
+in the Linux Agent dock also found the request from a plain prompt
+and left the review available after finishing its turn.
+[Reviewed Play Check refresh](https://github.com/akilfernando/Rot-Engine/pull/209) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48910241740/artifacts/16589254094)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the

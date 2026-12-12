@@ -213,7 +213,7 @@ Game view and Play,flaw,"A Play Check goes Out of date after any scene edit, eve
 Game view and Play,flaw,"A failed Play Check assertion gives no position or tick, so it cannot be used to tune a jump",dry run 2026-12-04,small,done
 Game view and Play,left out,Recording a Play Check's input from Play; frames are authored one by one or as JSON,dry run 2026-12-04,package,done
 Game view and Play,flaw,A Play Check's Object ID is free text with no picker,dry run 2026-12-04,small,open
-AI workflow,left out,"MCP cannot create or open a scene, re-pin a Play Check or switch the editor to the Scene tab for viewport_frame",dry run 2026-12-04,package,open
+AI workflow,left out,MCP cannot switch the editor to the Scene tab for viewport_frame,dry run 2026-12-04,package,open
 AI workflow,flaw,"Several MCP refusals do not name the missing argument (scene_prefab place and close, component replace and remove, scene_material_set)",dry run 2026-12-04,small,done
 AI workflow,flaw,tools/list advertises property_name for set_script_number but the editor takes name,dry run 2026-12-04,small,done
 AI workflow,not verified,Whether Redo of an AI's Player settings entry overwrites a later hand edit of the project file,dry run 2026-12-04,small,open
