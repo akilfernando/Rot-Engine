@@ -31,7 +31,7 @@ LANDING_FILE = "Landing.scene.json"
 CREATE_PROMPT = "Propose a new room for review."
 CREATE_REPLY = "Open Review New Scene Request in Agent to choose the room's name."
 OPEN_COUNTER_PROMPT = "Ask to open the saved Counter scene."
-OPEN_COUNTER_REPLY = "Open Requested Scene in Agent is ready for counter.scene.json."
+OPEN_COUNTER_REPLY = "Open Requested Scene in Agent is ready for creator review."
 CONFIRM_COUNTER_PROMPT = "Confirm which saved Counter document is open."
 CONFIRM_COUNTER_REPLY = "The saved button-counter scene is open."
 LANDING_PROMPT = "Confirm that Landing is open."
@@ -280,7 +280,7 @@ def verify_landing(rot, directory):
         assert state["scene_id"] == scene_id and not state["dirty"]
 
 
-def request_open_counter(rot, dirty):
+def request_open_counter(rot, filename, dirty):
     with panel_client(rot) as client:
         before = panel_call(client, "scene_inspect")
         assert before["document"] == {"kind": "scene", "scene_id": "button-counter-tally"}
@@ -288,19 +288,21 @@ def request_open_counter(rot, dirty):
         listed = panel_call(client, "rot_tools", {
             "action": "call", "name": "project_scene_list", "arguments": {},
         })
-        assert listed["scene_count"] == 2 and listed["next_offset"] is None, listed
-        assert {row["file"]: row["open"] for row in listed["scenes"]} == {
+        expected = {
             "counter.scene.json": False, "tally.scene.json": True,
-        }, listed
+        }
+        expected[filename] = False
+        assert listed["scene_count"] == len(expected) and listed["next_offset"] is None, listed
+        assert {row["file"]: row["open"] for row in listed["scenes"]} == expected, listed
         assert (listed["session_token"], listed["revision"]) == (before["session_token"], before["revision"])
         offer = panel_call(client, "rot_tools", {
             "action": "call", "name": "project_scene_open_request", "arguments": {
-                "file": "counter.scene.json", "expected_listing": listed["listing"],
+                "file": filename, "expected_listing": listed["listing"],
                 "expected_session_token": listed["session_token"], "expected_revision": listed["revision"],
             },
         })
         assert offer == {
-            "status": "awaiting_creator", "file": "counter.scene.json", "review": "Agent",
+            "status": "awaiting_creator", "file": filename, "review": "Agent",
             "session_token": before["session_token"], "revision": before["revision"],
         }, offer
 
@@ -780,9 +782,12 @@ def main():
             stage = "requesting the exact saved Counter scene from Tally"
             assert context["scene"] == "tally.scene.json"
             offers = directory / "scene-open-offers.txt"
+            requested_file = directory / "scene-open-target.txt"
+            filename = (requested_file.read_text(encoding="utf-8") if requested_file.is_file()
+                        else "counter.scene.json")
             count = len(offers.read_text(encoding="utf-8").splitlines()) if offers.exists() else 0
             assert count < 2, count
-            request_open_counter(rot, dirty=count == 0)
+            request_open_counter(rot, filename, dirty=count == 0)
             with offers.open("a", encoding="utf-8") as output:
                 output.write("accepted\n")
             emit("item.completed", item={

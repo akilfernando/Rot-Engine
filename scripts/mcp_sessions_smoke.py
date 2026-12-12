@@ -360,8 +360,11 @@ def exercise_scene_open(editor, client, provider_directory, authored):
         verify_source(before)
 
     def wait_for_review_end():
-        wait_until(lambda: {open_request, docked_request, dismiss_request, picker,
-                            "Unsaved changes"}.isdisjoint(editor.labels()))
+        def closed():
+            labels = editor.labels()
+            return ({dismiss_request, picker, "Unsaved changes"}.isdisjoint(labels)
+                    and not any(label.startswith(open_request) for label in labels))
+        wait_until(closed)
 
     clean = snapshot(client)
     assert clean["dirty"] is False, clean
@@ -478,8 +481,9 @@ def exercise_scene_open(editor, client, provider_directory, authored):
     def offer_count():
         return len(offers.read_text(encoding="utf-8").splitlines()) if offers.exists() else 0
 
-    def stage_docked(previous, observed):
-        absent = panel_labels | {open_request, docked_request, picker}
+    def stage_docked(previous, observed, filename):
+        action = f"{open_request} · {filename}"
+        absent = panel_labels | {open_request, action, picker}
         set_agent_draft(editor, agent_fixture.OPEN_COUNTER_PROMPT)
         assert read_agent_draft(editor) == agent_fixture.OPEN_COUNTER_PROMPT
         assert offer_count() == previous and absent.isdisjoint(editor.labels())
@@ -492,26 +496,42 @@ def exercise_scene_open(editor, client, provider_directory, authored):
         editor.click("Allow Once")
         editor.wait_for(f"{agent_fixture.OPEN_COUNTER_REPLY} Request {previous + 1}.", seconds=25)
         editor.wait_for("Send")
-        editor.wait_for(docked_request)
+        editor.wait_for(action)
         assert offer_count() == previous + 1 and read_agent_draft(editor) == ""
         assert (panel_labels | {open_request, picker}).isdisjoint(editor.labels())
         assert guards(snapshot(client)) == guards(observed)
         verify_files()
+        return action
 
-    stage_docked(0, dirty_tally)
-    open_compact_agent_review(editor, docked_request, "requested-scene-docked-entry")
-    editor.wait_for("Unsaved changes")
-    editor.wait_for("Save and Open")
-    assert panel_labels.isdisjoint(editor.labels())
-    editor.shot("requested-scene-docked-unsaved")
-    editor.click("Cancel")
-    wait_for_review_end()
-    cancelled = snapshot(client)
-    assert cancelled["dirty"] and guards(cancelled) == guards(dirty_tally), cancelled
-    assert current_object(client, "tally")["name"] == "Tally Draft"
-    assert editor_at(target)["id"] == initial["id"]
+    long_scene = project / ("long-counter-" * 11 + "unique-k7.scene.json")
+    long_copy = json.loads(authored[source])
+    long_copy["scene"]["id"] = "button-counter-long-name"
+    long_bytes = json.dumps(long_copy, indent=2).encode("utf-8")
+    with long_scene.open("xb") as file:
+        file.write(long_bytes)
+    authored = {**authored, long_scene: long_bytes}
+    requested_file = provider_directory / "scene-open-target.txt"
+    try:
+        requested_file.write_text(long_scene.name, encoding="utf-8")
+        action = stage_docked(0, dirty_tally, long_scene.name)
+        open_compact_agent_review(editor, action, "requested-scene-docked-entry", focus_hint=long_scene.name)
+        editor.wait_for("Unsaved changes")
+        editor.wait_for("Save and Open")
+        assert panel_labels.isdisjoint(editor.labels())
+        editor.shot("requested-scene-docked-unsaved")
+        editor.click("Cancel")
+        wait_for_review_end()
+        cancelled = snapshot(client)
+        assert cancelled["dirty"] and guards(cancelled) == guards(dirty_tally), cancelled
+        assert current_object(client, "tally")["name"] == "Tally Draft"
+        assert editor_at(target)["id"] == initial["id"]
+        verify_files()
+        editor.shot("requested-scene-docked-cancelled")
+    finally:
+        requested_file.unlink(missing_ok=True)
+        long_scene.unlink()
+        authored.pop(long_scene)
     verify_files()
-    editor.shot("requested-scene-docked-cancelled")
 
     success(call(client, "scene_undo", guards(cancelled)))
     clean_tally = snapshot(client)
@@ -519,7 +539,7 @@ def exercise_scene_open(editor, client, provider_directory, authored):
     editor.call({"Resize": {"width": 1280, "height": 800}})
     time.sleep(.5)
     show_scene_agent(editor, target.name)
-    stage_docked(1, clean_tally)
+    stage_docked(1, clean_tally, source.name)
     editor.shot("requested-scene-docked-review")
     editor.click(docked_request)
     reopened = wait_until(lambda: editor_at(source), seconds=35)
@@ -966,7 +986,7 @@ def assert_no_docked_transport_toast(editor):
     assert not toast, f"Docked Agent displayed a transport toast: {sorted(toast)}"
 
 
-def open_compact_agent_review(editor, review, capture):
+def open_compact_agent_review(editor, review, capture, *, focus_hint=None):
     composer = wait_until(lambda: agent_composer(editor))
     button = wait_until(lambda: next(
         (node for node in editor.nodes() if node[1] == "button" and node[2] == review
@@ -992,6 +1012,17 @@ def open_compact_agent_review(editor, review, capture):
         if editor.focused() == ["button", review]:
             break
     assert editor.focused() == ["button", review], editor.focused()
+    if focus_hint is not None:
+        left, top, right, bottom = wait_until(lambda: next(
+            (bounds for _, role, label, bounds, _ in editor.nodes()
+             if role == "label" and label == focus_hint and bounds),
+            None,
+        ))
+        assert 0 <= left < right <= width and 0 <= top < bottom <= height, (
+            focus_hint, (left, top, right, bottom),
+        )
+        assert editor.focused() == ["button", review], editor.focused()
+        editor.shot(f"{capture}-focus")
     editor.key("Enter")
 
 
