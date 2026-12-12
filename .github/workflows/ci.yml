@@ -304,6 +304,26 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
+      - name: Review and replay a saved Play Check on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-play-check-refresh" --play-check-refresh
+          exit $LASTEXITCODE
+
+      - name: Capture the Windows Play Check refresh
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-play-check-refresh
+          path: |
+            ${{ runner.temp }}/rot-play-check-refresh/play-check-refresh-evidence.json
+            ${{ runner.temp }}/rot-play-check-refresh/Editor/play-check-refresh-*.png
+            ${{ runner.temp }}/rot-play-check-refresh/Editor/failure.png
+            ${{ runner.temp }}/rot-play-check-refresh/Editor/failure-labels.json
+          if-no-files-found: ignore
+          retention-days: 3
+
       - name: Capture Windows Agent dock states
         if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

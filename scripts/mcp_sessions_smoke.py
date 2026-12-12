@@ -2310,6 +2310,176 @@ def exercise_agent_conversation_save(editor_binary, out, isolated_display):
     print("Saved Agent text and draft restored only in Counter, required fresh Allow Once, "
           "and stayed visible after Forget until exit. Authored project bytes matched.", flush=True)
 
+def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_display):
+    fixture = out / "Rot Yard"
+    shutil.copytree(ROOT / "examples" / "rot-yard", fixture,
+                    ignore=shutil.ignore_patterns(".rot-cache", ".rot", "*.rot-lock"))
+    scene = fixture / "lift.scene.json"
+    sidecar = scene.with_name("lift.scene.play-check.json")
+    original_scene = scene.read_bytes()
+    original_check = sidecar.read_bytes()
+    original_case = json.loads(original_check)
+    name = original_case["name"]
+    assert name == "Sliding Gate Travel"
+    assert len(original_case["frames"]) == 120 and len(original_case["expectations"]) == 2
+    confirm = "Confirm Play Check Refresh"
+    dismiss = "Dismiss Play Check Refresh"
+    requester = "Rot Yard Refresh Assistant"
+
+    with ExitStack() as stack:
+        env = windows_profile(stack) if os.name == "nt" else {}
+        driver = WindowsEditor if os.name == "nt" else Editor
+        editor = stack.enter_context(driver(editor_binary, out / "Editor", scene, env=env,
+                                            in_place=True, foreground=isolated_display, lease=240))
+        try:
+            editor.wait_for("File", 85)
+            editor.call({"Resize": {"width": 1280, "height": 800}})
+            transport = stack.enter_context(ExitStack())
+            client = launch_client(transport, adapter_binary, editor, env, requester)
+            approval(editor, client, "Allow Once")
+
+            editor.wait_for("Lift Dock Camera", seconds=25)
+            editor.click("Lift Dock Camera")
+            value = wait_until(lambda: next(
+                (node_id for node_id, node in editor.tree()[2][0] if node[0] == "textInput"
+                 and isinstance(node[-1], dict) and node[-1].get("value") == "Lift Dock Camera"),
+                None,
+            ))
+            editor.events([{"AccessKitActionRequest": {
+                "action": "focus", "targetTree": bytes(16), "targetNode": value, "data": None,
+            }}])
+            wait_until(lambda: editor.tree()[2][3] == value)
+            editor.key("Ctrl+A")
+            editor.text("Lift Dock Review Camera")
+            editor.key("Enter")
+            editor.key("Ctrl+S")
+            wait_until(lambda: b'"name": "Lift Dock Review Camera"' in scene.read_bytes())
+            wait_until(lambda: not snapshot(client)["dirty"])
+            saved_scene = scene.read_bytes()
+            assert saved_scene != original_scene and sidecar.read_bytes() == original_check
+
+            def asset_revision():
+                reply = call(client, "asset_inspect")
+                if reply.get("error", {}).get("code") == "assets_loading":
+                    return None
+                return success(reply)["asset_revision"]
+
+            def begin(operation):
+                assets = wait_until(asset_revision, seconds=40)
+                state = snapshot(client)
+                assert not state["dirty"], state
+                result = success(call_extra(client, operation, {
+                    **guards(state), "expected_asset_revision": assets,
+                }))
+                return result["operation_id"]
+
+            def inspect(operation_id, *states):
+                def ready():
+                    receipt = success(call_extra(client, "play_check_inspect", {
+                        "operation_id": operation_id, "details": True,
+                    }))
+                    assert receipt["operation_id"] == operation_id, receipt
+                    if receipt["state"] in states:
+                        return receipt
+                    assert receipt["state"] in {"preparing", "awaiting_review", "running"}, receipt
+                    return None
+                return wait_until(ready, seconds=60)
+
+            def capture_check(label, capture, *, edit=False):
+                if "Recent Activity" in editor.labels():
+                    menu(editor, "Window", "AI Connection")
+                    wait_until(lambda: "Recent Activity" not in editor.labels())
+                menu(editor, "Window", "Play Checks")
+                if edit:
+                    editor.click("Edit Check")
+                editor.wait_for(label)
+                editor.shot(capture)
+                editor.click("Close")
+                wait_until(lambda: "Play Checks" not in editor.labels())
+
+            def review():
+                operation_id = begin("play_check_refresh_request")
+                inspect(operation_id, "awaiting_review")
+                connection_panel(editor)
+                editor.wait_for(f"{requester} asks to refresh {name}.")
+                editor.wait_for("Keeps the recorded inputs and expectations.")
+                assert any(label.startswith("Refreshes ") and "scene/source" in label
+                           for label in editor.labels()), editor.labels()
+                editor.wait_for(confirm)
+                editor.wait_for(dismiss)
+                assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == original_check
+                return operation_id
+
+            stale = inspect(begin("play_check_start"), "complete")
+            assert stale["report"]["status"] == "stale", stale
+            capture_check("Out of date", "play-check-refresh-stale")
+
+            dismissed_id = review()
+            editor.shot("play-check-refresh-proposed")
+            editor.click(dismiss)
+            dismissed = inspect(dismissed_id, "dismissed")
+            assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == original_check
+
+            disconnected_id = review()
+            assert disconnected_id != dismissed_id
+            success(call(client, "project_disconnect"))
+            expect_error(call(client, "scene_inspect"), "project_disconnected")
+            wait_until(lambda: confirm not in editor.labels() and dismiss not in editor.labels())
+            assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == original_check
+            approval(editor, client, "Allow Once",
+                     call(client, "project_connect", {"project": str(scene.parent)}))
+            disconnected = inspect(disconnected_id, "dismissed", "failed")
+
+            refreshed_id = review()
+            assert refreshed_id not in {dismissed_id, disconnected_id}
+            # Ordinary stdio EOF leaves a submitted proposal for its creator.
+            transport.close()
+            client = launch_client(stack, adapter_binary, editor, env, "Rot Yard Replay Assistant")
+            approval(editor, client, "Allow Once")
+            inspect(refreshed_id, "awaiting_review")
+            connection_panel(editor)
+            editor.wait_for(f"{requester} asks to refresh {name}.")
+            editor.wait_for(confirm)
+            assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == original_check
+            editor.click(confirm)
+            refreshed = inspect(refreshed_id, "complete")
+            refreshed_check = sidecar.read_bytes()
+            refreshed_case = json.loads(refreshed_check)
+            assert scene.read_bytes() == saved_scene and refreshed_check != original_check
+            assert refreshed["case_name"] == name and refreshed["identity"] == refreshed_case["identity"], refreshed
+            assert refreshed_case["identity"]["scene_sha256"] == sha256(saved_scene).hexdigest()
+            assert refreshed_case["identity"] != original_case["identity"]
+            assert {key: value for key, value in refreshed_case.items() if key != "identity"} == {
+                key: value for key, value in original_case.items() if key != "identity"
+            }
+            capture_check("Play check refresh complete.", "play-check-refresh-approved", edit=True)
+
+            replay = inspect(begin("play_check_start"), "complete")
+            report = replay["report"]
+            assert report["status"] == "passed" and report["name"] == name, report
+            assert report["completed_tick"] == len(original_case["frames"]), report
+            assert report["identity"] == refreshed_case["identity"], report
+            assert [row["expectation"] for row in report["results"]] == original_case["expectations"], report
+            assert all(row["passed"] for row in report["results"]), report
+            assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == refreshed_check
+            capture_check("Passed", "play-check-refresh-replayed")
+        except BaseException:
+            try:
+                editor.shot("failure")
+                editor.dump_labels("failure")
+            except Exception as error:
+                print(f"Could not capture Play Check refresh inspection: {error}", flush=True)
+            raise
+
+    assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == refreshed_check
+    (out / "play-check-refresh-evidence.json").write_text(json.dumps({
+        "stale": stale, "dismissed": dismissed, "disconnected": disconnected,
+        "refreshed": refreshed, "replay": replay,
+    }, indent=2) + "\n", encoding="utf-8")
+    print(f"{name} became stale after an Inspector edit. Dismissal and explicit disconnect left "
+          "the check unchanged. The final review survived transport EOF and passed after creator "
+          "confirmation with the same input frames and expectations.", flush=True)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -2345,6 +2515,8 @@ def main():
                           help="exercise native Agent across scene and prefab document changes")
     scenario.add_argument("--agent-conversation-save", action="store_true",
                           help="save, restore and forget a conversation across editor restarts")
+    scenario.add_argument("--play-check-refresh", action="store_true",
+                          help="request, review and replay a stale saved Play Check")
     scenario.add_argument("--project-start", action="store_true",
                           help="exercise the New Project form from a stock Windows external MCP app")
     args = parser.parse_args()
@@ -2356,6 +2528,10 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     if args.agent_conversation_save:
         exercise_agent_conversation_save(args.editor, out, args.isolated_display)
+        return
+    if args.play_check_refresh:
+        exercise_play_check_refresh(args.editor, args.adapter.resolve(strict=True), out,
+                                    args.isolated_display)
         return
     if args.project_start:
         exercise_project_start(args.editor.resolve(strict=True), args.adapter.resolve(strict=True), out)
