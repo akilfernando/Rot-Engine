@@ -647,3 +647,5 @@ AI workflow,left out,Windows scene chat continuity from a DOS short filename or 
 AI workflow,flaw,Codex reported a pending Lua review after posting a chat diff. An explicit editor review request staged it.,P5B-AGENT-WINDOWS-CONSOLE-FAULT,small,open
 AI workflow,flaw,An outside file replacement can race the final Windows source checks and rename during an approved review.,P5B-AI-WINDOWS-LUA-REVIEW,package,open
 Scenes and game flow,flaw,Windows New Scene and Save As publication can race a replacement of the project folder or staged file.,P5B-AI-WINDOWS-SCENE-CREATE,package,open
+Networking,flaw,Hosted player test lost its loopback port between allocation and host bind. Full local and focused repeats passed.,P5B-AGENT-NEW-SCENE,small,open
+AI workflow,flaw,Two signed-in trial turns stayed at Waiting for Codex after MCP tool discovery and before project approval. A live retry passed.,P5B-AGENT-NEW-SCENE,small,open

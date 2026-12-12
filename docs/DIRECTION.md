@@ -540,6 +540,18 @@ SwiftShader and the stock adapter.
 [Docked Build review](https://github.com/akilfernando/Rot-Engine/pull/217) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48978142166/artifacts/16619108741)
 
+In Tally, Agent offered **Review New Scene Request** after its turn.
+Keyboard review opened the prefilled New Scene form from the compact
+dock. Cancel and an occupied filename preserved both originals.
+Entering Landing saved and opened that sibling, with fresh approval
+for an Agent turn in Landing. The external offer was dismissed in AI
+Connection. A stale docked proposal explains its withdrawal in the
+originating document. Signed-in Linux Codex prepared a proposal from
+a plain request and read Landing's exact saved scene ID after creation.
+Linux and hosted Windows passed native verification with software Vulkan.
+[Docked New Scene review](https://github.com/akilfernando/Rot-Engine/pull/218) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48982957859/artifacts/16621964131)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
