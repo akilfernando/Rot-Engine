@@ -472,6 +472,18 @@ check passed with private state.
 [Windows material attachment](https://github.com/akilfernando/Rot-Engine/pull/211) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48929843549/artifacts/16599282620)
 
+In the hosted Windows editor, the creator attached Blue Stall while
+Market Stall stayed selected in Inspector. After Allow Once, the stock
+adapter found the exact prefab ID, source and digest, and identified
+Market Stall as the direct base. Changing the attached source blocked
+a second provider launch and kept the draft. The authored files
+matched after shutdown. The conversation controls opened with the
+smoke's private editor state. Windows used SwiftShader and a private
+provider fixture. Signed-in Linux Codex read Blue Stall and its base
+by exact ID after Allow Once. Both hosted checks passed.
+[Windows prefab attachment](https://github.com/akilfernando/Rot-Engine/pull/212) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48935597084/artifacts/16602606310)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
