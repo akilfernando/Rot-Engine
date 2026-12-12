@@ -73,11 +73,11 @@ All former Codex lanes are open to Claude.
 
 ### AI authoring
 
-Sol leads this lane through the [AI authoring rollout](DIRECTION.md#ai-authoring-rollout).
+[AI authoring rollout](DIRECTION.md#ai-authoring-rollout).
 
 | Package | Outcome | Status |
 | --- | --- | --- |
-| [P5B-AGENT-REVEAL](briefs/P5B-AGENT-REVEAL.md) | Reveals | open |
+| [P5B-AGENT-REVEAL](briefs/P5B-AGENT-REVEAL.md) | Object and asset reveals | in progress — Sol, 2026-12-13 |
 
 ### Authoring guidance rollout
 
