@@ -279,11 +279,14 @@ def exercise_asset_handoff(editor, client):
     editor.shot("approved-asset-handoff")
 
 
-def exercise_scene_open(editor, client):
+def exercise_scene_open(editor, client, provider_directory, authored):
     source = editor.scene
     target = source.with_name("tally.scene.json")
-    authored = {path: path.read_bytes() for path in (source, target)}
+    project = source.parent
+    generated = {".rot", ".rot-cache", ".rot-assets.json", ".rot-assets.lock"}
+    panel_labels = {"Recent Activity", "Connection Settings"}
     open_request = "Open Requested Scene"
+    docked_request = f"{open_request} · {source.name}"
     dismiss_request = "Dismiss Scene Request"
     picker = "Project Scenes"
 
@@ -317,7 +320,12 @@ def exercise_scene_open(editor, client):
         return {"file": target.name, "expected_listing": listed["listing"], **guards(listed)}
 
     def verify_files():
-        assert {path: path.read_bytes() for path in authored} == authored
+        actual = {path: path.read_bytes() for path in project.rglob("*")
+                  if path.is_file() and path.relative_to(project).parts[0] not in generated
+                  and not path.name.endswith(".rot-lock")}
+        assert actual.keys() == authored.keys(), (actual.keys() - authored.keys(), authored.keys() - actual.keys())
+        for path, content in authored.items():
+            assert actual[path] == content, path
 
     def verify_source(before):
         after = snapshot(client)
@@ -325,13 +333,25 @@ def exercise_scene_open(editor, client):
         assert after["dirty"] == before["dirty"] and guards(after) == guards(before), after
         verify_files()
 
-    def stage(before):
-        connection_panel(editor)
+    def close_connection():
+        labels = panel_labels.intersection(editor.labels())
+        if labels:
+            row_button(editor, labels.pop(), "Close")
+        wait_until(lambda: panel_labels.isdisjoint(editor.labels()))
+
+    def stage(before, *, check_agent=False):
         listed = list_scenes(before, source)
         reply = success(call_extra(client, "project_scene_open_request", open_args(listed)))
         assert reply == {"status": "awaiting_creator", "file": target.name,
                          "review": "AI Connection", "session_token": before["session_token"],
                          "revision": before["revision"]}, reply
+        if check_agent:
+            close_connection()
+            show_scene_agent(editor, source.name)
+            labels = editor.labels()
+            assert not any(label.startswith(open_request) for label in labels), labels
+            assert (panel_labels | {dismiss_request, picker}).isdisjoint(labels), labels
+        connection_panel(editor)
         editor.wait_for(f"Scene requested by {SCENE_OPEN_ASSISTANT}")
         editor.wait_for(target.name)
         editor.wait_for(open_request)
@@ -340,7 +360,8 @@ def exercise_scene_open(editor, client):
         verify_source(before)
 
     def wait_for_review_end():
-        wait_until(lambda: not {open_request, dismiss_request, picker}.intersection(editor.labels()))
+        wait_until(lambda: {open_request, docked_request, dismiss_request, picker,
+                            "Unsaved changes"}.isdisjoint(editor.labels()))
 
     clean = snapshot(client)
     assert clean["dirty"] is False, clean
@@ -355,7 +376,7 @@ def exercise_scene_open(editor, client):
         parked.rename(target)
     verify_source(clean)
 
-    stage(clean)
+    stage(clean, check_agent=True)
     editor.shot("requested-scene-review")
     editor.click(dismiss_request)
     wait_for_review_end()
@@ -425,6 +446,112 @@ def exercise_scene_open(editor, client):
     editor.shot("requested-scene-opened")
     print("Saved-scene listing, Dismiss, disconnect, Cancel, stale target and fresh approval passed.",
           flush=True)
+
+    close_connection()
+    editor.call({"Resize": {"width": 1280, "height": 800}})
+    time.sleep(.5)
+    tally = current_object(client, "tally")
+    editor.wait_for(tally["name"])
+    editor.click(tally["name"])
+    field = wait_until(lambda: next(
+        (node_id for node_id, node in editor.tree()[2][0] if node[0] == "textInput"
+         and isinstance(node[-1], dict) and node[-1].get("value") == tally["name"]),
+        None,
+    ))
+    editor.events([{"AccessKitActionRequest": {
+        "action": "focus", "targetTree": bytes(16), "targetNode": field, "data": None,
+    }}])
+    wait_until(lambda: editor.tree()[2][3] == field)
+    editor.key("Ctrl+A")
+    editor.text("Tally Draft")
+    editor.key("Enter")
+    dirty_tally = snapshot(client)
+    assert dirty_tally["dirty"] and current_object(client, "tally")["name"] == "Tally Draft"
+    verify_files()
+
+    editor.call({"Resize": {"width": 1024, "height": 560}})
+    time.sleep(.5)
+    show_scene_agent(editor, target.name)
+    offers = provider_directory / "scene-open-offers.txt"
+    approval_prompt = "Allow Codex in Agent to edit this project?"
+
+    def offer_count():
+        return len(offers.read_text(encoding="utf-8").splitlines()) if offers.exists() else 0
+
+    def stage_docked(previous, observed):
+        absent = panel_labels | {open_request, docked_request, picker}
+        set_agent_draft(editor, agent_fixture.OPEN_COUNTER_PROMPT)
+        assert read_agent_draft(editor) == agent_fixture.OPEN_COUNTER_PROMPT
+        assert offer_count() == previous and absent.isdisjoint(editor.labels())
+        editor.click("Send")
+        editor.wait_for(approval_prompt, seconds=25)
+        editor.wait_for("Allow Once")
+        assert offer_count() == previous and (absent | {"Allow Always"}).isdisjoint(editor.labels())
+        verify_files()
+        time.sleep(.75)
+        editor.click("Allow Once")
+        editor.wait_for(f"{agent_fixture.OPEN_COUNTER_REPLY} Request {previous + 1}.", seconds=25)
+        editor.wait_for("Send")
+        editor.wait_for(docked_request)
+        assert offer_count() == previous + 1 and read_agent_draft(editor) == ""
+        assert (panel_labels | {open_request, picker}).isdisjoint(editor.labels())
+        assert guards(snapshot(client)) == guards(observed)
+        verify_files()
+
+    stage_docked(0, dirty_tally)
+    open_compact_agent_review(editor, docked_request, "requested-scene-docked-entry")
+    editor.wait_for("Unsaved changes")
+    editor.wait_for("Save and Open")
+    assert panel_labels.isdisjoint(editor.labels())
+    editor.shot("requested-scene-docked-unsaved")
+    editor.click("Cancel")
+    wait_for_review_end()
+    cancelled = snapshot(client)
+    assert cancelled["dirty"] and guards(cancelled) == guards(dirty_tally), cancelled
+    assert current_object(client, "tally")["name"] == "Tally Draft"
+    assert editor_at(target)["id"] == initial["id"]
+    verify_files()
+    editor.shot("requested-scene-docked-cancelled")
+
+    success(call(client, "scene_undo", guards(cancelled)))
+    clean_tally = snapshot(client)
+    assert not clean_tally["dirty"] and current_object(client, "tally")["name"] == tally["name"]
+    editor.call({"Resize": {"width": 1280, "height": 800}})
+    time.sleep(.5)
+    show_scene_agent(editor, target.name)
+    stage_docked(1, clean_tally)
+    editor.shot("requested-scene-docked-review")
+    editor.click(docked_request)
+    reopened = wait_until(lambda: editor_at(source), seconds=35)
+    assert reopened["id"] == initial["id"] and reopened["connected"] is False, reopened
+    retired = call(client, "scene_inspect")
+    if retired.get("error", {}).get("code") == "bridge_unavailable":
+        retired = call(client, "scene_inspect")
+    expect_error(retired, "connection_changed")
+    verify_files()
+
+    show_scene_agent(editor, source.name)
+    assert docked_request not in editor.labels()
+    set_agent_draft(editor, agent_fixture.CONFIRM_COUNTER_PROMPT)
+    editor.click("Send")
+    editor.wait_for(approval_prompt, seconds=25)
+    editor.wait_for("Allow Once")
+    assert "Allow Always" not in editor.labels() and agent_fixture.CONFIRM_COUNTER_REPLY not in editor.labels()
+    editor.shot("requested-scene-docked-fresh-approval")
+    time.sleep(.75)
+    editor.click("Allow Once")
+    editor.wait_for(agent_fixture.CONFIRM_COUNTER_REPLY, seconds=25)
+    editor.wait_for("Send")
+    approval(editor, client, "Allow Once", call(client, "project_connect", editor_choice))
+    counter = success(call(client, "project_connect", editor_choice))
+    assert counter["scene_id"] == "button-counter" and not counter["dirty"], counter
+    assert counter["session_token"] != clean_tally["session_token"] and counter["connection"] != after["connection"]
+    assert current_object(client, "marker")["transform"] == original
+    list_scenes(counter, source)
+    verify_files()
+    editor.shot("requested-scene-docked-opened")
+    print("Docked Counter review passed compact keyboard access, dirty Cancel, exact saved scene "
+          "and fresh Counter approval, with the complete authored file set unchanged.", flush=True)
 
 
 def inspect_counter_graph(client):
@@ -3141,7 +3268,7 @@ def main():
     scenario.add_argument("--visual-script-review", action="store_true",
                           help="exercise creator review and Play in Button Counter")
     scenario.add_argument("--scene-open", action="store_true",
-                          help="exercise creator-approved opening of a saved Button Counter scene")
+                          help="open saved Button Counter scenes from AI Connection and Agent")
     scenario.add_argument("--agent-dock", action="store_true",
                           help="exercise the docked Agent with a private provider and stock MCP")
     scenario.add_argument("--agent-build", action="store_true",
@@ -3195,7 +3322,7 @@ def main():
     asset_attachment = (args.agent_imported_asset or args.agent_material
                         or args.agent_prefab_asset or args.agent_animation_clip)
     attachment_scenario = args.agent_fault or asset_attachment
-    agent_scenario = (args.agent_dock or args.agent_build or attachment_scenario or args.agent_prefab
+    agent_scenario = (args.agent_dock or args.agent_build or args.scene_open or attachment_scenario or args.agent_prefab
                       or args.agent_lua_review or starter is not None)
     if args.agent_animation_clip:
         sample = ROOT / "examples" / "content" / "animation-clips"
@@ -3207,7 +3334,7 @@ def main():
         fixture = out / "Nested Prefabs"
         scene = fixture / "market.scene.json"
         names = ()
-    elif args.visual_script_write or args.visual_script_review or args.scene_open or agent_scenario:
+    elif args.visual_script_write or args.visual_script_review or agent_scenario:
         sample = ROOT / "examples" / "content" / "button-counter"
         fixture = out / "Button Counter"
         scene = fixture / "counter.scene.json"
@@ -3249,7 +3376,7 @@ def main():
         prefab = seed_agent_prefab(fixture)
     if args.agent_lua_review:
         repair, repaired = seed_lua_repair(fixture)
-    if attachment_scenario or args.agent_prefab or args.agent_lua_review or starter is not None:
+    if args.scene_open or attachment_scenario or args.agent_prefab or args.agent_lua_review or starter is not None:
         seeded = {path: path.read_bytes() for path in fixture.rglob("*") if path.is_file()}
     with ExitStack() as stack:
         env = windows_profile(stack) if os.name == "nt" else {}
@@ -3276,7 +3403,7 @@ def main():
             elif args.visual_script_review:
                 exercise_visual_script_review(editor, clients[0])
             elif args.scene_open:
-                exercise_scene_open(editor, clients[0])
+                exercise_scene_open(editor, clients[0], provider_directory, seeded)
             elif args.agent_dock:
                 exercise_agent_dock(editor, clients[0], provider_directory, sample)
             elif args.agent_build:
@@ -3310,12 +3437,12 @@ def main():
             editor.dump_labels("failure")
             editor.shot("failure")
             raise
-    if attachment_scenario or args.agent_prefab or args.agent_lua_review or starter is not None:
+    if args.scene_open or attachment_scenario or args.agent_prefab or args.agent_lua_review or starter is not None:
         if args.agent_lua_review:
             seeded[fixture / agent_fixture.FAULT_SOURCE] = repaired
         for path, content in seeded.items():
             assert path.read_bytes() == content, path
-        if starter is not None or asset_attachment or args.agent_prefab:
+        if starter is not None or asset_attachment or args.agent_prefab or args.scene_open:
             added = set()
             for path in fixture.rglob("*"):
                 if (path.is_file() and path not in seeded and not path.name.endswith(".rot-lock")
@@ -3330,7 +3457,7 @@ def main():
             print(f"{starter.kind.title()} starter confirmed exact creation, refused stale/occupied "
                   f"requests, and passed attachment, {play} and native Undo. "
                   "All seeded bytes matched after shutdown.", flush=True)
-        elif asset_attachment or args.agent_prefab:
+        elif asset_attachment or args.agent_prefab or args.scene_open:
             print("No authored files changed or were created.", flush=True)
         elif args.agent_lua_review:
             print("Repaired Lua and all other seeded files match after editor shutdown.", flush=True)
