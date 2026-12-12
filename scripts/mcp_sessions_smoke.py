@@ -286,7 +286,8 @@ def exercise_scene_open(editor, client, provider_directory, authored):
     generated = {".rot", ".rot-cache", ".rot-assets.json", ".rot-assets.lock"}
     panel_labels = {"Recent Activity", "Connection Settings"}
     open_request = "Open Requested Scene"
-    docked_request = f"{open_request} · {source.name}"
+    docked_prefix = f"{open_request} · "
+    docked_request = f"{docked_prefix}{source.name}"
     dismiss_request = "Dismiss Scene Request"
     picker = "Project Scenes"
 
@@ -349,8 +350,8 @@ def exercise_scene_open(editor, client, provider_directory, authored):
             close_connection()
             show_scene_agent(editor, source.name)
             labels = editor.labels()
-            assert not any(label.startswith(open_request) for label in labels), labels
-            assert (panel_labels | {dismiss_request, picker}).isdisjoint(labels), labels
+            assert not any(label.startswith(docked_prefix) for label in labels), labels
+            assert (panel_labels | {open_request, dismiss_request, picker}).isdisjoint(labels), labels
         connection_panel(editor)
         editor.wait_for(f"Scene requested by {SCENE_OPEN_ASSISTANT}")
         editor.wait_for(target.name)
@@ -362,8 +363,8 @@ def exercise_scene_open(editor, client, provider_directory, authored):
     def wait_for_review_end():
         def closed():
             labels = editor.labels()
-            return ({dismiss_request, picker, "Unsaved changes"}.isdisjoint(labels)
-                    and not any(label.startswith(open_request) for label in labels))
+            return ({open_request, dismiss_request, picker, "Unsaved changes"}.isdisjoint(labels)
+                    and not any(label.startswith(docked_prefix) for label in labels))
         wait_until(closed)
 
     clean = snapshot(client)
@@ -482,7 +483,7 @@ def exercise_scene_open(editor, client, provider_directory, authored):
         return len(offers.read_text(encoding="utf-8").splitlines()) if offers.exists() else 0
 
     def stage_docked(previous, observed, filename):
-        action = f"{open_request} · {filename}"
+        action = f"{docked_prefix}{filename}"
         absent = panel_labels | {open_request, action, picker}
         set_agent_draft(editor, agent_fixture.OPEN_COUNTER_PROMPT)
         assert read_agent_draft(editor) == agent_fixture.OPEN_COUNTER_PROMPT
