@@ -178,7 +178,7 @@ impl PublicationDirectory {
                     DIRECTORY_ACCESS,
                     DIRECTORY_SHARE,
                     FILE_CREATE,
-                    FILE_DIRECTORY_FILE,
+                    FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT,
                 ) {
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists => open()?,
                     result => result?,
