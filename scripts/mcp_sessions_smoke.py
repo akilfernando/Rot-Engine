@@ -2940,7 +2940,13 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
             open_agent_review(agent_dismissed_id, entry_capture="play-check-refresh-agent-entry")
             capture_compact("play-check-refresh-agent-proposed",
                             *(button_node(label) for label in ("Close", confirm, dismiss)))
-            editor.click("Close")
+            wait_until(lambda: editor.focused() == ["button", "Close"])
+            before_undo = snapshot(client)
+            editor.key("Ctrl+Z")
+            after_undo = snapshot(client)
+            assert guards(after_undo) == guards(before_undo) and not after_undo["dirty"], after_undo
+            inspect(agent_dismissed_id, "awaiting_review")
+            editor.key("Enter")
             open_agent_review(agent_dismissed_id)
             editor.key("Escape")
             open_agent_review(agent_dismissed_id)
@@ -2977,6 +2983,7 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
         "refreshed": refreshed, "replay": replay,
         "agent": {"dismissed_offer": agent_dismissed_offer, "dismissed": agent_dismissed,
                   "reopened_after_close_and_escape": True,
+                  "dialog_blocks_scene_undo": True,
                   "confirmed_offer": agent_confirmed_offer, "refreshed": agent_refreshed,
                   "replay": agent_replay},
     }, indent=2) + "\n", encoding="utf-8")
