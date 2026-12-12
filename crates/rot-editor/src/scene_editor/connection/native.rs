@@ -189,6 +189,7 @@ impl Host {
                                 if let Some(component) = &mut self.editor.component {
                                     component.show_script_review_entry(ui);
                                     component.show_build_review_entry(ui);
+                                    component.show_play_check_refresh_request(ui);
                                     if component.show_scene_request(ui) {
                                         state.open = false;
                                         ctx.request_repaint();

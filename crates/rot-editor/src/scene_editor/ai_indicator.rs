@@ -242,6 +242,7 @@ pub(super) fn reports_edit(op: &str) -> bool {
             op,
             "creation_build_request"
                 | "asset_reveal_request"
+                | "play_check_refresh_request"
                 | "scene_object_reveal_request"
                 | "lua_script_source_propose"
                 | "visual_script_source_propose"
@@ -336,6 +337,7 @@ mod tests {
     fn review_requests_keep_pause_gating_and_use_request_feedback() {
         for operation in [
             "creation_build_request",
+            "play_check_refresh_request",
             "lua_script_source_propose",
             "visual_script_source_propose",
             "project_scene_create_request",

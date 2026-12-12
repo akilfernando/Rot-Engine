@@ -268,6 +268,10 @@ mod script_review;
 mod build_review;
 
 #[cfg(any(target_os = "linux", windows))]
+#[path = "component_play_check_refresh.rs"]
+mod play_check_refresh;
+
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_scene_request.rs"]
 mod scene_request;
 
@@ -624,6 +628,8 @@ pub(super) struct ComponentWorkspace {
     script_review: script_review::ScriptReview,
     #[cfg(any(target_os = "linux", windows))]
     build_review: build_review::BuildReview,
+    #[cfg(any(target_os = "linux", windows))]
+    play_check_refresh: Option<play_check_refresh::RefreshRequest>,
     #[cfg(any(target_os = "linux", windows))]
     scene_request_review: scene_request::SceneRequestReview,
     #[cfg(any(target_os = "linux", windows))]
@@ -1130,6 +1136,8 @@ impl ComponentWorkspace {
             script_review: Default::default(),
             #[cfg(any(target_os = "linux", windows))]
             build_review: Default::default(),
+            #[cfg(any(target_os = "linux", windows))]
+            play_check_refresh: None,
             #[cfg(any(target_os = "linux", windows))]
             scene_request_review: Default::default(),
             #[cfg(any(target_os = "linux", windows))]
@@ -1654,6 +1662,8 @@ impl ComponentWorkspace {
 
     pub(super) fn poll_runtime(&mut self, ctx: &egui::Context) {
         self.play_checks.poll();
+        #[cfg(any(target_os = "linux", windows))]
+        self.poll_play_check_refresh_request(ctx);
         for entry in self.play_checks.suite.take_console_entries() {
             self.console.push_entry(entry);
         }

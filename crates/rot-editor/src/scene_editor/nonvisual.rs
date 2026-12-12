@@ -283,6 +283,16 @@ impl Host {
                     }}));
                     return;
                 }
+                if op == "play_check_refresh_request" {
+                    #[cfg(any(target_os = "linux", windows))]
+                    component.dispatch_play_check_refresh(ctx, &token, &args, lease);
+                    #[cfg(not(any(target_os = "linux", windows)))]
+                    lease.respond(json!({"ok":false,"error":{
+                        "code":"unsupported_platform",
+                        "message":"Reviewed refresh requests are available in the Linux and Windows editors. Use Window → Play Checks here."
+                    }}));
+                    return;
+                }
                 if op == "visual_script_source_propose" {
                     #[cfg(any(target_os = "linux", windows))]
                     component.dispatch_script_proposal(

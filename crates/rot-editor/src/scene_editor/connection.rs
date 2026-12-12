@@ -53,6 +53,8 @@ impl SceneEditor {
             #[cfg(any(target_os = "linux", windows))]
             component.clear_build_request(None);
             #[cfg(any(target_os = "linux", windows))]
+            component.clear_play_check_refresh_request(None);
+            #[cfg(any(target_os = "linux", windows))]
             component.clear_scene_requests(None);
             #[cfg(any(target_os = "linux", windows))]
             component.clear_handoff(None);

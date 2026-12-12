@@ -342,8 +342,15 @@ actual values for any failed assertion. It can call `play_check_start`
 with the current scene and asset guards, then use `play_check_inspect`
 with the returned operation ID and details enabled.
 
-After reviewing and applying a repair, open **Window → Play Checks… →
-Edit Check**. If the saved check is out of date, choose **Reopen Check**,
+On Linux and Windows, ask an approved app to refresh an out-of-date
+single-scene check with `play_check_refresh_request`. Review the named
+check in **AI Connection** and choose **Confirm Play Check Refresh**.
+Rot records the current saved identity and keeps the recorded inputs
+and expectations. The app can inspect the request by operation ID,
+then run the refreshed check.
+
+To refresh a check by hand after applying a repair, open
+**Window → Play Checks… → Edit Check**. If the saved check is out of date, choose **Reopen Check**,
 **Capture Saved Scene** and **Save Check**. This records the repaired
 scene or source identity. Keep the input frames and assertions when the
 same behavior is still required. Run the saved check again in the editor
