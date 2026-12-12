@@ -1729,6 +1729,130 @@ def exercise_agent_material(editor, provider_directory, fixture, expected):
             "approval": "Allow Once", "stale_source_refusal": stale}
 
 
+def seed_agent_prefab_asset(fixture):
+    assets = fixture / "Assets"
+    # The saved market has content hashes for the original prefab bytes.
+    # Normalize the scratch copy when checkout applied Windows line endings.
+    for source in assets.glob("*.prefab"):
+        original = source.read_bytes()
+        normalized = original.replace(b"\r\n", b"\n")
+        if original != normalized:
+            source.write_bytes(normalized)
+    variant = assets / "Blue Stall.prefab"
+    variant_sidecar = variant.with_suffix(".prefab.rotmeta")
+    base_sidecar = assets / "Market Stall.prefab.rotmeta"
+    return {
+        "id": json.loads(variant_sidecar.read_bytes())["id"], "kind": "prefab",
+        "source": variant.relative_to(fixture).as_posix(),
+        "source_hash": sha256(variant.read_bytes()).hexdigest(),
+        "base_asset_id": json.loads(base_sidecar.read_bytes())["id"],
+    }
+
+
+def exercise_agent_prefab_asset(editor, provider_directory, fixture, expected):
+    variant = Path(expected["source"]).name
+    selected_source = "Assets/Market Stall.prefab"
+    prompt = agent_fixture.PREFAB_ASSET_PROMPT
+    remove = "Remove Asset Attachment"
+    approval_prompt = "Allow Codex in Agent to edit this project?"
+    launches = provider_directory / "launches.txt"
+    readback = provider_directory / "prefab-asset-readback.json"
+    (provider_directory / "expected-prefab-asset.json").write_text(json.dumps(expected), encoding="utf-8")
+
+    def launch_count():
+        return len(launches.read_text(encoding="utf-8").splitlines()) if launches.exists() else 0
+
+    def assert_draft():
+        editor.wait_for(selected_source)
+        assert read_agent_draft(editor) == prompt
+        assert launch_count() == 0 and approval_prompt not in editor.labels()
+
+    editor.call({"Resize": {"width": 1280, "height": 800}})
+    show_scene_agent(editor, "market.scene.json")
+    set_agent_draft(editor, prompt)
+    show_asset_browser(editor)
+    base = Path(selected_source).name
+    wait_until(lambda: asset_tile(editor, variant) and asset_tile(editor, base))
+    editor.click(base)
+    editor.wait_for(selected_source)
+    attach_asset_to_agent(editor, variant)
+    assert_draft()
+    editor.shot("prefab-asset-attached")
+
+    conversation_controls = None
+    if os.name == "nt":
+        warning_prefix = "Could not read the saved conversation."
+        assert not any(label.startswith(warning_prefix) for label in editor.labels())
+        editor.click("Conversation")
+        editor.wait_for("Save Conversation")
+        editor.wait_for("Forget Saved Conversation")
+        assert any(label == "Save Conversation" and actions & 1
+                   for _, _, label, _, actions in editor.nodes())
+        assert not any(label.startswith(warning_prefix) for label in editor.labels())
+        editor.shot("prefab-asset-conversation")
+        editor.key("Escape")
+        wait_until(lambda: "Save Conversation" not in editor.labels())
+        conversation_controls = True
+
+    editor.click(remove)
+    wait_until(lambda: remove not in editor.labels() and f"Asset · {variant}" not in editor.labels())
+    assert_draft()
+    editor.shot("prefab-asset-removed")
+    attach_asset_to_agent(editor, variant)
+    assert_draft()
+    editor.click("Send")
+    editor.wait_for(approval_prompt, seconds=25)
+    editor.wait_for("Allow Once")
+    assert "Allow Always" not in editor.labels() and not readback.exists()
+    assert agent_fixture.PREFAB_ASSET_REPLY not in editor.labels()
+    editor.shot("prefab-asset-allow-once")
+    time.sleep(.75)
+    editor.click("Allow Once")
+    editor.wait_for(agent_fixture.PREFAB_ASSET_REPLY, seconds=25)
+    editor.wait_for("Send")
+    editor.wait_for(selected_source)
+    assert launch_count() == 1
+    result = json.loads(readback.read_text(encoding="utf-8"))
+    editor.shot("prefab-asset-readback")
+
+    stale = None
+    if os.name == "nt":
+        attach_asset_to_agent(editor, variant)
+        stale_draft = "Read the Blue Stall variant after its file changes."
+        set_agent_draft(editor, stale_draft)
+        assert read_agent_draft(editor) == stale_draft
+        source = fixture / expected["source"]
+        original = source.read_bytes()
+        reasons = (
+            "The attached asset changed. Remove it or attach the current asset.",
+            "Attached asset unavailable",
+        )
+        try:
+            # Keep the variant and sidecar ID valid, but change the pinned bytes.
+            source.write_bytes(original + b"\n")
+            editor.key("Enter")
+
+            def refusal():
+                labels = editor.labels()
+                assert launch_count() == 1 and approval_prompt not in labels
+                return next((reason for reason in reasons if reason in labels), None)
+
+            stale = wait_until(refusal, seconds=25)
+            editor.wait_for("Send")
+            assert read_agent_draft(editor) == stale_draft
+            assert launch_count() == 1 and approval_prompt not in editor.labels()
+            editor.shot("prefab-asset-stale")
+        finally:
+            source.write_bytes(original)
+
+    print("Native prefab attachment passed remove, reattach, Allow Once and stock MCP readback.", flush=True)
+    if stale is not None:
+        print(f"Windows refused the changed prefab before provider launch. {stale}", flush=True)
+    return {"expected": expected, "readback": result, "provider_launches": launch_count(),
+            "selected_source": selected_source, "approval": "Allow Once",
+            "conversation_controls_without_warning": conversation_controls, "stale_source_refusal": stale}
+
+
 def seed_agent_prefab(fixture):
     assets = ROOT / "examples" / "rot-yard" / "Assets"
     source = fixture / agent_fixture.PREFAB_SOURCE
@@ -2633,6 +2757,8 @@ def main():
                           help="attach and inspect a registered import in the native Agent dock")
     scenario.add_argument("--agent-material", action="store_true",
                           help="attach and read a registered material in the native Agent dock")
+    scenario.add_argument("--agent-prefab-asset", action="store_true",
+                          help="attach and read a registered prefab variant in the native Agent dock")
     scenario.add_argument("--agent-prefab", action="store_true",
                           help="exercise native Agent across scene and prefab document changes")
     scenario.add_argument("--agent-conversation-save", action="store_true",
@@ -2663,10 +2789,16 @@ def main():
         starter = agent_fixture.LUA_STARTER
     elif args.agent_visual_starter:
         starter = agent_fixture.VISUAL_STARTER
-    attachment_scenario = args.agent_fault or args.agent_imported_asset or args.agent_material
+    attachment_scenario = (args.agent_fault or args.agent_imported_asset or args.agent_material
+                           or args.agent_prefab_asset)
     agent_scenario = (args.agent_dock or args.agent_build or attachment_scenario or args.agent_prefab
                       or args.agent_lua_review or starter is not None)
-    if args.visual_script_write or args.visual_script_review or args.scene_open or agent_scenario:
+    if args.agent_prefab_asset:
+        sample = ROOT / "examples" / "content" / "nested-prefabs"
+        fixture = out / "Nested Prefabs"
+        scene = fixture / "market.scene.json"
+        names = ()
+    elif args.visual_script_write or args.visual_script_review or args.scene_open or agent_scenario:
         sample = ROOT / "examples" / "content" / "button-counter"
         fixture = out / "Button Counter"
         scene = fixture / "counter.scene.json"
@@ -2702,6 +2834,8 @@ def main():
         imports = seed_imported_attachment(fixture)
     if args.agent_material:
         materials = seed_agent_materials(fixture)
+    if args.agent_prefab_asset:
+        prefab_asset = seed_agent_prefab_asset(fixture)
     if args.agent_prefab:
         prefab = seed_agent_prefab(fixture)
     if args.agent_lua_review:
@@ -2744,6 +2878,10 @@ def main():
                 exercise_agent_imported_asset(editor, provider_directory, fixture, imports)
             elif args.agent_material:
                 material_evidence = exercise_agent_material(editor, provider_directory, fixture, materials)
+            elif args.agent_prefab_asset:
+                prefab_asset_evidence = exercise_agent_prefab_asset(
+                    editor, provider_directory, fixture, prefab_asset,
+                )
             elif args.agent_prefab:
                 exercise_agent_prefab(editor, clients[0], provider_directory, prefab)
             elif args.agent_lua_review:
@@ -2766,7 +2904,8 @@ def main():
             seeded[fixture / agent_fixture.FAULT_SOURCE] = repaired
         for path, content in seeded.items():
             assert path.read_bytes() == content, path
-        if starter is not None or args.agent_imported_asset or args.agent_material or args.agent_prefab:
+        asset_attachment = args.agent_imported_asset or args.agent_material or args.agent_prefab_asset
+        if starter is not None or asset_attachment or args.agent_prefab:
             added = set()
             for path in fixture.rglob("*"):
                 if (path.is_file() and path not in seeded and not path.name.endswith(".rot-lock")
@@ -2781,7 +2920,7 @@ def main():
             print(f"{starter.kind.title()} starter confirmed exact creation, refused stale/occupied "
                   f"requests, and passed attachment, {play} and native Undo. "
                   "All seeded bytes matched after shutdown.", flush=True)
-        elif args.agent_imported_asset or args.agent_material or args.agent_prefab:
+        elif asset_attachment or args.agent_prefab:
             print("No authored files changed or were created.", flush=True)
         elif args.agent_lua_review:
             print("Repaired Lua and all other seeded files match after editor shutdown.", flush=True)
@@ -2791,6 +2930,11 @@ def main():
         material_evidence["authored_files_unchanged"] = True
         (out / "material-attachment-evidence.json").write_text(
             json.dumps(material_evidence, indent=2) + "\n", encoding="utf-8",
+        )
+    if args.agent_prefab_asset:
+        prefab_asset_evidence["authored_files_unchanged"] = True
+        (out / "prefab-attachment-evidence.json").write_text(
+            json.dumps(prefab_asset_evidence, indent=2) + "\n", encoding="utf-8",
         )
 
 
