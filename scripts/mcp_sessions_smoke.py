@@ -2668,6 +2668,7 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
     name = original_case["name"]
     assert name == "Sliding Gate Travel"
     assert len(original_case["frames"]) == 120 and len(original_case["expectations"]) == 2
+    agent_entry = "Review Play Check Refresh"
     confirm = "Confirm Play Check Refresh"
     dismiss = "Dismiss Play Check Refresh"
     requester = "Rot Yard Refresh Assistant"
@@ -2781,7 +2782,7 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
                     close_connection()
                     show_scene_agent(editor, scene.name)
                     labels = editor.labels()
-                    assert (panel_labels | {confirm, dismiss, retention,
+                    assert (panel_labels | {agent_entry, confirm, dismiss, retention,
                                             f"{requester} asks to refresh {name}."}).isdisjoint(labels), labels
                 connection_panel(editor)
                 review_card(requester)
@@ -2865,10 +2866,28 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
             def launch_count():
                 return len(launches.read_text(encoding="utf-8").splitlines()) if launches.exists() else 0
 
+            def wait_for_agent_entry(operation_id):
+                wait_until(lambda: {confirm, dismiss}.isdisjoint(editor.labels()))
+                editor.wait_for(agent_entry)
+                assert agent_composer(editor) is not None
+                assert panel_labels.isdisjoint(editor.labels())
+                inspect(operation_id, "awaiting_review")
+                assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == external_check
+
+            def open_agent_review(operation_id, *, entry_capture=None):
+                wait_for_agent_entry(operation_id)
+                if entry_capture:
+                    editor.shot(entry_capture)
+                editor.click(agent_entry)
+                review_card("Codex in Agent")
+                editor.wait_for("Close")
+                assert panel_labels.isdisjoint(editor.labels())
+                assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == external_check
+
             def docked_review(previous=None):
                 count = 0 if previous is None else 1
                 prompt = agent_fixture.PLAY_CHECK_REFRESH_PROMPT
-                no_review = panel_labels | {confirm, dismiss}
+                no_review = panel_labels | {agent_entry, confirm, dismiss}
                 prior_offer = agent_request.read_bytes() if agent_request.is_file() else None
                 assert (json.loads(prior_offer)["operation_id"] if prior_offer else None) == previous
                 set_agent_draft(editor, prompt)
@@ -2891,22 +2910,24 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
                 assert offer["review"] == "Agent" and operation_id != previous, offer
                 editor.wait_for(f"{agent_fixture.PLAY_CHECK_REFRESH_REPLY} Request {operation_id}.")
                 assert launch_count() == count + 1 and read_agent_draft(editor) == ""
-                inspect(operation_id, "awaiting_review")
-                review_card("Codex in Agent")
-                assert panel_labels.isdisjoint(editor.labels())
-                assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == external_check
                 return offer
 
             agent_dismissed_offer = docked_review()
-            editor.shot("play-check-refresh-agent-proposed")
-            press_review_key(dismiss)
             agent_dismissed_id = agent_dismissed_offer["operation_id"]
+            open_agent_review(agent_dismissed_id, entry_capture="play-check-refresh-agent-entry")
+            editor.shot("play-check-refresh-agent-proposed")
+            editor.click("Close")
+            open_agent_review(agent_dismissed_id)
+            editor.key("Escape")
+            open_agent_review(agent_dismissed_id)
+            press_review_key(dismiss)
             agent_dismissed = inspect(agent_dismissed_id, "dismissed")
-            wait_until(lambda: {confirm, dismiss}.isdisjoint(editor.labels()))
+            wait_until(lambda: {agent_entry, confirm, dismiss}.isdisjoint(editor.labels()))
             assert scene.read_bytes() == saved_scene and sidecar.read_bytes() == external_check
             editor.shot("play-check-refresh-agent-dismissed")
 
             agent_confirmed_offer = docked_review(agent_dismissed_id)
+            open_agent_review(agent_confirmed_offer["operation_id"])
             editor.shot("play-check-refresh-agent-before-confirm")
             agent_refreshed, agent_replay, refreshed_check = confirm_and_replay(
                 agent_confirmed_offer["operation_id"], external_check, "play-check-refresh-agent",
@@ -2928,6 +2949,7 @@ def exercise_play_check_refresh(editor_binary, adapter_binary, out, isolated_dis
         "stale": stale, "dismissed": dismissed, "disconnected": disconnected,
         "refreshed": refreshed, "replay": replay,
         "agent": {"dismissed_offer": agent_dismissed_offer, "dismissed": agent_dismissed,
+                  "reopened_after_close_and_escape": True,
                   "confirmed_offer": agent_confirmed_offer, "refreshed": agent_refreshed,
                   "replay": agent_replay},
     }, indent=2) + "\n", encoding="utf-8")
