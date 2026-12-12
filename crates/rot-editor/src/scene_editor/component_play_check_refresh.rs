@@ -16,7 +16,7 @@ pub(super) struct RefreshRequest {
     origin: Authority,
     app_label: String,
     from_agent: bool,
-    agent_review: Option<AgentReview>,
+    agent_review: AgentReview,
     document_epoch: u64,
     scene_revision: u64,
     asset_identity: Option<AssetStateIdentity>,
@@ -28,9 +28,10 @@ enum ReviewCard {
     AgentDialog { focus_close: bool },
 }
 
-struct AgentReview {
-    opener: egui::Id,
-    focus_close: bool,
+enum AgentReview {
+    Closed,
+    Open { focus_close: bool },
+    ReturnFocus,
 }
 
 impl RefreshRequest {
@@ -152,7 +153,7 @@ impl ComponentWorkspace {
                     origin,
                     app_label,
                     from_agent,
-                    agent_review: None,
+                    agent_review: AgentReview::Closed,
                     document_epoch: self.document_epoch,
                     scene_revision: self.session.revision(),
                     asset_identity: self.assets.as_ref().map(AssetStore::state_identity),
@@ -239,14 +240,15 @@ impl ComponentWorkspace {
         let label = Text::ReviewPlayCheckRefresh.plain();
         let entry = crate::ui_kit::button(ui, label);
         crate::editor_theme::paint_focus_ring(ui, &entry);
+        let Some(request) = &mut self.play_check_refresh else {
+            return;
+        };
         if entry.clicked() {
-            if let Some(request) = &mut self.play_check_refresh {
-                request.agent_review = Some(AgentReview {
-                    opener: entry.id,
-                    focus_close: true,
-                });
-                ui.ctx().request_repaint();
-            }
+            request.agent_review = AgentReview::Open { focus_close: true };
+            ui.ctx().request_repaint();
+        } else if entry.enabled() && matches!(request.agent_review, AgentReview::ReturnFocus) {
+            entry.request_focus();
+            request.agent_review = AgentReview::Closed;
         }
     }
 
@@ -255,14 +257,13 @@ impl ComponentWorkspace {
         ctx: &egui::Context,
         available: bool,
     ) -> bool {
-        let Some((id, mut review)) = self.play_check_refresh.as_mut().and_then(|request| {
-            request
-                .agent_review
-                .take()
-                .map(|review| (request.id, review))
-        }) else {
+        let Some(request) = &self.play_check_refresh else {
             return false;
         };
+        let AgentReview::Open { focus_close } = request.agent_review else {
+            return false;
+        };
+        let id = request.id;
         if !available
             || !self.agent_dock_displayed()
             || !matches!(
@@ -270,6 +271,9 @@ impl ComponentWorkspace {
                 Some(RefreshStatus::Ready { .. })
             )
         {
+            if let Some(request) = &mut self.play_check_refresh {
+                request.agent_review = AgentReview::Closed;
+            }
             return false;
         }
 
@@ -278,18 +282,15 @@ impl ComponentWorkspace {
             .show(ctx, |ui| {
                 ui.set_width((ctx.content_rect().width() - 48.0).clamp(240.0, 520.0));
                 ui.heading(Text::ReviewPlayCheckRefresh.plain());
-                self.show_play_check_refresh_card(
-                    ui,
-                    ReviewCard::AgentDialog {
-                        focus_close: review.focus_close,
-                    },
-                )
+                self.show_play_check_refresh_card(ui, ReviewCard::AgentDialog { focus_close })
             });
-        if modal.inner || modal.should_close() {
-            ctx.memory_mut(|memory| memory.request_focus(review.opener));
-        } else if let Some(request) = &mut self.play_check_refresh {
-            review.focus_close = false;
-            request.agent_review = Some(review);
+        if let Some(request) = &mut self.play_check_refresh {
+            request.agent_review = if modal.inner || modal.should_close() {
+                ctx.request_repaint();
+                AgentReview::ReturnFocus
+            } else {
+                AgentReview::Open { focus_close: false }
+            };
         }
         true
     }
