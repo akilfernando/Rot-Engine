@@ -3740,6 +3740,7 @@ mod tests {
                 "project_new_request",
                 "play_check_inspect",
                 "play_check_start",
+                "play_check_refresh_request",
                 "play_check_cancel",
                 "scene_persistence_inspect",
                 "scene_save",

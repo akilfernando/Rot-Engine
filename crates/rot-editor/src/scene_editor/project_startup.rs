@@ -13,7 +13,7 @@ use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 #[cfg(any(target_os = "linux", windows))]
-pub(super) struct ConversationScenePin {
+pub(super) struct SavedSceneReadPin {
     #[cfg(windows)]
     _project: rot_support::platform::PinnedDirectory,
     #[cfg(windows)]
@@ -372,11 +372,11 @@ impl ProjectDirectory {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn verify_conversation_scene(
+    pub(super) fn verify_saved_scene_for_read(
         &self,
         saved: &rot_scene::component_scene::SavedComponentPin,
-    ) -> Result<ConversationScenePin, String> {
-        let changed = crate::strings::Text::AgentConversationSceneChanged.plain();
+        changed: &str,
+    ) -> Result<SavedSceneReadPin, String> {
         let name = saved.path().file_name().ok_or(changed)?;
         let observed = Observation::rooted(&self.root, Some(&self.identity))?;
         if !same_project_parent(saved.path(), &observed.root, &observed.identity) {
@@ -394,15 +394,15 @@ impl ProjectDirectory {
             return Err(changed.into());
         }
         observed.verify_root()?;
-        Ok(ConversationScenePin {})
+        Ok(SavedSceneReadPin {})
     }
 
     #[cfg(windows)]
-    pub(super) fn verify_conversation_scene(
+    pub(super) fn verify_saved_scene_for_read(
         &self,
         saved: &rot_scene::component_scene::SavedComponentPin,
-    ) -> Result<ConversationScenePin, String> {
-        let changed = crate::strings::Text::AgentConversationSceneChanged.plain();
+        changed: &str,
+    ) -> Result<SavedSceneReadPin, String> {
         let project = rot_support::platform::PinnedDirectory::open(&self.root).map_err(error)?;
         self.verify()?;
         if !same_project_parent(saved.path(), &self.root, &self.identity) {
@@ -416,7 +416,7 @@ impl ProjectDirectory {
         {
             return Err(changed.into());
         }
-        Ok(ConversationScenePin {
+        Ok(SavedSceneReadPin {
             _project: project,
             _scene: file,
         })
@@ -2580,10 +2580,13 @@ fn conversation_save_refuses_replaced_scene_bytes_without_creating_a_lock() {
     let session = ComponentSession::open(&path).unwrap();
     let saved = session.saved_pin().unwrap();
     let project = ProjectDirectory::capture(dir.path()).unwrap();
+    let changed = crate::strings::Text::AgentConversationSceneChanged.plain();
     let lock = dir.path().join(".a.scene.json.rot-lock");
     fs::remove_file(&lock).unwrap();
     {
-        let _pin = project.verify_conversation_scene(&saved).unwrap();
+        let _pin = project
+            .verify_saved_scene_for_read(&saved, changed)
+            .unwrap();
         #[cfg(windows)]
         {
             assert!(fs::OpenOptions::new().write(true).open(&path).is_err());
@@ -2602,8 +2605,11 @@ fn conversation_save_refuses_replaced_scene_bytes_without_creating_a_lock() {
     fs::write(&replacement, bytes).unwrap();
     fs::rename(replacement, path).unwrap();
     assert_eq!(
-        project.verify_conversation_scene(&saved).err().as_deref(),
-        Some(crate::strings::Text::AgentConversationSceneChanged.plain())
+        project
+            .verify_saved_scene_for_read(&saved, changed)
+            .err()
+            .as_deref(),
+        Some(changed)
     );
     assert!(!lock.exists());
 }

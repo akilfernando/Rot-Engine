@@ -219,6 +219,7 @@ impl Host {
         if let Some(component) = &mut self.editor.component {
             component.clear_script_review_from_app(&app);
             component.clear_build_request(Some(&app));
+            component.clear_play_check_refresh_request(Some(&app));
             component.clear_scene_requests(Some(&app));
             component.clear_handoff(Some(&app));
             if component.agent_panel.active_app() == Some(app.as_str()) {

@@ -273,6 +273,7 @@ impl Host {
         if let Some(component) = &mut self.editor.component {
             component.clear_script_review_from_app(name);
             component.clear_build_request(Some(name));
+            component.clear_play_check_refresh_request(Some(name));
             component.clear_scene_requests(Some(name));
             component.clear_handoff(Some(name));
         }
