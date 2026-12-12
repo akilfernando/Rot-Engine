@@ -16,10 +16,16 @@ pub(super) struct RefreshRequest {
     origin: Authority,
     app_label: String,
     from_agent: bool,
+    agent_review_open: bool,
     document_epoch: u64,
     scene_revision: u64,
     asset_identity: Option<AssetStateIdentity>,
     next_origin_check: Instant,
+}
+
+enum ReviewCard {
+    Connection,
+    AgentDialog { focus_close: bool },
 }
 
 impl RefreshRequest {
@@ -141,6 +147,7 @@ impl ComponentWorkspace {
                     origin,
                     app_label,
                     from_agent,
+                    agent_review_open: false,
                     document_epoch: self.document_epoch,
                     scene_revision: self.session.revision(),
                     asset_identity: self.assets.as_ref().map(AssetStore::state_identity),
@@ -199,21 +206,62 @@ impl ComponentWorkspace {
     }
 
     pub(in crate::scene_editor) fn show_play_check_refresh_request(&mut self, ui: &mut egui::Ui) {
-        self.show_play_check_refresh_request_on(ui, false);
+        self.show_play_check_refresh_card(ui, ReviewCard::Connection);
     }
 
     pub(super) fn show_agent_play_check_refresh_request(&mut self, ui: &mut egui::Ui) {
-        self.show_play_check_refresh_request_on(ui, true);
-    }
-
-    fn show_play_check_refresh_request_on(&mut self, ui: &mut egui::Ui, in_agent: bool) {
         let Some(request) = self.play_check_refresh.as_ref().filter(|request| {
-            !in_agent
-                || request.from_agent
-                    && request.document_epoch == self.document_epoch
-                    && self.ai_listening_allowed()
+            request.from_agent
+                && request.document_epoch == self.document_epoch
+                && self.ai_listening_allowed()
         }) else {
             return;
+        };
+        let id = request.id;
+        match self.play_check_refresh_status(id) {
+            Some(RefreshStatus::Preparing) => {
+                ui.label(Text::PreparingPlayCheckRefresh.plain());
+                return;
+            }
+            Some(RefreshStatus::Publishing) => {
+                ui.label(Text::SavingPlayCheckRefresh.plain());
+                return;
+            }
+            Some(RefreshStatus::Ready { .. }) => {}
+            None => return,
+        }
+
+        let label = Text::ReviewPlayCheckRefresh.plain();
+        let entry = crate::ui_kit::button(ui, label);
+        crate::editor_theme::paint_focus_ring(ui, &entry);
+        let mut open = ui.is_enabled() && (entry.clicked() || request.agent_review_open);
+        if open {
+            let ctx = ui.ctx();
+            let modal = egui::Modal::new(egui::Id::unique(("agent_play_check_refresh", id)))
+                .frame(crate::editor_theme::dialog_frame(ctx))
+                .show(ctx, |ui| {
+                    ui.set_width((ctx.content_rect().width() - 48.0).clamp(240.0, 520.0));
+                    ui.heading(label);
+                    self.show_play_check_refresh_card(
+                        ui,
+                        ReviewCard::AgentDialog {
+                            focus_close: entry.clicked(),
+                        },
+                    )
+                });
+            open = !(modal.inner || modal.should_close());
+            if !open {
+                entry.request_focus();
+            }
+        }
+        if let Some(request) = &mut self.play_check_refresh {
+            request.agent_review_open = open;
+        }
+    }
+
+    fn show_play_check_refresh_card(&mut self, ui: &mut egui::Ui, card: ReviewCard) -> bool {
+        let Some(request) = &self.play_check_refresh else {
+            return true;
         };
         let can_confirm = match self.play_check_refresh_status(request.id) {
             Some(RefreshStatus::Preparing) => {
@@ -235,10 +283,21 @@ impl ComponentWorkspace {
                 ui.label(Text::PlayCheckRefreshKeepsExpectations.plain());
                 true
             }
-            Some(RefreshStatus::Publishing) | None => return,
+            Some(RefreshStatus::Publishing) | None => return true,
         };
-        let (confirm, dismiss) = ui
+        let (confirm, dismiss, close) = ui
             .horizontal_wrapped(|ui| {
+                let close = match card {
+                    ReviewCard::AgentDialog { focus_close } => {
+                        let close = ui.button(Text::PlayChecksClose.plain());
+                        if focus_close {
+                            close.request_focus();
+                        }
+                        crate::editor_theme::paint_focus_ring(ui, &close);
+                        close.clicked()
+                    }
+                    ReviewCard::Connection => false,
+                };
                 let confirm = ui.add_enabled(
                     can_confirm,
                     egui::Button::new(Text::ConfirmPlayCheckRefresh.plain()),
@@ -246,7 +305,7 @@ impl ComponentWorkspace {
                 let dismiss = ui.button(Text::DismissPlayCheckRefresh.plain());
                 crate::editor_theme::paint_focus_ring(ui, &confirm);
                 crate::editor_theme::paint_focus_ring(ui, &dismiss);
-                (confirm.clicked(), dismiss.clicked())
+                (confirm.clicked(), dismiss.clicked(), close)
             })
             .inner;
         if dismiss {
@@ -258,7 +317,7 @@ impl ComponentWorkspace {
             }
         } else if confirm {
             let Some(request) = self.play_check_refresh.take() else {
-                return;
+                return true;
             };
             let result = match request.invalid_reason(self, false) {
                 Some(reason) => Err(reason.to_string()),
@@ -275,5 +334,6 @@ impl ComponentWorkspace {
                 }
             }
         }
+        confirm || dismiss || close
     }
 }
