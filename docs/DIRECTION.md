@@ -493,6 +493,17 @@ stayed in Agent. Both hosted checks passed.
 [Docked turn feedback](https://github.com/akilfernando/Rot-Engine/pull/213) ·
 [Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48941975368/artifacts/16603829134)
 
+In the hosted Windows editor, Spin stayed selected while Open was
+attached, removed and attached again in Agent. After Allow Once, the
+stock adapter read Open by exact clip ID and returned its source,
+digest, two keys and the opened event at one second. A source edit
+kept the draft and blocked a second provider launch. The authored
+files matched after shutdown. Windows used SwiftShader and a
+private provider fixture. Signed-in Linux Codex read the attached
+clip in one MCP call after Allow Once. Both hosted checks passed.
+[Windows Animation Clip attachment](https://github.com/akilfernando/Rot-Engine/pull/214) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48947235063/artifacts/16607228543)
+
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
 the existing rooms and their shared assets, and Landing inherited the
