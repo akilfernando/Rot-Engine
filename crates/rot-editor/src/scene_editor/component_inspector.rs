@@ -750,7 +750,7 @@ pub(super) fn components(
         }
         let generation = card_generations.get(index).copied();
         let card_scope = component_field::draft_component(ui, generation, &heading);
-        let fields = |ui: &mut egui::Ui| match &mut component.kind {
+        let mut fields = |ui: &mut egui::Ui| match &mut component.kind {
             Component::Foliage(foliage) => {
                 mesh_reveal = mesh_fields(
                     ui,
@@ -1539,8 +1539,15 @@ pub(super) fn components(
                 skin_fields(ui, joints, scene_objects);
             }
         };
-        // An edit to one card must never reach the next card at the same position.
-        let (_, title, _) = header.body_unindented(|ui| ui.push_id((id, generation), fields));
+        let (_, title, _) = header.body_unindented(|ui| {
+            ui.push_id(id, |ui| {
+                // Keep persistent state such as an expanded curve on the card.
+                // Give positional controls a fresh range of IDs when a new
+                // component occupies the same rows, even with the same ID.
+                ui.skip_ahead_auto_ids(id.with(generation).value() as usize);
+                fields(ui)
+            })
+        });
         drop(card_scope);
         card.end(ui);
         if title.inner.clicked() {
