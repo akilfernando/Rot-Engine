@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import platform
 import shutil
@@ -41,6 +42,7 @@ class EditorPackageTests(unittest.TestCase):
             package_app.put(self.root, path, (checkout / path).read_bytes())
         for path in package_editor.DOCUMENTS.values():
             package_app.put(self.root, path, b"fixture\n")
+        package_app.put(self.root, "Cargo.toml", b'[workspace.package]\nversion = "1.0.0"\n')
         sources = "packaging/license-sources.json"
         package_app.put(self.root, sources, b'{"texts": []}')
 
@@ -143,6 +145,16 @@ class EditorPackageTests(unittest.TestCase):
                 path.unlink()
                 saved.rename(path)
 
+    def test_linux_release_parent_is_not_a_private_build_path(self):
+        binary = self.release / "rot-mcp"
+        with binary.open("ab") as stream:
+            stream.write(b"\0/tmp/temporary-file\0" + os.fsencode(self.release.parent / "temporary-file"))
+        # The caller may keep TMPDIR inside their home. Isolate this
+        # regression from the separate check that forbids home paths.
+        with patch.object(Path, "home", return_value=self.base / "isolated-home"):
+            manifest = self.package()
+        self.assertIn("rot-mcp", manifest["elf"])
+
     def test_collision_preserves_existing_archive_and_dangling_symlink(self):
         self.output.write_bytes(b"previous archive")
         with self.assertRaisesRegex(ValueError, "overwrite"):
@@ -173,6 +185,7 @@ class EditorPackageTests(unittest.TestCase):
             (binary.replace(loader, other_loader), True, "interpreter"),
             (unknown_lib, True, "shared libraries"),
             (binary + str(self.root).encode(), True, "build paths"),
+            (binary + b"egui_inspection plugin attached", True, "inspection support"),
             (player, True, "Rot program"),
             (self.elf, True, "Rot program"),
         )

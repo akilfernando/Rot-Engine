@@ -23,6 +23,13 @@ To install from source instead, follow these steps.
 
 ## Open a project on Windows
 
+If you have a private Windows x64 ZIP, compare its SHA-256 with the one
+supplied for your trial. Use **Extract All** to unpack it into a new,
+writable folder. Open `rot-engine` and double-click `rot-editor.exe`.
+Keep all three programs together. You need a Vulkan driver. You can edit
+and build offline without Rust or an AI app.
+[Try Button Counter and move your game](../../packaging/EDITOR-WINDOWS-README.txt).
+
 From a source checkout with the repository's Rust toolchain and a Vulkan driver,
 run `cargo run --release --locked -p rot-editor`. In **Projects**, choose
 **Open Project…**, then **Browse…** or enter the project folder path. To try
