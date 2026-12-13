@@ -5,9 +5,9 @@
 
 use super::ComponentWorkspace;
 use crate::scene_editor::component_field;
-use crate::ui_kit::tokens::{SPACE_S, SPACE_XS, TEXT_DIALOG_TITLE, TEXT_TITLE};
+use crate::ui_kit::tokens::{SPACE_S, SPACE_XS, TEXT_TITLE};
 use crate::workspace::{Action, Workspace};
-use crate::{editor_theme, strings::Text, ui_kit};
+use crate::{strings::Text, ui_kit};
 use eframe::egui;
 use rot_assets::visual_script::{
     component_property, properties_of, property_components, Arg, Calc, CalcOp, Condition, Expr,
@@ -17,6 +17,9 @@ use rot_assets::visual_script::{
 };
 use rot_scene::game_variables::{GameVariable, GameVariableType};
 use std::collections::VecDeque;
+
+#[path = "component_visual_script/dialog.rs"]
+mod dialog;
 
 const MAX_DRAFT_UNDO: usize = 128;
 // Use the canonical JSON sizes already available when a draft changes.
@@ -105,6 +108,7 @@ pub(super) struct Editor {
     /// Asking whether to save changes before closing.
     confirm: bool,
     opened: bool,
+    body_focus: Option<egui::Id>,
     save_error: Option<String>,
     /// The open scene's Input actions, for the Input Action menus.
     pub(super) inputs: InputNames,
@@ -189,6 +193,7 @@ impl Editor {
             history: Default::default(),
             confirm: false,
             opened: false,
+            body_focus: None,
             save_error: None,
             inputs: InputNames::default(),
             games: Vec::new(),
@@ -251,164 +256,6 @@ impl Editor {
             self.checked = Some((json, error));
         }
         self.checked.clone()
-    }
-
-    pub(super) fn show(&mut self, ctx: &egui::Context) -> Option<Outcome> {
-        #[derive(Clone, Copy, PartialEq)]
-        enum Choice {
-            Save,
-            Cancel,
-            Discard,
-            OpenInCodeEditor,
-            Reload,
-        }
-        let checked = self.check();
-        let can_save = checked.as_ref().is_some_and(|(_, error)| error.is_none());
-        // Enter saves when no control has focus: a focused field takes Enter
-        // to commit its text, and a focused button to press itself.
-        let enter = self.opened
-            && !egui::Popup::is_any_open(ctx)
-            && ctx.memory(|memory| memory.focused().is_none())
-            && ctx.input(|input| input.modifiers.is_none() && input.key_pressed(egui::Key::Enter));
-        let first_frame = !std::mem::replace(&mut self.opened, true);
-        let confirm = self.confirm;
-        let mut chosen = None;
-        let response = egui::Modal::new(egui::Id::unique("visual_script_editor"))
-            .frame(editor_theme::dialog_frame(ctx))
-            .show(ctx, |ui| {
-                if self.saving {
-                    ui.disable();
-                }
-                let screen = ctx.content_rect();
-                ui.set_width((screen.width() - 80.0).clamp(300.0, 720.0));
-                ui.label(egui::RichText::new(&self.file).font(ui_kit::semibold(TEXT_DIALOG_TITLE)));
-                ui.add_space(SPACE_XS);
-                match &mut self.draft {
-                    Ok(draft) => {
-                        ui.add_enabled_ui(!confirm, |ui| {
-                            ui_kit::visible_scrollbar(
-                                ui,
-                                egui::ScrollArea::vertical()
-                                    .max_height((screen.height() - 150.0).max(120.0))
-                                    .auto_shrink([false, true]),
-                                |ui| {
-                                    script_ui(
-                                        ui,
-                                        draft,
-                                        first_frame,
-                                        &self.inputs,
-                                        &self.games,
-                                        &self.owners,
-                                    )
-                                },
-                            );
-                        });
-                    }
-                    Err(error) => {
-                        ui_kit::status_error(
-                            ui,
-                            &Text::VisualScriptCannotOpen
-                                .plain()
-                                .replace("{file}", &self.file),
-                        );
-                        ui.add(egui::Label::new(error.as_str()).wrap());
-                    }
-                }
-                ui.add_space(SPACE_S);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if self.draft.is_ok() {
-                        let save = ui
-                            .add_enabled_ui(can_save, |ui| {
-                                editor_theme::primary_button(ui, Text::LabelSave.plain())
-                            })
-                            .inner;
-                        #[cfg(test)]
-                        remember(ui, "save", save.id);
-                        if save.clicked() {
-                            chosen = Some(Choice::Save);
-                        }
-                    } else if editor_theme::primary_button(ui, Text::AssetOpenCodeEditor.plain())
-                        .clicked()
-                    {
-                        chosen = Some(Choice::OpenInCodeEditor);
-                    }
-                    if self.save_error.is_some() && !confirm {
-                        let reload = ui_kit::button(ui, Text::VisualScriptReload.plain());
-                        #[cfg(test)]
-                        remember(ui, "reload", reload.id);
-                        if reload.clicked() {
-                            chosen = Some(Choice::Reload);
-                        }
-                    }
-                    let cancel = ui_kit::button(ui, Text::ComponentCancel.plain());
-                    #[cfg(test)]
-                    remember(ui, "cancel", cancel.id);
-                    if cancel.clicked() {
-                        chosen = Some(Choice::Cancel);
-                    }
-                    if confirm {
-                        // Save changes to the file? Save, Cancel or Discard.
-                        let discard = ui_kit::button(ui, Text::VisualScriptDiscard.plain());
-                        #[cfg(test)]
-                        remember(ui, "discard", discard.id);
-                        if discard.clicked() {
-                            chosen = Some(Choice::Discard);
-                        }
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(
-                                    Text::VisualScriptSaveChanges
-                                        .plain()
-                                        .replace("{file}", &self.file),
-                                )
-                                .font(ui_kit::semibold(TEXT_TITLE)),
-                            )
-                            .truncate(),
-                        );
-                        return;
-                    }
-                    let message = self
-                        .save_error
-                        .clone()
-                        .or_else(|| checked.as_ref().and_then(|(_, error)| error.clone()));
-                    if let Some(message) = message {
-                        ui_kit::status_error(ui, &message).on_hover_text(&message);
-                    }
-                });
-            });
-        if self.saving {
-            return None;
-        }
-        let escape = response.is_top_modal
-            && !response.any_popup_open
-            && !egui::Popup::is_any_open(ctx)
-            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        if escape {
-            chosen = Some(Choice::Cancel);
-        } else if enter && chosen.is_none() {
-            chosen = Some(Choice::Save);
-        }
-        let outcome = match chosen? {
-            // In the question, Cancel goes back to the lists.
-            Choice::Cancel if confirm => {
-                self.confirm = false;
-                return None;
-            }
-            Choice::Cancel => return self.request_close(),
-            Choice::Discard => Outcome::Close,
-            Choice::Reload => Outcome::Reload,
-            Choice::OpenInCodeEditor => Outcome::OpenInCodeEditor,
-            Choice::Save => {
-                let (json, error) = checked?;
-                if error.is_some() {
-                    return None;
-                }
-                Outcome::Save(json)
-            }
-        };
-        self.confirm = false;
-        self.save_error = None;
-        Some(outcome)
     }
 }
 
@@ -732,6 +579,7 @@ struct Cx<'a> {
     functions: &'a [Signature],
     /// The inputs of the function being drawn; `None` in an event.
     function_inputs: Option<&'a [FunctionInput]>,
+    form_right: f32,
 }
 
 /// A function's name and inputs, as Run Function sees them this frame.
@@ -810,6 +658,12 @@ const GAME_TYPES: &[VariableType] = &[
     VariableType::Text,
 ];
 
+fn expression_combo_width(ui: &egui::Ui) -> f32 {
+    (ui.available_width() - ui_kit::tokens::MIN_HIT - SPACE_XS)
+        .max(80.0)
+        .min(ui.spacing().combo_width)
+}
+
 /// The project's Game Variables of the given types, by name.
 fn game_combo(
     ui: &mut egui::Ui,
@@ -826,7 +680,7 @@ fn game_combo(
     };
     let mut chosen = name.clone();
     let response = egui::ComboBox::from_id_salt("game")
-        .width((ui.available_width() - ui_kit::tokens::MIN_HIT - SPACE_XS).max(80.0))
+        .width(expression_combo_width(ui))
         .selected_text(selected)
         .show_ui(ui, |ui| {
             if games.is_empty() {
@@ -852,6 +706,15 @@ fn game_combo(
     }
 }
 
+// A wide expression can extend the scrollable content. Give each following
+// row its usual width so that expression doesn't also stretch unrelated fields.
+fn form_column<R>(ui: &mut egui::Ui, right: f32, contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let mut column = ui.available_rect_before_wrap();
+    column.max.x = right.max(column.min.x);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(column), contents)
+        .inner
+}
+
 fn script_ui(
     ui: &mut egui::Ui,
     draft: &mut VisualScript,
@@ -860,6 +723,7 @@ fn script_ui(
     games: &[GameVariable],
     owners: &[Owner],
 ) {
+    let form_right = ui.max_rect().right();
     let VisualScript {
         variables,
         functions,
@@ -885,13 +749,18 @@ fn script_ui(
         component: None,
         functions: &signatures,
         function_inputs: None,
+        form_right,
     };
     let mut edits = Vec::new();
-    ui_kit::section(ui, Text::VisualScriptFunctions.plain(), true, |ui| {
-        functions_ui(ui, functions, &cx, &mut edits)
+    form_column(ui, form_right, |ui| {
+        ui_kit::section(ui, Text::VisualScriptFunctions.plain(), true, |ui| {
+            functions_ui(ui, functions, &cx, &mut edits)
+        });
     });
-    ui_kit::section(ui, Text::VisualScriptEvents.plain(), true, |ui| {
-        events_ui(ui, events, &cx)
+    form_column(ui, form_right, |ui| {
+        ui_kit::section(ui, Text::VisualScriptEvents.plain(), true, |ui| {
+            events_ui(ui, events, &cx)
+        });
     });
     for edit in edits {
         apply_signature_edit(draft, &edit);
@@ -921,63 +790,68 @@ fn functions_ui(
         let path = format!("functions[{index}]");
         let id = ui.make_persistent_id(&path);
         let title = function_title(function, index);
-        let header =
-            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
-                .show_header(ui, |ui| {
-                    ui.label(egui::RichText::new(&title).font(ui_kit::semibold(TEXT_TITLE)));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if let Some(action) = row_menu(
-                            ui,
-                            Text::VisualScriptFunctionOptions,
-                            index > 0,
-                            index + 1 < count,
-                        ) {
-                            change = Some((index, action));
-                        }
-                    });
+        form_column(ui, cx.form_right, |ui| {
+            let header = egui::collapsing_header::CollapsingState::load_with_default_open(
+                ui.ctx(),
+                id,
+                true,
+            )
+            .show_header(ui, |ui| {
+                ui.label(egui::RichText::new(&title).font(ui_kit::semibold(TEXT_TITLE)));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(action) = row_menu(
+                        ui,
+                        Text::VisualScriptFunctionOptions,
+                        index > 0,
+                        index + 1 < count,
+                    ) {
+                        change = Some((index, action));
+                    }
                 });
-        let (toggle, _, _) = header.body(|ui| {
-            let Function {
-                name,
-                inputs,
-                actions,
-            } = function;
-            ui_kit::property_row_with_label(ui, Text::VisualScriptName.plain(), |ui, label| {
-                let before = name.clone();
-                let width = ui.available_width();
-                let field = component_field::text_with_id(ui, id.with("name"), name, |edit| {
-                    edit.desired_width(width).char_limit(64)
-                })
-                .labelled_by(label);
-                #[cfg(test)]
-                remember(ui, &format!("{path}.name"), field.id);
-                let _ = field;
-                if *name != before {
-                    edits.push(SignatureEdit::Renamed {
-                        from: before,
-                        to: name.clone(),
-                    });
-                }
             });
-            inputs_ui(ui, &path, name, inputs, edits);
-            ui.label(
-                egui::RichText::new(Text::VisualScriptActions.plain())
-                    .color(ui_kit::colors(ui).secondary),
-            );
-            let here = Cx {
-                function_inputs: Some(inputs),
-                ..*cx
-            };
-            actions_ui(
-                ui,
-                &format!("{path}.actions"),
-                actions,
-                &here,
-                ActionScope::default(),
-            );
-        });
-        toggle.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::DisclosureTriangle, toggle.enabled(), &title)
+            let (toggle, _, _) = header.body(|ui| {
+                let Function {
+                    name,
+                    inputs,
+                    actions,
+                } = function;
+                ui_kit::property_row_with_label(ui, Text::VisualScriptName.plain(), |ui, label| {
+                    let before = name.clone();
+                    let width = ui.available_width();
+                    let field = component_field::text_with_id(ui, id.with("name"), name, |edit| {
+                        edit.desired_width(width).char_limit(64)
+                    })
+                    .labelled_by(label);
+                    #[cfg(test)]
+                    remember(ui, &format!("{path}.name"), field.id);
+                    let _ = field;
+                    if *name != before {
+                        edits.push(SignatureEdit::Renamed {
+                            from: before,
+                            to: name.clone(),
+                        });
+                    }
+                });
+                inputs_ui(ui, &path, name, inputs, edits);
+                ui.label(
+                    egui::RichText::new(Text::VisualScriptActions.plain())
+                        .color(ui_kit::colors(ui).secondary),
+                );
+                let here = Cx {
+                    function_inputs: Some(inputs),
+                    ..*cx
+                };
+                actions_ui(
+                    ui,
+                    &format!("{path}.actions"),
+                    actions,
+                    &here,
+                    ActionScope::default(),
+                );
+            });
+            toggle.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::DisclosureTriangle, toggle.enabled(), &title)
+            });
         });
     }
     apply(functions, change);
@@ -1430,41 +1304,46 @@ fn events_ui(ui: &mut egui::Ui, events: &mut Vec<Node>, cx: &Cx) {
         let path = format!("events[{index}]");
         let id = ui.make_persistent_id(&path);
         let title = event_title(event);
-        let header =
-            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
-                .show_header(ui, |ui| {
-                    ui.label(egui::RichText::new(&title).font(ui_kit::semibold(TEXT_TITLE)))
-                        .on_hover_text(about(event.spec.about));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if let Some(action) = row_menu(
-                            ui,
-                            Text::VisualScriptEventOptions,
-                            index > 0,
-                            index + 1 < count,
-                        ) {
-                            change = Some((index, action));
-                        }
-                    });
+        form_column(ui, cx.form_right, |ui| {
+            let header = egui::collapsing_header::CollapsingState::load_with_default_open(
+                ui.ctx(),
+                id,
+                true,
+            )
+            .show_header(ui, |ui| {
+                ui.label(egui::RichText::new(&title).font(ui_kit::semibold(TEXT_TITLE)))
+                    .on_hover_text(about(event.spec.about));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(action) = row_menu(
+                        ui,
+                        Text::VisualScriptEventOptions,
+                        index > 0,
+                        index + 1 < count,
+                    ) {
+                        change = Some((index, action));
+                    }
                 });
-        let (toggle, _, _) = header.body(|ui| {
-            let other = matches!(
-                event.spec.name,
-                "trigger_enter" | "trigger_exit" | "collision_enter"
-            );
-            fields_ui(
-                ui,
-                &path,
-                event,
-                cx,
-                ActionScope {
-                    other,
-                    ..Default::default()
-                },
-            );
-        });
-        // The open/close arrow is named by its event.
-        toggle.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::DisclosureTriangle, toggle.enabled(), &title)
+            });
+            let (toggle, _, _) = header.body(|ui| {
+                let other = matches!(
+                    event.spec.name,
+                    "trigger_enter" | "trigger_exit" | "collision_enter"
+                );
+                fields_ui(
+                    ui,
+                    &path,
+                    event,
+                    cx,
+                    ActionScope {
+                        other,
+                        ..Default::default()
+                    },
+                );
+            });
+            // The open/close arrow is named by its event.
+            toggle.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::DisclosureTriangle, toggle.enabled(), &title)
+            });
         });
     }
     apply(events, change);
@@ -1543,10 +1422,32 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: Act
             }
             _ => None,
         };
-        ui_kit::property_row_with_label(ui, field.label, |ui, label| {
-            ui.push_id(&path, |ui| {
-                if field.kind == FieldKind::Component && own_object {
-                    ui.vertical(|ui| {
+        form_column(ui, cx.form_right, |ui| {
+            ui_kit::property_row_with_label(ui, field.label, |ui, label| {
+                ui.push_id(&path, |ui| {
+                    if field.kind == FieldKind::Component && own_object {
+                        ui.vertical(|ui| {
+                            arg_ui(
+                                ui,
+                                &path,
+                                arg,
+                                field.kind,
+                                field.required,
+                                value_type,
+                                cx,
+                                scope,
+                                label,
+                            );
+                            if let Some(Arg::Name(name)) = arg {
+                                if let Some(warning) = component_warning(name, cx.owners) {
+                                    let shown = ui_kit::status_warning(ui, &warning);
+                                    #[cfg(test)]
+                                    remember(ui, &format!("{path}!"), shown.id);
+                                    let _ = shown;
+                                }
+                            }
+                        });
+                    } else {
                         arg_ui(
                             ui,
                             &path,
@@ -1558,28 +1459,8 @@ fn fields_ui(ui: &mut egui::Ui, path: &str, node: &mut Node, cx: &Cx, scope: Act
                             scope,
                             label,
                         );
-                        if let Some(Arg::Name(name)) = arg {
-                            if let Some(warning) = component_warning(name, cx.owners) {
-                                let shown = ui_kit::status_warning(ui, &warning);
-                                #[cfg(test)]
-                                remember(ui, &format!("{path}!"), shown.id);
-                                let _ = shown;
-                            }
-                        }
-                    });
-                } else {
-                    arg_ui(
-                        ui,
-                        &path,
-                        arg,
-                        field.kind,
-                        field.required,
-                        value_type,
-                        cx,
-                        scope,
-                        label,
-                    );
-                }
+                    }
+                });
             });
         });
     }
@@ -1687,34 +1568,43 @@ fn actions_ui(ui: &mut egui::Ui, path: &str, list: &mut Vec<Node>, cx: &Cx, scop
     let p = ui_kit::colors(ui);
     for (index, action) in list.iter_mut().enumerate() {
         let path = format!("{path}[{index}]");
-        egui::Frame::new()
-            .fill(p.raised)
-            .stroke(egui::Stroke::new(1.0, p.divider))
-            .corner_radius(ui_kit::tokens::RADIUS_CONTROL)
-            .inner_margin(egui::Margin::same(SPACE_XS as i8))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.push_id(&path, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new(action.spec.title)
-                                .font(ui_kit::semibold(TEXT_TITLE)),
-                        )
-                        .on_hover_text(about(action.spec.about));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if let Some(chosen) = row_menu(
-                                ui,
-                                Text::VisualScriptActionOptions,
-                                index > 0,
-                                index + 1 < count,
-                            ) {
-                                change = Some((index, chosen));
-                            }
+        form_column(ui, cx.form_right, |ui| {
+            egui::Frame::new()
+                .fill(p.raised)
+                .stroke(egui::Stroke::new(1.0, p.divider))
+                .corner_radius(ui_kit::tokens::RADIUS_CONTROL)
+                .inner_margin(egui::Margin::same(SPACE_XS as i8))
+                .show(ui, |ui| {
+                    let cx = &Cx {
+                        form_right: ui.max_rect().right(),
+                        ..*cx
+                    };
+                    ui.set_width(ui.available_width());
+                    ui.push_id(&path, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(action.spec.title)
+                                    .font(ui_kit::semibold(TEXT_TITLE)),
+                            )
+                            .on_hover_text(about(action.spec.about));
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if let Some(chosen) = row_menu(
+                                        ui,
+                                        Text::VisualScriptActionOptions,
+                                        index > 0,
+                                        index + 1 < count,
+                                    ) {
+                                        change = Some((index, chosen));
+                                    }
+                                },
+                            );
                         });
+                        fields_ui(ui, &path, action, cx, scope);
                     });
-                    fields_ui(ui, &path, action, cx, scope);
                 });
-            });
+        });
         ui.add_space(SPACE_XS);
     }
     apply(list, change);
@@ -1825,37 +1715,39 @@ fn call_inputs_ui(
             .inputs
             .iter()
             .find(|input| input.name == given.name);
-        ui_kit::property_row_with_label(ui, &given.name, |ui, label| {
-            ui.push_id(&value_path, |ui| match input {
-                Some(input) => {
-                    value_ui(
-                        ui,
-                        &value_path,
-                        &mut given.value,
-                        type_kind(input.ty),
-                        cx,
-                        label,
-                    );
-                }
-                None => {
-                    ui.label(
-                        egui::RichText::new(Text::VisualScriptNotAnInput.plain())
-                            .color(ui_kit::colors(ui).secondary),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui_kit::icon_button(
+        form_column(ui, cx.form_right, |ui| {
+            ui_kit::property_row_with_label(ui, &given.name, |ui, label| {
+                ui.push_id(&value_path, |ui| match input {
+                    Some(input) => {
+                        value_ui(
                             ui,
-                            "×",
-                            Text::VisualScriptRemoveValue.plain(),
-                            None,
-                            false,
-                        )
-                        .clicked()
-                        {
-                            remove = Some(index);
-                        }
-                    });
-                }
+                            &value_path,
+                            &mut given.value,
+                            type_kind(input.ty),
+                            cx,
+                            label,
+                        );
+                    }
+                    None => {
+                        ui.label(
+                            egui::RichText::new(Text::VisualScriptNotAnInput.plain())
+                                .color(ui_kit::colors(ui).secondary),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui_kit::icon_button(
+                                ui,
+                                "×",
+                                Text::VisualScriptRemoveValue.plain(),
+                                None,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                remove = Some(index);
+                            }
+                        });
+                    }
+                });
             });
         });
     }
@@ -2209,7 +2101,7 @@ fn variable_combo(
     };
     let mut chosen = name.clone();
     egui::ComboBox::from_id_salt(salt)
-        .width((ui.available_width() - ui_kit::tokens::MIN_HIT - SPACE_XS).max(80.0))
+        .width(expression_combo_width(ui))
         .selected_text(selected)
         .show_ui(ui, |ui| {
             for variable in variables
@@ -2367,7 +2259,7 @@ fn value_row(
                     };
                     let mut chosen = name.clone();
                     let response = egui::ComboBox::from_id_salt("input")
-                        .width((ui.available_width() - menu_width).max(80.0))
+                        .width(expression_combo_width(ui))
                         .selected_text(selected)
                         .show_ui(ui, |ui| {
                             for input in cx

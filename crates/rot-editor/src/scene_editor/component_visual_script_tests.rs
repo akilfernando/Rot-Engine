@@ -1099,3 +1099,6 @@ fn renaming_a_function_or_an_input_updates_its_uses_in_one_undo_step() {
     assert_eq!(inputs[1].name, "input1");
     assert_eq!(editor.check().unwrap().1, None);
 }
+
+#[path = "component_visual_script_tests/viewport.rs"]
+mod viewport;
