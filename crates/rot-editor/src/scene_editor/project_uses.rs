@@ -11,8 +11,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[path = "project_uses_search.rs"]
+mod search;
+pub(in crate::scene_editor) use search::find_in;
 #[path = "project_uses_instances.rs"]
 mod instances;
+#[path = "project_uses_walk.rs"]
+mod walk;
 use instances::Nesting;
 pub(crate) use instances::{InstanceUse, Instances};
 
@@ -53,8 +58,12 @@ pub(crate) struct ProjectUses {
     /// More files or uses than the bounds allow; the list is partial.
     pub truncated: bool,
     pub files_read: usize,
+    pub open_scene: usize,
     /// For a prefab: its instances in the open scene, read from memory.
     pub open_instances: Vec<InstanceUse>,
+    /// Search hits retain the identity of the scene that was actually read.
+    pub(in crate::scene_editor) scene_pins:
+        std::collections::BTreeMap<String, crate::scene_editor::project_startup::ScenePin>,
 }
 
 /// What to look for: the asset's ID and its project-relative path. A
@@ -139,13 +148,16 @@ pub(crate) fn candidate_files(root: &Path) -> (Vec<(FileKind, PathBuf)>, bool) {
 }
 
 pub(crate) fn count(value: &Value, query: &Query) -> usize {
+    let path = |text: &str| {
+        text == query.source || (text.contains('\\') && text.replace('\\', "/") == query.source)
+    };
     match value {
-        Value::String(text) => usize::from(text == query.id || text == query.source),
+        Value::String(text) => usize::from(text == query.id || path(text)),
         Value::Array(items) => items.iter().map(|item| count(item, query)).sum(),
         // A map keyed by the asset's path (Lua modules) counts too.
         Value::Object(map) => map
             .iter()
-            .map(|(key, value)| usize::from(key == query.source) + count(value, query))
+            .map(|(key, value)| usize::from(path(key)) + count(value, query))
             .sum(),
         _ => 0,
     }
@@ -172,60 +184,18 @@ pub(crate) fn find(root: &Path, query: &Query, cancelled: &dyn Fn() -> bool) -> 
 
 /// [`find`] that, for a prefab, also names its instances in each scene
 /// and prefab file and in the open scene. See [`Instances`].
+#[cfg(test)]
 pub(crate) fn find_with(
     root: &Path,
     query: &Query,
     instances: Option<&Instances>,
     cancelled: &dyn Fn() -> bool,
 ) -> ProjectUses {
-    let (files, mut truncated) = candidate_files(root);
-    let mut result = ProjectUses::default();
-    let mut nesting = instances.map(|instances| Nesting::new(instances, query.id));
-    let mut instance_rows = 0;
-    if let (Some(instances), Some(nesting)) = (instances, nesting.as_mut()) {
-        if let Some(scene) = &instances.open_scene {
-            result.open_instances = nesting.instances(scene, &mut instance_rows, &mut truncated);
-        }
-    }
-    for (kind, path) in files {
-        if cancelled() {
-            truncated = true;
-            break;
-        }
-        let file = relative(root, &path);
-        // The asset's own file does not use itself.
-        if file == query.source {
-            continue;
-        }
-        result.files_read += 1;
-        match read_json(&path) {
-            Ok(value) => {
-                let count = count(&value, query);
-                let instances = match (kind, nesting.as_mut()) {
-                    (FileKind::Scene | FileKind::Prefab, Some(nesting)) => {
-                        nesting.instances(&value, &mut instance_rows, &mut truncated)
-                    }
-                    _ => Vec::new(),
-                };
-                if count > 0 || !instances.is_empty() {
-                    if result.uses.len() >= MAX_ROWS {
-                        truncated = true;
-                        break;
-                    }
-                    result.uses.push(FileUse {
-                        kind,
-                        file,
-                        count,
-                        instances,
-                    });
-                }
-            }
-            Err(reason) => result.unreadable.push((file, reason)),
-        }
-    }
-    result.uses.sort();
-    result.truncated = truncated;
-    result
+    let project = match crate::scene_editor::project_startup::ProjectDirectory::capture(root) {
+        Ok(project) => project,
+        Err(reason) => return ProjectUses::failure(reason),
+    };
+    find_in(&project, None, query, instances, cancelled)
 }
 
 /// The text files that can name an asset by its path: scenes, project
@@ -367,10 +337,193 @@ mod tests {
         fs::write(path, text).unwrap();
     }
 
+    /// Keep the entire format valid. Object names are plain strings, so
+    /// these also catch a scan that accidentally matches substrings.
+    fn document(names: &[&str]) -> String {
+        let mut value: Value = serde_json::from_str(include_str!(
+            "../../../../examples/content/nested-prefabs/Assets/Lantern.prefab"
+        ))
+        .unwrap();
+        let base = &value["scene"]["objects"][0];
+        let objects = names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                let mut row = base.clone();
+                row["name"] = serde_json::json!(name);
+                row["id"] = serde_json::json!(format!("item-{index}"));
+                row
+            })
+            .collect::<Vec<_>>();
+        value["scene"]["objects"] = Value::Array(objects);
+        value.to_string()
+    }
+
+    #[test]
+    fn project_uses_rejects_unchecked_settings_and_marks_missing_declarations() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let settings = ".rot-project.json";
+        write(
+            root,
+            "settings.backup",
+            r#"{"startup_scene":{"file":"Custom.room","scene_id":"start"}}"#,
+        );
+        fs::hard_link(root.join("settings.backup"), root.join(settings)).unwrap();
+        write(root, "Custom.room", &document(&["wall"]));
+        let query = Query {
+            id: "wall",
+            source: "Assets/wall.png",
+        };
+        let checked = find(root, &query, &|| false);
+        assert!(checked.uses.is_empty(), "{checked:?}");
+        assert!(
+            checked.unreadable.iter().any(|(file, _)| file == settings),
+            "{checked:?}"
+        );
+        fs::remove_file(root.join(settings)).unwrap();
+        write(
+            root,
+            settings,
+            r#"{"startup_scene":{"file":"Missing.room","scene_id":"start"}}"#,
+        );
+        let missing = find(root, &query, &|| false);
+        assert!(
+            missing
+                .unreadable
+                .iter()
+                .any(|(file, _)| file == "Missing.room"),
+            "{missing:?}"
+        );
+        fs::File::create(root.join(settings))
+            .unwrap()
+            .set_len(rot_app::creation::MAX_DESCRIPTOR_BYTES as u64 + 1)
+            .unwrap();
+        let large = find(root, &query, &|| false);
+        assert!(
+            large
+                .unreadable
+                .iter()
+                .any(|(file, why)| file == settings && why.contains("too large")),
+            "{large:?}"
+        );
+        assert_eq!(large.files_read, 0);
+        write(root, settings, r#"{"startup_scene":"wall"}"#);
+        let broken = find(root, &query, &|| false);
+        assert!(broken.uses.is_empty() && !broken.unreadable.is_empty());
+    }
+
+    #[test]
+    fn project_uses_searches_declared_scenes_and_excludes_the_active_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(
+            root,
+            ".rot-project.json",
+            r#"{
+            "startup_scene":{"file":"Start.room","scene_id":"start"},
+            "startup_transition":{"action_id":"door","target_scene":{"file":"Next.room","scene_id":"next"}}
+        }"#,
+        );
+        write(root, "Start.room", &document(&["wall"]));
+        write(root, "Next.room", &document(&[r"Assets\wall.png"]));
+        write(root, "scene.json", &document(&["wall"]));
+        write(root, "unrelated.json", &document(&["wall"]));
+        let project =
+            crate::scene_editor::project_startup::ProjectDirectory::capture(root).unwrap();
+        let query = Query {
+            id: "wall",
+            source: "Assets/wall.png",
+        };
+        let found = find_in(&project, Some("scene.json"), &query, None, &|| false);
+        assert_eq!(
+            found
+                .uses
+                .iter()
+                .map(|r| r.file.as_str())
+                .collect::<Vec<_>>(),
+            ["Next.room", "Start.room"],
+            "{found:?}"
+        );
+        assert!(found.unreadable.is_empty() && !found.truncated);
+        assert_eq!(found.scene_pins.len(), 2);
+        let matched = found.scene_pins.get("Next.room").unwrap();
+        matched.verify().unwrap();
+        fs::rename(root.join("Next.room"), root.join("original.room")).unwrap();
+        write(root, "Next.room", &document(&[r"Assets\wall.png"]));
+        assert!(matched.verify().is_err());
+        assert!(matched.load_current().is_err());
+    }
+
+    #[test]
+    fn project_uses_keeps_an_incomplete_answer_distinct_from_no_matches() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, "scene.json", "not json");
+        write(root, "Assets/Invalid.material.json", "true");
+        write(
+            root,
+            "Assets/Invalid.prefab",
+            r#"{"scene":{"objects":false}}"#,
+        );
+        write(
+            root,
+            "structural.scene.json",
+            r#"{"scene":{"objects":"unused"}}"#,
+        );
+        write(root, "Assets/missing.material.json", r#"{"material":42}"#);
+        fs::File::create(root.join("too-big.scene.json"))
+            .unwrap()
+            .set_len(MAX_FILE_BYTES + 1)
+            .unwrap();
+        let found = find(
+            root,
+            &Query {
+                id: "unused",
+                source: "Assets/wall.png",
+            },
+            &|| false,
+        );
+        assert!(found.uses.is_empty());
+        assert_eq!(found.unreadable.len(), 6, "{found:?}");
+        assert!(found.scene_pins.is_empty());
+    }
+
+    #[test]
+    fn project_uses_finds_basic_3d_and_mixed_case_scene_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let doc = document(&["asset", "asset-extra"]);
+        let text = doc.as_str();
+        write(root, "scene.json", text);
+        write(root, "Other.ScEnE.JsOn", text);
+        write(root, ".hidden.scene.json", text);
+        write(root, "scene.play-check.json", text);
+        let found = find(
+            root,
+            &Query {
+                id: "asset",
+                source: "Assets/Sound.wav",
+            },
+            &|| false,
+        );
+        assert_eq!(
+            found
+                .uses
+                .iter()
+                .map(|row| (row.file.as_str(), row.count))
+                .collect::<Vec<_>>(),
+            [("Other.ScEnE.JsOn", 1), ("scene.json", 1)]
+        );
+        assert!(found.unreadable.is_empty() && !found.truncated);
+    }
+
     #[test]
     fn find_uses_of_an_animation_clip_lists_its_players_in_scenes_and_prefabs() {
-        let root =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/animation-clips");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/animation-clips")
+            .canonicalize()
+            .unwrap();
         let found = find(
             &root,
             &Query {
@@ -395,8 +548,10 @@ mod tests {
 
     #[test]
     fn find_uses_of_a_timeline_file_lists_both_scenes_that_play_it() {
-        let root =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/timeline-files");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/timeline-files")
+            .canonicalize()
+            .unwrap();
         let found = find(
             &root,
             &Query {
@@ -423,25 +578,21 @@ mod tests {
     fn find_lists_saved_files_in_order_and_names_unreadable_ones() {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
-        write(
-            root,
-            "b.scene.json",
-            r#"{"objects":[{"texture":"wall"},{"texture":"wall"}]}"#,
-        );
-        write(root, "a.scene.json", r#"{"objects":[{"material":"wall"}]}"#);
-        write(root, "c.scene.json", r#"{"objects":[{"texture":"other"}]}"#);
+        write(root, "b.scene.json", &document(&["wall", "wall"]));
+        write(root, "a.scene.json", &document(&["wall"]));
+        write(root, "c.scene.json", &document(&["other"]));
         write(root, "a.scene.play-check.json", r#"{"texture":"wall"}"#);
         write(root, "broken.scene.json", "{ not json");
         write(
             root,
             ".rot-project.json",
-            r#"{"player":{"fonts":["Assets/wall.png"]}}"#,
+            r#"{"player":{"icon":"Assets/wall.png"}}"#,
         );
-        write(root, "Assets/Props/Crate.prefab", r#"{"texture":"wall"}"#);
+        write(root, "Assets/Props/Crate.prefab", &document(&["wall"]));
         write(
             root,
             "Assets/Wall.material.json",
-            r#"{"material":{"base_color_texture":"wall"}}"#,
+            &include_str!("../../../../examples/content/material-instances/Assets/Materials/Painted Metal.material.json").replace("Painted Metal","wall"),
         );
         write(root, "Assets/wall.png.rotmeta", r#"{"id":"wall"}"#);
         // Nesting past serde_json's limit is an error, not a crash.
@@ -506,13 +657,7 @@ mod tests {
     fn a_large_project_is_searched_within_its_bounds() {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
-        let scene = format!(
-            r#"{{"objects":[{}]}}"#,
-            (0..200)
-                .map(|n| format!(r#"{{"id":"object-{n}","mesh":"mesh-{n}","material":"m"}}"#))
-                .collect::<Vec<_>>()
-                .join(",")
-        );
+        let scene = document(&["m"; 200]);
         for n in 0..300 {
             let text = if n % 30 == 0 {
                 scene.replace("\"m\"", "\"wall\"")

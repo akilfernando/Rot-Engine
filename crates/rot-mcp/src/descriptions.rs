@@ -28,7 +28,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("terrain_sculpt", "Raise, lower, smooth, flatten or paint a terrain under a round brush, as one Undo step."),
     ("asset_texture_settings", "Set a texture's Max Size, Compression (automatic or none), Filter (smooth or pixel) and Edges (repeat or clamp)."),
     ("asset_import_scale", "Set an OBJ's or model's Import Scale, or a model's generated LOD ratios."),
-    ("asset_find_uses", "List the saved scenes, prefabs, materials and settings that use an asset."),
+    ("asset_find_uses", "Find asset references in the live scene, saved scenes, prefabs, materials and settings. Check partial for gaps."),
     ("scene_inspect", "Page or search scene objects. Find the exact ID to offer Show in Hierarchy with scene_object_reveal_request in rot_tools. Read WGSL with screen_color:true."),
     ("scene_object_reveal_request", "Offer Show in Hierarchy on Linux and Windows. Review docked requests in Agent and external requests in AI Connection. Use the stable object ID, session token and scene revision from scene_inspect. Returns awaiting_creator with the object's hierarchy path."),
     ("scene_create", "Create a mesh primitive (default cube). For component-only objects use scene_group_create. Cylinder radius 0.5 and height 2 along +Y. parent_id makes transform parent-local."),

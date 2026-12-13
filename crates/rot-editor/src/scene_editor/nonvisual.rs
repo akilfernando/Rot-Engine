@@ -151,6 +151,8 @@ impl Host {
             #[cfg(any(unix, windows))]
             component.poll_ai_scene_list();
             #[cfg(any(target_os = "linux", windows))]
+            component.poll_ai_uses();
+            #[cfg(any(target_os = "linux", windows))]
             component.poll_scene_requests(ctx, self.editor.ai_status.paused);
             component.poll_runtime(ctx);
             #[cfg(any(target_os = "linux", windows))]
@@ -295,6 +297,11 @@ impl Host {
                 };
                 lease.track_work(ai_indicator::reports_edit(op));
                 let authority = lease.authority();
+                #[cfg(any(target_os = "linux", windows))]
+                if op == "asset_find_uses" {
+                    component.dispatch_ai_uses(ctx,&token,&args,lease);
+                    return;
+                }
                 if op == "project_scene_list" {
                     component.dispatch_ai_scene_list(ctx, &token, &args, lease);
                     return;
@@ -433,7 +440,7 @@ impl Host {
                     return;
                 }
                 #[cfg(target_os = "linux")]
-                if matches!(op, "asset_find_uses" | "asset_import_scale") {
+                if op == "asset_import_scale" {
                     let response = component.dispatch_asset_project_op(&token, op, &args);
                     if !lease.is_expired() {
                         lease.respond(response);
@@ -527,7 +534,7 @@ mod tests {
     #[test]
     fn paused_ai_holds_writes_and_permits_read_only_inspections() {
         let ctx = egui::Context::default();
-        let (_dir, mut host) = v23_host("paused-ai");
+        let (dir, mut host) = v23_host("paused-ai");
         host.editor.ai_status.paused = true;
         let (bridge, mut inspect) = crate::bridge::queued_test_bridge(
             json!({"operation":"scene_inspect","arguments":{}}),
@@ -536,6 +543,40 @@ mod tests {
         host.bridge = Some(bridge);
         host.service_bridge(&ctx);
         assert_eq!(inspect().unwrap()["ok"], true);
+
+        #[cfg(target_os = "linux")]
+        {
+            std::fs::create_dir_all(dir.path().join("Assets")).unwrap();
+            std::fs::write(dir.path().join("Assets/Example.lua"), "return {}").unwrap();
+            let (store, _) = rot_assets::AssetStore::open_project(dir.path()).unwrap();
+            let id = store
+                .infos()
+                .find(|info| info.source == "Assets/Example.lua")
+                .unwrap()
+                .id
+                .clone();
+            *host.editor.component.as_mut().unwrap().test_parts().1 = Some(store);
+            assert!(!ai_indicator::reports_edit("asset_find_uses"));
+            assert!(ai_indicator::reports_edit("asset_import_scale"));
+            let deadline = Instant::now() + Duration::from_secs(8);
+            let (bridge, mut reply) = crate::bridge::queued_test_bridge(
+                json!({"operation":"asset_find_uses","arguments":{"asset_id":id}}),
+                deadline,
+            );
+            host.bridge = Some(bridge);
+            host.input.bridge_serviced = false;
+            host.service_bridge(&ctx);
+            let report = loop {
+                host.editor.component.as_mut().unwrap().poll_ai_uses();
+                if let Some(value) = reply() {
+                    break value;
+                }
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            assert_eq!(report["result"]["asset_id"], id, "{report}");
+            assert_eq!(report["result"]["partial"], false);
+        }
 
         let token = host
             .editor

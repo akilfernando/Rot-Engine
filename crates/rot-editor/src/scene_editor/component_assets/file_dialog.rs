@@ -358,6 +358,8 @@ impl Browser {
                         {
                             ui.label(Text::ProjectUsesDeleteWarning.plain());
                             let _ = search.list_ui(ui);
+                        } else {
+                            ui.label(Text::ProjectUsesDeleteUnknown.plain());
                         }
                     }
                     ui.label(Text::AssetTrashQuestion.plain());

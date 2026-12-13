@@ -50,6 +50,8 @@ impl ComponentWorkspace {
             script_project: Default::default(),
             place,
             prefabs: !blocked && self.can_open_prefab_stage(),
+            #[cfg(any(target_os = "linux", windows))]
+            find_uses: !blocked,
             // In Prefab Mode a prefab goes inside the open one.
             place_prefabs: place
                 && if self.prefab_stage.is_some() {
@@ -310,6 +312,7 @@ impl ComponentWorkspace {
                 .host
                 .label_edit(revision, Text::SavePrefabStage.plain());
             stage.file = file.clone();
+            self.prefab_generation = self.prefab_generation.wrapping_add(1);
             self.prefab_files.insert(file.id.clone(), file);
         }
         Ok(())
