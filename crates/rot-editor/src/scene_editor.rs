@@ -243,6 +243,7 @@ enum RecoveryTransition {
 
 enum OpenedScene {
     Components(PathBuf, Box<ComponentSession>),
+    Published(project_startup::PublishedSibling),
     Picked(project_startup::ScenePin, Box<OpenedScene>),
 }
 
@@ -577,11 +578,11 @@ impl SceneEditor {
                 Ok(())
             }
             Recovered::Scene(journal, staged) => {
-                let (path, session) = staged.publish()?;
+                let sibling = staged.publish()?;
                 // The original slot stays until the creator accepts or
                 // discards it. Without the note it is offered again.
                 if let Err(error) =
-                    journal.mark_published(|published| published.scene = Some(path.clone()))
+                    journal.mark_published(|published| published.scene = Some(sibling.path.clone()))
                 {
                     self.recovery.set_warning(error);
                 }
@@ -593,7 +594,7 @@ impl SceneEditor {
                     picker.abandon_request();
                 }
                 self.queue_replacement(ReplacementTarget::Document(
-                    Box::new(OpenedScene::Components(path, Box::new(session))),
+                    Box::new(OpenedScene::Published(sibling)),
                     true,
                 ));
                 Ok(())
@@ -734,14 +735,18 @@ impl SceneEditor {
                 next.component = Some(component);
                 next
             }
-            OpenedScene::Picked(..) => unreachable!("picked scenes unwrap at handoff"),
+            OpenedScene::Picked(..) | OpenedScene::Published(..) => {
+                unreachable!("scene references unwrap at handoff")
+            }
         }
     }
 
     fn open_document(&mut self, document: OpenedScene) {
         let target = match document {
             OpenedScene::Picked(pin, document) => ReplacementTarget::Picked(pin, document),
-            OpenedScene::Components(..) => ReplacementTarget::Document(Box::new(document), false),
+            OpenedScene::Components(..) | OpenedScene::Published(..) => {
+                ReplacementTarget::Document(Box::new(document), false)
+            }
         };
         self.queue_replacement(target);
     }
@@ -809,10 +814,22 @@ impl SceneEditor {
         }
         #[cfg(windows)]
         let mut picked_scene_guard = None;
+        #[cfg(windows)]
+        let mut published_scene_guard = None;
         let mut next = match target {
             ReplacementTarget::Prepared(next) => next,
             ReplacementTarget::Document(document, recovered) => {
-                let mut next = self.prepare_document(*document, None);
+                let document = match *document {
+                    OpenedScene::Published(sibling) => {
+                        #[cfg(windows)]
+                        {
+                            published_scene_guard = Some(sibling.guard);
+                        }
+                        OpenedScene::Components(sibling.path, sibling.session)
+                    }
+                    document => document,
+                };
+                let mut next = self.prepare_document(document, None);
                 next.reopen_recovery = recovered;
                 Box::new(next)
             }
@@ -882,7 +899,7 @@ impl SceneEditor {
         *self = *next;
         // Workspace adoption resolves the scene and project paths.
         #[cfg(windows)]
-        drop(picked_scene_guard);
+        drop((picked_scene_guard, published_scene_guard));
         self.recovery.reset_document();
         if parked {
             self.recovery.retire();
@@ -1053,7 +1070,9 @@ pub fn run_empty(request_new_project: bool) -> Result<(), String> {
 pub fn run(path: PathBuf) -> Result<(), String> {
     match OpenedScene::open(&path).map_err(|error| error.to_string())? {
         OpenedScene::Components(path, session) => run_host(Startup::Scene(path, session)),
-        OpenedScene::Picked(..) => unreachable!("an explicit path does not use Project Scenes"),
+        OpenedScene::Picked(..) | OpenedScene::Published(..) => {
+            unreachable!("an explicit path does not use an editor handoff")
+        }
     }
 }
 

@@ -12,6 +12,9 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
+#[cfg(windows)]
+mod windows_scene;
+
 #[cfg(any(target_os = "linux", windows))]
 pub(super) struct SavedSceneReadPin {
     #[cfg(windows)]
@@ -451,10 +454,11 @@ impl ProjectDirectory {
     ) -> Result<PreparedSibling, String> {
         use std::io::{BufWriter, Seek, Write};
         validate_filename(filename)?;
+        #[cfg(not(windows))]
         self.verify()?;
         let path = self.root.join(filename);
         #[cfg(unix)]
-        let mut staged = {
+        let staged = {
             use rustix::fs::{openat, Mode, OFlags};
             let directory = open_project_directory(&self.root)?;
             if Identity::from_file(&directory).map_err(error)? != self.identity {
@@ -480,26 +484,38 @@ impl ProjectDirectory {
                 file,
             }
         };
-        #[cfg(not(unix))]
-        let mut staged = {
+        #[cfg(windows)]
+        let staged = windows_scene::StagedScene::create(self, filename)?;
+        #[cfg(not(any(unix, windows)))]
+        let staged = {
             check_free(path.symlink_metadata())?;
             tempfile::NamedTempFile::new_in(&self.root).map_err(error)?
         };
         #[cfg(unix)]
-        let file = &mut staged.file;
+        let mut file = &staged.file;
         #[cfg(not(unix))]
-        let file = staged.as_file_mut();
-        {
-            let mut writer = BufWriter::new(&mut *file);
-            scene.write_json(&mut writer).map_err(error)?;
-            writer.flush().map_err(error)?;
-        }
-        file.sync_all().map_err(error)?;
-        file.rewind().map_err(error)?;
-        let session = ComponentSession::from_open_file(&path, file.try_clone().map_err(error)?)
-            .map_err(error)?;
-        let stamp = stamp(file)?;
-        self.verify()?;
+        let mut file = staged.as_file();
+        let parsed: Result<_, String> = (|| {
+            {
+                let mut writer = BufWriter::new(file);
+                scene.write_json(&mut writer).map_err(error)?;
+                writer.flush().map_err(error)?;
+            }
+            file.sync_all().map_err(error)?;
+            file.rewind().map_err(error)?;
+            let session = ComponentSession::from_open_file(&path, file.try_clone().map_err(error)?)
+                .map_err(error)?;
+            let stamp = stamp(file)?;
+            self.verify()?;
+            Ok((session, stamp))
+        })();
+        #[cfg(windows)]
+        let (session, stamp) = match parsed {
+            Ok(parsed) => parsed,
+            Err(failure) => return Err(staged.fail(failure)),
+        };
+        #[cfg(not(windows))]
+        let (session, stamp) = parsed?;
         Ok(PreparedSibling {
             project: self.clone(),
             path,
@@ -732,8 +748,17 @@ pub(super) struct PreparedSibling {
     stamp: Stamp,
     #[cfg(unix)]
     staged: StagedScene,
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    staged: windows_scene::StagedScene,
+    #[cfg(not(any(unix, windows)))]
     staged: tempfile::NamedTempFile,
+}
+
+pub(super) struct PublishedSibling {
+    pub(super) path: PathBuf,
+    pub(super) session: Box<ComponentSession>,
+    #[cfg(windows)]
+    pub(super) guard: windows_scene::PublishedSceneGuard,
 }
 
 #[cfg(unix)]
@@ -753,6 +778,7 @@ impl Drop for StagedScene {
 pub(super) const SCENE_FILENAME_TAKEN: &str =
     "That scene filename already exists. Choose another name.";
 
+#[cfg(not(windows))]
 fn scene_create_error(failure: impl Into<io::Error>) -> String {
     let failure = failure.into();
     if failure.kind() == io::ErrorKind::AlreadyExists {
@@ -762,6 +788,7 @@ fn scene_create_error(failure: impl Into<io::Error>) -> String {
     }
 }
 
+#[cfg(not(windows))]
 fn check_free<T, E: Into<io::Error>>(entry: Result<T, E>) -> Result<(), String> {
     match entry {
         Ok(_) => Err(scene_create_error(io::Error::from(
@@ -779,7 +806,31 @@ fn check_free<T, E: Into<io::Error>>(entry: Result<T, E>) -> Result<(), String> 
 }
 
 impl PreparedSibling {
-    pub(super) fn publish(self) -> Result<(PathBuf, ComponentSession), String> {
+    pub(super) fn verify_project(&self) -> Result<(), String> {
+        self.project.verify()
+    }
+
+    pub(super) fn discard_with_error(self, failure: String) -> String {
+        #[cfg(windows)]
+        return self.staged.fail(failure);
+        #[cfg(not(windows))]
+        failure
+    }
+
+    #[cfg(windows)]
+    pub(super) fn publish(self) -> Result<PublishedSibling, String> {
+        let guard = self
+            .staged
+            .publish(&self.project, &self.path, &self.stamp)?;
+        Ok(PublishedSibling {
+            path: self.path,
+            session: Box::new(self.session),
+            guard,
+        })
+    }
+
+    #[cfg(not(windows))]
+    pub(super) fn publish(self) -> Result<PublishedSibling, String> {
         self.project.verify()?;
         #[cfg(unix)]
         {
@@ -844,7 +895,10 @@ impl PreparedSibling {
         self.project
             .verify()
             .map_err(|error| format!("The scene was written to the original folder. {error}"))?;
-        Ok((self.path, self.session))
+        Ok(PublishedSibling {
+            path: self.path,
+            session: Box::new(self.session),
+        })
     }
 }
 
@@ -2486,11 +2540,18 @@ fn portable_project_scene_paths_reject_replaced_identities() {
         &rot_scene::Session::new(rot_scene::Scene::empty("canopy")).unwrap(),
     )
     .unwrap();
-    let (published, session) = project
+    let PublishedSibling {
+        path: published,
+        session,
+        #[cfg(windows)]
+        guard,
+    } = project
         .prepare_scene(filename, &scene)
         .unwrap()
         .publish()
         .unwrap();
+    #[cfg(windows)]
+    drop(guard);
     assert!(project.direct_sibling(&original_path));
     assert!(project.direct_sibling(&published));
     assert!(!project.direct_sibling(&root.join("nested").join(filename)));
