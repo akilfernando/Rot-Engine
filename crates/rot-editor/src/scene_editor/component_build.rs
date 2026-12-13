@@ -20,6 +20,7 @@ use rot_app::creation::{
 use rot_assets::{cook_cache::CookCache, AssetKind, AssetStore};
 use rot_scene::component_scene::{ComponentSession, SavedComponentPin};
 use std::collections::{BTreeMap, BTreeSet};
+#[cfg(test)]
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -133,13 +134,13 @@ impl BuildArtifact {
 
 struct FolderArtifact {
     path: PathBuf,
-    directory: fs::File,
+    directory: host_build::PublishedFolder,
     check_warning: Option<String>,
 }
 
 impl FolderArtifact {
     fn path_to_open(&self) -> Result<&Path, Text> {
-        if host_build::directory_matches(&self.path, &self.directory) {
+        if self.directory.matches(&self.path) {
             Ok(&self.path)
         } else {
             Err(Text::BuildFolderUnavailable)
@@ -846,7 +847,7 @@ impl BuildUi {
                 self.size_report = crate::build_size::SizeReport::read(&folder.path, false).ok();
                 let outcome = if run {
                     match folder.path_to_open() {
-                        Ok(path) => Self::launch(&path.join(APPLICATION)),
+                        Ok(path) => Self::launch(&folder.directory, &path.join(APPLICATION)),
                         Err(error) => BuildOutcome::LaunchFailed(
                             BuildFailureKind::LaunchFailed.detail(error.plain()),
                         ),
@@ -943,8 +944,8 @@ impl BuildUi {
         host_build::open_folder(path).map_err(|_| Text::AssetOpenFileManagerError)
     }
 
-    fn launch(application: &Path) -> BuildOutcome {
-        match host_build::launch(application) {
+    fn launch(folder: &host_build::PublishedFolder, application: &Path) -> BuildOutcome {
+        match folder.launch(application) {
             Ok(()) => BuildOutcome::Launched,
             Err(error) => BuildOutcome::LaunchFailed(
                 BuildFailureKind::LaunchFailed
@@ -3351,7 +3352,7 @@ f 1 2 3
             &mut ui,
             Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
-                directory: host_build::open_directory(&output).unwrap(),
+                directory: host_build::PublishedFolder::fixture(&output).unwrap(),
                 check_warning: Some("Play Check was left out.".into()),
             })),
             false,

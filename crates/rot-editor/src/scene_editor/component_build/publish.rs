@@ -3,7 +3,7 @@ use super::*;
 
 impl BuildRequest {
     pub(super) fn publish_output(
-        mut self,
+        self,
         destination: &Path,
         player: &Path,
         cancel: &AtomicBool,
@@ -40,8 +40,9 @@ impl BuildRequest {
         let parent = destination
             .parent()
             .expect("an absolute path with a filename has a parent");
-        let parent = parent.canonicalize().map_err(|error| {
-            BuildFailureKind::ParentUnavailable.detail(format!("{}: {error}", parent.display()))
+        let submitted = parent;
+        let parent = submitted.canonicalize().map_err(|error| {
+            BuildFailureKind::ParentUnavailable.detail(format!("{}: {error}", submitted.display()))
         })?;
         let destination = parent.join(name);
         project_request::refuse_destination_in_assets(&self.project_root, &destination)?;
@@ -58,20 +59,130 @@ impl BuildRequest {
                     .into())
             }
         }
-        let parent_dir = host_build::open_directory(&parent).map_err(|error| {
-            BuildFailureKind::ParentUnavailable.detail(format!("{}: {error}", parent.display()))
-        })?;
         let mut player_file = host_build::open_player(player).map_err(|error| {
             BuildFailureKind::PlayerUnavailable.detail(format!("{}: {error}", player.display()))
         })?;
-        let staging = tempfile::Builder::new()
-            .prefix(".rot-build-")
-            .tempdir_in(&parent)
-            .map_err(|error| BuildFailureKind::ParentUnavailable.detail(error))?;
-        let stage = staging.path();
-        let directory = host_build::open_directory(stage).map_err(|error| {
-            BuildFailureKind::BuildFailed.detail(format!("Reading staged build folder: {error}"))
+        let mut files = host_build::Staging::new(&parent, submitted).map_err(|error| {
+            BuildFailureKind::ParentUnavailable.detail(format!("{}: {error}", parent.display()))
         })?;
+        let result = (|| {
+            let prefab_pins = placed_prefabs::pins(&self)?;
+            let prefab_root = self.project_root.clone();
+            let prefab_owner = self.project_owner.clone();
+            let verify_prefabs = || -> Result<(), BuildFailure> {
+                if !prefab_pins.is_empty() {
+                    prefab_owner
+                        .verify()
+                        .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
+                    placed_prefabs::verify(&prefab_root, &prefab_pins)?;
+                }
+                Ok(())
+            };
+            let check_warning = self.cook(&mut files, cancel, &mut report, cancelled)?;
+            report(BuildStage::CopyingPlayer);
+            files
+                .copy_player(player, &mut player_file)
+                .map_err(|error| error.to_string())?;
+            let publish_error = |error: io::Error| {
+                let kind = match error.kind() {
+                    io::ErrorKind::AlreadyExists | io::ErrorKind::DirectoryNotEmpty => {
+                        BuildFailureKind::DestinationOccupied
+                    }
+                    // Windows can report access denied when a competing folder exists.
+                    io::ErrorKind::PermissionDenied if destination.symlink_metadata().is_ok() => {
+                        BuildFailureKind::DestinationOccupied
+                    }
+                    io::ErrorKind::NotFound
+                    | io::ErrorKind::NotADirectory
+                    | io::ErrorKind::PermissionDenied
+                    | io::ErrorKind::ReadOnlyFilesystem => BuildFailureKind::ParentUnavailable,
+                    _ => BuildFailureKind::BuildFailed,
+                };
+                kind.detail(format!("Publishing {}: {error}", destination.display()))
+            };
+            let verify_identity = || {
+                if !files.parent_matches() {
+                    return Err(BuildFailureKind::ParentUnavailable
+                        .detail("The build destination parent changed while building."));
+                }
+                if !files.stage_matches() {
+                    return Err(BuildFailureKind::BuildFailed
+                        .detail("The staged build folder changed while building."));
+                }
+                Ok(())
+            };
+            cancelled()?;
+            verify_identity()?;
+            #[cfg(target_os = "linux")]
+            if let Some(top) = archive_root {
+                use rustix::fs::{linkat, AtFlags, CWD};
+                use std::os::fd::AsRawFd;
+                let mut archive = tempfile::Builder::new()
+                    .prefix(".rot-archive-")
+                    .tempfile_in(format!("/proc/self/fd/{}", files.parent.as_raw_fd()))
+                    .map_err(|error| BuildFailureKind::ParentUnavailable.detail(error))?;
+                report(BuildStage::CompressingArchive);
+                let bytes = build_archive::write(archive.as_file_mut(), files.path(), top, cancel);
+                cancelled()?;
+                let bytes = bytes.map_err(|error| BuildFailureKind::BuildFailed.detail(error))?;
+                verify_identity()?;
+                cancelled()?;
+                report(BuildStage::Finishing);
+                verify_prefabs()?;
+                cancelled()?;
+                // Publish the verified open file by its held descriptor, without
+                // replacing an output that appeared during compression.
+                linkat(
+                    CWD,
+                    format!("/proc/self/fd/{}", archive.as_file().as_raw_fd()),
+                    &files.parent,
+                    name,
+                    AtFlags::SYMLINK_FOLLOW,
+                )
+                .map_err(io::Error::from)
+                .map_err(publish_error)?;
+                return Ok(BuildArtifact::Archive(ArchiveArtifact {
+                    path: destination,
+                    bytes,
+                    report: None,
+                    check_warning,
+                }));
+            }
+            cancelled()?;
+            report(BuildStage::Finishing);
+            verify_prefabs()?;
+            cancelled()?;
+            verify_identity()?;
+            let directory = files.publish(&destination).map_err(publish_error)?;
+            Ok(BuildArtifact::Folder(FolderArtifact {
+                path: destination,
+                directory,
+                check_warning,
+            }))
+        })();
+        #[cfg(windows)]
+        if result.is_err() {
+            if let Err(cleanup) = files.discard() {
+                let mut failure = match result {
+                    Err(PublishError::Failed(failure)) => failure,
+                    _ => BuildFailureKind::BuildFailed.detail("Build cancelled."),
+                };
+                failure.diagnostic.push_str(&format!(" {cleanup}"));
+                return Err(failure.into());
+            }
+        }
+        result
+    }
+
+    fn cook(
+        mut self,
+        files: &mut host_build::Staging,
+        cancel: &AtomicBool,
+        report: &mut impl FnMut(BuildStage),
+        cancelled: impl Fn() -> Result<(), PublishError> + Copy,
+    ) -> Result<Option<String>, PublishError> {
+        let root = files.path().to_owned();
+        let stage = root.as_path();
         let icon = if self.player.icon.is_some() {
             self.player.validate_project()?;
             self.player
@@ -83,32 +194,20 @@ impl BuildRequest {
         let icon = icon.as_deref();
         let fonts = pack_fonts(&mut self.player, &self.project_root)?;
         let profile = self.player.clone();
-        let prefab_pins = placed_prefabs::pins(&self)?;
-        let prefab_root = self.project_root.clone();
-        let prefab_owner = self.project_owner.clone();
-        let verify_prefabs = || -> Result<(), BuildFailure> {
-            if !prefab_pins.is_empty() {
-                prefab_owner
-                    .verify()
-                    .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
-                placed_prefabs::verify(&prefab_root, &prefab_pins)?;
-            }
-            Ok(())
-        };
         let transition = self.transition.take();
         let catalog = self.catalog.take();
         let game_name = self.game_name.take();
         let strings = self.strings.clone();
         report(BuildStage::CookingScenes);
         let check_warning =
-            self.stage_scene(stage, game_name.as_deref(), icon, cancel, cancelled)?;
+            self.stage_scene(files, stage, game_name.as_deref(), icon, cancel, cancelled)?;
         if let Some((route, mut target)) = transition {
             cancelled()?;
             let child = stage.join(STARTUP_TARGET_DIRECTORY);
-            fs::create_dir(&child).map_err(|error| error.to_string())?;
+            files.mkdir(&child).map_err(|error| error.to_string())?;
             target.player.clone_from(&profile);
             let _ = target
-                .stage_scene(&child, game_name.as_deref(), icon, cancel, cancelled)
+                .stage_scene(files, &child, game_name.as_deref(), icon, cancel, cancelled)
                 .map_err(|error| match error {
                     PublishError::Failed(failure) => {
                         failure.at_transition_target(&route.target_scene_id).into()
@@ -117,124 +216,54 @@ impl BuildRequest {
                 })?;
             let descriptor =
                 serde_json::to_vec_pretty(&route).map_err(|error| error.to_string())?;
-            fs::write(stage.join(STARTUP_TRANSITION_NAME), descriptor)
+            files
+                .write(stage.join(STARTUP_TRANSITION_NAME), descriptor)
                 .map_err(|error| error.to_string())?;
         }
         if let Some((catalog, scenes)) = catalog {
             for (directory, mut request) in scenes {
                 cancelled()?;
                 let child = stage.join(directory);
-                fs::create_dir_all(&child).map_err(|error| error.to_string())?;
+                files.mkdir(&child).map_err(|error| error.to_string())?;
                 request.player.clone_from(&profile);
-                let _ =
-                    request.stage_scene(&child, game_name.as_deref(), icon, cancel, cancelled)?;
+                let _ = request.stage_scene(
+                    files,
+                    &child,
+                    game_name.as_deref(),
+                    icon,
+                    cancel,
+                    cancelled,
+                )?;
             }
-            fs::write(
-                stage.join(SCENE_CATALOG_NAME),
-                serde_json::to_vec_pretty(&catalog).map_err(|error| error.to_string())?,
-            )
-            .map_err(|error| error.to_string())?;
+            files
+                .write(
+                    stage.join(SCENE_CATALOG_NAME),
+                    serde_json::to_vec_pretty(&catalog).map_err(|error| error.to_string())?,
+                )
+                .map_err(|error| error.to_string())?;
         }
         if let Some((bytes, _)) = &strings {
-            fs::write(stage.join(rot_scene::localization::STRINGS_FILE), bytes)
+            files
+                .write(stage.join(rot_scene::localization::STRINGS_FILE), bytes)
                 .map_err(|error| error.to_string())?;
         }
         if !fonts.is_empty() {
-            fs::create_dir(stage.join(PACKED_FONTS)).map_err(|error| error.to_string())?;
+            files
+                .mkdir(&stage.join(PACKED_FONTS))
+                .map_err(|error| error.to_string())?;
             for (name, bytes) in &fonts {
-                fs::write(stage.join(name), bytes).map_err(|error| error.to_string())?;
+                files
+                    .write(stage.join(name), bytes)
+                    .map_err(|error| error.to_string())?;
             }
         }
         cancelled()?;
-        report(BuildStage::CopyingPlayer);
-        host_build::copy_player(player, &mut player_file, stage)
-            .map_err(|error| error.to_string())?;
-        let publish_error = |error: io::Error| {
-            let kind = match error.kind() {
-                io::ErrorKind::AlreadyExists | io::ErrorKind::DirectoryNotEmpty => {
-                    BuildFailureKind::DestinationOccupied
-                }
-                // Windows can report access denied when a competing folder exists.
-                io::ErrorKind::PermissionDenied if destination.symlink_metadata().is_ok() => {
-                    BuildFailureKind::DestinationOccupied
-                }
-                io::ErrorKind::NotFound
-                | io::ErrorKind::NotADirectory
-                | io::ErrorKind::PermissionDenied
-                | io::ErrorKind::ReadOnlyFilesystem => BuildFailureKind::ParentUnavailable,
-                _ => BuildFailureKind::BuildFailed,
-            };
-            kind.detail(format!("Publishing {}: {error}", destination.display()))
-        };
-        let verify_identity = || {
-            if !host_build::directory_matches(&parent, &parent_dir) {
-                return Err(BuildFailureKind::ParentUnavailable
-                    .detail("The build destination parent changed while building."));
-            }
-            if !host_build::directory_matches(stage, &directory) {
-                return Err(BuildFailureKind::BuildFailed
-                    .detail("The staged build folder changed while building."));
-            }
-            Ok(())
-        };
-        cancelled()?;
-        verify_identity()?;
-        #[cfg(target_os = "linux")]
-        if let Some(top) = archive_root {
-            use rustix::fs::{linkat, AtFlags, CWD};
-            use std::os::fd::AsRawFd;
-            let mut archive = tempfile::Builder::new()
-                .prefix(".rot-archive-")
-                .tempfile_in(format!("/proc/self/fd/{}", parent_dir.as_raw_fd()))
-                .map_err(|error| BuildFailureKind::ParentUnavailable.detail(error))?;
-            report(BuildStage::CompressingArchive);
-            let bytes = build_archive::write(archive.as_file_mut(), stage, top, cancel);
-            cancelled()?;
-            let bytes = bytes.map_err(|error| BuildFailureKind::BuildFailed.detail(error))?;
-            verify_identity()?;
-            cancelled()?;
-            report(BuildStage::Finishing);
-            verify_prefabs()?;
-            cancelled()?;
-            // Publish the verified open file by its held descriptor, without
-            // replacing an output that appeared during compression.
-            linkat(
-                CWD,
-                format!("/proc/self/fd/{}", archive.as_file().as_raw_fd()),
-                &parent_dir,
-                name,
-                AtFlags::SYMLINK_FOLLOW,
-            )
-            .map_err(io::Error::from)
-            .map_err(publish_error)?;
-            return Ok(BuildArtifact::Archive(ArchiveArtifact {
-                path: destination,
-                bytes,
-                report: None,
-                check_warning,
-            }));
-        }
-        cancelled()?;
-        report(BuildStage::Finishing);
-        verify_prefabs()?;
-        cancelled()?;
-        host_build::publish_folder(&parent_dir, stage, &destination).map_err(publish_error)?;
-        let _ = staging.keep();
-        if !host_build::directory_matches(&parent, &parent_dir)
-            || !host_build::directory_matches(&destination, &directory)
-        {
-            return Err(BuildFailureKind::BuildFailed
-                .detail("The published build folder could not be verified.")
-                .into());
-        }
-        Ok(BuildArtifact::Folder(FolderArtifact {
-            path: destination,
-            directory,
-            check_warning,
-        }))
+        Ok(check_warning)
     }
+
     fn stage_scene(
         self,
+        files: &mut host_build::Staging,
         stage: &Path,
         game_name: Option<&str>,
         icon: Option<&[u8]>,
@@ -302,13 +331,17 @@ impl BuildRequest {
         };
         if let Some(bytes) = icon {
             let name = rot_app::creation::PACKAGED_PLAYER_ICON;
-            fs::write(stage.join(name), bytes).map_err(|error| error.to_string())?;
+            files
+                .write(stage.join(name), bytes)
+                .map_err(|error| error.to_string())?;
             manifest.player.icon = Some(name.into());
         }
         let mut lua_sources = BTreeMap::new();
         let resource_dir = stage.join("assets");
         if let Some(assets) = self.assets {
-            fs::create_dir(&resource_dir).map_err(|error| error.to_string())?;
+            files
+                .mkdir(&resource_dir)
+                .map_err(|error| error.to_string())?;
             let copied = assets.read_verified_build_payloads(&cache, |id, payload| {
                 if cancel.load(Ordering::Relaxed) {
                     return Err(rot_assets::AssetError("Cancelled".into()));
@@ -405,7 +438,7 @@ impl BuildRequest {
                         cook_dependencies.pin("streamed sound", id, extension, pin.source_sha256());
                     }
                 }
-                payload.write_to(&stage.join(&path))?;
+                files.payload(&stage.join(&path), payload)?;
                 map.insert(id.into(), path);
                 Ok(())
             });
@@ -415,7 +448,8 @@ impl BuildRequest {
                 cancelled()?;
                 let path = format!("assets/{id}.json");
                 cook_dependencies.source("animation", id, "", bytes);
-                fs::write(stage.join(&path), bytes.as_slice())
+                files
+                    .write(stage.join(&path), bytes.as_slice())
                     .map_err(|error| error.to_string())?;
                 manifest
                     .animations
@@ -468,7 +502,9 @@ impl BuildRequest {
             rot_scene::cooked_scene::encode(&authored, identity).map_err(PublishError::from)
         })?;
         cancelled()?;
-        fs::write(stage.join(&manifest.scene), bytes).map_err(|error| error.to_string())?;
+        files
+            .write(stage.join(&manifest.scene), bytes)
+            .map_err(|error| error.to_string())?;
         manifest.validate()?;
         let resources = rot_app::ResourceRoot::new(stage)?;
         let scene = manifest.load_runtime_scene(&resources)?;
@@ -520,9 +556,11 @@ impl BuildRequest {
                 .detail("Build asset mappings exceed the player descriptor size limit.")
                 .into());
         }
-        fs::write(stage.join(DESCRIPTOR_NAME), descriptor).map_err(|error| error.to_string())?;
+        files
+            .write(stage.join(DESCRIPTOR_NAME), descriptor)
+            .map_err(|error| error.to_string())?;
         match self.play_check {
-            Some(check) => check.stage(stage, &self.source, &manifest, cancel),
+            Some(check) => check.stage(files, stage, &self.source, &manifest, cancel),
             None => Ok(None),
         }
     }

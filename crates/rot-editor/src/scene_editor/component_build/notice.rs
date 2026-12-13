@@ -413,7 +413,7 @@ mod tests {
         sender
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
-                directory: super::super::host_build::open_directory(&output).unwrap(),
+                directory: super::super::host_build::PublishedFolder::fixture(&output).unwrap(),
                 check_warning: None,
             })))
             .unwrap();
@@ -459,7 +459,7 @@ mod tests {
         sender
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
-                directory: super::super::host_build::open_directory(&output).unwrap(),
+                directory: super::super::host_build::PublishedFolder::fixture(&output).unwrap(),
                 check_warning: None,
             })))
             .unwrap();
@@ -488,7 +488,7 @@ mod tests {
         sender
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
-                directory: super::super::host_build::open_directory(&output).unwrap(),
+                directory: super::super::host_build::PublishedFolder::fixture(&output).unwrap(),
                 check_warning: None,
             })))
             .unwrap();
@@ -549,7 +549,7 @@ mod tests {
         sender
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
-                directory: super::super::host_build::open_directory(&output).unwrap(),
+                directory: super::super::host_build::PublishedFolder::fixture(&output).unwrap(),
                 check_warning: None,
             })))
             .unwrap();
@@ -624,7 +624,7 @@ mod tests {
         sender
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
-                directory: super::super::host_build::open_directory(&output).unwrap(),
+                directory: super::super::host_build::PublishedFolder::fixture(&output).unwrap(),
                 check_warning: None,
             })))
             .unwrap();
@@ -657,7 +657,7 @@ mod tests {
         sender
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
-                directory: super::super::host_build::open_directory(&output).unwrap(),
+                directory: super::super::host_build::PublishedFolder::fixture(&output).unwrap(),
                 check_warning: None,
             })))
             .unwrap();
