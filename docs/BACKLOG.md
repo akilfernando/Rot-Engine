@@ -55,7 +55,7 @@ Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-WIN-STARTER](briefs/P5A-WIN-STARTER.md) | Create Lua and Visual Script files by hand on Windows | Windows | open |
+| [P5A-WIN-STARTER](briefs/P5A-WIN-STARTER.md) | Create Lua and Visual Script files by hand on Windows | Windows | in progress — Sol, 2026-12-13 |
 
 ### First desktop release
 
