@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 const HALF_FORMAT: wgpu::TextureFormat = super::HDR_COLOR;
 const EXPOSURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+const EXPOSURE_STATE_BYTES: u64 = 16 + 256 * size_of::<f32>() as u64;
 /// The longest frame step adaptation takes, so a view that was idle does not
 /// jump on its next frame.
 const MAX_STEP_SECONDS: f32 = 0.1;
@@ -285,7 +286,7 @@ impl LensShared {
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Storage { read_only: false },
                         has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(16),
+                        min_binding_size: wgpu::BufferSize::new(EXPOSURE_STATE_BYTES),
                     },
                     count: None,
                 },
@@ -705,7 +706,7 @@ impl Lens {
                     .create_view(&Default::default());
                 let state = device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("post auto exposure state"),
-                    size: 16,
+                    size: EXPOSURE_STATE_BYTES,
                     usage: wgpu::BufferUsages::STORAGE,
                     mapped_at_creation: false,
                 });
@@ -783,6 +784,7 @@ impl Lens {
                 });
                 pass.set_pipeline(&shared.exposure);
                 pass.set_bind_group(0, &exposure.bind.as_ref().expect("created").1, &[]);
+                // One workgroup owns the scratch in this view's exposure state.
                 pass.dispatch_workgroups(1, 1, 1);
             }
             if let Some(debugger) = debugger {
@@ -809,8 +811,55 @@ impl Lens {
 
 #[cfg(test)]
 mod tests {
-    use super::{with_settings, Settle};
+    use super::{with_settings, Settle, EXPOSURE_STATE_BYTES};
     use std::time::{Duration, Instant};
+    use wgpu::naga::{self, AddressSpace, StorageAccess, TypeInner};
+
+    #[test]
+    fn exposure_meter_matches_storage_layout_without_workgroup_arrays() {
+        let source = include_str!("post_exposure.wgsl");
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .expect("exposure WGSL validates");
+
+        let state = module
+            .global_variables
+            .iter()
+            .map(|(_, global)| global)
+            .find(|global| {
+                global
+                    .binding
+                    .as_ref()
+                    .is_some_and(|binding| binding.group == 0 && binding.binding == 3)
+            })
+            .expect("exposure state at group 0, binding 3");
+        assert_eq!(
+            state.space,
+            AddressSpace::Storage {
+                access: StorageAccess::LOAD | StorageAccess::STORE,
+            },
+        );
+        let mut layouts = naga::proc::Layouter::default();
+        layouts
+            .update(module.to_ctx())
+            .expect("exposure type layout");
+        assert_eq!(u64::from(layouts[state.ty].size), EXPOSURE_STATE_BYTES);
+
+        // Naga's Vulkan backend decorates arrays with ArrayStride, which is
+        // invalid for ordinary Workgroup storage (VUID-StandaloneSpirv-None-10684).
+        assert!(
+            module.global_variables.iter().all(|(_, global)| {
+                global.space != AddressSpace::WorkGroup
+                    || !matches!(module.types[global.ty].inner, TypeInner::Array { .. })
+            }),
+            "the exposure reduction must not use a workgroup array"
+        );
+    }
 
     #[test]
     fn a_change_after_auto_exposure_settles_restarts_adaptation() {
