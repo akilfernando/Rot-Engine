@@ -88,7 +88,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-DRAW-GROUPS](briefs/P5A-DRAW-GROUPS.md) | Reduce CPU draw preparation in large scenes | Performance | open |
+| [P5A-DRAW-GROUPS](briefs/P5A-DRAW-GROUPS.md) | Reduce CPU draw preparation in large scenes | Performance | in progress — Sol, 2026-12-13 |
 
 ### Phase 5B — Production tools
 
