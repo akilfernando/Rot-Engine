@@ -165,6 +165,15 @@ jobs:
           grep -Fq 'material_create_preserves_unrelated_oversized_sidecars ... ok' "$log"
           grep -Fq 'material_create_stale_approval_rolls_back_before_reply_and_allows_retry ... ok' "$log"
           grep -Fq 'windows_folder_ids_detect_same_path_replacement ... ok' "$log"
+          cargo test -p rot-editor --locked project_uses | tee "$log"
+          grep -Fq 'project_uses_palette_finds_the_selected_asset_and_escape_cancels ... ok' "$log"
+          grep -Fq 'project_uses_selects_only_an_unambiguous_result_file ... ok' "$log"
+          grep -Fq 'project_uses_shares_unsaved_texture_changes_and_excludes_the_saved_copy ... ok' "$log"
+          grep -Fq 'project_uses_lease_revalidates_scope_and_drops_disconnected_work ... ok' "$log"
+          grep -Fq 'project_uses_rejects_restored_mtime_during_dirty_confirmation ... ok' "$log"
+          grep -Fq 'project_uses_walk_reports_windows_junction ... ok' "$log"
+          grep -Fq 'project_uses_walk_refuses_same_metadata_directory_swap_during_listing ... ok' "$log"
+          grep -Fq 'rows_open_the_scene_or_prefab_and_select_the_instance ... ok' "$log"
           cargo test -p rot-editor --locked prefab_attachment
           cargo test -p rot-editor --locked animation_clip_attachment
           cargo test -p rot-support --locked platform::open_files::tests::held_file_publication_refuses_existing_targets_and_deletes_the_same_file -- --exact
