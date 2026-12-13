@@ -76,6 +76,12 @@ jobs:
     name: Windows workspace check
     runs-on: windows-latest
     timeout-minutes: 75
+    # Retain debug assertions. Discard symbols and incremental objects in
+    # the disposable check job so cache compression fits the job budget.
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,8 +119,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-rust-1.99.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
-          restore-keys: ${{ runner.os }}-rust-1.99.1-
+          key: ${{ runner.os }}-rust-1.99.1-check-v2-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
+          restore-keys: ${{ runner.os }}-rust-1.99.1-check-v2-
       - name: Check held folder publication on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: bash
@@ -135,6 +141,12 @@ jobs:
           cargo test -p rot-editor --locked canopy_project_switch_cancel_preserves_workspace_and_saved_transform
           cargo test -p rot-editor --locked canopy_saved_flag_check_matches_current_content
           cargo test -p rot-editor --locked creates_reopenable_project_without_reusing_existing_folder
+          log=$(mktemp)
+          cargo test -p rot-editor --locked -- unfinished_typing component_field::tests | tee "$log"
+          grep -Fq 'unfinished_typing_in_an_inactive_window_is_separate_from_a_committed_edit ... ok' "$log"
+          grep -Fq 'unfinished_typing_in_an_inactive_prefab_stays_with_its_field ... ok' "$log"
+          grep -Fq 'unfinished_typing_checks_the_same_mass_limit_as_enter ... ok' "$log"
+          grep -Fq 'unfinished_typing_does_not_move_to_a_replacement_component ... ok' "$log"
 
       - name: Check profiler memory and Lua results on Windows
         if: steps.setup.outputs.scope != 'docs'

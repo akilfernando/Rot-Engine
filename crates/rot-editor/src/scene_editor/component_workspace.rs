@@ -2849,6 +2849,17 @@ impl ComponentWorkspace {
 
     fn unfinished_field(&self, ctx: &egui::Context) -> Option<crate::recovery::FieldDraft> {
         let field = component_field::unfinished(ctx, self.inspector_owner())?;
+        let target = self.draft.as_ref()?;
+        if target.id != field.target_id
+            || field.component_id.as_ref().is_some_and(|id| {
+                !target
+                    .components
+                    .iter()
+                    .any(|component| component.id == *id)
+            })
+        {
+            return None;
+        }
         let (document_id, prefab) = match &self.prefab_stage {
             Some(stage) => (stage.file.id.clone(), true),
             None => (self.session.scene().id.clone(), false),

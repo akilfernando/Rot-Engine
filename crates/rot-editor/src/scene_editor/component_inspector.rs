@@ -270,7 +270,7 @@ impl TransformEdit {
 
 pub(super) fn transform(ui: &mut egui::Ui, draft: &mut ObjectNode) -> TransformEdit {
     let _object = component_field::draft_object(ui, &draft.id, &draft.name);
-    let _card = component_field::draft_component(ui, Text::ComponentTransform.plain());
+    let _card = component_field::draft_component(ui, None, Text::ComponentTransform.plain());
     ui.strong(Text::ComponentTransform.plain());
     let transform = &mut draft.transform;
     let mut edit = transform_vector(
@@ -746,8 +746,8 @@ pub(super) fn components(
         if reveal == Some(component.id.as_str()) {
             header.set_open(true);
         }
-        let card_scope = component_field::draft_component(ui, &heading);
-        let (_, title, _) = header.body_unindented(|ui| match &mut component.kind {
+        let card_scope = component_field::draft_component(ui, Some(&component.id), &heading);
+        let fields = |ui: &mut egui::Ui| match &mut component.kind {
             Component::Foliage(foliage) => {
                 mesh_reveal = mesh_fields(
                     ui,
@@ -1535,7 +1535,9 @@ pub(super) fn components(
             Component::Skin { joints, .. } => {
                 skin_fields(ui, joints, scene_objects);
             }
-        });
+        };
+        // An edit to one card must never reach the next card at the same position.
+        let (_, title, _) = header.body_unindented(|ui| ui.push_id(id, fields));
         drop(card_scope);
         card.end(ui);
         if title.inner.clicked() {

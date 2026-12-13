@@ -2460,6 +2460,52 @@ fn unfinished_typing_checks_the_same_mass_limit_as_enter() {
 }
 
 #[test]
+fn unfinished_typing_does_not_move_to_a_replacement_component() {
+    let mut rig = Rig::new(|scene| {
+        scene.objects[0]
+            .components
+            .push(AddComponent::AudioSource.instance("first".into()));
+    });
+    let original = std::fs::read(&rig.editor.path).unwrap();
+    let object = rig.editor.session.scene().objects[0].id.clone();
+    rig.focus_window(false);
+    rig.type_in(Text::AudioVolume, "0.4");
+    rig.pause_typing();
+    assert_eq!(rig.checkpoint().field_draft().unwrap().text, "0.4");
+
+    // The replacement occupies the same row and starts with the same volume.
+    let result = rig.editor.ai_command(
+        "scene",
+        "scene_components_edit",
+        &serde_json::json!({
+            "expected_session_token":"scene", "expected_revision":"0",
+            "edits":[
+                {"operation":"remove","object_id":object,"component_id":"first"},
+                {"operation":"add","object_id":object,"component":{
+                    "id":"second","enabled":true,"type":"audio_source"
+                }}
+            ]
+        }),
+    );
+    assert_eq!(rig.editor.session.revision(), 1, "{result}");
+    let replaced = rig.editor.session.scene().clone();
+    assert_eq!(replaced.objects[0].components[0].id, "second");
+    let switched = rig.checkpoint().field_draft().is_some();
+    rig.frame(vec![]);
+    rig.pause_typing();
+    let redrawn = rig.checkpoint().field_draft().is_some();
+    rig.focus_window(true);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert!(
+        !switched && !redrawn && rig.editor.session.scene() == &replaced,
+        "removed field observed after edit {switched}, after draw {redrawn}, revision {}",
+        rig.editor.session.revision()
+    );
+    assert_eq!(std::fs::read(&rig.editor.path).unwrap(), original);
+}
+
+#[test]
 fn unfinished_typing_in_an_inactive_prefab_stays_with_its_field() {
     use rot_scene::component_scene::PrefabSource;
 
