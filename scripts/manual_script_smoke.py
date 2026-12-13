@@ -162,8 +162,14 @@ def create(editor, scene, *, native_close=False):
     wait_until(lambda: "Foliage" not in editor.labels())
     editor.shot("manual-choose")
     press(editor, "Script", right=True, role="button")
+    # The new ID can sort below the visible rows on a short Windows desktop.
+    # Use the script search, then select its unambiguous result.
+    editor.wait_for("Choose Script")
+    editor.text(NAME)
+    editor.wait_for(NAME)
     wait_until(lambda: len([n for n in editor.nodes() if n[2] == FILE and n[1] == "button"]) > 1)
-    press(editor, FILE, right=True, role="button")
+    editor.shot("manual-script-result")
+    editor.key("Enter")
     editor.wait_for("speed")
     editor.shot("manual-attached")
     if native_close:
