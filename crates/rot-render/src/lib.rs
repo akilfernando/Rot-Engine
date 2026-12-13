@@ -309,6 +309,14 @@ pub fn configure_setup(setup: &mut egui_wgpu::WgpuSetupCreateNew) {
     let enable_bc = std::env::var("ROT_DISABLE_BC").as_deref() != Ok("1");
     setup.device_descriptor = Arc::new(move |adapter| {
         let mut desc = previous(adapter);
+        // Start small for the hub. The 8 MiB preset slowed the mixed 50k
+        // scene, so start at 16 MiB and keep the default room to grow.
+        if matches!(desc.memory_hints, wgpu::MemoryHints::Performance) {
+            const MIB: u64 = 1024 * 1024;
+            desc.memory_hints = wgpu::MemoryHints::Manual {
+                suballocated_device_memory_block_size: 16 * MIB..256 * MIB,
+            };
+        }
         desc.required_features |= adapter.features()
             & (wgpu::Features::TIMESTAMP_QUERY
                 | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES

@@ -1,7 +1,9 @@
 """The memory baseline picks the right /proc fields and reports them in MiB."""
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import measure_memory
@@ -22,6 +24,19 @@ Shared_Clean:      40000 kB
 
 
 class MemoryParserTests(unittest.TestCase):
+    def test_machine_reports_clean_and_modified_checkouts(self):
+        for status, dirty in (("", False), (" M Cargo.toml\n M Cargo.lock\n", True)):
+            with (
+                self.subTest(status=status),
+                patch.object(Path, "read_text", return_value="MemTotal: 1024 kB\n"),
+                patch.object(measure_memory.subprocess, "check_output",
+                             side_effect=["abcd1234\n", status, "GPU\nOther GPU\n", "gamescope\n"]),
+            ):
+                machine = measure_memory.machine(SimpleNamespace(editor="rot-editor"))
+                self.assertEqual(machine["commit"], "abcd1234")
+                self.assertIs(machine["dirty"], dirty)
+                self.assertEqual(machine["gpu"], "GPU")
+
     def test_peak_is_high_water_mark_and_pss_is_rollup_pss_in_mib(self):
         result = measure_memory.reading(STATUS, ROLLUP)
         # VmHWM, not VmPeak (virtual) or VmRSS (instantaneous).
