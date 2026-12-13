@@ -7,6 +7,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Seek};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(PartialEq, Eq)]
 struct Fingerprint {
@@ -15,7 +16,7 @@ struct Fingerprint {
 }
 
 impl Fingerprint {
-    fn read(mut file: &File) -> io::Result<Self> {
+    fn read(mut file: &File, cancelled: &AtomicBool) -> io::Result<Self> {
         let metadata = file.metadata()?;
         if !file_identity::is_direct(&metadata) {
             return Err(changed());
@@ -23,7 +24,16 @@ impl Fingerprint {
         let digest = if metadata.is_file() {
             file.rewind()?;
             let mut digest = Sha256::new();
-            io::copy(&mut file, &mut digest)?;
+            use std::io::Read;
+            const BLOCK: u64 = 1024 * 1024;
+            loop {
+                if cancelled.load(Ordering::Relaxed) {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                if io::copy(&mut (&mut file).take(BLOCK), &mut digest)? < BLOCK {
+                    break;
+                }
+            }
             Some(digest.finalize().into())
         } else if metadata.is_dir() {
             None
@@ -36,7 +46,7 @@ impl Fingerprint {
         })
     }
 
-    fn bind(&self, path: &Path, cleanup: bool) -> io::Result<File> {
+    fn bind(&self, path: &Path, cleanup: bool, cancelled: &AtomicBool) -> io::Result<File> {
         const READ: u32 = 0x8000_0000;
         const DELETE: u32 = 0x0001_0000;
         const SHARE_READ: u32 = 1;
@@ -49,7 +59,7 @@ impl Fingerprint {
             .share_mode(SHARE_READ | if directory { SHARE_WRITE } else { 0 })
             .custom_flags(OPEN_REPARSE_POINT | if directory { BACKUP_SEMANTICS } else { 0 })
             .open(path)?;
-        if Identity::from_file(&file)? != self.identity || Self::read(&file)? != *self {
+        if Identity::from_file(&file)? != self.identity || Self::read(&file, cancelled)? != *self {
             return Err(changed());
         }
         Ok(file)
@@ -57,7 +67,7 @@ impl Fingerprint {
 }
 
 #[derive(Default)]
-pub(super) struct Inventory(BTreeMap<PathBuf, Fingerprint>);
+pub(crate) struct Inventory(BTreeMap<PathBuf, Fingerprint>);
 
 pub(super) struct Pins {
     _root: PublicationDirectory,
@@ -65,10 +75,10 @@ pub(super) struct Pins {
 }
 
 impl Inventory {
-    pub(super) fn record(stage: &Staging) -> io::Result<Self> {
+    pub(super) fn record(stage: &Staging, cancelled: &AtomicBool) -> io::Result<Self> {
         let mut entries = BTreeMap::new();
         for (path, owner) in &stage.owners {
-            entries.insert(path.clone(), Fingerprint::read(owner.file())?);
+            entries.insert(path.clone(), Fingerprint::read(owner.file(), cancelled)?);
         }
         if !entries
             .get(Path::new(APPLICATION))
@@ -115,7 +125,7 @@ impl Inventory {
             if !parent.as_os_str().is_empty() && !stage.owners.contains_key(parent) {
                 continue;
             }
-            if let Ok(file) = expected.bind(&stage.path.join(path), true) {
+            if let Ok(file) = expected.bind(&stage.path.join(path), true, &AtomicBool::new(false)) {
                 stage.owners.insert(path.clone(), Owner::Verified(file));
             }
         }
@@ -125,13 +135,18 @@ impl Inventory {
         Ok(())
     }
 
-    pub(super) fn pin_game(&self, path: &Path, root: PublicationDirectory) -> io::Result<Pins> {
+    pub(super) fn pin_game(
+        &self,
+        path: &Path,
+        root: PublicationDirectory,
+        cancelled: &AtomicBool,
+    ) -> io::Result<Pins> {
         let mut entries = BTreeMap::new();
         // Path order visits each direct directory before its children.
         for (relative, expected) in &self.0 {
             entries.insert(
                 relative.clone(),
-                expected.bind(&path.join(relative), false)?,
+                expected.bind(&path.join(relative), false, cancelled)?,
             );
         }
         self.verify_names(path)?;

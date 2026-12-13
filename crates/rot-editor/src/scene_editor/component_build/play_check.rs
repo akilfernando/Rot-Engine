@@ -99,7 +99,9 @@ impl BuildPlayCheck {
         };
         let case_path = stage.join(PACKAGED_PATH);
         let directory = case_path.parent().expect("package check is in resources");
-        files.mkdir(directory).map_err(|error| error.to_string())?;
+        files
+            .mkdir_all(directory)
+            .map_err(|error| error.to_string())?;
         files
             .write(case_path, bytes)
             .map_err(|error| error.to_string())?;

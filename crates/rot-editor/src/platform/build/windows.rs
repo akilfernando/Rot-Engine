@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 mod inventory;
 use inventory::{Inventory, Pins};
@@ -106,6 +106,15 @@ impl Staging {
     }
 
     pub(crate) fn mkdir(&mut self, path: &Path) -> io::Result<()> {
+        let relative = path.strip_prefix(&self.path).map_err(|_| changed())?;
+        let parent = self.folder(relative.parent().ok_or_else(changed)?)?;
+        let folder = parent.create_folder(leaf(relative)?)?;
+        self.owners
+            .insert(relative.to_owned(), Owner::Directory(folder));
+        Ok(())
+    }
+
+    pub(crate) fn mkdir_all(&mut self, path: &Path) -> io::Result<()> {
         let mut relative = PathBuf::new();
         for component in path
             .strip_prefix(&self.path)
@@ -159,15 +168,50 @@ impl Staging {
         Ok(())
     }
 
-    pub(crate) fn publish(&mut self, destination: &Path) -> io::Result<PublishedFolder> {
-        self.transfer(destination, false, |_| {})
+    pub(crate) fn inventory(&self, cancelled: &AtomicBool) -> io::Result<Inventory> {
+        Inventory::record(self, cancelled)
     }
 
+    pub(crate) fn publish_ready(
+        &mut self,
+        destination: &Path,
+        inventory: Inventory,
+        cancelled: &AtomicBool,
+    ) -> io::Result<PublishedFolder> {
+        self.handoff(
+            destination,
+            inventory,
+            false,
+            || cancelled.load(Ordering::Relaxed),
+            |_| {},
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn publish(&mut self, destination: &Path) -> io::Result<PublishedFolder> {
+        let cancel = AtomicBool::new(false);
+        let inventory = self.inventory(&cancel)?;
+        self.publish_ready(destination, inventory, &cancel)
+    }
+
+    #[cfg(test)]
     fn transfer(
         &mut self,
         destination: &Path,
         close_children: bool,
-        after_move: impl FnOnce(&Path),
+        after_move: impl FnOnce(&mut Self),
+    ) -> io::Result<PublishedFolder> {
+        let inventory = self.inventory(&AtomicBool::new(false))?;
+        self.handoff(destination, inventory, close_children, || false, after_move)
+    }
+
+    fn handoff(
+        &mut self,
+        destination: &Path,
+        inventory: Inventory,
+        close_children: bool,
+        cancelled: impl Fn() -> bool,
+        after_move: impl FnOnce(&mut Self),
     ) -> io::Result<PublishedFolder> {
         let name = leaf(destination)?;
         if !self.armed
@@ -178,13 +222,15 @@ impl Staging {
             return Err(changed());
         }
         let expected = Identity::from_file(self.root.directory().as_file())?;
-        let inventory = Inventory::record(self)?;
         inventory.verify_names(&self.path)?;
         if !self.parent_matches() {
             return Err(changed());
         }
         // Some filesystems refuse a directory rename while a descendant is open.
         // Keep the root and its ancestor chain throughout both paths.
+        if cancelled() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         let retry = if close_children {
             true
         } else {
@@ -201,21 +247,22 @@ impl Staging {
         };
         let moved = if retry {
             self.owners.clear();
-            self.root.rename_noclobber(name)
+            if cancelled() {
+                Err(io::ErrorKind::Interrupted.into())
+            } else {
+                self.root.rename_noclobber(name)
+            }
         } else {
             Ok(())
         };
         if moved.is_ok() {
             self.path = destination.to_owned();
-            after_move(&self.path);
+            after_move(self);
         }
         // A handle opened before a rename can report the wrong volume on
         // Wine. Compare a fresh handle to the original, full identity.
         let directory = open_directory(&self.path).map_err(io::Error::other)?;
-        if Identity::from_file(&directory)? != expected
-            || !self.parent_matches()
-            || self.path.canonicalize()? != self.path
-        {
+        if Identity::from_file(&directory)? != expected || self.path.canonicalize()? != self.path {
             return Err(changed());
         }
         if retry {
@@ -223,12 +270,16 @@ impl Staging {
         }
         moved?;
         inventory.verify_names(&self.path)?;
+        if !self.parent_matches() {
+            return Err(changed());
+        }
         self.armed = false;
         self.owners.clear();
         Ok(PublishedFolder {
             directory,
             expected,
             inventory,
+            prepared: None,
         })
     }
 
@@ -262,6 +313,7 @@ pub(crate) struct PublishedFolder {
     directory: File,
     expected: Identity,
     inventory: Inventory,
+    prepared: Option<io::Result<Pins>>,
 }
 
 impl PublishedFolder {
@@ -270,7 +322,7 @@ impl PublishedFolder {
             && Identity::from_file(&self.directory).is_ok_and(|id| id == self.expected)
     }
 
-    fn for_run(&self, application: &Path) -> io::Result<Pins> {
+    fn for_run(&self, application: &Path, cancelled: &AtomicBool) -> io::Result<Pins> {
         let path = application.parent().ok_or_else(changed)?;
         if application != path.join(APPLICATION) {
             return Err(changed());
@@ -279,12 +331,43 @@ impl PublishedFolder {
         if !self.matches(path) || Identity::from_file(root.as_file())? != self.expected {
             return Err(changed());
         }
-        self.inventory.pin_game(path, root)
+        self.inventory.pin_game(path, root, cancelled)
+    }
+
+    /// Hash and pin on the build worker. The editor still decides whether
+    /// Run was cancelled when it receives the worker's result.
+    pub(crate) fn prepare_run(&mut self, application: &Path, cancelled: &AtomicBool) {
+        self.prepared = Some(self.for_run(application, cancelled));
     }
 
     pub(crate) fn launch(&self, application: &Path) -> io::Result<()> {
-        let _pins = self.for_run(application)?;
-        spawn(application)
+        self.launch_with(application, spawn)
+    }
+
+    fn launch_with(
+        &self,
+        application: &Path,
+        start: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let _pins = self
+            .prepared
+            .as_ref()
+            .ok_or_else(changed)?
+            .as_ref()
+            .map_err(|error| io::Error::new(error.kind(), error.to_string()))?;
+        let path = application.parent().ok_or_else(changed)?;
+        if application != path.join(APPLICATION) || !self.matches(path) {
+            return Err(changed());
+        }
+        // The worker's handles keep every verified entry in place while
+        // the result travels to the editor. Check for newly added names.
+        self.inventory.verify_names(path)?;
+        start(application)
+    }
+
+    pub(crate) fn finish_run(&mut self) {
+        self.prepared = None;
+        self.inventory = Inventory::default();
     }
 
     #[cfg(test)]
@@ -294,6 +377,7 @@ impl PublishedFolder {
             expected: Identity::from_file(&directory)?,
             directory,
             inventory: Inventory::default(),
+            prepared: None,
         })
     }
 }

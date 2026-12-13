@@ -42,6 +42,10 @@ impl Staging {
     }
 
     pub(crate) fn mkdir(&mut self, path: &Path) -> io::Result<()> {
+        fs::create_dir(path)
+    }
+
+    pub(crate) fn mkdir_all(&mut self, path: &Path) -> io::Result<()> {
         fs::create_dir_all(path)
     }
 
@@ -104,4 +108,18 @@ impl PublishedFolder {
     pub(crate) fn fixture(path: &Path) -> io::Result<Self> {
         open_directory(path).map(Self)
     }
+}
+
+#[test]
+fn build_refuses_an_unexpected_link_in_place_of_the_assets_folder() {
+    let area = tempfile::tempdir().unwrap();
+    let parent = area.path().canonicalize().unwrap();
+    let outside = parent.join("external");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("file"), b"untouched").unwrap();
+    let mut stage = Staging::new(&parent, &parent).unwrap();
+    let destination = stage.path().join("assets");
+    std::os::unix::fs::symlink(&outside, &destination).unwrap();
+    assert!(stage.mkdir(&destination).is_err());
+    assert_eq!(fs::read(outside.join("file")).unwrap(), b"untouched");
 }

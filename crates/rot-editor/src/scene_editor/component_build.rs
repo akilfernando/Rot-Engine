@@ -855,6 +855,12 @@ impl BuildUi {
                 } else {
                     BuildOutcome::Built
                 };
+                #[cfg(windows)]
+                let folder = {
+                    let mut finished = folder;
+                    finished.directory.finish_run();
+                    finished
+                };
                 self.folder = Some(folder);
                 outcome
             }
@@ -1455,6 +1461,15 @@ impl BuildUi {
                         BuildArtifact::Archive(archive)
                     }
                     folder => folder,
+                });
+                #[cfg(windows)]
+                let outcome = outcome.map(|BuildArtifact::Folder(mut folder)| {
+                    if run && !worker_cancel.load(Ordering::Relaxed) {
+                        folder
+                            .directory
+                            .prepare_run(&folder.path.join(APPLICATION), &worker_cancel);
+                    }
+                    BuildArtifact::Folder(folder)
                 });
                 let _ = sender.send(outcome);
                 ctx.request_repaint();

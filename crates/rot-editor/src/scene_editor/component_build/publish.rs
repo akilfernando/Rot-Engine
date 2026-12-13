@@ -83,6 +83,14 @@ impl BuildRequest {
             files
                 .copy_player(player, &mut player_file)
                 .map_err(|error| error.to_string())?;
+            #[cfg(windows)]
+            let inventory = match files.inventory(cancel) {
+                Ok(ready) => ready,
+                Err(error) => {
+                    cancelled()?;
+                    return Err(error.to_string().into());
+                }
+            };
             let publish_error = |error: io::Error| {
                 let kind = match error.kind() {
                     io::ErrorKind::AlreadyExists | io::ErrorKind::DirectoryNotEmpty => {
@@ -153,7 +161,18 @@ impl BuildRequest {
             verify_prefabs()?;
             cancelled()?;
             verify_identity()?;
+            #[cfg(target_os = "linux")]
             let directory = files.publish(&destination).map_err(publish_error)?;
+            #[cfg(windows)]
+            let directory = match files.publish_ready(&destination, inventory, cancel) {
+                Err(error)
+                    if error.kind() == io::ErrorKind::Interrupted
+                        && cancel.load(Ordering::Relaxed) =>
+                {
+                    return Err(PublishError::Cancelled)
+                }
+                result => result.map_err(publish_error)?,
+            };
             Ok(BuildArtifact::Folder(FolderArtifact {
                 path: destination,
                 directory,
@@ -224,7 +243,7 @@ impl BuildRequest {
             for (directory, mut request) in scenes {
                 cancelled()?;
                 let child = stage.join(directory);
-                files.mkdir(&child).map_err(|error| error.to_string())?;
+                files.mkdir_all(&child).map_err(|error| error.to_string())?;
                 request.player.clone_from(&profile);
                 let _ = request.stage_scene(
                     files,

@@ -203,6 +203,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS
           $env:ROT_CANOPY_PLAYER = (Resolve-Path 'target/x86_64-pc-windows-msvc/release/rot-player.exe').Path
+          cargo test -p rot-editor --locked windows_game_starts_with_verified_handles_held -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test -p rot-editor --locked relocated_canopy_build_persists_unlock -- --ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:ROT_SCRIPT_REPLAY_PLAYER = $env:ROT_CANOPY_PLAYER
