@@ -113,6 +113,10 @@ jobs:
             target
           key: ${{ runner.os }}-rust-1.99.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
           restore-keys: ${{ runner.os }}-rust-1.99.1-
+      - name: Check held folder publication on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: bash
+        run: cargo test -p rot-support --features ipc --locked platform::open_files::tests::held_folder_publication_moves_a_nonempty_tree_and_refuses_competitors -- --exact --nocapture
       - name: Check workspace on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: bash
