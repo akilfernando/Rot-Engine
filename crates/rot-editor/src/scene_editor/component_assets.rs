@@ -476,15 +476,17 @@ impl Browser {
 
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn matches_search_row(&self, id: &str, source: &str) -> bool {
+        self.registered_status(id, source)
+            .is_some_and(|status| *status != AssetStatus::Missing)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn registered_status(&self, id: &str, source: &str) -> Option<&AssetStatus> {
         self.by_id
             .get(id)
             .and_then(|index| self.rows.get(*index))
-            .is_some_and(|row| {
-                row.registered
-                    && row.source == source
-                    && row.status != AssetStatus::Missing
-                    && row.id == id
-            })
+            .filter(|row| row.registered && row.source == source && row.id == id)
+            .map(|row| &row.status)
     }
 
     /// The asset ID of the row for `source`, if one is listed.
@@ -769,17 +771,31 @@ impl Browser {
         }));
         drop(previous_rows);
         self.issues.clear();
+        // Keep a summary per file, but apply each failure to the affected
+        // import. One image or sound can have several independent rows.
+        let mut failures = HashMap::new();
         for issue in issues {
             let entry = self
                 .issues
                 .entry(issue.path.clone())
                 .or_insert(ImportIssue {
+                    reserved_sound_settings: Vec::new(),
                     status: issue.status.clone(),
                     asset_id: issue.asset_id.clone(),
                     last_good_available: false,
                     diagnostic: None,
                 });
+            if let Some(settings) = issue.sound_settings {
+                entry.reserved_sound_settings.push(settings);
+            }
             let detail = diagnostic(&issue.message);
+            let key = (issue.path.as_str(), issue.asset_id.as_deref());
+            let failure = failures
+                .entry(key)
+                .or_insert((&issue.status, detail.clone()));
+            if detail < failure.1 {
+                *failure = (&issue.status, detail.clone());
+            }
             if entry
                 .diagnostic
                 .as_ref()
@@ -790,13 +806,20 @@ impl Browser {
                 entry.diagnostic = Some(detail);
             }
         }
-        for row in &mut self.rows {
-            if let Some(issue) = self.issues.get(&row.source).filter(|issue| {
-                row.status == AssetStatus::Ready
-                    && issue.asset_id.as_deref().is_none_or(|id| id == row.id)
-            }) {
-                row.status = issue.status.clone();
-                row.diagnostic.clone_from(&issue.diagnostic);
+        if !failures.is_empty() {
+            for row in self
+                .rows
+                .iter_mut()
+                .filter(|row| row.status == AssetStatus::Ready)
+            {
+                let source = row.source.as_str();
+                if let Some((status, detail)) = failures
+                    .get(&(source, Some(row.id.as_str())))
+                    .or_else(|| failures.get(&(source, None)))
+                {
+                    row.status = (*status).clone();
+                    row.diagnostic = Some(detail.clone());
+                }
             }
         }
         for row in &mut self.rows {
@@ -831,6 +854,7 @@ impl Browser {
                     .issues
                     .entry(row.source.clone())
                     .or_insert(ImportIssue {
+                        reserved_sound_settings: Vec::new(),
                         status: row.status.clone(),
                         asset_id: None,
                         last_good_available: false,
@@ -4137,6 +4161,11 @@ mod tests {
         let mut browser = Browser::default();
         browser.refresh(&store, Vec::new(), &issues, &[], &[]);
         let ready = &browser.rows[browser.by_id[&roughness]];
+        #[cfg(any(target_os = "linux", windows))]
+        assert_eq!(
+            browser.registered_status(&roughness, source),
+            Some(&AssetStatus::Ready)
+        );
         assert_eq!(ready.status, AssetStatus::Ready);
         assert_eq!(ready.settings, Some(Text::RoughnessMapLinear.plain()));
         assert_eq!(ready.label, "Roughness · Gray.png");
@@ -4152,6 +4181,7 @@ mod tests {
         let same_id_failure = rot_assets::ProjectFileIssue {
             asset_id: Some(roughness.clone()),
             texture_role: Some(TextureRole::Roughness),
+            sound_settings: None,
             path: source.into(),
             status: AssetStatus::Invalid,
             message: "Source refresh failed.".into(),

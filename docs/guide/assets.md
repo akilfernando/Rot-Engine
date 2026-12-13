@@ -171,6 +171,12 @@ compression looks in a built game. With **None**, the build copies the
 source file as it is. If **Max Size** is also set, the built game still
 ships the full-size file and drops the larger mip levels when it loads.
 
+If Rot cannot confirm a texture or sound setting, choose **Assets → Refresh**
+and check the file in the Inspector. A second edit may have arrived during
+import. Your first change may already be on disk. If the setting is right,
+keep it. Otherwise, fix any import error and apply the setting again. An
+unconfirmed change adds no Undo step.
+
 ## Scale a model at import
 
 A model made in centimetres comes in 100 times too large. Select the OBJ,

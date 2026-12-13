@@ -16,6 +16,7 @@ const SKIN_JOINT_NAMES: usize = 64;
 const JOINT_NAME_BYTES: usize = 40;
 
 pub(super) struct ImportIssue {
+    pub reserved_sound_settings: Vec<rot_assets::SoundImportSettings>,
     pub status: AssetStatus,
     pub asset_id: Option<String>,
     pub last_good_available: bool,
@@ -424,6 +425,7 @@ mod tests {
                 (
                     format!("Assets/{index}{}.obj", "é".repeat(200)),
                     ImportIssue {
+                        reserved_sound_settings: Vec::new(),
                         status: AssetStatus::Invalid,
                         asset_id: None,
                         last_good_available: false,

@@ -59,6 +59,8 @@ pub struct ProjectFileIssue {
     /// The failing interpretation, if other imports can still use this source.
     pub asset_id: Option<String>,
     pub texture_role: Option<TextureRole>,
+    /// Even a sound import that failed can reserve its settings in the sidecar.
+    pub sound_settings: Option<SoundImportSettings>,
     pub path: String,
     pub status: AssetStatus,
     pub message: String,
@@ -69,6 +71,7 @@ impl ProjectFileIssue {
         Self {
             asset_id: None,
             texture_role: None,
+            sound_settings: None,
             path: path.into(),
             status: AssetStatus::Invalid,
             message: error.to_string(),
@@ -500,15 +503,16 @@ impl AssetStore {
         expected: TextureImportSettings,
         replacement: TextureImportSettings,
     ) -> Result<(), AssetError> {
-        if self
+        let record = self
             .registry
             .assets
             .get(id)
-            .is_none_or(|record| record.kind != AssetKind::Texture || record.source != source)
-            || !source.starts_with("Assets/")
-        {
-            return Err(error("The texture asset moved or was removed."));
-        }
+            .filter(|record| {
+                record.kind == AssetKind::Texture
+                    && record.source == source
+                    && source.starts_with("Assets/")
+            })
+            .ok_or_else(|| error("The texture asset moved or was removed."))?;
         replacement.validate()?;
         let path = sidecar_path(&confined_path(&self.root, source, false)?);
         let previous = load_metadata(&path)?;
@@ -516,8 +520,12 @@ impl AssetStore {
         let entry = entries
             .iter_mut()
             .find(|entry| entry.id == id)
-            .ok_or_else(|| error("The texture sidecar no longer has the accepted ID."))?;
-        if entry.texture_settings() != expected.normalized() {
+            .ok_or_else(|| {
+                error("The texture sidecar no longer has the accepted ID. Refresh and retry.")
+            })?;
+        if settings(AssetKind::Texture, entry)?.1 != record.texture_role
+            || entry.texture_settings() != expected.normalized()
+        {
             return Err(error(
                 "The texture import settings changed on disk; refresh and retry.",
             ));
@@ -754,6 +762,7 @@ impl AssetStore {
                 diagnostics.push(ProjectFileIssue {
                     asset_id: Some(model.id.clone()),
                     texture_role: None,
+                    sound_settings: None,
                     path: model.source.clone(),
                     status: AssetStatus::Missing,
                     message: "Source file is missing.".into(),
@@ -834,6 +843,8 @@ impl AssetStore {
                 break;
             }
             let id = interpretation.id.clone();
+            let sound_settings = matches!(importer, Importer::Asset(AssetKind::Sound))
+                .then(|| interpretation.sound_settings());
             let texture_role = match importer {
                 Importer::Asset(AssetKind::Texture) => Some(
                     interpretation
@@ -848,6 +859,7 @@ impl AssetStore {
                 let mut issue = ProjectFileIssue::invalid(source, error);
                 issue.asset_id = Some(id);
                 issue.texture_role = texture_role;
+                issue.sound_settings = sound_settings;
                 failures.push(issue);
             }
         }

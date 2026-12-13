@@ -323,6 +323,7 @@ impl ComponentWorkspace {
                 issues.push(ProjectFileIssue {
                     asset_id: None,
                     texture_role: None,
+                    sound_settings: None,
                     path: file.source.clone(),
                     status: AssetStatus::Invalid,
                     message: error.to_string(),

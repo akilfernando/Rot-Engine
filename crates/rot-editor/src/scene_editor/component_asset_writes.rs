@@ -18,8 +18,14 @@ pub(super) struct PendingWrite {
     catalog: AssetStateIdentity,
     worker: AssetWrite,
     phase: Phase,
+    preference: Option<ImportPreference>,
     history: Option<ProjectPlayerEdit>,
     app: Option<String>,
+}
+
+enum ImportPreference {
+    Texture,
+    Sound { before: SoundImportSettings },
 }
 
 enum Phase {
@@ -523,20 +529,28 @@ impl ComponentWorkspace {
             .assets
             .as_ref()
             .ok_or_else(|| failed("assets_unavailable", "Wait for the project assets to load."))?;
-        let history = if let AssetMutation::SetSoundSettings { id, settings } = &mutation {
+        // Unchanged preferences and catalog-only sources still need confirmation.
+        let (history, preference) = if let AssetMutation::SetSoundSettings { id, settings } =
+            &mutation
+        {
             if !self.input_action_editable() {
                 return Err(failed("play_active", Text::AudioStopPlay.plain()));
             }
             let before = store
                 .asset_info(id)
                 .ok_or_else(|| failed("asset_error", "Sound asset is unavailable."))?;
-            if before.source.starts_with("Assets/") {
+            let history = if before.source.starts_with("Assets/") {
                 SoundSettingsHistory::edit(before, *settings)
                     .map_err(|error| failed("asset_error", &error.to_string()))?
             } else {
-                // Catalog-only imports have no project sidecar history.
                 None
-            }
+            };
+            (
+                history,
+                Some(ImportPreference::Sound {
+                    before: before.sound_settings(),
+                }),
+            )
         } else if let AssetMutation::SetTextureSettings { id, settings } = &mutation {
             if !self.input_action_editable() {
                 return Err(failed("play_active", Text::TextureStopPlay.plain()));
@@ -544,14 +558,15 @@ impl ComponentWorkspace {
             let before = store
                 .asset_info(id)
                 .ok_or_else(|| failed("asset_error", "Texture asset is unavailable."))?;
-            if before.source.starts_with("Assets/") {
+            let history = if before.source.starts_with("Assets/") {
                 super::component_texture_settings::TextureSettingsHistory::edit(before, *settings)
                     .map_err(|error| failed("asset_error", &error.to_string()))?
             } else {
                 None
-            }
+            };
+            (history, Some(ImportPreference::Texture))
         } else {
-            None
+            (None, None)
         };
         let scene_revision = self.session.revision();
         if history.is_some() {
@@ -581,6 +596,7 @@ impl ComponentWorkspace {
             catalog: store.state_identity(),
             worker,
             phase: Phase::Preparing(None),
+            preference,
             history,
             app: None,
         })
@@ -676,6 +692,15 @@ impl ComponentWorkspace {
                     let reply = outcome
                         .map_err(|message| ("asset_error".into(), message))
                         .and_then(|published| {
+                            let outcome = if let Some(preference) = pending.preference {
+                                self.accepted_settings(
+                                    &published.outcome,
+                                    preference,
+                                    pending.history.is_some(),
+                                )?
+                            } else {
+                                published.outcome
+                            };
                             if let Some(history) = pending.history.take() {
                                 self.session
                                     .edit_project_player(
@@ -701,7 +726,7 @@ impl ComponentWorkspace {
                             if let Some(warning) = published.warning {
                                 info["warning"] = json!(warning);
                             }
-                            match published.outcome {
+                            match outcome {
                                 AssetOutcome::Asset(asset) => info["asset"] = json!(asset),
                                 AssetOutcome::Model(model) => {
                                     info["model"] = asset_inspection::model_summary(&model)
@@ -720,6 +745,57 @@ impl ComponentWorkspace {
                 }
             },
         }
+    }
+
+    // The watcher can deliver a newer snapshot before we receive the reply.
+    // New image or sound bytes can keep the same preference and its Undo.
+    fn accepted_settings(
+        &self,
+        outcome: &AssetOutcome,
+        preference: ImportPreference,
+        undo: bool,
+    ) -> Result<AssetOutcome, (String, String)> {
+        let conflict = |message: &str| ("stale_asset_revision".into(), message.to_owned());
+        let changed = || {
+            conflict("Could not confirm the import settings. Refresh Assets and check the current settings before retrying.")
+        };
+        let written = outcome.as_asset().ok_or_else(changed)?;
+        let store = self.assets.as_ref().ok_or_else(changed)?;
+        let current = store.asset_info(&written.id).ok_or_else(changed)?;
+        // Invalid metadata can leave the last good asset in the store. The
+        // browser also knows which interpretation has an import diagnostic.
+        if self
+            .asset_browser
+            .registered_status(&written.id, &written.source)
+            != Some(&rot_assets::AssetStatus::Ready)
+            || current.status != rot_assets::AssetStatus::Ready
+            || current.source != written.source
+            || current.kind != written.kind
+            || current.texture_role != written.texture_role
+            || current.texture_settings != written.texture_settings
+            || current.sound_settings() != written.sound_settings()
+        {
+            return Err(changed());
+        }
+        if let ImportPreference::Sound { before } = preference {
+            // Two imports of a sound cannot use the same delivery settings.
+            let reserved = self
+                .asset_browser
+                .issues
+                .get(&current.source)
+                .is_some_and(|issue| issue.reserved_sound_settings.contains(&before));
+            if undo
+                && (reserved
+                    || store.infos().any(|other| {
+                        other.id != current.id
+                            && other.source == current.source
+                            && other.sound_settings() == before
+                    }))
+            {
+                return Err(conflict("Another import uses the previous sound settings. Rot cannot add Undo for this change. Refresh Assets and check both imports."));
+            }
+        }
+        Ok(AssetOutcome::Asset(current.clone()))
     }
 
     fn asset_prepare_failure(
@@ -788,6 +864,10 @@ fn worker_stopped() -> (String, String) {
         "The asset worker stopped.".into(),
     )
 }
+
+#[cfg(test)]
+#[path = "asset_receipt_tests.rs"]
+mod receipt_tests;
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
