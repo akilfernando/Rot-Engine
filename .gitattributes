@@ -12,6 +12,9 @@ packaging/licenses/*.txt -text
 # Raw AA captures retain the tool's terminating blank line verbatim.
 docs/evidence/m8-aa-*.txt whitespace=-blank-at-eof
 
+# rot-mcp publishes byte offsets into the embedded Lua reference.
+docs/LUA-API.md text eol=lf
+
 # Canopy's saved Play Check pins raw scene and resource bytes across checkouts.
 examples/rot-platformer/*.scene.json text eol=lf
 examples/rot-platformer/Assets/**/*.lua text eol=lf
