@@ -228,12 +228,46 @@ move it back the same way. Scenes stay at the project root.
 
 ## Find where an asset is used
 
-Right-click an asset and choose **Find Uses**. Rot reads the saved scenes,
-prefabs, materials and project settings, without opening them, and lists
-each file that uses the asset with a count, and the open scene, marked
-when it has unsaved changes. Click a scene to open it, or a prefab or
-material to select it. A file that could not be read is named. **Delete…**
-shows the same list before the asset goes to the project trash.
+On Linux or Windows, select an imported asset in **Assets** and choose
+**Assets → Find Uses**.
+You can also right-click the asset, or press **Ctrl+K** with the asset
+selected and run **Find Uses**. You can assign the command a shortcut.
+
+The **Open scene** row reflects unsaved changes. Rot skips its saved copy.
+A lantern that appears once on its own and inside three stalls has four
+instances and one direct reference. Scroll to see more results.
+Choose a scene to open it or an instance to select it. Rot asks
+about unsaved changes first. **Escape** cancels. Choose a material or
+prefab file to select it in Assets. In Prefab Mode, the list covers the
+host scene and saved files. Return to the scene to open a result.
+
+Rot looks for exact asset IDs and project paths, including paths stored as
+keys and paths with backslashes. It checks the project's settings and
+top-level scenes named `scene.json` or ending in `.scene.json`, regardless
+of capitalization. It also checks the startup scene and Start Transition
+destination even if they have custom filenames. Under `Assets`, it checks
+visible `.prefab` and `.material.json` files. It skips hidden folders,
+hidden files except `.rot-project.json`, and the asset's own definition.
+It cannot follow references constructed in scripts.
+
+If two files have the same asset ID, resolve the conflict before choosing
+a result. On Linux you can still move a failed import to the project trash.
+If Rot can’t check its references, review the file before confirming.
+
+**An incomplete search can miss uses.** Check the listed files, refresh
+Assets and search again before removing a file. Rot flags unreadable,
+invalid, linked or changed files. A search checks up to 16,384 directory
+entries, 16 folders deep, and reads up to 4,096 files including prefab
+sidecars. It reads up to 256 MiB overall, 32 MiB per file, 8 MiB of project
+settings and 4 KiB per prefab sidecar. It keeps up to 32 MiB of prefab
+data for nested instances and lists up to 512 matching files and 512
+instances.
+
+An approved app can use `asset_find_uses` while edits are paused. Check
+`partial` and `unreadable` before treating an empty list as a complete
+answer. The live scene appears once in `open_scene`. The other matches
+appear in `files`. You can keep editing while Rot searches. If your scene
+or asset changes, run the search again.
 
 ## Share assets between projects
 

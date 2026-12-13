@@ -5,7 +5,63 @@ use crate::scene_editor::component_workspace::prefab_marks::tests::{
     child_named, sample_editor, LANTERN, STALL,
 };
 use crate::scene_editor::component_workspace::ComponentWorkspace;
+use crate::scene_editor::project_scenes::{
+    tests::{frame, key, settle_requested},
+    Outcome,
+};
 use rot_scene::component_scene::ComponentSession;
+use std::time::{Duration, Instant};
+
+fn find_lantern(editor: &mut ComponentWorkspace, ctx: &egui::Context) {
+    editor_theme::configure(ctx);
+    editor.begin_project_uses(
+        ctx,
+        LANTERN.into(),
+        editor.prefab_files[LANTERN].source.clone(),
+        true,
+    );
+    let request = editor.asset_browser.project_uses.as_ref().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while request.result().is_none() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let report = request.result().unwrap();
+    assert!(
+        report.unreadable.is_empty() && !report.truncated,
+        "{report:?}"
+    );
+    assert!(!report
+        .uses
+        .iter()
+        .any(|row| row.file == "market.scene.json"));
+    assert_eq!(report.open_instances.len(), 4);
+}
+
+fn client_find(editor: &mut ComponentWorkspace, ctx: &egui::Context, id: &str) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let (lease, mut reply, _authority) =
+        crate::bridge::owned_test_lease_from_app(deadline, Some("Find Uses"));
+    editor.dispatch_ai_uses(ctx, "scene", &json!({"asset_id":id}), lease);
+    loop {
+        editor.poll_ai_uses();
+        if let Some(result) = reply() {
+            return result;
+        }
+        assert!(Instant::now() < deadline, "Find Uses did not answer");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn rename(editor: &mut ComponentWorkspace, name: &str) {
+    let mut object = editor.session.scene().objects[0].clone();
+    object.name = name.to_owned();
+    editor
+        .session
+        .put_object(editor.session.revision(), object)
+        .unwrap();
+    editor.refresh();
+}
 
 fn search(editor: &ComponentWorkspace, id: &str) -> ProjectUses {
     let source = editor.prefab_files[id].source.clone();
@@ -118,6 +174,48 @@ fn a_prefab_search_names_instances_in_scenes_nesting_prefabs_and_the_open_scene(
 }
 
 #[test]
+fn project_uses_does_not_trust_unobserved_prefabs_or_a_stale_link() {
+    let (folder, editor) = sample_editor();
+    let stall = &editor.prefab_files[STALL];
+    let sidecar = folder.path().join(format!("{}.rotmeta", stall.source));
+    let old = std::fs::read_to_string(&sidecar).unwrap();
+    assert!(old.contains(STALL));
+    let new_file = "Assets/Unsynced.prefab";
+    std::fs::write(folder.path().join(new_file), &stall.bytes).unwrap();
+    std::fs::write(&sidecar, old.replace(STALL, "new-stall-id")).unwrap();
+    let changed = search(&editor, LANTERN);
+    for expected in [new_file, &stall.source] {
+        assert!(
+            changed.unreadable.iter().any(|(file, _)| file == expected),
+            "{changed:?}"
+        );
+    }
+    assert!(!changed
+        .open_instances
+        .iter()
+        .any(|instance| instance.inside.as_ref() == Some(&stall.source)));
+    assert!(changed
+        .uses
+        .iter()
+        .any(|row| row.file == new_file && row.count > 0));
+    std::fs::write(&sidecar, old).unwrap();
+    std::fs::write(
+        folder.path().join(&stall.source),
+        &editor.prefab_files[LANTERN].bytes,
+    )
+    .unwrap();
+    let stale = search(&editor, LANTERN);
+    assert!(stale
+        .unreadable
+        .iter()
+        .any(|(file, _)| file == &stall.source));
+    assert!(!stale
+        .open_instances
+        .iter()
+        .any(|instance| instance.inside.as_ref() == Some(&stall.source)));
+}
+
+#[test]
 fn rows_open_the_scene_or_prefab_and_select_the_instance() {
     let (folder, mut editor) = sample_editor();
     let ctx = egui::Context::default();
@@ -128,13 +226,7 @@ fn rows_open_the_scene_or_prefab_and_select_the_instance() {
 
     // In the open scene: select it from memory.
     editor.select(None);
-    editor.asset_browser.project_uses = Some(editor.uses_search(
-        &ctx,
-        super::super::project_directory(&editor.path).to_owned(),
-        LANTERN.into(),
-        editor.prefab_files[LANTERN].source.clone(),
-        true,
-    ));
+    find_lantern(&mut editor, &ctx);
     editor.pick_project_use(Some(Pick::SelectObject(east.clone())), &ctx);
     assert_eq!(editor.draft.as_ref().map(|object| &object.id), Some(&east));
     assert_eq!(
@@ -163,22 +255,31 @@ fn rows_open_the_scene_or_prefab_and_select_the_instance() {
         )),
         &ctx,
     );
-    assert_eq!(
-        editor.open_path.as_deref(),
-        Some(other.display().to_string().as_str())
+    assert!(editor.open_path.is_none());
+    let mut picker = editor.scene_picker.take().expect("a pinned request");
+    let Some(Outcome::Open(pin, document, false)) = settle_requested(&ctx, &mut picker, false)
+    else {
+        panic!("clean request did not open")
+    };
+    assert_eq!(pin.verify().unwrap(), other);
+    let mut shell = crate::scene_editor::SceneEditor::shell(
+        crate::workspace::Workspace::detached(),
+        crate::recovery_ui::RecoveryUi::disabled(),
     );
-    let session = ComponentSession::open(&other).unwrap();
-    let opened = ComponentWorkspace::open_in_project(other.clone(), session, Some(&mut editor));
+    shell.component = Some(Box::new(editor));
+    let next = shell.prepare_document(*document, Some(&pin));
+    let opened = next.component.unwrap();
     assert_eq!(opened.draft.as_ref().map(|object| &object.id), Some(&east));
     assert_eq!(
         opened.hierarchy_search_reveal.as_deref(),
         Some(east.as_str())
     );
-    assert!(opened.asset_browser.uses_reveal.is_none());
+    assert!(opened.asset_browser.project_uses.is_none());
     assert!(!opened.session.is_dirty());
 
     // A prefab that nests it: open that prefab in Prefab Mode and select.
     let (_folder, mut editor) = sample_editor();
+    find_lantern(&mut editor, &ctx);
     editor.pick_project_use(
         Some(Pick::OpenPrefabObject(
             "Assets/Market Stall.prefab".into(),
@@ -202,6 +303,10 @@ fn cancelling_the_open_drops_the_pending_selection() {
     let ctx = egui::Context::default();
     let other = folder.path().join("copy.scene.json");
     std::fs::copy(&editor.path, &other).unwrap();
+    rename(&mut editor, "Local rename");
+    let before = editor.selection.clone();
+    let original = std::fs::read(&editor.path).unwrap();
+    find_lantern(&mut editor, &ctx);
     editor.pick_project_use(
         Some(Pick::OpenSceneObject(
             "copy.scene.json".into(),
@@ -209,9 +314,21 @@ fn cancelling_the_open_drops_the_pending_selection() {
         )),
         &ctx,
     );
-    assert!(editor.asset_browser.uses_reveal.is_some());
-    // A different scene opens instead: nothing is selected for the old pick.
-    editor.asset_browser.uses_reveal = Some((folder.path().join("gone.scene.json"), "x".into()));
+    let mut picker = editor.scene_picker.take().unwrap();
+    assert!(settle_requested(&ctx, &mut picker, true).is_none());
+    assert!(!picker.request_failed());
+    assert!(matches!(
+        frame(&ctx, &mut picker, true, key(egui::Key::Escape)),
+        Some(Outcome::Cancel)
+    ));
+    drop(picker);
+    assert!(editor.session.is_dirty());
+    assert_eq!(editor.selection, before);
+    assert_eq!(editor.session.scene().objects[0].name, "Local rename");
+    assert_eq!(std::fs::read(&editor.path).unwrap(), original);
+    editor.session.undo(editor.session.revision()).unwrap();
+    assert_ne!(editor.session.scene().objects[0].name, "Local rename");
+    // An unrelated Open after cancellation must not inherit the old reveal.
     let session = ComponentSession::open(&other).unwrap();
     let opened = ComponentWorkspace::open_in_project(other, session, Some(&mut editor));
     assert_eq!(
@@ -271,15 +388,23 @@ fn mcp_names_overridden_parts_and_a_prefabs_instances() {
     assert!(detail["result"]["prefab_instance"].is_object());
     assert!(detail["result"].get("prefab_overrides").is_none());
 
-    let uses =
-        editor.dispatch_asset_project_op("scene", "asset_find_uses", &json!({"asset_id": LANTERN}));
+    std::fs::copy(&editor.path, folder.path().join("sibling.scene.json")).unwrap();
+    let uses = client_find(&mut editor, &egui::Context::default(), LANTERN);
     let result = &uses["result"];
+    assert_eq!(result["open_scene"]["unsaved_changes"], true, "{uses}");
+    assert_eq!(result["partial"], false, "{uses}");
+    assert!(result["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| row["file"] != "market.scene.json"));
     let scene = result["files"]
         .as_array()
         .unwrap()
         .iter()
         .find(|file| file["kind"] == "scene")
         .unwrap_or_else(|| panic!("{uses}"));
+    assert_eq!(scene["file"], "sibling.scene.json");
     let names: Vec<_> = scene["instances"]
         .as_array()
         .unwrap()
@@ -326,3 +451,268 @@ fn find_uses_on_a_base_lists_its_prefab_variant() {
         "{rows:?}"
     );
 }
+
+#[test]
+fn project_uses_refuses_replacement_before_loading_and_at_dirty_confirmation() {
+    for dirty in [false, true] {
+        let (folder, mut editor) = sample_editor();
+        let ctx = egui::Context::default();
+        let other = folder.path().join("copy.scene.json");
+        std::fs::copy(&editor.path, &other).unwrap();
+        if dirty {
+            rename(&mut editor, "Keep me");
+        }
+        let selection = editor.selection.clone();
+        let original = std::fs::read(&editor.path).unwrap();
+        find_lantern(&mut editor, &ctx);
+        let active = editor.path.clone();
+        let replace = || {
+            std::fs::rename(&other, folder.path().join("previous.room")).unwrap();
+            std::fs::copy(&active, &other).unwrap();
+        };
+        if !dirty {
+            replace();
+        }
+        editor.pick_project_use(
+            Some(Pick::OpenSceneObject(
+                "copy.scene.json".into(),
+                "square-lantern".into(),
+            )),
+            &ctx,
+        );
+        let mut picker = editor.scene_picker.take().unwrap();
+        assert!(settle_requested(&ctx, &mut picker, dirty).is_none());
+        if dirty {
+            assert!(!picker.request_failed());
+            replace();
+            let Some(Outcome::Open(pin, _, true)) =
+                frame(&ctx, &mut picker, true, key(egui::Key::Enter))
+            else {
+                panic!("expected a new Save and Open request")
+            };
+            // This exact check precedes Save in the workspace.
+            assert!(pin.verify().is_err());
+            assert!(editor.session.is_dirty());
+        } else {
+            assert!(picker.request_failed());
+        }
+        assert!(editor.open_path.is_none());
+        assert_eq!(editor.selection, selection);
+        assert_eq!(std::fs::read(&editor.path).unwrap(), original);
+        assert_eq!(std::fs::read(&other).unwrap(), original);
+    }
+}
+
+// The browser, the registered keyboard command and an approved app see
+// one reference list, even if the saved scene disagrees with memory.
+fn texture_editor(saved: bool) -> (tempfile::TempDir, ComponentWorkspace, String, String) {
+    use rot_scene::{
+        component_scene::ComponentScene, MaterialSource, OpaqueMaterial, Scene, Session,
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    std::fs::create_dir(root.join("Assets")).unwrap();
+    for name in ["Copper.png", "Other.png"] {
+        let file = std::fs::File::create(root.join("Assets").join(name)).unwrap();
+        let mut encoder = png::Encoder::new(file, 1, 1);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&[40, 120, 200])
+            .unwrap();
+    }
+    let (store, issues) = rot_assets::AssetStore::open_project(root).unwrap();
+    assert!(issues.is_empty());
+    let asset = |path: &str| {
+        store
+            .infos()
+            .find(|info| info.source == path)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let copper = asset("Assets/Copper.png");
+    let unused = asset("Assets/Other.png");
+    let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+    let paint = OpaqueMaterial {
+        base_color_texture: Some(copper.clone()),
+        ..Default::default()
+    };
+    let path = root.join("scene.json");
+    let material = MaterialSource::new(paint.clone())
+        .unwrap()
+        .write_json()
+        .unwrap();
+    std::fs::write(root.join("Assets/Paint.material.json"), material).unwrap();
+    scene.materials.insert("plate".into(), paint);
+    scene.save_new(root.join("sibling.scene.json")).unwrap();
+    if !saved {
+        scene
+            .materials
+            .insert("plate".into(), OpaqueMaterial::default());
+    }
+    scene.save_new(&path).unwrap();
+    let session = ComponentSession::open(&path).unwrap();
+    let mut editor = ComponentWorkspace::new(path, session);
+    editor.asset_browser.refresh(&store, vec![], &[], &[], &[]);
+    editor.assets = Some(store);
+    (folder, editor, copper, unused)
+}
+
+#[test]
+fn project_uses_shares_unsaved_texture_changes_and_excludes_the_saved_copy() {
+    use crate::workspace::Action;
+    for saved in [false, true] {
+        let (_folder, mut editor, copper, unused) = texture_editor(saved);
+        let ctx = egui::Context::default();
+        editor_theme::configure(&ctx);
+        let before = std::fs::read(&editor.path).unwrap();
+        let mut paint = editor.session.scene().materials["plate"].clone();
+        paint.base_color_texture = (!saved).then(|| copper.clone());
+        editor
+            .session
+            .set_material(editor.session.revision(), "plate", paint, None)
+            .unwrap();
+        editor.refresh();
+        let rev = editor.session.revision();
+        let selection = editor.selection.clone();
+        editor.asset_browser.selected = Some(copper.clone());
+        editor.command_from_ui(&ctx, Action::FindUses);
+        let report = client_find(&mut editor, &ctx, &copper);
+        let search = editor
+            .asset_browser
+            .project_uses
+            .as_ref()
+            .expect("registered action");
+        assert_eq!(search.id, copper);
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while search.result().is_none() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let result = &report["result"];
+        assert_eq!(
+            report,
+            editor.ai_response("scene", Ok(uses_reply(search, search.result().unwrap()))),
+            "{report}"
+        );
+        assert_eq!(
+            result["open_scene"],
+            json!({"uses":usize::from(!saved),"unsaved_changes":true})
+        );
+        assert_eq!(result["partial"], false, "{report}");
+        assert_eq!(
+            result["files"],
+            json!([
+                {"kind":"scene","file":"sibling.scene.json","uses":1},
+                {"kind":"material","file":"Assets/Paint.material.json","uses":1}
+            ])
+        );
+        assert_eq!(editor.selection, selection);
+        assert_eq!(editor.asset_browser.selected.as_ref(), Some(&copper));
+        assert_eq!(editor.session.revision(), rev);
+        let report = client_find(&mut editor, &ctx, &unused);
+        assert_eq!(report["result"]["files"], json!([]), "{report}");
+        assert_eq!(report["result"]["open_scene"]["uses"], 0);
+        assert_eq!(report["result"]["partial"], false);
+        assert_eq!(std::fs::read(&editor.path).unwrap(), before);
+        editor.session.undo(rev).unwrap();
+        assert_eq!(
+            editor.session.scene().materials["plate"]
+                .base_color_texture
+                .is_some(),
+            saved
+        );
+    }
+}
+
+#[test]
+fn project_uses_lease_revalidates_scope_and_drops_disconnected_work() {
+    let (folder, mut editor, copper, _) = texture_editor(false);
+    let ctx = egui::Context::default();
+    let lease = || {
+        crate::bridge::owned_test_lease_from_app(
+            Instant::now() + Duration::from_secs(8),
+            Some("Find Uses"),
+        )
+    };
+    let args = json!({"asset_id":copper});
+    let (request, mut reply, _authority) = lease();
+    editor.dispatch_ai_uses(&ctx, "scene", &args, request);
+    assert!(editor.ai_asset_uses.is_some() && reply().is_none());
+    rename(&mut editor, "Local rename");
+    editor.poll_ai_uses();
+    assert_eq!(reply().unwrap()["error"]["code"], "stale_session");
+    let (request, mut reply, authority) = lease();
+    editor.dispatch_ai_uses(&ctx, "scene", &args, request);
+    authority.revoke();
+    editor.poll_ai_uses();
+    assert!(editor.ai_asset_uses.is_none());
+    assert!(reply().is_none_or(|r| r.get("result").is_none()));
+    let (request, mut reply, _authority) = lease();
+    editor.dispatch_ai_uses(&ctx, "scene", &args, request);
+    editor.clear_ai_uses();
+    editor.poll_ai_uses();
+    assert!(reply().is_none_or(|r| r.get("result").is_none()));
+    let (request, mut reply, _authority) = lease();
+    editor.dispatch_ai_uses(&ctx, "scene", &args, request);
+    editor.assets = Some(rot_assets::AssetStore::open(folder.path()).unwrap());
+    editor.poll_ai_uses();
+    assert_eq!(reply().unwrap()["error"]["code"], "stale_session");
+    let (request, mut reply, _authority) = lease();
+    editor.dispatch_ai_uses(
+        &ctx,
+        "scene",
+        &json!({"asset_id":copper,"path":"scene.json"}),
+        request,
+    );
+    assert_eq!(reply().unwrap()["error"]["code"], "invalid_arguments");
+    let report = client_find(&mut editor, &ctx, &copper);
+    assert_eq!(report["result"]["partial"], false, "{report}");
+}
+
+#[test]
+fn project_uses_cannot_cross_a_zero_epoch_sibling_or_changed_prefab() {
+    let (folder, mut editor) = sample_editor();
+    let ctx = egui::Context::default();
+    let other = folder.path().join("copy.scene.json");
+    std::fs::copy(&editor.path, &other).unwrap();
+    find_lantern(&mut editor, &ctx);
+    let old = editor.asset_browser.project_uses.take().unwrap();
+    let session = ComponentSession::open(&other).unwrap();
+    let mut next = ComponentWorkspace::open_in_project(other, session, Some(&mut editor));
+    assert_eq!((editor.document_epoch, next.document_epoch), (0, 0));
+    assert_ne!(editor.workspace_incarnation, next.workspace_incarnation);
+    let before = next.selection.clone();
+    next.asset_browser.project_uses = Some(old);
+    assert!(next.pick_project_use(Some(Pick::SelectObject("square-lantern".into())), &ctx));
+    assert_eq!(next.selection, before);
+    assert!(next.error.is_some());
+    next.error = None;
+    next.begin_project_uses(
+        &ctx,
+        LANTERN.to_owned(),
+        next.prefab_files[LANTERN].source.clone(),
+        true,
+    );
+    next.prefab_files.get_mut(LANTERN).unwrap().hash = "different".into();
+    next.show_project_uses(&ctx);
+    assert!(next.asset_browser.project_uses.is_none());
+    assert_eq!(next.selection, before);
+    assert!(next.error.is_some());
+}
+
+#[test]
+fn project_uses_no_hits_with_a_gap_is_not_proof_of_an_unused_asset() {
+    let (folder, mut editor, _, unused) = texture_editor(false);
+    std::fs::write(folder.path().join("bad.scene.json"), b"{").unwrap();
+    let report = client_find(&mut editor, &egui::Context::default(), &unused);
+    assert_eq!(report["result"]["files"], json!([]));
+    assert_eq!(report["result"]["partial"], true);
+    assert_eq!(report["result"]["unreadable"][0]["file"], "bad.scene.json");
+}
+
+#[path = "project_uses_scope_tests.rs"]
+mod scope_tests;

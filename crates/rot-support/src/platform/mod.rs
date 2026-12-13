@@ -6,7 +6,8 @@ pub mod dirs;
 mod open_files;
 #[cfg(windows)]
 pub use open_files::{
-    delete_open_file, valid_windows_leaf, PublicationDirectory, PublicationFile, PublicationFolder,
+    delete_open_file, file_change_time, valid_windows_leaf, PublicationDirectory, PublicationFile,
+    PublicationFolder,
 };
 #[cfg(feature = "ipc")]
 pub mod ipc;

@@ -208,7 +208,7 @@ struct ObservedFile {
 /// The bytes of a project's `strings.csv` and the table they parse to.
 pub(crate) type StringsFile = (std::sync::Arc<[u8]>, std::sync::Arc<StringTable>);
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ProjectDirectory {
     root: PathBuf,
     identity: Identity,
@@ -239,10 +239,24 @@ impl SceneRow {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ScenePin {
     project: ProjectDirectory,
     filename: String,
     stamp: Stamp,
+    search: Option<SearchMatch>,
+}
+
+/// The selected hit belongs only to the inspected file. Dropping the picker
+/// also drops the selection, even if another open uses the same path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SearchMatch {
+    #[cfg(windows)]
+    changed: i64,
+    #[cfg(any(target_os = "linux", windows))]
+    origin: Option<std::sync::Arc<super::component_workspace::component_project_uses::Scope>>,
+    digest: [u8; 32],
+    object: Option<String>,
 }
 
 impl ScenePin {
@@ -255,10 +269,69 @@ impl ScenePin {
         self.verify_in(&observed)
     }
 
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn with_search_selection(
+        mut self,
+        object: Option<String>,
+        origin: std::sync::Arc<super::component_workspace::component_project_uses::Scope>,
+    ) -> Self {
+        if let Some(hit) = &mut self.search {
+            hit.origin = Some(origin);
+            hit.object = object;
+        }
+        self
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn search_selection(&self) -> Option<&str> {
+        self.search.as_ref()?.object.as_deref()
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn origin(
+        &self,
+    ) -> Option<&std::sync::Arc<super::component_workspace::component_project_uses::Scope>> {
+        self.search.as_ref()?.origin.as_ref()
+    }
+
+    pub(super) fn saved_source(&mut self) {
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some(origin) = self.search.as_mut().and_then(|hit| hit.origin.as_mut()) {
+            std::sync::Arc::make_mut(origin).saved();
+        }
+    }
+
+    pub(super) fn check_source(
+        &self,
+        editor: Option<&super::component_workspace::ComponentWorkspace>,
+    ) -> Result<(), String> {
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some(origin) = self.origin() {
+            if !editor.is_some_and(|editor| origin.current(editor)) {
+                return Err(crate::strings::Text::ProjectUsesChanged.plain().into());
+            }
+        }
+        Ok(())
+    }
+
+    fn matches_file(&self, file: &File) -> bool {
+        if stamp(file).as_ref() != Ok(&self.stamp) {
+            return false;
+        }
+        #[cfg(windows)]
+        if let Some(hit) = &self.search {
+            return rot_support::platform::file_change_time(file)
+                .is_ok_and(|changed| changed == hit.changed);
+        }
+        true
+    }
+
     fn verify_in(&self, observed: &Observation) -> Result<PathBuf, String> {
         if observed.root != self.project.root
             || observed.identity != self.project.identity
-            || observed.child_stamp(&self.filename).as_ref() != Ok(&self.stamp)
+            || !observed
+                .open_regular(&self.filename)
+                .is_ok_and(|file| self.matches_file(&file))
         {
             return Err(self.changed());
         }
@@ -283,7 +356,7 @@ impl ScenePin {
         let project = self.pin_project_directory()?;
         let path = self.verify()?;
         let file = file_identity::pin_regular(&path).map_err(error)?;
-        if stamp(&file)? != self.stamp {
+        if !self.matches_file(&file) {
             return Err(self.changed());
         }
         Ok((project, file))
@@ -300,7 +373,7 @@ impl ScenePin {
         let observed = Observation::rooted(&self.project.root, Some(&self.project.identity))?;
         let path = self.verify_in(&observed)?;
         let file = observed.open_regular(&self.filename).map_err(error)?;
-        if stamp(&file)? != self.stamp {
+        if !self.matches_file(&file) {
             return Err(self.changed());
         }
         Ok((observed, path, file))
@@ -322,6 +395,11 @@ impl ScenePin {
                 ),
                 _ => format!("Couldn't open {}. {failure}", self.filename),
             })?;
+        if let Some(hit) = &self.search {
+            if session.saved_pin().map(|pin| pin.digest()) != Some(hit.digest) {
+                return Err(self.changed());
+            }
+        }
         self.verify_in(&observed)?;
         Ok(super::OpenedScene::Components(path, Box::new(session)))
     }
@@ -584,11 +662,8 @@ impl ProjectDirectory {
             let startup = startup.as_deref() == Some(filename.as_str());
             let destination = destination.as_deref() == Some(filename.as_str());
             let active = active == filename;
-            if !startup && !active && !destination {
-                let folded = filename.to_ascii_lowercase();
-                if folded != "scene.json" && !folded.ends_with(".scene.json") {
-                    continue;
-                }
+            if !startup && !active && !destination && !regular_scene_name(&filename) {
+                continue;
             }
             if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
                 continue;
@@ -613,11 +688,54 @@ impl ProjectDirectory {
         Ok(rows)
     }
 
+    /// Some startup and travel destinations deliberately use a custom filename.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn search_scene_names(bytes: &[u8]) -> Result<Vec<String>, String> {
+        let settings: Settings = serde_json::from_slice(bytes).map_err(error)?;
+        let mut names = Vec::new();
+        for scene in settings
+            .startup_scene
+            .into_iter()
+            .chain(settings.startup_transition.map(|route| route.target_scene))
+        {
+            validate_filename(&scene.file)?;
+            names.push(scene.file);
+        }
+        Ok(names)
+    }
+
+    /// Derive the pin from the handle whose bytes matched, never the next
+    /// occupant of that filename. The picker verifies it again before adoption.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn pin_search_match(
+        &self,
+        filename: &str,
+        file: &File,
+        bytes: &[u8],
+    ) -> Result<ScenePin, String> {
+        validate_filename(filename)?;
+        let pin = ScenePin {
+            project: self.clone(),
+            filename: filename.to_owned(),
+            stamp: stamp(file)?,
+            search: Some(SearchMatch {
+                #[cfg(windows)]
+                changed: rot_support::platform::file_change_time(file).map_err(error)?,
+                origin: None,
+                digest: <sha2::Sha256 as sha2::Digest>::digest(bytes).into(),
+                object: None,
+            }),
+        };
+        pin.verify()?;
+        Ok(pin)
+    }
+
     pub(super) fn pin_scene(&self, row: &SceneRow) -> ScenePin {
         ScenePin {
             project: self.clone(),
             filename: row.filename.clone(),
             stamp: row.stamp.clone(),
+            search: None,
         }
     }
 
@@ -920,6 +1038,11 @@ pub(crate) struct Observation {
 
 fn error(error: impl std::fmt::Display) -> String {
     error.to_string()
+}
+
+pub(super) fn regular_scene_name(file: &str) -> bool {
+    let folded = file.to_ascii_lowercase();
+    folded == "scene.json" || folded.ends_with(".scene.json")
 }
 
 fn validate_filename(file: &str) -> Result<(), String> {
@@ -1633,6 +1756,7 @@ impl Observation {
                 },
                 filename: route.target_scene.file.clone(),
                 stamp: stamp.as_ref().ok()?.clone(),
+                search: None,
             },
             route.target_scene.scene_id.clone(),
         ))

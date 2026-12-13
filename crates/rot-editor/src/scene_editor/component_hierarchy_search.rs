@@ -313,31 +313,25 @@ impl ComponentWorkspace {
         ctx.request_repaint();
     }
 
-    /// After Find Uses opened this scene for one of its objects, select it
-    /// and scroll the Hierarchy to it. A pending reveal for another scene
-    /// (the open was refused or another scene opened) is dropped.
-    pub(super) fn reveal_after_open(&mut self) {
-        let Some((path, object)) = self.asset_browser.uses_reveal.take() else {
+    /// Only the pin adopted with this document can request a reveal.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(in crate::scene_editor) fn reveal_after_open(
+        &mut self,
+        pin: &crate::scene_editor::project_startup::ScenePin,
+    ) {
+        let Some(object) = pin.search_selection() else {
             return;
         };
-        let same = |a: &std::path::Path, b: &std::path::Path| {
-            a == b
-                || matches!(
-                    (a.canonicalize(), b.canonicalize()),
-                    (Ok(a), Ok(b)) if a == b
-                )
-        };
-        if same(&path, &self.path)
-            && self
-                .session
-                .scene()
-                .objects
-                .iter()
-                .any(|item| item.id == object)
+        if self
+            .session
+            .scene()
+            .objects
+            .iter()
+            .any(|item| item.id == object)
         {
             self.hierarchy_search.clear();
-            self.hierarchy_search_reveal = Some(object.clone());
-            self.select(Some(object));
+            self.hierarchy_search_reveal = Some(object.to_owned());
+            self.select(Some(object.to_owned()));
         }
     }
 

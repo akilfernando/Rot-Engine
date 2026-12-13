@@ -51,12 +51,6 @@ Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The
 
 ## Next
 
-### Windows builds
-
-| Package | Outcome | Lane | Status |
-| --- | --- | --- | --- |
-| [P5A-WIN-USES](briefs/P5A-WIN-USES.md) | Find where an asset is used across the project | Windows | in progress — Sol, 2026-12-13 |
-
 ### First desktop release
 
 | Package | Outcome | Lane | Status |
@@ -74,6 +68,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
+| [P5A-WIN-MOVE](briefs/P5A-WIN-MOVE.md) | Move a used file and its settings to another folder on Windows | Windows builds | in progress — Sol, 2026-12-13 |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-198](briefs/P5B-198.md) | Animation: play one character's clips on another skeleton | Play | in progress — Opus helper, 2026-12-11 |
 | [P5B-199](briefs/P5B-199.md) | Shaders: reuse a group of nodes across materials | Look | in progress — Opus helper, 2026-12-11 |
@@ -115,7 +110,7 @@ results in the [handoff](GUIDANCE-ROLLOUT.md#decisions-after-the-first-two-packa
 - **Correctness repairs (2026-12-03).** Terrain picking (`Terrain::ray_hit`), HDR mip downsampling (`downsample_hdr`), MSAA selection (`HdrSampleCounts`), standalone collider offsets (`StaticColliderSlot`).
 - **Desktop usability.** P5A-UX-PICKER, P5A-UX-BUILD-RESULT.
 - **Desktop performance.** P5A-MEM-START.
-- **Windows builds.** P5A-WIN-BUILD, P5A-WIN-STARTER, P5A-WIN-MATERIAL.
+- **Windows builds.** P5A-WIN-BUILD, P5A-WIN-STARTER, P5A-WIN-MATERIAL, P5A-WIN-USES.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),
