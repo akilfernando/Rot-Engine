@@ -2009,7 +2009,9 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn inspector_panel(&mut self, ui: &mut egui::Ui, env: PaneEnv) {
-        self.inspector_contents(ui, env);
+        let owner = self.inspector_owner();
+        let _document = component_field::draft_document(ui, owner);
+        ui.push_id(owner, |ui| self.inspector_contents(ui, env));
         if self.finish_inspector_lock_click() {
             ui.ctx().request_repaint();
         }

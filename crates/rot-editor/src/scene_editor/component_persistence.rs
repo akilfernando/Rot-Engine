@@ -62,7 +62,7 @@ impl ComponentWorkspace {
     fn persistence_token(&self) -> String {
         format!(
             "scene:{}:save:{}",
-            self.save_incarnation, self.save_sequence
+            self.workspace_incarnation, self.save_sequence
         )
     }
 

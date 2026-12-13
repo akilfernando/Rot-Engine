@@ -11,6 +11,7 @@ struct Rig {
     ctx: egui::Context,
     time: f64,
     size: egui::Vec2,
+    focused: bool,
 }
 
 impl Rig {
@@ -44,6 +45,7 @@ impl Rig {
             ctx,
             time: 0.0,
             size,
+            focused: true,
         };
         rig.frame(vec![]);
         rig.frame(vec![]);
@@ -54,7 +56,7 @@ impl Rig {
         self.time += 0.02;
         let mut output = self.ctx.run_ui(
             egui::RawInput {
-                focused: true,
+                focused: self.focused,
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
                 time: Some(self.time),
                 events,
@@ -2230,6 +2232,11 @@ impl Rig {
         self.frame(vec![]);
     }
 
+    fn focus_window(&mut self, focused: bool) {
+        self.focused = focused;
+        self.frame(vec![egui::Event::WindowFocused(focused)]);
+    }
+
     fn checkpoint(&self) -> crate::recovery::Snapshot {
         self.editor
             .recovery_capture(&self.ctx)
@@ -2298,6 +2305,224 @@ fn unfinished_typing_is_recorded_apart_and_never_applied() {
     rig.frame(vec![]);
     assert_eq!(rig.editor.session.revision(), 0);
     assert_eq!(std::fs::read(&rig.editor.path).unwrap(), saved);
+}
+
+fn mass_recovery_rig() -> Rig {
+    Rig::new(|scene| {
+        scene.objects[0]
+            .components
+            .push(AddComponent::RigidBody.instance("body".into()));
+    })
+}
+
+#[test]
+fn unfinished_typing_in_an_inactive_window_schedules_recovery_without_scene_edits() {
+    let mut rig = mass_recovery_rig();
+    let saved = std::fs::read(&rig.editor.path).unwrap();
+    let committed = rig.editor.session.scene().clone();
+    rig.focus_window(false);
+    // An app-scoped driver can begin editing in an inactive window.
+    rig.type_in(Text::ComponentMass, "2..5");
+    rig.pause_typing();
+    let widget = component_field::test_field(&rig.ctx, Text::ComponentMass).unwrap();
+    assert!(rig.ctx.memory(|memory| memory.has_focus(widget)));
+    assert!(!rig.ctx.read_response(widget).unwrap().has_focus());
+
+    let (revision, _, dirty, drafts) = rig.editor.recovery_status(&rig.ctx);
+    assert_eq!((revision, dirty), (0, false));
+    assert_ne!(drafts, 0, "inactive typing alone schedules a checkpoint");
+    let snapshot = rig.checkpoint();
+    let field = snapshot.field_draft().expect("inactive typing recorded");
+    assert_eq!(field.text, "2..5");
+    assert_eq!(field.original, "1");
+    assert_eq!(field.check, crate::recovery::DraftCheck::Invalid);
+    assert_eq!(field.field, Text::ComponentMass.plain());
+    assert_eq!(field.component, Text::ComponentRigidBody.plain());
+    assert_eq!(field.target_id, committed.objects[0].id);
+    assert_eq!(field.target_name, committed.objects[0].name);
+    assert_eq!(field.document_id, committed.id);
+    assert!(!field.prefab);
+    assert_eq!(snapshot.restore_component().unwrap(), committed);
+
+    rig.focus_window(true);
+    assert_eq!(rig.checkpoint().field_draft().unwrap().text, "2..5");
+    rig.key(egui::Key::Escape);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.recovery_status(&rig.ctx).3, 0);
+    assert!(rig.checkpoint().field_draft().is_none());
+
+    rig.focus_window(false);
+    rig.type_in(Text::ComponentMass, "4..5");
+    rig.pause_typing();
+    assert_eq!(rig.checkpoint().field_draft().unwrap().text, "4..5");
+    rig.editor.select(Some(committed.objects[1].id.clone()));
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.recovery_status(&rig.ctx).3, 0);
+    assert!(rig.checkpoint().field_draft().is_none());
+    assert_eq!(rig.editor.session.scene(), &committed);
+    assert_eq!(rig.editor.session.history_position(), (0, 0));
+    assert_eq!(std::fs::read(&rig.editor.path).unwrap(), saved);
+}
+
+#[test]
+fn unfinished_typing_in_an_inactive_window_is_separate_from_a_committed_edit() {
+    let mut rig = mass_recovery_rig();
+    let saved = std::fs::read(&rig.editor.path).unwrap();
+    let original = rig.editor.session.scene().clone();
+    rig.type_in(Text::ComponentMass, "1.25");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    let committed = rig.editor.session.scene().clone();
+    assert_ne!(committed, original);
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+
+    rig.focus_window(false);
+    rig.type_in(Text::ComponentMass, "7.234");
+    rig.pause_typing();
+    let (revision, _, dirty, drafts) = rig.editor.recovery_status(&rig.ctx);
+    assert_eq!((revision, dirty), (1, true), "typing stays uncommitted");
+    assert_ne!(drafts, 0, "inactive typing schedules a checkpoint");
+    let snapshot = rig.checkpoint();
+    let field = snapshot.field_draft().expect("inactive typing recorded");
+    assert_eq!(field.text, "7.234");
+    assert_eq!(field.original, "1.25");
+    assert_eq!(field.check, crate::recovery::DraftCheck::Valid);
+    assert_eq!(field.target_id, committed.objects[0].id);
+    assert_eq!(snapshot.restore_component().unwrap(), committed);
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+
+    rig.focus_window(true);
+    assert_eq!(rig.checkpoint().field_draft().unwrap().text, "7.234");
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.recovery_status(&rig.ctx).3, 0);
+    assert!(rig.checkpoint().field_draft().is_none());
+    let Component::RigidBody { mass, .. } =
+        rig.editor.session.scene().objects[0].components[0].kind
+    else {
+        panic!("expected rigid body");
+    };
+    assert_eq!(mass, 7.234);
+    assert_eq!(rig.editor.session.history_position(), (2, 2));
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &committed);
+    assert_eq!(std::fs::read(&rig.editor.path).unwrap(), saved);
+}
+
+#[test]
+fn unfinished_typing_commits_when_a_window_focus_loss_blurs_the_field() {
+    let mut rig = mass_recovery_rig();
+    let saved = std::fs::read(&rig.editor.path).unwrap();
+    let before = rig.editor.session.scene().clone();
+    rig.type_in(Text::ComponentMass, "4.5");
+    rig.pause_typing();
+    assert_eq!(rig.checkpoint().field_draft().unwrap().text, "4.5");
+    assert_eq!(rig.editor.session.scene(), &before);
+
+    rig.focus_window(false);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.recovery_status(&rig.ctx).3, 0);
+    let snapshot = rig.checkpoint();
+    assert!(snapshot.field_draft().is_none());
+    let committed = snapshot.restore_component().unwrap();
+    assert_eq!(&committed, rig.editor.session.scene());
+    assert!(matches!(
+        committed.objects[0].components[0].kind,
+        Component::RigidBody { mass: 4.5, .. }
+    ));
+    assert_eq!(rig.editor.session.history_position(), (1, 1));
+    assert_eq!(std::fs::read(&rig.editor.path).unwrap(), saved);
+}
+
+#[test]
+fn unfinished_typing_checks_the_same_mass_limit_as_enter() {
+    let mut rig = mass_recovery_rig();
+    for (text, check) in [
+        ("0.00099", crate::recovery::DraftCheck::Invalid),
+        ("0.001", crate::recovery::DraftCheck::Valid),
+    ] {
+        rig.type_in(Text::ComponentMass, text);
+        rig.pause_typing();
+        let snapshot = rig.checkpoint();
+        let field = snapshot.field_draft().expect("number draft");
+        assert_eq!(field.text, text);
+        let reported = field.check;
+        rig.key(egui::Key::Enter);
+        rig.frame(vec![]);
+        let Component::RigidBody { mass, .. } =
+            rig.editor.session.scene().objects[0].components[0].kind
+        else {
+            panic!("expected rigid body");
+        };
+        assert_eq!(mass, if text == "0.001" { 0.001 } else { 1.0 });
+        assert_eq!(reported, check, "{text}");
+    }
+}
+
+#[test]
+fn unfinished_typing_in_an_inactive_prefab_stays_with_its_field() {
+    use rot_scene::component_scene::PrefabSource;
+
+    let mut rig = Rig::new(|scene| {
+        scene.objects[0]
+            .components
+            .push(AddComponent::RigidBody.instance("body".into()));
+        scene.objects[1].parent = Some(scene.objects[0].id.clone());
+    });
+    let host_file = std::fs::read(&rig.editor.path).unwrap();
+    let host = rig.editor.session.scene().clone();
+    let prefab = PrefabSource::from_selection(&host, &host.objects[0].id).unwrap();
+    let bytes = prefab.bytes().unwrap();
+    let root = project_directory(&rig.editor.path).to_owned();
+    let source = "Assets/Body.prefab";
+    let asset = "prefab-body";
+    rot_assets::publish_project_prefab(&root, source, asset, None, Some(&bytes)).unwrap();
+    rig.editor.prefab_files.insert(
+        asset.into(),
+        rot_assets::PrefabFile::from_bytes(asset.into(), source.into(), bytes.clone().into()),
+    );
+    rig.focus_window(false);
+    rig.type_in(Text::ComponentMass, "7.234");
+    rig.pause_typing();
+    let snapshot = rig.checkpoint();
+    assert_eq!(snapshot.field_draft().unwrap().document_id, host.id);
+    // MCP can switch the document before the next Inspector pass. Both
+    // documents have the same object and component IDs and the same mass.
+    rig.editor.open_prefab_stage(asset).unwrap();
+    let immediate = rig.checkpoint();
+    let before = rig.editor.session.scene().clone();
+    rig.frame(vec![]);
+    rig.pause_typing();
+    let after_draw = rig.checkpoint();
+    assert!(
+        immediate.field_draft().is_none() && after_draw.field_draft().is_none(),
+        "host typing leaked into prefab at switch {:?}, after drawing {:?}",
+        immediate.field_draft(),
+        after_draw.field_draft()
+    );
+    assert_eq!(rig.editor.session.scene(), &before);
+    rig.type_in(Text::ComponentMass, "5..5");
+    rig.pause_typing();
+    let snapshot = rig.checkpoint();
+    let field = snapshot
+        .field_draft()
+        .expect("inactive prefab typing recorded");
+    assert_eq!(field.text, "5..5");
+    assert_eq!(field.document_id, asset);
+    assert!(field.prefab);
+    assert_eq!(field.target_id, prefab.root());
+    assert_eq!(field.field, Text::ComponentMass.plain());
+    assert!(snapshot.prefab_draft().is_none());
+    assert_eq!(snapshot.restore_component().unwrap(), host);
+
+    rig.focus_window(true);
+    rig.key(egui::Key::Tab);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.recovery_status(&rig.ctx).3, 0);
+    assert!(rig.checkpoint().field_draft().is_none());
+    assert_eq!(rig.editor.session.scene(), &before);
+    assert_eq!(std::fs::read(root.join(source)).unwrap(), bytes);
+    assert_eq!(std::fs::read(&rig.editor.path).unwrap(), host_file);
 }
 
 /// Hand (left) > Forearm (center) > Upper (right), with a Lever to reach.
@@ -2589,24 +2814,6 @@ fn vehicle_mcp_set_then_inspect_and_a_wheel_outside_the_car_is_refused() {
     assert_eq!(rig.editor.session.scene(), &before);
 }
 
-fn frame_in_window(rig: &mut Rig, focused: bool, events: Vec<egui::Event>) {
-    rig.time += 0.02;
-    let size = rig.size;
-    let mut output = rig.ctx.run_ui(
-        egui::RawInput {
-            focused,
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
-            time: Some(rig.time),
-            events,
-            ..Default::default()
-        },
-        |ui| {
-            rig.editor.show_workspace(ui, false);
-        },
-    );
-    output.textures_delta.clear();
-}
-
 fn ctrl_z() -> Vec<egui::Event> {
     // What winit reports for Ctrl on Linux, and what scripts/ui_drive.py sends.
     let modifiers = egui::Modifiers::CTRL | egui::Modifiers::COMMAND;
@@ -2631,10 +2838,12 @@ fn ctrl_z_undoes_an_inspector_name_edit_only_in_a_focused_window() {
     rig.frame(vec![]);
     assert_eq!(rig.editor.session.scene().objects[0].name, "Renamed Left");
     // The UI driver's window never has OS focus: the same chord does nothing.
-    frame_in_window(&mut rig, false, ctrl_z());
-    frame_in_window(&mut rig, false, vec![]);
+    rig.focused = false;
+    rig.frame(ctrl_z());
+    rig.frame(vec![]);
     assert_eq!(rig.editor.session.scene().objects[0].name, "Renamed Left");
-    frame_in_window(&mut rig, true, ctrl_z());
+    rig.focused = true;
+    rig.frame(ctrl_z());
     rig.frame(vec![]);
     assert_eq!(rig.editor.session.scene(), &before);
 }
@@ -2659,9 +2868,9 @@ fn ctrl_z_after_tab_from_an_inspector_name_edit_undoes_it() {
 fn a_typed_inspector_name_survives_the_window_losing_focus() {
     let mut rig = Rig::new(|_| {});
     rig.type_in(Text::ComponentName, "Renamed Left");
-    frame_in_window(&mut rig, false, vec![egui::Event::WindowFocused(false)]);
-    frame_in_window(&mut rig, false, vec![]);
-    frame_in_window(&mut rig, true, vec![egui::Event::WindowFocused(true)]);
+    rig.focus_window(false);
+    rig.frame(vec![]);
+    rig.focus_window(true);
     rig.key(egui::Key::Enter);
     rig.frame(vec![]);
     assert_eq!(rig.editor.session.scene().objects[0].name, "Renamed Left");

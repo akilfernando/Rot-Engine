@@ -100,23 +100,28 @@ window again.
 
 ## Recover work after a crash
 
-While a scene has unsaved changes, the editor keeps a recovery copy on
-this computer, about two seconds after you stop editing. It never changes
-your project files. After a crash, **Recover Unfinished Work** opens at the
-next start; open it later from **Window → Recovery Checkpoints…**.
+Rot keeps a local recovery copy of unsaved scene edits and unfinished
+Inspector values. It usually writes the copy about two seconds after an
+edit. Pause for an extra second when typing a number. The last few
+keystrokes can be lost if Rot stops before the next copy. Your project
+files stay unchanged. After a crash, **Recover Unfinished Work** opens at
+the next start. You can reopen it from **Window → Recovery Checkpoints…**.
 
 Each recovery copy can hold three things, kept apart:
 
-- **Committed Scene Changes**: every edit that reached the scene (those in
-  Undo History). **Recover as New Scene** creates `Name Recovered.scene.json`
-  beside the original and opens it. The original scene is not changed.
+- **Scene Snapshot** holds the scene with all committed edits. If you
+  were only typing, the snapshot can still match the original. **Recover
+  as New Scene** creates `Name Recovered.scene.json` beside the original
+  and opens it. The original scene stays unchanged.
 - **Unsaved prefab changes** from an open prefab. **Recover Prefab as New
   Prefab** creates `Name Recovered.prefab` with its own ID beside the
   original. The original prefab and its instances are not changed.
 - **Typing in Progress**: text you were still typing in one Inspector field,
   with the object, component and field it belongs to. It is shown, with
   the value it would have replaced and whether it was a valid number, so
-  you can type it again. Recovery never applies it.
+  you can type it again. Recovery never applies it. Press Enter to commit
+  a valid value or Escape to cancel before switching tasks. Leaving a
+  field can also commit a valid edit.
 
 A recovery copy stays after you recover it. Once you have checked the
 recovered scene or prefab, choose **Accept Recovery** to remove the copy;

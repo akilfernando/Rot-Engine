@@ -565,8 +565,7 @@ pub(super) struct ComponentWorkspace {
     pub(super) document_epoch: u64,
     ai_activity: component_ai_activity::RecentActivity,
     path: PathBuf,
-    #[cfg(unix)]
-    save_incarnation: u64,
+    workspace_incarnation: u64,
     #[cfg(unix)]
     save_sequence: u64,
     #[cfg(unix)]
@@ -1093,8 +1092,8 @@ impl ComponentWorkspace {
             prefab_stage: None,
             document_epoch: 0,
             path,
-            #[cfg(unix)]
-            save_incarnation: super::GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            workspace_incarnation: super::GENERATION
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             #[cfg(unix)]
             save_sequence: 0,
             #[cfg(unix)]
@@ -2837,8 +2836,19 @@ impl ComponentWorkspace {
         (self.prefab_stage.is_some() && self.session.is_dirty()).then(|| self.session.revision())
     }
 
+    // A scene and a prefab made from it can have identical object and
+    // component IDs. Keep buffered input local to this Inspector target.
+    fn inspector_owner(&self) -> egui::Id {
+        egui::Id::unique((
+            "inspector",
+            self.workspace_incarnation,
+            self.document_epoch,
+            self.draft.as_ref().map(|object| object.id.as_str()),
+        ))
+    }
+
     fn unfinished_field(&self, ctx: &egui::Context) -> Option<crate::recovery::FieldDraft> {
-        let field = component_field::unfinished(ctx)?;
+        let field = component_field::unfinished(ctx, self.inspector_owner())?;
         let (document_id, prefab) = match &self.prefab_stage {
             Some(stage) => (stage.file.id.clone(), true),
             None => (self.session.scene().id.clone(), false),
