@@ -116,72 +116,91 @@ impl ComponentWorkspace {
                             self.menu_action(ui, Action::ImportPackage);
                         },
                     );
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     ui.add_enabled_ui(
-                        !blocked && self.asset_import.is_none() && self.ai_asset_write.is_none(),
+                        !blocked
+                            && if cfg!(windows) {
+                                self.can_start_manual_script()
+                            } else {
+                                self.asset_import.is_none() && self.ai_asset_write.is_none()
+                            },
                         |ui| {
                             ui.menu_button(Text::ComponentCreate.plain(), |ui| {
+                                #[cfg(target_os = "linux")]
                                 if ui.button(Text::AssetNewFolderCommand.plain()).clicked() {
                                     self.asset_browser.open_new_folder();
                                     ui.close();
                                 }
-                                for (label, template) in super::asset_panel::SCRIPT_CREATION_ENTRIES
+                                let project = self
+                                    .startup_project
+                                    .as_ref()
+                                    .ok()
+                                    .filter(|_| self.can_start_manual_script());
+                                let template = super::asset_panel::script_creation_items(
+                                    ui,
+                                    project.is_some(),
+                                );
+                                if let (Some(project), Some(template)) = (project, template) {
+                                    let folder = self.asset_browser.import_folder();
+                                    self.asset_browser
+                                        .queue_new_script(project, folder, template);
+                                }
+                                #[cfg(target_os = "linux")]
                                 {
-                                    if ui.button(label.plain()).clicked() {
-                                        let folder = self.asset_browser.import_folder();
-                                        self.asset_browser.open_new_script(folder, template);
+                                    if ui.button(Text::AssetNewMaterial.plain()).clicked() {
+                                        self.asset_browser
+                                            .open_new_material(self.asset_browser.import_folder());
                                         ui.close();
                                     }
-                                }
-                                if ui.button(Text::AssetNewMaterial.plain()).clicked() {
-                                    self.asset_browser
-                                        .open_new_material(self.asset_browser.import_folder());
-                                    ui.close();
-                                }
-                                if ui.button(Text::AssetNewAnimationClip.plain()).clicked() {
-                                    self.asset_browser.open_new_animation_clip(
-                                        self.asset_browser.import_folder(),
-                                    );
-                                    ui.close();
-                                }
-                                let parent = self.selected_material_file();
-                                if ui
-                                    .add_enabled(
-                                        parent.is_some(),
-                                        egui::Button::new(Text::AssetNewMaterialInstance.plain()),
-                                    )
-                                    .on_disabled_hover_text(
-                                        Text::AssetMaterialInstanceNeedsParent.plain(),
-                                    )
-                                    .clicked()
-                                {
-                                    if let Some((id, source, name)) = parent {
-                                        self.asset_browser
-                                            .open_new_material_instance(&id, &source, &name);
+                                    if ui.button(Text::AssetNewAnimationClip.plain()).clicked() {
+                                        self.asset_browser.open_new_animation_clip(
+                                            self.asset_browser.import_folder(),
+                                        );
+                                        ui.close();
                                     }
-                                    ui.close();
-                                }
-                                let image = self.asset_browser.terrain_image();
-                                if ui
-                                    .add_enabled(
-                                        image.is_some(),
-                                        egui::Button::new(Text::AssetTerrainFromImage.plain()),
-                                    )
-                                    .on_disabled_hover_text(Text::AssetTerrainNeedsImage.plain())
-                                    .clicked()
-                                {
-                                    if let Some(image) = image {
-                                        self.asset_browser.create_terrain(image);
+                                    let parent = self.selected_material_file();
+                                    if ui
+                                        .add_enabled(
+                                            parent.is_some(),
+                                            egui::Button::new(
+                                                Text::AssetNewMaterialInstance.plain(),
+                                            ),
+                                        )
+                                        .on_disabled_hover_text(
+                                            Text::AssetMaterialInstanceNeedsParent.plain(),
+                                        )
+                                        .clicked()
+                                    {
+                                        if let Some((id, source, name)) = parent {
+                                            self.asset_browser
+                                                .open_new_material_instance(&id, &source, &name);
+                                        }
+                                        ui.close();
                                     }
-                                    ui.close();
-                                }
-                                if ui
-                                    .button(Text::AssetLuaCompletionFiles.plain())
-                                    .on_hover_text(Text::AssetLuaCompletionHover.plain())
-                                    .clicked()
-                                {
-                                    self.create_lua_completion_files();
-                                    ui.close();
+                                    let image = self.asset_browser.terrain_image();
+                                    if ui
+                                        .add_enabled(
+                                            image.is_some(),
+                                            egui::Button::new(Text::AssetTerrainFromImage.plain()),
+                                        )
+                                        .on_disabled_hover_text(
+                                            Text::AssetTerrainNeedsImage.plain(),
+                                        )
+                                        .clicked()
+                                    {
+                                        if let Some(image) = image {
+                                            self.asset_browser.create_terrain(image);
+                                        }
+                                        ui.close();
+                                    }
+                                    if ui
+                                        .button(Text::AssetLuaCompletionFiles.plain())
+                                        .on_hover_text(Text::AssetLuaCompletionHover.plain())
+                                        .clicked()
+                                    {
+                                        self.create_lua_completion_files();
+                                        ui.close();
+                                    }
                                 }
                             });
                         },

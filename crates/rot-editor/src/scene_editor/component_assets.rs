@@ -22,18 +22,47 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-#[cfg(target_os = "linux")]
-use super::super::project_assets::{
-    material_filename, script_filename, split_asset_filename, FileAction, ScriptLocation,
-    ScriptTemplate,
-};
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[path = "component_assets/manual_script_tests.rs"]
+mod manual_script_tests;
 
 #[cfg(target_os = "linux")]
-pub(super) const SCRIPT_CREATION_ENTRIES: [(Text, ScriptTemplate); 3] = [
+use super::super::project_assets::{split_asset_filename, FileAction, ScriptLocation};
+
+#[cfg(any(target_os = "linux", windows))]
+use super::super::project_assets::ScriptTemplate;
+#[cfg(any(target_os = "linux", windows))]
+use super::super::project_startup::ProjectDirectory;
+#[cfg(any(target_os = "linux", windows))]
+use super::script_create::ManualScriptTarget;
+
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_assets/file_dialog.rs"]
+mod file_dialog;
+#[cfg(any(target_os = "linux", windows))]
+use file_dialog::{DialogAction, FileDialog};
+
+#[cfg(any(target_os = "linux", windows))]
+const SCRIPT_CREATION_ENTRIES: [(Text, ScriptTemplate); 3] = [
     (Text::AssetNewLuaScript, ScriptTemplate::Lua),
     (Text::AssetNewWalkController, ScriptTemplate::WalkController),
     (Text::AssetNewVisualScript, ScriptTemplate::Visual),
 ];
+
+#[cfg(any(target_os = "linux", windows))]
+pub(super) fn script_creation_items(ui: &mut egui::Ui, enabled: bool) -> Option<ScriptTemplate> {
+    let mut choice = None;
+    for (label, template) in SCRIPT_CREATION_ENTRIES {
+        if ui
+            .add_enabled(enabled, egui::Button::new(label.plain()))
+            .clicked()
+        {
+            choice = Some(template);
+            ui.close();
+        }
+    }
+    choice
+}
 
 #[cfg(any(target_os = "linux", windows))]
 enum ContextAction {
@@ -44,8 +73,6 @@ enum ContextAction {
     AttachToAgent(AssetAttachmentKey),
     #[cfg(target_os = "linux")]
     CreateFolder(PathBuf),
-    #[cfg(target_os = "linux")]
-    CreateScript(PathBuf, ScriptTemplate),
     #[cfg(target_os = "linux")]
     CreateMaterial(PathBuf),
     #[cfg(target_os = "linux")]
@@ -75,45 +102,6 @@ enum ContextAction {
         id: String,
         source: String,
     },
-}
-
-#[cfg(target_os = "linux")]
-enum FileDialog {
-    Script {
-        parent: PathBuf,
-        name: String,
-        template: ScriptTemplate,
-    },
-    Material {
-        parent: PathBuf,
-        name: String,
-        /// The parent material's asset ID, for Create Material Instance.
-        instance_of: Option<String>,
-    },
-    AnimationClip {
-        parent: PathBuf,
-        name: String,
-    },
-    /// The name of a new Prefab Variant of `base`, whose file is `source`.
-    PrefabVariant {
-        base: String,
-        source: String,
-        name: String,
-    },
-    Folder {
-        parent: PathBuf,
-        name: String,
-    },
-    Rename {
-        source: PathBuf,
-        stem: String,
-    },
-    Move {
-        id: String,
-        source: PathBuf,
-        folder: Option<PathBuf>,
-    },
-    Delete(PathBuf),
 }
 
 const SEARCH: &str = "v23_asset_search";
@@ -392,9 +380,11 @@ pub(in crate::scene_editor) struct Browser {
     thumbnails: Thumbnails,
     #[cfg(any(target_os = "linux", windows))]
     context_action: Option<ContextAction>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
+    script_choice: Option<(AssetStateIdentity, ManualScriptTarget)>,
+    #[cfg(any(target_os = "linux", windows))]
     file_dialog: Option<(AssetStateIdentity, FileDialog)>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     focus_file_name: bool,
     version_control: Option<Arc<VersionControl>>,
     /// The Find Uses search, also shown by the Delete dialog.
@@ -452,9 +442,11 @@ impl Default for Browser {
             thumbnails: Thumbnails::default(),
             #[cfg(any(target_os = "linux", windows))]
             context_action: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
+            script_choice: None,
+            #[cfg(any(target_os = "linux", windows))]
             file_dialog: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             focus_file_name: false,
             version_control: None,
             #[cfg(target_os = "linux")]
@@ -521,14 +513,23 @@ impl Browser {
         });
     }
 
-    #[cfg(target_os = "linux")]
-    pub(super) fn open_new_script(&mut self, parent: PathBuf, template: ScriptTemplate) {
-        self.open = true;
-        self.start_file_dialog(FileDialog::Script {
-            parent,
-            name: String::new(),
-            template,
-        });
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn queue_new_script(
+        &mut self,
+        project: &ProjectDirectory,
+        parent: PathBuf,
+        template: ScriptTemplate,
+    ) {
+        if let Some(catalog) = self.catalog.clone() {
+            self.script_choice = Some((
+                catalog,
+                ManualScriptTarget {
+                    project: project.clone(),
+                    parent,
+                    template,
+                },
+            ));
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -610,347 +611,20 @@ impl Browser {
         self.edit_visual_script.take()
     }
 
-    #[cfg(target_os = "linux")]
-    fn start_file_dialog(&mut self, dialog: FileDialog) {
-        self.file_dialog = self.catalog.clone().map(|catalog| (catalog, dialog));
-        self.focus_file_name = true;
-    }
-
     pub(super) fn file_dialog_open(&self) -> bool {
-        #[cfg(target_os = "linux")]
-        return self.file_dialog.is_some();
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(any(target_os = "linux", windows))]
+        return self.file_dialog.is_some() || self.script_choice.is_some();
+        #[cfg(not(any(target_os = "linux", windows)))]
         false
     }
 
-    #[cfg(target_os = "linux")]
-    fn show_file_dialog(
-        &mut self,
-        ctx: &egui::Context,
-    ) -> Option<(AssetStateIdentity, FileAction)> {
-        let (catalog, mut dialog) = self.file_dialog.take()?;
-        let focus_name = std::mem::take(&mut self.focus_file_name);
-        let popup_owns_escape =
-            matches!(&dialog, FileDialog::Move { .. }) && egui::Popup::is_any_open(ctx);
-        let escaped = !popup_owns_escape
-            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        let mut cancel = escaped;
-        let mut submit = false;
-        if let FileDialog::Move { id, source, folder } = &mut dialog {
-            egui::Modal::new(egui::Id::unique("asset_move_folder"))
-                .frame(editor_theme::dialog_frame(ctx))
-                .show(ctx, |ui| {
-                    ui.set_width((ctx.content_rect().width() - 48.0).clamp(220.0, 430.0));
-                    ui.heading(Text::AssetMoveFolderTitle.plain());
-                    let label = ui.label(Text::AssetMoveFolderLabel.plain());
-                    let focus = super::super::combo_focus::ComboFocus::capture(
-                        ui,
-                        "asset_move_destination",
-                    );
-                    let response = egui::ComboBox::from_id_salt("asset_move_destination")
-                        .selected_text(folder.as_ref().map_or_else(
-                            || Text::AssetMoveChooseFolder.plain().to_owned(),
-                            |folder| folder.display().to_string(),
-                        ))
-                        .show_ui(ui, |ui| {
-                            let mut selected = false;
-                            egui::ScrollArea::vertical()
-                                .max_height(240.0)
-                                .show(ui, |ui| {
-                                    for candidate in &self.move_folders {
-                                        if candidate.starts_with("Assets")
-                                            && source.parent() != Some(candidate)
-                                            && ui
-                                                .selectable_label(
-                                                    folder.as_ref() == Some(candidate),
-                                                    candidate.display().to_string(),
-                                                )
-                                                .clicked()
-                                        {
-                                            *folder = Some(candidate.clone());
-                                            selected = true;
-                                            ui.close();
-                                        }
-                                    }
-                                });
-                            selected
-                        });
-                    focus.restore(ui, &response.response, response.inner.unwrap_or(false));
-                    let response = response.response.labelled_by(label.id);
-                    if focus_name {
-                        response.request_focus();
-                    }
-                    if !self
-                        .move_folders
-                        .iter()
-                        .any(|candidate| source.parent() != Some(candidate.as_path()))
-                    {
-                        ui.weak(Text::AssetMoveNoFolders.plain());
-                    }
-                    if let (Some(folder), Some(leaf)) = (folder.as_ref(), source.file_name()) {
-                        ui.label(Text::AssetMoveDestination.plain());
-                        ui.add(
-                            egui::Label::new(folder.join(leaf).display().to_string())
-                                .wrap()
-                                .selectable(true),
-                        );
-                    }
-                    ui.weak(Text::AssetMoveNoUndo.plain());
-                    ui.horizontal(|ui| {
-                        submit = ui
-                            .add_enabled_ui(folder.is_some(), |ui| {
-                                editor_theme::primary_button(ui, Text::AssetMoveSubmit.plain())
-                            })
-                            .inner
-                            .clicked();
-                        cancel |= ui.button(Text::ComponentCancel.plain()).clicked();
-                    });
-                });
-            if cancel {
-                return None;
-            }
-            if submit {
-                return Some((
-                    catalog,
-                    FileAction::Move {
-                        id: id.clone(),
-                        source: source.clone(),
-                        folder: folder.take()?,
-                    },
-                ));
-            }
-            self.file_dialog = Some((catalog, dialog));
-            return None;
+    pub(super) fn cancel_file_operations(&mut self) {
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            self.context_action = None;
+            self.script_choice = None;
+            self.file_dialog = None;
         }
-        egui::Modal::new(egui::Id::unique("asset_file_dialog"))
-            .frame(editor_theme::dialog_frame(ctx))
-            .show(ctx, |ui| {
-                enum NameFormat {
-                    Script(PathBuf, ScriptTemplate),
-                    Material(PathBuf),
-                    AnimationClip(PathBuf),
-                    PrefabVariant(String),
-                }
-                let name_format = match &dialog {
-                    FileDialog::Script {
-                        parent, template, ..
-                    } => Some(NameFormat::Script(parent.clone(), *template)),
-                    FileDialog::Material { parent, .. } => {
-                        Some(NameFormat::Material(parent.clone()))
-                    }
-                    FileDialog::AnimationClip { parent, .. } => {
-                        Some(NameFormat::AnimationClip(parent.clone()))
-                    }
-                    FileDialog::PrefabVariant { source, .. } => {
-                        Some(NameFormat::PrefabVariant(source.clone()))
-                    }
-                    _ => None,
-                };
-                let (heading, action, name) = match &mut dialog {
-                    FileDialog::Script { name, template, .. } => (
-                        match template {
-                            ScriptTemplate::Lua => Text::AssetCreateLuaScript.plain(),
-                            ScriptTemplate::WalkController => {
-                                Text::AssetCreateWalkController.plain()
-                            }
-                            ScriptTemplate::Visual => Text::AssetCreateVisualScript.plain(),
-                        },
-                        Text::ComponentCreate.plain(),
-                        Some(name),
-                    ),
-                    FileDialog::Material {
-                        name, instance_of, ..
-                    } => (
-                        if instance_of.is_some() {
-                            Text::AssetCreateMaterialInstance.plain()
-                        } else {
-                            Text::AssetCreateMaterial.plain()
-                        },
-                        Text::ComponentCreate.plain(),
-                        Some(name),
-                    ),
-                    FileDialog::AnimationClip { name, .. } => (
-                        Text::AssetCreateAnimationClip.plain(),
-                        Text::ComponentCreate.plain(),
-                        Some(name),
-                    ),
-                    FileDialog::PrefabVariant { name, .. } => (
-                        Text::PrefabVariantHeading.plain(),
-                        Text::ComponentCreate.plain(),
-                        Some(name),
-                    ),
-                    FileDialog::Folder { name, .. } => (
-                        Text::AssetNewFolder.plain(),
-                        Text::AssetCreateFolder.plain(),
-                        Some(name),
-                    ),
-                    FileDialog::Rename { stem, .. } => (
-                        Text::AssetRenameHeading.plain(),
-                        Text::AssetRename.plain(),
-                        Some(stem),
-                    ),
-                    FileDialog::Move { .. } => unreachable!("separate folder picker"),
-                    FileDialog::Delete(_) => (
-                        Text::AssetDeleteHeading.plain(),
-                        Text::AssetMoveToTrash.plain(),
-                        None,
-                    ),
-                };
-                ui.heading(heading);
-                let valid = if let Some(name) = name {
-                    let label = ui.label(Text::ComponentName.plain());
-                    let text = ui
-                        .add(egui::TextEdit::singleline(name).id_salt("asset_file_name"))
-                        .labelled_by(label.id);
-                    if focus_name {
-                        text.request_focus();
-                        if let Some(mut state) = egui::TextEdit::load_state(ctx, text.id) {
-                            use egui::text::{CCursor, CCursorRange};
-                            state.cursor.set_char_range(Some(CCursorRange::two(
-                                CCursor::new(0),
-                                CCursor::new(name.chars().count()),
-                            )));
-                            state.store(ctx, text.id);
-                        }
-                    }
-                    let valid = match name_format {
-                        Some(NameFormat::Script(parent, template)) => {
-                            match script_filename(name, template) {
-                                Ok(filename) => {
-                                    ui.label(parent.join(filename).display().to_string());
-                                    true
-                                }
-                                Err(error) => {
-                                    if !name.trim().is_empty() {
-                                        ui.colored_label(ui.visuals().error_fg_color, error);
-                                    }
-                                    false
-                                }
-                            }
-                        }
-                        Some(NameFormat::AnimationClip(parent)) => {
-                            match crate::scene_editor::project_assets::animation_clip_filename(name)
-                            {
-                                Ok(filename) => {
-                                    ui.label(parent.join(filename).display().to_string());
-                                    true
-                                }
-                                Err(error) => {
-                                    if !name.trim().is_empty() {
-                                        ui.colored_label(ui.visuals().error_fg_color, error);
-                                    }
-                                    false
-                                }
-                            }
-                        }
-                        Some(NameFormat::PrefabVariant(source)) => {
-                            match super::prefab_variants::variant_source(&source, name) {
-                                Ok(path) => {
-                                    ui.label(path);
-                                    true
-                                }
-                                Err(error) => {
-                                    if !name.trim().is_empty() {
-                                        ui.colored_label(ui.visuals().error_fg_color, error);
-                                    }
-                                    false
-                                }
-                            }
-                        }
-                        Some(NameFormat::Material(parent)) => match material_filename(name) {
-                            Ok(filename) => {
-                                ui.label(parent.join(filename).display().to_string());
-                                true
-                            }
-                            Err(error) => {
-                                if !name.trim().is_empty() {
-                                    ui.colored_label(ui.visuals().error_fg_color, error);
-                                }
-                                false
-                            }
-                        },
-                        None => !name.trim().is_empty(),
-                    };
-                    submit = valid
-                        && text.lost_focus()
-                        && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                    valid
-                } else {
-                    if let FileDialog::Delete(source) = &dialog {
-                        ui.label(source.display().to_string());
-                        if let Some(search) = self
-                            .project_uses
-                            .as_ref()
-                            .filter(|search| Path::new(&search.source) == source)
-                        {
-                            ui.label(Text::ProjectUsesDeleteWarning.plain());
-                            let _ = search.list_ui(ui);
-                        }
-                    }
-                    ui.label(Text::AssetTrashQuestion.plain());
-                    true
-                };
-                ui.horizontal(|ui| {
-                    submit |= ui.add_enabled(valid, egui::Button::new(action)).clicked();
-                    cancel |= ui.button(Text::ComponentCancel.plain()).clicked();
-                });
-            });
-        if cancel {
-            return None;
-        }
-        if !submit {
-            self.file_dialog = Some((catalog, dialog));
-            return None;
-        }
-        let action = match dialog {
-            // A prefab file is written beside the prefab library, not by
-            // the import worker.
-            FileDialog::PrefabVariant { base, name, .. } => {
-                self.create_variant = Some((base, name.trim().to_owned()));
-                return None;
-            }
-            FileDialog::Script {
-                parent,
-                name,
-                template,
-            } => FileAction::CreateScript {
-                parent,
-                name: name.trim().to_owned(),
-                template,
-            },
-            FileDialog::Material {
-                parent,
-                name,
-                instance_of: Some(instance_of),
-            } => FileAction::CreateMaterialInstance {
-                parent,
-                name: name.trim().to_owned(),
-                instance_of,
-            },
-            FileDialog::Material {
-                parent,
-                name,
-                instance_of: None,
-            } => FileAction::CreateMaterial {
-                parent,
-                name: name.trim().to_owned(),
-            },
-            FileDialog::AnimationClip { parent, name } => FileAction::CreateAnimationClip {
-                parent,
-                name: name.trim().to_owned(),
-            },
-            FileDialog::Folder { parent, name } => FileAction::CreateFolder {
-                parent,
-                name: name.trim().to_owned(),
-            },
-            FileDialog::Rename { source, stem } => FileAction::Rename {
-                source,
-                stem: stem.trim().to_owned(),
-            },
-            FileDialog::Delete(source) => FileAction::Trash(source),
-            FileDialog::Move { .. } => unreachable!("separate folder picker"),
-        };
-        Some((catalog, action))
     }
 
     #[cfg(target_os = "linux")]
@@ -1402,8 +1076,10 @@ impl Browser {
         textures: &rot_app::TextureMap,
         assets: Option<&AssetStore>,
         failed: bool,
-        actions: BrowserActions,
+        actions: BrowserActions<'_>,
     ) -> (Option<String>, Option<AssetDrag>) {
+        #[cfg(any(target_os = "linux", windows))]
+        let mut folder_script = None;
         let mut opened_folder = None;
         let mut filter_changed = false;
         let mut preserve_selection = false;
@@ -1537,8 +1213,9 @@ impl Browser {
                                 if row.clicked() {
                                     opened_folder = Some(folder.clone());
                                 }
-                                #[cfg(target_os = "linux")]
+                                #[cfg(any(target_os = "linux", windows))]
                                 row.context_menu(|ui| {
+                                    #[cfg(target_os = "linux")]
                                     if ui
                                         .add_enabled(
                                             folder.starts_with("Assets"),
@@ -1550,22 +1227,19 @@ impl Browser {
                                             Some(ContextAction::CreateFolder(folder.clone()));
                                         ui.close();
                                     }
-                                    for (label, template) in SCRIPT_CREATION_ENTRIES {
-                                        if ui
-                                            .add_enabled(
-                                                folder.starts_with("Assets"),
-                                                egui::Button::new(label.plain()),
-                                            )
-                                            .clicked()
-                                        {
-                                            self.context_action =
-                                                Some(ContextAction::CreateScript(
-                                                    folder.clone(),
-                                                    template,
-                                                ));
-                                            ui.close();
+                                    let script_project = actions
+                                        .script_project
+                                        .filter(|_| folder.starts_with("Assets"));
+                                    if let Some(template) =
+                                        script_creation_items(ui, script_project.is_some())
+                                    {
+                                        if let Some(project) = script_project {
+                                            folder_script =
+                                                Some((project, folder.clone(), template));
+                                            ui.request_repaint();
                                         }
                                     }
+                                    #[cfg(target_os = "linux")]
                                     if ui
                                         .add_enabled(
                                             folder.starts_with("Assets"),
@@ -1577,6 +1251,7 @@ impl Browser {
                                             Some(ContextAction::CreateMaterial(folder.clone()));
                                         ui.close();
                                     }
+                                    #[cfg(target_os = "linux")]
                                     if ui
                                         .add_enabled(
                                             folder.starts_with("Assets"),
@@ -1589,6 +1264,7 @@ impl Browser {
                                         );
                                         ui.close();
                                     }
+                                    #[cfg(target_os = "linux")]
                                     if ui.button(Text::AssetShowInFileManager.plain()).clicked() {
                                         self.context_action =
                                             Some(ContextAction::Reveal(folder.clone()));
@@ -1600,6 +1276,10 @@ impl Browser {
                     },
                 );
             });
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some((project, folder, template)) = folder_script {
+            self.queue_new_script(project, folder, template);
+        }
         if let Some(folder) = opened_folder {
             self.folder = folder;
             self.query.clear();
@@ -1887,7 +1567,7 @@ impl Browser {
         ui: &mut egui::Ui,
         meshes: &rot_app::MeshMap,
         #[cfg(target_os = "linux")] assets: Option<&AssetStore>,
-        actions: BrowserActions,
+        actions: BrowserActions<'_>,
     ) -> Option<AssetDrag> {
         let row = &self.rows[*self.by_id.get(self.selected.as_ref()?)?];
         ui.strong(&row.label);
@@ -2039,7 +1719,11 @@ impl Browser {
     }
 }
 
-pub(super) struct BrowserActions {
+pub(super) struct BrowserActions<'a> {
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) script_project: Option<&'a ProjectDirectory>,
+    #[cfg(not(any(target_os = "linux", windows)))]
+    pub(super) script_project: std::marker::PhantomData<&'a ()>,
     pub(super) place: bool,
     pub(super) prefabs: bool,
     /// Placing a prefab, also inside an open prefab.
@@ -2539,16 +2223,25 @@ impl ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn asset_context_frame(&mut self, ctx: &egui::Context, blocked: bool) {
         if blocked {
-            self.asset_browser.context_action = None;
-            #[cfg(target_os = "linux")]
-            {
-                self.asset_browser.file_dialog = None;
-            }
+            self.asset_browser.cancel_file_operations();
             return;
         }
-        #[cfg(target_os = "linux")]
+        // A folder menu queues the choice after this frame hook has already run.
+        // Arm its dialog before drawing so the first keystroke can reach it.
+        if let Some((catalog, target)) = self.asset_browser.script_choice.take() {
+            match self.validate_manual_script_target(&catalog, &target) {
+                Ok(()) => self.asset_browser.start_script_dialog(catalog, target),
+                Err(error) => self.asset_import_error = Some(error),
+            }
+        }
         if let Some((catalog, action)) = self.asset_browser.show_file_dialog(ctx) {
-            self.submit_asset_action(catalog, action);
+            match action {
+                DialogAction::Script(target, name) => {
+                    self.submit_manual_script_create(catalog, target, name);
+                }
+                #[cfg(target_os = "linux")]
+                DialogAction::File(action) => self.submit_asset_action(catalog, action),
+            }
         }
         match self.asset_browser.context_action.take() {
             Some(ContextAction::AttachToAgent(key)) => {
@@ -2561,11 +2254,6 @@ impl ComponentWorkspace {
                     parent,
                     name: String::new(),
                 });
-                ctx.request_repaint();
-            }
-            #[cfg(target_os = "linux")]
-            Some(ContextAction::CreateScript(parent, template)) => {
-                self.asset_browser.open_new_script(parent, template);
                 ctx.request_repaint();
             }
             #[cfg(target_os = "linux")]
@@ -2736,7 +2424,7 @@ impl ComponentWorkspace {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn select_published_asset(&mut self, id: String, destination: &Path, created: bool) {
+    pub(super) fn select_moved_asset(&mut self, id: String, destination: &Path) {
         if self
             .assets
             .as_ref()
@@ -2745,24 +2433,13 @@ impl ComponentWorkspace {
                 Path::new(&info.source) == destination && info.status == AssetStatus::Ready
             })
         {
-            if created {
-                self.asset_browser.query.clear();
-            }
             if let Some(parent) = destination.parent() {
                 self.asset_browser.folder = parent.to_owned();
             }
             self.asset_browser.selected = Some(id);
             self.asset_browser.filter();
         } else {
-            self.asset_import_error = Some(
-                if created {
-                    Text::AssetLuaNotReady
-                } else {
-                    Text::AssetMoveCatalogChanged
-                }
-                .plain()
-                .into(),
-            );
+            self.asset_import_error = Some(Text::AssetMoveCatalogChanged.plain().into());
         }
     }
 
@@ -2897,10 +2574,20 @@ mod tests {
         frame(&mut browser, vec![egui::Event::Text("Props".into())]);
         let (_, action) = frame(&mut browser, vec![press(egui::Key::Enter)]).unwrap();
         assert!(matches!(
-            action, FileAction::CreateFolder { parent, name } if parent == Path::new("Assets") && name == "Props"
+            action, DialogAction::File(FileAction::CreateFolder { parent, name }) if parent == Path::new("Assets") && name == "Props"
         ));
 
-        browser.open_new_script("Assets/Props".into(), ScriptTemplate::WalkController);
+        let open_script = |browser: &mut Browser| {
+            browser.start_script_dialog(
+                store.state_identity(),
+                ManualScriptTarget {
+                    project: ProjectDirectory::capture(project.path()).unwrap(),
+                    parent: "Assets/Props".into(),
+                    template: ScriptTemplate::WalkController,
+                },
+            );
+        };
+        open_script(&mut browser);
         frame(&mut browser, Vec::new());
         frame(
             &mut browser,
@@ -2908,11 +2595,11 @@ mod tests {
         );
         let (_, action) = frame(&mut browser, vec![press(egui::Key::Enter)]).unwrap();
         assert!(
-            matches!(action, FileAction::CreateScript { parent, name, template: ScriptTemplate::WalkController }
+            matches!(action, DialogAction::Script(ManualScriptTarget { parent, template: ScriptTemplate::WalkController, .. }, name)
             if parent == Path::new("Assets/Props") && name == "Rail Signal.lua")
         );
 
-        browser.open_new_script("Assets/Props".into(), ScriptTemplate::WalkController);
+        open_script(&mut browser);
         frame(&mut browser, Vec::new());
         assert!(frame(&mut browser, vec![press(egui::Key::Escape)]).is_none());
         assert!(!browser.file_dialog_open());
@@ -3222,6 +2909,7 @@ mod tests {
                         Some(&store),
                         false,
                         BrowserActions {
+                            script_project: Default::default(),
                             place: false,
                             prefabs: false,
                             place_prefabs: false,
@@ -3766,6 +3454,7 @@ mod tests {
                             editor.assets.as_ref(),
                             false,
                             BrowserActions {
+                                script_project: Default::default(),
                                 place: false,
                                 prefabs: false,
                                 place_prefabs: false,

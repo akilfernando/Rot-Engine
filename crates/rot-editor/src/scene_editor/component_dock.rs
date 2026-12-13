@@ -1430,6 +1430,15 @@ impl ComponentWorkspace {
 
     pub(super) fn assets_panel(&mut self, ui: &mut egui::Ui, blocked: bool) {
         let actions = self.asset_browser_actions(blocked);
+        #[cfg(any(target_os = "linux", windows))]
+        let actions = super::asset_panel::BrowserActions {
+            script_project: self
+                .startup_project
+                .as_ref()
+                .ok()
+                .filter(|_| !blocked && self.can_start_manual_script()),
+            ..actions
+        };
         let (selected, place) = self.asset_browser.show(
             ui,
             &self.meshes,

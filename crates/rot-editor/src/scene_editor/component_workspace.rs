@@ -640,7 +640,7 @@ pub(super) struct ComponentWorkspace {
     terrain_reply: Option<asset_writes::TerrainReply>,
     /// A script creation waiting for the new file to import.
     #[cfg(any(target_os = "linux", windows))]
-    ai_script_create: Option<script_create::PendingCreate>,
+    script_create: Option<script_create::PendingCreate>,
     /// Create > 3D Object > Terrain is writing its file: the parent the new
     /// object goes under once the mesh has imported.
     #[cfg(target_os = "linux")]
@@ -974,7 +974,11 @@ impl ComponentWorkspace {
             Some(prior) => (
                 std::mem::take(&mut prior.meshes),
                 std::mem::take(&mut prior.textures),
-                std::mem::take(&mut prior.asset_browser),
+                {
+                    let mut browser = std::mem::take(&mut prior.asset_browser);
+                    browser.cancel_file_operations();
+                    browser
+                },
                 std::mem::take(&mut prior.prefab_files),
                 std::mem::take(&mut prior.material_files),
                 std::mem::take(&mut prior.material_resolved),
@@ -1147,7 +1151,7 @@ impl ComponentWorkspace {
             #[cfg(target_os = "linux")]
             terrain_reply: None,
             #[cfg(any(target_os = "linux", windows))]
-            ai_script_create: None,
+            script_create: None,
             #[cfg(target_os = "linux")]
             terrain_placement: None,
             #[cfg(all(any(target_os = "linux", windows), feature = "inspection"))]
@@ -1778,14 +1782,7 @@ impl ComponentWorkspace {
                 }) => {
                     self.asset_import = None;
                     #[cfg(target_os = "linux")]
-                    let created_script = {
-                        // An app's creation leaves the Assets pane selection alone.
-                        let created_script =
-                            if self.finish_script_create(ctx, &errors, created_script.as_ref()) {
-                                None
-                            } else {
-                                created_script
-                            };
+                    {
                         self.finish_native_visual_script_save(&errors);
                         self.settle_terrain_stroke(&errors);
                         if let Some(stroke) = terrain_stroke {
@@ -1802,8 +1799,7 @@ impl ComponentWorkspace {
                             }
                             self.place_created_terrain(created_terrain);
                         }
-                        created_script
-                    };
+                    }
                     if self.asset_import_cancel.take().is_some() {
                         self.poll_assets(ctx);
                         if errors.is_empty() {
@@ -1829,16 +1825,15 @@ impl ComponentWorkspace {
                         }
                     };
                     #[cfg(target_os = "linux")]
-                    if errors.is_empty() {
-                        if let Some((id, destination)) = created_script {
-                            self.poll_assets(ctx);
-                            self.select_published_asset(id, &destination, true);
-                        } else if let Some((id, destination)) = created_material {
+                    if !self.finish_script_create(ctx, &errors, created_script.as_ref())
+                        && errors.is_empty()
+                    {
+                        if let Some((id, destination)) = created_material {
                             self.poll_assets(ctx);
                             self.select_created_material(id, &destination);
                         } else if let Some((id, destination)) = moved {
                             self.poll_assets(ctx);
-                            self.select_published_asset(id, &destination, false);
+                            self.select_moved_asset(id, &destination);
                         }
                     }
                 }
@@ -3734,7 +3729,7 @@ impl ComponentWorkspace {
 
     fn command(&mut self, action: Action) -> Handled {
         #[cfg(any(target_os = "linux", windows))]
-        if self.asset_publish_pending() {
+        if self.asset_browser.file_dialog_open() || self.asset_publish_pending() {
             return Handled::Done;
         }
         if self.authored_edit_pending() {
@@ -5688,8 +5683,12 @@ impl ComponentWorkspace {
         if (build_open || publishing) && ctx.input(|input| input.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
+        #[cfg(any(target_os = "linux", windows))]
+        let closing_can_drain = self.manual_script_create_publishing();
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let closing_can_drain = false;
         if !build_open
-            && !publishing
+            && (!publishing || closing_can_drain)
             && !surface_close_pending
             && ctx.input(|input| input.viewport().close_requested())
         {

@@ -41,9 +41,13 @@ fn invalid(message: impl Into<String>) -> SceneError {
 }
 
 impl ComponentWorkspace {
-    pub(super) fn asset_browser_actions(&self, blocked: bool) -> asset_panel::BrowserActions {
+    pub(super) fn asset_browser_actions(
+        &self,
+        blocked: bool,
+    ) -> asset_panel::BrowserActions<'static> {
         let place = !blocked && !self.runtime.in_play_mode();
         asset_panel::BrowserActions {
+            script_project: Default::default(),
             place,
             prefabs: !blocked && self.can_open_prefab_stage(),
             // In Prefab Mode a prefab goes inside the open one.
@@ -144,7 +148,7 @@ impl ComponentWorkspace {
             return false;
         }
         #[cfg(target_os = "linux")]
-        if self.terrain_reply.is_some() || self.ai_script_create.is_some() {
+        if self.terrain_reply.is_some() {
             return false;
         }
         self.prefab_stage.is_none()
