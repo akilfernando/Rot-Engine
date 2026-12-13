@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "notes": "Additional Windows dependencies. Combine with license-sources.json. The AccessKit Windows crate shares the pinned workspace licenses. Its published source commit matches the other AccessKit packages.",
+  "texts": [
+    {
+      "path": "licenses/accesskit-LICENSE.chromium.txt",
+      "sha256": "845022e0c1db1abb41a6ba4cd3c4b674ec290f3359d9d3c78ae558d4c0ed9308",
+      "source": "https://raw.githubusercontent.com/AccessKit/accesskit/f3026222559c7f5f46d8f25cb7404de68eb149f0/LICENSE.chromium",
+      "accessed": "2026-11-04",
+      "packages": [
+        {
+          "name": "accesskit_windows",
+          "version": "0.35.2"
+        }
+      ]
+    },
+    {
+      "path": "licenses/accesskit-LICENSE-APACHE.txt",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+      "source": "https://raw.githubusercontent.com/AccessKit/accesskit/f3026222559c7f5f46d8f25cb7404de68eb149f0/LICENSE-APACHE",
+      "accessed": "2026-11-04",
+      "packages": [
+        {
+          "name": "accesskit_windows",
+          "version": "0.35.2"
+        }
+      ]
+    },
+    {
+      "path": "licenses/accesskit-LICENSE-MIT.txt",
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+      "source": "https://raw.githubusercontent.com/AccessKit/accesskit/f3026222559c7f5f46d8f25cb7404de68eb149f0/LICENSE-MIT",
+      "accessed": "2026-11-04",
+      "packages": [
+        {
+          "name": "accesskit_windows",
+          "version": "0.35.2"
+        }
+      ]
+    },
+    {
+      "path": "licenses/clipboard-win-BSL-1.0.txt",
+      "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+      "source": "https://raw.githubusercontent.com/DoumanAsh/clipboard-win/ed27008ae5d1f10cfbb266de039f0fb35fd05a56/LICENSE",
+      "accessed": "2026-12-13",
+      "packages": [
+        {
+          "name": "clipboard-win",
+          "version": "5.4.3"
+        }
+      ]
+    },
+    {
+      "path": "licenses/winapi-LICENSE-APACHE.txt",
+      "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+      "source": "https://raw.githubusercontent.com/retep998/winapi-rs/796a8e6c2971dc2ff1bcff166e6671284f9b5b6b/LICENSE-APACHE",
+      "accessed": "2026-12-13",
+      "packages": [
+        {
+          "name": "winapi-x86_64-pc-windows-gnu",
+          "version": "0.4.0"
+        }
+      ],
+      "manifest": "https://github.com/retep998/winapi-rs/blob/796a8e6c2971dc2ff1bcff166e6671284f9b5b6b/x86_64/Cargo.toml",
+      "note": "The package manifest at this commit identifies version 0.4.0 and points to the two license files at the repository root."
+    },
+    {
+      "path": "licenses/winapi-LICENSE-MIT.txt",
+      "sha256": "ce7bc3499fee93d5022ef430d5e4201e79a6d9154f3974e42f41349f0569e09b",
+      "source": "https://raw.githubusercontent.com/retep998/winapi-rs/796a8e6c2971dc2ff1bcff166e6671284f9b5b6b/LICENSE-MIT",
+      "accessed": "2026-12-13",
+      "packages": [
+        {
+          "name": "winapi-x86_64-pc-windows-gnu",
+          "version": "0.4.0"
+        }
+      ],
+      "manifest": "https://github.com/retep998/winapi-rs/blob/796a8e6c2971dc2ff1bcff166e6671284f9b5b6b/x86_64/Cargo.toml",
+      "note": "The package manifest at this commit identifies version 0.4.0 and points to the two license files at the repository root."
+    },
+    {
+      "path": "licenses/windows-permissions-MIT-template.txt",
+      "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5",
+      "source": "https://raw.githubusercontent.com/spdx/license-list-data/cc4fe1ac462bd3ad3c81a07234baf7d9541ee871/text/MIT.txt",
+      "accessed": "2026-12-13",
+      "packages": [
+        {
+          "name": "windows-permissions",
+          "version": "0.2.4"
+        }
+      ],
+      "manifest": "https://github.com/danieldulaney/windows-permissions-rs/blob/8740e4efbd88dd01046ad9c169894f3a52eb6e2c/Cargo.toml",
+      "note": "Daniel Dulaney is the author in the package manifest, which declares MIT. The published crate and its source commit omit a license file. This is the SPDX MIT template. No upstream copyright notice was provided."
+    }
+  ]
+}

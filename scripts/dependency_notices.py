@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -55,14 +56,42 @@ def license_named(path: Path) -> bool:
     return (
         name.startswith(("license", "licence", "copying", "notice"))
         or name.startswith(("ofl", "ufl"))
-        or name in {"copyright", "patents"}
+        or name in {"copyright", "patents", "unlicense", "attribution.md"}
+        or (path.parent.name.casefold() == "licenses" and path.suffix == ".txt")
     )
+
+
+# The pinned packages also carry separate credits in font files, protocol data
+# and source headers. Preserve the upstream bytes and label each association.
+FONT_NOTICES = {"fonts/Hack-Regular.txt", "fonts/egui-icons.txt",
+                "fonts/emoji-icon-font-mit-license.txt"}
+SOURCE_HEADERS = {
+    "winit": {"src/keyboard.rs": (3, 70)},
+    "cursor-icon": {"src/lib.rs": (34, 101)},
+    "futures-channel": {"src/mpsc/queue.rs": (1, 26)},
+    "harfrust": {"src/hb/unicode_emoji_table.rs": (1, 19)},
+    "unicode-general-category": {"src/tables.rs": (1, 7)},
+    "read-fonts": {"data/glyphlist.txt": (1, 37)},
+    "parry3d-f64": {
+        "src/transformation/vhacd/vhacd.rs": (5, 17),
+        "src/transformation/voxelization/voxel_set.rs": (5, 17),
+        "src/transformation/voxelization/voxelized_volume.rs": (5, 17),
+    },
+    "libm": {
+        "src/math/log.rs": (1, 11), "src/math/log1p.rs": (1, 11),
+        "src/math/exp2.rs": (3, 25), "src/math/exp2f.rs": (3, 25),
+    },
+}
 
 
 def package_texts(package: dict) -> tuple[list[tuple[str, bytes]], list[str]]:
     manifest = Path(package["manifest_path"])
     base = manifest.parent
     found: dict[str, Path] = {}
+    headers = SOURCE_HEADERS.get(package["name"], {})
+    extras = FONT_NOTICES if package["name"] == "epaint_default_fonts" else set()
+    selected = headers.keys() | extras
+    wayland = package["name"].startswith("wayland-")
     declared = package.get("license_file")
     if declared:
         license_path = (base / declared).resolve()
@@ -75,30 +104,44 @@ def package_texts(package: dict) -> tuple[list[tuple[str, bytes]], list[str]]:
 
     if base.is_dir():
         for path in base.rglob("*"):
-            if path.is_file() and license_named(path):
-                try:
-                    relative = path.relative_to(base).as_posix()
-                    resolved = path.resolve()
-                    if not resolved.is_relative_to(base.resolve()):
-                        continue
-                    # Exclude generated build and VCS trees.
-                    if any(part in {"target", ".git"} for part in path.relative_to(base).parts):
-                        continue
-                    found.setdefault(relative, resolved)
-                except ValueError:
-                    continue
+            rel = path.relative_to(base)
+            relative = rel.as_posix()
+            protocol = wayland and path.suffix == ".xml"
+            if not (license_named(path) or protocol or relative in selected):
+                continue
+            if {"target", ".git"}.intersection(rel.parts) or not path.is_file():
+                continue
+            resolved = path.resolve()
+            if resolved.is_relative_to(base.resolve()):
+                found.setdefault(relative, resolved)
 
     texts: list[tuple[str, bytes]] = []
-    missing: list[str] = []
+    primary = False
     for relative, path in sorted(found.items()):
         try:
             data = path.read_bytes()
             data.decode("utf-8")
         except (OSError, UnicodeDecodeError):
             continue
+        if relative in headers:
+            start, end = headers[relative]
+            lines = data.splitlines(keepends=True)
+            if len(lines) < end:
+                raise ValueError(f"truncated notice in {package['name']}: {relative}")
+            data = b"".join(lines[start - 1:end])
+            relative += f" (lines {start}-{end})"
+        elif wayland and path.suffix == ".xml":
+            # The scanner generates Rust bindings from this upstream description.
+            # Retain the protocol-specific copyright block, not the XML payload.
+            data = b"\n".join(re.findall(rb"<copyright>(.*?)</copyright>", data, re.DOTALL))
+            relative += " (copyright)"
+        elif data.strip() and relative not in extras:
+            primary = True
         if data.strip():
             texts.append((relative, data))
-    if not texts:
+    # A credit for part of a dependency cannot stand in for the package license.
+    missing = []
+    if not primary:
         missing.append(f"{package['name']} {package['version']}")
     return texts, missing
 
@@ -137,11 +180,11 @@ def outputs(metadata: dict) -> tuple[str, str, dict]:
         vals = [v.replace("|", "\\|").replace("\n", " ") for v in vals]
         repo = f"[{vals[4]}]({vals[4]})" if p.get("repository") else vals[4]
         lines.append(f"| {vals[0]} | {vals[1]} | `{vals[2]}` | `{vals[3]}` | {repo} |")
-    lines.extend(["", "## Source text coverage", "", "Readable UTF-8 license, notice, copying, or font-license files found in package source trees are reproduced in [`THIRD_PARTY_NOTICES.txt`](../THIRD_PARTY_NOTICES.txt). Identical file contents are bundled once, with all package/path associations listed. Binary and non-UTF-8 candidates are omitted.", ""])
+    lines.extend(["", "## Source text coverage", "", "Readable UTF-8 license, notice, copying, or font-license files found in package source trees are reproduced in [`THIRD_PARTY_NOTICES.txt`](../THIRD_PARTY_NOTICES.txt). Selected source headers and Wayland protocol credits are also included. Identical texts are bundled once, with all package/path associations listed. Binary and non-UTF-8 candidates are omitted.", ""])
     font_packages = [p for p in packages if p["name"] == "epaint_default_fonts"]
     if font_packages:
         font = font_packages[0]
-        lines.extend(["## Notable declared license expressions", "", f"`{font['name']} {font['version']}` declares `{font.get('license')}`. Its package source contains `fonts/OFL.txt` and `fonts/UFL.txt`; both texts are included in the notices bundle. This records package metadata and source files, not a determination of which terms apply to a particular distribution or font use.", ""])
+        lines.extend(["## Notable declared license expressions", "", f"`{font['name']} {font['version']}` declares `{font.get('license')}`. The bundle includes the OFL and Ubuntu licenses, the Hack credits and the emoji icon license and subset description. This records package metadata and source files, not a determination of which terms apply to a particular distribution or font use.", ""])
     if bundled:
         lines.extend(["## Bundled fonts", "", "These font files are committed to the repository and embedded in the binaries that use them. Each is licensed under the SIL Open Font License 1.1; the license text sits beside the font and is reproduced in the notices bundle.", ""])
         lines.extend(f"- `{path.relative_to(ROOT).as_posix()}`" for path in bundled)
@@ -162,20 +205,25 @@ def outputs(metadata: dict) -> tuple[str, str, dict]:
         "Declared Cargo license expressions are recorded separately in docs/DEPENDENCIES.md and are not a substitute for reviewing these texts and applicable obligations.",
         "",
     ]
+    stats = {"packages": len(packages), "missing": missing, "text_groups": len(content_groups), "associations": sum(len(set(v)) for v in content_groups.values())}
+    return "\n".join(lines), notice_text(notice_lines, content_groups), stats
+
+
+def notice_text(notice_lines: list[str], content_groups: dict[bytes, list[tuple[str, str, str]]]) -> str:
     notice_parts = ["\n".join(notice_lines)]
     for content in sorted(content_groups, key=lambda b: (min(content_groups[b]), b)):
         associations = sorted(set(content_groups[content]))
         section = ["=" * 78, "Associated package source files:"]
-        section.extend(f"  {name} {version}: {relative}" for name, version, relative in associations)
+        for name, version, relative in associations:
+            label = f"{name} {version}" if version else name
+            section.append(f"  {label}: {relative}")
         section.extend(["=" * 78, ""])
         notice_parts.append("\n".join(section) + "\n")
         notice_parts.append(content.decode("utf-8"))
         if not content.endswith(b"\n"):
             notice_parts.append("\n")
         notice_parts.append("\n")
-
-    stats = {"packages": len(packages), "missing": missing, "text_groups": len(content_groups), "associations": sum(len(set(v)) for v in content_groups.values())}
-    return "\n".join(lines), "".join(notice_parts), stats
+    return "".join(notice_parts)
 
 
 def main() -> int:

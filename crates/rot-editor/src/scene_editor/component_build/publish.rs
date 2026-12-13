@@ -1,6 +1,18 @@
 //! Cook each scene and hand off the finished game.
 use super::*;
 
+const GAME_NOTICES: [(&str, &[u8]); 3] = [
+    ("LICENSE-MIT", include_bytes!("../../../../../LICENSE-MIT")),
+    (
+        "LICENSE-APACHE",
+        include_bytes!("../../../../../LICENSE-APACHE"),
+    ),
+    (
+        "THIRD_PARTY_NOTICES.txt",
+        include_bytes!("../../../../../packaging/GAME-NOTICES.txt"),
+    ),
+];
+
 impl BuildRequest {
     pub(super) fn publish_output(
         self,
@@ -83,6 +95,14 @@ impl BuildRequest {
             files
                 .copy_player(player, &mut player_file)
                 .map_err(|error| error.to_string())?;
+            for (name, bytes) in GAME_NOTICES {
+                cancelled()?;
+                files
+                    .write(files.path().join(name), bytes)
+                    .map_err(|error| {
+                        BuildFailureKind::BuildFailed.detail(format!("Staging {name}: {error}"))
+                    })?;
+            }
             #[cfg(windows)]
             let inventory = match files.inventory(cancel) {
                 Ok(ready) => ready,

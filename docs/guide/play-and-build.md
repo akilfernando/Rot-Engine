@@ -384,6 +384,15 @@ reports a change or a folder left behind, inspect that location before
 removing anything. You can move the complete folder after a successful
 build, even with the editor open.
 
+**Credits for a game you share**
+
+Keep `LICENSE-MIT`, `LICENSE-APACHE` and `THIRD_PARTY_NOTICES.txt` at
+the top of the game folder. Build includes the same texts in a Linux
+archive. They describe Rot and its player dependencies. Add the credits
+and license texts for your own game, including any artwork, music,
+fonts, scripts or libraries you added. Rot cannot determine those terms
+from an imported file.
+
 The icon is a project-relative PNG under `Assets/`, up to 512 × 512
 pixels. Build copies it into the game folder. Windows and X11 use it for
 the native window. On Wayland, the desktop shell chooses the window icon

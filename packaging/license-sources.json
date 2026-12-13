@@ -31,6 +31,10 @@
         {
           "name": "epaint",
           "version": "0.37.0"
+        },
+        {
+          "name": "epaint_default_fonts",
+          "version": "0.37.0"
         }
       ]
     },
@@ -62,6 +66,10 @@
         },
         {
           "name": "epaint",
+          "version": "0.37.0"
+        },
+        {
+          "name": "epaint_default_fonts",
           "version": "0.37.0"
         }
       ]
@@ -443,6 +451,65 @@
           "version": "0.36.1"
         }
       ]
+    },
+    {
+      "path": "licenses/unicode-CLDR-49-LICENSE.txt",
+      "sha256": "65eb33419e22a297550a811b5b535f5e532f9a7e0114b516c0ea18afd53c3804",
+      "source": "https://github.com/unicode-org/cldr/blob/96e54b273d2da4ec6fbad350ba19ff23fa24a588/LICENSE",
+      "accessed": "2026-12-13",
+      "packages": [],
+      "component": "Unicode CLDR 49 cardinal plural rules and parent locales adapted in rot-scene."
+    },
+    {
+      "path": "licenses/unicode-UCD-16.0.0.txt",
+      "sha256": "14cafa23788d3a20dd21d6b0cdcb8d6dab520781fcd9ad9392f3b88ea607e633",
+      "source": "https://www.unicode.org/Public/16.0.0/ucd/ReadMe.txt",
+      "accessed": "2026-12-13",
+      "packages": [
+        {
+          "name": "unicode-general-category",
+          "version": "1.1.0"
+        }
+      ],
+      "component": "Generated tables from Unicode Character Database inputs."
+    },
+    {
+      "path": "licenses/unicode-UCD-17.0.0.txt",
+      "sha256": "9fe1a90bd32659d7953616283dc2bffaa165518aae9ace026040c42c559ba606",
+      "source": "https://www.unicode.org/Public/17.0.0/ucd/ReadMe.txt",
+      "accessed": "2026-12-13",
+      "packages": [
+        {
+          "name": "unicode-segmentation",
+          "version": "1.13.3"
+        },
+        {
+          "name": "harfrust",
+          "version": "0.12.0"
+        }
+      ],
+      "component": "Generated tables from Unicode Character Database inputs."
+    },
+    {
+      "path": "licenses/unicode-LICENSE-V3.txt",
+      "sha256": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
+      "source": "https://www.unicode.org/license.txt",
+      "accessed": "2026-12-13",
+      "packages": [
+        {
+          "name": "unicode-general-category",
+          "version": "1.1.0"
+        },
+        {
+          "name": "unicode-segmentation",
+          "version": "1.13.3"
+        },
+        {
+          "name": "harfrust",
+          "version": "0.12.0"
+        }
+      ],
+      "component": "Generated tables from Unicode Character Database inputs."
     }
   ]
 }

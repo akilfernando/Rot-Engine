@@ -119,15 +119,24 @@ def active_packages(meta: dict, application: str = APP) -> list[dict]:
     return sorted((packages[k] for k in seen), key=lambda p: (p["name"], p["version"]))
 
 
+def supplemental_texts(root: Path, *, windows: bool = False):
+    manifests = ["packaging/license-sources.json"]
+    if windows:
+        manifests.append("packaging/windows-license-sources.json")
+    for manifest in manifests:
+        for item in json.loads(read_regular(root, manifest))["texts"]:
+            data = read_regular(root / "packaging", item["path"])
+            if hashlib.sha256(data).hexdigest() != item["sha256"] or not data.strip():
+                raise ValueError(f"supplemental license checksum mismatch: {item['path']}")
+            yield item, data
+
+
 def notices(root: Path, packages: list[dict]) -> tuple[bytes, list[dict]]:
-    supplemental = json.loads(read_regular(root, "packaging/license-sources.json"))
     covered: set[tuple[str, str]] = set()
     parts = ["SUPPLEMENTAL UPSTREAM LICENSE AND NOTICE TEXTS\n\n"]
-    for item in supplemental["texts"]:
-        data = read_regular(root / "packaging", item["path"])
-        if hashlib.sha256(data).hexdigest() != item["sha256"]:
-            raise ValueError(f"supplemental license checksum mismatch: {item['path']}")
-        covered.update((p["name"], p["version"]) for p in item["packages"])
+    for item, data in supplemental_texts(root):
+        if "component" not in item:
+            covered.update((p["name"], p["version"]) for p in item["packages"])
         parts += [json.dumps(item, sort_keys=True) + "\n\n", data.decode("utf-8"), "\n\n"]
     inventory = []
     missing = []
@@ -135,8 +144,8 @@ def notices(root: Path, packages: list[dict]) -> tuple[bytes, list[dict]]:
     for package in packages:
         if package["name"] in workspace and not package.get("source"):
             continue
-        texts, _ = dependency_notices.package_texts(package)
-        if not texts and (package["name"], package["version"]) not in covered:
+        texts, missing_primary = dependency_notices.package_texts(package)
+        if missing_primary and (package["name"], package["version"]) not in covered:
             missing.append(f"{package['name']} {package['version']}")
         # Include actual active source texts, even when full-workspace inventory is stale.
         for relative, data in texts:
