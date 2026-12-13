@@ -569,8 +569,7 @@ pub(super) struct ComponentWorkspace {
     pub(super) document_epoch: u64,
     ai_activity: component_ai_activity::RecentActivity,
     path: PathBuf,
-    #[cfg(unix)]
-    save_incarnation: u64,
+    workspace_incarnation: u64,
     #[cfg(unix)]
     save_sequence: u64,
     #[cfg(unix)]
@@ -749,6 +748,9 @@ pub(super) struct ComponentWorkspace {
     // The selected object's working copy also drives an active Transform scrub.
     // Text still being edited lives with the individual control.
     draft: Option<ObjectNode>,
+    // Numeric input belongs to a particular version of a card. A replacement
+    // can reuse its component ID while exposing a different set of fields.
+    card_generations: Vec<u64>,
     animator_draft_revisions: BTreeMap<String, u64>,
     multi_draft: Option<MultiInspector>,
     material_draft: Option<component_material::Draft>,
@@ -1100,8 +1102,8 @@ impl ComponentWorkspace {
             prefab_stage: None,
             document_epoch: 0,
             path,
-            #[cfg(unix)]
-            save_incarnation: super::GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            workspace_incarnation: super::GENERATION
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             #[cfg(unix)]
             save_sequence: 0,
             #[cfg(unix)]
@@ -1197,6 +1199,7 @@ impl ComponentWorkspace {
             selection_anchor: None,
             selection_after_property: None,
             draft: None,
+            card_generations: Vec::new(),
             animator_draft_revisions: BTreeMap::new(),
             multi_draft: None,
             material_draft: None,
@@ -2228,7 +2231,20 @@ impl ComponentWorkspace {
         let inspected = self.inspector_lock.as_ref().unwrap_or(&self.selection);
         self.inspected_index = single(inspected);
         self.animator_draft_revisions.clear();
-        self.draft = self.inspected_index.map(|index| objects[index].clone());
+        let target = self.inspected_index.map(|index| &objects[index]);
+        let components = target.map_or(&[][..], |object| object.components.as_slice());
+        self.card_generations.resize(components.len(), 0);
+        for (index, component) in components.iter().enumerate() {
+            let prior = self
+                .draft
+                .as_ref()
+                .and_then(|old| old.components.get(index));
+            if prior != Some(component) || self.card_generations[index] == 0 {
+                self.card_generations[index] =
+                    super::GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        self.draft = target.cloned();
         self.multi_draft = if inspected.len() > 1 {
             MultiInspector::new(
                 objects
@@ -2858,8 +2874,27 @@ impl ComponentWorkspace {
         (self.prefab_stage.is_some() && self.session.is_dirty()).then(|| self.session.revision())
     }
 
+    // A scene and a prefab made from it can have identical object and
+    // component IDs. Keep buffered input local to this Inspector target.
+    fn inspector_owner(&self) -> egui::Id {
+        egui::Id::unique((
+            "inspector",
+            self.workspace_incarnation,
+            self.document_epoch,
+            self.draft.as_ref().map(|object| object.id.as_str()),
+        ))
+    }
+
     fn unfinished_field(&self, ctx: &egui::Context) -> Option<crate::recovery::FieldDraft> {
-        let field = component_field::unfinished(ctx)?;
+        let field = component_field::unfinished(ctx, self.inspector_owner())?;
+        let target = self.draft.as_ref()?;
+        if target.id != field.target_id
+            || field
+                .card_generation
+                .is_some_and(|generation| !self.card_generations.contains(&generation))
+        {
+            return None;
+        }
         let (document_id, prefab) = match &self.prefab_stage {
             Some(stage) => (stage.file.id.clone(), true),
             None => (self.session.scene().id.clone(), false),

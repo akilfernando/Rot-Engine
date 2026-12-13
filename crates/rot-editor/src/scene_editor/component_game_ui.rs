@@ -1022,6 +1022,10 @@ pub(in crate::scene_editor) fn dropdown_fields(ui: &mut egui::Ui, value: &mut Ui
                 }
                 let width = ui.available_width();
                 let id = ui.make_persistent_id(("dropdown-option", index));
+                #[cfg(test)]
+                if index == 0 {
+                    component_field::remember_test_field(ui, Text::UiOptionNumber, id);
+                }
                 component_field::text_with_id(ui, id, &mut option.text, |edit| {
                     edit.char_limit(UiDropdownOption::MAX_CHARS)
                         .desired_width(width)
