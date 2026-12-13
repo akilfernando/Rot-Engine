@@ -1111,6 +1111,9 @@ pub(super) fn visit_resource_uris(
     } else {
         chunks(bytes)?
     };
+    if !json_source && !has_image_uri(json)? {
+        return Ok(());
+    }
     let document: serde_json::Value = serde_json::from_slice(json)?;
     if document["asset"]["version"].as_str() != Some("2.0") {
         return Err(error("expected a glTF 2.0 document"));
@@ -1323,13 +1326,9 @@ pub(super) fn pack_gltf(
     assemble_glb(&document, combined)
 }
 
-/// Pin external images inside the accepted GLB generation so reopening and
-/// exporting use exactly the bytes admitted by the import transaction.
-pub(super) fn embed_external_images(
-    bytes: &[u8],
-    read_image: impl Fn(&str) -> Result<Vec<u8>, AssetError>,
-) -> Result<Option<Vec<u8>>, AssetError> {
-    use serde_json::{json, Value};
+// A plain GLB is imported as-is. Unknown extension data can be deeper
+// than a generic JSON value tree. Only URI images trigger repacking.
+fn has_image_uri(json: &[u8]) -> Result<bool, AssetError> {
     #[derive(Deserialize)]
     struct Probe {
         #[serde(default)]
@@ -1339,9 +1338,19 @@ pub(super) fn embed_external_images(
     struct ImageUri {
         uri: Option<String>,
     }
+    let probe: Probe = serde_json::from_slice(json)?;
+    Ok(probe.images.iter().any(|image| image.uri.is_some()))
+}
+
+/// Pin external images inside the accepted GLB generation so reopening and
+/// exporting use exactly the bytes admitted by the import transaction.
+pub(super) fn embed_external_images(
+    bytes: &[u8],
+    read_image: impl Fn(&str) -> Result<Vec<u8>, AssetError>,
+) -> Result<Option<Vec<u8>>, AssetError> {
+    use serde_json::{json, Value};
     let (json_chunk, bin) = chunks(bytes)?;
-    let probe: Probe = serde_json::from_slice(json_chunk)?;
-    if !probe.images.iter().any(|image| image.uri.is_some()) {
+    if !has_image_uri(json_chunk)? {
         return Ok(None);
     }
     let bin = bin.ok_or_else(|| error("GLB external images require an embedded BIN chunk"))?;

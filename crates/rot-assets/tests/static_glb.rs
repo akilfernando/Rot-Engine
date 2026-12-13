@@ -257,6 +257,30 @@ fn encode_glb(document: &serde_json::Value, bin: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+fn move_reader_skips_deep_extension_data_ignored_by_plain_glb_import() {
+    let source = "Assets/extra.glb";
+    let small = model_bytes(vec![serde_json::json!({"name":"Mesh","mesh":0})], 0.6);
+    let json_length = u32::from_le_bytes(small[12..16].try_into().unwrap()) as usize;
+    let mut doc: serde_json::Value = serde_json::from_slice(&small[20..20 + json_length]).unwrap();
+    let mut extra = serde_json::Value::Null;
+    for _ in 0..132 {
+        extra = serde_json::Value::Array(vec![extra]);
+    }
+    doc["extras"] = extra;
+    let model = encode_glb(&doc, &small[28 + json_length..]);
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir(root.path().join("Assets")).unwrap();
+    fs::write(root.path().join(source), &model).unwrap();
+    let mut store = AssetStore::open(root.path()).unwrap();
+    let imported = store.import_glb_at(0, "stand", source).unwrap();
+    assert!(model_resource_paths(source, &model).unwrap().is_empty());
+    assert_eq!(
+        self_contained_model_hash(source, &model).unwrap(),
+        imported.hash
+    );
+}
+
+#[test]
 fn move_reader_accepts_large_glb_and_rejects_truncated_input() {
     use serde_json::json;
     let source = "Assets/large.glb";

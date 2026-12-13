@@ -151,13 +151,10 @@ fn external_model_resource(path: &str) -> AssetError {
 
 /// Return the catalog digest of a self-contained model from supplied bytes.
 /// The digest covers the packed generation for FBX, JSON glTF and GLB data URIs.
+/// For comparison with a previously imported generation only. Import still
+/// has to validate the model contents before they enter the catalog.
 pub fn self_contained_model_hash(source: &str, bytes: &[u8]) -> Result<String, AssetError> {
     validate_model_source(source, bytes)?;
-    if source.ends_with(".glb") {
-        glb::visit_resource_uris(bytes, false, |uri, image| {
-            Err(external_model_resource(&resource_path(source, uri, image)?))
-        })?;
-    }
     let external = RefCell::new(None);
     let candidate = pack_candidate(source, bytes, |uri, image| {
         let path = resource_path(source, uri, image)?;
@@ -168,7 +165,9 @@ pub fn self_contained_model_hash(source: &str, bytes: &[u8]) -> Result<String, A
     if let Some(path) = external.into_inner() {
         return Err(external_model_resource(&path));
     }
-    Ok(glb::decode("model", source, &candidate?)?.info.hash)
+    // Compare with the already validated catalog generation. Decoding the
+    // same meshes and allocating their textures again would not change it.
+    Ok(digest(&candidate?))
 }
 
 fn old_omitted_roughness(info: &ModelInfo, material: &str) -> bool {
