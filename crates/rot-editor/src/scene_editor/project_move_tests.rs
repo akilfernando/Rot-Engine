@@ -788,3 +788,64 @@ fn move_to_folder_restores_the_source_if_final_settings_are_blocked() {
         }
     }
 }
+
+#[test]
+fn move_to_folder_reserves_recovery_ids_through_two_imports() {
+    let other = b"v 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n";
+    let late_settings = br#"{"id":"smooth","mesh_normal_policy":"authored_when_complete"}"#;
+    let original = br#"{"id":"flat","mesh_normal_policy":"flat"}"#;
+    for competitor in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let source = "Assets/Prop.obj";
+        let old = root.join(source);
+        let old_meta = old.with_added_extension("rotmeta");
+        let new = root.join(ARCHIVE).join("Prop.obj");
+        let new_meta = new.with_added_extension("rotmeta");
+        put(root, source, OBJ);
+        fs::write(&old_meta, original).unwrap();
+        let (worker, before) = start(root);
+        drop(worker);
+        let accepted = before.store.asset_info("flat").unwrap().hash.clone();
+        let active = || {
+            if !old_meta.exists() {
+                if competitor {
+                    fs::write(&new, other).unwrap();
+                    fs::write(&old_meta, late_settings).unwrap();
+                } else if new.exists() && !old.exists() {
+                    fs::write(&new_meta, late_settings).unwrap();
+                    fs::write(&old, other).unwrap();
+                }
+            }
+            true
+        };
+        let result = move_linux::move_to_folder(
+            &before.store,
+            &fs::File::open(root).unwrap(),
+            "flat",
+            Path::new(source),
+            Path::new(ARCHIVE),
+            active,
+        );
+        assert!(result.is_err());
+        let backup = staged_move_settings(root).unwrap();
+        for _ in 0..2 {
+            let (_worker, after) = start(root);
+            assert_eq!(fs::read(&backup).unwrap(), original);
+            assert_eq!(after.store.asset_info("flat").unwrap().hash, accepted);
+            if competitor {
+                assert_eq!(fs::read(&old_meta).unwrap(), late_settings);
+                assert_eq!(fs::read(&old).unwrap(), OBJ);
+                assert_eq!(fs::read(&new).unwrap(), other);
+            } else {
+                assert!(
+                    !old_meta.exists(),
+                    "the old ID was adopted at a competing source"
+                );
+                assert_eq!(fs::read(&old).unwrap(), other);
+                assert_eq!(fs::read(&new).unwrap(), OBJ);
+                assert_eq!(fs::read(&new_meta).unwrap(), late_settings);
+            }
+        }
+    }
+}

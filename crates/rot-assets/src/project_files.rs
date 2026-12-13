@@ -14,6 +14,23 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const METADATA_EXTENSION: &str = ".rotmeta";
+const MOVE_RECOVERY_PREFIX: &str = ".rot-move-";
+const MOVE_RECOVERY_SUFFIX: &str = ".recovery";
+
+/// A move may leave its original settings here when another program has
+/// taken one of the names. Keep those IDs reserved until recovery.
+pub fn project_move_recovery_name(nonce: u128) -> String {
+    format!("{MOVE_RECOVERY_PREFIX}{nonce:032x}{MOVE_RECOVERY_SUFFIX}")
+}
+
+fn move_recovery_name(name: &str) -> bool {
+    name.strip_prefix(MOVE_RECOVERY_PREFIX)
+        .and_then(|rest| rest.strip_suffix(MOVE_RECOVERY_SUFFIX))
+        .is_some_and(|nonce| {
+            nonce.len() == 32 && nonce.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+}
+
 pub const MAX_PROJECT_SIDECAR_BYTES: usize = 4096;
 
 #[path = "project_clips.rs"]
@@ -566,6 +583,7 @@ impl AssetStore {
         let mut diagnostics = Vec::new();
         let mut pending = vec![String::from("Assets")];
         let mut sources = Vec::new();
+        let mut sidecar_ids = BTreeMap::<String, usize>::new();
         let mut sidecars = Vec::new();
         while let Some(relative) = pending.pop() {
             if !active() {
@@ -578,7 +596,7 @@ impl AssetStore {
                     continue;
                 }
             };
-            let entries = match fs::read_dir(path) {
+            let entries = match fs::read_dir(&path) {
                 Ok(entries) => entries,
                 Err(err) if err.kind() == ErrorKind::NotFound => continue,
                 Err(err) => {
@@ -599,6 +617,26 @@ impl AssetStore {
                     continue;
                 };
                 if name.starts_with('.') {
+                    if kind.is_file() && move_recovery_name(name) {
+                        // A reserved name cannot be opened as a project source.
+                        // Read only this direct entry in the confined directory.
+                        // Keep its IDs out of automatic import even after restart.
+                        let recovery = format!("{relative}/{name}");
+                        match load_metadata(&path.join(name)) {
+                            Ok(entries) => {
+                                for entry in entries {
+                                    *sidecar_ids.entry(entry.id).or_default() += 1;
+                                }
+                                diagnostics.push(ProjectFileIssue::invalid(
+                                    recovery, error("An asset move needs recovery. Back up both folders before restoring the original settings."),
+                                ));
+                            }
+                            Err(error) => {
+                                diagnostics.push(ProjectFileIssue::invalid(recovery, error));
+                                return diagnostics;
+                            }
+                        }
+                    }
                     continue;
                 }
                 let source = format!("{relative}/{name}");
@@ -634,7 +672,6 @@ impl AssetStore {
         }
         sources.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         sources.dedup_by(|a, b| a.0 == b.0);
-        let mut sidecar_ids = BTreeMap::<String, usize>::new();
         // A sidecar can arrive before its source during a directory move.
         // Reserve its IDs so the old source does not regenerate the sidecar.
         for sidecar in sidecars {

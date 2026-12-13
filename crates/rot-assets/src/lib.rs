@@ -66,16 +66,16 @@ pub use mutations::{
     PreparedAsset,
 };
 pub use project_files::{
+    project_move_recovery_name, publish_project_material, publish_project_prefab,
+    verify_project_material, verify_project_material_sidecar, verify_project_prefab,
+    verify_project_prefab_read_only, verify_project_prefab_sidecar, watched_project_source,
+    MaterialFile, PrefabFile, ProjectFileIssue, MATERIAL_EXTENSION, MAX_PROJECT_SIDECAR_BYTES,
+};
+pub use project_files::{
     publish_project_animation_clip, publish_project_timeline_file,
     verify_project_animation_clip_sidecar, AnimationClipFile, TimelineFile,
     ANIMATION_CLIP_EXTENSION, MAX_ANIMATION_CLIP_BYTES, MAX_TIMELINE_FILE_BYTES,
     TIMELINE_FILE_EXTENSION,
-};
-pub use project_files::{
-    publish_project_material, publish_project_prefab, verify_project_material,
-    verify_project_material_sidecar, verify_project_prefab, verify_project_prefab_read_only,
-    verify_project_prefab_sidecar, watched_project_source, MaterialFile, PrefabFile,
-    ProjectFileIssue, MATERIAL_EXTENSION, MAX_PROJECT_SIDECAR_BYTES,
 };
 pub use terrain::{
     publish_project_terrain, read_project_terrain, Terrain, TerrainBrush, TerrainBrushMode,
