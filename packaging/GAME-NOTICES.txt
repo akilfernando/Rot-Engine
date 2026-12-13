@@ -460,12 +460,12 @@ limitations under the License.
 Associated package source files:
   Rot Engine: licenses/khronos-tone-mapping-NOTICE.txt
     https://raw.githubusercontent.com/KhronosGroup/ToneMapping/180b1a7bddec33f73fe41712a2963cc3ad8e5547/.reuse/dep5
-    SHA-256 a2ecc4f5e55536346e712d07f14ee8a0a0dd38c63fa146979105aef191f2d81f
+    SHA-256 43ee110e7894fa65803cb5241a000e9b78989ccb29f0ccffdc04409a55ae4a67
     Non-Cargo Khronos PBR Neutral GLSL-to-WGSL translation in rot-render; included in all distributed supplemental notices
 ==============================================================================
 
 Khronos PBR Neutral Tone Mapper
-Copyright 2024 The Khronos Group Inc.
+Copyright 2024 The Khronos Group, Inc.
 SPDX-License-Identifier: Apache-2.0
 
 Source: https://github.com/KhronosGroup/ToneMapping/blob/180b1a7bddec33f73fe41712a2963cc3ad8e5547/PBR_Neutral/pbrNeutral.glsl
@@ -1149,6 +1149,7 @@ Associated package source files:
   gilrs 0.11.2, gilrs-core 0.6.8: licenses/gilrs-LICENSE-APACHE.txt
     https://gitlab.com/gilrs-project/gilrs/-/raw/07e286e24b046cf39e5c367daa2770b805a64692/LICENSE-APACHE
     SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
+    gilrs 0.11.2 and gilrs-core 0.6.8 are published from this repository and commit (their .cargo_vcs_info.json records 07e286e24b046cf39e5c367daa2770b805a64692) and declare Apache-2.0/MIT; this repository-root text covers both crates.
   hash32 0.3.1: LICENSE-APACHE
   hashbrown 0.15.5: LICENSE-APACHE
   hashbrown 0.16.1: LICENSE-APACHE
@@ -1186,6 +1187,7 @@ Associated package source files:
   rstar 0.13.1: licenses/rstar-LICENSE-APACHE.txt
     https://raw.githubusercontent.com/georust/rstar/72ca121d1c0f835e1a3bb975d45fd1b115da1b95/LICENSE-APACHE
     SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
+    Published crate omits readable license files. Its .cargo_vcs_info.json records commit 72ca121d1c0f835e1a3bb975d45fd1b115da1b95 and path rstar. The upstream crate manifest matches version 0.13.1 and MIT OR Apache-2.0. Exact root LICENSE-APACHE bytes match Git blob 16fe87b06e802f094b3fbb0894b137bca2b16ef1. The complete commit tree has no NOTICE file.
   rtrb 0.4.1: LICENSE-APACHE
   rustc-hash 1.1.0: LICENSE-APACHE
   rustix 0.38.44: LICENSE-APACHE
@@ -8215,6 +8217,7 @@ Associated package source files:
   gilrs 0.11.2, gilrs-core 0.6.8: licenses/gilrs-LICENSE-MIT.txt
     https://gitlab.com/gilrs-project/gilrs/-/raw/07e286e24b046cf39e5c367daa2770b805a64692/LICENSE-MIT
     SHA-256 74497fa3c93ebb5ec32d85de117469cb3fab3276f7c02426f14c0f19f31f4424
+    gilrs 0.11.2 and gilrs-core 0.6.8 are published from this repository and commit (their .cargo_vcs_info.json records 07e286e24b046cf39e5c367daa2770b805a64692) and declare Apache-2.0/MIT; this repository-root text covers both crates.
 ==============================================================================
 
 Copyright (c) 2016-2018 Mateusz Sieczko and other GilRs
@@ -11253,9 +11256,11 @@ Associated package source files:
   parry3d-f64 0.31.1: licenses/parry3d-f64-LICENSE-APACHE.txt
     https://raw.githubusercontent.com/dimforge/parry/3383f51cbbe9af70565427e7a66c605e1557c1fc/LICENSE
     SHA-256 ceacfa4d7fa67df64ab09a56fe248c50a3bfc9bc00374d69bd74ad763b14b89c
+    Published crate omits readable license files. Its .cargo_vcs_info.json records commit 3383f51cbbe9af70565427e7a66c605e1557c1fc, path crates/parry3d-f64 and dirty=true. That upstream crate inherits workspace version 0.31.1 and Apache-2.0. Exact root LICENSE bytes match Git blob 97f4383a35a48ddd50566a879e836491d2fe9b75. The complete commit tree has no NOTICE file. No clean publication tree is inferred.
   rapier3d-f64 0.36.1: licenses/rapier3d-f64-LICENSE.txt
     https://raw.githubusercontent.com/dimforge/rapier/475caa3ff4646fd9a796b67d14116256f4962bc7/LICENSE
     SHA-256 ceacfa4d7fa67df64ab09a56fe248c50a3bfc9bc00374d69bd74ad763b14b89c
+    rapier3d-f64 0.36.1 records this commit in .cargo_vcs_info.json, marked dirty, and declares Apache-2.0; the text is the repository-root LICENSE at that commit.
   simba 0.10.2: LICENSE
 ==============================================================================
 
@@ -12242,6 +12247,7 @@ Associated package source files:
   profiling 1.0.18, profiling-procmacros 1.0.18: licenses/profiling-LICENSE-APACHE.txt
     https://raw.githubusercontent.com/aclysma/profiling/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-APACHE
     SHA-256 10d30a673cd5e9349bdc02aeb48f14b3386d27d0da32df8f0a555d4aa16aa551
+    profiling-procmacros 1.0.18 is published from the same repository and commit (its .cargo_vcs_info.json records 8271551172eb6fa4cba47369aedd93790c623df9, path profiling-procmacros) and declares MIT OR Apache-2.0; this repository-root text covers both crates.
 ==============================================================================
 
   Apache License
@@ -12451,6 +12457,7 @@ Associated package source files:
   profiling 1.0.18, profiling-procmacros 1.0.18: licenses/profiling-LICENSE-MIT.txt
     https://raw.githubusercontent.com/aclysma/profiling/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-MIT
     SHA-256 c8167fdeeed46d3f244d3f85c5bf998ce889343691c32be2c61a8bc4b5c08333
+    profiling-procmacros 1.0.18 is published from the same repository and commit (its .cargo_vcs_info.json records 8271551172eb6fa4cba47369aedd93790c623df9, path profiling-procmacros) and declares MIT OR Apache-2.0; this repository-root text covers both crates.
 ==============================================================================
 
 MIT License
@@ -12688,6 +12695,7 @@ Associated package source files:
   rstar 0.13.1: licenses/rstar-LICENSE-MIT.txt
     https://raw.githubusercontent.com/georust/rstar/72ca121d1c0f835e1a3bb975d45fd1b115da1b95/LICENSE-MIT
     SHA-256 9b3a76c27bac8f3e0ff2d1f64f65941c50310ae3ff69318cea230bd4a36822c5
+    Published crate omits readable license files. Its .cargo_vcs_info.json records commit 72ca121d1c0f835e1a3bb975d45fd1b115da1b95 and path rstar. The upstream crate manifest matches version 0.13.1 and MIT OR Apache-2.0. Exact root LICENSE-MIT bytes match Git blob c2ddafbb7dbb8d8d667ef6acb0c38cda8f03fbd4. The complete commit tree has no NOTICE file.
 ==============================================================================
 
 Copyright (c) 2018 The rstar project developers

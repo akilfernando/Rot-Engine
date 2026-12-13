@@ -209,6 +209,14 @@ class DistributionTests(unittest.TestCase):
         missing = {"name": "external", "version": "1", "license": "MIT", "source": "registry", "manifest_path": str(depdir / "Cargo.toml")}
         with self.assertRaisesRegex(ValueError, "lack readable notices: external 1"):
             package_app.notices(self.root, [missing])
+        source = self.root / "packaging/license-sources.json"
+        catalog = json.loads(source.read_bytes())
+        item = catalog["texts"][0]
+        item["packages"] = [{"name": "external", "version": "1"}]
+        item["component"] = "Bundled asset"
+        source.write_text(json.dumps(catalog))
+        with self.assertRaisesRegex(ValueError, "lack readable notices: external 1"):
+            package_app.notices(self.root, [missing])
         (self.root / "packaging/licenses/example.txt").write_text("modified")
         with self.assertRaisesRegex(ValueError, "checksum mismatch"):
             package_app.notices(self.root, [])

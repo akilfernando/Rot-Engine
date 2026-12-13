@@ -139,30 +139,46 @@ def active_packages(meta: dict, application: str = APP) -> list[dict]:
     return sorted((packages[k] for k in seen), key=lambda p: (p["name"], p["version"]))
 
 
-def supplemental_texts(root: Path, *, windows: bool = False):
+def supplemental_catalogs(root: Path, *, windows: bool, selected: set[tuple[str, str]] | None = None):
+    """Keep the archive index and its readable notices on the same selection."""
     manifests = ["packaging/license-sources.json"]
     if windows:
         manifests.append("packaging/windows-license-sources.json")
     for manifest in manifests:
-        for item in json.loads(read_regular(root, manifest))["texts"]:
+        catalog = json.loads(read_regular(root, manifest))
+        texts = []
+        for item in catalog["texts"]:
             data = read_regular(root / "packaging", item["path"])
             if hashlib.sha256(data).hexdigest() != item["sha256"] or not data.strip():
                 raise ValueError(f"supplemental license checksum mismatch: {item['path']}")
-            yield item, data
+            # Check every source, even when this target omits the dependency.
+            # Entries without packages credit components outside Cargo.
+            if selected is not None and item["packages"]:
+                matches = [p for p in item["packages"] if (p["name"], p["version"]) in selected]
+                if not matches:
+                    continue
+                item = {**item, "packages": matches}
+            texts.append((item, data))
+        catalog["texts"] = [item for item, _ in texts]
+        yield manifest, catalog, texts
 
 
-def notices(root: Path, packages: list[dict], *, windows: bool = False) -> tuple[bytes, list[dict]]:
+def supplemental_texts(root: Path, *, windows: bool = False):
+    for _, _, texts in supplemental_catalogs(root, windows=windows):
+        yield from texts
+
+
+def notices(root: Path, packages: list[dict], *, windows: bool = False) -> tuple[bytes, list[dict], dict[str, bytes]]:
     active = {(p["name"], p["version"]) for p in packages}
     covered: set[tuple[str, str]] = set()
+    indexes = {}
     parts = ["SUPPLEMENTAL UPSTREAM LICENSE AND NOTICE TEXTS\n\n"]
-    for item, data in supplemental_texts(root, windows=windows):
-        if windows and item["packages"] and not active.intersection(
-            (p["name"], p["version"]) for p in item["packages"]
-        ):
-            continue
-        if "component" not in item:
-            covered.update((p["name"], p["version"]) for p in item["packages"])
-        parts += [json.dumps(item, sort_keys=True) + "\n\n", data.decode("utf-8"), "\n\n"]
+    for manifest, catalog, texts in supplemental_catalogs(root, windows=windows, selected=active):
+        indexes[manifest] = (json.dumps(catalog, indent=2, ensure_ascii=False) + "\n").encode()
+        for item, data in texts:
+            if "component" not in item:
+                covered.update((p["name"], p["version"]) for p in item["packages"])
+            parts += [json.dumps(item, sort_keys=True) + "\n\n", data.decode("utf-8"), "\n\n"]
     inventory = []
     missing = []
     workspace = set(KIT_CRATES) | {"rot-behavior"} | {spec.package for spec in APPS.values()}
@@ -178,7 +194,7 @@ def notices(root: Path, packages: list[dict], *, windows: bool = False) -> tuple
         inventory.append({k: package.get(k) for k in ("name", "version", "license", "repository")})
     if missing:
         raise ValueError("active dependencies lack readable notices: " + ", ".join(missing))
-    return "".join(parts).encode(), inventory
+    return "".join(parts).encode(), inventory, indexes
 
 
 def elf_requirements(binary: Path, *, include_glibc_tags: bool = False) -> dict:
@@ -259,7 +275,7 @@ def package(root: Path, binary: Path, output: Path, app: str = "motion-lab") -> 
         raise ValueError("binary contains checkout/home paths; rebuild release with --remap-path-prefix and no debuginfo")
     requirements = elf_requirements(binary)
     active = active_packages(metadata(root, spec.package), spec.package)
-    license_text, dependencies = notices(root, active)
+    license_text, dependencies, indexes = notices(root, active)
     with tempfile.TemporaryDirectory(prefix="rot-payload-") as temporary:
         stage = Path(temporary)
         put(stage, spec.package, binary_data, executable=True)
@@ -268,7 +284,7 @@ def package(root: Path, binary: Path, output: Path, app: str = "motion-lab") -> 
         for name in ("LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_NOTICES.txt"):
             put(stage, name, read_regular(root, name))
         put(stage, "SUPPLEMENTAL_NOTICES.txt", license_text)
-        put(stage, "LICENSE-SOURCES.json", read_regular(root, "packaging/license-sources.json"))
+        put(stage, "LICENSE-SOURCES.json", indexes["packaging/license-sources.json"])
         put(stage, "README.txt", read_regular(root, spec.binary_readme))
         manifest = {"schema": 1, "application": spec.package, "target": TARGET,
                     "kind": "development-package", "elf": requirements,
