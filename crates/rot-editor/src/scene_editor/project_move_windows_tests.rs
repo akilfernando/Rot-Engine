@@ -75,9 +75,11 @@ fn move_to_folder_refuses_a_redirected_destination_on_windows() {
     let target = root.join(ARCHIVE);
     let outside = tempfile::tempdir().unwrap();
     fs::remove_dir(&target).unwrap();
+    // cmd parses the slash in the project path as the start of a switch.
     let linked = std::process::Command::new("cmd")
+        .current_dir(target.parent().unwrap())
         .args(["/D", "/C", "mklink", "/J"])
-        .arg(&target)
+        .arg(target.file_name().unwrap())
         .arg(outside.path())
         .output()
         .unwrap();
