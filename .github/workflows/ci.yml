@@ -142,7 +142,9 @@ jobs:
           cargo test -p rot-editor --locked canopy_saved_flag_check_matches_current_content
           cargo test -p rot-editor --locked creates_reopenable_project_without_reusing_existing_folder
           log=$(mktemp)
-          cargo test -p rot-editor --locked -- unfinished_typing component_field::tests | tee "$log"
+          cargo test -p rot-editor --locked -- unfinished_typing component_field::tests a_preset_is_one_step_and_keys_are_added_and_deleted | tee "$log"
+          grep -Fq 'a_preset_is_one_step_and_keys_are_added_and_deleted ... ok' "$log"
+          grep -Fq 'unfinished_typing_does_not_relabel_a_replaced_dropdown_option ... ok' "$log"
           grep -Fq 'unfinished_typing_in_an_inactive_window_is_separate_from_a_committed_edit ... ok' "$log"
           grep -Fq 'unfinished_typing_in_an_inactive_prefab_stays_with_its_field ... ok' "$log"
           grep -Fq 'unfinished_typing_checks_the_same_mass_limit_as_enter ... ok' "$log"

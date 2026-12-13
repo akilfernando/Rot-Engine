@@ -750,7 +750,16 @@ pub(super) fn components(
         }
         let generation = card_generations.get(index).copied();
         let card_scope = component_field::draft_component(ui, generation, &heading);
-        let mut fields = |ui: &mut egui::Ui| match &mut component.kind {
+        // Only the curve's disclosure survives replacement. All editor
+        // controls, including fields with explicit IDs, get a fresh scope.
+        let mut body = egui::UiBuilder::new().id_salt((id, generation));
+        if matches!(component.kind, Component::Script { .. }) {
+            body = body.ui_stack_info(egui::UiStackInfo::default().with_tag_value(
+                super::component_workspace::script_curve_field::SCRIPT_CARD,
+                id,
+            ));
+        }
+        let fields = |ui: &mut egui::Ui| match &mut component.kind {
             Component::Foliage(foliage) => {
                 mesh_reveal = mesh_fields(
                     ui,
@@ -1539,15 +1548,7 @@ pub(super) fn components(
                 skin_fields(ui, joints, scene_objects);
             }
         };
-        let (_, title, _) = header.body_unindented(|ui| {
-            ui.push_id(id, |ui| {
-                // Keep persistent state such as an expanded curve on the card.
-                // Give positional controls a fresh range of IDs when a new
-                // component occupies the same rows, even with the same ID.
-                ui.skip_ahead_auto_ids(id.with(generation).value() as usize);
-                fields(ui)
-            })
-        });
+        let (_, title, _) = header.body_unindented(|ui| ui.scope_builder(body, fields));
         drop(card_scope);
         card.end(ui);
         if title.inner.clicked() {

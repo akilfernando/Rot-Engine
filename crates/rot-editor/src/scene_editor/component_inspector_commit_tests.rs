@@ -2515,6 +2515,61 @@ fn unfinished_typing_does_not_move_to_a_replacement_component() {
 }
 
 #[test]
+fn unfinished_typing_does_not_relabel_a_replaced_dropdown_option() {
+    let mut rig = Rig::new(|_| {});
+    let original = std::fs::read(&rig.editor.path).unwrap();
+    rig.editor.command(Action::CreateUiDropdown);
+    rig.frame(vec![]);
+    rig.frame(vec![]);
+    let before = rig.editor.session.scene().clone();
+    let object = before
+        .objects
+        .iter()
+        .find(|o| o.name == "Dropdown")
+        .unwrap();
+    let mut replacement = object
+        .components
+        .iter()
+        .find(|c| matches!(c.kind, Component::UiDropdown(_)))
+        .unwrap()
+        .clone();
+    let Component::UiDropdown(dropdown) = &mut replacement.kind else {
+        unreachable!()
+    };
+    dropdown.options[0].key = "quality.low".into();
+    rig.focus_window(false);
+    rig.type_in(Text::UiOptionNumber, "Draft label");
+    rig.pause_typing();
+    assert_eq!(rig.checkpoint().field_draft().unwrap().text, "Draft label");
+
+    let result = rig.editor.ai_command(
+        "scene",
+        "scene_components_edit",
+        &serde_json::json!({
+            "expected_session_token":"scene", "expected_revision":rig.editor.session.revision().to_string(),
+            "edits":[{"operation":"replace","object_id":object.id,"component":replacement}]
+        }),
+    );
+    let replaced = rig.editor.session.scene().clone();
+    assert_ne!(replaced, before, "{result}");
+    let switched = rig.checkpoint().field_draft().is_some();
+    rig.frame(vec![]);
+    rig.pause_typing();
+    let redrawn = rig.checkpoint().field_draft().is_some();
+    rig.focus_window(true);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert!(
+        !switched && !redrawn && rig.editor.session.scene() == &replaced,
+        "old option observed after edit {switched}, after draw {redrawn}, revision {}",
+        rig.editor.session.revision()
+    );
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &before);
+    assert_eq!(std::fs::read(&rig.editor.path).unwrap(), original);
+}
+
+#[test]
 fn unfinished_typing_does_not_turn_a_joint_limit_into_spring_damping() {
     let mut rig = Rig::new(|scene| {
         let mut joint = AddComponent::Joint.instance("joint".into());
