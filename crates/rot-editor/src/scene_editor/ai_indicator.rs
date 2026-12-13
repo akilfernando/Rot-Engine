@@ -246,6 +246,7 @@ pub(super) fn read_only(op: &str) -> bool {
                 | "workspace_descriptor"
                 | "project_music_list"
                 | "project_scene_list"
+                | "asset_find_uses"
         )
 }
 

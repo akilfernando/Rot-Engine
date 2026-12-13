@@ -844,14 +844,15 @@ impl SceneEditor {
                 Box::new(next)
             }
             ReplacementTarget::Picked(pin, document) => {
+                let current = pin.check_source(self.component.as_deref());
                 #[cfg(windows)]
-                let result = pin.pin_for_adoption().map(|guard| {
+                let result = current.and_then(|()| pin.pin_for_adoption()).map(|guard| {
                     picked_scene_guard = Some(guard);
                     self.prepare_document(*document, Some(&pin))
                 });
                 #[cfg(not(windows))]
-                let result = pin
-                    .verify()
+                let result = current
+                    .and_then(|()| pin.verify())
                     .map(|_| self.prepare_document(*document, Some(&pin)));
                 match result {
                     Ok(next) => Box::new(next),

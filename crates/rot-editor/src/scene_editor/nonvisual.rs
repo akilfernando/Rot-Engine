@@ -534,7 +534,7 @@ mod tests {
     #[test]
     fn paused_ai_holds_writes_and_permits_read_only_inspections() {
         let ctx = egui::Context::default();
-        let (_dir, mut host) = v23_host("paused-ai");
+        let (dir, mut host) = v23_host("paused-ai");
         host.editor.ai_status.paused = true;
         let (bridge, mut inspect) = crate::bridge::queued_test_bridge(
             json!({"operation":"scene_inspect","arguments":{}}),
@@ -543,6 +543,40 @@ mod tests {
         host.bridge = Some(bridge);
         host.service_bridge(&ctx);
         assert_eq!(inspect().unwrap()["ok"], true);
+
+        #[cfg(target_os = "linux")]
+        {
+            std::fs::create_dir_all(dir.path().join("Assets")).unwrap();
+            std::fs::write(dir.path().join("Assets/Example.lua"), "return {}").unwrap();
+            let (store, _) = rot_assets::AssetStore::open_project(dir.path()).unwrap();
+            let id = store
+                .infos()
+                .find(|info| info.source == "Assets/Example.lua")
+                .unwrap()
+                .id
+                .clone();
+            *host.editor.component.as_mut().unwrap().test_parts().1 = Some(store);
+            assert!(!ai_indicator::reports_edit("asset_find_uses"));
+            assert!(ai_indicator::reports_edit("asset_import_scale"));
+            let deadline = Instant::now() + Duration::from_secs(8);
+            let (bridge, mut reply) = crate::bridge::queued_test_bridge(
+                json!({"operation":"asset_find_uses","arguments":{"asset_id":id}}),
+                deadline,
+            );
+            host.bridge = Some(bridge);
+            host.input.bridge_serviced = false;
+            host.service_bridge(&ctx);
+            let report = loop {
+                host.editor.component.as_mut().unwrap().poll_ai_uses();
+                if let Some(value) = reply() {
+                    break value;
+                }
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            assert_eq!(report["result"]["asset_id"], id, "{report}");
+            assert_eq!(report["result"]["partial"], false);
+        }
 
         let token = host
             .editor

@@ -583,6 +583,8 @@ pub(super) struct ComponentWorkspace {
     prefab_files: BTreeMap<String, rot_assets::PrefabFile>,
     scene_files: component_declared_properties::SceneFiles,
     prefab_refresh_pending: bool,
+    /// Prefab-only watcher updates need not publish a new asset catalog.
+    prefab_generation: u64,
     material_files: BTreeMap<String, rot_assets::MaterialFile>,
     /// Animation Clip files in Assets by sidecar ID.
     animation_clip_files: BTreeMap<String, rot_assets::AnimationClipFile>,
@@ -991,10 +993,6 @@ impl ComponentWorkspace {
                 {
                     let mut browser = std::mem::take(&mut prior.asset_browser);
                     browser.cancel_file_operations();
-                    #[cfg(any(target_os = "linux", windows))]
-                    {
-                        browser.project_uses = None;
-                    }
                     browser
                 },
                 std::mem::take(&mut prior.prefab_files),
@@ -1119,6 +1117,7 @@ impl ComponentWorkspace {
             prefab_files,
             scene_files: Default::default(),
             prefab_refresh_pending: false,
+            prefab_generation: 0,
             material_files,
             animation_clip_files,
             timeline_files,
@@ -3721,10 +3720,7 @@ impl ComponentWorkspace {
         }
         #[cfg(any(target_os = "linux", windows))]
         if action == Action::FindUses {
-            if !self.asset_browser.file_dialog_open()
-                && self.scene_picker.is_none()
-                && self.prefab_stage.is_none()
-            {
+            if !self.asset_browser.file_dialog_open() && self.scene_picker.is_none() {
                 if let Some((id, source)) = self.selected_uses_asset() {
                     self.begin_project_uses(ctx, id, source, true);
                 } else {
@@ -5993,7 +5989,6 @@ impl ComponentWorkspace {
                             && !asset_dialog
                             && !transform_active
                             && self.project_settings.is_none()
-                            && self.prefab_stage.is_none()
                             && self.selected_uses_asset().is_some();
                     }
                     #[cfg(any(target_os = "linux", windows))]
@@ -6132,6 +6127,15 @@ impl ComponentWorkspace {
             return Some(document);
         }
         self.show_save_layout(&ctx, escape_pressed);
+        #[cfg(any(target_os = "linux", windows))]
+        if self
+            .scene_picker
+            .as_ref()
+            .is_some_and(|picker| !picker.source_current(self))
+        {
+            self.scene_picker = None;
+            self.error = Some(Text::ProjectUsesChanged.plain().into());
+        }
         if let Some(mut picker) = self.scene_picker.take() {
             picker.version_control = self.version_control.status().cloned();
             let dirty = self.session.is_dirty();
@@ -6150,27 +6154,32 @@ impl ComponentWorkspace {
                     self.error = None;
                 }
                 Some(SceneChoice::Cancel) => {}
-                Some(SceneChoice::Open(pin, document, save)) => match pin.verify() {
-                    Ok(path) => {
-                        if !save || self.save() {
-                            if !save || path != self.path {
-                                #[cfg(any(unix, windows))]
-                                {
-                                    self.finish_capture_frame(&ctx, [None, None]);
-                                    self.revoke_ai_connection = true;
+                Some(SceneChoice::Open(mut pin, document, save)) => {
+                    match pin.check_source(Some(self)).and_then(|()| pin.verify()) {
+                        Ok(path) => {
+                            if !save || self.save() {
+                                if save {
+                                    pin.saved_source();
                                 }
-                                return Some(OpenedScene::Picked(pin, document));
+                                if !save || path != self.path {
+                                    #[cfg(any(unix, windows))]
+                                    {
+                                        self.finish_capture_frame(&ctx, [None, None]);
+                                        self.revoke_ai_connection = true;
+                                    }
+                                    return Some(OpenedScene::Picked(pin, document));
+                                }
+                            } else if let Some(error) = &self.error {
+                                picker.problem(error.clone());
+                                self.scene_picker = Some(picker);
                             }
-                        } else if let Some(error) = &self.error {
-                            picker.problem(error.clone());
+                        }
+                        Err(error) => {
+                            picker.problem(error);
                             self.scene_picker = Some(picker);
                         }
                     }
-                    Err(error) => {
-                        picker.problem(error);
-                        self.scene_picker = Some(picker);
-                    }
-                },
+                }
                 None => {
                     self.scene_picker = Some(picker);
                 }

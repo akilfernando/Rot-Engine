@@ -620,6 +620,7 @@ impl Browser {
             self.context_action = None;
             self.creation_choice = None;
             self.file_dialog = None;
+            self.project_uses = None;
         }
     }
 
@@ -2321,7 +2322,29 @@ impl ComponentWorkspace {
             self.asset_browser.cancel_file_operations();
             return;
         }
-        if let Some((catalog, action)) = self.asset_browser.show_file_dialog(ctx) {
+        #[cfg(target_os = "linux")]
+        if self
+            .asset_browser
+            .project_uses
+            .as_ref()
+            .is_some_and(|search| !search.window && !search.current(self))
+        {
+            self.asset_browser.cancel_file_operations();
+            self.asset_import_error = Some(Text::ProjectUsesChanged.plain().into());
+            return;
+        }
+        let dialog_action = self.asset_browser.show_file_dialog(ctx);
+        #[cfg(target_os = "linux")]
+        if self.asset_browser.file_dialog.is_none()
+            && self
+                .asset_browser
+                .project_uses
+                .as_ref()
+                .is_some_and(|search| !search.window)
+        {
+            self.asset_browser.project_uses = None;
+        }
+        if let Some((catalog, action)) = dialog_action {
             match action {
                 DialogAction::Script(target, name) => {
                     self.submit_manual_script_create(catalog, target, name);

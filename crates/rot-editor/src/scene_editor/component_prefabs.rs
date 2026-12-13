@@ -184,11 +184,15 @@ impl ComponentWorkspace {
             }
             true
         });
-        self.prefab_files = files
+        let accepted = files
             .iter()
             .cloned()
             .map(|file| (file.id.clone(), file))
             .collect();
+        if self.prefab_files != accepted {
+            self.prefab_generation = self.prefab_generation.wrapping_add(1);
+            self.prefab_files = accepted;
+        }
         self.prefab_refresh_pending = true;
     }
 
@@ -288,6 +292,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn accept_prefab_edit(&mut self, edit: PrefabFileEdit) {
+        self.prefab_generation = self.prefab_generation.wrapping_add(1);
         if let Some(bytes) = edit.after {
             let file = PrefabFile::from_bytes(edit.asset.clone(), edit.path_hint, bytes);
             self.prefab_files.insert(edit.asset, file);

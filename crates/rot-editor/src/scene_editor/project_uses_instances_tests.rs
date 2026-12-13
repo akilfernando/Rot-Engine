@@ -713,3 +713,6 @@ fn project_uses_no_hits_with_a_gap_is_not_proof_of_an_unused_asset() {
     assert_eq!(report["result"]["partial"], true);
     assert_eq!(report["result"]["unreadable"][0]["file"], "bad.scene.json");
 }
+
+#[path = "project_uses_scope_tests.rs"]
+mod scope_tests;

@@ -251,6 +251,10 @@ pub(super) struct ScenePin {
 /// also drops the selection, even if another open uses the same path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct SearchMatch {
+    #[cfg(windows)]
+    changed: i64,
+    #[cfg(any(target_os = "linux", windows))]
+    origin: Option<std::sync::Arc<super::component_workspace::component_project_uses::Scope>>,
     digest: [u8; 32],
     object: Option<String>,
 }
@@ -266,8 +270,13 @@ impl ScenePin {
     }
 
     #[cfg(any(target_os = "linux", windows))]
-    pub(super) fn with_search_selection(mut self, object: Option<String>) -> Self {
+    pub(super) fn with_search_selection(
+        mut self,
+        object: Option<String>,
+        origin: std::sync::Arc<super::component_workspace::component_project_uses::Scope>,
+    ) -> Self {
         if let Some(hit) = &mut self.search {
+            hit.origin = Some(origin);
             hit.object = object;
         }
         self
@@ -278,10 +287,51 @@ impl ScenePin {
         self.search.as_ref()?.object.as_deref()
     }
 
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn origin(
+        &self,
+    ) -> Option<&std::sync::Arc<super::component_workspace::component_project_uses::Scope>> {
+        self.search.as_ref()?.origin.as_ref()
+    }
+
+    pub(super) fn saved_source(&mut self) {
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some(origin) = self.search.as_mut().and_then(|hit| hit.origin.as_mut()) {
+            std::sync::Arc::make_mut(origin).saved();
+        }
+    }
+
+    pub(super) fn check_source(
+        &self,
+        editor: Option<&super::component_workspace::ComponentWorkspace>,
+    ) -> Result<(), String> {
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some(origin) = self.origin() {
+            if !editor.is_some_and(|editor| origin.current(editor)) {
+                return Err(crate::strings::Text::ProjectUsesChanged.plain().into());
+            }
+        }
+        Ok(())
+    }
+
+    fn matches_file(&self, file: &File) -> bool {
+        if stamp(file).as_ref() != Ok(&self.stamp) {
+            return false;
+        }
+        #[cfg(windows)]
+        if let Some(hit) = &self.search {
+            return rot_support::platform::file_change_time(file)
+                .is_ok_and(|changed| changed == hit.changed);
+        }
+        true
+    }
+
     fn verify_in(&self, observed: &Observation) -> Result<PathBuf, String> {
         if observed.root != self.project.root
             || observed.identity != self.project.identity
-            || observed.child_stamp(&self.filename).as_ref() != Ok(&self.stamp)
+            || !observed
+                .open_regular(&self.filename)
+                .is_ok_and(|file| self.matches_file(&file))
         {
             return Err(self.changed());
         }
@@ -306,7 +356,7 @@ impl ScenePin {
         let project = self.pin_project_directory()?;
         let path = self.verify()?;
         let file = file_identity::pin_regular(&path).map_err(error)?;
-        if stamp(&file)? != self.stamp {
+        if !self.matches_file(&file) {
             return Err(self.changed());
         }
         Ok((project, file))
@@ -323,7 +373,7 @@ impl ScenePin {
         let observed = Observation::rooted(&self.project.root, Some(&self.project.identity))?;
         let path = self.verify_in(&observed)?;
         let file = observed.open_regular(&self.filename).map_err(error)?;
-        if stamp(&file)? != self.stamp {
+        if !self.matches_file(&file) {
             return Err(self.changed());
         }
         Ok((observed, path, file))
@@ -669,6 +719,9 @@ impl ProjectDirectory {
             filename: filename.to_owned(),
             stamp: stamp(file)?,
             search: Some(SearchMatch {
+                #[cfg(windows)]
+                changed: rot_support::platform::file_change_time(file).map_err(error)?,
+                origin: None,
                 digest: <sha2::Sha256 as sha2::Digest>::digest(bytes).into(),
                 object: None,
             }),

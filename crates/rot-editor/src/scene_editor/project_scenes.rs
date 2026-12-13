@@ -74,6 +74,8 @@ pub(super) struct Picker {
     project: Result<ProjectDirectory, String>,
     active: String,
     requested: Option<String>,
+    #[cfg(any(target_os = "linux", windows))]
+    source: Option<std::sync::Arc<super::component_workspace::component_project_uses::Scope>>,
     search: String,
     rows: Vec<SceneRow>,
     matches: Vec<usize>,
@@ -119,6 +121,8 @@ impl Picker {
                 .unwrap_or_default()
                 .into(),
             requested: None,
+            #[cfg(any(target_os = "linux", windows))]
+            source: None,
             search: String::new(),
             rows: Vec::new(),
             matches: Vec::new(),
@@ -149,12 +153,23 @@ impl Picker {
             return Err("The requested scene is already open.".into());
         }
         picker.requested = Some(pin.filename().to_owned());
+        picker.source = pin.origin().cloned();
         picker.initial_scan = false;
         picker.loading = Some(Job::start(ctx, move |_| {
             let document = pin.load_current()?;
             Ok((pin, Box::new(document)))
         })?);
         Ok(picker)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn source_current(
+        &self,
+        editor: &super::component_workspace::ComponentWorkspace,
+    ) -> bool {
+        self.source
+            .as_ref()
+            .is_none_or(|source| source.current(editor))
     }
 
     fn refresh(&mut self, ctx: &egui::Context) {

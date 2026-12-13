@@ -7,14 +7,15 @@ use eframe::egui;
 use serde_json::Value;
 use std::{cell::OnceCell, path::PathBuf, sync::atomic::Ordering};
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Asset {
     source: String,
     hash: Option<String>,
 }
 
-#[derive(PartialEq, Eq)]
-struct Scope {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::scene_editor) struct Scope {
+    id: String,
     incarnation: u64,
     epoch: u64,
     project: Result<ProjectDirectory, String>,
@@ -22,13 +23,32 @@ struct Scope {
     revision: u64,
     dirty: bool,
     prefab: bool,
+    prefab_generation: u64,
+    host_revision: u64,
+    host_dirty: bool,
     catalog: Option<rot_assets::AssetStateIdentity>,
     asset: Option<Asset>,
 }
 
 impl Scope {
+    /// A newly opened directory at the old pathname is a different
+    /// project even before the watcher publishes a new catalog.
+    pub(in crate::scene_editor) fn current(&self, editor: &ComponentWorkspace) -> bool {
+        self == &Self::capture(editor, &self.id)
+            && self
+                .project
+                .as_ref()
+                .is_ok_and(|project| project.verify().is_ok())
+    }
+
+    pub(in crate::scene_editor) fn saved(&mut self) {
+        self.dirty = false;
+        self.host_dirty = false;
+    }
+
     fn capture(editor: &ComponentWorkspace, id: &str) -> Self {
         Self {
+            id: id.into(),
             incarnation: editor.workspace_incarnation,
             epoch: editor.document_epoch,
             project: editor.startup_project.clone(),
@@ -36,6 +56,9 @@ impl Scope {
             revision: editor.session.revision(),
             dirty: editor.session.is_dirty(),
             prefab: editor.prefab_stage.is_some(),
+            prefab_generation: editor.prefab_generation,
+            host_revision: editor.host_session().revision(),
+            host_dirty: editor.host_session().is_dirty(),
             catalog: editor.assets.as_ref().map(|store| store.state_identity()),
             asset: editor.search_asset(id),
         }
@@ -49,18 +72,22 @@ pub(in crate::scene_editor) struct Search {
     pub(in crate::scene_editor) window: bool,
     pub(super) select_all: bool,
     pub(super) show_scene_details: bool,
-    scope: Scope,
+    pub(super) scope: std::sync::Arc<Scope>,
     job: Result<Job<ProjectUses>, String>,
     result: OnceCell<ProjectUses>,
 }
 
 impl Search {
     pub(super) fn unsaved(&self) -> bool {
-        self.scope.dirty
+        self.scope.host_dirty
     }
 
-    pub(super) fn current(&self, editor: &ComponentWorkspace) -> bool {
-        self.scope == Scope::capture(editor, &self.id)
+    pub(super) fn navigable(&self) -> bool {
+        self.window && !self.scope.prefab
+    }
+
+    pub(in crate::scene_editor) fn current(&self, editor: &ComponentWorkspace) -> bool {
+        self.scope.current(editor)
             && self
                 .scope
                 .asset
@@ -84,6 +111,13 @@ pub(in crate::scene_editor) struct PendingUses {
     token: String,
     request: RequestLease,
     search: Search,
+}
+
+#[cfg(test)]
+impl PendingUses {
+    pub(super) fn finished(&self) -> bool {
+        self.search.result().is_some()
+    }
 }
 
 fn failed(code: &str, message: &str) -> (String, String) {
@@ -145,6 +179,7 @@ impl ComponentWorkspace {
     ) -> Search {
         let scope = Scope::capture(self, &id);
         let show_scene_details = window
+            && !scope.prefab
             && self
                 .assets
                 .as_ref()
@@ -155,12 +190,11 @@ impl ComponentWorkspace {
                         rot_assets::AssetKind::Texture | rot_assets::AssetKind::Script
                     )
                 });
-        let scene = self.session.shared_scene();
+        let scene = self.host_session().shared_scene();
         let mut instances = self.prefab_instances_query(&id, None);
         let select_all = window && !scope.prefab && instances.is_some();
         let path = self.path.clone();
         let project = scope.project.clone();
-        let prefab = scope.prefab;
         let (query_id, query_source) = (id.clone(), source.clone());
         let job = Job::start(ctx, move |cancel| {
             let project = project?;
@@ -168,7 +202,7 @@ impl ComponentWorkspace {
             if stopped() {
                 return Err("Search cancelled.".into());
             }
-            let active = if window && !prefab {
+            let active = if window {
                 if !project.direct_sibling(&path) {
                     return Err("The open scene is outside the current project.".into());
                 }
@@ -187,9 +221,7 @@ impl ComponentWorkspace {
             let value = serde_json::to_value(scene.as_ref()).map_err(|e| e.to_string())?;
             let open = scan::count(&value, &query);
             if let Some(links) = &mut instances {
-                if !prefab {
-                    links.open_scene = Some(value);
-                }
+                links.open_scene = Some(value);
             }
             let mut found = scan::find_in(&project, active, &query, instances.as_ref(), &stopped);
             found.open_scene = open;
@@ -199,7 +231,7 @@ impl ComponentWorkspace {
             id,
             source,
             window,
-            scope,
+            scope: std::sync::Arc::new(scope),
             select_all,
             show_scene_details,
             job,
@@ -227,12 +259,6 @@ impl ComponentWorkspace {
                 return Err(failed(
                     "asset_search_busy",
                     "A reference search is already running.",
-                ));
-            }
-            if self.prefab_stage.is_some() {
-                return Err(failed(
-                    "prefab_stage_active",
-                    "Return to the project scene to find uses.",
                 ));
             }
             let map = args

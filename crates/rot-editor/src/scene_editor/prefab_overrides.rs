@@ -406,6 +406,15 @@ impl ComponentWorkspace {
         let Some(draft) = self.prefab_overrides.apply_all.take() else {
             return;
         };
+        #[cfg(target_os = "linux")]
+        if draft
+            .uses
+            .as_ref()
+            .is_some_and(|search| !search.current(self))
+        {
+            self.error = Some(Text::ProjectUsesChanged.plain().into());
+            return;
+        }
         // An edit since the question was asked: ask again from the Inspector.
         if draft.revision != self.session.revision()
             || !self

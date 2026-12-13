@@ -274,20 +274,8 @@ impl PublicationDirectory {
         if information.nNumberOfLinks > 1 {
             return Err(io::Error::other("The file has multiple hard links."));
         }
-        let mut basic = FILE_BASIC_INFO::default();
-        // The handle and fixed-size output are valid for this synchronous call.
-        if unsafe {
-            GetFileInformationByHandleEx(
-                file.as_raw_handle(),
-                FileBasicInfo,
-                std::ptr::from_mut(&mut basic).cast(),
-                size_of::<FILE_BASIC_INFO>() as u32,
-            )
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        Ok((file, basic.ChangeTime))
+        let changed = file_change_time(&file)?;
+        Ok((file, changed))
     }
 
     /// Read the held directory's spelling for a catalog source path.
@@ -671,6 +659,25 @@ mod private_ipc {
 
 #[cfg(feature = "ipc")]
 pub(super) use private_ipc::{create_directory, create_lock_file, volume_root};
+
+/// Query the filesystem's change stamp on the opened object. Last-write
+/// time alone can be preserved by a save or restore.
+pub fn file_change_time(file: &File) -> io::Result<i64> {
+    let mut basic = FILE_BASIC_INFO::default();
+    // The handle and fixed-size output are valid for this synchronous call.
+    if unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileBasicInfo,
+            std::ptr::from_mut(&mut basic).cast(),
+            size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(basic.ChangeTime)
+}
 
 #[cfg(test)]
 mod tests {

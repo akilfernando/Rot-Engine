@@ -7,7 +7,7 @@ use eframe::egui;
 use serde_json::{json, Value};
 #[path = "component_project_uses_job.rs"]
 mod job;
-pub(in crate::scene_editor) use job::{PendingUses, Search};
+pub(in crate::scene_editor) use job::{PendingUses, Scope, Search};
 
 pub(in crate::scene_editor) use super::project_uses_scan as scan;
 
@@ -112,10 +112,21 @@ impl Search {
     /// The list, shared by Find Uses and Delete. Returns a clicked row.
     pub(in crate::scene_editor) fn list_ui(&self, ui: &mut egui::Ui) -> Option<Pick> {
         let mut pick = None;
+        let height = (ui.ctx().content_rect().height() - 260.0).clamp(96.0, 360.0);
         let Some(result) = self.result() else {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(Text::ProjectUsesSearching.plain());
+            // Reserve the same space as the results. Moving the Close
+            // button or rows under a pointer during a search is surprising.
+            let pending = if self.window {
+                height
+            } else {
+                ui.spacing().interact_size.y
+            };
+            ui.allocate_ui(egui::vec2(ui.available_width(), pending), |ui| {
+                ui.set_min_height(pending);
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(Text::ProjectUsesSearching.plain());
+                });
             });
             return None;
         };
@@ -124,8 +135,8 @@ impl Search {
             ui.colored_label(ui.visuals().warn_fg_color, Text::ProjectUsesPartial.plain());
         }
         egui::ScrollArea::vertical()
-            .max_height((ui.ctx().content_rect().height() - 260.0).clamp(96.0, 360.0))
-            .auto_shrink([false, true])
+            .max_height(height)
+            .auto_shrink([false, !self.window])
             .id_salt(("project_uses_rows", &self.id))
             .show(ui, |ui| {
                 if result.open_scene > 0 || !result.open_instances.is_empty() {
@@ -148,7 +159,7 @@ impl Search {
                         if instance_row(
                             ui,
                             instance,
-                            self.window.then_some(Text::ProjectUsesSelectHover),
+                            self.navigable().then_some(Text::ProjectUsesSelectHover),
                         ) {
                             pick = Some(Pick::SelectObject(instance.object.clone()));
                         }
@@ -178,7 +189,7 @@ impl Search {
                 }
                 for row in &result.uses {
                     let label = row_label(row.kind, &row.file, row.count, row.instances.len());
-                    let clicked = if self.window && row.kind != FileKind::ProjectSettings {
+                    let clicked = if self.navigable() && row.kind != FileKind::ProjectSettings {
                         ui.add(egui::Button::selectable(false, label).wrap())
                             .clicked()
                     } else {
@@ -198,8 +209,10 @@ impl Search {
                         FileKind::Scene => Text::ProjectUsesOpenSceneHover,
                         _ => Text::ProjectUsesOpenPrefabHover,
                     };
+                    let actionable = self.navigable()
+                        && !result.unreadable.iter().any(|(path, _)| path == &row.file);
                     for instance in &row.instances {
-                        if instance_row(ui, instance, self.window.then_some(hover)) {
+                        if instance_row(ui, instance, actionable.then_some(hover)) {
                             let (file, object) = (row.file.clone(), instance.object.clone());
                             pick = Some(match row.kind {
                                 FileKind::Scene => Pick::OpenSceneObject(file, object),
@@ -305,6 +318,9 @@ impl ComponentWorkspace {
                 ui.set_width((ctx.content_rect().width() - 48.0).clamp(260.0, 520.0));
                 crate::ui_kit::dialog_heading(ui, Text::ProjectUsesTitle.plain());
                 ui.label(&search.source);
+                if !search.navigable() {
+                    ui.label(Text::ProjectUsesStage.plain());
+                }
                 pick = search.list_ui(ui);
                 close = crate::ui_kit::button(ui, Text::TextureUsesClose.plain()).clicked();
             });
@@ -330,7 +346,7 @@ impl ComponentWorkspace {
             self.error = Some(Text::ProjectUsesChanged.plain().into());
             return true;
         }
-        if search.result().is_none() {
+        if search.result().is_none() || !search.navigable() {
             return false;
         }
         let id = search.id.clone();
@@ -401,11 +417,11 @@ impl ComponentWorkspace {
     }
 
     fn open_uses_scene(&mut self, file: &str, object: Option<String>, ctx: &egui::Context) {
-        let pin = self
-            .asset_browser
-            .project_uses
-            .as_ref()
-            .and_then(Search::result)
+        let Some(search) = self.asset_browser.project_uses.as_ref() else {
+            return;
+        };
+        let pin = search
+            .result()
             .and_then(|report| report.scene_pins.get(file))
             .cloned();
         let Some(pin) = pin else {
@@ -417,7 +433,7 @@ impl ComponentWorkspace {
                 ctx,
                 project,
                 &self.path,
-                pin.with_search_selection(object),
+                pin.with_search_selection(object, search.scope.clone()),
             )
         }) {
             Ok(picker) => self.scene_picker = Some(picker),
