@@ -658,3 +658,4 @@ Scenes and game flow,not verified,"On a Windows desktop save Button Counter with
 Scenes and game flow,flaw,An outside edit can land between verification and replacing an existing Windows scene. Preserve both versions during an overlapping save.,P5A-WIN-SCENE,package,open
 Build and platforms,flaw,Cold Empty game peaks at 165.5 MiB on the RTX 4060 against 143.1 MiB. Check driver and shader setup without weakening validation.,P5A-MEM-START,package,open
 Rendering at scale,not verified,"Measure whole editor frames with 50,000 cubes and mixed objects on a focused native display after the Vulkan allocation change.",P5A-MEM-START,hardware,open
+Visual scripting,not verified,"Check physical Tab and Shift+Tab, focus rings and closing the window while typing in Button Counter. Try the dialog again with 5,000 objects.",P5A-UX-GRAPH,hardware,open

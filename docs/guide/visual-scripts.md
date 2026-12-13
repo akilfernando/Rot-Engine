@@ -49,14 +49,18 @@ or, in trigger and collision events, **Other**, the object that touched
 this one. **If** asks for a condition (a value, an operator such as `=` or
 `<`, and another value, or **Is True**) and has **Then** and **Else** lists.
 
-The keyboard works throughout: **Tab** moves between fields, **Enter**
-confirms a field and, when no field is being edited, saves; **Escape**
-cancels a field edit, then closes the editor. If you have unsaved changes it
-asks whether to save them first.
+Use **Tab** and **Shift+Tab** to move through the script. The view scrolls
+to the next control, even in a wide action. You can also drag the scrollbars
+to see a different part of the script. **Enter** confirms a field or presses
+the focused button. With no control focused, **Enter** saves the script.
 
-**Save** is greyed out while something is incomplete, and the reason is
-shown beside it in words, for example `On Start › Wait › Seconds: expected a
-number, found text`. A saved file is reimported at once.
+Press **Escape** to leave a field or close a menu. When you close a changed
+script, choose **Save** to keep the changes, **Discard** to drop them or
+**Cancel** to return to editing.
+
+If **Save** is greyed out, look below the file name for the reason, such as
+`On Start › Wait › Seconds: expected a number, found text`. The editor
+reimports the file as soon as you save.
 
 ## Variables on each object
 

@@ -333,7 +333,7 @@ fn pending_save_and_conflict_keep_the_editable_draft_until_reload() {
     let text = author_a_mover(&ctx, &mut editor);
     editor.saving = true;
     frame(&ctx, &mut editor, Vec::new());
-    assert_eq!(editor.request_close(), None);
+    assert_eq!(editor.request_close(&ctx), None);
     assert_eq!(
         frame(&ctx, &mut editor, vec![press(egui::Key::Escape)]),
         None
@@ -1099,3 +1099,6 @@ fn renaming_a_function_or_an_input_updates_its_uses_in_one_undo_step() {
     assert_eq!(inputs[1].name, "input1");
     assert_eq!(editor.check().unwrap().1, None);
 }
+
+#[path = "component_visual_script_tests/viewport.rs"]
+mod viewport;

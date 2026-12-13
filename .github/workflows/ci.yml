@@ -161,10 +161,14 @@ jobs:
           cargo test -p rot-support --locked platform::open_files::tests::publication_can_open_a_volume_root_without_descendants -- --exact
           cargo test -p rot-editor --locked project_assets::script_starter::tests
 
-      - name: Check asset previews on Windows
+      - name: Check asset previews and Visual Scripts on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: bash
-        run: cargo test -p rot-editor --locked thumbnail
+        run: |
+          cargo test -p rot-editor --locked thumbnail
+          log=$(mktemp)
+          cargo test -p rot-editor --locked component_visual_script::tests | tee "$log"
+          grep -Fq 'malformed_visual_script_only_offers_a_working_external_editor ... ok' "$log"
 
       - name: Check scene creation and recovery on Windows
         if: steps.setup.outputs.scope != 'docs'
