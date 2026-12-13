@@ -103,7 +103,7 @@ impl AssetDirectory {
             .map(|identity| identity.volume_and_file_id())
     }
 
-    fn held(&self) -> &PublicationDirectory {
+    pub(super) fn held(&self) -> &PublicationDirectory {
         match &self.held {
             HeldDirectory::Existing(directory) => directory,
             HeldDirectory::CreatedAssets { folder, .. } => folder.directory(),

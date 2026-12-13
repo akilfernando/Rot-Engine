@@ -218,9 +218,12 @@ far away.
 
 ## Move an asset to another folder
 
-On Linux, right-click an asset in **Assets**, choose **Move to Folder…**
-and pick an existing folder. Check **Destination**, then choose **Move**.
-**Escape** cancels. Move the file back the same way to reverse the change.
+On Linux or Windows, right-click the file in **Assets** or open **Asset Actions**
+in the Inspector. Choose **Move to Folder…** and pick an existing
+folder. Check **Destination**, then choose **Move**. With the folder list
+closed, press **Tab** to focus **Move** and **Enter** to confirm.
+**Escape** closes the list first and then cancels the dialog.
+Move the file back the same way to reverse the change.
 **Edit → Undo** still applies to scene edits. Scenes stay at the project root.
 
 Rot moves the source and its import settings together. References by ID keep

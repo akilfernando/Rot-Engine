@@ -1,6 +1,37 @@
 //! Regression checks for Move to Folder in the live asset worker.
 use super::*;
 
+#[cfg(windows)]
+#[path = "project_move_windows_tests.rs"]
+mod windows;
+
+fn try_move(
+    root: &Path,
+    before: &Snapshot,
+    id: &str,
+    source: &str,
+    active: impl Fn() -> bool,
+) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return move_linux::move_to_folder(
+        &before.store,
+        &fs::File::open(root).unwrap(),
+        id,
+        Path::new(source),
+        Path::new(ARCHIVE),
+        active,
+    )
+    .map(drop);
+    #[cfg(windows)]
+    request(before, id, source)
+        .publish(
+            &crate::scene_editor::project_startup::ProjectDirectory::capture(root).unwrap(),
+            &before.store,
+            active,
+        )
+        .map(drop)
+}
+
 const ARCHIVE: &str = "Assets/Archive";
 const OBJ: &[u8] = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
 
@@ -50,6 +81,7 @@ fn start(root: &Path) -> (ProjectAssets, Snapshot) {
     (worker, snapshot)
 }
 
+#[cfg(target_os = "linux")]
 fn run(worker: &ProjectAssets, before: &Snapshot, action: FileAction) -> Vec<String> {
     let result = worker
         .file_action(action, before.store.state_identity())
@@ -60,6 +92,44 @@ fn run(worker: &ProjectAssets, before: &Snapshot, action: FileAction) -> Vec<Str
     result.errors
 }
 
+#[cfg(windows)]
+fn request(before: &Snapshot, id: &str, source: &str) -> MoveRequest {
+    let store = &before.store;
+    let hash = movable_identity(store, id, Path::new(source))
+        .unwrap()
+        .unwrap_or_else(|| {
+            format!(
+                "{:x}",
+                Sha256::digest(fs::read(store.root().join(source)).unwrap())
+            )
+        });
+    MoveRequest {
+        id: id.into(),
+        source: source.into(),
+        hash,
+        folder: ARCHIVE.into(),
+        origin_id: before.folder_ids[Path::new(source).parent().unwrap()],
+        destination_id: before.folder_ids[Path::new(ARCHIVE)],
+        catalog: store.state_identity(),
+    }
+}
+
+#[cfg(windows)]
+fn run(worker: &ProjectAssets, before: &Snapshot, (id, source): (&str, &str)) -> Vec<String> {
+    worker
+        .move_to_folder(request(before, id, source))
+        .unwrap()
+        .recv_timeout(Duration::from_secs(12))
+        .unwrap()
+        .errors
+}
+
+#[cfg(windows)]
+fn move_to<'a>(id: &'a str, source: &'a str) -> (&'a str, &'a str) {
+    (id, source)
+}
+
+#[cfg(target_os = "linux")]
 fn move_to(id: &str, source: &str) -> FileAction {
     FileAction::Move {
         id: id.into(),
@@ -163,6 +233,7 @@ fn move_to_folder_protects_the_imported_game_icon_in_settings() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn move_to_folder_keeps_a_missing_assets_destination_reserved() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -526,6 +597,7 @@ fn staged_move_settings(root: &Path) -> Option<PathBuf> {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn move_to_folder_rolls_back_only_its_own_settings_when_publication_fails() {
     for replace in [false, true] {
         let dir = tempfile::tempdir().unwrap();
@@ -566,6 +638,7 @@ fn move_to_folder_rolls_back_only_its_own_settings_when_publication_fails() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn move_to_folder_retains_the_prefab_id_after_its_moved_settings_are_replaced() {
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let bytes = fs::read(examples.join("content/nested-prefabs/Assets/Lantern.prefab")).unwrap();
@@ -648,14 +721,7 @@ fn move_to_folder_never_assigns_an_authored_id_to_a_late_competitor() {
         }
         true
     };
-    let result = move_linux::move_to_folder(
-        &before.store,
-        &fs::File::open(root).unwrap(),
-        "lantern",
-        Path::new(source),
-        Path::new(ARCHIVE),
-        active,
-    );
+    let result = try_move(root, &before, "lantern", source, active);
     let error = result.expect_err("cannot replace the competing prefab");
     assert_eq!(fs::read(&destination).unwrap(), stall, "{error}");
     assert_eq!(fs::read(root.join(source)).unwrap(), lantern);
@@ -702,14 +768,7 @@ fn move_to_folder_restores_the_source_if_final_settings_are_blocked() {
             }
             true
         };
-        let result = move_linux::move_to_folder(
-            &before.store,
-            &fs::File::open(root).unwrap(),
-            "prop",
-            Path::new(source),
-            Path::new(ARCHIVE),
-            active,
-        );
+        let result = try_move(root, &before, "prop", source, active);
         let error = result.expect_err("cannot replace the competing settings");
         assert_eq!(fs::read(&new_meta).unwrap(), b"other settings");
         if block_origin {
@@ -760,14 +819,7 @@ fn move_to_folder_reserves_recovery_ids_through_two_imports() {
             }
             true
         };
-        let result = move_linux::move_to_folder(
-            &before.store,
-            &fs::File::open(root).unwrap(),
-            "flat",
-            Path::new(source),
-            Path::new(ARCHIVE),
-            active,
-        );
+        let result = try_move(root, &before, "flat", source, active);
         assert!(result.is_err());
         let backup = staged_move_settings(root).unwrap();
         for _ in 0..2 {

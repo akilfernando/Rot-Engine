@@ -29,6 +29,8 @@ mod manual_script_tests;
 #[cfg(target_os = "linux")]
 use super::super::project_assets::{split_asset_filename, FileAction, ScriptLocation};
 
+#[cfg(windows)]
+use super::super::project_assets::MoveRequest;
 #[cfg(any(target_os = "linux", windows))]
 use super::super::project_assets::ScriptTemplate;
 #[cfg(any(target_os = "linux", windows))]
@@ -90,7 +92,7 @@ enum ContextAction {
     },
     #[cfg(target_os = "linux")]
     Rename(PathBuf),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     Move {
         id: String,
         source: PathBuf,
@@ -1487,6 +1489,11 @@ impl Browser {
                                             self.context_action = Some(action);
                                             return;
                                         }
+                                        #[cfg(windows)]
+                                        if let Some(action) = move_action(ui, row) {
+                                            ui.close();
+                                            self.context_action = Some(action);
+                                        }
                                         #[cfg(target_os = "linux")]
                                         if let Some(action) = model_clip_action(
                                             ui,
@@ -1682,6 +1689,11 @@ impl Browser {
                 self.context_action = Some(action);
                 return;
             }
+            #[cfg(windows)]
+            if let Some(action) = move_action(ui, row) {
+                ui.close();
+                self.context_action = Some(action);
+            }
             #[cfg(target_os = "linux")]
             let attach = actions.attach_agent_shortcut.is_some()
                 && !self.ambiguous_agent_assets.contains(&row.id);
@@ -1808,12 +1820,11 @@ fn model_clip_action(
     Some(ContextAction::AttachToAgent(key))
 }
 
-#[cfg(target_os = "linux")]
-fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
+#[cfg(any(target_os = "linux", windows))]
+fn move_action(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
     let source = Path::new(&row.source);
-    let supported = rot_assets::AssetStore::project_source_limit(&row.source).is_ok();
-    let duplicate = supported && row.status != AssetStatus::Missing;
-    let can_move = duplicate && source.starts_with("Assets");
+    let can_move = source.starts_with("Assets")
+        && rot_assets::AssetStore::project_source_limit(&row.source).is_ok();
     // Every kind in Assets moves: imported assets and models by their
     // sidecar ID, materials and prefabs by theirs. The move itself refuses
     // a file something still names by its path.
@@ -1825,6 +1836,29 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
             || row.source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
             || row.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
             || row.source.ends_with(".prefab"));
+    if ui
+        .add_enabled(
+            can_move_folder,
+            egui::Button::new(Text::AssetMoveFolderCommand.plain()),
+        )
+        .on_disabled_hover_text(Text::AssetMoveFolderUnsupported.plain())
+        .clicked()
+    {
+        Some(ContextAction::Move {
+            id: row.id.clone(),
+            source: source.to_owned(),
+        })
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
+    let source = Path::new(&row.source);
+    let supported = rot_assets::AssetStore::project_source_limit(&row.source).is_ok();
+    let duplicate = supported && row.status != AssetStatus::Missing;
+    let can_move = duplicate && source.starts_with("Assets");
     let action = if row.source_restore == Some(SourceRestore::Candidate)
         && ui.button(Text::AssetRestoreMissingSource.plain()).clicked()
     {
@@ -1878,18 +1912,8 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
         .clicked()
     {
         Some(ContextAction::Rename(source.to_owned()))
-    } else if ui
-        .add_enabled(
-            can_move_folder,
-            egui::Button::new(Text::AssetMoveFolderCommand.plain()),
-        )
-        .on_disabled_hover_text(Text::AssetMoveFolderUnsupported.plain())
-        .clicked()
-    {
-        Some(ContextAction::Move {
-            id: row.id.clone(),
-            source: source.to_owned(),
-        })
+    } else if let Some(action) = move_action(ui, row) {
+        Some(action)
     } else if ui
         .add_enabled(
             duplicate,
@@ -2358,6 +2382,8 @@ impl ComponentWorkspace {
                         self.asset_import_error = Some(error);
                     }
                 }
+                #[cfg(windows)]
+                DialogAction::Move(request) => self.submit_move(*request),
                 #[cfg(target_os = "linux")]
                 DialogAction::File(action) => self.submit_asset_action(catalog, action),
             }
@@ -2422,12 +2448,20 @@ impl ComponentWorkspace {
                     .start_file_dialog(FileDialog::Rename { source, stem });
                 ctx.request_repaint();
             }
-            #[cfg(target_os = "linux")]
             Some(ContextAction::Move { id, source }) => {
+                #[cfg(windows)]
+                let Some(hash) = self.move_hash(&id, &source) else {
+                    self.asset_import_error = Some(Text::AssetMoveCatalogChanged.plain().into());
+                    return;
+                };
                 self.asset_browser.start_file_dialog(FileDialog::Move {
                     id,
                     source,
                     folder: None,
+                    #[cfg(windows)]
+                    hash,
+                    #[cfg(windows)]
+                    folders: self.asset_browser.folder_ids.clone(),
                 });
                 ctx.request_repaint();
             }
@@ -2509,9 +2543,62 @@ impl ComponentWorkspace {
         );
     }
 
+    #[cfg(windows)]
+    fn move_hash(&self, id: &str, source: &Path) -> Option<String> {
+        let browser = &self.asset_browser;
+        let store = self.assets.as_ref()?;
+        if !store.matches_identity(browser.catalog.as_ref()?)
+            || browser.ambiguous_agent_assets.contains(id)
+            || !browser.folder_ids.contains_key(source.parent()?)
+        {
+            return None;
+        }
+        let hash = |path: &str, hash: &String| (Path::new(path) == source).then(|| hash.clone());
+        if let Some(info) = store.asset_info(id) {
+            hash(&info.source, info.hash.as_ref()?)
+        } else if let Some(model) = store.model(id) {
+            hash(&model.source, &model.hash)
+        } else if let Some(prefab) = self.prefab_files.get(id) {
+            hash(&prefab.source, &prefab.hash)
+        } else if let Some(material) = self.material_files.get(id) {
+            hash(&material.source, &material.hash)
+        } else {
+            let clip = self
+                .animation_clip_files
+                .get(id)
+                .or_else(|| self.timeline_files.get(id))?;
+            hash(&clip.source, &clip.hash)
+        }
+    }
+
+    #[cfg(windows)]
+    fn submit_move(&mut self, request: MoveRequest) {
+        if self.asset_import_busy() {
+            self.asset_import_error = Some(Text::AssetOperationBusy.plain().into());
+            return;
+        }
+        let expected = request
+            .source
+            .file_name()
+            .map(|leaf| (request.id.clone(), request.folder.join(leaf)));
+        let result = self
+            .asset_watcher
+            .as_ref()
+            .ok_or_else(|| Text::AssetProjectUnavailable.plain().to_owned())
+            .and_then(|worker| worker.move_to_folder(request));
+        match result {
+            Ok(reply) => {
+                self.asset_import = Some(reply);
+                self.asset_move = expected;
+                self.asset_import_error = None;
+            }
+            Err(error) => self.asset_import_error = Some(error),
+        }
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) fn submit_asset_action(&mut self, catalog: AssetStateIdentity, action: FileAction) {
-        if self.asset_import.is_some() || self.ai_asset_write.is_some() {
+        if self.asset_import_busy() {
             self.asset_import_error = Some(Text::AssetOperationBusy.plain().into());
             return;
         }
@@ -2536,7 +2623,7 @@ impl ComponentWorkspace {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn select_moved_asset(&mut self, id: String, destination: &Path) {
         // The catalog for imported textures, scripts and meshes is only
         // part of Assets. Models and authored files have their own readers.

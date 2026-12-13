@@ -10,7 +10,7 @@ use std::os::windows::{
     io::{AsRawHandle, FromRawHandle},
 };
 use std::path::{Component, Path, PathBuf, Prefix};
-use std::ptr::{from_ref, null, null_mut};
+use std::ptr::{from_ref, null, null_mut, without_provenance_mut};
 use std::sync::Arc;
 use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
 use windows_sys::Wdk::Storage::FileSystem::{
@@ -19,15 +19,15 @@ use windows_sys::Wdk::Storage::FileSystem::{
     FILE_SYNCHRONOUS_IO_NONALERT,
 };
 use windows_sys::Win32::Foundation::{
-    RtlNtStatusToDosError, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, NTSTATUS,
-    OBJ_CASE_INSENSITIVE, STATUS_SUCCESS, UNICODE_STRING,
+    DuplicateHandle, RtlNtStatusToDosError, GENERIC_READ, GENERIC_WRITE, HANDLE,
+    INVALID_HANDLE_VALUE, NTSTATUS, OBJ_CASE_INSENSITIVE, STATUS_SUCCESS, UNICODE_STRING,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FileBasicInfo, FileDispositionInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
     GetFinalPathNameByHandleW, SetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, DELETE,
     FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO, FILE_DISPOSITION_INFO,
-    FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
-    FILE_SHARE_WRITE, FILE_TRAVERSE, SYNCHRONIZE,
+    FILE_GENERIC_READ, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE, SYNCHRONIZE,
 };
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
@@ -60,6 +60,25 @@ const _: () = {
             >= size_of::<FILE_RENAME_INFORMATION>() + size_of::<[u16; LEAF_UNITS]>()
     );
 };
+
+/// Compare two paths with the same separators, including paths for which
+/// no file exists yet. Locale-dependent case mappings can disagree with
+/// Windows on names containing, for example, a Greek final sigma.
+pub fn windows_names_equal(left: &str, right: &str) -> bool {
+    use windows_sys::Win32::Globalization::{CompareStringOrdinal, CSTR_EQUAL};
+    if left.is_ascii() && right.is_ascii() {
+        return left.eq_ignore_ascii_case(right);
+    }
+    let left: Vec<_> = left.encode_utf16().collect();
+    let right: Vec<_> = right.encode_utf16().collect();
+    let (Ok(a), Ok(b)) = (i32::try_from(left.len()), i32::try_from(right.len())) else {
+        return true; // An uncheckable name must block a move.
+    };
+    // The two UTF-16 slices stay alive for the call. Lengths are in code
+    // units, and the last argument requests an ordinal case-insensitive test.
+    let result = unsafe { CompareStringOrdinal(left.as_ptr(), a, right.as_ptr(), b, 1) };
+    result == CSTR_EQUAL || result == 0
+}
 
 /// Windows names accepted as one ordinary directory entry. Internal staging
 /// names may start with a dot.
@@ -250,10 +269,46 @@ impl PublicationDirectory {
     /// Return its change time as well as the handle so callers can compare
     /// observations even if a file has kept its size and last-write time.
     pub fn open_read(&self, name: &str) -> io::Result<(File, i64)> {
+        let (file, _) = self.open_direct_file(name, GENERIC_READ)?;
+        let changed = file_change_time(&file)?;
+        Ok((file, changed))
+    }
+
+    /// Open an existing direct file for a same-name move. Readers must share
+    /// delete access. Writers and other deleters cannot hold the file open.
+    pub fn open_move(&self, name: &str) -> io::Result<MoveFile> {
+        let (file, information) = self.open_direct_file(name, GENERIC_READ | DELETE)?;
+        // An empty relative name reopens the held parent with independent
+        // enumeration state and without resolving any ancestor name.
+        let parent = nt_open(
+            Some(self.as_file()),
+            Vec::new(),
+            FILE_LIST_DIRECTORY,
+            DIRECTORY_SHARE,
+            FILE_OPEN,
+            FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT,
+        )?;
+        let legacy_id =
+            (u64::from(information.nFileIndexHigh) << 32) | u64::from(information.nFileIndexLow);
+        read_directory::verify_entry(parent, name, &file, legacy_id)?;
+        let read_file = read_only_duplicate(&file)?;
+        Ok(MoveFile {
+            file,
+            read_file,
+            origin: self.clone(),
+            name: name.to_owned(),
+        })
+    }
+
+    fn open_direct_file(
+        &self,
+        name: &str,
+        access: u32,
+    ) -> io::Result<(File, BY_HANDLE_FILE_INFORMATION)> {
         let file = nt_open(
             Some(&self.directory),
             leaf_units(name)?,
-            GENERIC_READ,
+            access,
             FILE_SHARE_READ,
             FILE_OPEN,
             FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT,
@@ -274,8 +329,7 @@ impl PublicationDirectory {
         if information.nNumberOfLinks > 1 {
             return Err(io::Error::other("The file has multiple hard links."));
         }
-        let changed = file_change_time(&file)?;
-        Ok((file, changed))
+        Ok((file, information))
     }
 
     /// Read the held directory's spelling for a catalog source path.
@@ -345,6 +399,64 @@ impl PublicationDirectory {
             directory: self.directory.clone(),
         })
     }
+}
+
+/// Holds an existing file and its original parent for a move and rollback.
+pub struct MoveFile {
+    file: File,
+    read_file: File,
+    origin: PublicationDirectory,
+    name: String,
+}
+
+impl MoveFile {
+    /// Read bytes and metadata from the same opened object used for the move.
+    pub fn as_file(&self) -> &File {
+        &self.read_file
+    }
+
+    /// Keep settings away from any ordinary source while its move is pending.
+    /// A failed rollback leaves the original bytes under this recovery name.
+    pub fn stage_for_move(&self, target: &PublicationDirectory, name: &str) -> io::Result<()> {
+        if !name.starts_with('.') {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        rename_child(&self.file, target.as_file(), name)
+    }
+
+    /// Move into a held directory if the original name is vacant there.
+    pub fn move_to(&self, target: &PublicationDirectory) -> io::Result<()> {
+        rename_child(&self.file, target.as_file(), &self.name)
+    }
+
+    /// Restore the original name in its held parent if the name is vacant.
+    pub fn restore(&self) -> io::Result<()> {
+        rename_child(&self.file, self.origin.as_file(), &self.name)
+    }
+}
+
+fn read_only_duplicate(file: &File) -> io::Result<File> {
+    // The current-process pseudo handle is (HANDLE)-1 and is never closed.
+    let process: HANDLE = without_provenance_mut(usize::MAX);
+    let mut duplicate = INVALID_HANDLE_VALUE;
+    // Both file handles refer to the same opened object. Restrict the
+    // duplicate so callers cannot pass it to delete_open_file.
+    let success = unsafe {
+        DuplicateHandle(
+            process,
+            file.as_raw_handle(),
+            process,
+            &mut duplicate,
+            FILE_GENERIC_READ,
+            0,
+            0,
+        )
+    };
+    if success == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // DuplicateHandle succeeded and this is the sole owner of the duplicate.
+    Ok(unsafe { File::from_raw_handle(duplicate) })
 }
 
 /// A staged file that can only be published within its original directory.
@@ -682,8 +794,118 @@ pub fn file_change_time(file: &File) -> io::Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
-    use std::io::Write;
+    use std::fs::{self, OpenOptions};
+    use std::io::{Read, Write};
+    use std::os::windows::fs::OpenOptionsExt;
+
+    const MOVE_NAME: &str = "Lantern.lua";
+
+    fn move_directories() -> (
+        tempfile::TempDir,
+        PublicationDirectory,
+        PublicationDirectory,
+    ) {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        fs::create_dir(root.join("Source")).unwrap();
+        fs::create_dir(root.join("Lights")).unwrap();
+        fs::write(root.join("Source").join(MOVE_NAME), b"lantern").unwrap();
+        let source = PublicationDirectory::open(&root.join("Source")).unwrap();
+        let target = PublicationDirectory::open(&root.join("Lights")).unwrap();
+        (project, source, target)
+    }
+
+    #[test]
+    fn held_file_move_restores_the_same_file_to_its_origin() {
+        let (project, source, target) = move_directories();
+        let original = project.path().join("Source").join(MOVE_NAME);
+        let moved = project.path().join("Lights").join(MOVE_NAME);
+        let (read, change_time) = source.open_read(MOVE_NAME).unwrap();
+        drop(read);
+        let file = source.open_move(MOVE_NAME).unwrap();
+        assert_eq!(file_change_time(file.as_file()).unwrap(), change_time);
+        assert!(delete_open_file(file.as_file()).is_err());
+
+        file.move_to(&target).unwrap();
+        assert!(!source.occupied(MOVE_NAME).unwrap());
+        assert!(target.occupied(MOVE_NAME).unwrap());
+        assert_eq!(
+            held_path(file.as_file()).unwrap(),
+            moved.canonicalize().unwrap()
+        );
+        let mut bytes = Vec::new();
+        file.as_file().read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"lantern");
+
+        file.restore().unwrap();
+        drop(file);
+        assert!(!moved.exists());
+        assert_eq!(fs::read(original).unwrap(), b"lantern");
+    }
+
+    #[test]
+    fn held_file_move_preserves_a_late_target_and_an_occupied_origin() {
+        let (project, source, target) = move_directories();
+        let original = project.path().join("Source").join(MOVE_NAME);
+        let moved = project.path().join("Lights").join(MOVE_NAME);
+        let file = source.open_move(MOVE_NAME).unwrap();
+        assert!(!target.occupied(MOVE_NAME).unwrap());
+        fs::write(&moved, b"late target").unwrap();
+        assert!(file.move_to(&target).is_err());
+        assert!(source.occupied(MOVE_NAME).unwrap());
+        assert_eq!(fs::read(&moved).unwrap(), b"late target");
+
+        fs::remove_file(&moved).unwrap();
+        file.move_to(&target).unwrap();
+        fs::write(&original, b"competitor").unwrap();
+        assert!(file.restore().is_err());
+        assert_eq!(fs::read(original).unwrap(), b"competitor");
+        drop(file);
+        assert_eq!(fs::read(moved).unwrap(), b"lantern");
+    }
+
+    #[test]
+    fn held_file_move_refuses_case_aliases_and_hard_links() {
+        let (project, source, _) = move_directories();
+        let original = project.path().join("Source").join(MOVE_NAME);
+        assert!(source.open_move("lantern.lua").is_err());
+        let linked = project.path().join("Source/Linked.lua");
+        fs::hard_link(&original, &linked).unwrap();
+        assert!(source.open_move(MOVE_NAME).is_err());
+        assert!(source.open_move("Linked.lua").is_err());
+        assert_eq!(fs::read(&original).unwrap(), b"lantern");
+        assert_eq!(fs::read(&linked).unwrap(), b"lantern");
+        fs::remove_file(linked).unwrap();
+        assert!(source.open_move(MOVE_NAME).is_ok());
+    }
+
+    #[test]
+    fn held_file_move_requires_readers_to_share_delete_and_excludes_writers() {
+        let (project, source, target) = move_directories();
+        let original = project.path().join("Source").join(MOVE_NAME);
+        let (incompatible, _) = source.open_read(MOVE_NAME).unwrap();
+        assert!(source.open_move(MOVE_NAME).is_err());
+        drop(incompatible);
+
+        let mut compatible = OpenOptions::new()
+            .read(true)
+            .share_mode(DIRECTORY_SHARE | FILE_SHARE_DELETE)
+            .open(&original)
+            .unwrap();
+        let file = source.open_move(MOVE_NAME).unwrap();
+        assert!(source.open_read(MOVE_NAME).is_err());
+        assert!(OpenOptions::new()
+            .write(true)
+            .share_mode(DIRECTORY_SHARE | FILE_SHARE_DELETE)
+            .open(&original)
+            .is_err());
+        assert!(fs::remove_file(&original).is_err());
+        file.move_to(&target).unwrap();
+        assert!(!source.occupied(MOVE_NAME).unwrap());
+        let mut bytes = Vec::new();
+        compatible.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"lantern");
+    }
 
     #[test]
     fn held_folder_publication_moves_a_nonempty_tree_and_refuses_competitors() {
