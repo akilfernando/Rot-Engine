@@ -1,11 +1,11 @@
 # Third-party dependency inventory
 
-Generated from `cargo metadata --locked --format-version 1` by `scripts/dependency_notices.py`.
+Generated from `cargo metadata --locked --all-features --format-version 1` by `scripts/dependency_notices.py`.
 This inventory covers every external package in the locked workspace resolution, including optional and target-specific packages; it is not a list of what one particular binary includes.
 Cargo's declared SPDX license expression is metadata supplied by each package. Its presence is not an independent license review or certification.
 Project source licensing does not change the licenses of dependencies.
 
-External locked package versions: **523**. Packages with no discovered readable license text: **74**.
+External locked package versions: **527**. Packages with no discovered package-level license text: **78**.
 
 | Package | Version | Cargo source | Declared license expression | Upstream repository |
 | --- | --- | --- | --- | --- |
@@ -110,6 +110,7 @@ External locked package versions: **523**. Packages with no discovered readable 
 | egui-wgpu | 0.37.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/emilk/egui/tree/main/crates/egui-wgpu](https://github.com/emilk/egui/tree/main/crates/egui-wgpu) |
 | egui-winit | 0.37.0 | `vendored:third_party/egui-winit` | `MIT OR Apache-2.0` | [https://github.com/emilk/egui/tree/main/crates/egui-winit](https://github.com/emilk/egui/tree/main/crates/egui-winit) |
 | egui_glow | 0.37.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/emilk/egui/tree/main/crates/egui_glow](https://github.com/emilk/egui/tree/main/crates/egui_glow) |
+| egui_inspection | 0.37.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/emilk/egui](https://github.com/emilk/egui) |
 | egui_tiles | 0.18.0 | `vendored:third_party/egui_tiles` | `MIT OR Apache-2.0` | [https://github.com/rerun-io/egui_crates](https://github.com/rerun-io/egui_crates) |
 | either | 1.19.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rayon-rs/either](https://github.com/rayon-rs/either) |
 | emath | 0.37.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/emilk/egui/tree/main/crates/emath](https://github.com/emilk/egui/tree/main/crates/emath) |
@@ -348,6 +349,8 @@ External locked package versions: **523**. Packages with no discovered readable 
 | regex-lite | 0.1.9 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/rust-lang/regex](https://github.com/rust-lang/regex) |
 | renderdoc-sys | 1.1.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/ebkalderon/renderdoc-rs](https://github.com/ebkalderon/renderdoc-rs) |
 | rfd | 0.18.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/PolyMeilex/rfd](https://github.com/PolyMeilex/rfd) |
+| rmp | 0.8.15 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/3Hren/msgpack-rust](https://github.com/3Hren/msgpack-rust) |
+| rmp-serde | 1.3.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT` | [https://github.com/3Hren/msgpack-rust](https://github.com/3Hren/msgpack-rust) |
 | robust | 1.2.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/georust/robust](https://github.com/georust/robust) |
 | rstar | 0.13.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/georust/rstar](https://github.com/georust/rstar) |
 | rtrb | 0.4.1 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/mgeier/rtrb](https://github.com/mgeier/rtrb) |
@@ -366,6 +369,7 @@ External locked package versions: **523**. Packages with no discovered readable 
 | send_wrapper | 0.6.0 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT/Apache-2.0` | [https://github.com/thk1/send_wrapper](https://github.com/thk1/send_wrapper) |
 | seq-macro | 0.3.6 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/dtolnay/seq-macro](https://github.com/dtolnay/seq-macro) |
 | serde | 1.0.229 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/serde-rs/serde](https://github.com/serde-rs/serde) |
+| serde_bytes | 0.11.19 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/serde-rs/bytes](https://github.com/serde-rs/bytes) |
 | serde_core | 1.0.229 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/serde-rs/serde](https://github.com/serde-rs/serde) |
 | serde_derive | 1.0.229 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/serde-rs/serde](https://github.com/serde-rs/serde) |
 | serde_json | 1.0.154 | `registry+https://github.com/rust-lang/crates.io-index` | `MIT OR Apache-2.0` | [https://github.com/serde-rs/json](https://github.com/serde-rs/json) |
@@ -535,11 +539,11 @@ External locked package versions: **523**. Packages with no discovered readable 
 
 ## Source text coverage
 
-Readable UTF-8 license, notice, copying, or font-license files found in package source trees are reproduced in [`THIRD_PARTY_NOTICES.txt`](../THIRD_PARTY_NOTICES.txt). Identical file contents are bundled once, with all package/path associations listed. Binary and non-UTF-8 candidates are omitted.
+Readable UTF-8 license, notice, copying, or font-license files found in package source trees are reproduced in [`THIRD_PARTY_NOTICES.txt`](../THIRD_PARTY_NOTICES.txt). Selected source headers and Wayland protocol credits are also included. Identical texts are bundled once, with all package/path associations listed. Binary and non-UTF-8 candidates are omitted.
 
 ## Notable declared license expressions
 
-`epaint_default_fonts 0.37.0` declares `(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0`. Its package source contains `fonts/OFL.txt` and `fonts/UFL.txt`; both texts are included in the notices bundle. This records package metadata and source files, not a determination of which terms apply to a particular distribution or font use.
+`epaint_default_fonts 0.37.0` declares `(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0`. The bundle includes the OFL and Ubuntu licenses, the Hack credits and the emoji icon license and subset description. This records package metadata and source files, not a determination of which terms apply to a particular distribution or font use.
 
 ## Bundled fonts
 
@@ -548,7 +552,7 @@ These font files are committed to the repository and embedded in the binaries th
 - `crates/rot-editor/assets/fonts/OFL-Inter.txt`
 - `crates/rot-editor/assets/fonts/OFL-JetBrainsMono.txt`
 
-No readable matching source text was found for the following packages; metadata declarations are retained above and absence of bundled text is not interpreted as permission:
+The following packages lack a readable package-level license file in their Cargo source. The [common](../packaging/license-sources.json) and [Windows](../packaging/windows-license-sources.json) manifests supply additional texts for distribution. Use `python3 scripts/game_notices.py --check` to check the player inventory.
 
 - `accesskit 0.25.2`
 - `accesskit_atspi_common 0.21.1`
@@ -561,7 +565,6 @@ No readable matching source text was found for the following packages; metadata 
 - `block2 0.5.1`
 - `block2 0.6.2`
 - `clipboard-win 5.4.3`
-- `crc-catalog 2.5.0`
 - `dasp_sample 0.11.0`
 - `dispatch 0.2.0`
 - `dispatch2 0.3.1`
@@ -570,8 +573,11 @@ No readable matching source text was found for the following packages; metadata 
 - `egui 0.37.0`
 - `egui-wgpu 0.37.0`
 - `egui_glow 0.37.0`
+- `egui_inspection 0.37.0`
 - `emath 0.37.0`
 - `epaint 0.37.0`
+- `epaint_default_fonts 0.37.0`
+- `gilrs 0.11.2`
 - `gilrs-core 0.6.8`
 - `gl_generator 0.14.0`
 - `jni 0.22.4`
@@ -600,6 +606,8 @@ No readable matching source text was found for the following packages; metadata 
 - `objc2-core-image 0.2.2`
 - `objc2-core-location 0.2.2`
 - `objc2-encode 4.1.0`
+- `objc2-foundation 0.2.2`
+- `objc2-foundation 0.3.2`
 - `objc2-io-kit 0.3.2`
 - `objc2-io-surface 0.3.2`
 - `objc2-link-presentation 0.2.2`

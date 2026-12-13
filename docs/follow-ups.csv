@@ -659,3 +659,5 @@ Scenes and game flow,flaw,An outside edit can land between verification and repl
 Build and platforms,flaw,Cold Empty game peaks at 165.5 MiB on the RTX 4060 against 143.1 MiB. Check driver and shader setup without weakening validation.,P5A-MEM-START,package,open
 Rendering at scale,not verified,"Measure whole editor frames with 50,000 cubes and mixed objects on a focused native display after the Vulkan allocation change.",P5A-MEM-START,hardware,open
 Visual scripting,not verified,"Check physical Tab and Shift+Tab, focus rings and closing the window while typing in Button Counter. Try the dialog again with 5,000 objects.",P5A-UX-GRAPH,hardware,open
+Build and platforms,not verified,"Review compiled distribution terms for generated KDE blur bindings, the windows-permissions MIT reference text and linked toolchain libraries before the public binary release.",P5A-GAME-HANDOFF,package,open
+AI workflow,flaw,"With Agent at 1024 by 560 the Build finished card covers part of Send. Keep the action usable while the result is visible.",P5A-GAME-HANDOFF,small,open

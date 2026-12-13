@@ -68,7 +68,9 @@ jobs:
           fi
       - name: Verify dependency inventory and notices
         if: steps.setup.outputs.scope != 'docs'
-        run: python3 scripts/dependency_notices.py --check
+        run: |
+          python3 scripts/dependency_notices.py --check
+          python3 scripts/game_notices.py --check
 
   windows-check:
     name: Windows workspace check

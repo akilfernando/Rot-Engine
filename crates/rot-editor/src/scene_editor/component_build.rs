@@ -1518,6 +1518,18 @@ mod tests {
     };
     use serde_json::json;
 
+    pub(super) const EXPECTED_GAME_NOTICES: [(&str, &[u8]); 3] = [
+        ("LICENSE-MIT", include_bytes!("../../../../LICENSE-MIT")),
+        (
+            "LICENSE-APACHE",
+            include_bytes!("../../../../LICENSE-APACHE"),
+        ),
+        (
+            "THIRD_PARTY_NOTICES.txt",
+            include_bytes!("../../../../packaging/GAME-NOTICES.txt"),
+        ),
+    ];
+
     pub(super) fn built_scene(path: &Path) -> Box<ComponentScene> {
         let resources = rot_app::ResourceRoot::new(path).unwrap();
         let manifest = CreationManifest::load(&resources).unwrap();
@@ -1612,6 +1624,9 @@ mod tests {
         fs::rename(&folder, &moved).unwrap();
         fs::create_dir(folder).unwrap();
         assert_eq!(artifact.path_to_open(), Err(Text::BuildFolderUnavailable));
+        for (name, bytes) in EXPECTED_GAME_NOTICES {
+            assert!(fs::read(moved.join(name)).unwrap() == bytes, "{name}");
+        }
         assert_eq!(
             fs::read(moved.join("sentinel")).unwrap(),
             b"previous release"
@@ -1908,6 +1923,11 @@ mod tests {
             .collect::<Vec<_>>();
         expected.sort_unstable();
         assert_eq!(paths, expected);
+        let folder_size = crate::build_size::SizeReport::read(&folder, false).unwrap();
+        let archive_size = crate::build_size::SizeReport::read(&destination, true).unwrap();
+        assert_eq!(folder_size.files, paths.len());
+        assert_eq!(archive_size.files, folder_size.files);
+        assert_eq!(archive_size.bytes, folder_size.bytes);
 
         let raced = root.join("race.tar.gz");
         assert!(matches!(capture().publish_output(

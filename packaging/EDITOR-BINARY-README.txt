@@ -54,6 +54,10 @@ notice file covers the whole locked workspace. manifest.json lists the
 selected Linux build dependencies, each executable's ELF requirements and
 hashes of the payload files.
 
+Keep LICENSE-MIT, LICENSE-APACHE and THIRD_PARTY_NOTICES.txt in games
+you share. Build writes these files even when the editor is offline. Add
+the credits and license texts for your own game content separately.
+
 Build this archive from source
 
 Use a fresh Ubuntu 24.04 x86-64 build environment and a dedicated build home.

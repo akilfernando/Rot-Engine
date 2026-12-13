@@ -1690,6 +1690,10 @@ def exercise_agent_build(editor, verifier, provider_directory, sample):
     application = relocated / ("application.exe" if os.name == "nt" else "application")
     descriptor = relocated / "app.json"
     assert application.is_file() and descriptor.is_file()
+    for name, source in (("LICENSE-MIT", "LICENSE-MIT"), ("LICENSE-APACHE", "LICENSE-APACHE"),
+                         ("THIRD_PARTY_NOTICES.txt", "packaging/GAME-NOTICES.txt")):
+        notice = relocated / name
+        assert not notice.is_symlink() and notice.read_bytes() == (ROOT / source).read_bytes(), name
     run = subprocess.run(
         [str(application), "--creation", str(descriptor), "--headless", "--ticks", "2"],
         cwd=relocated.parent, env={**os.environ, **editor.extra_env},

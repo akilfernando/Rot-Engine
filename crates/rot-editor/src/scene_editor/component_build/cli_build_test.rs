@@ -1,5 +1,5 @@
 //! `rot-editor --build` runs the dialog's capture, staging and publication.
-use super::tests::executable_fixture;
+use super::tests::{executable_fixture, EXPECTED_GAME_NOTICES};
 use super::*;
 use rot_scene::{component_scene::ComponentScene, Scene, Session};
 use std::time::Duration;
@@ -117,6 +117,13 @@ fn command_line_build_matches_the_dialog_byte_for_byte() {
     assert!(expected.contains_key(Path::new(SCENE_CATALOG_NAME)));
     assert!(expected.contains_key(Path::new(STARTUP_TRANSITION_NAME)));
     let actual = tree(&command_line);
+    for (name, bytes) in EXPECTED_GAME_NOTICES {
+        let (actual, executable) = actual
+            .get(Path::new(name))
+            .unwrap_or_else(|| panic!("missing {name} at the game root"));
+        assert!(actual == bytes, "{name} differs from its source");
+        assert!(!executable, "{name} should be a plain text file");
+    }
     assert_eq!(
         actual.keys().collect::<Vec<_>>(),
         expected.keys().collect::<Vec<_>>()
@@ -211,14 +218,36 @@ fn command_line_archive_build_publishes_one_tar_gz() {
     let built = headless(&project, &destination, true, &player).unwrap();
     assert!(built.archive);
     assert_eq!(built.path, destination);
+    use std::io::Read;
     let mut names = Vec::new();
+    let mut notices = EXPECTED_GAME_NOTICES
+        .into_iter()
+        .map(|(name, bytes)| (Path::new("small-game").join(name), bytes))
+        .collect::<BTreeMap<_, _>>();
     let file = fs::File::open(&destination).unwrap();
     for entry in tar::Archive::new(flate2::read::GzDecoder::new(file))
         .entries()
         .unwrap()
     {
-        names.push(entry.unwrap().path().unwrap().display().to_string());
+        let mut entry = entry.unwrap();
+        let path = entry.path().unwrap().into_owned();
+        if let Some(expected) = notices.remove(&path) {
+            assert!(entry.header().entry_type().is_file());
+            let mut actual = Vec::new();
+            entry.read_to_end(&mut actual).unwrap();
+            assert!(
+                actual == expected,
+                "{} differs from its source",
+                path.display()
+            );
+        }
+        names.push(path.display().to_string());
     }
+    assert!(
+        notices.is_empty(),
+        "missing archive notices: {:?}",
+        notices.keys()
+    );
     assert!(
         names.contains(&format!("small-game/{APPLICATION}")),
         "{names:?}"
