@@ -109,6 +109,8 @@ pub(super) struct Editor {
     confirm: bool,
     opened: bool,
     body_focus: Option<egui::Id>,
+    body_clip_size: egui::Vec2,
+    close_after_edit: bool,
     save_error: Option<String>,
     /// The open scene's Input actions, for the Input Action menus.
     pub(super) inputs: InputNames,
@@ -194,6 +196,8 @@ impl Editor {
             confirm: false,
             opened: false,
             body_focus: None,
+            body_clip_size: egui::Vec2::ZERO,
+            close_after_edit: false,
             save_error: None,
             inputs: InputNames::default(),
             games: Vec::new(),
@@ -207,8 +211,23 @@ impl Editor {
             .is_ok_and(|draft| draft.to_json() != self.saved)
     }
 
+    /// A window-close request can arrive before the active field has drawn.
+    pub(super) fn request_close(&mut self, ctx: &egui::Context) -> Option<Outcome> {
+        if !self.saving
+            && !self.confirm
+            && self.body_focus.is_some_and(|id| {
+                ctx.memory(|memory| memory.has_focus(id) || memory.had_focus_last_frame(id))
+            })
+            && component_field::owns_input(ctx)
+        {
+            self.close_after_edit = true;
+            return None;
+        }
+        self.finish_close()
+    }
+
     /// Close at once, or ask first when there are unsaved changes.
-    pub(super) fn request_close(&mut self) -> Option<Outcome> {
+    fn finish_close(&mut self) -> Option<Outcome> {
         if self.saving {
             return None;
         }
@@ -287,7 +306,7 @@ impl ComponentWorkspace {
         let Some(editor) = &mut self.visual_script else {
             return false;
         };
-        if editor.request_close().is_some() {
+        if editor.request_close(ctx).is_some() {
             self.visual_script = None;
             return false;
         }
@@ -305,9 +324,15 @@ impl ComponentWorkspace {
         editor.inputs = InputNames::of(&self.input_action_map);
         editor.games.clone_from(&self.game_variables.list);
         editor.owners = Owner::of(self.session.scene(), &editor.id);
+        let window_close = editor.close_after_edit;
         match editor.show(ctx) {
             None => self.visual_script = Some(editor),
-            Some(Outcome::Close) => {}
+            Some(Outcome::Close) => {
+                if window_close {
+                    // The field didn't change. Let the normal window-close path run again.
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
             Some(Outcome::Reload) => {
                 let latest = self
                     .assets

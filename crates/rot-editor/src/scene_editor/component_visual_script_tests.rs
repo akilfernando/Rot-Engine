@@ -333,7 +333,7 @@ fn pending_save_and_conflict_keep_the_editable_draft_until_reload() {
     let text = author_a_mover(&ctx, &mut editor);
     editor.saving = true;
     frame(&ctx, &mut editor, Vec::new());
-    assert_eq!(editor.request_close(), None);
+    assert_eq!(editor.request_close(&ctx), None);
     assert_eq!(
         frame(&ctx, &mut editor, vec![press(egui::Key::Escape)]),
         None

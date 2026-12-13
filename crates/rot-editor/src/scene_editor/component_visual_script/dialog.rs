@@ -16,6 +16,13 @@ enum Choice {
 
 impl Editor {
     pub(in crate::scene_editor) fn show(&mut self, ctx: &egui::Context) -> Option<Outcome> {
+        let close_after_edit = std::mem::take(&mut self.close_after_edit);
+        if close_after_edit {
+            if let Some(id) = self.body_focus {
+                ctx.memory_mut(|memory| memory.surrender_focus(id));
+            }
+        }
+
         let checked = self.check();
         let validation = checked.as_ref().and_then(|(_, error)| error.as_deref());
         let can_save = checked.is_some() && validation.is_none();
@@ -41,30 +48,18 @@ impl Editor {
                 ui.set_width(width);
                 ui.set_max_height(usable.y);
                 let top = ui.cursor().top();
-                let title = ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(&self.file).font(ui_kit::semibold(TEXT_DIALOG_TITLE)),
-                    )
-                    .wrap(),
-                );
-                #[cfg(test)]
-                super::remember(ui, "title", title.id);
-                let _ = title;
-                ui.add_space(SPACE_XS);
-
-                let message = self.save_error.as_deref().or(validation);
-                if let Some(message) = message.filter(|_| !confirm) {
-                    let color = ui_kit::colors(ui).error;
-                    wrapped_message(
-                        ui,
-                        "validation",
-                        usable.y * 0.2,
-                        egui::RichText::new(message).color(color),
-                    );
-                }
+                let message = if confirm {
+                    validation
+                } else {
+                    self.save_error.as_deref().or(validation)
+                };
+                // Feedback can appear while Tab is moving focus. Keep its
+                // allocations inside the header so the fields and footer keep their IDs.
+                ui.scope(|ui| header(ui, &self.file, message, usable.y * 0.2));
 
                 // The footer fits on one row at the supported window sizes.
-                let body_height = usable.y - (ui.cursor().top() - top) - 2.0 * CONTROL_HEIGHT;
+                let body_height =
+                    (usable.y - (ui.cursor().top() - top) - 2.0 * CONTROL_HEIGHT).max(SPACE_XS);
                 if confirm {
                     let question = Text::VisualScriptSaveChanges
                         .plain()
@@ -82,6 +77,7 @@ impl Editor {
                                 .id_salt("fields")
                                 .max_width(width)
                                 .max_height(body_height)
+                                .min_scrolled_height(body_height.min(CONTROL_HEIGHT))
                                 .auto_shrink([false, true])
                                 .animated(false);
                             let scroll = if first_frame {
@@ -98,7 +94,7 @@ impl Editor {
                                     &self.games,
                                     &self.owners,
                                 );
-                                reveal_focus(ui, &mut self.body_focus);
+                                reveal_focus(ui, &mut self.body_focus, &mut self.body_clip_size);
                             });
                             #[cfg(test)]
                             ui.data_mut(|data| {
@@ -136,6 +132,12 @@ impl Editor {
                 )
             });
 
+        if close_after_edit {
+            // Render the fields once after losing focus so typing is committed
+            // before validation and the close decision use the draft.
+            ctx.request_repaint();
+            return self.finish_close();
+        }
         if self.saving {
             return None;
         }
@@ -157,7 +159,7 @@ impl Editor {
                 self.confirm = false;
                 return None;
             }
-            Choice::Cancel => return self.request_close(),
+            Choice::Cancel => return self.finish_close(),
             Choice::Discard => Outcome::Close,
             Choice::Reload => Outcome::Reload,
             Choice::OpenInCodeEditor => Outcome::OpenInCodeEditor,
@@ -175,12 +177,40 @@ impl Editor {
     }
 }
 
+fn header(ui: &mut egui::Ui, file: &str, message: Option<&str>, feedback_height: f32) {
+    let mut title = egui::text::LayoutJob::simple(
+        file.to_owned(),
+        ui_kit::semibold(TEXT_DIALOG_TITLE),
+        ui.visuals().text_color(),
+        ui.available_width(),
+    );
+    // Label exposes the full galley text on hover when the title is elided.
+    title.wrap.max_rows = 2;
+    let title = ui.fonts_mut(|fonts| fonts.layout_job(title));
+    let title = ui.add(egui::Label::new(title).selectable(false));
+    #[cfg(test)]
+    super::remember(ui, "title", title.id);
+    let _ = title;
+    ui.add_space(SPACE_XS);
+
+    if let Some(message) = message {
+        let color = ui_kit::colors(ui).error;
+        wrapped_message(
+            ui,
+            "validation",
+            feedback_height,
+            egui::RichText::new(message).color(color),
+        );
+    }
+}
+
 fn wrapped_message(ui: &mut egui::Ui, id: &str, height: f32, text: egui::RichText) {
     ui_kit::visible_scrollbar(
         ui,
         egui::ScrollArea::vertical()
             .id_salt(id)
             .max_height(height)
+            .min_scrolled_height(height.min(CONTROL_HEIGHT))
             .auto_shrink([false, true]),
         |ui| {
             let response = ui.add(egui::Label::new(text).wrap().selectable(false));
@@ -251,11 +281,18 @@ fn footer(
     })
 }
 
-fn reveal_focus(ui: &egui::Ui, previous: &mut Option<egui::Id>) {
+fn reveal_focus(
+    ui: &egui::Ui,
+    previous: &mut Option<egui::Id>,
+    previous_clip_size: &mut egui::Vec2,
+) {
     // Once the fields have drawn, egui has resolved forward Tab and can give
     // us the current rectangle even for a widget beyond both viewport edges.
     let focused = ui.memory(|memory| memory.focused());
-    if focused == std::mem::replace(previous, focused) {
+    let clip_size = ui.clip_rect().size();
+    let focus_changed = focused != std::mem::replace(previous, focused);
+    let clip_changed = clip_size != std::mem::replace(previous_clip_size, clip_size);
+    if !focus_changed && !clip_changed {
         return;
     }
     let Some(response) = focused.and_then(|id| ui.ctx().read_response(id)) else {

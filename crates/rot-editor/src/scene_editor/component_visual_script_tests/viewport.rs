@@ -151,7 +151,7 @@ impl Dialog {
         outcome
     }
 
-    fn replace_focused_text(&mut self, text: &str) {
+    fn type_focused_text(&mut self, text: &str) {
         assert_eq!(
             self.frame(vec![
                 key(egui::Key::A, egui::Modifiers::COMMAND),
@@ -159,12 +159,23 @@ impl Dialog {
             ]),
             None
         );
+    }
+
+    fn replace_focused_text(&mut self, text: &str) {
+        self.type_focused_text(text);
         assert_eq!(
             self.frame(vec![press(egui::Key::Enter)]),
             None,
             "Enter commits the field"
         );
         self.settle();
+    }
+
+    fn focus(&mut self, name: &str) {
+        let id = control(&self.ctx, name);
+        self.ctx.memory_mut(|memory| memory.request_focus(id));
+        self.settle();
+        assert_eq!(self.focused().id, id);
     }
 
     fn tab(&mut self, backwards: bool) {
@@ -234,6 +245,21 @@ fn button_counter_tab_scrolls_to_door_open_and_back() {
         }
         assert_eq!(dialog.focused().id, target, "traversal reaches Door open");
         dialog.assert_visible("Door open after Tab", &dialog.focused());
+
+        let clip_before = dialog.body().0;
+        dialog
+            .editor
+            .save_failed("Couldn't save. The source has changed.\n".repeat(10));
+        dialog.settle();
+        assert!(dialog.body().0.height() < clip_before.height());
+        assert_eq!(dialog.focused().id, target);
+        dialog.assert_visible(
+            "Door open after feedback reduced the viewport",
+            &dialog.focused(),
+        );
+        dialog.editor.save_error = None;
+        dialog.settle();
+
         let start = dialog.body().2;
         dialog.scroll(egui::vec2(0.0, 1600.0));
         assert!(dialog.body().2.y < start.y, "wheel scrolls up");
@@ -436,4 +462,161 @@ fn short_script_shrinks_after_a_long_script() {
         dialog_height <= content.y + 4.0 * ui_kit::tokens::CONTROL_HEIGHT,
         "the short script uses {dialog_height} points for {content:?} of content"
     );
+}
+
+fn validation_change_preserves_focus(backwards: bool) {
+    let mut dialog = Dialog::sample(1024.0, 720.0, 1.0, ThemeChoice::Dark, Style::Rot);
+    let door = control(&dialog.ctx, "variables[1].name");
+    for _ in 0..8 {
+        if dialog.focused().id == door {
+            break;
+        }
+        dialog.tab(false);
+    }
+    assert_eq!(dialog.focused().id, door);
+
+    // Record the destination on the valid draft before changing its layout.
+    dialog.tab(backwards);
+    let destination = dialog.focused().id;
+    assert_ne!(destination, door);
+    dialog.tab(!backwards);
+    assert_eq!(dialog.focused().id, door);
+
+    for (name, valid) in [("not a valid identifier", false), ("door", true)] {
+        assert_eq!(
+            dialog.frame(vec![
+                key(egui::Key::A, egui::Modifiers::COMMAND),
+                egui::Event::Text(name.into()),
+            ]),
+            None
+        );
+        assert_ne!(
+            draft(&dialog.editor).variables[1].name,
+            name,
+            "name is still being edited"
+        );
+        dialog.tab(backwards);
+
+        assert_eq!(
+            draft(&dialog.editor).variables[1].name,
+            name,
+            "Tab commits the edit"
+        );
+        assert_eq!(dialog.response("save").enabled(), valid);
+        assert_eq!(
+            dialog.ctx.memory(|memory| memory.focused()),
+            Some(destination),
+            "focus stays on the neighboring control as validation changes",
+        );
+        dialog.assert_visible("focus after validation changes", &dialog.focused());
+        dialog.tab(!backwards);
+        assert_eq!(
+            dialog.focused().id,
+            door,
+            "keyboard focus can return to the name"
+        );
+    }
+}
+
+#[test]
+fn tab_keeps_focus_when_validation_changes() {
+    validation_change_preserves_focus(false);
+}
+
+#[test]
+fn shift_tab_keeps_focus_when_validation_changes() {
+    validation_change_preserves_focus(true);
+}
+
+#[test]
+fn window_close_preserves_an_uncommitted_edit_in_a_dirty_draft() {
+    let mut dialog = Dialog::sample(1024.0, 720.0, 1.0, ThemeChoice::Dark, Style::Rot);
+    for _ in 0..3 {
+        dialog.tab(false);
+    }
+    dialog.replace_focused_text("3.75");
+    dialog.focus(DOOR_OPEN);
+    dialog.type_focused_text("Door moved");
+    assert!(dialog.editor.dirty());
+    assert!(!draft(&dialog.editor).to_json().contains("Door moved"));
+
+    assert_eq!(dialog.editor.request_close(&dialog.ctx), None);
+    dialog.settle();
+    assert!(dialog.editor.confirm);
+    assert_eq!(dialog.click("cancel"), None);
+    dialog.settle();
+    assert!(!dialog.editor.confirm);
+    assert!(draft(&dialog.editor).to_json().contains("Door moved"));
+    assert_eq!(
+        draft(&dialog.editor).variables[0].value,
+        VariableValue::Number(3.75)
+    );
+
+    assert_eq!(dialog.editor.request_close(&dialog.ctx), None);
+    dialog.settle();
+    let Some(Outcome::Save(text)) = dialog.click("save") else {
+        panic!("the close prompt saves the flushed draft");
+    };
+    assert!(text.contains("Door moved"));
+    assert_eq!(
+        VisualScript::parse(&text).unwrap().variables[0].value,
+        VariableValue::Number(3.75)
+    );
+}
+
+#[test]
+fn window_close_validates_the_only_uncommitted_edit_before_saving() {
+    let mut dialog = Dialog::sample(1024.0, 720.0, 1.0, ThemeChoice::Light, Style::Plain);
+    dialog.focus("variables[1].name");
+    dialog.type_focused_text("not a valid identifier");
+    assert!(!dialog.editor.dirty());
+    assert_eq!(
+        dialog.editor.request_close(&dialog.ctx),
+        None,
+        "an unfinished edit holds the window open"
+    );
+    dialog.settle();
+
+    assert_eq!(
+        draft(&dialog.editor).variables[1].name,
+        "not a valid identifier"
+    );
+    assert!(dialog.editor.confirm);
+    assert!(!dialog.response("save").enabled());
+    assert_eq!(dialog.frame(vec![press(egui::Key::Enter)]), None);
+    assert_eq!(dialog.click("cancel"), None);
+    dialog.settle();
+    dialog.assert_visible("validation", &dialog.response("validation"));
+}
+
+#[test]
+fn extremely_long_title_and_feedback_fit_at_double_scale() {
+    let mut dialog = Dialog::sample(960.0, 600.0, 2.0, ThemeChoice::Dark, Style::Rot);
+    dialog.editor.file = format!("{}.vscript", "W".repeat(236));
+    dialog.editor.save_failed(
+        "Couldn't save the Visual Script. Reload the file before saving.\n".repeat(24),
+    );
+    dialog.settle();
+
+    for name in ["title", "reload", "cancel", "save"] {
+        dialog.assert_visible(name, &dialog.response(name));
+    }
+    let viewport = dialog.body().0;
+    assert!(
+        viewport.is_positive() && dialog.screen.contains_rect(viewport),
+        "{viewport:?}"
+    );
+    assert!(dialog.response("validation").interact_rect.is_positive());
+
+    dialog.editor.save_error = None;
+    dialog.focus("variables[1].name");
+    dialog.replace_focused_text(&"invalid Var ".repeat(5));
+    assert!(dialog.editor.check().unwrap().1.is_some());
+    assert_eq!(dialog.click("cancel"), None);
+    dialog.settle();
+
+    assert!(dialog.response("confirm").interact_rect.is_positive());
+    for name in ["discard", "cancel", "save"] {
+        dialog.assert_visible(name, &dialog.response(name));
+    }
 }
