@@ -31,7 +31,7 @@ pub(in crate::scene_editor) struct Click {
 
 /// Whether `inspector.script` names the Script file at `source`, a path in
 /// the project such as `Assets/Doors/door.lua`.
-pub(super) fn names(script: &str, source: &str) -> bool {
+pub(in crate::scene_editor) fn names(script: &str, source: &str) -> bool {
     source == script
         || source
             .strip_suffix(script)

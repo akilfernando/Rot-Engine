@@ -691,12 +691,40 @@ impl ProjectDirectory {
     /// Some startup and travel destinations deliberately use a custom filename.
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn search_scene_names(bytes: &[u8]) -> Result<Vec<String>, String> {
+        Self::declared_scenes(bytes, false)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn move_scene_names(bytes: &[u8]) -> Result<Vec<String>, String> {
+        Self::declared_scenes(bytes, true)
+    }
+
+    /// Serialize final path checks and a move with changes to the game's
+    /// settings, including the player icon. Acquire before the catalog lock.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn with_move_lock<T>(
+        &self,
+        run: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        Observation::rooted(&self.root, Some(&self.identity))?.with_project_lock(run)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    fn declared_scenes(bytes: &[u8], include_build: bool) -> Result<Vec<String>, String> {
         let settings: Settings = serde_json::from_slice(bytes).map_err(error)?;
+        let build = settings
+            .scenes_in_build
+            .filter(|_| include_build)
+            .unwrap_or_default();
+        if build.len() > MAX_BUILD_SCENES {
+            return Err("The project has too many scenes in the build.".into());
+        }
         let mut names = Vec::new();
         for scene in settings
             .startup_scene
             .into_iter()
             .chain(settings.startup_transition.map(|route| route.target_scene))
+            .chain(build)
         {
             validate_filename(&scene.file)?;
             names.push(scene.file);

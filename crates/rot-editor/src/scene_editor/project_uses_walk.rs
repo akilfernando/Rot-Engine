@@ -18,15 +18,41 @@ const MAX_ENTRIES: usize = MAX_FILES * 4;
 const CHANGED: &str = "The file or a containing folder changed during the search.";
 const CANCELLED: &str = "The search was cancelled.";
 
-#[derive(Default)]
-pub(super) struct Listing {
-    pub(super) files: Vec<Candidate>,
+/// Both operations pin the same directory entries. A move also checks
+/// the editor's Lua files and model resources, with their own byte limits.
+pub(super) trait Document: Copy + Eq {
+    const SETTINGS: Self;
+    const SCENE: Self;
+    const EDITOR: bool = false;
+    fn byte_limit(self) -> u64 {
+        MAX_FILE_BYTES
+    }
+}
+
+impl Document for FileKind {
+    const SETTINGS: Self = Self::ProjectSettings;
+    const SCENE: Self = Self::Scene;
+}
+
+pub(super) struct Listing<K = FileKind> {
+    pub(super) files: Vec<Candidate<K>>,
     pub(super) unreadable: Vec<(String, String)>,
     pub(super) truncated: bool,
 }
 
-pub(super) struct Candidate {
-    pub(super) kind: FileKind,
+impl<K> Default for Listing<K> {
+    fn default() -> Self {
+        Listing {
+            files: Vec::new(),
+            unreadable: Vec::new(),
+            truncated: false,
+        }
+    }
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) struct Candidate<K = FileKind> {
+    pub(super) kind: K,
     pub(super) relative: String,
     // Project root first, then one identity per folder in the relative path.
     ancestors: Vec<Identity>,
@@ -79,7 +105,7 @@ impl OpenFile {
     }
 }
 
-impl Candidate {
+impl<K: Document> Candidate<K> {
     pub(super) fn size(&self) -> u64 {
         self.stamp.size
     }
@@ -96,7 +122,7 @@ impl Candidate {
         if stamp != self.stamp {
             return Err(CHANGED.into());
         }
-        check_size(stamp.size)?;
+        check_size(self.kind, stamp.size)?;
         let mut bytes = Vec::new();
         let mut limited = (&mut file.file).take(stamp.size + 1);
         let mut block = [0u8; 64 * 1024];
@@ -109,7 +135,7 @@ impl Candidate {
             if count == 0 {
                 break;
             }
-            check_size(bytes.len() as u64 + count as u64)?;
+            check_size(self.kind, bytes.len() as u64 + count as u64)?;
             bytes.extend_from_slice(&block[..count]);
         }
         if bytes.len() as u64 != stamp.size || file.stamp().map_err(message)? != stamp {
@@ -162,7 +188,7 @@ impl Candidate {
             return Err("The prefab sidecar is too large.".into());
         }
         Ok(Self {
-            kind: FileKind::Prefab,
+            kind: self.kind,
             relative: format!("{}.rotmeta", self.relative),
             ancestors: self.ancestors.clone(),
             stamp,
@@ -191,7 +217,7 @@ impl Candidate {
     }
 }
 
-type ReadNames<'a> = dyn FnMut(&Candidate) -> Vec<String> + 'a;
+type ReadNames<'a, K> = dyn FnMut(&Candidate<K>) -> Vec<String> + 'a;
 
 /// A settings file created after the root listing could add a scene
 /// which the listing deliberately ignored.
@@ -204,12 +230,12 @@ pub(super) fn verify_no_settings(project: &ProjectDirectory) -> Result<(), Strin
     }
 }
 
-struct Scan<'a> {
-    read_names: &'a mut ReadNames<'a>,
-    listing: Listing,
+struct Scan<'a, K> {
+    read_names: &'a mut ReadNames<'a, K>,
+    listing: Listing<K>,
     entries: usize,
     halted: bool,
-    kind_of: &'a dyn Fn(&str, bool) -> Option<FileKind>,
+    kind_of: &'a dyn Fn(&str, bool) -> Option<K>,
     cancelled: &'a dyn Fn() -> bool,
 }
 
@@ -225,12 +251,12 @@ fn list(
 /// Read the settings candidate before selecting any other root files.
 /// The caller spends the same byte budget and uses these same bytes for
 /// both the custom scene names and the settings search result.
-pub(super) fn list_project(
+pub(super) fn list_project<K: Document>(
     project: &ProjectDirectory,
-    kind_of: &dyn Fn(&str, bool) -> Option<FileKind>,
+    kind_of: &dyn Fn(&str, bool) -> Option<K>,
     cancelled: &dyn Fn() -> bool,
-    read_names: &mut ReadNames<'_>,
-) -> Listing {
+    read_names: &mut ReadNames<'_, K>,
+) -> Listing<K> {
     let mut scan = Scan {
         read_names,
         listing: Listing::default(),
@@ -266,7 +292,7 @@ pub(super) fn list_project(
     scan.listing
 }
 
-impl Scan<'_> {
+impl<K: Document> Scan<'_, K> {
     fn folder(&mut self, directory: &Directory, prefix: &str, ancestors: &mut Vec<Identity>) {
         let label = if prefix.is_empty() { "." } else { prefix };
         let mut entries = Vec::new();
@@ -319,7 +345,10 @@ impl Scan<'_> {
                 break;
             }
             let name = entry.name.to_string_lossy();
+            let editor_script =
+                K::EDITOR && super::search::same_name(prefix, "Editor") && name.ends_with(".lua");
             if name.starts_with('.')
+                && !editor_script
                 && !(at_root && super::search::same_name(&name, super::search::SETTINGS))
             {
                 continue;
@@ -329,10 +358,12 @@ impl Scan<'_> {
                     && declared
                         .iter()
                         .any(|file: &String| super::search::same_name(file, &name)))
-                .then_some(FileKind::Scene)
+                .then_some(K::SCENE)
             });
-            let assets = at_root && platform::is_assets(&name);
-            if at_root && !assets && kind.is_none() {
+            let project_folder = at_root
+                && (platform::is_assets(&name)
+                    || K::EDITOR && super::search::same_name(&name, "Editor"));
+            if at_root && !project_folder && kind.is_none() {
                 continue;
             }
             let Some(name) = entry.name.to_str() else {
@@ -360,7 +391,7 @@ impl Scan<'_> {
                 continue;
             }
             let result = match entry.class(directory, name) {
-                Ok(EntryKind::Directory) if !at_root || assets => {
+                Ok(EntryKind::Directory) if !at_root || project_folder => {
                     if ancestors.len() > MAX_DEPTH {
                         self.listing.truncated = true;
                     } else if !self.halted {
@@ -369,7 +400,7 @@ impl Scan<'_> {
                     continue;
                 }
                 Ok(EntryKind::Redirected) => Err("The entry redirects to another location.".into()),
-                Ok(EntryKind::File) if !assets => {
+                Ok(EntryKind::File) if !project_folder => {
                     let Some(kind) = kind else { continue };
                     if self.listing.files.len() == MAX_FILES {
                         self.halt();
@@ -377,7 +408,7 @@ impl Scan<'_> {
                     }
                     Self::candidate(directory, &entry, name, &relative, kind, ancestors)
                 }
-                Ok(_) if kind.is_some() || assets => {
+                Ok(_) if kind.is_some() || project_folder => {
                     Err("The entry is not an ordinary file or folder.".into())
                 }
                 Ok(_) => continue,
@@ -385,7 +416,7 @@ impl Scan<'_> {
             };
             match result {
                 Ok(candidate) => {
-                    if candidate.kind == FileKind::ProjectSettings {
+                    if candidate.kind == K::SETTINGS {
                         declared = (self.read_names)(&candidate);
                     }
                     self.listing.files.push(candidate);
@@ -435,13 +466,13 @@ impl Scan<'_> {
         entry: &Entry,
         name: &str,
         relative: &str,
-        kind: FileKind,
+        kind: K,
         ancestors: &[Identity],
-    ) -> Result<Candidate, String> {
+    ) -> Result<Candidate<K>, String> {
         let file = directory.open_file(name).map_err(message)?;
         entry.verify(&file.file).map_err(message)?;
         let stamp = file.stamp().map_err(message)?;
-        check_size(stamp.size)?;
+        check_size(kind, stamp.size)?;
         Ok(Candidate {
             kind,
             relative: relative.into(),
@@ -493,9 +524,9 @@ fn classify(metadata: &Metadata) -> EntryKind {
     }
 }
 
-fn check_size(size: u64) -> Result<(), String> {
-    if size > MAX_FILE_BYTES {
-        Err(format!("larger than {} MiB", MAX_FILE_BYTES >> 20))
+fn check_size(kind: impl Document, size: u64) -> Result<(), String> {
+    if size > kind.byte_limit() {
+        Err(format!("larger than {} MiB", kind.byte_limit() >> 20))
     } else {
         Ok(())
     }

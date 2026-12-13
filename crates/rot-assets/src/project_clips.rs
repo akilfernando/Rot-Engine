@@ -174,6 +174,13 @@ pub fn verify_project_animation_clip_sidecar(id: &str, bytes: &[u8]) -> Result<(
     Ok(())
 }
 
+pub(super) fn verify_timeline_sidecar(id: &str, bytes: &[u8]) -> Result<(), AssetError> {
+    if clip_metadata(&parse_metadata(bytes)?, &TIMELINE)?.id != id {
+        return Err(error("The Timeline sidecar ID has changed."));
+    }
+    Ok(())
+}
+
 fn validate_source_path(source: &str, kind: &Kind) -> Result<(), AssetError> {
     if !source.starts_with("Assets/")
         || !source.ends_with(kind.extension)

@@ -914,6 +914,51 @@ impl AssetStore {
         self.validate_sidecar_interpretations(source, &accepted, sidecar)
     }
 
+    /// Check a held source's identity and all settings before its directory
+    /// changes. Import reconciliation normally accepts changed settings, but
+    /// moving a file must not silently reimport a different interpretation.
+    pub fn verify_move_sidecar(
+        &self,
+        id: &str,
+        source: &str,
+        sidecar: &[u8],
+    ) -> Result<(), AssetError> {
+        if source.ends_with(MATERIAL_EXTENSION) {
+            return verify_project_material_sidecar(id, sidecar);
+        }
+        if source.ends_with(".prefab") {
+            return verify_project_prefab_sidecar(id, sidecar);
+        }
+        if source.ends_with(ANIMATION_CLIP_EXTENSION) {
+            return verify_project_animation_clip_sidecar(id, sidecar);
+        }
+        if source.ends_with(TIMELINE_FILE_EXTENSION) {
+            return clips::verify_timeline_sidecar(id, sidecar);
+        }
+        let accepted = self.registered_interpretations(source);
+        if !accepted.iter().any(|entry| entry.id == id) {
+            return Err(error("The selected asset no longer belongs to this file."));
+        }
+        self.validate_sidecar_interpretations(source, &accepted, sidecar)?;
+        let entries = parse_metadata(sidecar)?;
+        if entries.len() != accepted.len()
+            || entries.iter().any(|entry| {
+                let Some(old) = accepted.iter().find(|item| item.id == entry.id) else {
+                    return true;
+                };
+                old.sound_settings() != entry.sound_settings()
+                    || old.texture_settings() != entry.texture_settings()
+                    || old.import_scale != entry.import_scale
+                    || old.lods != entry.lods
+            })
+        {
+            return Err(error(
+                "The import settings changed. Refresh Assets before moving the file.",
+            ));
+        }
+        Ok(())
+    }
+
     /// Validate an attached import against its accepted settings and stable ID.
     pub fn verify_ready_import_sidecar(&self, id: &str, sidecar: &[u8]) -> Result<(), AssetError> {
         let info = self

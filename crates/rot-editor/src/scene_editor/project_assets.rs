@@ -978,6 +978,14 @@ fn run(
         let folders_replaced = folder_ids != delivered_folders;
         #[cfg(not(windows))]
         let folders_replaced = false;
+        #[cfg(target_os = "linux")]
+        let moved = moved.map(|(id, path, hash)| {
+            let matches = |key: &str, source: &str| key == id && Path::new(source) == path;
+            let authored = materials.iter().any(|item| matches(&item.id, &item.source))
+                || clips.iter().any(|item| matches(&item.id, &item.source))
+                || prefabs.iter().any(|item| matches(&item.id, &item.source));
+            (id, path, hash, authored)
+        });
         if delivered.as_ref().is_none_or(
             |(
                 previous,
@@ -1029,9 +1037,9 @@ fn run(
             #[cfg(target_os = "linux")]
             let mut failures = failures;
             #[cfg(target_os = "linux")]
-            if let Some((id, path, hash)) = moved {
-                // A model is confirmed by its accepted source and hash; a
-                // material or prefab, read by sidecar ID, by its new file.
+            if let Some((id, path, hash, authored)) = moved {
+                // An authored file has to be visible under the selected ID,
+                // even when a file already exists at the expected path.
                 let confirmed = if store.asset_info(&id).is_some() {
                     store.asset_info(&id).is_some_and(|info| {
                         Path::new(&info.source) == path
@@ -1041,7 +1049,7 @@ fn run(
                 } else if let Some(model) = store.model(&id) {
                     Path::new(&model.source) == path && Some(&model.hash) == hash.as_ref()
                 } else {
-                    store.root().join(&path).is_file()
+                    authored
                 };
                 if !confirmed {
                     failures.push(format!(
@@ -1475,106 +1483,7 @@ fn file_action(
             Ok(destination)
         }
         FileAction::Move { id, source, folder } => {
-            let expected = movable_identity(store, &id, &source)?;
-            if !folder.starts_with("Assets") || source.parent() == Some(folder.as_path())
-                || folder.components().any(|part| !matches!(part, std::path::Component::Normal(name) if !name.to_string_lossy().starts_with('.')))
-            {
-                return Err("Choose a different existing folder inside Assets.".into());
-            }
-            let (origin, leaf) = open_source_folder(held_root, &source)?;
-            let destination = folder.join(leaf);
-            let limit = AssetStore::project_source_limit(destination.to_str().unwrap_or_default())
-                .map_err(|error| error.to_string())?;
-            let target = open_folder(held_root, &folder).map_err(|error| {
-                format!("Destination must be an existing folder without symlinks: {error}")
-            })?;
-            store
-                .with_current_catalog(|| {
-                    let failure = rot_assets::AssetError;
-                    let sidecar = format!("{leaf}.rotmeta");
-                    for name in [leaf, sidecar.as_str()] {
-                        match at::statat(&target, name, at::AtFlags::SYMLINK_NOFOLLOW) {
-                            Ok(_) => {
-                                return Err(failure(format!(
-                                    "Destination already contains {name}."
-                                )));
-                            }
-                            Err(Errno::NOENT) => {}
-                            Err(error) => return Err(failure(error.to_string())),
-                        }
-                    }
-                    let input = fs::File::from(
-                        at::openat(
-                            &origin,
-                            leaf,
-                            at::OFlags::RDONLY
-                                | at::OFlags::NOFOLLOW
-                                | at::OFlags::NONBLOCK
-                                | at::OFlags::CLOEXEC,
-                            at::Mode::empty(),
-                        )
-                        .map_err(|error| failure(error.to_string()))?,
-                    );
-                    let source_changed = || {
-                        failure(
-                            "Source changed since it was imported. Reimport and try again.".into(),
-                        )
-                    };
-                    let original = at::fstat(&input).map_err(|error| failure(error.to_string()))?;
-                    if at::FileType::from_raw_mode(original.st_mode) != at::FileType::RegularFile
-                        || original.st_size < 0
-                        || original.st_size as u64 > limit as u64
-                    {
-                        return Err(source_changed());
-                    }
-                    let mut hash = Sha256::new();
-                    let bytes = io::copy(&mut input.take(limit as u64 + 1), &mut hash)
-                        .map_err(|error| failure(error.to_string()))?;
-                    if bytes != original.st_size as u64
-                        || expected
-                            .as_deref()
-                            .is_some_and(|expected| expected != format!("{:x}", hash.finalize()))
-                    {
-                        return Err(source_changed());
-                    }
-                    let identity = |stat: at::Stat| {
-                        (
-                            stat.st_ino,
-                            stat.st_dev,
-                            stat.st_ctime,
-                            stat.st_ctime_nsec,
-                            stat.st_size,
-                        )
-                    };
-                    let stat = |name: &str| {
-                        at::statat(&origin, name, at::AtFlags::SYMLINK_NOFOLLOW)
-                            .map(identity)
-                            .map_err(|_| source_changed())
-                    };
-                    let original_sidecar = stat(&sidecar)?;
-                    let relative = source.to_str().unwrap_or_default();
-                    store.validate_movable_sidecar(relative)?;
-                    // Anything that names this file by its path would break.
-                    let named =
-                        super::component_workspace::component_project_uses::scan::path_references(
-                            root, relative,
-                        )
-                        .map_err(failure)?;
-                    if !named.is_empty() {
-                        return Err(failure(format!(
-                            "Not moved: {} name{} this file by its path. Change {} first.",
-                            named.join(", "),
-                            if named.len() == 1 { "s" } else { "" },
-                            if named.len() == 1 { "it" } else { "them" },
-                        )));
-                    }
-                    if stat(leaf)? != identity(original) || stat(&sidecar)? != original_sidecar {
-                        return Err(source_changed());
-                    }
-                    move_asset_pair(&origin, leaf, &target, leaf, &active).map_err(failure)
-                })
-                .map_err(|error| error.to_string())?;
-            Ok(destination)
+            move_linux::move_to_folder(store, held_root, &id, &source, &folder, active)
         }
         FileAction::Trash(source) => {
             let (folder, leaf) = open_source_folder(held_root, &source)?;
@@ -2354,6 +2263,53 @@ fn move_asset_pair(
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+mod move_linux;
+
+/// A missing asset still owns its old path. A move must not reassign its
+/// identity or merge an unrelated import into the destination.
+#[cfg(target_os = "linux")]
+fn check_move_destination(store: &AssetStore, destination: &str) -> Result<(), String> {
+    let same = |path: &str| {
+        path == destination || (cfg!(windows) && path.to_lowercase() == destination.to_lowercase())
+    };
+    if store.infos().any(|info| same(&info.source))
+        || store.models().any(|model| same(&model.source))
+    {
+        return Err(format!(
+            "{destination} still belongs to another asset. Restore it or choose another folder."
+        ));
+    }
+    Ok(())
+}
+
+/// Models use the digest of the generated GLB, not always the raw file.
+#[cfg(target_os = "linux")]
+fn verify_move_contents(
+    input: impl Read,
+    source: &str,
+    len: u64,
+    expected: Option<&str>,
+    model: bool,
+) -> Result<(), String> {
+    let mut input = input.take(len + 1);
+    let (bytes, actual) = if model {
+        let mut raw = Vec::new();
+        input.read_to_end(&mut raw).map_err(|e| e.to_string())?;
+        let hash = rot_assets::self_contained_model_hash(source, &raw)
+            .map_err(|e| format!("Check {source}. {e}"))?;
+        (raw.len() as u64, hash)
+    } else {
+        let mut hash = Sha256::new();
+        let size = io::copy(&mut input, &mut hash).map_err(|e| e.to_string())?;
+        (size, format!("{:x}", hash.finalize()))
+    };
+    if bytes != len || expected.is_some_and(|hash| actual != hash) {
+        return Err("Source changed since it was imported. Reimport and try again.".into());
+    }
+    Ok(())
+}
+
 /// What a Move checks the source against: the catalog hash of a ready
 /// imported asset or model, or `None` for a material or prefab, which the
 /// project reads by its sidecar ID wherever it is. Scenes stay at the
@@ -3073,6 +3029,13 @@ mod tests {
         );
         fs::remove_file(root.join(&dest_sidecar)).unwrap();
 
+        let gaps = run(destination.parent().unwrap());
+        assert!(
+            gaps.iter().any(|error| error.contains("Assets/Link")),
+            "{gaps:?}"
+        );
+        assert!(root.join(&source).is_file());
+        fs::remove_file(root.join("Assets/Link")).unwrap();
         let errors = run(destination.parent().unwrap());
         assert!(errors.is_empty(), "{errors:?}");
         let moved = worker.take_update().unwrap().unwrap();

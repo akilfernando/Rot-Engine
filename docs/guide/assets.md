@@ -218,13 +218,28 @@ far away.
 
 ## Move an asset to another folder
 
-Right-click an asset and choose **Move to Folder…**, then pick a folder.
-Models, textures, meshes, sounds, scripts, materials and prefabs keep
-their identity, so scenes, prefabs and materials that use them still find
-them. If a script names the file in `require`, an editor script or the
-project settings name it by its path, the move is refused and those files
-are named; change them first. **Edit → Undo** does not reverse a move:
-move it back the same way. Scenes stay at the project root.
+On Linux, right-click an asset in **Assets**, choose **Move to Folder…**
+and pick an existing folder. Check **Destination**, then choose **Move**.
+**Escape** cancels. Move the file back the same way to reverse the change.
+**Edit → Undo** still applies to scene edits. Scenes stay at the project root.
+
+Rot moves the source and its import settings together. References by ID keep
+working, including material variants, prefab instances and different imports
+of the same texture. For example, you can move a lantern prefab into
+`Assets/Lights` and keep all the lanterns in the market.
+
+Some links use a path instead. Save your work first. If Rot names a file,
+update the link before moving. For example, change an editor script’s
+`read_asset("Tools/map.lua")` to use the new path relative to **Assets**.
+A script named only by its filename in an Inspector or gizmo binding can
+still match in the new folder. The check reads saved files and literal
+paths. Check paths assembled by code yourself.
+
+Rot also checks the game icon and model resources. Embed external textures
+and buffers before moving a model. A move stops if it would break an image
+link or fill a missing one with the wrong image. Repair unreadable files or
+redirected folders, then try again. If an old asset still owns an empty
+destination, restore that asset or choose a different folder.
 
 ## Find where an asset is used
 

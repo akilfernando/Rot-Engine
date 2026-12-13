@@ -222,3 +222,233 @@ fn move_to_folder_preserves_rot_yard_script_bindings_and_ignores_comments() {
         fs::read(root.join(destination)).unwrap()
     );
 }
+
+fn triangle(texture: Option<&str>) -> Vec<u8> {
+    use serde_json::json;
+    // Three float3 positions and three float2 UVs, packed little-endian.
+    let mut doc = json!({
+        "asset":{"version":"2.0"}, "scene":0,"scenes":[{"nodes":[0]}],
+        "nodes":[{"mesh":0}], "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1}}]}],
+        "buffers":[{"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/","byteLength":60}],
+        "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":24}],
+        "accessors":[
+            {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+            {"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"}
+        ]
+    });
+    if let Some(uri) = texture {
+        doc["images"] = json!([{"uri":uri}]);
+        doc["textures"] = json!([{"source":0}]);
+        doc["materials"] = json!([{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}]);
+        doc["meshes"][0]["primitives"][0]["material"] = json!(0);
+    }
+    serde_json::to_vec(&doc).unwrap()
+}
+
+#[test]
+fn move_to_folder_protects_model_resources_at_both_ends() {
+    for (path, uri) in [
+        ("Assets/model.gltf", "Title.png"),
+        ("Assets/Archive/model.gltf", "Title.png"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        source_pair(root, "Assets/Title.png", "title", &png());
+        source_pair(root, path, "model", &triangle(Some(uri)));
+        let (worker, snapshot) = start(root);
+        assert_eq!(
+            snapshot.store.asset_info("title").unwrap().status,
+            AssetStatus::Ready
+        );
+        if path == "Assets/model.gltf" {
+            let model = snapshot
+                .store
+                .model("model")
+                .expect("imported model with its external PNG");
+            assert_eq!(model.source, path);
+            refused(root, &worker, &snapshot, "model", path, "Title.png");
+        }
+        refused(root, &worker, &snapshot, "title", "Assets/Title.png", path);
+    }
+}
+
+#[test]
+fn move_to_folder_accepts_self_contained_converted_models_after_reopening() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let gltf = triangle(None);
+    let fbx = include_bytes!("../../../rot-assets/tests/fixtures/fbx/hierarchy.fbx");
+    let entries = [
+        ("crate", "model.gltf", &gltf[..]),
+        ("tree", "tree.fbx", &fbx[..]),
+    ];
+    for (id, leaf, bytes) in entries {
+        source_pair(root, &format!("Assets/{leaf}"), id, bytes);
+    }
+    let (worker, mut snapshot) = start(root);
+    let original = AssetStore::open(root).unwrap();
+    for (id, leaf, _) in entries {
+        let path = format!("Assets/{leaf}");
+        let model = original.model(id).expect("imported converted model");
+        assert_eq!(model.source, path);
+        let errors = run(&worker, &snapshot, move_to(id, &path));
+        assert!(errors.is_empty(), "{errors:?}");
+        snapshot = next(&worker);
+    }
+    drop(worker);
+    let reopened = AssetStore::open(root).unwrap();
+    for (id, leaf, bytes) in entries {
+        let moved = reopened.model(id).unwrap();
+        assert_eq!(moved.source, format!("{ARCHIVE}/{leaf}"));
+        assert_eq!(moved.hash, original.model(id).unwrap().hash);
+        assert_eq!(fs::read(root.join(&moved.source)).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn move_to_folder_keeps_all_interpretations_and_blocks_modified_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let source = "Assets/Prop.obj";
+    put(root, source, OBJ);
+    let settings = br#"{"imports":[{"id":"flat","mesh_normal_policy":"flat"},{"id":"smooth","mesh_normal_policy":"authored_when_complete"}]}"#;
+    put(root, "Assets/Prop.obj.rotmeta", settings);
+    let (worker, snapshot) = start(root);
+    let store = &snapshot.store;
+    store.verify_move_sidecar("flat", source, settings).unwrap();
+    for changed in [br#"{"id":"flat","mesh_normal_policy":"flat"}"#.as_slice(),
+        br#"{"imports":[{"id":"flat","mesh_normal_policy":"flat"},{"id":"smooth","mesh_normal_policy":"flat"}]}"#] {
+        assert!(store.verify_move_sidecar("flat",source,changed).is_err());
+    }
+    let errors = run(&worker, &snapshot, move_to("flat", source));
+    assert!(errors.is_empty(), "{errors:?}");
+    let moved = next(&worker);
+    drop(worker);
+    let reopened = AssetStore::open(root).unwrap();
+    for id in ["flat", "smooth"] {
+        for current in [&moved.store, &reopened] {
+            let original = store.asset_info(id).unwrap();
+            let info = current.asset_info(id).unwrap();
+            assert_eq!(info.source, "Assets/Archive/Prop.obj");
+            assert_eq!(info.status, AssetStatus::Ready);
+            assert_eq!(info.mesh_normal_policy, original.mesh_normal_policy);
+            assert_eq!(info.hash, original.hash);
+        }
+    }
+    assert_eq!(
+        fs::read(root.join("Assets/Archive/Prop.obj.rotmeta")).unwrap(),
+        settings
+    );
+}
+
+#[test]
+fn move_to_folder_checks_authored_sidecar_ids_including_clips_and_timelines() {
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    for (base, leaf) in [
+        ("rot-platformer/Assets", "Coin.prefab"),
+        (
+            "content/material-instances/Assets/Materials",
+            "Painted Metal.material.json",
+        ),
+        ("content/animation-clips/Assets", "Bob.anim.json"),
+        ("content/timeline-files/Assets", "Gate.timeline.json"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let source = format!("Assets/{leaf}");
+        let bytes = fs::read(examples.join(base).join(leaf)).unwrap();
+        source_pair(root, &source, "live", &bytes);
+        let (worker, snapshot) = start(root);
+        assert!(snapshot
+            .store
+            .verify_move_sidecar("live", &source, br#"{"id":"swapped"}"#)
+            .is_err());
+        // The selection can predate a replacement. Never adopt that new ID.
+        refused(root, &worker, &snapshot, "previous", &source, "ID");
+        let errors = run(&worker, &snapshot, move_to("live", &source));
+        assert!(errors.is_empty(), "{leaf}: {errors:?}");
+        let latest = next(&worker);
+        drop(worker);
+        let destination = format!("{ARCHIVE}/{leaf}");
+        assert!(
+            latest
+                .prefabs
+                .iter()
+                .any(|item| item.id == "live" && item.source == destination)
+                || latest
+                    .materials
+                    .iter()
+                    .any(|item| item.id == "live" && item.source == destination)
+                || latest
+                    .clips
+                    .iter()
+                    .any(|item| item.id == "live" && item.source == destination)
+        );
+        let reopened = AssetStore::open(root).unwrap();
+        reopened
+            .verify_move_sidecar(
+                "live",
+                &destination,
+                &fs::read(root.join(format!("{destination}.rotmeta"))).unwrap(),
+            )
+            .unwrap();
+        assert_eq!(fs::read(root.join(destination)).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn move_to_folder_checks_a_large_model_alongside_an_ordinary_move() {
+    // A valid model may exceed the text-document limit even though its
+    // geometry uses only a small part of the BIN chunk.
+    let mut doc: serde_json::Value = serde_json::from_slice(&triangle(None)).unwrap();
+    let length = 33_usize * 1024 * 1024;
+    doc["buffers"][0] = serde_json::json!({"byteLength":length});
+    let mut json = serde_json::to_vec(&doc).unwrap();
+    json.resize(json.len().next_multiple_of(4), b' ');
+    let total = 28 + json.len() + length;
+    let mut bytes = b"glTF".to_vec();
+    bytes.extend(2_u32.to_le_bytes());
+    bytes.extend((total as u32).to_le_bytes());
+    bytes.extend((json.len() as u32).to_le_bytes());
+    bytes.extend(b"JSON");
+    bytes.extend(json);
+    bytes.extend((length as u32).to_le_bytes());
+    bytes.extend(b"BIN\0");
+    bytes.extend(
+        [
+            0.0_f32, 0., 0., 1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 1.,
+        ]
+        .into_iter()
+        .flat_map(f32::to_le_bytes),
+    );
+    bytes.resize(total, 0);
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    source_pair(root, "Assets/large.glb", "large", &bytes);
+    drop(bytes);
+    source_pair(root, "Assets/Prop.obj", "prop", OBJ);
+    let (worker, before) = start(root);
+    let hash = &before.store.model("large").unwrap().hash;
+    let errors = run(&worker, &before, move_to("prop", "Assets/Prop.obj"));
+    assert!(errors.is_empty(), "{errors:?}");
+    let after = next(&worker);
+    assert_eq!(
+        after.store.asset_info("prop").unwrap().source,
+        "Assets/Archive/Prop.obj"
+    );
+    assert_eq!(after.store.model("large").unwrap().hash, *hash);
+}
+
+#[test]
+fn move_to_folder_checks_the_candidate_model_generation() {
+    let source = "Assets/model.gltf";
+    let bytes = triangle(None);
+    let hash = rot_assets::self_contained_model_hash(source, &bytes).unwrap();
+    verify_move_contents(&bytes[..], source, bytes.len() as u64, Some(&hash), true).unwrap();
+    let mut changed: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    changed["nodes"][0]["name"] = serde_json::json!("Changed after import");
+    let edited = serde_json::to_vec(&changed).unwrap();
+    let error = verify_move_contents(&edited[..], source, edited.len() as u64, Some(&hash), true)
+        .unwrap_err();
+    assert!(error.contains("Reimport"), "{error}");
+}
