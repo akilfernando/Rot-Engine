@@ -59,6 +59,10 @@ Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The
 
 ### First desktop release
 
+| Package | Outcome | Lane | Status |
+| --- | --- | --- | --- |
+| [P5A-RECOVERY-INPUT](briefs/P5A-RECOVERY-INPUT.md) | Preserve draft Inspector numbers after the window loses focus | Repair | open |
+
 The user asked to prepare Rot for public launch. Test the editor and the moved game separately. Keep hardware and creator acceptance open until tried.
 
 [Start a private Linux or Windows trial](guide/getting-started.md). Use a fresh profile and copy the sample before editing.
