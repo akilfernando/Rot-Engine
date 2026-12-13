@@ -63,6 +63,7 @@ The user asked to prepare Rot for public launch. Test the editor and the moved g
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
+| [P5A-WIN-EDITOR](briefs/P5A-WIN-EDITOR.md) | Extract the Windows editor and build a game | Build | open |
 
 ### Desktop usability
 
