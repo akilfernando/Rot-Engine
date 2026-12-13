@@ -16,7 +16,7 @@ Updated 2026-12-13.
 
 ## Now
 
-Phase 5B. [Active packages](BACKLOG.md#next). The [private Linux kit](../packaging/EDITOR-BINARY-README.txt) runs without Rust.
+Phase 5B. [Active packages](BACKLOG.md#next). [Private Linux and Windows kits](guide/getting-started.md) run without Rust.
 
 ## What a creator can do today
 

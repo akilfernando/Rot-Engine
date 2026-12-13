@@ -1,0 +1,68 @@
+name: Windows editor ZIP
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/windows-editor.yml
+      - scripts/package_editor.py
+      - scripts/editor_windows.py
+      - scripts/package_app.py
+      - scripts/windows_editor_smoke.py
+      - scripts/tests/test_package_editor*.py
+      - scripts/tests/test_windows_editor_smoke.py
+      - packaging/EDITOR-WINDOWS-README.txt
+      - packaging/windows-license-sources.json
+      - examples/content/button-counter/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-editor-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-editor:
+    name: Package and run the Windows editor
+    runs-on: windows-latest
+    timeout-minutes: 105
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      TARGET: x86_64-pc-windows-msvc
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Locate the compiler, PE inspector and private graphics fixture
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup default 1.99.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tool = Join-Path $env:ProgramFiles 'LLVM\bin\llvm-readobj.exe'
+          if (!(Test-Path $tool)) { $tool = (Get-Command llvm-readobj.exe -ErrorAction Stop).Source }
+          $chrome = Join-Path $env:ProgramFiles 'Google\Chrome\Application'
+          $icd = Get-ChildItem $chrome -Filter 'vk_swiftshader_icd.json' -Recurse | Select-Object -First 1
+          if (!$icd) { throw "Missing Chrome SwiftShader manifest" }
+          $loader = Join-Path $icd.DirectoryName 'vulkan-1.dll'
+          if (!(Test-Path $loader)) { throw "Missing Chrome Vulkan loader" }
+          "ROT_READOBJ=$tool" >> $env:GITHUB_ENV
+          "ROT_LOADER=$loader" >> $env:GITHUB_ENV
+          "ROT_ICD=$($icd.FullName)" >> $env:GITHUB_ENV
+          "CARGO_TARGET_DIR=$env:RUNNER_TEMP\cargo-rot" >> $env:GITHUB_ENV
+          "ROT_ZIP=$env:RUNNER_TEMP\rot-engine-windows-x64.zip" >> $env:GITHUB_ENV
+      - name: Build and verify the three matching release programs
+        shell: pwsh
+        run: |
+          python scripts/package_editor.py --target $env:TARGET --output $env:ROT_ZIP --source-revision $env:GITHUB_SHA --llvm-readobj $env:ROT_READOBJ
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash -Algorithm SHA256 $env:ROT_ZIP
+      - name: Open the unpacked editor, find the project and replay the relocated game
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          python scripts/windows_editor_smoke.py $env:ROT_ZIP --target $env:TARGET --source-revision $env:GITHUB_SHA --loader $env:ROT_LOADER --icd $env:ROT_ICD
