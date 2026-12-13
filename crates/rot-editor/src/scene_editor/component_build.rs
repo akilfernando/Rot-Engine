@@ -1191,15 +1191,13 @@ impl BuildUi {
                                 if !saved {
                                     ui.label(Text::ComponentSaveBeforeBuild.plain());
                                 }
-                                if self.requested.review.is_some() {
-                                    if let Some(file) = session.path() {
-                                        let file = file.strip_prefix(project_root).unwrap_or(file);
-                                        ui.label(format!(
-                                            "{}  {}",
-                                            Text::StartupScene.plain(),
-                                            file.display()
-                                        ));
-                                    }
+                                if let Some(file) = session.path() {
+                                    let file = file.strip_prefix(project_root).unwrap_or(file);
+                                    ui.label(format!(
+                                        "{}  {}",
+                                        Text::StartupScene.plain(),
+                                        file.display()
+                                    ));
                                 }
                                 saved
                             }
@@ -1640,6 +1638,61 @@ mod tests {
         }
         #[cfg(windows)]
         let _ = (path, mode);
+    }
+
+    fn assert_startup_scene_label(
+        build: &mut BuildUi,
+        session: &ComponentSession,
+        assets: Option<&AssetStore>,
+        file: &str,
+    ) {
+        let ctx = egui::Context::default();
+        editor_theme::configure(&ctx);
+        ctx.enable_accesskit();
+        let mut frame = || {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                build.show(ui.ctx(), session, assets, false, false);
+            });
+            output.textures_delta.clear();
+            output.platform_output.accesskit_update.unwrap()
+        };
+        frame();
+        let tree = frame();
+        let expected = format!("{}  {file}", Text::StartupScene.plain());
+        let labels: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.role() == egui::Role::Label)
+            .filter_map(|(_, node)| node.value())
+            .collect();
+        assert!(
+            labels.contains(&expected.as_str()),
+            "Build dialog should show {expected}, found {labels:?}"
+        );
+    }
+
+    #[test]
+    fn manual_build_names_and_captures_the_open_scene_as_fallback() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let active_file = root.join("second.scene.json");
+        for (path, id) in [
+            (root.join("scene.json"), "first"),
+            (active_file.clone(), "second"),
+        ] {
+            ComponentScene::from_legacy(&Session::new(Scene::empty(id)).unwrap())
+                .unwrap()
+                .save_new(path)
+                .unwrap();
+        }
+        let active = ComponentSession::open(&active_file).unwrap();
+        let observed = super::super::project_startup::Observation::read(&root);
+        let mut build = BuildUi::default();
+        build.open(&active_file, &active.scene().id, observed);
+
+        assert_startup_scene_label(&mut build, &active, None, "second.scene.json");
+        let request = build.capture_project_request(&active, None).unwrap();
+        assert_eq!(request.scene.scene().id, "second");
     }
 
     #[test]
@@ -2612,6 +2665,7 @@ f 1 2 3
             build.poll();
             std::thread::yield_now();
         }
+        assert_startup_scene_label(&mut build, &active, Some(&assets), "title.scene.json");
         let request = build
             .capture_project_request(&active, Some(&assets))
             .unwrap();
