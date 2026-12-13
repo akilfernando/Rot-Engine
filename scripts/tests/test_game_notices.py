@@ -55,7 +55,9 @@ class GameNoticesTests(unittest.TestCase):
         data = b"Copyright Example\r\nA complete notice.\r\n"
         item = {"source": "https://example.invalid/source", "path": "licenses/example.txt",
                 "packages": [{"name": "controls", "version": "1.2.3"}],
-                "sha256": hashlib.sha256(data).hexdigest()}
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "notes": "Published sources omitted the readable license.",
+                "note": "The repository license provides the original text."}
         package_app.put(self.root, "packaging/license-sources.json",
                         json.dumps({"texts": [item]}).encode())
         package_app.put(self.root, "packaging/" + item["path"], data)
@@ -63,6 +65,9 @@ class GameNoticesTests(unittest.TestCase):
         rendered = game_notices.render([self.package], supplements)
         self.assertIn(data, rendered)
         self.assertIn(item["sha256"].encode(), rendered)
+        for key in ("notes", "note"):
+            with self.subTest(qualification=key):
+                self.assertIn(item[key].encode(), rendered)
         self.assertNotIn(str(self.root).encode(), rendered)
         for key, change in (("name", "other"), ("version", "1.2.4")):
             with self.assertRaisesRegex(ValueError, "readable"):

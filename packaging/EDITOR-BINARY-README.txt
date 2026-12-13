@@ -49,14 +49,16 @@ License files
 Rot Engine source and the sample are available under MIT or Apache-2.0,
 at your option. LICENSE-MIT, LICENSE-APACHE, THIRD_PARTY_NOTICES.txt and
 SUPPLEMENTAL_NOTICES.txt carry the license and notice texts.
-LICENSE-SOURCES.json records supplemental provenance. The third-party
-notice file covers the whole locked workspace. manifest.json lists the
-selected Linux build dependencies, each executable's ELF requirements and
-hashes of the payload files.
+THIRD_PARTY_NOTICES.txt covers the locked workspace. For the dependencies
+selected in this Linux kit and components outside Cargo, see
+SUPPLEMENTAL_NOTICES.txt and its source index, LICENSE-SOURCES.json.
+manifest.json lists the selected dependencies, each executable's ELF
+requirements and hashes of the payload files.
 
 Keep LICENSE-MIT, LICENSE-APACHE and THIRD_PARTY_NOTICES.txt in games
-you share. Build writes these files even when the editor is offline. Add
-the credits and license texts for your own game content separately.
+you share. Build writes these files even when the editor is offline. The
+game's own notice file covers the player on Linux and Windows. Add the
+credits and license texts for your game content separately.
 
 Build this archive from source
 

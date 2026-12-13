@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "notes": "egui-family source uses exact upstream 0.37.0 release tag (peeled commit841a328); published crate VCS commit7c0b404 was unavailable upstream at access. eframe uses its available published VCS commit. Other groups use published crate .cargo_vcs_info.json commit. Readable source texts supplement Cargo source files; source provenance is retained here. Lua 5.5.1 supplemental text preserves the complete unmodified copyright/permission comment from its exact lua-src VCS lua.h; the wrapper LICENSE retains an older Lua copyright period. Header bytes were compared with the installed pinned crate.",
+  "notes": "egui-family source uses exact upstream 0.37.0 release tag (peeled commit 841a328); published crate VCS commit 7c0b404 was unavailable upstream at access. eframe uses its available published VCS commit. Other groups use published crate .cargo_vcs_info.json commit. Readable source texts supplement Cargo source files; source provenance is retained here. Lua 5.5.1 supplemental text preserves the complete unmodified copyright/permission comment from its exact lua-src VCS lua.h; the wrapper LICENSE retains an older Lua copyright period. Header bytes were compared with the installed pinned crate.",
   "texts": [
     {
       "path": "licenses/egui-LICENSE-MIT.txt",
@@ -296,7 +296,7 @@
     },
     {
       "path": "licenses/khronos-tone-mapping-NOTICE.txt",
-      "sha256": "a2ecc4f5e55536346e712d07f14ee8a0a0dd38c63fa146979105aef191f2d81f",
+      "sha256": "43ee110e7894fa65803cb5241a000e9b78989ccb29f0ccffdc04409a55ae4a67",
       "source": "https://raw.githubusercontent.com/KhronosGroup/ToneMapping/180b1a7bddec33f73fe41712a2963cc3ad8e5547/.reuse/dep5",
       "accessed": "2026-11-06",
       "packages": [],
@@ -313,7 +313,7 @@
           "version": "0.31.1"
         }
       ],
-      "notes": "Published crate omits readable license files. Its .cargo_vcs_info.json records commit3383f51cbbe9af70565427e7a66c605e1557c1fc, path crates/parry3d-f64 and dirty=true. That upstream crate inherits workspace version0.31.1 and Apache-2.0. Exact root LICENSE bytes match Git blob97f4383a35a48ddd50566a879e836491d2fe9b75. The complete commit tree has no NOTICE file. No clean publication tree is inferred."
+      "notes": "Published crate omits readable license files. Its .cargo_vcs_info.json records commit 3383f51cbbe9af70565427e7a66c605e1557c1fc, path crates/parry3d-f64 and dirty=true. That upstream crate inherits workspace version 0.31.1 and Apache-2.0. Exact root LICENSE bytes match Git blob 97f4383a35a48ddd50566a879e836491d2fe9b75. The complete commit tree has no NOTICE file. No clean publication tree is inferred."
     },
     {
       "path": "licenses/rstar-LICENSE-APACHE.txt",
@@ -326,7 +326,7 @@
           "version": "0.13.1"
         }
       ],
-      "notes": "Published crate omits readable license files. Its .cargo_vcs_info.json records commit72ca121d1c0f835e1a3bb975d45fd1b115da1b95 and path rstar. The upstream crate manifest matches version0.13.1 and MIT OR Apache-2.0. Exact root LICENSE-APACHE bytes match Git blob16fe87b06e802f094b3fbb0894b137bca2b16ef1. The complete commit tree has no NOTICE file."
+      "notes": "Published crate omits readable license files. Its .cargo_vcs_info.json records commit 72ca121d1c0f835e1a3bb975d45fd1b115da1b95 and path rstar. The upstream crate manifest matches version 0.13.1 and MIT OR Apache-2.0. Exact root LICENSE-APACHE bytes match Git blob 16fe87b06e802f094b3fbb0894b137bca2b16ef1. The complete commit tree has no NOTICE file."
     },
     {
       "path": "licenses/rstar-LICENSE-MIT.txt",
@@ -339,7 +339,7 @@
           "version": "0.13.1"
         }
       ],
-      "notes": "Published crate omits readable license files. Its .cargo_vcs_info.json records commit72ca121d1c0f835e1a3bb975d45fd1b115da1b95 and path rstar. The upstream crate manifest matches version0.13.1 and MIT OR Apache-2.0. Exact root LICENSE-MIT bytes match Git blobc2ddafbb7dbb8d8d667ef6acb0c38cda8f03fbd4. The complete commit tree has no NOTICE file."
+      "notes": "Published crate omits readable license files. Its .cargo_vcs_info.json records commit 72ca121d1c0f835e1a3bb975d45fd1b115da1b95 and path rstar. The upstream crate manifest matches version 0.13.1 and MIT OR Apache-2.0. Exact root LICENSE-MIT bytes match Git blob c2ddafbb7dbb8d8d667ef6acb0c38cda8f03fbd4. The complete commit tree has no NOTICE file."
     },
     {
       "path": "licenses/kira-LICENSE-MIT.txt",
