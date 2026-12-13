@@ -551,3 +551,60 @@ fn move_to_folder_rolls_back_only_its_own_settings_when_publication_fails() {
         }
     }
 }
+
+#[test]
+fn move_to_folder_retains_the_prefab_id_after_its_moved_settings_are_replaced() {
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let bytes = fs::read(examples.join("content/nested-prefabs/Assets/Lantern.prefab")).unwrap();
+    for occupied_origin in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let leaf = "Lantern.prefab";
+        let source = "Assets/Lantern.prefab";
+        let sidecar = "Lantern.prefab.rotmeta";
+        source_pair(root, source, "market-lantern", &bytes);
+        fs::create_dir_all(root.join(ARCHIVE)).unwrap();
+        let held_root = fs::File::open(root).unwrap();
+        let from = open_folder(&held_root, Path::new("Assets")).unwrap();
+        let target = open_folder(&held_root, Path::new(ARCHIVE)).unwrap();
+        let original = root.join("Assets").join(sidecar);
+        let moved = root.join(ARCHIVE).join(sidecar);
+        let old_content = fs::read(&original).unwrap();
+        let (_, input) = read_source_input(&from, leaf, bytes.len()).unwrap();
+        let (_, meta) = read_source_input(&from, sidecar, old_content.len()).unwrap();
+        let outcome = move_linux::move_asset_pair(
+            &from,
+            leaf,
+            &target,
+            leaf,
+            Some((&input, &meta, &old_content)),
+            || {
+                if moved.exists() {
+                    fs::rename(&moved, root.join("saved.rotmeta")).unwrap();
+                    fs::write(&moved, b"other writer").unwrap();
+                    if occupied_origin {
+                        fs::write(&original, b"other change").unwrap();
+                    }
+                }
+                true
+            },
+        );
+        assert!(outcome.is_err());
+        assert!(!root.join(ARCHIVE).join(leaf).exists());
+        assert_eq!(fs::read(root.join(source)).unwrap(), bytes);
+        assert_eq!(fs::read(&moved).unwrap(), b"other writer");
+        if occupied_origin {
+            assert_eq!(fs::read(&original).unwrap(), b"other change");
+            continue;
+        }
+        // Normal refresh assigns IDs to unknown files. Reopen twice and
+        // check the real reader cannot mint another ID for this prefab.
+        for _ in 0..2 {
+            let store = AssetStore::open(root).unwrap();
+            let (prefabs, issues) = store.read_project_prefabs();
+            assert!(issues.is_empty(), "{issues:?}");
+            assert_eq!(prefabs[0].id, "market-lantern");
+            assert_eq!(fs::read(&original).unwrap(), old_content);
+        }
+    }
+}

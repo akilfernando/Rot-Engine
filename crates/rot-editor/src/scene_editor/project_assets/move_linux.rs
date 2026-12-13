@@ -94,10 +94,10 @@ pub(super) fn move_to_folder(
                     leaf,
                     &target,
                     leaf,
-                    Some((&original, &original_meta)),
+                    Some((&original, &original_meta, &settings)),
                     &active,
                 )
-                .map_err(fail)
+                .map_err(|error| fail(format!("Move from {relative} to {to} failed. {error}")))
             })
             .map_err(|e| e.to_string())
     })?;
@@ -135,7 +135,7 @@ pub(super) fn move_asset_pair(
     old: &str,
     target: &OwnedFd,
     new: &str,
-    expected: Option<(&at::Stat, &at::Stat)>,
+    expected: Option<(&at::Stat, &at::Stat, &[u8])>,
     active: impl Fn() -> bool,
 ) -> Result<(), String> {
     let old_meta = format!("{old}.rotmeta");
@@ -146,7 +146,7 @@ pub(super) fn move_asset_pair(
     // A live descriptor prevents the inode from being reused during recovery.
     let (_source, original) = held_entry(origin, old)?;
     let (_settings, meta) = held_entry(origin, &old_meta)?;
-    if expected.is_some_and(|(file, sidecar)| {
+    if expected.is_some_and(|(file, sidecar, _)| {
         !same_source_input(file, &original) || !same_source_input(sidecar, &meta)
     }) {
         return Err("The source or its import settings changed. Try moving it again.".into());
@@ -183,22 +183,53 @@ pub(super) fn move_asset_pair(
         at::renameat_with(origin, old, target, new, no_replace).map_err(|e| e.to_string())
     };
     if let Err(error) = publish {
-        if !same_settings() {
-            return Err(format!("{error} The destination file {new_meta} changed. Check it and the original {old_meta} before retrying."));
-        }
-        at::renameat_with(
-            target,
-            new_meta.as_str(),
-            origin,
-            old_meta.as_str(),
-            no_replace,
-        )
-        .map_err(|e| {
-            format!(
-                "Asset move failed ({error}). Could not restore {old_meta} from {new_meta} ({e})."
+        let rollback = if same_settings() {
+            at::renameat_with(
+                target,
+                new_meta.as_str(),
+                origin,
+                old_meta.as_str(),
+                no_replace,
             )
-        })?;
+            .map_err(|why| why.to_string())
+        } else {
+            Err(format!("The destination file {new_meta} changed."))
+        };
+        if let Err(why) = rollback {
+            // If the destination no longer holds our sidecar, a normal
+            // refresh would generate a new ID for the stranded prefab.
+            // Restore verified bytes only beside the same unchanged source.
+            if let Some((_, _, bytes)) = expected {
+                if !same_settings()
+                    && restore_verified(origin, old, &original, &old_meta, bytes).is_ok()
+                {
+                    return Err(format!("{error} {why} Restored {old_meta} beside the original source. Check {new_meta} before trying again."));
+                }
+            }
+            return Err(format!("{error} Could not restore {old_meta} from {new_meta}. {why} Check both folders before retrying."));
+        }
         return Err(error);
     }
+    Ok(())
+}
+
+fn restore_verified(
+    origin: &OwnedFd,
+    leaf: &str,
+    source: &at::Stat,
+    sidecar: &str,
+    bytes: &[u8],
+) -> io::Result<()> {
+    let directory = PathBuf::from(format!("/proc/self/fd/{}", origin.as_raw_fd()));
+    let mut staged = tempfile::NamedTempFile::new_in(&directory)?;
+    staged.write_all(bytes)?;
+    staged.as_file().sync_all()?;
+    let current = at::statat(origin, leaf, at::AtFlags::SYMLINK_NOFOLLOW)?;
+    if !same_source_input(source, &current) {
+        return Err(io::Error::other("The original source changed."));
+    }
+    staged
+        .persist_noclobber(directory.join(sidecar))
+        .map_err(|e| e.error)?;
     Ok(())
 }
