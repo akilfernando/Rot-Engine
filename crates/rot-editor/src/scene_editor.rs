@@ -398,10 +398,9 @@ impl SceneEditor {
     fn close_in_progress(&self) -> bool {
         self.close_ready_to_exit
             || self.component_recovery_close.is_some()
-            || self
-                .component
-                .as_ref()
-                .is_some_and(|component| component.ai_transition_pending())
+            || self.component.as_ref().is_some_and(|component| {
+                component.waiting_to_close() || component.ai_transition_pending()
+            })
     }
 
     /// Applies changed theme or UI scale preferences; the next frame paints it everywhere.
@@ -959,10 +958,6 @@ impl eframe::App for Host {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         if let Some(component) = &mut self.editor.component {
             component.input_raw_focus(ctx, raw);
-            #[cfg(any(unix, windows))]
-            if raw.viewport().close_requested() && !component.surface_edit_pending() {
-                self.disconnect_adapter();
-            }
         }
         self.input.observe(raw, ctx);
     }
@@ -1005,6 +1000,7 @@ impl eframe::App for Host {
             component.set_frame_cpu_seconds(cpu_usage);
             component.begin_profile_frame(frame_id, cpu_usage);
             let document = component.show(ui, &self.editor.ai_status, self.input.close_handled);
+            component.advance_native_close_after_input(ui.ctx());
             #[cfg(any(unix, windows))]
             self.editor.ai_status.toast_ui(ui.ctx());
             let close = component.take_recovery_close();

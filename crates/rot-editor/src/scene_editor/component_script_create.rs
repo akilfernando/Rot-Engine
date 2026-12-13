@@ -517,10 +517,13 @@ impl ComponentWorkspace {
                         Ok(())
                     })
                     .err();
-                if self.asset_import_error.is_some() && self.close_pending {
-                    self.close_pending = false;
-                    self.close_prompt_focused = false;
-                    self.close_to_hub = false;
+                if self.asset_import_error.is_some() {
+                    self.native_close = None;
+                    if self.close_pending {
+                        self.close_pending = false;
+                        self.close_prompt_focused = false;
+                        self.close_to_hub = false;
+                    }
                 }
             }
             CreateCaller::Approved { token, commit } => {

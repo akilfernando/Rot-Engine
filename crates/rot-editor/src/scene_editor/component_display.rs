@@ -1337,9 +1337,6 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn defer_display_close(&mut self, ctx: &egui::Context) -> bool {
-        if !ctx.input(|input| input.viewport().close_requested()) {
-            return false;
-        }
         let Some(draft) = &mut self.display_draft else {
             return false;
         };

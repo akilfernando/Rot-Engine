@@ -1,8 +1,10 @@
 //! Editor commands that need more than a line in `command()`: Copy, Cut,
 //! Paste, Select All, Exit, return to the project hub and the viewport views.
 use super::ComponentWorkspace;
+use super::NativeClose;
 use crate::strings::Text;
 use crate::workspace::Action;
+use eframe::egui;
 use rot_render::ViewPreset;
 use rot_scene::component_scene::ObjectClip;
 
@@ -218,9 +220,93 @@ impl ComponentWorkspace {
         self.rebuild_draft();
     }
 
+    pub(in crate::scene_editor) fn queue_native_close(&mut self) -> bool {
+        if self.native_close.is_some()
+            || self.close_pending
+            || self.close_approved
+            || self.hub_requested
+            || self.prefab_stage_exit_pending()
+        {
+            return false;
+        }
+        self.native_close = Some(NativeClose::Ready);
+        true
+    }
+
+    pub(in crate::scene_editor) fn waiting_to_close(&self) -> bool {
+        self.native_close.is_some() || self.close_pending || self.close_approved
+    }
+
+    pub(in crate::scene_editor) fn defer_native_close_for_input(&mut self) {
+        if self.native_close.is_some() {
+            self.native_close = Some(NativeClose::AfterInput);
+        }
+    }
+
+    pub(in crate::scene_editor) fn advance_native_close_after_input(
+        &mut self,
+        ctx: &egui::Context,
+    ) {
+        if self.native_close == Some(NativeClose::AfterInput) {
+            self.native_close = Some(NativeClose::Ready);
+            ctx.request_repaint();
+        }
+    }
+
+    pub(super) fn native_close_waits_for_publication(&self) -> bool {
+        #[cfg(any(target_os = "linux", windows))]
+        return self.build.is_open()
+            || self.build_after_save.is_some()
+            || (self.asset_import.is_some() || self.asset_publish_pending())
+                && !self.manual_script_create_publishing();
+        #[cfg(not(any(target_os = "linux", windows)))]
+        false
+    }
+
+    pub(in crate::scene_editor) fn resolve_native_close_without_ui(&mut self) {
+        if self.native_close == Some(NativeClose::Ready)
+            && !self.native_close_waits_for_publication()
+            && !self.authored_edit_pending()
+            && self.hierarchy_rename.is_none()
+            && !self.inspector_changed()
+            && self.visual_script.is_none()
+            && !self.music_composer.is_open()
+            && self.prefab_stage.is_none()
+            && self.new_scene.is_none()
+        {
+            self.request_exit(false);
+        }
+    }
+
+    pub(super) fn resolve_native_close_in_ui(&mut self, ctx: &egui::Context) {
+        self.native_close = None;
+        if self.defer_music_composer_close(ctx)
+            || self.defer_visual_script_close(ctx)
+            || self.defer_material_close(ctx)
+            || self.defer_display_close(ctx)
+            || self.defer_game_hud_close(ctx)
+            || self.defer_camera_close(ctx)
+            || self.defer_script_property_close(ctx)
+        {
+            return;
+        }
+        if self.input_actions.pending() {
+            self.error = Some(Text::InputActionsCloseDraft.plain().into());
+        } else if self.hierarchy_rename.is_some() {
+            self.error = Some(Text::SceneEditorApplyOrCancelThe.plain().into());
+        } else if self.new_scene.is_some() {
+            self.error = Some(Text::NewSceneFinishBeforeClose.plain().into());
+        } else if self.surface_edit_pending() || self.inspector_changed() {
+            self.error = Some(Text::FinishPendingEditBeforeClose.plain().into());
+        } else {
+            self.request_exit(false);
+        }
+    }
+
     /// Exit the editor, or return to the project hub, after asking about
     /// unsaved changes. The window's own close button takes the same path.
     pub(in crate::scene_editor) fn request_exit(&mut self, to_hub: bool) {
+        self.native_close = None;
         self.asset_browser.cancel_file_operations();
         if self.prefab_stage.is_some() {
             self.request_prefab_stage_exit(Some(to_hub));

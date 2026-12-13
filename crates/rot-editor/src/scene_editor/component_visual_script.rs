@@ -434,9 +434,6 @@ impl ComponentWorkspace {
 
     /// Closing the window with unsaved changes asks first.
     pub(super) fn defer_visual_script_close(&mut self, ctx: &egui::Context) -> bool {
-        if !ctx.input(|input| input.viewport().close_requested()) {
-            return false;
-        }
         let Some(editor) = &mut self.visual_script else {
             return false;
         };

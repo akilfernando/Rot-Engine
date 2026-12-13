@@ -79,6 +79,10 @@ fn hold_receipt(editor: &mut ComponentWorkspace) -> (mpsc::Sender<Receipt>, Rece
     editor
         .queue_manual_script_create(catalog, target, NAME.into())
         .unwrap();
+    hold_worker_reply(editor)
+}
+
+fn hold_worker_reply(editor: &mut ComponentWorkspace) -> (mpsc::Sender<Receipt>, Receipt) {
     let (send, recv) = mpsc::channel();
     #[cfg(windows)]
     let worker_reply = std::mem::replace(&mut editor.script_create.as_mut().unwrap().reply, recv);
@@ -304,7 +308,220 @@ fn manual_script_starter_checks_unsaved_scene_when_native_close_and_receipt_coin
     assert!(!host.editor.publication_draining());
     assert!(host.editor.component_recovery_close.is_none());
     assert!(!host.editor.close_ready_to_exit);
+    let duplicate = native_close(&mut host, &ctx);
+    assert!(duplicate.contains(&egui::ViewportCommand::CancelClose));
     let component = host.editor.component.as_ref().unwrap();
     assert!(component.close_pending);
     assert!(component.session.is_dirty());
+}
+
+#[test]
+fn native_close_protects_a_scene_with_or_without_unsaved_changes() {
+    for dirty in [false, true] {
+        let project = tempfile::tempdir().unwrap();
+        let (mut host, ctx) = host(project.path());
+        let component = host.editor.component.as_mut().unwrap();
+        let saved = fs::read(&component.path).unwrap();
+        if dirty {
+            component.command(crate::workspace::Action::CreateCube);
+        }
+
+        let commands = native_close(&mut host, &ctx);
+        assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+        if dirty {
+            assert!(!commands.contains(&egui::ViewportCommand::Close));
+            let duplicate = native_close(&mut host, &ctx);
+            assert!(duplicate.contains(&egui::ViewportCommand::CancelClose));
+            let component = host.editor.component.as_ref().unwrap();
+            assert!(component.close_pending && component.session.is_dirty());
+            assert!(!host.editor.close_ready_to_exit);
+            assert_eq!(fs::read(&component.path).unwrap(), saved);
+        } else {
+            wait(|| {
+                host.logic_tick(&ctx);
+                host.editor.close_ready_to_exit
+            });
+        }
+    }
+}
+
+#[test]
+fn native_close_drains_an_approved_starter_and_its_receipt() {
+    let project = tempfile::tempdir().unwrap();
+    let (mut host, ctx) = host(project.path());
+    let component = host.editor.component.as_mut().unwrap();
+    let args = json!({
+        "expected_session_token": "token",
+        "expected_revision": component.session.revision().to_string(),
+        "expected_asset_revision": component.assets.as_ref().unwrap().revision().to_string(),
+        "template": "plain",
+        "name": NAME,
+    });
+    let (lease, mut reply, _authority) =
+        crate::bridge::owned_test_lease_from_app(Instant::now() + TIMEOUT, Some("claude-code"));
+    component.dispatch_script_create("token", "lua_script_create", &args, lease);
+    let (send, receipt) = hold_worker_reply(component);
+
+    for _ in 0..2 {
+        let commands = native_close(&mut host, &ctx);
+        assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+        assert!(!host.editor.close_ready_to_exit);
+        assert!(reply().is_none());
+    }
+    send.send(receipt).unwrap();
+    wait(|| {
+        host.logic_tick(&ctx);
+        host.editor.close_ready_to_exit
+    });
+    let reply = reply().unwrap();
+    assert_eq!(reply["result"]["source"], SOURCE, "{reply}");
+    assert!(project.path().join(SOURCE).is_file());
+    assert!(host
+        .editor
+        .component
+        .as_ref()
+        .unwrap()
+        .asset_browser
+        .selected
+        .is_none());
+}
+
+#[test]
+fn native_close_waits_for_a_draft_to_handle_the_request_on_a_later_paint() {
+    let project = tempfile::tempdir().unwrap();
+    let (mut host, ctx) = host(project.path());
+    host.editor.component.as_mut().unwrap().begin_display();
+    let commands = native_close(&mut host, &ctx);
+    assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+    assert!(!host.editor.close_ready_to_exit);
+    assert!(host.editor.component_recovery_close.is_none());
+    assert!(host
+        .editor
+        .component
+        .as_ref()
+        .unwrap()
+        .display_draft
+        .is_some());
+
+    // eframe replaces the native viewport state before the next paint.
+    let raw = egui::RawInput::default();
+    eframe::App::raw_input_hook(&mut host, &ctx, &mut raw.clone());
+    let mut show = || {
+        ctx.run_ui(raw.clone(), |ui| {
+            let component = host.editor.component.as_mut().unwrap();
+            component.show(ui, &host.editor.ai_status, host.input.close_handled);
+        })
+    };
+    show().textures_delta.clear();
+    let mut output = show();
+    output.textures_delta.clear();
+    assert!(output.shapes.iter().any(|shape| matches!(
+        &shape.shape,
+        egui::Shape::Text(text) if text.galley.job.text == Text::ComponentDisplayClosePending.plain()
+    )));
+    let component = host.editor.component.as_ref().unwrap();
+    assert!(component.display_draft.is_some());
+    assert!(!component.close_pending);
+}
+
+#[test]
+fn native_close_preserves_the_queued_input_before_asking_to_save() {
+    let project = tempfile::tempdir().unwrap();
+    let (mut host, ctx) = host(project.path());
+    let component = host.editor.component.as_mut().unwrap();
+    component.command(crate::workspace::Action::CreateEmpty);
+    assert!(component.save());
+    assert!(!component.session.is_dirty());
+    component.begin_hierarchy_rename(0, false);
+    for _ in 0..2 {
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            component.show(ui, &host.editor.ai_status, false);
+        })
+        .textures_delta
+        .clear();
+    }
+
+    let mut pending = egui::RawInput {
+        focused: false,
+        events: vec![
+            egui::Event::Text("Queued Edit".into()),
+            egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        ..Default::default()
+    };
+    let viewport = pending.viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
+    viewport.minimized = Some(true);
+    viewport.events.push(egui::ViewportEvent::Close);
+    eframe::App::raw_input_hook(&mut host, &ctx, &mut pending);
+    let output = ctx.run_logic(&pending, |ctx| host.logic_tick(ctx));
+    assert!(output.viewport_commands[&egui::ViewportId::ROOT]
+        .contains(&egui::ViewportCommand::CancelClose));
+    assert!(!host.editor.close_ready_to_exit);
+    assert!(host.editor.component_recovery_close.is_none());
+
+    // The next paint has the earlier text and key, even though it has a new viewport.
+    pending.append(egui::RawInput {
+        focused: true,
+        ..Default::default()
+    });
+    eframe::App::raw_input_hook(&mut host, &ctx, &mut pending);
+    ctx.run_ui(pending, |ui| {
+        host.logic_tick(ui.ctx());
+        let component = host.editor.component.as_mut().unwrap();
+        component.show(ui, &host.editor.ai_status, host.input.close_handled);
+        component.advance_native_close_after_input(ui.ctx());
+    })
+    .textures_delta
+    .clear();
+    let component = host.editor.component.as_ref().unwrap();
+    assert!(component.session.is_dirty());
+    assert!(component.session.scene().objects[0]
+        .name
+        .contains("Queued Edit"));
+    assert!(!host.editor.close_ready_to_exit);
+    assert!(!component.close_pending);
+
+    host.input.observe(&egui::RawInput::default(), &ctx);
+    host.logic_tick(&ctx);
+    assert!(host.editor.component.as_ref().unwrap().close_pending);
+    assert!(!host.editor.close_ready_to_exit);
+}
+
+#[test]
+fn native_close_is_not_replayed_after_document_replacement() {
+    let original = tempfile::tempdir().unwrap();
+    let next = tempfile::tempdir().unwrap();
+    let (mut host, ctx) = host(original.path());
+    let (send, receipt) = hold_receipt(host.editor.component.as_mut().unwrap());
+    let (path, session) = scene(next.path());
+    host.editor.queue_replacement(ReplacementTarget::Document(
+        Box::new(OpenedScene::Components(path.clone(), Box::new(session))),
+        false,
+    ));
+
+    let commands = native_close(&mut host, &ctx);
+    assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+    send.send(receipt).unwrap();
+    // A second close shares the logic tick that can adopt the prepared replacement.
+    let commands = native_close(&mut host, &ctx);
+    assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+    wait(|| {
+        host.logic_tick(&ctx);
+        host.editor.recovery_transition.is_none()
+    });
+    host.input.observe(&egui::RawInput::default(), &ctx);
+    host.logic_tick(&ctx);
+    let component = host.editor.component.as_ref().unwrap();
+    assert_eq!(component.path, path);
+    assert!(!component.waiting_to_close());
+    assert!(!host.editor.close_ready_to_exit);
+    assert!(host.editor.component_recovery_close.is_none());
+    assert!(original.path().join(SOURCE).is_file());
+    assert!(!next.path().join(SOURCE).exists());
 }

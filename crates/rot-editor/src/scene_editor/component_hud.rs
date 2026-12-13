@@ -72,11 +72,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn defer_game_hud_close(&mut self, ctx: &egui::Context) -> bool {
-        let Some(draft) = self
-            .game_hud
-            .as_mut()
-            .filter(|_| ctx.input(|input| input.viewport().close_requested()))
-        else {
+        let Some(draft) = self.game_hud.as_mut() else {
             return false;
         };
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
