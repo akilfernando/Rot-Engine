@@ -243,11 +243,19 @@ impl PublicationDirectory {
             FILE_CREATE,
             FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT,
         )?;
+        if let Err(error) = check_directory(&file) {
+            if let Err(cleanup) = delete_open_file(&file) {
+                return Err(io::Error::other(format!(
+                    "{error}. Could not remove the new folder {name}: {cleanup}"
+                )));
+            }
+            return Err(error);
+        }
         let mut ancestors = self.ancestors.clone();
         ancestors.push(self.directory.clone());
         Ok(PublicationFolder {
             directory: PublicationDirectory {
-                directory: Arc::new(plain_directory(file)?),
+                directory: Arc::new(file),
                 ancestors,
             },
         })
@@ -341,6 +349,11 @@ fn rename_child(file: &File, parent: &File, name: &str) -> io::Result<()> {
 }
 
 fn plain_directory(file: File) -> io::Result<File> {
+    check_directory(&file)?;
+    Ok(file)
+}
+
+fn check_directory(file: &File) -> io::Result<()> {
     let metadata = file.metadata()?;
     if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(io::Error::new(
@@ -348,7 +361,7 @@ fn plain_directory(file: File) -> io::Result<File> {
             "Expected a direct directory.",
         ));
     }
-    Ok(file)
+    Ok(())
 }
 
 fn nt_open(
@@ -626,6 +639,12 @@ mod tests {
         );
         drop(fresh);
         let empty = parent.create_folder("cancelled").unwrap();
+        // Exercise the collision check even on filesystems which refuse
+        // every rename with open descendants.
+        assert!(empty.rename_noclobber("other").is_err());
+        assert!(empty.rename_noclobber("occupied").is_err());
+        assert!(root.join("other").is_dir());
+        assert_eq!(fs::read(&occupied).unwrap(), b"keep");
         empty.delete().unwrap();
         drop(empty);
         assert!(!root.join("cancelled").exists());
