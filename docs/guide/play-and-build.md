@@ -317,10 +317,32 @@ whole profile as a table or use a named slot for each player. Runtime
 binding overrides and mixer gains save automatically.
 
 Play in the editor uses `.rot-cache/play-saves/` inside the project. Stop
-and use **Edit → Clear Play Save Data** to test a fresh start. A packaged
-game keeps its saves in the current user's application data directory
-under the game's save directory name, so the game can be moved without
-losing progress. See the [Lua save API](../LUA-API.md#save-data).
+and use **Edit → Clear Play Save Data** to test a fresh start. A built game
+stores saves and settings in the player's application data folder. See
+the [Lua save API](../LUA-API.md#save-data).
+
+### Keep saves across updates
+
+Open **Edit → Project Settings… → Project** to check the **Game ID**.
+New projects and bundled examples already have one. The editor, a build
+requested by an app and a command-line build all require a saved Game ID.
+
+- **Updating the same game.** Keep `.rot-project.json` with the project,
+  including in version control and backups. Moving the source, changing the
+  display name or moving the exported folder keeps the same player data.
+- **Updating a game built before Game IDs.** Choose **Set Game ID…** and
+  enter the exact project folder name used for the previous build. For
+  example, if you moved `Forest/Demo` to `Games/Island`, enter `Demo`.
+  Choose **Keep Previous Saves**. Games using that name share player data.
+- **Making a different game.** A copy of a project or sample keeps the
+  original ID. Before distributing the new game, choose **Change Game ID…**
+  (or **Set Game ID…**) and **Create Separate Game ID**. New builds start
+  with their own progress and settings. Previous saves stay on disk.
+  Restore the original project settings from your backup to build another
+  update of the original game.
+
+Build never assigns an ID for you. These choices also determine which
+copies find each other in [local network searches](networking.md).
 
 ## Run a saved check in a Development Build
 
@@ -342,6 +364,9 @@ Development Builds. Room-load checks still run through Play Checks in
 the editor.
 
 ## Package the game on Linux or Windows
+
+If you copied an example or opened an older project, [check its Game ID](#keep-saves-across-updates)
+before building.
 
 1. Save each scene. Open **Edit → Project Settings… → Build** and add
    scenes to **Scenes in Build**. Put the opening scene first. Without
@@ -613,9 +638,11 @@ send it to you when something goes wrong:
 | Linux | `~/.local/share/<game>/logs/player.log`, or under `$XDG_DATA_HOME` when it is set |
 | Windows | `%APPDATA%\<game>\logs\player.log` |
 
-`<game>` is the name of the project folder. After you build, choose
-**Build Details** in the status bar to see the log path. The game prints
-it once at startup. Scripts can read it with `host.log_path()`.
+After you build, choose **Build Details** in the status bar to see the
+exact log path. The game prints it once at startup. Scripts can read it
+with `host.log_path()`. Rot derives `<game>` from the [Game ID](#keep-saves-across-updates).
+New game folders start with `.rot-game-` and can be hidden in a file manager.
+An update that uses **Keep Previous Saves** keeps its old folder.
 
 The log starts with the game's name, its **Product Version**, when it was
 built, the engine version, the system, whether debug drawing is on and the

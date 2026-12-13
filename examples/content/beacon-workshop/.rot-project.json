@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "a57855e602b569a0ee723d884d5bc1f7" },
   "actions": {
     "move_x": {
       "label": "Move Sideways",

@@ -842,10 +842,12 @@ fn create_project(location: &Path, name: &str, template: Template) -> Result<Ope
         }
     })?;
     let scene = root.join("scene.json");
+    let settings = root.join(".rot-project.json");
     let assets = root.join("Assets");
     let gitignore = root.join(".gitignore");
     let mut created_assets = false;
     let mut created_gitignore = false;
+    let mut created_settings = false;
     let result = (|| -> Result<(), rot_scene::SceneError> {
         fs::create_dir(&assets)?;
         created_assets = true;
@@ -856,9 +858,21 @@ fn create_project(location: &Path, name: &str, template: Template) -> Result<Ope
             .open(&gitignore)?
             .write_all(PROJECT_GITIGNORE.as_bytes())?;
         created_gitignore = true;
+        let bytes = super::project_startup::new_project_settings()
+            .map_err(rot_scene::SceneError::Invalid)?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&settings)?;
+        created_settings = true;
+        file.write_all(&bytes)?;
+        drop(file);
         template.save_new(&scene)
     })();
     if let Err(error) = result {
+        if created_settings {
+            let _ = fs::remove_file(&settings);
+        }
         if created_assets {
             let _ = fs::remove_dir(&assets);
         }
@@ -978,6 +992,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unrelated_demo_projects_have_distinct_durable_game_ids() {
+        let outer = tempfile::tempdir().unwrap();
+        let create = |folder: &str, template| {
+            let parent = outer.path().join(folder);
+            fs::create_dir(&parent).unwrap();
+            create_project(&parent, "Demo", template).unwrap();
+            let project = parent.join("Demo");
+            let config = project.join(".rot-project.json");
+            let raw = fs::read(&config).expect("New Project needs a persistent Game ID");
+            let settings: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+            let id = settings["game_identity"]["id"].as_str().unwrap().to_owned();
+            assert_eq!(id.len(), 32);
+            assert!(id
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()));
+            let moved = parent.join("Moved game");
+            fs::rename(project, &moved).unwrap();
+            open_project(&moved).unwrap();
+            assert_eq!(fs::read(moved.join(".rot-project.json")).unwrap(), raw);
+            id
+        };
+        let a = create("A", Template::Basic3d);
+        assert_ne!(a, create("B", Template::Basic3d));
+        assert_ne!(a, create("C", Template::Empty));
+    }
+
+    #[test]
     fn new_projects_keep_editor_files_out_of_git() {
         let parent = tempfile::tempdir().unwrap();
         create_project(parent.path(), "Game", Template::Empty).unwrap();
@@ -1011,13 +1052,18 @@ mod tests {
             .status(&root, &std::sync::atomic::AtomicBool::new(false))
             .unwrap();
         let new = super::super::version_control::FileStatus::New;
-        for file in [".gitignore", "scene.json", "Assets/Gate.lua"] {
+        for file in [
+            ".gitignore",
+            ".rot-project.json",
+            "scene.json",
+            "Assets/Gate.lua",
+        ] {
             assert_eq!(status.file(file), Some(new), "{file}");
         }
         assert_eq!(status.file(".rot-assets.lock"), None);
         assert_eq!(status.file(".rot-cache/meshes/a.bin"), None);
         assert_eq!(status.file(".rot-trash/old.lua"), None);
-        assert_eq!(status.len(), 3, "{status:?}");
+        assert_eq!(status.len(), 4, "{status:?}");
     }
 
     #[test]

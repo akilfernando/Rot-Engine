@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "17d45afc1885943f466347bee574481a" },
   "actions": {
     "call_carrier": {
       "label": "Call Carrier",

@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "a426ec90dea35a534ff69aa77433265d" },
   "startup_scene": {
     "file": "loading.scene.json",
     "scene_id": "loading-screen"

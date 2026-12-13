@@ -25,6 +25,20 @@ Open your first project
    of the entire button-counter folder, including .rot-project.json, if you
    want to save your work outside the trial.
 
+Keep progress across updates
+
+New projects and examples have a Game ID. Include .rot-project.json
+when you copy, move or back up the project. Keep the ID for updates.
+For a different game made from a copy, use Edit > Project Settings >
+Project > Change Game ID > Create Separate Game ID. Previous saves stay
+on disk.
+
+If an older project has no ID, choose Set Game ID before building.
+To keep previous saves, enter the exact project folder name used to
+build the old game and choose Keep Previous Saves. Games using that
+name share saves and settings. Choose Create Separate Game ID for a
+fresh start.
+
 Try Button Counter
 
 1. Click Play. Tap Space twice. You should still see Counter. Tap Space

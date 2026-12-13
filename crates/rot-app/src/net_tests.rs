@@ -1500,6 +1500,24 @@ fn a_second_announcer_on_a_taken_port_warns_and_keeps_its_session() {
 }
 
 #[test]
+fn a_driver_without_a_game_cannot_announce_the_empty_key() {
+    let mut driver = NetDriver::default();
+    driver.apply(vec![
+        NetCommand::Host {
+            address: "127.0.0.1".into(),
+            port: 0,
+        },
+        NetCommand::Announce(Some("Untitled".into())),
+    ]);
+    assert_eq!(driver.poll(), [status(NetStatus::Hosting, Some(1))]);
+    assert!(driver.local_port().is_some());
+    assert_eq!(driver.announce_port(), None);
+    search(&mut driver, 0.5);
+    assert_eq!(driver.poll(), [NetEvent::SearchDone]);
+    assert!(driver.search.is_none());
+}
+
+#[test]
 fn a_driver_without_targets_sends_nothing_and_still_ends_its_search() {
     let mut driver = NetDriver::default();
     assert!(driver.poll().is_empty());

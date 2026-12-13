@@ -268,6 +268,7 @@ f 1/1 2/2 3/3
         .save_new(root.join("independent.scene.json"))
         .unwrap();
 
+    super::tests::keep_previous_saves(root, "Project");
     let project = ProjectDirectory::capture(root).unwrap();
     project
         .edit_build_scenes(vec![

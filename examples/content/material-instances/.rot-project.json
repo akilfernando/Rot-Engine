@@ -1,0 +1,7 @@
+{
+  "game_identity": { "id": "b03627052a529c469428f48b9d8d7d58" },
+  "startup_scene": {
+    "file": "instances.scene.json",
+    "scene_id": "material-instances"
+  }
+}

@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "b616801fde62b346507230cf4da33aec" },
   "startup_scene": {
     "file": "counter.scene.json",
     "scene_id": "button-counter"

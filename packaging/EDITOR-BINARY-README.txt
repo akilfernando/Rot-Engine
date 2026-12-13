@@ -26,6 +26,20 @@ toolchain. Skip AI setup to work independently. To connect an app later,
 use Connect an AI App or register the absolute path to the included rot-mcp
 as a stdio server and approve its request in Rot.
 
+Keep progress across updates
+
+New projects and examples have a Game ID. Include .rot-project.json
+when you copy, move or back up the project. Keep the ID for updates.
+For a different game made from a copy, use Edit > Project Settings >
+Project > Change Game ID > Create Separate Game ID. Previous saves stay
+on disk.
+
+If an older project has no ID, choose Set Game ID before building.
+To keep previous saves, enter the exact project folder name used to
+build the old game and choose Keep Previous Saves. Games using that
+name share saves and settings. Choose Create Separate Game ID for a
+fresh start.
+
 Try Button Counter
 
 1. Click Play and press Space three times. Wait for Tally to open. Console

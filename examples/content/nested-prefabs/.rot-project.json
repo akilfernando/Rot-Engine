@@ -1,0 +1,7 @@
+{
+  "game_identity": { "id": "3995533b683cee6b9eae06e6247538c7" },
+  "startup_scene": {
+    "file": "market.scene.json",
+    "scene_id": "market"
+  }
+}

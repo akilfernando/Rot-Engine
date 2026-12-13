@@ -12,6 +12,8 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
+mod game_identity;
+pub(super) use game_identity::{new_project_settings, GameIdentity};
 #[cfg(windows)]
 mod windows_scene;
 
@@ -41,6 +43,12 @@ struct Startup {
 #[derive(Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Settings {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "game_identity::present"
+    )]
+    game_identity: Option<GameIdentity>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -501,17 +509,6 @@ impl ProjectDirectory {
             _project: project,
             _scene: file,
         })
-    }
-
-    /// The name a build of this project gives its game: the folder's name,
-    /// as the build's `game_name` and the player's save folder use it.
-    pub(crate) fn game_name(&self) -> String {
-        let folder = self
-            .root
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        rot_support::save_data::game_directory_name(&folder)
     }
 
     pub(crate) fn play_save_store(&self) -> Result<rot_support::save_data::SaveStore, String> {
@@ -1055,6 +1052,7 @@ pub(crate) struct Observation {
     directory: File,
     settings: Option<ObservedFile>,
     settings_decoded: bool,
+    game_identity: Option<GameIdentity>,
     player: Result<PlayerWindow, String>,
     target: Result<Option<(Startup, Stamp)>, String>,
     startup_locator: Option<Startup>,
@@ -1265,6 +1263,7 @@ impl Observation {
         if let Some(file) = &observed.settings {
             match serde_json::from_slice::<Settings>(&file.bytes) {
                 Ok(settings) => {
+                    observed.game_identity = settings.game_identity;
                     observed.player = settings.player.validate_project().map(|()| settings.player);
                     let effective_startup = settings
                         .scenes_in_build
@@ -1329,6 +1328,7 @@ impl Observation {
             directory: parent,
             settings: None,
             settings_decoded: true,
+            game_identity: None,
             player: Ok(PlayerWindow::default()),
             target: Ok(None),
             startup_locator: None,
@@ -1888,16 +1888,10 @@ impl Observation {
         };
         let bytes = serde_json::to_vec(&Settings {
             startup_scene: Some(startup.clone()),
-            scenes_in_build: self.settings_value()?.scenes_in_build,
             startup_transition: Some(transition.clone()),
             player: self.player_window()?.clone(),
             input: self.input_settings()?,
-            audio: self.settings_value()?.audio,
-            physics: self.settings_value()?.physics,
-            physics_generation_high_water: self.settings_value()?.physics_generation_high_water,
-            build: self.settings_value()?.build,
-            variables: self.settings_value()?.variables,
-            actions: self.settings_value()?.actions,
+            ..self.settings_value()?
         })
         .map_err(error)?;
         self.with_lock(|| {
@@ -1978,14 +1972,7 @@ impl Observation {
                         startup_transition: None,
                         player: self.player_window()?.clone(),
                         input: self.input_settings()?,
-                        audio: self.settings_value()?.audio,
-                        physics: self.settings_value()?.physics,
-                        physics_generation_high_water: self
-                            .settings_value()?
-                            .physics_generation_high_water,
-                        build: self.settings_value()?.build,
-                        variables: self.settings_value()?.variables,
-                        actions: self.settings_value()?.actions,
+                        ..self.settings_value()?
                     })
                     .map_err(error)?;
                     self.publish(&bytes, || {
@@ -2456,7 +2443,8 @@ impl Observation {
     }
 
     fn publish_settings(&self, settings: &Settings) -> Result<(), String> {
-        if settings.scenes_in_build.is_some()
+        if settings.game_identity.is_some()
+            || settings.scenes_in_build.is_some()
             || settings.startup_scene.is_some()
             || settings.startup_transition.is_some()
             || !settings.player.is_default()
@@ -2479,29 +2467,15 @@ impl Observation {
 
     pub(super) fn reset(&self) -> Result<(), String> {
         self.with_lock(|| {
-            // Preserve independently published settings in a valid document.
-            let Settings {
-                player,
-                input,
-                audio,
-                physics,
-                physics_generation_high_water,
-                build,
-                variables,
-                actions,
-                ..
-            } = self.settings_value().unwrap_or_default();
-            self.publish_settings(&Settings {
-                player,
-                input,
-                audio,
-                physics,
-                physics_generation_high_water,
-                build,
-                variables,
-                actions,
-                ..Default::default()
-            })
+            // Reset only the opening route. A damaged settings file can still
+            // hold the only copy of this game's save identity.
+            let mut settings = self.settings_value().map_err(|reason| {
+                format!("Repair .rot-project.json before resetting the Startup Scene. {reason}")
+            })?;
+            settings.startup_scene = None;
+            settings.scenes_in_build = None;
+            settings.startup_transition = None;
+            self.publish_settings(&settings)
         })
     }
 

@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "930c4e551cb23a5bf1fd30f71b859cc6" },
   "actions": {
     "wave": {
       "label": "Cycle Wave",

@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "1d52fa697e7d866196fd51596369f320" },
   "startup_scene": {
     "file": "courtyard.scene.json",
     "scene_id": "post-volumes"
