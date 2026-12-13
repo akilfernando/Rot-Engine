@@ -764,6 +764,8 @@ mod tests {
             let mut editor = editor(&folder);
             match editor.command(action) {
                 Handled::Done => {}
+                #[cfg(any(target_os = "linux", windows))]
+                Handled::NeedsContext if action == Action::FindUses => {}
                 Handled::NeedsContext => assert!(
                     matches!(
                         action,

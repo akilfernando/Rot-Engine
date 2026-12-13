@@ -390,13 +390,7 @@ impl ComponentWorkspace {
             .filter(|row| row.apply_blocked.is_none())
             .count();
         #[cfg(target_os = "linux")]
-        let uses = Some(self.uses_search(
-            _ctx,
-            super::project_directory(&self.path).to_owned(),
-            asset.clone(),
-            source.clone(),
-            false,
-        ));
+        let uses = Some(self.uses_search(_ctx, asset.clone(), source.clone(), false));
         self.prefab_overrides.apply_all = Some(ApplyAll {
             root: root.to_owned(),
             asset,

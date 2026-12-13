@@ -217,6 +217,15 @@ impl ComponentWorkspace {
                     self.menu_action(ui, Action::FindContent);
                     #[cfg(any(target_os = "linux", windows))]
                     ui.add_enabled_ui(
+                        !blocked
+                            && self.prefab_stage.is_none()
+                            && self.selected_uses_asset().is_some(),
+                        |ui| self.menu_action(ui, Action::FindUses),
+                    )
+                    .response
+                    .on_disabled_hover_text(Text::ProjectUsesSelectAsset.plain());
+                    #[cfg(any(target_os = "linux", windows))]
+                    ui.add_enabled_ui(
                         !blocked && self.can_attach_selected_asset_to_agent(),
                         |ui| {
                             self.menu_action(ui, Action::AttachAssetToAgent);

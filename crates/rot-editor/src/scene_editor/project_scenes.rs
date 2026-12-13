@@ -467,6 +467,11 @@ impl Picker {
         outcome
     }
 
+    #[cfg(test)]
+    pub(super) fn request_failed(&self) -> bool {
+        self.error.is_some() && self.chosen.is_none()
+    }
+
     pub fn problem(&mut self, error: String) {
         self.error = Some(error);
         self.search_focus = true;
@@ -474,10 +479,10 @@ impl Picker {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn frame(
+    pub(in crate::scene_editor) fn frame(
         ctx: &egui::Context,
         picker: &mut Picker,
         dirty: bool,
@@ -507,12 +512,16 @@ mod tests {
         }
     }
 
-    fn key(key: egui::Key) -> Vec<egui::Event> {
+    pub(in crate::scene_editor) fn key(key: egui::Key) -> Vec<egui::Event> {
         vec![key_event(key, true), key_event(key, false)]
     }
 
     #[cfg(any(target_os = "linux", windows))]
-    fn settle_requested(ctx: &egui::Context, picker: &mut Picker, dirty: bool) -> Option<Outcome> {
+    pub(in crate::scene_editor) fn settle_requested(
+        ctx: &egui::Context,
+        picker: &mut Picker,
+        dirty: bool,
+    ) -> Option<Outcome> {
         use std::time::{Duration, Instant};
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {

@@ -737,6 +737,7 @@ impl SceneEditor {
                     let mut component = component;
                     if let (Some(previous), Some(pin)) = (previous.as_deref_mut(), picked_scene) {
                         component.restore_scene_conversation(previous, pin);
+                        component.reveal_after_open(pin);
                     }
                     component
                 };

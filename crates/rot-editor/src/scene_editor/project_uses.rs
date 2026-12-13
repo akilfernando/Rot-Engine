@@ -58,6 +58,7 @@ pub(crate) struct ProjectUses {
     /// More files or uses than the bounds allow; the list is partial.
     pub truncated: bool,
     pub files_read: usize,
+    pub open_scene: usize,
     /// For a prefab: its instances in the open scene, read from memory.
     pub open_instances: Vec<InstanceUse>,
     /// Search hits retain the identity of the scene that was actually read.
@@ -183,6 +184,7 @@ pub(crate) fn find(root: &Path, query: &Query, cancelled: &dyn Fn() -> bool) -> 
 
 /// [`find`] that, for a prefab, also names its instances in each scene
 /// and prefab file and in the open scene. See [`Instances`].
+#[cfg(test)]
 pub(crate) fn find_with(
     root: &Path,
     query: &Query,

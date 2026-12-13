@@ -50,6 +50,8 @@ impl ComponentWorkspace {
             script_project: Default::default(),
             place,
             prefabs: !blocked && self.can_open_prefab_stage(),
+            #[cfg(any(target_os = "linux", windows))]
+            find_uses: !blocked && self.prefab_stage.is_none(),
             // In Prefab Mode a prefab goes inside the open one.
             place_prefabs: place
                 && if self.prefab_stage.is_some() {

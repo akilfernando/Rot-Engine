@@ -145,6 +145,8 @@ pub(super) enum Action {
     ToggleAgent,
     #[cfg(any(target_os = "linux", windows))]
     AttachAssetToAgent,
+    #[cfg(any(target_os = "linux", windows))]
+    FindUses,
     ToggleUndoHistory,
     AiConnection,
     PlayChecks,
@@ -199,7 +201,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 141 + 2 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 141 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -306,6 +308,8 @@ impl Action {
         Self::ToggleAgent,
         #[cfg(any(target_os = "linux", windows))]
         Self::AttachAssetToAgent,
+        #[cfg(any(target_os = "linux", windows))]
+        Self::FindUses,
         Self::ToggleUndoHistory,
         Self::AiConnection,
         Self::PlayChecks,
@@ -455,6 +459,8 @@ impl Action {
             Self::ToggleAgent => Text::AgentPanelTitle.plain(),
             #[cfg(any(target_os = "linux", windows))]
             Self::AttachAssetToAgent => Text::AgentAttachAsset.plain(),
+            #[cfg(any(target_os = "linux", windows))]
+            Self::FindUses => Text::ProjectUsesCommand.plain(),
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => Text::LabelAiConnection.plain(),
             Self::PlayChecks => Text::LabelPlayChecks.plain(),
@@ -604,6 +610,8 @@ impl Action {
             Self::ToggleAgent => "Toggle Agent",
             #[cfg(any(target_os = "linux", windows))]
             Self::AttachAssetToAgent => "Attach Asset to Agent",
+            #[cfg(any(target_os = "linux", windows))]
+            Self::FindUses => "Find Uses",
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => "AI connection",
             Self::PlayChecks => "Play checks",
@@ -1055,6 +1063,8 @@ impl Default for Preferences {
                         Action::ToggleAgent,
                         #[cfg(any(target_os = "linux", windows))]
                         Action::AttachAssetToAgent,
+                        #[cfg(any(target_os = "linux", windows))]
+                        Action::FindUses,
                         Action::ToggleUndoHistory,
                         Action::AiConnection,
                         Action::PlayChecks,
@@ -2207,7 +2217,10 @@ impl Workspace {
             #[cfg(any(target_os = "linux", windows))]
             let attach_from_control = component_hierarchy
                 && !text_focused
-                && binding.action == Action::AttachAssetToAgent
+                && matches!(
+                    binding.action,
+                    Action::AttachAssetToAgent | Action::FindUses
+                )
                 && !egui::Popup::is_any_open(ctx);
             #[cfg(not(any(target_os = "linux", windows)))]
             let attach_from_control = false;

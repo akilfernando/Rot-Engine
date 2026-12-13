@@ -185,7 +185,7 @@ pub(super) mod component_import_scale;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_model_lods.rs"]
 pub(super) mod component_model_lods;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_project_uses.rs"]
 pub(super) mod component_project_uses;
 #[path = "component_sound_audition.rs"]
@@ -569,8 +569,7 @@ pub(super) struct ComponentWorkspace {
     pub(super) document_epoch: u64,
     ai_activity: component_ai_activity::RecentActivity,
     path: PathBuf,
-    #[cfg(unix)]
-    save_incarnation: u64,
+    workspace_incarnation: u64,
     #[cfg(unix)]
     save_sequence: u64,
     #[cfg(unix)]
@@ -640,6 +639,8 @@ pub(super) struct ComponentWorkspace {
     handoff: handoff::Handoff,
     #[cfg(any(unix, windows))]
     ai_scene_list: Option<scene_list::PendingSceneList>,
+    #[cfg(any(target_os = "linux", windows))]
+    ai_asset_uses: Option<component_project_uses::PendingUses>,
     #[cfg(target_os = "linux")]
     terrain_reply: Option<asset_writes::TerrainReply>,
     /// A script creation waiting for the new file to import.
@@ -990,6 +991,10 @@ impl ComponentWorkspace {
                 {
                     let mut browser = std::mem::take(&mut prior.asset_browser);
                     browser.cancel_file_operations();
+                    #[cfg(any(target_os = "linux", windows))]
+                    {
+                        browser.project_uses = None;
+                    }
                     browser
                 },
                 std::mem::take(&mut prior.prefab_files),
@@ -1099,8 +1104,8 @@ impl ComponentWorkspace {
             prefab_stage: None,
             document_epoch: 0,
             path,
-            #[cfg(unix)]
-            save_incarnation: super::GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            workspace_incarnation: super::GENERATION
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             #[cfg(unix)]
             save_sequence: 0,
             #[cfg(unix)]
@@ -1161,6 +1166,8 @@ impl ComponentWorkspace {
             handoff: Default::default(),
             #[cfg(any(unix, windows))]
             ai_scene_list: None,
+            #[cfg(any(target_os = "linux", windows))]
+            ai_asset_uses: None,
             #[cfg(target_os = "linux")]
             terrain_reply: None,
             #[cfg(any(target_os = "linux", windows))]
@@ -1316,7 +1323,6 @@ impl ComponentWorkspace {
                 .first()
                 .map(|object| object.id.clone()),
         );
-        editor.reveal_after_open();
         editor.load_editor_scripts();
         editor
     }
@@ -3714,6 +3720,20 @@ impl ComponentWorkspace {
             return;
         }
         #[cfg(any(target_os = "linux", windows))]
+        if action == Action::FindUses {
+            if !self.asset_browser.file_dialog_open()
+                && self.scene_picker.is_none()
+                && self.prefab_stage.is_none()
+            {
+                if let Some((id, source)) = self.selected_uses_asset() {
+                    self.begin_project_uses(ctx, id, source, true);
+                } else {
+                    self.error = Some(Text::ProjectUsesSelectAsset.plain().into());
+                }
+            }
+            return;
+        }
+        #[cfg(any(target_os = "linux", windows))]
         if action == Action::ImportAsset {
             if self.can_pick_asset_files() {
                 self.asset_picker = Some((
@@ -4283,7 +4303,7 @@ impl ComponentWorkspace {
             #[cfg(not(any(target_os = "linux", windows)))]
             Action::BakeLightProbes => return Handled::Package("not available on this platform"),
             #[cfg(any(target_os = "linux", windows))]
-            Action::ImportAsset => return Handled::NeedsContext,
+            Action::FindUses | Action::ImportAsset => return Handled::NeedsContext,
             #[cfg(not(any(target_os = "linux", windows)))]
             Action::ImportAsset => return Handled::Package("not available on this platform"),
             #[cfg(target_os = "linux")]
@@ -5839,7 +5859,7 @@ impl ComponentWorkspace {
                         return true;
                     }
                     #[cfg(any(target_os = "linux", windows))]
-                    if action == Action::AttachAssetToAgent {
+                    if matches!(action, Action::AttachAssetToAgent | Action::FindUses) {
                         return true;
                     }
                     matches!(
@@ -5968,6 +5988,15 @@ impl ComponentWorkspace {
                         return !blocked && !transform_active && self.can_pick_asset_files();
                     }
                     #[cfg(any(target_os = "linux", windows))]
+                    if action == Action::FindUses {
+                        return !blocked
+                            && !asset_dialog
+                            && !transform_active
+                            && self.project_settings.is_none()
+                            && self.prefab_stage.is_none()
+                            && self.selected_uses_asset().is_some();
+                    }
+                    #[cfg(any(target_os = "linux", windows))]
                     if action == Action::AttachAssetToAgent {
                         return !blocked
                             && !asset_dialog
@@ -6094,7 +6123,7 @@ impl ComponentWorkspace {
         self.show_prefab_stage_exit(&ctx);
         self.asset_use_reveal = None;
         self.show_asset_uses(&ctx);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.show_project_uses(&ctx);
         if let Some(document) = self.confirm_project_switch(&ctx) {
             return Some(document);
@@ -6225,9 +6254,6 @@ impl ComponentWorkspace {
             if !cancel && opened.is_none() {
                 self.open_path = Some(path);
             } else {
-                if cancel {
-                    self.asset_browser.uses_reveal = None;
-                }
                 self.browser = Default::default();
                 self.error = None;
             }
