@@ -212,11 +212,17 @@ fn an_unassigned_game_cannot_be_published_or_modify_authored_files() {
     let settings = project.join(".rot-project.json");
     let scene = project.join("scene.json");
     let bytes = fs::read(&scene).unwrap();
+    fs::write(
+        project.join("Assets/Triangle.obj"),
+        b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+    )
+    .unwrap();
     let destination = scratch.path().join("No ID");
     for existing in [None, Some(br#"{"player":{"title":"Blue Sky"}}"#.as_slice())] {
         if let Some(contents) = existing {
             fs::write(&settings, contents).unwrap();
         }
+        let before = tree(&project);
         let Err(failure) = headless(&project, &destination, false, &player) else {
             panic!("Published a folder-named game with no game identity choice");
         };
@@ -224,6 +230,9 @@ fn an_unassigned_game_cannot_be_published_or_modify_authored_files() {
         assert!(!destination.exists());
         assert_eq!(fs::read(&scene).unwrap(), bytes);
         assert_eq!(fs::read(&settings).ok().as_deref(), existing);
+        assert!(!project.join("Assets/Triangle.obj.rotmeta").exists());
+        assert!(!project.join(".rot-assets.json").exists());
+        assert_eq!(tree(&project), before);
     }
 }
 

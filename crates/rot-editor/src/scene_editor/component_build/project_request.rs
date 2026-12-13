@@ -357,6 +357,12 @@ pub(crate) fn build_project_with(
     observed
         .player_window()
         .map_err(|error| ProjectBuildError::project(format!("Player settings: {error}")))?;
+    // Importing an unseen asset may write a sidecar and a project catalog.
+    // Reject unassigned games first. Capture rechecks this same observation
+    // under the project lock before using its key in the manifests.
+    if observed.game_identity().is_none() {
+        return Err(ProjectBuildError::project(Text::GameIdRequired.plain()));
+    }
     let startup = load_startup(observed).map_err(ProjectBuildError::project)?;
     let opened;
     let session = match startup.saved.as_deref() {
