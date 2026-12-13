@@ -2101,6 +2101,12 @@ impl ComponentWorkspace {
             || self.asset_browser.file_dialog_open()
     }
 
+    /// Local input may still paint before a native close decision. Remote
+    /// preparation must not take that opportunity to start publishing.
+    pub(super) fn remote_publication_blocked(&self) -> bool {
+        self.waiting_to_close() || self.ai_transition_pending()
+    }
+
     pub(super) fn adopt_workspace(&mut self, mut workspace: Workspace) {
         // The layout file sits beside the adopted preferences file.
         self.dock = None;

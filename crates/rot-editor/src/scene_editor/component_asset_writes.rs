@@ -598,6 +598,11 @@ impl ComponentWorkspace {
                 if lease.as_ref().is_some_and(RequestLease::is_expired) {
                     return;
                 }
+                let transition_pending = if lease.is_some() {
+                    self.remote_publication_blocked()
+                } else {
+                    self.ai_transition_pending()
+                };
                 let refusal = if paused && lease.is_some() {
                     Some(("ai_paused", "The creator paused AI edits."))
                 } else if self.session.revision() != pending.scene_revision {
@@ -605,7 +610,7 @@ impl ComponentWorkspace {
                         "stale_revision",
                         "The scene changed during asset preparation.",
                     ))
-                } else if self.ai_transition_pending()
+                } else if transition_pending
                     || self.authored_edit_pending()
                     || (pending.history.is_some() && self.runtime.in_play_mode())
                 {
@@ -786,6 +791,92 @@ mod tests {
         fs,
         time::{Duration, Instant},
     };
+
+    #[test]
+    fn native_close_with_queued_text_refuses_prepared_assets_but_delivers_committed_receipts() {
+        use crate::scene_editor::{Host, SceneEditor};
+
+        for committed in [false, true] {
+            let project = tempfile::tempdir().unwrap();
+            let path = project.path().join("scene.json");
+            ComponentScene::from_legacy(&Session::new(Scene::empty("asset-close")).unwrap())
+                .unwrap()
+                .save_new(&path)
+                .unwrap();
+            fs::write(
+                project.path().join("Triangle.obj"),
+                "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+            )
+            .unwrap();
+            let mut host = Host {
+                editor: SceneEditor::with_component_for_test(
+                    path.clone(),
+                    ComponentSession::open(&path).unwrap(),
+                ),
+                input: Default::default(),
+                bridge: None,
+            };
+            let ctx = egui::Context::default();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let component = host.editor.component.as_mut().unwrap();
+            while component.assets_loading() {
+                assert!(Instant::now() < deadline);
+                component.poll_assets(&ctx);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let args = json!({
+                "expected_session_token": "token",
+                "expected_revision": component.session.revision().to_string(),
+                "expected_asset_revision": component.assets.as_ref().unwrap().revision().to_string(),
+                "asset_id": "triangle",
+                "source": "Triangle.obj",
+            });
+            let (lease, mut reply, authority) = crate::bridge::owned_test_lease(deadline);
+            component.dispatch_asset_write("token", "asset_import", &args, lease);
+            let prepared = &mut component.ai_asset_write.as_mut().unwrap().worker.prepared;
+            prepared.recv_timeout(Duration::from_secs(5)).unwrap();
+            let (send, replay) = std::sync::mpsc::sync_channel(1);
+            send.send(()).unwrap();
+            *prepared = replay;
+            if committed {
+                component.poll_asset_write(&ctx, false);
+                assert!(component.asset_publish_pending());
+            }
+            let mut raw = egui::RawInput {
+                focused: false,
+                events: vec![egui::Event::Text("Queued local edit".into())],
+                ..Default::default()
+            };
+            let viewport = raw.viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
+            viewport.minimized = Some(true);
+            viewport.events.push(egui::ViewportEvent::Close);
+            eframe::App::raw_input_hook(&mut host, &ctx, &mut raw);
+            let output = ctx.run_logic(&raw, |ctx| host.logic_tick(ctx));
+            assert!(output.viewport_commands[&egui::ViewportId::ROOT]
+                .contains(&egui::ViewportCommand::CancelClose));
+            assert!(authority.live(), "the fence should not revoke the caller");
+            let terminal = loop {
+                if let Some(terminal) = reply() {
+                    break terminal;
+                }
+                assert!(Instant::now() < deadline, "the request never answered");
+                host.logic_tick(&ctx);
+                std::thread::sleep(Duration::from_millis(1));
+            };
+
+            assert_eq!(terminal["ok"], committed, "{terminal}");
+            assert_eq!(
+                project.path().join("Triangle.obj.rotmeta").exists(),
+                committed
+            );
+            assert!(!host.editor.close_ready_to_exit);
+            if committed {
+                assert_eq!(terminal["result"]["asset"]["id"], "triangle");
+            } else {
+                assert_eq!(terminal["error"]["code"], "drafts_pending");
+            }
+        }
+    }
 
     #[test]
     fn retiring_the_host_cancels_preparation_and_finishes_authorized_publication() {

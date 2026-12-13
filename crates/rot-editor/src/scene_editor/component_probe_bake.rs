@@ -579,7 +579,8 @@ impl ComponentWorkspace {
                     } else if capture.remote.is_some() && paused {
                         Some(fail("ai_paused", "The creator paused AI edits."))
                     } else {
-                        self.probe_pin_is_current(&pin).err()
+                        self.probe_pin_is_current(&pin, capture.remote.is_some())
+                            .err()
                     };
                     if capture.refusal.is_some() {
                         capture.cancel.store(true, Ordering::Release);
@@ -716,7 +717,7 @@ impl ComponentWorkspace {
         }
     }
 
-    fn probe_pin_is_current(&self, pin: &Pin) -> Result<(), Failure> {
+    fn probe_pin_is_current(&self, pin: &Pin, remote: bool) -> Result<(), Failure> {
         if self.document_epoch != pin.epoch || self.prefab_stage.is_some() {
             return Err(fail("stale_session", "The open scene changed. Bake again."));
         }
@@ -736,10 +737,12 @@ impl ComponentWorkspace {
                 "Project assets changed during the bake. Bake again.",
             ));
         }
-        if self.runtime.in_play_mode()
-            || self.authored_edit_pending()
-            || self.ai_transition_pending()
-        {
+        let transition_pending = if remote {
+            self.remote_publication_blocked()
+        } else {
+            self.ai_transition_pending()
+        };
+        if self.runtime.in_play_mode() || self.authored_edit_pending() || transition_pending {
             return Err(fail(
                 "drafts_pending",
                 "Finish the pending editor change before baking again.",
@@ -1132,6 +1135,17 @@ mod tests {
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(5));
         }
+        let (lease, mut response, _authority) =
+            crate::bridge::owned_test_lease(Instant::now() + Duration::from_secs(8));
+        queue_capture(&mut editor, panorama(120), Some(lease));
+        assert!(editor.queue_native_close());
+        editor.defer_native_close_for_input();
+        poll(&mut editor, &ctx);
+        assert_eq!(response().unwrap()["error"]["code"], "drafts_pending");
+        assert_eq!(assignment(&editor), None);
+        assert_eq!(editor.session.revision(), 0);
+        editor.native_close = None;
+
         let (lease, mut response, _authority) =
             crate::bridge::owned_test_lease(Instant::now() + Duration::from_secs(8));
         let empty_catalog = editor.assets.as_ref().unwrap().state_identity();
