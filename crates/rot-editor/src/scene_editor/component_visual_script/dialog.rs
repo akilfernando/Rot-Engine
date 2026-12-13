@@ -26,6 +26,14 @@ impl Editor {
         let checked = self.check();
         let validation = checked.as_ref().and_then(|(_, error)| error.as_deref());
         let can_save = checked.is_some() && validation.is_none();
+        // Keep the keyboard default and the visible action in sync. The
+        // external editor is only available through the Linux asset worker.
+        let primary = if self.draft.is_ok() {
+            Some((Choice::Save, Text::LabelSave))
+        } else {
+            cfg!(target_os = "linux")
+                .then_some((Choice::OpenInCodeEditor, Text::AssetOpenCodeEditor))
+        };
         // A focused field takes Enter to commit its text, and a focused
         // button takes Enter to press itself.
         let enter = self.opened
@@ -123,13 +131,7 @@ impl Editor {
                         }
                     }
                 }
-                footer(
-                    ui,
-                    self.draft.is_ok(),
-                    can_save,
-                    self.save_error.is_some(),
-                    confirm,
-                )
+                footer(ui, primary, can_save, self.save_error.is_some(), confirm)
             });
 
         if close_after_edit {
@@ -148,11 +150,9 @@ impl Editor {
         let choice = if escape {
             Some(Choice::Cancel)
         } else {
-            response.inner.or(enter.then_some(if self.draft.is_ok() {
-                Choice::Save
-            } else {
-                Choice::OpenInCodeEditor
-            }))
+            response
+                .inner
+                .or(primary.filter(|_| enter).map(|(action, _)| action))
         };
         let outcome = match choice? {
             Choice::Cancel if confirm => {
@@ -223,27 +223,23 @@ fn wrapped_message(ui: &mut egui::Ui, id: &str, height: f32, text: egui::RichTex
 
 fn footer(
     ui: &mut egui::Ui,
-    editable: bool,
+    primary: Option<(Choice, Text)>,
     can_save: bool,
     has_save_error: bool,
     confirm: bool,
 ) -> Option<Choice> {
-    let primary = if editable {
-        (Choice::Save, Text::LabelSave)
-    } else {
-        (Choice::OpenInCodeEditor, Text::AssetOpenCodeEditor)
-    };
     let cancel = (Choice::Cancel, Text::ComponentCancel);
-    let actions: &[(Choice, Text)] = if confirm {
-        &[
+    let actions: &[(Choice, Text)] = match primary {
+        None => &[cancel],
+        Some(primary) if confirm => &[
             (Choice::Discard, Text::VisualScriptDiscard),
             cancel,
             primary,
-        ]
-    } else if has_save_error {
-        &[(Choice::Reload, Text::VisualScriptReload), cancel, primary]
-    } else {
-        &[cancel, primary]
+        ],
+        Some(primary) if has_save_error => {
+            &[(Choice::Reload, Text::VisualScriptReload), cancel, primary]
+        }
+        Some(primary) => &[cancel, primary],
     };
     let labels: Vec<_> = actions.iter().map(|(_, label)| label.plain()).collect();
     ui_kit::dialog_footer(ui, &labels, |ui| {

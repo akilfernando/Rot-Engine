@@ -190,6 +190,33 @@ impl Dialog {
 }
 
 #[test]
+fn malformed_visual_script_only_offers_a_working_external_editor() {
+    let mut dialog = Dialog::sample(960.0, 600.0, 1.5, ThemeChoice::Dark, Style::Rot);
+    dialog.editor = Editor::open("asset".into(), SOURCE.into(), Ok("{".into()));
+    dialog.settle();
+    assert!(dialog.editor.draft.is_err());
+    assert!(dialog.ctx.memory(|memory| memory.focused().is_none()));
+    dialog.assert_visible("Cancel", &dialog.response("cancel"));
+    let outcome = dialog.frame(vec![key(egui::Key::Enter, egui::Modifiers::NONE)]);
+    if cfg!(target_os = "linux") {
+        assert_eq!(outcome, Some(Outcome::OpenInCodeEditor));
+        dialog.assert_visible(
+            "Open in Code Editor",
+            &dialog.response("open-in-code-editor"),
+        );
+    } else {
+        assert_eq!(outcome, None, "keep the diagnostic open");
+        let field = egui::Id::unique("visual-script-test").with("open-in-code-editor");
+        assert!(dialog
+            .ctx
+            .data(|data| data.get_temp::<egui::Id>(field))
+            .is_none());
+        dialog.settle();
+        assert_eq!(dialog.click("cancel"), Some(Outcome::Close));
+    }
+}
+
+#[test]
 fn button_counter_keeps_first_field_and_decisions_inside_the_window() {
     for (theme, style) in [
         (ThemeChoice::Dark, Style::Rot),
