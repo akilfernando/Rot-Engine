@@ -746,6 +746,14 @@ fn chase_camera_framing_examples_share_the_arm_commit_and_agent_guards() {
     rig.editor.command(Action::Undo);
     assert_eq!(view(&rig).arm_distance, closer.arm_distance);
     rig.editor.command(Action::Redo);
+    // type_in targets a widget from the most recent drawn frame. After
+    // Undo and Redo the visible controls belong to a fresh Camera card.
+    let old = component_field::test_field(&rig.ctx, Text::CameraArmDistance).unwrap();
+    rig.frame(vec![]);
+    assert_ne!(
+        component_field::test_field(&rig.ctx, Text::CameraArmDistance),
+        Some(old)
+    );
 
     // A custom value stays a direct numeric entry.
     rig.type_in(Text::CameraArmDistance, "5.2");
@@ -762,6 +770,7 @@ fn chase_camera_framing_examples_share_the_arm_commit_and_agent_guards() {
     rig.editor.command(Action::Undo);
     assert_eq!(view(&rig).arm_distance, wider.arm_distance);
     rig.editor.command(Action::Redo);
+    rig.frame(vec![]);
     assert_eq!(view(&rig), expected);
 
     // An agent reads, the creator edits another field, the stale write is refused.
