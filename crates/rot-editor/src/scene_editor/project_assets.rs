@@ -2536,6 +2536,10 @@ fn copy_source(
 mod watch_tests;
 
 #[cfg(all(test, target_os = "linux"))]
+#[path = "project_move_tests.rs"]
+mod move_tests;
+
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
