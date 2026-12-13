@@ -722,7 +722,7 @@ fn move_to_folder_never_assigns_an_authored_id_to_a_late_competitor() {
         true
     };
     let result = try_move(root, &before, "lantern", source, active);
-    let error = result.err().expect("cannot replace the competing prefab");
+    let error = result.expect_err("cannot replace the competing prefab");
     assert_eq!(fs::read(&destination).unwrap(), stall, "{error}");
     assert_eq!(fs::read(root.join(source)).unwrap(), lantern);
     assert_eq!(fs::read(&meta).unwrap(), competing);
@@ -769,7 +769,7 @@ fn move_to_folder_restores_the_source_if_final_settings_are_blocked() {
             true
         };
         let result = try_move(root, &before, "prop", source, active);
-        let error = result.err().expect("cannot replace the competing settings");
+        let error = result.expect_err("cannot replace the competing settings");
         assert_eq!(fs::read(&new_meta).unwrap(), b"other settings");
         if block_origin {
             assert_eq!(fs::read(&old).unwrap(), b"other source");
