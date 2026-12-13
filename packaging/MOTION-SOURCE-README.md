@@ -1,12 +1,17 @@
 # Your standalone Motion Lab workspace
 
-This exported source tree is independent of the original Rot Engine checkout. It
-contains the application, required shared kit/backend crates, pinned compatibility
-patches, licenses and packaging tools. Registry packages are not vendored; fetch
-the locked dependencies and install the pinned Rust toolchain on a fresh machine.
-A C compiler/linker is required for bundled Lua. System Lua is not required.
-Shared parser support and compatibility fixtures are included at their original
-relative paths so the shared kit's default-feature test targets can build.
+Run the commands from the root of the exported folder. It includes
+the application, shared engine crates, patches, licenses and packaging tools.
+On a fresh machine, install the Rust version in `rust-toolchain.toml` and a
+C compiler and linker for the bundled Lua runtime. Run `cargo fetch --locked`
+once to cache the registry dependencies. The commands below then work offline.
+
+On Ubuntu, the Linux build uses `pkg-config`, `libwayland-dev`,
+`libxkbcommon-dev`, `libxcb-shape0-dev`, `libxcb-xfixes0-dev`, `libvulkan-dev`,
+`libasound2-dev` and `libudev-dev`. The windowed demo needs a Vulkan driver.
+
+The first command runs ten ticks without opening a window. The second opens
+the demo. The third runs the saved scene without a window.
 
 ```sh
 cargo run --locked --offline -p rot-motion-lab -- --generic-demo --headless --ticks 10
@@ -14,8 +19,7 @@ cargo run --locked --offline -p rot-motion-lab -- --generic-demo
 cargo run --locked --offline -p rot-motion-lab -- --scene examples/motion-lab/resources/generic.scene.json --headless
 ```
 
-From this workspace root, check all included default-feature targets and run
-their tests after fetching the locked dependencies.
+Check all default targets, compile the tests and run them.
 
 ```sh
 cargo check --locked --offline --workspace --all-targets
@@ -23,11 +27,11 @@ cargo test --locked --offline --workspace --no-run
 cargo test --locked --offline --workspace --no-fail-fast
 ```
 
-Every test target compiles. Fourteen tests read whole example projects or
-generated documentation from the Rot Engine checkout at run time (visual
-script samples, Harbor Bell, navigation and platformer content, Rot Yard and
-Belt Crossing scenes); those projects are not part of this kit, so those
-tests fail here with "No such file or directory".
+The tests load scenes, project settings, models, audio and reference files
+from this folder. Keep the directory structure and hidden files intact when
+moving it. For example, the chase camera reads its controls from
+`examples/content/chase-camera/.rot-project.json`. The other example folders
+hold selected test inputs. Motion Lab is the complete application in this kit.
 
 To change the motion, edit the Lua properties in the Rot Engine editor,
 save the scene and run the `--scene` command again. The runtime keeps its

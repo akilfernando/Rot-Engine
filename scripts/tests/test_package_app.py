@@ -109,20 +109,56 @@ class DistributionTests(unittest.TestCase):
     def test_real_source_exports_preserve_shared_compiler_and_test_inputs(self):
         """Real motion-lab export retains out-of-crate inputs after relocation."""
         root = Path(__file__).resolve().parents[2]
-        required = ("crates/rot-support/src/strict_json.rs", "examples/content/scene.wgsl",
-                    "examples/content/screen-color.wgsl",
-                    "crates/rot-scene/tests/fixtures/legacy-v1.scene.json",
-                    "crates/rot-scene/src/assembly_prototype.rs")
+        required = (
+            "crates/rot-support/src/strict_json.rs", "examples/content/scene.wgsl",
+            "examples/content/screen-color.wgsl",
+            "crates/rot-scene/tests/fixtures/legacy-v1.scene.json",
+            "crates/rot-scene/src/assembly_prototype.rs",
+            # Default tests open these at run time, after Cargo has finished.
+            "examples/content/button-counter/tally.scene.json",
+            "examples/content/chase-camera/.rot-project.json",
+            "examples/content/harbor-bell/Music/Harbor.rotsong",
+            "examples/content/harbor-bell/Assets/Harbor.wav",
+            "examples/content/modular-kit/Assets/Kit/Wall Door.obj.rotmeta",
+            "examples/content/terrain/Assets/Hills.terrain",
+            "examples/content/visual-script/gate-and-fan.scene.json",
+            "examples/rot-platformer/Assets/runner.glb",
+            "examples/rot-yard/gallery.scene.json",
+            "crates/rot-assets/tests/fixtures/fbx/textured_cube.fbx",
+            "crates/rot-render/fixtures/sdr/night-market.scene.json",
+            "docs/VISUAL-SCRIPT.md",
+        )
         destination = self.base / "motion-lab"
         manifest = new_app.export(root, destination, normalize_lock=False, app="motion-lab")
         moved = self.base / "motion-lab-relocated"
         destination.rename(moved)
         files = {entry["path"]: entry for entry in manifest["files"]}
+        self.assertFalse(set(required) - files.keys())
         for name in required:
             original = (root / name).read_bytes()
             self.assertEqual((moved / name).read_bytes(), original)
             self.assertEqual(files[name]["sha256"], hashlib.sha256(original).hexdigest())
             self.assertEqual(files[name]["bytes"], len(original))
+
+    def test_runtime_samples_exclude_neighbors_and_fail_closed_on_missing_or_linked_inputs(self):
+        sample = "examples/content/modular-kit/Assets/Kit/"
+        extra = sample + "Private.obj"
+        package_app.put(self.root, extra, b"unlisted model")
+        kit = self.base / "kit"
+        new_app.export(self.root, kit, normalize_lock=False)
+        self.assertFalse((kit / extra).exists())
+        required = self.root / sample / "Wall Door.obj"
+        self.assertTrue(required.is_file())
+        required.unlink()
+        output = self.base / "another-kit"
+        with self.assertRaises(FileNotFoundError):
+            new_app.export(self.root, output, normalize_lock=False)
+        self.assertFalse(output.exists())
+        required.symlink_to(self.root / extra)
+        with self.assertRaisesRegex(ValueError, "symlink"):
+            new_app.export(self.root, output, normalize_lock=False)
+        self.assertFalse(output.exists())
+        self.assertFalse(list(self.base.glob(".rot-source-*")))
 
     def test_include_outside_the_kit_refuses_export(self):
         """A compile-time include the allowlist does not carry fails the export before publication."""

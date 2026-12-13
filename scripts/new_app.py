@@ -21,10 +21,9 @@ CRATES = KIT_CRATES
 ROOT_FILES = ("Cargo.lock", "rust-toolchain.toml", "LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_NOTICES.txt")
 # Compiler inputs and compatibility fixtures outside the selected crate trees.
 SHARED_INPUTS = ("examples/content/scene.wgsl", "examples/content/screen-color.wgsl")
-# Files the kit's test targets embed with include_str!/include_bytes!, plus the
-# licence/provenance texts that travel with them. Reviewed one by one: this is
-# an allowlist, never a recursive copy of an example project. export() refuses
-# a kit whose compile-time includes do not resolve inside it.
+# Include both embedded fixtures and files opened when the tests run. Keep
+# explicit names even for sets of related files. A checkout can contain the
+# creator's own work beside the shipped samples.
 TEST_INPUTS = (
     "crates/rot-assets/tests/fixtures/audio/tone.flac",
     "crates/rot-assets/tests/fixtures/audio/tone.mp3",
@@ -81,6 +80,57 @@ TEST_INPUTS = (
     "examples/content/ui-scroll/save-list.scene.json",
     "examples/content/ui-slider/slider.scene.json",
     "examples/content/ui-toggle/options.scene.json",
+    # The tests compare real Blender exports and their reference meshes.
+    "crates/rot-assets/tests/fixtures/fbx/README.md",
+    *(f"crates/rot-assets/tests/fixtures/fbx/{name}" for name in (
+        "animated_arm_z_up_cm.fbx", "skinned_arm.fbx", "skinned_arm_z_up_cm.fbx",
+        "hierarchy.fbx", "hierarchy.glb", "hierarchy_z_up_cm.fbx",
+        "quads_concave.fbx", "quads_concave.glb", "textured_cube.fbx", "textured_cube.glb",
+    )),
+    "crates/rot-render/fixtures/sdr/night-market.scene.json",
+    "docs/VISUAL-SCRIPT.md",
+    "examples/content/button-counter/Assets/Counter.vscript",
+    "examples/content/visual-script/Assets/Gate.vscript",
+    "examples/content/visual-script/Assets/Spinner.vscript",
+    # The chase camera's input actions are stored beside the scene.
+    "examples/content/chase-camera/.rot-project.json",
+    "examples/content/harbor-bell/README.md",
+    "examples/content/harbor-bell/Music/Harbor.rotsong",
+    "examples/content/harbor-bell/Assets/Harbor.wav",
+    "examples/content/harbor-bell/Assets/Harbor.wav.rotmeta",
+    "examples/content/auto-lod/README.md",
+    "examples/content/auto-lod/Assets/Rock.glb",
+    "examples/content/auto-lod/Assets/Rock.glb.rotmeta",
+    "examples/content/modular-kit/README.md",
+    *(f"examples/content/modular-kit/Assets/Kit/{part}.obj{suffix}" for part in (
+        "Arch", "Barrel", "Beam", "Bench", "Crate", "Fence", "Floor", "Lamp", "Pillar",
+        "Planter", "Railing", "Roof", "Stairs", "Wall", "Wall Door", "Wall Window",
+    ) for suffix in ("", ".rotmeta")),
+    "examples/content/navigation/Assets/patrol.lua",
+    "examples/content/terrain/Assets/Hills.terrain",
+    "examples/rot-platformer/Assets/runner.glb",
+    "examples/rot-platformer/Assets/runner.glb.rotmeta",
+    "examples/rot-platformer/level-1.scene.play-check.json",
+    "examples/rot-platformer/level-2.scene.json",
+    "examples/rot-platformer/level-3.scene.json",
+    "examples/rot-yard/gallery.scene.json",
+    # Runtime lookups and the scene serialization comparisons use these saves.
+    "examples/content/auto-lod/auto-lod.scene.json",
+    "examples/content/belt-crossing/loading-bay.scene.json",
+    "examples/content/bridge-delivery/loading-docks.scene.json",
+    "examples/content/button-counter/tally.scene.json",
+    "examples/content/graded-look/graded.scene.json",
+    "examples/content/graded-look/turn.scene.json",
+    "examples/content/harbor-bell/harbor-bell.scene.json",
+    "examples/content/modular-kit/kit.scene.json",
+    "examples/content/navigation/patrol.scene.json",
+    "examples/content/navigation/sliding-gate.scene.json",
+    "examples/content/navigation/slow-ground.scene.json",
+    "examples/content/particle-collision/fountain.scene.json",
+    "examples/content/platformer-2d/platformer.scene.json",
+    "examples/content/runner-wave/run-and-wave.scene.json",
+    "examples/content/terrain/hills.scene.json",
+    "examples/content/visual-script/gate-and-fan.scene.json",
 )
 VENDOR_FILES = ("Cargo.toml", "Cargo.toml.orig", "build.rs", "README.md", "LICENSE.MIT", "LICENSE.APACHE", "ROT-PATCH.md")
 # Rot's patched egui-winit: rot-app calls its Rot-only input/cursor API, so the
