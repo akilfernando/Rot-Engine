@@ -1492,6 +1492,8 @@ fn game_log_path(data: PathBuf, game_name: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    mod windows_tests;
     use super::*;
     use rot_scene::{
         component_scene::{ComponentScene, ObjectNode},
