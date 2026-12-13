@@ -55,7 +55,7 @@ Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-WIN-USES](briefs/P5A-WIN-USES.md) | Find where an asset is used across the project | Windows | open |
+| [P5A-WIN-USES](briefs/P5A-WIN-USES.md) | Find where an asset is used across the project | Windows | in progress — Sol, 2026-12-13 |
 
 ### First desktop release
 
