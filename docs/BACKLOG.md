@@ -67,12 +67,6 @@ The user asked to prepare Rot for public launch. Test the editor and the moved g
 
 [Start a private Linux or Windows trial](guide/getting-started.md). Use a fresh profile and copy the sample before editing.
 
-### Desktop usability
-
-| Package | Outcome | Lane | Status |
-| --- | --- | --- | --- |
-| [P5A-UX-BUILD-RESULT](briefs/P5A-UX-BUILD-RESULT.md) | Reach Send and inspect the game after a build | UX | in progress — Sol, 2026-12-13 |
-
 ### Phase 5A — Ship and scale
 
 P4-EXIT is complete. Use the first open package with completed dependencies in each reviewer-proposed lane.
@@ -123,7 +117,7 @@ results in the [handoff](GUIDANCE-ROLLOUT.md#decisions-after-the-first-two-packa
 - **Renderer.** P5A-DRAW-GROUPS.
 - **Audit repairs.** R-REDO, R-RECORDS, R-LOCALE, R-DOCK, R-EXPORT, R-CAM-TIME, R-JOIN, R-BULK, R-SAMPLES ([inventory](REFERENCE-PROJECTS.md)), R-RECOVER, R-MEM, R-MESH, R-CLIPS. All thirteen approved repairs are done.
 - **Correctness repairs (2026-12-03).** Terrain picking (`Terrain::ray_hit`), HDR mip downsampling (`downsample_hdr`), MSAA selection (`HdrSampleCounts`), standalone collider offsets (`StaticColliderSlot`).
-- **Desktop usability.** P5A-UX-PICKER.
+- **Desktop usability.** P5A-UX-PICKER, P5A-UX-BUILD-RESULT.
 - **Desktop performance.** P5A-MEM-START.
 - **Windows builds.** P5A-WIN-BUILD, P5A-WIN-STARTER, P5A-WIN-MATERIAL.
 

@@ -603,6 +603,7 @@ impl ComponentWorkspace {
                     self.console_location(source, *line, self.runtime.project_script_source(source))
                 }),
                 fault: None,
+                show_in_status: true,
                 repeats: 1,
             });
         }
@@ -703,9 +704,9 @@ impl ComponentWorkspace {
         #[cfg(any(target_os = "linux", windows))]
         {
             let build = self.build.status();
-            self.console.observe(
+            self.console.observe_console_only(
                 "build_result",
-                "Build",
+                Text::ComponentBuild.plain(),
                 build.map_or(Level::Info, |(level, _)| level),
                 build.map(|(_, line)| line).unwrap_or_default(),
             );
@@ -721,16 +722,19 @@ impl ComponentWorkspace {
             egui::Stroke::new(1.0, palette.divider),
         );
         let inset = rect.shrink2(egui::vec2(SPACE_S, SPACE_XXS));
+        let counts_left = (inset.right() - 104.0).max(inset.left());
         #[cfg(any(target_os = "linux", windows))]
-        let build_progress = self.build.progress();
+        let (build_width, import_width, compact) = status_task_widths(
+            counts_left - inset.left(),
+            self.build.notice().is_some(),
+            self.asset_import.is_some(),
+        );
         #[cfg(any(target_os = "linux", windows))]
-        let import_progress = self.asset_import.is_some();
+        let import_left = counts_left - import_width;
         #[cfg(any(target_os = "linux", windows))]
-        let progress_width =
-            260.0 * (usize::from(build_progress.is_some()) + usize::from(import_progress)) as f32;
+        let split = import_left - build_width;
         #[cfg(not(any(target_os = "linux", windows)))]
-        let progress_width = 0.0;
-        let split = (inset.right() - progress_width - 104.0).max(inset.left());
+        let split = counts_left;
         let slot = |id, left, right| {
             egui::UiBuilder::new()
                 .id_salt(id)
@@ -758,7 +762,7 @@ impl ComponentWorkspace {
                 self.prefab_feedback = None;
                 self.prefab_details_open = false;
             } else if self.prefab_feedback.is_none() {
-                if let Some(entry) = self.console.latest() {
+                if let Some(entry) = self.console.latest_status() {
                     match entry.level {
                         Level::Info => ui.add(
                             egui::Label::new(egui::RichText::new(entry.summary()).small())
@@ -772,45 +776,63 @@ impl ComponentWorkspace {
             }
         });
         #[cfg(any(target_os = "linux", windows))]
-        ui.scope_builder(
-            slot("status_progress", split, inset.right() - 104.0),
-            |ui| {
-                if let Some((status, can_cancel)) = build_progress {
-                    status_progress(ui, status);
-                    let cancel =
-                        ui.add_enabled(can_cancel, egui::Button::new(Text::BuildCancel.plain()));
-                    if cancel.on_hover_text(Text::BuildCancel.plain()).clicked() {
-                        self.build.cancel_progress();
+        if split < import_left {
+            ui.scope_builder(slot("status_build", split, import_left), |ui| {
+                ui.set_clip_rect(inset.with_min_x(split).with_max_x(import_left));
+                self.build.show_result_status(ui, compact);
+            });
+        }
+        #[cfg(any(target_os = "linux", windows))]
+        if import_left < counts_left {
+            ui.scope_builder(slot("status_import", import_left, counts_left), |ui| {
+                ui.set_clip_rect(inset.with_min_x(import_left).with_max_x(counts_left));
+                use std::sync::atomic::Ordering;
+                let cancelling = self
+                    .asset_import_cancel
+                    .as_ref()
+                    .is_some_and(|cancel| cancel.load(Ordering::Acquire));
+                let status = if cancelling {
+                    Text::StatusImportCancelling
+                } else {
+                    Text::ImportingAssets
+                };
+                if ui.available_width() >= 200.0 {
+                    ui.add(egui::Spinner::new().size(ICON));
+                }
+                let reserved = if self.asset_import_cancel.is_some() {
+                    (if compact {
+                        MIN_HIT
+                    } else {
+                        IMPORT_CANCEL_WIDTH
+                    }) + ui.spacing().item_spacing.x
+                } else {
+                    0.0
+                };
+                crate::ui_kit::status_bar_label(ui, status.plain(), palette.secondary, reserved)
+                    .on_hover_text(status.plain());
+                if let Some(cancel) = &self.asset_import_cancel {
+                    let label = Text::StatusCancelImport.plain();
+                    let button = ui
+                        .add_enabled_ui(!cancelling, |ui| {
+                            if compact {
+                                crate::ui_kit::status_bar_icon(ui, "×", label)
+                            } else {
+                                ui.add(
+                                    egui::Button::new(label)
+                                        .min_size(egui::vec2(IMPORT_CANCEL_WIDTH, CONTROL_HEIGHT)),
+                                )
+                                .on_hover_text(label)
+                            }
+                        })
+                        .inner
+                        .on_disabled_hover_text(status.plain());
+                    editor_theme::paint_focus_ring(ui, &button);
+                    if button.clicked() {
+                        cancel.store(true, Ordering::Release);
                     }
                 }
-                if import_progress {
-                    use std::sync::atomic::Ordering;
-                    let cancelling = self
-                        .asset_import_cancel
-                        .as_ref()
-                        .is_some_and(|cancel| cancel.load(Ordering::Acquire));
-                    status_progress(
-                        ui,
-                        if cancelling {
-                            Text::StatusImportCancelling
-                        } else {
-                            Text::ImportingAssets
-                        },
-                    );
-                    if let Some(cancel) = &self.asset_import_cancel {
-                        if ui
-                            .add_enabled(
-                                !cancelling,
-                                egui::Button::new(Text::StatusCancelImport.plain()),
-                            )
-                            .clicked()
-                        {
-                            cancel.store(true, Ordering::Release);
-                        }
-                    }
-                }
-            },
-        );
+            });
+        }
         ui.scope_builder(
             slot("status_counts", inset.right() - 104.0, inset.right()),
             |ui| {
@@ -965,9 +987,40 @@ pub(super) fn viewport_shortcut(
 }
 
 #[cfg(any(target_os = "linux", windows))]
-fn status_progress(ui: &mut egui::Ui, status: Text) {
-    ui.add(egui::Spinner::new().size(ICON));
-    ui.add(egui::Label::new(egui::RichText::new(status.plain()).small()).truncate());
+const IMPORT_CANCEL_WIDTH: f32 = 104.0;
+
+#[cfg(any(target_os = "linux", windows))]
+fn status_task_widths(width: f32, build: bool, import: bool) -> (f32, f32, bool) {
+    let build_desired = if build { 300.0 } else { 0.0 };
+    let import_desired = if import { 228.0 } else { 0.0 };
+    if build_desired + import_desired == 0.0 {
+        return (0.0, 0.0, false);
+    }
+    let build_min = if build { 164.0 } else { 0.0 };
+    let import_min = if import { 116.0 } else { 0.0 };
+    // Keep explicit button names at supported scale and compact when the
+    // window gets too narrow to share a row with the feedback and counts.
+    let compact = width < build_min + import_min + 116.0;
+    let build_min = if compact && build { 88.0 } else { build_min };
+    let import_min = if compact && import { 60.0 } else { import_min };
+    let minimum = build_min + import_min;
+    if width < minimum {
+        return (
+            width * build_min / minimum,
+            width * import_min / minimum,
+            true,
+        );
+    }
+    let desired = build_desired + import_desired;
+    // At compact widths the prefab message still needs two icon hit areas
+    // and enough room for a truncated label.
+    let budget = (width - (width * 0.25).max(80.0)).max(minimum);
+    let fraction = ((budget - minimum) / (desired - minimum)).clamp(0.0, 1.0);
+    (
+        build_min + fraction * (build_desired - build_min),
+        import_min + fraction * (import_desired - import_min),
+        compact,
+    )
 }
 
 #[cfg(all(test, any(target_os = "linux", windows)))]

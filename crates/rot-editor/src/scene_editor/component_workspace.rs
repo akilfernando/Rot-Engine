@@ -5613,7 +5613,7 @@ impl ComponentWorkspace {
         }
     }
 
-    fn show_workspace_with_ai(
+    pub(super) fn show_workspace_with_ai(
         &mut self,
         ui: &mut egui::Ui,
         draw_viewport: bool,
@@ -5676,7 +5676,11 @@ impl ComponentWorkspace {
         };
         #[cfg(not(any(target_os = "linux", windows)))]
         let agent_modal_open = false;
-        let workspace_modal_open = guides_open || agent_modal_open;
+        #[cfg(any(target_os = "linux", windows))]
+        let build_report_open = self.build.report_open();
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let build_report_open = false;
+        let workspace_modal_open = guides_open || agent_modal_open || build_report_open;
         if !workspace_modal_open {
             self.runtime.input_escape(&ctx);
         }
@@ -5708,6 +5712,8 @@ impl ComponentWorkspace {
             ui.disable();
         }
         if self.native_close_can_resolve() {
+            #[cfg(any(target_os = "linux", windows))]
+            self.build.close_report_for_exit();
             self.resolve_native_close_in_ui(&ctx);
         }
         self.poll_runtime(&ctx);
@@ -6020,7 +6026,7 @@ impl ComponentWorkspace {
             blocked,
             transform_active,
             popup_was_open,
-            build_open,
+            build_open: build_open || build_report_open,
             asset_dialog,
             escape_pressed,
         };
@@ -6050,8 +6056,10 @@ impl ComponentWorkspace {
                 draft_dirty,
                 self.assets_loading(),
             );
-            if let Some(error) = self.build.show_notice(&ctx) {
-                self.error = Some(error);
+            if !self.close_pending {
+                if let Some(error) = self.build.show_report(&ctx) {
+                    self.error = Some(error);
+                }
             }
             self.show_build_save_prompt(&ctx);
         }

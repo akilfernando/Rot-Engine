@@ -8,7 +8,7 @@ use crate::{
     strings::Text,
     ui_kit::{
         self,
-        tokens::{MIN_HIT, SPACE_L},
+        tokens::{CONTROL_HEIGHT, MIN_HIT, SPACE_L, SPACE_S},
     },
 };
 use eframe::egui;
@@ -39,8 +39,7 @@ mod requested;
 use cook::{SceneDependencies, COOKED_SCENE_NAME};
 use host_build::APPLICATION;
 pub(super) use host_build::PLAYER;
-use notice::BuildStage;
-pub(super) use notice::{notice_id, notice_rect};
+use notice::{BuildStage, ResultReport};
 #[cfg(test)]
 pub(crate) use project_request::build_project;
 #[cfg(test)]
@@ -478,11 +477,38 @@ pub(super) struct BuildUi {
     finished_line: String,
     /// The last finished build's warnings: scenes left out, missing prefabs.
     warnings: Vec<String>,
-    notice_closed: bool,
+    result_dismissed: bool,
+    result_report: ResultReport,
     /// Where the last finished build writes its log on this computer.
     log_path: Option<PathBuf>,
     show_failure: bool,
+    failure_hidden: bool,
+    retained_failure: Option<FailedBuildDialog>,
     details_open: bool,
+}
+
+/// Retry settings kept while a new Build dialog edits a separate destination.
+struct FailedBuildDialog {
+    path: String,
+    default_path: PathBuf,
+    format: OutputFormat,
+    development: bool,
+    startup: Option<StartupSelection>,
+    player_window: Option<(PlayerWindow, String)>,
+    prefer_run: bool,
+    requested: bool,
+}
+
+// Reveal Tab targets from inside the form scroll area. Footer controls
+// share the modal layer but remain outside the scrolling form.
+fn reveal_focused_build_control(ui: &egui::Ui, control: &egui::Response) {
+    if control.gained_focus() && !ui.clip_rect().contains_rect(control.rect) {
+        control.scroll_to_me(None);
+    }
+}
+
+fn build_dialog_id() -> egui::Id {
+    egui::Id::unique("component_build")
 }
 
 struct BuildStartup {
@@ -567,8 +593,23 @@ impl BuildUi {
             return;
         }
         self.cancel_unstarted_requested_build(None);
+        if self.show_failure && self.ended.is_some() {
+            if let Some(path) = self.path.take() {
+                self.retained_failure = Some(FailedBuildDialog {
+                    path,
+                    default_path: std::mem::take(&mut self.default_path),
+                    format: self.format,
+                    development: self.development,
+                    startup: self.startup.take(),
+                    player_window: self.player_window.take(),
+                    prefer_run: self.prefer_run,
+                    requested: self.requested.failed_card,
+                });
+            }
+        }
         self.requested.failed_card = false;
         self.prefer_run = false;
+        self.result_report = ResultReport::Closed;
         let id = startup
             .as_ref()
             .ok()
@@ -605,8 +646,8 @@ impl BuildUi {
         self.reset_browse();
         self.focus = true;
         self.show_failure = false;
+        self.failure_hidden = false;
         self.details_open = false;
-        self.folder_open_error = None;
     }
 
     pub(super) fn prefer_run(&mut self, run: bool) {
@@ -708,7 +749,7 @@ impl BuildUi {
     }
 
     pub(super) fn is_open(&self) -> bool {
-        self.path.is_some() && self.worker.is_none()
+        self.path.is_some() && self.worker.is_none() && !self.failure_hidden
     }
 
     /// The Console line for the last build.
@@ -874,17 +915,18 @@ impl BuildUi {
             Err(PublishError::Cancelled) => BuildOutcome::Cancelled,
             Err(PublishError::Failed(failure)) => BuildOutcome::Failed(failure),
         };
-        self.show_failure = matches!(
-            &outcome,
-            BuildOutcome::Failed(_) | BuildOutcome::LaunchFailed(_)
-        );
-        self.focus = self.show_failure;
+        self.show_failure = matches!(&outcome, BuildOutcome::Failed(_));
+        self.failure_hidden = self.show_failure;
+        self.focus = false;
         if !self.show_failure {
             self.path = None;
             self.startup = None;
         }
         self.finished_line.clear();
-        let delivered = matches!(outcome, BuildOutcome::Built | BuildOutcome::Launched);
+        let delivered = matches!(
+            outcome,
+            BuildOutcome::Built | BuildOutcome::Launched | BuildOutcome::LaunchFailed(_)
+        );
         self.log_path = log_path.filter(|_| delivered);
         self.warnings = if matches!(outcome, BuildOutcome::Cancelled | BuildOutcome::Failed(_)) {
             Vec::new()
@@ -916,14 +958,6 @@ impl BuildUi {
                     .color(editor_theme::colors(ui).warning),
             );
         }
-    }
-
-    fn show_folder(&self, ui: &mut egui::Ui) -> Option<Text> {
-        self.folder.as_ref()?;
-        if !ui_kit::button(ui, Text::BuildOpenFolder.plain()).clicked() {
-            return None;
-        }
-        self.open_destination().err()
     }
 
     /// Opens the published build folder, or the folder holding the archive.
@@ -969,14 +1003,16 @@ impl BuildUi {
         draft_dirty: bool,
         assets_loading: bool,
     ) {
-        if self.worker.is_some() {
+        if !self.is_open() {
             return;
         }
         let Some(mut path) = self.path.take() else {
             return;
         };
         let requested_card = self.requested.review.is_some() || self.requested.failed_card;
-        let allow_submit = !(self.requested.failed_card || requested_card && self.focus);
+        // A status button can open Build with the same Enter that the folder
+        // field would see after taking focus.
+        let allow_submit = !self.requested.failed_card && !self.focus;
         let chooser_owned = self.browse_result.is_some();
         if chooser_owned {
             ctx.input_mut(|input| {
@@ -986,263 +1022,281 @@ impl BuildUi {
         }
         let mut close = false;
         let mut submit = None;
-        egui::Modal::new(egui::Id::unique("component_build"))
+        egui::Modal::new(build_dialog_id())
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
                 ui.set_width(ctx.content_rect().width().min(480.0) - 2.0 * SPACE_L);
                 ui_kit::dialog_heading(ui, Text::ComponentBuildApplication.plain());
-                if let Some(request) = &self.requested.review {
-                    ctx.request_repaint_after(requested::REVIEW_ORIGIN_INTERVAL);
-                    let app = request
-                        .app
-                        .as_deref()
-                        .map(crate::trust::display_name)
-                        .unwrap_or_else(|| "an AI app".into());
-                    let description = Text::BuildRequestedBy.plain().replace("{app}", &app);
-                    ui.add(egui::Label::new(&description).truncate())
-                        .on_hover_text(&description);
-                }
                 let escape = !egui::Popup::is_any_open(ctx)
                     && ui.input_mut(|input| {
                         input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
                     });
-                if let Some(BuildOutcome::LaunchFailed(failure)) =
-                    self.outcome.as_ref().filter(|_| self.show_failure)
-                {
-                    Self::show_failure(ui, failure, &mut self.details_open);
-                    self.show_warnings(ui);
-                    if let Some(error) = self.show_folder(ui) {
-                        self.folder_open_error = Some(error);
-                    }
-                    if let Some(error) = self.folder_open_error {
-                        ui.colored_label(editor_theme::colors(ui).error, error.plain());
-                    }
-                    let button =
-                        ui_kit::dialog_footer(ui, &[Text::CloseErrorDetails.plain()], |ui| {
-                            editor_theme::primary_button(ui, Text::CloseErrorDetails.plain())
-                                .on_hover_text(Text::BuildCloseShortcut.plain())
-                        });
-                    if std::mem::take(&mut self.focus) {
-                        button.request_focus();
-                    }
-                    close = escape || button.clicked();
-                    return;
-                }
-
-                let old_format = self.format;
-                ui_kit::property_row_with_label(
-                    ui,
-                    Text::BuildOutputFormat.plain(),
-                    |ui, label| {
-                        let focus =
-                            super::combo_focus::ComboFocus::capture(ui, "build_output_format");
-                        let mut selected = false;
-                        let response = egui::ComboBox::from_id_salt("build_output_format")
-                            .selected_text(self.format.label().plain())
-                            .show_ui(ui, |ui| {
-                                for &format in OutputFormat::AVAILABLE {
-                                    if ui
-                                        .selectable_value(
-                                            &mut self.format,
-                                            format,
-                                            format.label().plain(),
-                                        )
-                                        .clicked()
-                                    {
-                                        selected = true;
-                                        ui.close();
-                                    }
-                                }
-                            });
-                        focus.restore(ui, &response.response, selected);
-                        response.response.labelled_by(label);
-                    },
-                );
-                let chooser_returned = if self.format != old_format {
-                    self.change_destination_format(&mut path);
-                    false
-                } else {
-                    self.poll_destination(&mut path)
-                };
-                let archive = self.format.is_archive();
-                let label = ui.label(if archive {
-                    Text::BuildArchiveFile.plain()
-                } else {
-                    Text::ComponentBuildFolder.plain()
-                });
-                let browsing = self.browse_result.is_some();
-                let (edit, browse_clicked) = ui
-                    .horizontal(|ui| {
-                        let font = egui::TextStyle::Button.resolve(ui.style());
-                        let browse_width = (ui
-                            .painter()
-                            .layout_no_wrap(
-                                Text::Browse.plain().into(),
-                                font,
-                                egui::Color32::PLACEHOLDER,
-                            )
-                            .size()
-                            .x
-                            + 2.0 * ui.spacing().button_padding.x)
-                            .max(MIN_HIT);
-                        let width =
-                            (ui.available_width() - browse_width - ui.spacing().item_spacing.x)
-                                .max(40.0);
-                        let edit = ui
-                            .add_enabled(
-                                !browsing,
-                                egui::TextEdit::singleline(&mut path).desired_width(width),
-                            )
-                            .labelled_by(label.id);
-                        let browse = ui.add_enabled(
-                            !browsing && !chooser_owned,
-                            egui::Button::new(Text::Browse.plain()),
+                // Leave room for the dialog frame, footer and screen margins.
+                let body_height = (ctx.content_rect().height()
+                    - ui.min_rect().height()
+                    - 2.0 * SPACE_L
+                    - 2.0 * CONTROL_HEIGHT
+                    - 2.0 * SPACE_S)
+                    .max(CONTROL_HEIGHT);
+                let (archive, saved, enter) =
+                    ui_kit::dialog_body(ui, "build_setup_form", body_height, |ui| {
+                        if let Some(request) = &self.requested.review {
+                            ctx.request_repaint_after(requested::REVIEW_ORIGIN_INTERVAL);
+                            let app = request
+                                .app
+                                .as_deref()
+                                .map(crate::trust::display_name)
+                                .unwrap_or_else(|| "an AI app".into());
+                            let description = Text::BuildRequestedBy.plain().replace("{app}", &app);
+                            ui.add(egui::Label::new(&description).truncate())
+                                .on_hover_text(&description);
+                        }
+                        let old_format = self.format;
+                        ui_kit::property_row_with_label(
+                            ui,
+                            Text::BuildOutputFormat.plain(),
+                            |ui, label| {
+                                let focus = super::combo_focus::ComboFocus::capture(
+                                    ui,
+                                    "build_output_format",
+                                );
+                                let mut selected = false;
+                                let response = egui::ComboBox::from_id_salt("build_output_format")
+                                    .selected_text(self.format.label().plain())
+                                    .show_ui(ui, |ui| {
+                                        for &format in OutputFormat::AVAILABLE {
+                                            if ui
+                                                .selectable_value(
+                                                    &mut self.format,
+                                                    format,
+                                                    format.label().plain(),
+                                                )
+                                                .clicked()
+                                            {
+                                                selected = true;
+                                                ui.close();
+                                            }
+                                        }
+                                    });
+                                focus.restore(ui, &response.response, selected);
+                                reveal_focused_build_control(ui, &response.response);
+                                response.response.labelled_by(label);
+                            },
                         );
-                        let browse = if archive {
-                            browse
+                        if self.format != old_format {
+                            self.change_destination_format(&mut path);
+                        } else if self.poll_destination(&mut path) {
+                            // A chooser result can arrive during the modal's sizing pass.
+                            self.focus = true;
+                        }
+                        let archive = self.format.is_archive();
+                        let label = ui.label(if archive {
+                            Text::BuildArchiveFile.plain()
                         } else {
-                            browse.on_hover_text(Text::BuildBrowseParentHint.plain())
-                        };
-                        (edit, browse.clicked())
-                    })
-                    .inner;
-                let edit = edit.on_hover_text(path.as_str());
-                if std::mem::take(&mut self.focus) || chooser_returned {
-                    edit.request_focus();
-                }
-                if edit.changed() {
-                    self.browse_error = None;
-                }
-                if browse_clicked {
-                    self.browse_error = None;
-                    self.browse_result =
-                        Some(project_picker::browse(ctx.clone(), self.browse_kind(&path)));
-                }
-                if let Some(error) = self.browse_error {
-                    ui.colored_label(editor_theme::colors(ui).error, error.plain());
-                }
-                ui.checkbox(&mut self.development, Text::BuildDevelopment.plain())
-                    .on_hover_text(Text::BuildDevelopmentHint.plain());
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(Text::BuildDevelopmentHint.plain())
-                            .size(ui_kit::tokens::TEXT_SMALL)
-                            .color(editor_theme::colors(ui).secondary),
-                    )
-                    .wrap(),
-                );
-                if assets_loading {
-                    ui.weak(Text::ImportingAssets.plain());
-                }
-                let selection = match self.startup.as_ref().expect("opened Build") {
-                    StartupSelection::Preparing { file, .. } => {
-                        ui.label(format!("{}  {file}", Text::StartupScene.plain()));
-                        ui.weak(Text::StartupPreparing.plain());
-                        ctx.request_repaint_after(std::time::Duration::from_millis(16));
-                        None
-                    }
-                    StartupSelection::Ready(result) => {
-                        Some(result.as_ref().map_err(String::as_str).and_then(|startup| {
-                            startup
-                                .observed
-                                .choice()
-                                .map(|choice| (choice, startup.observed.project_root()))
-                        }))
-                    }
-                };
-                let saved = match selection {
-                    Some(Ok((Some((file, _)), _))) => {
-                        ui.label(format!("{}  {file}", Text::StartupScene.plain()));
-                        true
-                    }
-                    Some(Ok((None, project_root))) => {
-                        let saved = !draft_dirty && !session.is_dirty();
-                        if !saved {
-                            ui.label(Text::ComponentSaveBeforeBuild.plain());
+                            Text::ComponentBuildFolder.plain()
+                        });
+                        let browsing = self.browse_result.is_some();
+                        let (edit, browse_clicked) = ui
+                            .horizontal(|ui| {
+                                let font = egui::TextStyle::Button.resolve(ui.style());
+                                let browse_width = (ui
+                                    .painter()
+                                    .layout_no_wrap(
+                                        Text::Browse.plain().into(),
+                                        font,
+                                        egui::Color32::PLACEHOLDER,
+                                    )
+                                    .size()
+                                    .x
+                                    + 2.0 * ui.spacing().button_padding.x)
+                                    .max(MIN_HIT);
+                                let width = (ui.available_width()
+                                    - browse_width
+                                    - ui.spacing().item_spacing.x)
+                                    .max(40.0);
+                                let edit = ui
+                                    .add_enabled(
+                                        !browsing,
+                                        egui::TextEdit::singleline(&mut path).desired_width(width),
+                                    )
+                                    .labelled_by(label.id);
+                                let browse = ui.add_enabled(
+                                    !browsing && !chooser_owned,
+                                    egui::Button::new(Text::Browse.plain()),
+                                );
+                                let browse = if archive {
+                                    browse
+                                } else {
+                                    browse.on_hover_text(Text::BuildBrowseParentHint.plain())
+                                };
+                                reveal_focused_build_control(ui, &browse);
+                                (edit, browse.clicked())
+                            })
+                            .inner;
+                        let edit = edit.on_hover_text(path.as_str());
+                        if !ui.is_sizing_pass() && edit.enabled() && std::mem::take(&mut self.focus)
+                        {
+                            edit.request_focus();
                         }
-                        if self.requested.review.is_some() {
-                            if let Some(file) = session.path() {
-                                let file = file.strip_prefix(project_root).unwrap_or(file);
-                                ui.label(format!(
-                                    "{}  {}",
-                                    Text::StartupScene.plain(),
-                                    file.display()
-                                ));
-                            }
+                        reveal_focused_build_control(ui, &edit);
+                        if edit.changed() {
+                            self.browse_error = None;
                         }
-                        saved
-                    }
-                    Some(Err(reason)) => {
-                        let reason: String = reason.chars().take(240).collect();
+                        if browse_clicked {
+                            self.browse_error = None;
+                            self.browse_result =
+                                Some(project_picker::browse(ctx.clone(), self.browse_kind(&path)));
+                        }
+                        if let Some(error) = self.browse_error {
+                            ui.colored_label(editor_theme::colors(ui).error, error.plain());
+                        }
+                        let development = ui
+                            .checkbox(&mut self.development, Text::BuildDevelopment.plain())
+                            .on_hover_text(Text::BuildDevelopmentHint.plain());
+                        reveal_focused_build_control(ui, &development);
                         ui.add(
                             egui::Label::new(
-                                egui::RichText::new(reason).color(editor_theme::colors(ui).error),
+                                egui::RichText::new(Text::BuildDevelopmentHint.plain())
+                                    .size(ui_kit::tokens::TEXT_SMALL)
+                                    .color(editor_theme::colors(ui).secondary),
                             )
                             .wrap(),
                         );
-                        false
-                    }
-                    None => false,
-                };
-                if let Some((player, scene_id)) = &self.player_window {
-                    let size = player.effective_size();
-                    let source = |configured| {
-                        if configured {
-                            Text::PlayerFromProject.plain()
-                        } else {
-                            Text::PlayerDefault.plain()
+                        if assets_loading {
+                            ui.weak(Text::ImportingAssets.plain());
                         }
-                    };
-                    let title = format!(
-                        "{} · {} ({})",
-                        Text::PlayerWindowTitle.plain(),
-                        player.effective_title(scene_id),
-                        source(player.title.is_some())
-                    );
-                    ui.add(egui::Label::new(&title).truncate())
-                        .on_hover_text(&title);
-                    ui.label(format!(
-                        "{} · {} ({})",
-                        Text::PlayerWindowMode.plain(),
-                        player.effective_mode().label(),
-                        source(player.mode.is_some())
-                    ));
-                    ui.label(format!(
-                        "{} · {} × {} ({})",
-                        Text::PlayerInitialSize.plain(),
-                        size.width,
-                        size.height,
-                        source(player.initial_size.is_some())
-                    ));
-                }
-                let enter = !chooser_owned
-                    && self.browse_result.is_none()
-                    && (edit.has_focus() || edit.lost_focus())
-                    && ui.input_mut(|input| {
-                        // Review can open the card with Enter. A repeated
-                        // key from that action is not a new Build decision.
-                        if requested_card
-                            && !input.events.iter().any(|event| {
-                                matches!(
-                                    event,
-                                    egui::Event::Key {
-                                        key: egui::Key::Enter,
-                                        pressed: true,
-                                        repeat: false,
-                                        ..
+                        let selection = match self.startup.as_ref().expect("opened Build") {
+                            StartupSelection::Preparing { file, .. } => {
+                                ui.label(format!("{}  {file}", Text::StartupScene.plain()));
+                                ui.weak(Text::StartupPreparing.plain());
+                                ctx.request_repaint_after(std::time::Duration::from_millis(16));
+                                None
+                            }
+                            StartupSelection::Ready(result) => {
+                                Some(result.as_ref().map_err(String::as_str).and_then(|startup| {
+                                    startup
+                                        .observed
+                                        .choice()
+                                        .map(|choice| (choice, startup.observed.project_root()))
+                                }))
+                            }
+                        };
+                        let saved = match selection {
+                            Some(Ok((Some((file, _)), _))) => {
+                                ui.label(format!("{}  {file}", Text::StartupScene.plain()));
+                                true
+                            }
+                            Some(Ok((None, project_root))) => {
+                                let saved = !draft_dirty && !session.is_dirty();
+                                if !saved {
+                                    ui.label(Text::ComponentSaveBeforeBuild.plain());
+                                }
+                                if self.requested.review.is_some() {
+                                    if let Some(file) = session.path() {
+                                        let file = file.strip_prefix(project_root).unwrap_or(file);
+                                        ui.label(format!(
+                                            "{}  {}",
+                                            Text::StartupScene.plain(),
+                                            file.display()
+                                        ));
                                     }
-                                )
-                            })
-                        {
-                            return false;
+                                }
+                                saved
+                            }
+                            Some(Err(reason)) => {
+                                let reason: String = reason.chars().take(240).collect();
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(reason)
+                                            .color(editor_theme::colors(ui).error),
+                                    )
+                                    .wrap(),
+                                );
+                                false
+                            }
+                            None => false,
+                        };
+                        if let Some((player, scene_id)) = &self.player_window {
+                            let size = player.effective_size();
+                            let source = |configured| {
+                                if configured {
+                                    Text::PlayerFromProject.plain()
+                                } else {
+                                    Text::PlayerDefault.plain()
+                                }
+                            };
+                            let title = format!(
+                                "{} · {} ({})",
+                                Text::PlayerWindowTitle.plain(),
+                                player.effective_title(scene_id),
+                                source(player.title.is_some())
+                            );
+                            ui.add(egui::Label::new(&title).truncate())
+                                .on_hover_text(&title);
+                            ui.label(format!(
+                                "{} · {} ({})",
+                                Text::PlayerWindowMode.plain(),
+                                player.effective_mode().label(),
+                                source(player.mode.is_some())
+                            ));
+                            ui.label(format!(
+                                "{} · {} × {} ({})",
+                                Text::PlayerInitialSize.plain(),
+                                size.width,
+                                size.height,
+                                source(player.initial_size.is_some())
+                            ));
                         }
-                        input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                        let enter = allow_submit
+                            && !chooser_owned
+                            && self.browse_result.is_none()
+                            && (edit.has_focus() || edit.lost_focus())
+                            && ui.input_mut(|input| {
+                                // A held opener key must not submit on a later frame.
+                                if !input.events.iter().any(|event| {
+                                    matches!(
+                                        event,
+                                        egui::Event::Key {
+                                            key: egui::Key::Enter,
+                                            pressed: true,
+                                            repeat: false,
+                                            ..
+                                        }
+                                    )
+                                }) {
+                                    return false;
+                                }
+                                input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                            });
+                        if let Some(BuildOutcome::Failed(failure)) =
+                            self.outcome.as_ref().filter(|_| self.show_failure)
+                        {
+                            Self::show_failure(ui, failure, &mut self.details_open);
+                        }
+                        if !chooser_owned
+                            && !egui::Popup::is_any_open(ctx)
+                            && ui.memory(|memory| memory.top_modal_layer() == Some(ui.layer_id()))
+                        {
+                            let delta = ui.input_mut(|input| {
+                                if input.consume_key(egui::Modifiers::NONE, egui::Key::PageDown) {
+                                    -body_height
+                                } else if input
+                                    .consume_key(egui::Modifiers::NONE, egui::Key::PageUp)
+                                {
+                                    body_height
+                                } else {
+                                    0.0
+                                }
+                            });
+                            if delta != 0.0 {
+                                ui.scroll_with_delta_animation(
+                                    egui::vec2(0.0, delta),
+                                    egui::style::ScrollAnimation::none(),
+                                );
+                            }
+                        }
+                        (archive, saved, enter)
                     });
-                if let Some(BuildOutcome::Failed(failure)) =
-                    self.outcome.as_ref().filter(|_| self.show_failure)
-                {
-                    Self::show_failure(ui, failure, &mut self.details_open);
-                }
                 let can_run = !archive && !requested_card;
                 let labels: &[&str] = if !can_run {
                     &[Text::ComponentCancel.plain(), Text::ComponentBuild.plain()]
@@ -1288,8 +1342,16 @@ impl BuildUi {
                 });
             });
         if close {
-            self.cancel_unstarted_requested_build(None);
-            self.close_card();
+            if self.show_failure && self.ended.is_some() {
+                self.path = Some(path);
+                self.failure_hidden = true;
+                self.result_report = ResultReport::RestoreFocus;
+                ctx.request_repaint();
+            } else if self.requested.review.is_some() {
+                self.cancel_unstarted_requested_build(None);
+            } else {
+                self.close_card();
+            }
             return;
         }
         self.path = Some(path);
@@ -1306,6 +1368,7 @@ impl BuildUi {
                 };
             self.details_open = false;
             self.show_failure = false;
+            self.retained_failure = None;
             self.outcome = None;
             #[cfg(target_os = "linux")]
             {
@@ -1314,7 +1377,8 @@ impl BuildUi {
             self.folder = None;
             self.folder_open_error = None;
             self.ended = None;
-            self.notice_closed = false;
+            self.result_dismissed = false;
+            self.result_report = ResultReport::Closed;
             match worker {
                 Ok(worker) => {
                     self.requested.review = None;
@@ -1342,8 +1406,40 @@ impl BuildUi {
         self.reset_browse();
         self.startup = None;
         self.show_failure = false;
+        self.failure_hidden = false;
         self.details_open = false;
         self.requested.failed_card = false;
+        if let Some(failure) = self.retained_failure.take() {
+            self.path = Some(failure.path);
+            self.default_path = failure.default_path;
+            self.format = failure.format;
+            self.development = failure.development;
+            self.startup = failure.startup;
+            self.player_window = failure.player_window;
+            self.prefer_run = failure.prefer_run;
+            self.requested.failed_card = failure.requested;
+            self.show_failure = true;
+            self.failure_hidden = true;
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::scene_editor) fn set_test_build_diagnostic(
+        &mut self,
+        diagnostic: &str,
+        in_place: bool,
+    ) {
+        let Some(BuildOutcome::Failed(failure)) = &mut self.outcome else {
+            panic!("expected a failed build");
+        };
+        failure.diagnostic = diagnostic.to_owned();
+        self.player_window = Some((PlayerWindow::default(), "Private game".into()));
+        if in_place {
+            self.ended = None;
+            self.failure_hidden = false;
+            self.focus = true;
+            self.details_open = true;
+        }
     }
 
     fn show_failure(ui: &mut egui::Ui, failure: &BuildFailure, details_open: &mut bool) {
@@ -1354,22 +1450,18 @@ impl BuildUi {
             ui.colored_label(error, message.plain());
         });
         ui.label(recovery.plain());
-        if ui_kit::button(ui, Text::ErrorDetails.plain())
-            .on_hover_text(Text::BuildDetailsTooltip.plain())
-            .clicked()
-        {
+        let details = ui_kit::button(ui, Text::ErrorDetails.plain())
+            .on_hover_text(Text::BuildDetailsTooltip.plain());
+        reveal_focused_build_control(ui, &details);
+        if details.clicked() {
             *details_open = !*details_open;
         }
         if *details_open {
-            egui::ScrollArea::vertical()
-                .max_height(144.0)
-                .show(ui, |ui| {
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(&failure.diagnostic).monospace())
-                            .wrap()
-                            .selectable(true),
-                    );
-                });
+            ui.add(
+                egui::Label::new(egui::RichText::new(&failure.diagnostic).monospace())
+                    .wrap()
+                    .selectable(true),
+            );
         }
     }
 
@@ -1822,6 +1914,7 @@ mod tests {
             ComponentScene::from_legacy(&Session::new(Scene::empty("second")).unwrap()).unwrap();
         let session = ComponentSession::new(scene).unwrap();
         let ctx = egui::Context::default();
+        ctx.enable_accesskit();
         build.focus = false;
         deliver(&mut build, Some(typed_parent.clone()));
         ctx.run_ui(
@@ -1852,7 +1945,23 @@ mod tests {
             typed_parent.join(&default_name)
         );
         assert!(build.browse_result.is_none());
-        assert!(ctx.memory(|memory| memory.focused().is_some()));
+        let mut returned = ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                ..Default::default()
+            },
+            |ui| build.show(ui.ctx(), &session, None, false, false),
+        );
+        returned.textures_delta.clear();
+        let tree = returned.platform_output.accesskit_update.unwrap();
+        assert!(
+            tree.nodes.iter().any(|(id, node)| {
+                *id == tree.focus
+                    && node.role() == egui::Role::TextInput
+                    && node.value() == build.path.as_deref()
+            }),
+            "the newly chosen destination regains keyboard focus on the first interactive pass"
+        );
         assert!(build.worker.is_none());
     }
 
@@ -3393,7 +3502,7 @@ f 1 2 3
             })),
             false,
         );
-        assert!(ui.is_open());
+        assert!(!ui.is_open(), "launch failure waits in the status bar");
         assert!(application.exists());
         assert!(matches!(
             ui.outcome.as_ref(),

@@ -1682,8 +1682,56 @@ def exercise_agent_build(editor, verifier, provider_directory, sample):
     assert reported.samefile(destination), (reported, destination)
     wrong_id = next(candidate for candidate in range(1, 5) if candidate not in (abandoned, external_id, request_id))
     expect_error(call_extra(verifier, inspect_request, {"request_id": wrong_id}), "unknown_build_request")
-    editor.wait_for("Open Build Folder")
+
+    def click_button(label, *, near_right=False):
+        bounds = wait_until(lambda: next(
+            (node[3] for node in editor.nodes() if node[1] == "button" and node[2] == label
+             and node[3] and node[4] & 1), None))
+        x0, y0, x1, y1 = bounds
+        assert x1 - x0 > 8 and y1 > y0 and min(x0, y0) >= 0, (label, bounds)
+        point = f"{x1 - 3 if near_right else (x0 + x1) / 2},{(y0 + y1) / 2}"
+        editor.pointer("move", point)
+        editor.pointer("down", point)
+        editor.pointer("up", point)
+
+    # An accessibility action can reach Send even through a floating result.
+    # A real pointer at its right edge must reach only our local test provider.
+    details = "Build Details"
+    dismiss_result = "Dismiss Build Result"
+    open_folder = "Open Build Folder"
+    editor.wait_for(details)
+    editor.wait_for(dismiss_result)
+    assert open_folder not in editor.labels()
     editor.shot("agent-build-completed")
+    assert Path(editor.extra_env[agent_fixture.FIXTURE_DIRECTORY]) == provider_directory
+    count = launch_count()
+    set_agent_draft(editor, agent_fixture.BUILD_CHECK_PROMPT)
+    assert read_agent_draft(editor) == agent_fixture.BUILD_CHECK_PROMPT
+    click_button("Send", near_right=True)
+    editor.wait_for(approval_prompt, seconds=25)
+    editor.wait_for("Allow Once")
+    time.sleep(.75)  # The approval prompt ignores input during its first half-second.
+    assert agent_fixture.BUILD_CHECK_REPLY not in editor.labels()
+    editor.click("Allow Once")
+    editor.wait_for(agent_fixture.BUILD_CHECK_REPLY, seconds=30)
+    assert launch_count() == count + 1 and not read_agent_draft(editor)
+    assert receipt(request_id) == result
+    editor.shot("agent-build-followup")
+
+    click_button(details)
+    editor.wait_for(open_folder)
+    editor.shot("agent-build-details")
+    editor.key("Escape")
+    wait_until(lambda: open_folder not in editor.labels() and editor.focused() == ["button", details])
+    editor.key("Enter")
+    editor.wait_for(open_folder)
+    editor.key("Escape")
+    wait_until(lambda: open_folder not in editor.labels() and editor.focused() == ["button", details])
+    click_button(dismiss_result)
+    wait_until(lambda: details not in editor.labels() and dismiss_result not in editor.labels())
+    assert launch_count() == count + 1 and receipt(request_id) == result
+    print("The pointer reached Send beside the result. The fixture verified the finished build. "
+          "Build Details opened, returned focus and was dismissed.", flush=True)
     verify_source()
 
     destination.rename(relocated)
