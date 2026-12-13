@@ -1179,7 +1179,7 @@ editor_text! {
     RecoveryDetails => "Recovery Details",
     RecoveryPreparingScene => "Preparing Recovered Scene…",
     RecoveryAsNewScene => "Recover as New Scene",
-    RecoveryComponentScope => "Committed Scene Changes",
+    RecoveryComponentScope => "Scene Snapshot",
     RecoveryComponentScopeHint => "Undo history and Play state are excluded. Typing in progress is listed apart.",
     RecoveryPrefabDraft => "Unsaved prefab changes:",
     RecoveryPrefabAsNew => "Recover Prefab as New Prefab",

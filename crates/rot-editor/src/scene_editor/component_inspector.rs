@@ -270,7 +270,7 @@ impl TransformEdit {
 
 pub(super) fn transform(ui: &mut egui::Ui, draft: &mut ObjectNode) -> TransformEdit {
     let _object = component_field::draft_object(ui, &draft.id, &draft.name);
-    let _card = component_field::draft_component(ui, Text::ComponentTransform.plain());
+    let _card = component_field::draft_component(ui, None, Text::ComponentTransform.plain());
     ui.strong(Text::ComponentTransform.plain());
     let transform = &mut draft.transform;
     let mut edit = transform_vector(
@@ -493,6 +493,7 @@ use super::component_workspace::component_declared_properties::{
 };
 
 pub(super) struct ComponentControls<'a> {
+    pub card_generations: &'a [u64],
     pub property_metadata: &'a BTreeMap<String, Metadata>,
     pub references: &'a References<'a>,
     pub actions: &'a rot_scene::input::ActionMap,
@@ -563,6 +564,7 @@ pub(super) fn components(
     controls: ComponentControls<'_>,
 ) -> ComponentEdits {
     let ComponentControls {
+        card_generations,
         property_metadata,
         references,
         actions,
@@ -746,8 +748,18 @@ pub(super) fn components(
         if reveal == Some(component.id.as_str()) {
             header.set_open(true);
         }
-        let card_scope = component_field::draft_component(ui, &heading);
-        let (_, title, _) = header.body_unindented(|ui| match &mut component.kind {
+        let generation = card_generations.get(index).copied();
+        let card_scope = component_field::draft_component(ui, generation, &heading);
+        // Only the curve's disclosure survives replacement. All editor
+        // controls, including fields with explicit IDs, get a fresh scope.
+        let mut body = egui::UiBuilder::new().id_salt((id, generation));
+        if matches!(component.kind, Component::Script { .. }) {
+            body = body.ui_stack_info(egui::UiStackInfo::default().with_tag_value(
+                super::component_workspace::script_curve_field::SCRIPT_CARD,
+                id,
+            ));
+        }
+        let fields = |ui: &mut egui::Ui| match &mut component.kind {
             Component::Foliage(foliage) => {
                 mesh_reveal = mesh_fields(
                     ui,
@@ -1535,7 +1547,8 @@ pub(super) fn components(
             Component::Skin { joints, .. } => {
                 skin_fields(ui, joints, scene_objects);
             }
-        });
+        };
+        let (_, title, _) = header.body_unindented(|ui| ui.scope_builder(body, fields));
         drop(card_scope);
         card.end(ui);
         if title.inner.clicked() {

@@ -108,10 +108,12 @@ fn edit_text(
 
 /// The Inspector object (and component card) whose fields are being drawn.
 /// Unfinished typing is recoverable only inside this scope.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct DraftScope {
+    owner: egui::Id,
     target_id: String,
     target_name: String,
+    card_generation: Option<u64>,
     component: String,
 }
 
@@ -163,6 +165,19 @@ fn enter_scope(
     }
 }
 
+/// Recovery may run after a document switch but before the next draw.
+pub(in crate::scene_editor) fn draft_document(ui: &egui::Ui, owner: egui::Id) -> ScopeGuard {
+    enter_scope(ui, |_| {
+        Some(DraftScope {
+            owner,
+            target_id: String::new(),
+            target_name: String::new(),
+            card_generation: None,
+            component: String::new(),
+        })
+    })
+}
+
 /// Mark the Inspector fields of one object until the guard drops.
 pub(in crate::scene_editor) fn draft_object(ui: &egui::Ui, id: &str, name: &str) -> ScopeGuard {
     draft_object_part(ui, id, name, "")
@@ -175,19 +190,26 @@ pub(in crate::scene_editor) fn draft_object_part(
     name: &str,
     part: &str,
 ) -> ScopeGuard {
-    enter_scope(ui, |_| {
+    enter_scope(ui, |scope| {
         Some(DraftScope {
+            owner: scope?.owner,
             target_id: id.to_owned(),
             target_name: name.to_owned(),
+            card_generation: None,
             component: part.to_owned(),
         })
     })
 }
 
 /// Name the component card inside an object scope until the guard drops.
-pub(in crate::scene_editor) fn draft_component(ui: &egui::Ui, heading: &str) -> ScopeGuard {
+pub(in crate::scene_editor) fn draft_component(
+    ui: &egui::Ui,
+    card_generation: Option<u64>,
+    heading: &str,
+) -> ScopeGuard {
     enter_scope(ui, |scope| {
         scope.map(|scope| DraftScope {
+            card_generation,
             component: heading.to_owned(),
             ..scope
         })
@@ -196,17 +218,8 @@ pub(in crate::scene_editor) fn draft_component(ui: &egui::Ui, heading: &str) -> 
 
 #[derive(Clone)]
 enum Observed {
-    Text {
-        original: String,
-        text: String,
-    },
-    Number {
-        original: String,
-        current: f64,
-        start: f64,
-        end: f64,
-        integral: bool,
-    },
+    Text { original: String, text: String },
+    Number(NumberSpec),
 }
 
 #[derive(Clone)]
@@ -221,6 +234,9 @@ fn observe(ctx: &egui::Context, widget: egui::Id, kind: Observed) {
     let Some(scope) = ctx.data(|data| data.get_temp::<DraftScope>(scope_id())) else {
         return;
     };
+    if scope.target_id.is_empty() {
+        return;
+    }
     let field = ui_kit::row_label(ctx).unwrap_or_default();
     ctx.data_mut(|data| {
         data.insert_temp(
@@ -240,6 +256,7 @@ fn observe(ctx: &egui::Context, widget: egui::Id, kind: Observed) {
 pub(in crate::scene_editor) struct UnfinishedField {
     pub target_id: String,
     pub target_name: String,
+    pub card_generation: Option<u64>,
     pub component: String,
     pub field: String,
     pub text: String,
@@ -248,28 +265,26 @@ pub(in crate::scene_editor) struct UnfinishedField {
     pub valid: Option<bool>,
 }
 
-pub(in crate::scene_editor) fn unfinished(ctx: &egui::Context) -> Option<UnfinishedField> {
+pub(in crate::scene_editor) fn unfinished(
+    ctx: &egui::Context,
+    owner: egui::Id,
+) -> Option<UnfinishedField> {
     let observed = ctx.data(|data| data.get_temp::<ObservedField>(observed_id()))?;
-    if !ctx.memory(|memory| memory.has_focus(observed.widget)) {
+    if observed.scope.owner != owner || !ctx.memory(|memory| memory.has_focus(observed.widget)) {
         return None;
     }
     let (text, original, valid) = match observed.kind {
         Observed::Text { original, text } => (text, original, None),
-        Observed::Number {
-            original,
-            current,
-            start,
-            end,
-            integral,
-        } => {
+        Observed::Number(spec) => {
             let (text, _) = number_text(ctx, observed.widget)?;
-            let valid = parse_number(&text, current, start, end, integral).is_some();
-            (text, original, Some(valid))
+            let valid = (spec.parse)(&text, spec.current, spec.start, spec.end).is_some();
+            (text, spec.original, Some(valid))
         }
     };
     (text != original).then_some(UnfinishedField {
         target_id: observed.scope.target_id,
         target_name: observed.scope.target_name,
+        card_generation: observed.scope.card_generation,
         component: observed.scope.component,
         field: observed.field,
         text,
@@ -308,15 +323,20 @@ fn number_text(ctx: &egui::Context, widget: egui::Id) -> Option<(String, bool)> 
     undoer.undo(&probe).map(|(_, text)| (text.clone(), in_flux))
 }
 
-fn parse_number(text: &str, current: f64, start: f64, end: f64, integral: bool) -> Option<f64> {
+// Check against the field's precision, just as Enter does. For example,
+// the f32 lower bound for Mass is slightly greater than 0.001 as an f64.
+fn parse_number<N: FieldNumber>(text: &str, current: f64, start: f64, end: f64) -> Option<f64> {
     text.trim()
         .parse::<f64>()
         .ok()
         .or_else(|| ui_kit::eval_number(text, Some(current)))
         .filter(|value| {
             value.is_finite()
-                && (start..=end).contains(value)
-                && (!integral || value.fract() == 0.0)
+                && if N::INTEGRAL {
+                    value.fract() == 0.0 && (start..=end).contains(value)
+                } else {
+                    (start..=end).contains(&N::from_f64(*value).to_f64())
+                }
         })
 }
 
@@ -325,26 +345,18 @@ fn input_owner_id() -> egui::Id {
 }
 
 pub(super) fn remember_input(response: &egui::Response) {
+    let ctx = &response.ctx;
+    let id = response.id;
+    // A number can still be in the field while its window is inactive.
+    // Track the field for recovery. Only the active window owns shortcuts.
+    if !ctx.memory(|memory| memory.has_focus(id)) {
+        return;
+    }
     if response.has_focus() {
-        response
-            .ctx
-            .data_mut(|data| data.insert_temp(input_owner_id(), response.id));
-        let spec = response
-            .ctx
-            .data(|data| data.get_temp::<NumberSpec>(response.id.with(NUMBER_SPEC)));
-        if let Some(spec) = spec {
-            observe(
-                &response.ctx,
-                response.id,
-                Observed::Number {
-                    original: spec.original,
-                    current: spec.current,
-                    start: spec.start,
-                    end: spec.end,
-                    integral: spec.integral,
-                },
-            );
-        }
+        ctx.data_mut(|data| data.insert_temp(input_owner_id(), id));
+    }
+    if let Some(spec) = ctx.data(|data| data.get_temp::<NumberSpec>(id.with(NUMBER_SPEC))) {
+        observe(ctx, id, Observed::Number(spec));
     }
 }
 
@@ -357,7 +369,7 @@ struct NumberSpec {
     current: f64,
     start: f64,
     end: f64,
-    integral: bool,
+    parse: fn(&str, f64, f64, f64) -> Option<f64>,
 }
 
 pub(super) fn owns_input(ctx: &egui::Context) -> bool {
@@ -508,7 +520,7 @@ pub(super) fn drag_value<'a, N: FieldNumber>(
             current,
             start: range.start().to_f64(),
             end: range.end().to_f64(),
-            integral: N::INTEGRAL,
+            parse: parse_number::<N>,
         };
         ctx.data_mut(|data| data.insert_temp(id.with(NUMBER_SPEC), spec));
     }
@@ -540,21 +552,12 @@ pub(super) fn drag_value<'a, N: FieldNumber>(
             {
                 return None;
             }
-            let parsed = text
-                .trim()
-                .parse::<f64>()
-                .ok()
-                .or_else(|| ui_kit::eval_number(text, Some(current)))
-                .filter(|value| {
-                    value.is_finite()
-                        && if N::INTEGRAL {
-                            value.fract() == 0.0
-                                && (accepted.start().to_f64()..=accepted.end().to_f64())
-                                    .contains(value)
-                        } else {
-                            accepted.contains(&N::from_f64(*value))
-                        }
-                });
+            let parsed = parse_number::<N>(
+                text,
+                current,
+                accepted.start().to_f64(),
+                accepted.end().to_f64(),
+            );
             if parsed.is_none() {
                 let message = limits_text(
                     bound::<N>(accepted.start().to_f64()),
@@ -747,7 +750,7 @@ mod tests {
         assert!(!needs_resolution_before_close(&ctx));
 
         paint(&mut value, vec![egui::Event::Text("5".into())]);
-        assert!(unfinished(&ctx).is_none());
+        assert!(unfinished(&ctx, egui::Id::NULL).is_none());
         assert_eq!(value, 1.0);
         assert!(needs_resolution_before_close(&ctx));
 

@@ -50,7 +50,7 @@ class WindowsEditor(Editor):
             **self.extra_env,
             "EGUI_INSPECTION": f"{address[0]}:{address[1]}",
             "ROT_EDITOR_STATE": editor_state,
-            "ROT_RECOVERY_DIR": str(self.run / "recovery"),
+            "ROT_RECOVERY_DIR": self.extra_env.get("ROT_RECOVERY_DIR", str(self.run / "recovery")),
         }
         self.log = (self.run / "editor.log").open("wb")
         self.process = subprocess.Popen([str(self.binary), "--scene", str(self.scene)],

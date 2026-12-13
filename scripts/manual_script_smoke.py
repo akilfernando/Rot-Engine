@@ -198,6 +198,61 @@ def create(editor, scene, *, native_close=False):
     return asset_id
 
 
+def interrupted_input(editor_path, out, env, driver):
+    """Restart a disposable editor after a real checkpoint. Never ask it to save."""
+    project = out / "Interrupted Counter"
+    shutil.copytree(ROOT / "examples/content/button-counter", project)
+    scene = project / "counter.scene.json"
+    original = scene.read_bytes()
+    recovery = out / "Draft Checkpoints"
+    env = dict(env, ROT_RECOVERY_DIR=str(recovery))
+
+    def checkpoint():
+        for path in recovery.glob("**/checkpoint.json"):
+            try:
+                snapshot = json.loads(path.read_bytes())["snapshot"]
+            except (FileNotFoundError, PermissionError):
+                continue  # A newer checkpoint replaced this one.
+            field = snapshot.get("field")
+            if field and field["text"] == "7.234":
+                return field
+        return None
+
+    with driver(editor_path, out / "Typing", scene, in_place=True, env=env, lease=180) as editor:
+        open_scene(editor)
+        if "Marker" not in editor.labels():
+            press(editor, "Hierarchy", role="button")
+        press(editor, "Marker", left=True, role="button")
+        if "Position" not in editor.labels():
+            press(editor, "Inspector", role="button")
+        for old, new in [("0.50", "1.25"), ("1.25", "7.234")]:
+            press(editor, old, role="spinButton")
+            editor.key("ctrl+A")
+            editor.text(new)
+            if new == "1.25":
+                editor.key("Enter")
+            editor.wait_for(new, 30)
+        field = wait_until(checkpoint, seconds=30)
+        assert field["target_id"] == "marker" and field["field"] == "Position Y", field
+        assert field["original"] == "1.25" and field["check"] == "valid", field
+        assert scene.read_bytes() == original
+        editor.shot("draft")
+    # Closing the inspection driver stops its own process without running File > Exit.
+    with driver(editor_path, out / "Recover", scene, in_place=True, env=env, lease=180) as editor:
+        editor.wait_for("Typing in Progress (Not Applied)", 30)
+        editor.wait_for("Marker › Transform › Position Y", 30)
+        editor.wait_for("7.234", 30)
+        editor.wait_for("Value before typing: 1.25", 30)
+        editor.shot("checkpoint")
+        editor.click("Recover as New Scene")
+        saved = wait_until(lambda: next(project.glob("*Recovered*.json"), None), seconds=30)
+        restored = json.loads(saved.read_bytes())["scene"]
+        marker, = [obj for obj in restored["objects"] if obj["id"] == "marker"]
+        assert marker["transform"]["translation"][1] == 1.25
+    assert scene.read_bytes() == original
+    print("Recovered Marker Y at 1.25 with 7.234 listed separately and original unchanged", flush=True)
+
+
 def exercise(editor_path, out, *, native_close=False):
     out.mkdir(parents=True)
     project = out / "Button Counter"
@@ -235,6 +290,8 @@ def exercise(editor_path, out, *, native_close=False):
             check_attachment(scene, asset_id)
             editor.shot("manual-reopen")
         print("Manual Visual Script creation, attachment and reopen passed", flush=True)
+        if native_close:
+            interrupted_input(editor_path, out, env, driver)
 
 
 if __name__ == "__main__":
