@@ -8,8 +8,10 @@ You can change its script or tune each attachment's speed in the Inspector.
 ## Set up the walker
 
 1. Choose **Assets → Create → Walk Controller…**, enter **Walk** and click
-   **Create**. Select **Cube**, add a **Script** component, and choose
-   **Walk.lua** as its **Source**. The `speed` property starts at 3 world
+   **Create**. Select **Cube** and click **Add Component** in the Inspector.
+   Scroll to **Script** and choose **Walk.lua**. With the keyboard, type
+   `Script`, press Enter, type `Walk` and press Enter again. Check that
+   **Source** shows **Walk.lua**. The `speed` property starts at 3 world
    units per second. Enter another nonnegative speed to tune this player.
 2. Add a **Character Controller** to Cube. Set Cube's **Position Y** to 0.55
    and **Scale** to (0.4, 1, 0.4). Set **Radius** to 0.30, **Height** to 1.0 and **Step Height**

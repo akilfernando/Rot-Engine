@@ -169,6 +169,9 @@ jobs:
           log=$(mktemp)
           cargo test -p rot-editor --locked component_visual_script::tests | tee "$log"
           grep -Fq 'malformed_visual_script_only_offers_a_working_external_editor ... ok' "$log"
+          cargo test -p rot-editor --locked component_inspector:: | tee "$log"
+          grep -Fq 'wheel_reaches_the_last_row_of_both_picker_pages ... ok' "$log"
+          grep -Fq 'search_typing_carries_into_scripts_and_enter_attaches_the_filtered_asset_once ... ok' "$log"
 
       - name: Check scene creation and recovery on Windows
         if: steps.setup.outputs.scope != 'docs'
