@@ -662,6 +662,7 @@ Visual scripting,not verified,"Check physical Tab and Shift+Tab, focus rings and
 Build and platforms,not verified,"Review compiled distribution terms for generated KDE blur bindings, the windows-permissions MIT reference text and linked toolchain libraries before the public binary release.",P5A-GAME-HANDOFF,package,open
 AI workflow,flaw,"With Agent at 1024 by 560 the Build finished card covers part of Send. Keep the action usable while the result is visible.",P5A-GAME-HANDOFF,small,open
 Assets and import,flaw,"In Find Uses, distinguish nested instances when parents have the same name. In nested-prefabs both Market Stall lanterns have the same label even though each opens its own instance.",P5A-WIN-USES,small,open
+Assets and import,flaw,"In Move to Folder show the current source. The selected stall behind the dialog can differ from the lantern being moved. The destination shows the right file.",P5A-WIN-MOVE,small,open
 AI workflow,left out,"Support approved Windows imports, refreshes, texture settings, scale and LOD edits. Check file identities, case aliases, Undo and app permissions.",P5A-APP-TOOLS,package,open
 AI workflow,left out,"Give Windows apps an approved in-place scene save with a pinned document and a receipt. Keep permission to save distinct from the connection itself.",P5A-APP-TOOLS,package,open
 "Terrain, foliage, water",left out,"Bring terrain creation, sculpting and ground painting to Windows in both the editor and approved apps. Existing meshes can already be placed.",P5A-APP-TOOLS,package,open

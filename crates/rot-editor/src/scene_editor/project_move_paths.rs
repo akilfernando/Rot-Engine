@@ -61,14 +61,10 @@ fn same_path(value: &str, path: &str) -> bool {
     } else {
         value
     };
-    if cfg!(windows) && !(value.is_ascii() && path.is_ascii()) {
-        value
-            .chars()
-            .flat_map(char::to_lowercase)
-            .eq(path.chars().flat_map(char::to_lowercase))
-    } else if cfg!(windows) {
-        value.eq_ignore_ascii_case(path)
-    } else {
+    #[cfg(windows)]
+    return rot_support::platform::windows_names_equal(value, path);
+    #[cfg(not(windows))]
+    {
         value == path
     }
 }
@@ -416,5 +412,6 @@ mod tests {
         assert_eq!(same_path(r"assets\TITLE CARD.PNG", SOURCE), cfg!(windows));
         assert!(!same_path("Assets/Title Card.png.bak", SOURCE));
         assert_eq!(same_path("Assets/ÉTÉ", "Assets/été"), cfg!(windows));
+        assert_eq!(same_path("Assets/xΣ1", "Assets/xσ1"), cfg!(windows));
     }
 }

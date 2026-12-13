@@ -10,6 +10,8 @@ pub(super) enum DialogAction {
     Material(ManualMaterialTarget, PathBuf, String),
     #[cfg(target_os = "linux")]
     File(FileAction),
+    #[cfg(windows)]
+    Move(Box<MoveRequest>),
 }
 
 pub(super) enum FileDialog {
@@ -38,8 +40,11 @@ pub(super) enum FileDialog {
     Folder { parent: PathBuf, name: String },
     #[cfg(target_os = "linux")]
     Rename { source: PathBuf, stem: String },
-    #[cfg(target_os = "linux")]
     Move {
+        #[cfg(windows)]
+        hash: String,
+        #[cfg(windows)]
+        folders: Arc<BTreeMap<PathBuf, [u64; 3]>>,
         id: String,
         source: PathBuf,
         folder: Option<PathBuf>,
@@ -49,7 +54,6 @@ pub(super) enum FileDialog {
 }
 
 impl Browser {
-    #[cfg(target_os = "linux")]
     pub(super) fn start_file_dialog(&mut self, dialog: FileDialog) {
         self.file_dialog = self.catalog.clone().map(|catalog| (catalog, dialog));
         self.focus_file_name = true;
@@ -77,17 +81,26 @@ impl Browser {
     ) -> Option<(AssetStateIdentity, DialogAction)> {
         let (catalog, mut dialog) = self.file_dialog.take()?;
         let focus_name = std::mem::take(&mut self.focus_file_name);
-        #[cfg(target_os = "linux")]
         let popup_owns_escape =
             matches!(&dialog, FileDialog::Move { .. }) && egui::Popup::is_any_open(ctx);
-        #[cfg(windows)]
-        let popup_owns_escape = false;
         let escaped = !popup_owns_escape
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let mut cancel = escaped;
         let mut submit = false;
-        #[cfg(target_os = "linux")]
-        if let FileDialog::Move { id, source, folder } = &mut dialog {
+        if let FileDialog::Move {
+            id,
+            source,
+            folder,
+            #[cfg(windows)]
+            hash,
+            #[cfg(windows)]
+            folders,
+        } = &mut dialog
+        {
+            #[cfg(target_os = "linux")]
+            let candidates = || self.move_folders.iter();
+            #[cfg(windows)]
+            let candidates = || folders.keys();
             egui::Modal::new(egui::Id::unique("asset_move_folder"))
                 .frame(editor_theme::dialog_frame(ctx))
                 .show(ctx, |ui| {
@@ -108,7 +121,7 @@ impl Browser {
                             egui::ScrollArea::vertical()
                                 .max_height(240.0)
                                 .show(ui, |ui| {
-                                    for candidate in &self.move_folders {
+                                    for candidate in candidates() {
                                         if candidate.starts_with("Assets")
                                             && source.parent() != Some(candidate)
                                             && ui
@@ -131,11 +144,7 @@ impl Browser {
                     if focus_name {
                         response.request_focus();
                     }
-                    if !self
-                        .move_folders
-                        .iter()
-                        .any(|candidate| source.parent() != Some(candidate.as_path()))
-                    {
+                    if !candidates().any(|candidate| source.parent() != Some(candidate.as_path())) {
                         ui.weak(Text::AssetMoveNoFolders.plain());
                     }
                     if let (Some(folder), Some(leaf)) = (folder.as_ref(), source.file_name()) {
@@ -161,14 +170,24 @@ impl Browser {
                 return None;
             }
             if submit {
-                return Some((
-                    catalog,
-                    DialogAction::File(FileAction::Move {
-                        id: id.clone(),
-                        source: source.clone(),
-                        folder: folder.take()?,
-                    }),
-                ));
+                let folder = folder.take()?;
+                #[cfg(target_os = "linux")]
+                let action = DialogAction::File(FileAction::Move {
+                    id: id.clone(),
+                    source: source.clone(),
+                    folder,
+                });
+                #[cfg(windows)]
+                let action = DialogAction::Move(Box::new(MoveRequest {
+                    id: id.clone(),
+                    hash: hash.clone(),
+                    origin_id: *folders.get(source.parent()?)?,
+                    destination_id: *folders.get(&folder)?,
+                    source: source.clone(),
+                    folder,
+                    catalog: catalog.clone(),
+                }));
+                return Some((catalog, action));
             }
             self.file_dialog = Some((catalog, dialog));
             return None;
@@ -199,7 +218,6 @@ impl Browser {
                     FileDialog::PrefabVariant { source, .. } => {
                         Some(NameFormat::PrefabVariant(source.clone()))
                     }
-                    #[cfg(target_os = "linux")]
                     _ => None,
                 };
                 let (heading, action, name) = match &mut dialog {
@@ -249,7 +267,6 @@ impl Browser {
                         Text::AssetRename.plain(),
                         Some(stem),
                     ),
-                    #[cfg(target_os = "linux")]
                     FileDialog::Move { .. } => unreachable!("separate folder picker"),
                     #[cfg(target_os = "linux")]
                     FileDialog::Delete(_) => (
@@ -390,6 +407,8 @@ impl Browser {
                     name,
                     ..
                 } => DialogAction::Material(target, parent, name),
+                #[cfg(windows)]
+                FileDialog::Move { .. } => unreachable!("separate folder picker"),
                 #[cfg(target_os = "linux")]
                 other => DialogAction::File(self.legacy_file_action(other)?),
             },

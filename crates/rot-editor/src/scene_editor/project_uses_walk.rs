@@ -112,7 +112,6 @@ impl<K: Document> Candidate<K> {
 
     /// The catalog can also contain project-relative sources outside the
     /// normal Assets tree. Open only the registered components by name.
-    #[cfg(any(target_os = "linux", test))]
     pub(super) fn registered(
         project: &ProjectDirectory,
         relative: &str,

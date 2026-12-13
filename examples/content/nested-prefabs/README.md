@@ -11,7 +11,7 @@ Under **Open scene**, choose **Select All Instances**. Look for three
 lanterns under stalls and one at the top level of the Hierarchy.
 
 To try moving the file, start with an empty `Assets/Lights` folder in a
-copy of the project. On Linux, right-click `Lantern.prefab`, choose
+copy of the project. On Linux or Windows, right-click `Lantern.prefab`, choose
 **Move to Folder…**, select **Assets/Lights** and choose **Move**.
 Run **Find Uses** again on the moved file. The same four lanterns should
 appear. Use **Move to Folder…** to put it back in **Assets**. Scene Undo

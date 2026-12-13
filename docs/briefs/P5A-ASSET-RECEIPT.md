@@ -1,0 +1,23 @@
+# P5A-ASSET-RECEIPT · Confirm the import that the editor accepted
+
+Lane Assets · Size M
+
+**Outcome.** A creator and an approved app see the same filter after changing a texture, even if the project picks up another edit during the import. A settings reply never pairs an old texture or sound setting with a newer catalog revision. Undo belongs to the edit that was accepted.
+
+**Why.** When the creator or a tool changes the import preferences of art on disk, the app can receive a success that describes another version. Repeating a setting that looks unchanged is enough to exercise this path. Reopening the project can show an unexpected result.
+
+**Facts.** At 66341daa, `crates/rot-assets/src/mutations.rs` prepares no registry edit for a texture whose settings and bytes are unchanged. In `publish_plan` the unchanged sound route checks its settings. The equivalent texture route skips that check. `project_files.rs::write_texture_settings` already compares the settings and returns without writing when before and after match. The project worker in `crates/rot-editor/src/scene_editor/project_assets.rs` reconciles a successful write, sends the new view, then returns the earlier outcome. In `component_asset_writes.rs::poll_asset_write`, `poll_assets` adopts the latest view before history and the final revision are added to the reply. `AssetInfo` contains source, hash, role, status and settings and implements equality. Projects can have more than one interpretation of one image. The Inspector shares this worker on Linux and Windows. App asset writes use Linux only.
+
+**Do.**
+
+1. Run `cargo test -p rot-assets texture_settings_tests`. Beside `changing_settings_reimports_only_that_texture_and_writes_only_set_fields`, use `project(None)`. Prepare a SetTextureSettings request for the current settings. Make a valid Pixel edit in the sidecar before publication. Confirm the old path returns success and a subsequent refresh adopts Pixel. Add a failing regression for refusal with unchanged external bytes and no catalog overwrite. Include unchanged success (including an equivalent default), missing or reassigned ID and a source outside managed Assets.
+2. Reuse the guarded settings comparison for an unchanged managed texture. Keep the existing catalog-only API, the chosen texture interpretation, unrelated sources and the existing no-op behavior of unchanged files. No new polling or disk reads on the UI thread. Keep worker cancellation and lease checks in place.
+3. Mark settings operations explicitly, even if they have no history. Before making a successful receipt or adding shared history, require the adopted Ready row with the same ID, kind, source, texture role and settings. Return the actual adopted row at the adopted revision. A refreshed hash with the same settings or a change to another asset must keep one usable Undo for a real edit. Refuse a superseded preference, missing target or failed import. Give a useful refresh and inspect message without claiming nothing was written. Keep ordinary import, refresh and model behavior. Keep support for files outside Assets in the catalog. Do not add writes or history outside Assets. If a legacy sidecar has restored a different setting, report the conflict to the app.
+4. Drive the actual editor queue deterministically. Interleave a newer edit after publication and before delivery using the worker channels and an explicit refresh. Cover a superseded setting without phantom Undo, a changed hash, a sound change, an unrelated update, the legacy case and an unchanged preference. A normal edit must survive Undo, Redo and reopen. Follow the existing queue test that intercepts a prepared request. Do not use sleeps to establish ordering.
+5. Run targeted asset, texture, audio and approved-client tests, the full gate and the affected native Windows checks. Add a named Windows regression in CI for the shared path. Verify a real Inspector or approved app edit and the resulting settings in a built game or cooked texture. No human or hardware claim from automation.
+
+**Done when.** The controlled conflict fails on the old code, a stale setting is refused without rewriting the external edit, and every success in the edit and conflict tests describes the adopted asset at the reported revision. A successful changed preference can be undone once and survives Redo and reopening. Unrelated imports and ordinary saves still work.
+
+**Sample.** Texture import test image, a material with a PNG in the trial gallery and the existing approved sound test.
+
+**Not now.** Enabling Windows file commands for apps, changing trust or save policy, a new file format, importer redesign or protection against arbitrary simultaneous writes by other programs.
