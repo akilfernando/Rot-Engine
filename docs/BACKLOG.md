@@ -101,7 +101,7 @@ All former Codex lanes are open to Claude.
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-GPU-EXIT](briefs/P5A-GPU-EXIT.md) | Close games safely while shaders compile | Renderer | open |
+| [P5A-GPU-EXIT](briefs/P5A-GPU-EXIT.md) | Close games safely while shaders compile | Renderer | in progress — Sol, 2026-12-13 |
 
 ### AI authoring
 
