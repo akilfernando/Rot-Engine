@@ -85,6 +85,7 @@ fn project_uses_walk_counts_hidden_and_unrelated_entries_across_folders() {
     fs::write(project.root().join("Assets/Nested/ordinary"), []).unwrap();
     let directory = Directory::open(&project).unwrap();
     let mut scan = Scan {
+        read_names: &mut |_| Vec::new(),
         listing: Listing::default(),
         entries: MAX_ENTRIES - 3,
         halted: false,
@@ -118,6 +119,22 @@ fn project_uses_walk_limits_depth_and_file_size() {
     assert_eq!(listing.unreadable.len(), 1);
     assert_eq!(listing.unreadable[0].0, "big.scene.json");
     assert!(listing.unreadable[0].1.contains("larger"));
+}
+
+#[test]
+fn project_uses_walk_invalidates_bytes_modified_during_parsing() {
+    let (_dir, project) = fixture();
+    let path = project.root().join("Before.scene.json");
+    fs::write(&path, b"old").unwrap();
+    let candidate = found(&project).files.pop().unwrap();
+    let (handle, bytes) = candidate.read(&project, &|| false).unwrap();
+    assert_eq!(bytes, b"old");
+    #[cfg(windows)]
+    drop(handle);
+    fs::write(&path, b"newer").unwrap();
+    #[cfg(target_os = "linux")]
+    assert_eq!(handle.metadata().unwrap().len(), 5);
+    assert!(candidate.verify_current(&project, &|| false).is_err());
 }
 
 #[test]
@@ -253,4 +270,80 @@ fn project_uses_walk_reports_windows_junction() {
     let listing = found(&project);
     assert!(listing.files.is_empty());
     assert_eq!(listing.unreadable[0].0, "Assets/Redirected");
+}
+
+#[cfg(windows)]
+fn copy_windows_times(source: &Path, destination: &Path) {
+    use std::os::windows::fs::{FileTimesExt, OpenOptionsExt};
+
+    const WRITE_ATTRIBUTES: u32 = 0x100;
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    let source = fs::metadata(source).unwrap();
+    fs::OpenOptions::new()
+        .access_mode(WRITE_ATTRIBUTES)
+        .custom_flags(BACKUP_SEMANTICS)
+        .open(destination)
+        .unwrap()
+        .set_times(
+            fs::FileTimes::new()
+                .set_created(source.created().unwrap())
+                .set_modified(source.modified().unwrap()),
+        )
+        .unwrap();
+}
+
+#[test]
+#[cfg(windows)]
+fn project_uses_walk_refuses_same_metadata_file_swap_during_listing() {
+    let (_home, project) = fixture();
+    let original = project.root().join("main.scene.json");
+    let replacement = project.root().join("replacement");
+    fs::write(&original, "first").unwrap();
+    fs::write(&replacement, "other").unwrap();
+    copy_windows_times(&original, &replacement);
+
+    let listing = list(
+        &project,
+        &|name, at_root| {
+            if at_root && name == "main.scene.json" {
+                fs::rename(&original, project.root().join("moved")).unwrap();
+                fs::rename(&replacement, &original).unwrap();
+            }
+            kind_of(name, at_root)
+        },
+        &|| false,
+    );
+    assert!(listing.files.is_empty());
+    assert_eq!(
+        listing.unreadable,
+        [("main.scene.json".into(), CHANGED.into())]
+    );
+}
+
+#[test]
+#[cfg(windows)]
+fn project_uses_walk_refuses_same_metadata_directory_swap_during_listing() {
+    let (_home, project) = fixture();
+    let original = project.root().join("Assets/Nested");
+    let replacement = project.root().join("Replacement");
+    fs::create_dir(&replacement).unwrap();
+    fs::write(replacement.join("replacement.prefab"), "other").unwrap();
+    copy_windows_times(&original, &replacement);
+
+    let listing = list(
+        &project,
+        &|name, at_root| {
+            if !at_root && name == "Nested" {
+                fs::rename(&original, project.root().join("Moved")).unwrap();
+                fs::rename(&replacement, &original).unwrap();
+            }
+            kind_of(name, at_root)
+        },
+        &|| false,
+    );
+    assert!(listing.files.is_empty());
+    assert_eq!(
+        listing.unreadable,
+        [("Assets/Nested".into(), CHANGED.into())]
+    );
 }

@@ -131,6 +131,44 @@ impl Candidate {
         Ok((file.file, bytes))
     }
 
+    /// A parser can spend time working on bytes after read() returns. Do
+    /// not publish a match for a newer write to the very same handle.
+    pub(super) fn verify_current(
+        &self,
+        project: &ProjectDirectory,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), String> {
+        let (parent, name) = self.open_parent(project, cancelled)?;
+        let current = parent.open_file(name).map_err(message)?;
+        if current.stamp().map_err(message)? != self.stamp {
+            return Err(CHANGED.into());
+        }
+        parent.verify().map_err(message)?;
+        project.verify()
+    }
+
+    /// Only this exact sibling may supply the prefab ID for nesting.
+    pub(super) fn prefab_sidecar(
+        &self,
+        project: &ProjectDirectory,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, String> {
+        let (parent, name) = self.open_parent(project, cancelled)?;
+        let file = parent
+            .open_file(&format!("{name}.rotmeta"))
+            .map_err(message)?;
+        let stamp = file.stamp().map_err(message)?;
+        if stamp.size > rot_assets::MAX_PROJECT_SIDECAR_BYTES as u64 {
+            return Err("The prefab sidecar is too large.".into());
+        }
+        Ok(Self {
+            kind: FileKind::Prefab,
+            relative: format!("{}.rotmeta", self.relative),
+            ancestors: self.ancestors.clone(),
+            stamp,
+        })
+    }
+
     fn open_parent<'a>(
         &'a self,
         project: &ProjectDirectory,
@@ -153,7 +191,10 @@ impl Candidate {
     }
 }
 
+type ReadNames<'a> = dyn FnMut(&Candidate) -> Vec<String> + 'a;
+
 struct Scan<'a> {
+    read_names: &'a mut ReadNames<'a>,
     listing: Listing,
     entries: usize,
     halted: bool,
@@ -161,12 +202,26 @@ struct Scan<'a> {
     cancelled: &'a dyn Fn() -> bool,
 }
 
-pub(super) fn list(
+#[cfg(test)]
+fn list(
     project: &ProjectDirectory,
     kind_of: &dyn Fn(&str, bool) -> Option<FileKind>,
     cancelled: &dyn Fn() -> bool,
 ) -> Listing {
+    list_project(project, kind_of, cancelled, &mut |_| Vec::new())
+}
+
+/// Read the settings candidate before selecting any other root files.
+/// The caller spends the same byte budget and uses these same bytes for
+/// both the custom scene names and the settings search result.
+pub(super) fn list_project(
+    project: &ProjectDirectory,
+    kind_of: &dyn Fn(&str, bool) -> Option<FileKind>,
+    cancelled: &dyn Fn() -> bool,
+    read_names: &mut ReadNames<'_>,
+) -> Listing {
     let mut scan = Scan {
+        read_names,
         listing: Listing::default(),
         entries: 0,
         halted: false,
@@ -229,7 +284,19 @@ impl Scan<'_> {
             return;
         }
 
-        entries.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        let settings_first = |entry: &Entry| {
+            !prefix.is_empty()
+                || entry
+                    .name
+                    .to_str()
+                    .is_none_or(|name| !super::search::same_name(name, super::search::SETTINGS))
+        };
+        entries.sort_unstable_by(|a, b| {
+            settings_first(a)
+                .cmp(&settings_first(b))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        let mut declared = Vec::new();
         #[cfg(windows)]
         let ambiguous = platform::ambiguous_names(&entries);
         // If we hit the global entry limit in this folder, finish considering
@@ -241,10 +308,18 @@ impl Scan<'_> {
                 break;
             }
             let name = entry.name.to_string_lossy();
-            if name.starts_with('.') && !(at_root && name == ".rot-project.json") {
+            if name.starts_with('.')
+                && !(at_root && super::search::same_name(&name, super::search::SETTINGS))
+            {
                 continue;
             }
-            let kind = (self.kind_of)(&name, at_root);
+            let kind = (self.kind_of)(&name, at_root).or_else(|| {
+                (at_root
+                    && declared
+                        .iter()
+                        .any(|file: &String| super::search::same_name(file, &name)))
+                .then_some(FileKind::Scene)
+            });
             let assets = at_root && platform::is_assets(&name);
             if at_root && !assets && kind.is_none() {
                 continue;
@@ -298,7 +373,12 @@ impl Scan<'_> {
                 Err(error) => Err(message(error)),
             };
             match result {
-                Ok(candidate) => self.listing.files.push(candidate),
+                Ok(candidate) => {
+                    if candidate.kind == FileKind::ProjectSettings {
+                        declared = (self.read_names)(&candidate);
+                    }
+                    self.listing.files.push(candidate);
+                }
                 Err(error) => self.gap(&relative, error),
             }
         }

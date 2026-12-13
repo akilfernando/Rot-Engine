@@ -11,13 +11,13 @@ use std::{collections::BTreeMap, fs::File, sync::Arc};
 /// separate 32 MiB reads. Only prefab dependency data persists across files.
 const READ_BUDGET: u64 = MAX_FILE_BYTES * 8;
 const NESTING_BUDGET: u64 = MAX_FILE_BYTES;
-const SETTINGS: &str = ".rot-project.json";
+pub(super) const SETTINGS: &str = ".rot-project.json";
 
-fn kind(name: &str, root: bool, declared: &[String]) -> Option<FileKind> {
+fn kind(name: &str, root: bool) -> Option<FileKind> {
     if root {
-        if name == SETTINGS {
+        if same_name(name, SETTINGS) {
             Some(FileKind::ProjectSettings)
-        } else if regular_scene_name(name) || declared.iter().any(|file| same_name(file, name)) {
+        } else if regular_scene_name(name) {
             Some(FileKind::Scene)
         } else {
             None
@@ -27,12 +27,12 @@ fn kind(name: &str, root: bool, declared: &[String]) -> Option<FileKind> {
     }
 }
 
-fn same_name(left: &str, right: &str) -> bool {
+pub(super) fn same_name(left: &str, right: &str) -> bool {
     left == right || (cfg!(windows) && left.eq_ignore_ascii_case(right))
 }
 
 impl ProjectUses {
-    pub(super) fn failure(reason: String) -> Self {
+    pub(in crate::scene_editor) fn failure(reason: String) -> Self {
         Self {
             unreadable: vec![("Project".into(), reason)],
             ..Self::default()
@@ -51,34 +51,6 @@ impl ProjectUses {
     }
 }
 
-/// Only names and current, checked documents reach Nesting. Do not use
-/// the watcher's previous bytes to infer a relationship after a disk edit.
-fn nested_files(
-    instances: &Instances,
-    source: &str,
-    read: &BTreeMap<String, Arc<[u8]>>,
-    report: &mut ProjectUses,
-) -> Instances {
-    let mut checked = Instances::default();
-    for (id, path, accepted) in &instances.prefabs {
-        if same_name(path, source) {
-            continue;
-        }
-        match read.get(path) {
-            Some(bytes) if bytes == accepted => {
-                checked
-                    .prefabs
-                    .push((id.clone(), path.clone(), Arc::clone(bytes)));
-            }
-            _ => report.gap(
-                path,
-                "This prefab changed or could not be checked. Refresh Assets and search again.",
-            ),
-        }
-    }
-    checked
-}
-
 struct Matches<'a> {
     query: &'a Query<'a>,
     nesting: Option<Nesting<'a>>,
@@ -93,6 +65,22 @@ impl Matches<'_> {
         file: String,
         bytes: &[u8],
     ) -> bool {
+        // The text matcher deliberately preserves authored strings and map
+        // keys. A malformed document cannot establish a negative result.
+        let validation = match kind {
+            FileKind::Scene => {
+                rot_scene::component_scene::ComponentScene::read_json(bytes).map(drop)
+            }
+            FileKind::Prefab => {
+                rot_scene::component_scene::PrefabSource::read_json(bytes).map(drop)
+            }
+            FileKind::Material => rot_scene::MaterialDocument::read_json(bytes).map(drop),
+            FileKind::ProjectSettings => Ok(()), // parsed before selecting root files
+        };
+        if let Err(error) = validation {
+            result.gap(file, error);
+            return false;
+        }
         let value: Value = match serde_json::from_slice(bytes) {
             Ok(Value::Object(object)) => Value::Object(object),
             Ok(_) => {
@@ -171,22 +159,48 @@ pub(in crate::scene_editor) fn find_in(
             ..Default::default()
         };
     }
-    let names = project.search_scene_names();
-    let declared = names.as_deref().unwrap_or_default();
-    let list = walk::list(project, &|name, root| kind(name, root, declared), cancelled);
-    let mut result = ProjectUses {
-        truncated: list.truncated,
-        unreadable: list.unreadable,
-        ..Default::default()
-    };
-    if let Err(reason) = &names {
-        result.gap(SETTINGS, reason);
-    }
+    let mut result = ProjectUses::default();
     let mut reader = Reader {
         project,
         cancelled,
         remaining: READ_BUDGET,
     };
+    let mut settings = None;
+    let mut names = Vec::new();
+    let list = walk::list_project(project, &kind, cancelled, &mut |file| {
+        if file.size() > rot_app::creation::MAX_DESCRIPTOR_BYTES as u64 {
+            result.gap(SETTINGS, "The project settings file is too large.");
+        } else if let Some((_, bytes)) = reader.read(file, &mut result) {
+            match ProjectDirectory::search_scene_names(&bytes) {
+                Ok(declared) => names = declared,
+                Err(reason) => result.gap(SETTINGS, reason),
+            }
+            settings = Some(bytes);
+        }
+        names.clone()
+    });
+    result.truncated |= list.truncated;
+    for (name, reason) in list.unreadable {
+        result.gap(name, reason);
+    }
+    for name in &names {
+        if !open_scene.is_some_and(|file| same_name(name, file))
+            && !list
+                .files
+                .iter()
+                .any(|file| file.kind == FileKind::Scene && same_name(name, &file.relative))
+        {
+            result.gap(name, "A declared scene could not be found.");
+        }
+    }
+    let mut settings_file = None;
+    let mut accepted = BTreeMap::new();
+    if let Some(links) = instances {
+        for (id, path, bytes) in &links.prefabs {
+            accepted.insert(path.as_str(), (id, bytes));
+        }
+    }
+    let mut checked = Instances::default();
     let mut prefabs = BTreeMap::new();
     let mut budget = NESTING_BUDGET;
     let mut pending = Vec::new();
@@ -196,7 +210,12 @@ pub(in crate::scene_editor) fn find_in(
             return result;
         }
         let file = &candidate.relative;
-        if same_name(file, query.source)
+        if candidate.kind == FileKind::ProjectSettings {
+            settings_file = Some(candidate);
+            continue;
+        }
+        let source = same_name(file, query.source);
+        if (source && (instances.is_none() || candidate.kind != FileKind::Prefab))
             || (candidate.kind == FileKind::Scene
                 && open_scene.is_some_and(|name| same_name(file, name)))
         {
@@ -212,16 +231,57 @@ pub(in crate::scene_editor) fn find_in(
             continue;
         };
         budget = remaining;
-        if let Some((_, bytes)) = reader.read(&candidate, &mut result) {
-            prefabs.insert(candidate.relative, Arc::<[u8]>::from(bytes));
+        let known = accepted.remove(file.as_str());
+        let Some((_, bytes)) = reader.read(&candidate, &mut result) else {
+            continue;
+        };
+        // A broken file cannot teach the graph a relationship.
+        if let Err(reason) = rot_scene::component_scene::PrefabSource::read_json(&bytes) {
+            result.gap(file, reason);
+            continue;
+        }
+        let bytes = Arc::<[u8]>::from(bytes);
+        // The sidecar, not just the prefab text, determines which asset
+        // a placement references. Never infer an edge from stale cache data.
+        if let Some((id, _)) = known.filter(|(_, old)| **old == bytes) {
+            let verified = candidate
+                .prefab_sidecar(project, cancelled)
+                .and_then(|sidecar| {
+                    let (_, metadata) = reader
+                        .read(&sidecar, &mut result)
+                        .ok_or_else(|| "Couldn't check the prefab ID.".to_string())?;
+                    rot_assets::verify_project_prefab_sidecar(id, &metadata)
+                        .map_err(|e| e.to_string())?;
+                    candidate.verify_current(project, cancelled)
+                });
+            match verified {
+                Ok(()) if !source => {
+                    checked
+                        .prefabs
+                        .push((id.clone(), file.clone(), Arc::clone(&bytes)))
+                }
+                Ok(()) => (),
+                Err(reason) => result.gap(file, reason),
+            }
+        } else {
+            result.gap(
+                file,
+                "This prefab is new or changed. Refresh Assets and search again.",
+            );
+        }
+        if !source {
+            prefabs.insert(candidate.relative, bytes);
         }
     }
-    let checked = instances.map(|links| nested_files(links, query.source, &prefabs, &mut result));
+    for path in accepted.keys() {
+        result.gap(
+            *path,
+            "This prefab could not be checked. Refresh Assets and search again.",
+        );
+    }
     let mut matches = Matches {
         query,
-        nesting: checked
-            .as_ref()
-            .map(|checked| Nesting::new(checked, query.id)),
+        nesting: instances.map(|_| Nesting::new(&checked, query.id, cancelled)),
         rows: 0,
     };
     if let Some((scene, nesting)) = instances
@@ -245,10 +305,15 @@ pub(in crate::scene_editor) fn find_in(
         let Some((handle, bytes)) = reader.read(&candidate, &mut result) else {
             continue;
         };
-        let file = candidate.relative;
+        let file = candidate.relative.clone();
         let matched = matches.check(&mut result, candidate.kind, file.clone(), &bytes);
         if matched && candidate.kind == FileKind::Scene {
-            match project.pin_search_match(&file, &handle, &bytes) {
+            match project
+                .pin_search_match(&file, &handle, &bytes)
+                .and_then(|pin| {
+                    candidate.verify_current(project, cancelled)?;
+                    Ok(pin)
+                }) {
                 Ok(pin) => {
                     result.scene_pins.insert(file, pin);
                 }
@@ -262,11 +327,18 @@ pub(in crate::scene_editor) fn find_in(
     if let Err(reason) = project.verify() {
         return ProjectUses::failure(reason);
     }
-    if names.is_ok() && names != project.search_scene_names() {
-        result.gap(
-            SETTINGS,
-            "Scene names changed during the search. Search again.",
-        );
+    if let Some((candidate, bytes)) = settings_file.zip(settings) {
+        match candidate.verify_current(project, cancelled) {
+            Ok(()) => {
+                matches.check(
+                    &mut result,
+                    FileKind::ProjectSettings,
+                    candidate.relative,
+                    &bytes,
+                );
+            }
+            Err(reason) => result.gap(SETTINGS, reason),
+        }
     }
     result.uses.sort();
     result

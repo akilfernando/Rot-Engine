@@ -118,6 +118,48 @@ fn a_prefab_search_names_instances_in_scenes_nesting_prefabs_and_the_open_scene(
 }
 
 #[test]
+fn project_uses_does_not_trust_unobserved_prefabs_or_a_stale_link() {
+    let (folder, editor) = sample_editor();
+    let stall = &editor.prefab_files[STALL];
+    let sidecar = folder.path().join(format!("{}.rotmeta", stall.source));
+    let old = std::fs::read_to_string(&sidecar).unwrap();
+    assert!(old.contains(STALL));
+    let new_file = "Assets/Unsynced.prefab";
+    std::fs::write(folder.path().join(new_file), &stall.bytes).unwrap();
+    std::fs::write(&sidecar, old.replace(STALL, "new-stall-id")).unwrap();
+    let changed = search(&editor, LANTERN);
+    for expected in [new_file, &stall.source] {
+        assert!(
+            changed.unreadable.iter().any(|(file, _)| file == expected),
+            "{changed:?}"
+        );
+    }
+    assert!(!changed
+        .open_instances
+        .iter()
+        .any(|instance| instance.inside.as_ref() == Some(&stall.source)));
+    assert!(changed
+        .uses
+        .iter()
+        .any(|row| row.file == new_file && row.count > 0));
+    std::fs::write(&sidecar, old).unwrap();
+    std::fs::write(
+        folder.path().join(&stall.source),
+        &editor.prefab_files[LANTERN].bytes,
+    )
+    .unwrap();
+    let stale = search(&editor, LANTERN);
+    assert!(stale
+        .unreadable
+        .iter()
+        .any(|(file, _)| file == &stall.source));
+    assert!(!stale
+        .open_instances
+        .iter()
+        .any(|instance| instance.inside.as_ref() == Some(&stall.source)));
+}
+
+#[test]
 fn rows_open_the_scene_or_prefab_and_select_the_instance() {
     let (folder, mut editor) = sample_editor();
     let ctx = egui::Context::default();

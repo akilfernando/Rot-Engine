@@ -335,6 +335,79 @@ mod tests {
         fs::write(path, text).unwrap();
     }
 
+    /// Keep the entire format valid. Object names are plain strings, so
+    /// these also catch a scan that accidentally matches substrings.
+    fn document(names: &[&str]) -> String {
+        let mut value: Value = serde_json::from_str(include_str!(
+            "../../../../examples/content/nested-prefabs/Assets/Lantern.prefab"
+        ))
+        .unwrap();
+        let base = &value["scene"]["objects"][0];
+        let objects = names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                let mut row = base.clone();
+                row["name"] = serde_json::json!(name);
+                row["id"] = serde_json::json!(format!("item-{index}"));
+                row
+            })
+            .collect::<Vec<_>>();
+        value["scene"]["objects"] = Value::Array(objects);
+        value.to_string()
+    }
+
+    #[test]
+    fn project_uses_rejects_unchecked_settings_and_marks_missing_declarations() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let settings = ".rot-project.json";
+        write(
+            root,
+            "settings.backup",
+            r#"{"startup_scene":{"file":"Custom.room","scene_id":"start"}}"#,
+        );
+        fs::hard_link(root.join("settings.backup"), root.join(settings)).unwrap();
+        write(root, "Custom.room", &document(&["wall"]));
+        let query = Query {
+            id: "wall",
+            source: "Assets/wall.png",
+        };
+        let checked = find(root, &query, &|| false);
+        assert!(checked.uses.is_empty(), "{checked:?}");
+        assert!(
+            checked.unreadable.iter().any(|(file, _)| file == settings),
+            "{checked:?}"
+        );
+        fs::remove_file(root.join(settings)).unwrap();
+        write(
+            root,
+            settings,
+            r#"{"startup_scene":{"file":"Missing.room","scene_id":"start"}}"#,
+        );
+        let missing = find(root, &query, &|| false);
+        assert!(
+            missing
+                .unreadable
+                .iter()
+                .any(|(file, _)| file == "Missing.room"),
+            "{missing:?}"
+        );
+        fs::File::create(root.join(settings))
+            .unwrap()
+            .set_len(rot_app::creation::MAX_DESCRIPTOR_BYTES as u64 + 1)
+            .unwrap();
+        let large = find(root, &query, &|| false);
+        assert!(
+            large
+                .unreadable
+                .iter()
+                .any(|(file, why)| file == settings && why.contains("too large")),
+            "{large:?}"
+        );
+        assert_eq!(large.files_read, 0);
+    }
+
     #[test]
     fn project_uses_searches_declared_scenes_and_excludes_the_active_file() {
         let dir = tempfile::tempdir().unwrap();
@@ -347,10 +420,10 @@ mod tests {
             "startup_transition":{"action_id":"door","target_scene":{"file":"Next.room","scene_id":"next"}}
         }"#,
         );
-        write(root, "Start.room", r#"{"texture":"wall"}"#);
-        write(root, "Next.room", r#"{"texture":"Assets\\wall.png"}"#);
-        write(root, "scene.json", r#"{"texture":"wall"}"#);
-        write(root, "unrelated.json", r#"{"texture":"wall"}"#);
+        write(root, "Start.room", &document(&["wall"]));
+        write(root, "Next.room", &document(&[r"Assets\wall.png"]));
+        write(root, "scene.json", &document(&["wall"]));
+        write(root, "unrelated.json", &document(&["wall"]));
         let project =
             crate::scene_editor::project_startup::ProjectDirectory::capture(root).unwrap();
         let query = Query {
@@ -372,7 +445,7 @@ mod tests {
         let matched = found.scene_pins.get("Next.room").unwrap();
         matched.verify().unwrap();
         fs::rename(root.join("Next.room"), root.join("original.room")).unwrap();
-        write(root, "Next.room", r#"{"texture":"Assets\\wall.png"}"#);
+        write(root, "Next.room", &document(&[r"Assets\wall.png"]));
         assert!(matched.verify().is_err());
         assert!(matched.load_current().is_err());
     }
@@ -383,6 +456,17 @@ mod tests {
         let root = dir.path();
         write(root, "scene.json", "not json");
         write(root, "Assets/Invalid.material.json", "true");
+        write(
+            root,
+            "Assets/Invalid.prefab",
+            r#"{"scene":{"objects":false}}"#,
+        );
+        write(
+            root,
+            "structural.scene.json",
+            r#"{"scene":{"objects":"unused"}}"#,
+        );
+        write(root, "Assets/missing.material.json", r#"{"material":42}"#);
         fs::File::create(root.join("too-big.scene.json"))
             .unwrap()
             .set_len(MAX_FILE_BYTES + 1)
@@ -396,7 +480,7 @@ mod tests {
             &|| false,
         );
         assert!(found.uses.is_empty());
-        assert_eq!(found.unreadable.len(), 3, "{found:?}");
+        assert_eq!(found.unreadable.len(), 6, "{found:?}");
         assert!(found.scene_pins.is_empty());
     }
 
@@ -404,7 +488,8 @@ mod tests {
     fn project_uses_finds_basic_3d_and_mixed_case_scene_names() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let text = r#"{"script":"asset","other":"asset-extra"}"#;
+        let doc = document(&["asset", "asset-extra"]);
+        let text = doc.as_str();
         write(root, "scene.json", text);
         write(root, "Other.ScEnE.JsOn", text);
         write(root, ".hidden.scene.json", text);
@@ -488,13 +573,9 @@ mod tests {
     fn find_lists_saved_files_in_order_and_names_unreadable_ones() {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
-        write(
-            root,
-            "b.scene.json",
-            r#"{"objects":[{"texture":"wall"},{"texture":"wall"}]}"#,
-        );
-        write(root, "a.scene.json", r#"{"objects":[{"material":"wall"}]}"#);
-        write(root, "c.scene.json", r#"{"objects":[{"texture":"other"}]}"#);
+        write(root, "b.scene.json", &document(&["wall", "wall"]));
+        write(root, "a.scene.json", &document(&["wall"]));
+        write(root, "c.scene.json", &document(&["other"]));
         write(root, "a.scene.play-check.json", r#"{"texture":"wall"}"#);
         write(root, "broken.scene.json", "{ not json");
         write(
@@ -502,11 +583,11 @@ mod tests {
             ".rot-project.json",
             r#"{"player":{"icon":"Assets/wall.png"}}"#,
         );
-        write(root, "Assets/Props/Crate.prefab", r#"{"texture":"wall"}"#);
+        write(root, "Assets/Props/Crate.prefab", &document(&["wall"]));
         write(
             root,
             "Assets/Wall.material.json",
-            r#"{"material":{"base_color_texture":"wall"}}"#,
+            &include_str!("../../../../examples/content/material-instances/Assets/Materials/Painted Metal.material.json").replace("Painted Metal","wall"),
         );
         write(root, "Assets/wall.png.rotmeta", r#"{"id":"wall"}"#);
         // Nesting past serde_json's limit is an error, not a crash.
@@ -571,13 +652,7 @@ mod tests {
     fn a_large_project_is_searched_within_its_bounds() {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
-        let scene = format!(
-            r#"{{"objects":[{}]}}"#,
-            (0..200)
-                .map(|n| format!(r#"{{"id":"object-{n}","mesh":"mesh-{n}","material":"m"}}"#))
-                .collect::<Vec<_>>()
-                .join(",")
-        );
+        let scene = document(&["m"; 200]);
         for n in 0..300 {
             let text = if n % 30 == 0 {
                 scene.replace("\"m\"", "\"wall\"")

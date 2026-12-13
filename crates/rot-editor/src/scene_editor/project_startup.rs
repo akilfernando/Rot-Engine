@@ -640,13 +640,8 @@ impl ProjectDirectory {
 
     /// Some startup and travel destinations deliberately use a custom filename.
     #[cfg(any(target_os = "linux", windows))]
-    pub(super) fn search_scene_names(&self) -> Result<Vec<String>, String> {
-        #[cfg(windows)]
-        let _root = rot_support::platform::PinnedDirectory::open(&self.root).map_err(error)?;
-        let observed = Observation::rooted(&self.root, Some(&self.identity))?;
-        let file = observed.read_settings()?;
-        let settings = Settings::from_saved(file.as_ref())?;
-        observed.verify_root()?;
+    pub(super) fn search_scene_names(bytes: &[u8]) -> Result<Vec<String>, String> {
+        let settings: Settings = serde_json::from_slice(bytes).map_err(error)?;
         let mut names = Vec::new();
         for scene in settings
             .startup_scene
