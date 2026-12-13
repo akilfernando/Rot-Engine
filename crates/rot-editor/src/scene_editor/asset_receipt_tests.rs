@@ -168,18 +168,27 @@ fn a_sidecar_error_can_arrive_without_a_new_revision() {
     assert_eq!(fs::read(path).unwrap(), b"{");
 }
 
+const SOUND: &str = "Assets/tile.wav";
+const CHIME: &[u8] = include_bytes!("../../../../examples/content/timeline/Assets/Chime.wav");
+
 #[test]
 fn sound_undo_checks_which_settings_another_import_occupies() {
+    check_sound_undo(false);
+}
+
+#[test]
+fn sound_undo_respects_a_sidecar_entry_waiting_for_registration() {
+    check_sound_undo(true);
+}
+
+fn check_sound_undo(hold_registration: bool) {
     use rot_assets::{SoundEncoding, SoundLoadType};
     let streaming = SoundImportSettings {
         load_type: Some(SoundLoadType::Streaming),
         ..Default::default()
     };
     for encoding in [SoundEncoding::PreserveSource, SoundEncoding::FlacBalanced] {
-        let mut trial = Trial::with_bytes(
-            "Assets/tile.wav",
-            include_bytes!("../../../../examples/content/timeline/Assets/Chime.wav"),
-        );
+        let mut trial = Trial::with_bytes(SOUND, CHIME);
         let original = trial.tile().sound_settings();
         assert_eq!(original, SoundImportSettings::default());
         trial.editor.queue_sound_settings("tile".into(), streaming);
@@ -189,13 +198,40 @@ fn sound_undo_checks_which_settings_another_import_occupies() {
         let entry: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         let sibling = json!({"id":"other", "sound_encoding":encoding});
         let external = serde_json::to_vec(&json!({"imports":[entry, sibling]})).unwrap();
-        fs::write(&path, &external).unwrap();
-        trial.refresh();
-        assert!(trial.editor.asset_browser.issues.is_empty());
-        assert_eq!(
-            trial.store().asset_info("other").unwrap().sound_encoding,
-            encoding
-        );
+        if hold_registration {
+            // The second import has a sidecar entry but cannot join the catalog yet.
+            AssetStore::open(trial.root.path())
+                .unwrap()
+                .with_current_catalog(|| {
+                    fs::write(&path, &external).unwrap();
+                    trial
+                        .editor
+                        .asset_watcher
+                        .as_ref()
+                        .unwrap()
+                        .refresh()
+                        .unwrap();
+                    trial.wait_snapshot(|editor| {
+                        editor.asset_browser.issues.get(SOUND).is_some_and(|issue| {
+                            issue
+                                .reserved_sound_settings
+                                .iter()
+                                .any(|s| s.encoding == encoding)
+                        })
+                    });
+                    assert!(trial.store().asset_info("other").is_none());
+                    Ok(())
+                })
+                .unwrap();
+        } else {
+            fs::write(&path, &external).unwrap();
+            trial.refresh();
+            assert!(trial.editor.asset_browser.issues.is_empty());
+            assert_eq!(
+                trial.store().asset_info("other").unwrap().sound_encoding,
+                encoding
+            );
+        }
         assert_eq!(trial.tile().sound_settings(), streaming);
         trial.finish();
         assert_eq!(fs::read(&path).unwrap(), external);
@@ -219,6 +255,51 @@ fn sound_undo_checks_which_settings_another_import_occupies() {
             );
         }
     }
+}
+
+#[test]
+fn two_failed_sound_imports_of_one_source_both_block_confirmation() {
+    use rot_assets::SoundLoadType;
+    let mut trial = Trial::with_bytes(SOUND, CHIME);
+    let path = trial.root.path().join("Assets/tile.wav.rotmeta");
+    fs::write(
+        &path,
+        br#"{"imports":[{"id":"tile"},{"id":"other","sound_encoding":"flac_balanced"}]}"#,
+    )
+    .unwrap();
+    trial.refresh();
+    assert!(trial.store().asset_info("other").is_some());
+    trial.editor.queue_sound_settings(
+        "tile".into(),
+        SoundImportSettings {
+            load_type: Some(SoundLoadType::Streaming),
+            ..Default::default()
+        },
+    );
+    trial.hold_result();
+    assert_eq!(trial.tile().sound_load_type, Some(SoundLoadType::Streaming));
+    // Both edits conflict with the other accepted import. The first error
+    // for the file belongs to "other", not the import awaiting a reply.
+    let external = br#"{"imports":[{"id":"other","sound_load_type":"streaming"},{"id":"tile","sound_encoding":"flac_balanced"}]}"#;
+    fs::write(&path, external).unwrap();
+    trial
+        .editor
+        .asset_watcher
+        .as_ref()
+        .unwrap()
+        .refresh()
+        .unwrap();
+    trial.wait_snapshot(|editor| editor.asset_browser.issues.contains_key(SOUND));
+    trial.finish();
+    assert_eq!(trial.editor.session.history_position(), (0, 0));
+    assert!(trial.editor.asset_import_error.is_some());
+    for id in ["tile", "other"] {
+        assert_eq!(
+            trial.editor.asset_browser.registered_status(id, SOUND),
+            Some(&rot_assets::AssetStatus::Invalid)
+        );
+    }
+    assert_eq!(fs::read(path).unwrap(), external);
 }
 
 #[cfg(target_os = "linux")]

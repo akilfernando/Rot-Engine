@@ -181,6 +181,8 @@ jobs:
           grep -Fq 'superseded_filter_does_not_create_an_inspector_undo ... ok' "$log"
           grep -Fq 'a_sidecar_error_can_arrive_without_a_new_revision ... ok' "$log"
           grep -Fq 'sound_undo_checks_which_settings_another_import_occupies ... ok' "$log"
+          grep -Fq 'sound_undo_respects_a_sidecar_entry_waiting_for_registration ... ok' "$log"
+          grep -Fq 'two_failed_sound_imports_of_one_source_both_block_confirmation ... ok' "$log"
           grep -Fq 'texture_import_settings_use_guarded_project_history ... ok' "$log"
           grep -Fq 'material_create_from_folder_and_assets_keeps_instances_together_and_selection_visible ... ok' "$log"
           grep -Fq 'material_create_promotes_only_after_confirmation_and_undo_keeps_the_file ... ok' "$log"

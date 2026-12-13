@@ -59,6 +59,8 @@ pub struct ProjectFileIssue {
     /// The failing interpretation, if other imports can still use this source.
     pub asset_id: Option<String>,
     pub texture_role: Option<TextureRole>,
+    /// Even a sound import that failed can reserve its settings in the sidecar.
+    pub sound_settings: Option<SoundImportSettings>,
     pub path: String,
     pub status: AssetStatus,
     pub message: String,
@@ -69,6 +71,7 @@ impl ProjectFileIssue {
         Self {
             asset_id: None,
             texture_role: None,
+            sound_settings: None,
             path: path.into(),
             status: AssetStatus::Invalid,
             message: error.to_string(),
@@ -759,6 +762,7 @@ impl AssetStore {
                 diagnostics.push(ProjectFileIssue {
                     asset_id: Some(model.id.clone()),
                     texture_role: None,
+                    sound_settings: None,
                     path: model.source.clone(),
                     status: AssetStatus::Missing,
                     message: "Source file is missing.".into(),
@@ -839,6 +843,8 @@ impl AssetStore {
                 break;
             }
             let id = interpretation.id.clone();
+            let sound_settings = matches!(importer, Importer::Asset(AssetKind::Sound))
+                .then(|| interpretation.sound_settings());
             let texture_role = match importer {
                 Importer::Asset(AssetKind::Texture) => Some(
                     interpretation
@@ -853,6 +859,7 @@ impl AssetStore {
                 let mut issue = ProjectFileIssue::invalid(source, error);
                 issue.asset_id = Some(id);
                 issue.texture_role = texture_role;
+                issue.sound_settings = sound_settings;
                 failures.push(issue);
             }
         }

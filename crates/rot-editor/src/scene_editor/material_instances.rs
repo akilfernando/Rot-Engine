@@ -110,6 +110,7 @@ impl ComponentWorkspace {
             .map(|(id, (file, reason))| ProjectFileIssue {
                 asset_id: Some(id.clone()),
                 texture_role: None,
+                sound_settings: None,
                 path: file.source.clone(),
                 status: AssetStatus::Invalid,
                 message: reason.clone(),

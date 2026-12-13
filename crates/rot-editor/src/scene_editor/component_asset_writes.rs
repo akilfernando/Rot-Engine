@@ -779,12 +779,18 @@ impl ComponentWorkspace {
         }
         if let ImportPreference::Sound { before } = preference {
             // Two imports of a sound cannot use the same delivery settings.
+            let reserved = self
+                .asset_browser
+                .issues
+                .get(&current.source)
+                .is_some_and(|issue| issue.reserved_sound_settings.contains(&before));
             if undo
-                && store.infos().any(|other| {
-                    other.id != current.id
-                        && other.source == current.source
-                        && other.sound_settings() == before
-                })
+                && (reserved
+                    || store.infos().any(|other| {
+                        other.id != current.id
+                            && other.source == current.source
+                            && other.sound_settings() == before
+                    }))
             {
                 return Err(conflict("Another import uses the previous sound settings. Rot cannot add Undo for this change. Refresh Assets and check both imports."));
             }
