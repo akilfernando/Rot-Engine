@@ -35,6 +35,10 @@ KIT_FILES = EXES | set(package_editor.WINDOWS_DOCUMENTS) | {"SUPPLEMENTAL_NOTICE
 }
 ROOT_NAME = package_editor.ARCHIVE_ROOT
 TICKS = 187
+WINDOWS_UNAVAILABLE_MCP_COMMANDS = {
+    "scene_save", "scene_persistence_inspect", "asset_import", "asset_refresh",
+    "asset_texture_settings", "asset_import_scale", "terrain_create", "terrain_sculpt",
+}
 
 
 def check(condition: bool, message: str) -> None:
@@ -117,18 +121,34 @@ def mcp_projects(kit: Path, run) -> list[dict]:
          "clientInfo": {"name": "Windows Editor Package Smoke", "version": "1"}, "capabilities": {}}},
         {"method": "notifications/initialized"},
         {"id": 2, "method": "tools/list", "params": {}},
-        {"id": 3, "method": "tools/call", "params": {"name": "project_list", "arguments": {}}},
+        {"id": 3, "method": "tools/call", "params": {"name": "rot_tools", "arguments": {"action": "list"}}},
+        # Simulate a cached command name without granting access or supplying save guards.
+        {"id": 4, "method": "tools/call", "params": {"name": "scene_save", "arguments": {}}},
+        {"id": 5, "method": "tools/call", "params": {"name": "project_list", "arguments": {}}},
     ]
     stdin = "".join(json.dumps({"jsonrpc": "2.0", **request}) + "\n" for request in requests)
     result = run(kit / "rot-mcp.exe", stdin=stdin)
     replies = [json.loads(line) for line in result.stdout.splitlines()]
-    check([reply.get("id") for reply in replies] == [1, 2, 3]
+    check([reply.get("id") for reply in replies] == [1, 2, 3, 4, 5]
           and all(reply.get("jsonrpc") == "2.0" and "result" in reply for reply in replies),
           "unexpected MCP STDIO responses")
-    init, listed, projects = (reply["result"] for reply in replies)
-    check(init["serverInfo"]["name"] == "rot-mcp" and init["protocolVersion"] == "2025-06-18"
-          and {"scene_inspect", "project_list"} <= {tool["name"] for tool in listed["tools"]},
-          "the packaged adapter did not initialize and list its tools")
+    init, listed, additional, save, projects = (reply["result"] for reply in replies)
+    check(init["serverInfo"]["name"] == "rot-mcp" and init["protocolVersion"] == "2025-06-18",
+          "the packaged adapter did not initialize")
+    direct_names = {tool["name"] for tool in listed["tools"]}
+    catalog = additional["structuredContent"]
+    check(catalog["ok"] is True, "MCP additional command listing failed")
+    additional_names = {tool["name"] for tool in catalog["result"]["tools"]}
+    unavailable = WINDOWS_UNAVAILABLE_MCP_COMMANDS & (direct_names | additional_names)
+    check(not unavailable, f"Windows MCP advertised unavailable commands: {', '.join(sorted(unavailable))}")
+    check({"scene_inspect", "project_list", "scene_model_place"} <= direct_names
+          and "creation_build_request" in additional_names, "Windows MCP omitted supported commands")
+    reply = save["structuredContent"]
+    error = reply.get("error", {})
+    message = error.get("message", "")
+    check(save["isError"] is True and reply["ok"] is False and error.get("code") == "unsupported_platform"
+          and isinstance(message, str) and {"file", "save"} <= set(re.findall(r"\w+", message.lower())),
+          "Windows MCP scene_save did not hand off to File > Save")
     reply = projects["structuredContent"]
     check(reply["ok"] is True and isinstance(reply["result"]["projects"], list), "MCP project discovery failed")
     return reply["result"]["projects"]

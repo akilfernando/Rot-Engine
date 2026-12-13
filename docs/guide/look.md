@@ -123,8 +123,9 @@ the Scene view's debug views are drawn without these three effects.
 With every field at its default nothing extra is drawn and the scene file
 does not change. A scene that sets one of these fields needs this version
 of the editor: an older editor refuses to open it and names the field.
-AI apps import a strip with `asset_import` and `texture_role`
-`data_linear`, and set the same values in `post_process` through
+On Linux, AI apps can import a strip with `asset_import` and `texture_role`
+`data_linear`. On either desktop, an app can use an existing strip and
+set the same values in `post_process` through
 `scene_display_set` as `color_lookup` (`texture`, `strength`),
 `film_grain` (`strength`, `size`) and `chromatic_aberration`
 (`strength`). A script can change any post-processing value while the

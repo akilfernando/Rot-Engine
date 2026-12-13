@@ -1,4 +1,4 @@
-"""Exercise the smoke's archive and replay assertions without opening a window."""
+"""Exercise the smoke's archive, adapter and replay assertions without opening a window."""
 
 import hashlib
 import json
@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -16,6 +16,65 @@ import editor_windows
 import package_app
 import package_editor
 import windows_editor_smoke as smoke
+
+
+class McpProbeTests(unittest.TestCase):
+    def probe(self, *, direct=(), additional=(), save=None):
+        kit = Path("extracted kit")
+        projects = [{"id": "123", "connected": False}]
+        if save is None:
+            save = {"isError": True, "structuredContent": {"ok": False, "error": {
+                "code": "unsupported_platform", "message": "Use File > Save in the editor.",
+            }}}
+        results = [
+            {"serverInfo": {"name": "rot-mcp"}, "protocolVersion": "2025-06-18"},
+            {"tools": [{"name": name} for name in ("scene_inspect", "scene_model_place", "project_list", *direct)]},
+            {"structuredContent": {"ok": True, "result": {
+                "tools": [{"name": name} for name in ("creation_build_request", *additional)],
+            }}},
+            save,
+            {"structuredContent": {"ok": True, "result": {"projects": projects}}},
+        ]
+        stdout = "\n".join(json.dumps({"jsonrpc": "2.0", "id": i, "result": result})
+                           for i, result in enumerate(results, 1))
+        run = Mock(return_value=subprocess.CompletedProcess([], 0, stdout, ""))
+        self.assertEqual(smoke.mcp_projects(kit, run), projects)
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args, (kit / "rot-mcp.exe",))
+        requests = [json.loads(line) for line in run.call_args.kwargs["stdin"].splitlines()]
+        self.assertEqual([request["method"] for request in requests], [
+            "initialize", "notifications/initialized", "tools/list", "tools/call", "tools/call", "tools/call",
+        ])
+        self.assertEqual([request["params"] for request in requests[-3:]], [
+            {"name": "rot_tools", "arguments": {"action": "list"}},
+            {"name": "scene_save", "arguments": {}},
+            {"name": "project_list", "arguments": {}},
+        ])
+
+    def test_discovers_projects_after_the_unsupported_save_handoff(self):
+        self.probe()
+
+    def test_rejects_unavailable_commands_from_either_listing(self):
+        for listing, name in (
+            ("direct", "scene_save"), ("direct", "scene_persistence_inspect"),
+            ("direct", "asset_import"), ("direct", "asset_refresh"),
+            ("additional", "asset_texture_settings"), ("additional", "asset_import_scale"),
+            ("additional", "terrain_create"), ("additional", "terrain_sculpt"),
+        ):
+            with self.subTest(listing=listing, name=name):
+                with self.assertRaisesRegex(ValueError, f"advertised unavailable commands: {name}"):
+                    self.probe(**{listing: (name,)})
+
+    def test_rejects_success_or_missing_handoff_for_cached_save(self):
+        for save in (
+            {"isError": False, "structuredContent": {"ok": True, "result": {"saved": True}}},
+            {"isError": True, "structuredContent": {"ok": False, "error": {
+                "code": "unsupported_platform", "message": "Unavailable on Windows.",
+            }}},
+        ):
+            with self.subTest(save=save):
+                with self.assertRaisesRegex(ValueError, "did not hand off to File > Save"):
+                    self.probe(save=save)
 
 
 class SmokeFixtures(unittest.TestCase):

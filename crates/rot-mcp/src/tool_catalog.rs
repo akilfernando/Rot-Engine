@@ -87,7 +87,40 @@ pub(super) fn advertised(name: &str) -> bool {
     )
 }
 
+/// Keep discovery and cached calls in sync with the editor's dispatch.
+/// A platform handoff is local. It cannot consume approval or inspect a scene.
+pub(super) fn platform_handoff(name: &str) -> Option<&'static str> {
+    match name {
+        "scene_persistence_inspect" if !cfg!(unix) => Some(
+            "Ask the creator to check for unsaved changes in the editor. Apps cannot read scene save receipts on this desktop.",
+        ),
+        "scene_save" if !cfg!(unix) => Some(
+            "Ask the creator to choose File → Save in the editor and confirm the result. Apps cannot save scenes or read save receipts on this desktop.",
+        ),
+        _ if cfg!(target_os = "linux") => None,
+        "asset_import" => Some(
+            "Ask the creator to use Assets → Import… in the editor. Read asset_inspect again before placing the asset.",
+        ),
+        "asset_refresh" => Some(
+            "Ask the creator to choose Refresh assets in the editor or change sound settings in the Inspector. Then read asset_inspect again.",
+        ),
+        "asset_texture_settings" => Some(
+            "Ask the creator to select the texture in Assets and change its import settings in the Inspector. Then read asset_inspect again.",
+        ),
+        "asset_import_scale" => Some(
+            "Ask the creator to select the model in Assets and use Import Scale or LOD Count in the Inspector. Then read asset_inspect again.",
+        ),
+        "terrain_create" | "terrain_sculpt" => Some(
+            "Use the Linux editor to create or sculpt terrain. Use asset_inspect to find an existing terrain mesh and scene_mesh to assign it.",
+        ),
+        _ => None,
+    }
+}
+
 pub(super) fn available(name: &str, bound_to_editor: bool) -> bool {
+    if platform_handoff(name).is_some() {
+        return false;
+    }
     match name {
         "project_list" | "project_connect" | "project_disconnect" => !bound_to_editor,
         super::project_start::NAME => !bound_to_editor && cfg!(any(target_os = "linux", windows)),
@@ -425,7 +458,7 @@ pub(super) fn handle(
         }
         let result = if name == VISUAL_SCRIPT_TOPIC {
             json!({"name":name,"format":"markdown","content":concat!(
-                "To propose a change for review in the Linux editor, find the asset ID with ",
+                "To propose a change for review on Linux or Windows, find the asset ID with ",
                 "`asset_inspect` and read its original JSON with `visual_script_source_inspect`. ",
                 "Call `visual_script_source_propose` with the inspected session, scene revision, ",
                 "asset revision and source digest. The creator can open **AI Connection → Review Visual ",
@@ -447,6 +480,9 @@ pub(super) fn handle(
                 "content":include_str!("../../../docs/guide/walk-controller.md")})
         };
         return json!({"ok":true,"result":result});
+    }
+    if let Some(message) = platform_handoff(name) {
+        return domain_error("unsupported_platform", message);
     }
     let Some(tool) =
         tool_definition(name).filter(|_| !advertised(name) || args["action"] == "describe")
@@ -851,16 +887,23 @@ mod tests {
         let schema = &group["result"]["inputSchema"];
         assert_eq!(schema["required"], json!(["object_id", "name"]));
         assert_eq!(schema["properties"]["member_ids"]["type"], "array");
-        let save = describe("scene_save");
-        let schema = &save["result"]["inputSchema"];
-        assert_eq!(
-            schema["required"],
-            json!([
-                "expected_session_token",
-                "expected_revision",
-                "expected_persistence_token"
-            ])
-        );
+        if cfg!(unix) {
+            let save = describe("scene_save");
+            let schema = &save["result"]["inputSchema"];
+            assert_eq!(
+                schema["required"],
+                json!([
+                    "expected_session_token",
+                    "expected_revision",
+                    "expected_persistence_token"
+                ])
+            );
+        } else {
+            assert_eq!(
+                describe("scene_save")["error"]["code"],
+                "unsupported_platform"
+            );
+        }
         assert_eq!(
             describe("no_such_command")["error"]["code"],
             "unknown_additional_tool"

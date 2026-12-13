@@ -323,9 +323,11 @@ asset's `.rotmeta` file. Each Inspector edit can be undone through **Edit →
 Undo**, and a failed Reimport keeps the last accepted clip. Repair the source
 before building again.
 
-Connected apps can read these settings with `asset_inspect` and change them
-together in one Undo entry with `asset_refresh` using the current scene and
-asset guards. Pass `sound_compression` as `preserve_source` or `flac`. Set
+Connected apps can read these settings with `asset_inspect`. On Windows,
+change them in the Inspector and ask the app to check again. On Linux,
+the app can call `asset_refresh` with current scene and asset guards. The
+settings change together in one Undo step. Pass `sound_compression` as
+`preserve_source` or `flac`. Set
 `sound_quality` to `economy`, `balanced`, or `high` when FLAC is selected.
 Use `sound_load_type` to change how the clip is loaded.
 
