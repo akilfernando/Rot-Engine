@@ -157,7 +157,7 @@ pub(super) fn move_asset_pair(
     // must never be attached to that writer's unrelated source.
     let mut nonce = [0; 16];
     rot_support::platform::ipc::unpredictable_bytes(&mut nonce).map_err(|e| e.to_string())?;
-    let stage = format!(".rot-move-{:032x}.recovery", u128::from_le_bytes(nonce));
+    let stage = rot_assets::project_move_recovery_name(u128::from_le_bytes(nonce));
     let no_replace = at::RenameFlags::NOREPLACE;
     let here =
         |folder: &OwnedFd, name: &str| at::statat(folder, name, at::AtFlags::SYMLINK_NOFOLLOW);
