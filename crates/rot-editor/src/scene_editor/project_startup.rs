@@ -691,12 +691,40 @@ impl ProjectDirectory {
     /// Some startup and travel destinations deliberately use a custom filename.
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn search_scene_names(bytes: &[u8]) -> Result<Vec<String>, String> {
+        Self::declared_scenes(bytes, false)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn move_scene_names(bytes: &[u8]) -> Result<Vec<String>, String> {
+        Self::declared_scenes(bytes, true)
+    }
+
+    /// Serialize final path checks and a move with changes to the game's
+    /// settings, including the player icon. Acquire before the catalog lock.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn with_move_lock<T>(
+        &self,
+        run: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        Observation::rooted(&self.root, Some(&self.identity))?.with_project_lock(run)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    fn declared_scenes(bytes: &[u8], include_build: bool) -> Result<Vec<String>, String> {
         let settings: Settings = serde_json::from_slice(bytes).map_err(error)?;
+        let build = settings
+            .scenes_in_build
+            .filter(|_| include_build)
+            .unwrap_or_default();
+        if build.len() > MAX_BUILD_SCENES {
+            return Err("The project has too many scenes in the build.".into());
+        }
         let mut names = Vec::new();
         for scene in settings
             .startup_scene
             .into_iter()
             .chain(settings.startup_transition.map(|route| route.target_scene))
+            .chain(build)
         {
             validate_filename(&scene.file)?;
             names.push(scene.file);
@@ -2398,9 +2426,6 @@ impl Observation {
     pub(super) fn set_player_window(&self, player: PlayerWindow) -> Result<(), String> {
         player.validate_project()?;
         let before = self.raw_player_window()?;
-        if before.icon != player.icon && player.icon.is_some() {
-            player.read_icon(&rot_app::ResourceRoot::new(&self.root)?)?;
-        }
         self.replace_player_window(&before, player)
     }
 
@@ -2419,6 +2444,11 @@ impl Observation {
             }
             if settings.player == player {
                 return Ok(());
+            }
+            // A Move can finish between the preview and publication. Check
+            // changed paths under the same project lock, including Undo.
+            if settings.player.icon != player.icon && player.icon.is_some() {
+                player.read_icon(&rot_app::ResourceRoot::new(&self.root)?)?;
             }
             settings.player = player;
             self.publish_settings(&settings)

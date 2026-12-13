@@ -14,6 +14,13 @@ use std::{
 #[path = "project_uses_search.rs"]
 mod search;
 pub(in crate::scene_editor) use search::find_in;
+#[cfg(any(target_os = "linux", test))]
+#[path = "project_move_paths.rs"]
+mod moves;
+#[cfg(target_os = "linux")]
+pub(in crate::scene_editor) use moves::check_move;
+#[cfg(test)]
+use moves::path_references;
 #[path = "project_uses_instances.rs"]
 mod instances;
 #[path = "project_uses_walk.rs"]
@@ -198,43 +205,6 @@ pub(crate) fn find_with(
     find_in(&project, None, query, instances, cancelled)
 }
 
-/// The text files that can name an asset by its path: scenes, project
-/// settings, prefabs, materials, Lua in Assets, editor scripts in Editor,
-/// and visual scripts. Stable order; bounded like `candidate_files`.
-fn text_files(root: &Path) -> (Vec<PathBuf>, bool) {
-    let mut files = Vec::new();
-    let mut truncated = false;
-    for (name, kind) in listed(root) {
-        if kind.is_file() && (name == ".rot-project.json" || name.ends_with(".scene.json")) {
-            files.push(root.join(name));
-        }
-    }
-    let text = |name: &str| {
-        [".lua", ".vscript", ".prefab", ".material.json"]
-            .iter()
-            .any(|extension| name.ends_with(extension))
-    };
-    let mut pending = vec![(root.join("Editor"), 0usize), (root.join("Assets"), 0usize)];
-    while let Some((dir, depth)) = pending.pop() {
-        let mut folders = Vec::new();
-        for (name, kind) in listed(&dir) {
-            if files.len() >= MAX_FILES {
-                truncated = true;
-                break;
-            }
-            if kind.is_dir() && depth + 1 < MAX_DEPTH {
-                folders.push(dir.join(&name));
-            } else if kind.is_dir() {
-                truncated = true;
-            } else if kind.is_file() && text(&name) {
-                files.push(dir.join(name));
-            }
-        }
-        pending.extend(folders.into_iter().rev().map(|dir| (dir, depth + 1)));
-    }
-    (files, truncated)
-}
-
 fn relative(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
@@ -242,48 +212,6 @@ fn relative(root: &Path, path: &Path) -> String {
         .map(|part| part.as_os_str().to_string_lossy())
         .collect::<Vec<_>>()
         .join("/")
-}
-
-/// Saved files that name `source` by its path, so moving it would break
-/// them. A Lua file in Assets is also named by its module, as in
-/// `require("Scripts/enemy")` for `Assets/Scripts/enemy.lua`. A file that
-/// cannot be read is an error, since it cannot be checked.
-pub(crate) fn path_references(root: &Path, source: &str) -> Result<Vec<String>, String> {
-    let mut needles = vec![source.to_owned()];
-    if let Some(module) = source
-        .strip_prefix("Assets/")
-        .and_then(|path| path.strip_suffix(".lua"))
-    {
-        needles.push(format!("\"{module}\""));
-        needles.push(format!("'{module}'"));
-    }
-    let (files, truncated) = text_files(root);
-    if truncated {
-        return Err(format!(
-            "The project has more than {MAX_FILES} files to check for this path."
-        ));
-    }
-    let mut named = Vec::new();
-    for path in files {
-        let file = relative(root, &path);
-        if file == source {
-            continue;
-        }
-        let mut bytes = Vec::new();
-        let read = fs::File::open(&path)
-            .and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes));
-        if read.is_err() || bytes.len() as u64 > MAX_FILE_BYTES {
-            return Err(format!("Couldn't read {file} to check it for this path."));
-        }
-        let text = String::from_utf8_lossy(&bytes);
-        // JSON may escape `/`; check both spellings.
-        if needles.iter().any(|needle| {
-            text.contains(needle.as_str()) || text.contains(&needle.replace('/', "\\/"))
-        }) {
-            named.push(file);
-        }
-    }
-    Ok(named)
 }
 
 fn names_any(value: &Value, ids: &std::collections::BTreeSet<String>) -> bool {
@@ -705,7 +633,7 @@ mod tests {
         write(
             root,
             ".rot-project.json",
-            r#"{"fonts":["Assets\/Fonts\/Title.ttf"]}"#,
+            r#"{"player":{"localization":{"fonts":["Assets\/Fonts\/Title.ttf"]}}}"#,
         );
         write(root, "Assets/Fonts/Title.ttf", "font");
         assert_eq!(

@@ -657,3 +657,88 @@ fn material_create_from_assets_rejects_invalid_names_and_escape_writes_nothing()
         .join("Assets/Logic/Outside.material.json")
         .exists());
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn move_to_folder_reveals_the_registered_destination_for_each_asset_kind() {
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let entries = [
+        ("lantern", "content/nested-prefabs/Assets/Lantern.prefab"),
+        ("clip", "content/animation-clips/Assets/Bob.anim.json"),
+        (
+            "timeline",
+            "content/timeline-files/Assets/Gate.timeline.json",
+        ),
+        (
+            "paint",
+            "content/material-instances/Assets/Materials/Painted Metal.material.json",
+        ),
+        (
+            "arm",
+            "../crates/rot-assets/tests/fixtures/fbx/skinned_arm.glb",
+        ),
+    ];
+    let (_project, mut editor, ctx) = open_project_with(|root| {
+        for (id, example) in entries {
+            let path = examples.join(example);
+            let source = root.join("Assets").join(path.file_name().unwrap());
+            fs::copy(path, &source).unwrap();
+            fs::write(
+                source.with_added_extension("rotmeta"),
+                format!(r#"{{"id":"{id}"}}"#),
+            )
+            .unwrap();
+        }
+    });
+    for (id, example) in entries {
+        let leaf = Path::new(example).file_name().unwrap();
+        let source = Path::new("Assets").join(leaf);
+        let folder = PathBuf::from(FOLDER);
+        let destination = folder.join(leaf);
+        let catalog = editor.assets.as_ref().unwrap().state_identity();
+        editor.asset_browser.query = "not this asset".into();
+        editor.asset_browser.type_filter = Some(Text::Mesh);
+        editor.asset_browser.filter();
+        editor.submit_asset_action(
+            catalog,
+            FileAction::Move {
+                id: id.into(),
+                source: source.clone(),
+                folder: folder.clone(),
+            },
+        );
+        assert!(editor.asset_publish_pending());
+        assert!(!editor.editor_scripts_runnable());
+        wait(|| {
+            editor.asset_import_frame(&ctx, false);
+            editor.poll_assets(&ctx);
+            editor.asset_import.is_none()
+        });
+        assert!(
+            editor.asset_import_error.is_none(),
+            "{id}: {:?}",
+            editor.asset_import_error
+        );
+        assert!(!editor.asset_publish_pending());
+        assert!(editor.editor_scripts_runnable());
+        assert_eq!(editor.asset_browser.folder, folder);
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some(id));
+        assert_eq!(
+            editor
+                .asset_browser
+                .row_source_for(id)
+                .as_deref()
+                .map(Path::new),
+            Some(destination.as_path())
+        );
+        assert!(
+            editor.asset_browser.query.is_empty() && editor.asset_browser.type_filter.is_none()
+        );
+        editor.select_moved_asset(id.into(), &source);
+        assert_eq!(
+            editor.asset_import_error.as_deref(),
+            Some(Text::AssetMoveCatalogChanged.plain())
+        );
+        assert_eq!(editor.asset_browser.folder, folder);
+    }
+}

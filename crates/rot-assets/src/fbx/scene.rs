@@ -396,6 +396,32 @@ fn decompose(matrix: DMat4, name: &str) -> Result<(DVec3, DQuat, DVec3), AssetEr
 /// property name.
 type Links<'a> = BTreeMap<i64, Vec<(i64, Option<&'a [u8]>)>>;
 
+enum TextureSource<'a> {
+    Embedded(&'a [u8]),
+    Candidates(Vec<String>),
+}
+
+enum TextureSlot {
+    BaseColor,
+    Normal,
+}
+
+fn texture_slot(property: &[u8]) -> Option<TextureSlot> {
+    match property {
+        b"DiffuseColor" | b"Diffuse" => Some(TextureSlot::BaseColor),
+        b"NormalMap" => Some(TextureSlot::Normal),
+        _ => None,
+    }
+}
+
+fn embedded_content(video: &Node) -> Option<&[u8]> {
+    video
+        .child("Content")
+        .and_then(|content| content.property(0))
+        .and_then(Property::as_bytes)
+        .filter(|bytes| !bytes.is_empty())
+}
+
 struct Reader<'a> {
     objects: BTreeMap<i64, &'a Node>,
     /// Child to parents, in file order, with the OP property name.
@@ -403,6 +429,7 @@ struct Reader<'a> {
     /// Parent to children, in file order, with the OP property name.
     children: Links<'a>,
     templates: BTreeMap<&'a [u8], &'a Node>,
+    embedded_videos: BTreeMap<&'a [u8], (i64, &'a [u8])>,
     axes: Axes,
     read_beside: &'a dyn Fn(&str) -> Result<Vec<u8>, AssetError>,
     warnings: Warnings,
@@ -438,6 +465,70 @@ struct PendingSkin {
 }
 
 impl<'a> Reader<'a> {
+    fn models(&self) -> Result<Vec<i64>, AssetError> {
+        let models: Vec<i64> = self
+            .objects
+            .iter()
+            .filter_map(|(&id, node)| (node.name == "Model").then_some(id))
+            .collect();
+        if models.len() > MAX_MODEL_ITEMS {
+            return Err(error(format!(
+                "FBX file has {} models; the limit is {MAX_MODEL_ITEMS}",
+                models.len()
+            )));
+        }
+        Ok(models)
+    }
+
+    fn mesh_materials(&self, id: i64) -> impl Iterator<Item = i64> + '_ {
+        self.connected(id, "Material")
+            .filter(|(_, property)| property.is_none())
+            .filter_map(|(material, _)| object_id(material))
+    }
+
+    fn material_textures(&self, id: i64) -> impl Iterator<Item = (i64, &'a [u8])> + '_ {
+        self.connected(id, "Texture")
+            .filter_map(|(texture, property)| Some((object_id(texture)?, property?)))
+    }
+
+    /// Embedded content first, then paths beside the FBX by relative name
+    /// and by file name. Preserve the order of the importer's fallback.
+    fn texture_source(&self, id: i64, texture: &Node) -> TextureSource<'a> {
+        let mut paths = Vec::new();
+        for (video, _) in self.connected(id, "Video") {
+            if let Some(bytes) = embedded_content(video) {
+                return TextureSource::Embedded(bytes);
+            }
+            for field in ["RelativeFilename", "Filename", "FileName"] {
+                paths.extend(string_child(video, field));
+            }
+        }
+        for field in ["RelativeFilename", "FileName", "Filename"] {
+            paths.extend(string_child(texture, field));
+        }
+        // Exporters embed a shared file once; other videos name the same file.
+        if let Some((_, bytes)) = paths
+            .iter()
+            .filter_map(|name| self.embedded_videos.get(name))
+            .min_by_key(|(id, _)| id)
+        {
+            return TextureSource::Embedded(bytes);
+        }
+        let mut seen = BTreeSet::new();
+        let mut candidates = Vec::new();
+        for raw in paths {
+            let text = String::from_utf8_lossy(raw).replace('\\', "/");
+            let relative = text.trim_start_matches("./");
+            let file_name = relative.rsplit('/').next().unwrap_or_default();
+            for candidate in [relative, file_name] {
+                if !candidate.is_empty() && seen.insert(candidate.to_owned()) {
+                    candidates.push(candidate.to_owned());
+                }
+            }
+        }
+        TextureSource::Candidates(candidates)
+    }
+
     fn props(&self, node: &'a Node, kind: &[u8]) -> Props<'a> {
         Props {
             own: node.child("Properties70"),
@@ -477,11 +568,10 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Read objects and connections into a model in Rot's axes and units.
-pub(super) fn read(
-    document: &Document,
-    read_beside: &dyn Fn(&str) -> Result<Vec<u8>, AssetError>,
-) -> Result<Model, AssetError> {
+fn reader<'a>(
+    document: &'a Document,
+    read_beside: &'a dyn Fn(&str) -> Result<Vec<u8>, AssetError>,
+) -> Result<Reader<'a>, AssetError> {
     let objects_node = document
         .node("Objects")
         .ok_or_else(|| error("FBX file has no Objects section"))?;
@@ -535,11 +625,22 @@ pub(super) fn read(
             }
         }
     }
-    let mut reader = Reader {
+    let mut embedded_videos = BTreeMap::new();
+    for (&id, video) in objects.iter().filter(|(_, node)| node.name == "Video") {
+        if let Some(bytes) = embedded_content(video) {
+            for field in ["RelativeFilename", "Filename"] {
+                if let Some(name) = string_child(video, field) {
+                    embedded_videos.entry(name).or_insert((id, bytes));
+                }
+            }
+        }
+    }
+    Ok(Reader {
         objects,
         parents,
         children,
         templates,
+        embedded_videos,
         axes: Axes::read(document)?,
         read_beside,
         warnings: Warnings::default(),
@@ -551,20 +652,58 @@ pub(super) fn read(
         placed: BTreeMap::new(),
         pending_skins: Vec::new(),
         frames: BTreeMap::new(),
-    };
-    reader.note_omitted_content();
-    let models: Vec<(i64, &Node)> = reader
-        .objects
-        .iter()
-        .filter(|(_, node)| node.name == "Model")
-        .map(|(&id, &node)| (id, node))
-        .collect();
-    if models.len() > MAX_MODEL_ITEMS {
-        return Err(error(format!(
-            "FBX file has {} models; the limit is {MAX_MODEL_ITEMS}",
-            models.len()
-        )));
+    })
+}
+
+/// Walk the texture links the importer can follow before building geometry.
+pub(super) fn visit_resource_names(
+    document: &Document,
+    mut visit: impl FnMut(&str) -> Result<(), AssetError>,
+) -> Result<(), AssetError> {
+    let reader = reader(document, &|_| {
+        unreachable!("dependency scan reads no resources")
+    })?;
+    let mut materials_seen = BTreeSet::new();
+    let mut textures_seen = BTreeSet::new();
+    for model in reader.models()? {
+        if !reader
+            .connected(model, "Geometry")
+            .any(|(geometry, _)| subclass(geometry) == b"Mesh")
+        {
+            continue;
+        }
+        for material in reader.mesh_materials(model) {
+            if !materials_seen.insert(material) {
+                continue;
+            }
+            for (texture, property) in reader.material_textures(material) {
+                if texture_slot(property).is_none() || !textures_seen.insert(texture) {
+                    continue;
+                }
+                if let TextureSource::Candidates(paths) =
+                    reader.texture_source(texture, reader.objects[&texture])
+                {
+                    for path in paths {
+                        visit(&path)?;
+                    }
+                }
+            }
+        }
     }
+    Ok(())
+}
+
+/// Read objects and connections into a model in Rot's axes and units.
+pub(super) fn read(
+    document: &Document,
+    read_beside: &dyn Fn(&str) -> Result<Vec<u8>, AssetError>,
+) -> Result<Model, AssetError> {
+    let mut reader = reader(document, read_beside)?;
+    let connections = document
+        .node("Connections")
+        .expect("reader checked Connections");
+    reader.note_omitted_content();
+    let models = reader.models()?;
     // Roots and children in connection order.
     let mut roots = Vec::new();
     let mut child_lists: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
@@ -593,7 +732,7 @@ pub(super) fn read(
             list.push(child);
         }
     }
-    for &(id, _) in &models {
+    for &id in &models {
         if reader.model_parent(id).is_none() {
             // Not connected to the scene root or another model.
             roots.push(id);
@@ -772,20 +911,7 @@ impl Reader<'_> {
             }
             return Ok((Vec::new(), None));
         };
-        let material_ids: Vec<i64> = self
-            .children
-            .get(&id)
-            .into_iter()
-            .flatten()
-            .filter(|(child, property)| {
-                property.is_none()
-                    && self
-                        .objects
-                        .get(child)
-                        .is_some_and(|n| n.name == "Material")
-            })
-            .map(|&(child, _)| child)
-            .collect();
+        let material_ids: Vec<_> = self.mesh_materials(id).collect();
         let mut slots = Vec::with_capacity(material_ids.len());
         for material in material_ids {
             slots.push(self.material(material)?);
@@ -982,25 +1108,16 @@ impl Reader<'_> {
             base_color_texture: None,
             normal_texture: None,
         };
-        let textures: Vec<(i64, &[u8])> = self
-            .children
-            .get(&id)
-            .into_iter()
-            .flatten()
-            .filter_map(|&(child, property)| {
-                let node = self.objects.get(&child)?;
-                (node.name == "Texture").then_some((child, property?))
-            })
-            .collect();
+        let textures: Vec<_> = self.material_textures(id).collect();
         for (texture, property) in textures {
-            let slot = match property {
-                b"DiffuseColor" | b"Diffuse" => &mut material.base_color_texture,
-                b"NormalMap" => &mut material.normal_texture,
-                other => {
+            let slot = match texture_slot(property) {
+                Some(TextureSlot::BaseColor) => &mut material.base_color_texture,
+                Some(TextureSlot::Normal) => &mut material.normal_texture,
+                None => {
                     self.warnings.add(format!(
                         "Material {}: {} map omitted.",
                         quoted(&name),
-                        quoted(&String::from_utf8_lossy(other))
+                        quoted(&String::from_utf8_lossy(property))
                     ));
                     continue;
                 }
@@ -1091,60 +1208,20 @@ impl Reader<'_> {
         index
     }
 
-    /// Embedded content first, then files beside the FBX by relative name
-    /// and by file name. The error lists the names tried.
     fn texture_bytes(&self, id: i64, texture: &Node) -> Result<Vec<u8>, String> {
-        let videos: Vec<&Node> = self.connected(id, "Video").map(|(n, _)| n).collect();
-        let content = |video: &Node| {
-            video
-                .child("Content")
-                .and_then(|c| c.property(0))
-                .and_then(Property::as_bytes)
-                .filter(|bytes| !bytes.is_empty())
-                .map(<[u8]>::to_vec)
+        let paths = match self.texture_source(id, texture) {
+            TextureSource::Embedded(bytes) => return Ok(bytes.to_vec()),
+            TextureSource::Candidates(paths) => paths,
         };
-        let mut paths: Vec<&[u8]> = Vec::new();
-        for video in &videos {
-            if let Some(bytes) = content(video) {
+        for candidate in &paths {
+            if let Ok(bytes) = (self.read_beside)(candidate) {
                 return Ok(bytes);
             }
-            for field in ["RelativeFilename", "Filename", "FileName"] {
-                paths.extend(string_child(video, field));
-            }
         }
-        for field in ["RelativeFilename", "FileName", "Filename"] {
-            paths.extend(string_child(texture, field));
-        }
-        // Exporters embed a shared file once; other videos name the same file.
-        for video in self.objects.values().filter(|n| n.name == "Video") {
-            let names = ["RelativeFilename", "Filename"]
-                .iter()
-                .filter_map(|field| string_child(video, field));
-            if names.into_iter().any(|name| paths.contains(&name)) {
-                if let Some(bytes) = content(video) {
-                    return Ok(bytes);
-                }
-            }
-        }
-        let mut tried = Vec::new();
-        for raw in paths {
-            let text = String::from_utf8_lossy(raw).replace('\\', "/");
-            let relative = text.trim_start_matches("./");
-            let file_name = relative.rsplit('/').next().unwrap_or_default();
-            for candidate in [relative, file_name] {
-                if candidate.is_empty() || tried.iter().any(|t: &String| t == candidate) {
-                    continue;
-                }
-                tried.push(candidate.to_owned());
-                if let Ok(bytes) = (self.read_beside)(candidate) {
-                    return Ok(bytes);
-                }
-            }
-        }
-        if tried.is_empty() {
+        if paths.is_empty() {
             return Err("no file name".into());
         }
-        Err(tried
+        Err(paths
             .iter()
             .take(3)
             .map(|t| quoted(t))

@@ -102,6 +102,8 @@ mod lua_gamepad;
 mod lua_json;
 mod lua_locale;
 mod lua_modules;
+mod lua_source;
+pub use lua_source::lua_source_tokens;
 mod lua_nav;
 mod lua_net;
 mod lua_post;

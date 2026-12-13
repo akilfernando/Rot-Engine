@@ -190,6 +190,10 @@ jobs:
           grep -Fq 'project_uses_lease_revalidates_scope_and_drops_disconnected_work ... ok' "$log"
           grep -Fq 'project_uses_rejects_restored_mtime_during_dirty_confirmation ... ok' "$log"
           grep -Fq 'project_uses_walk_reports_windows_junction ... ok' "$log"
+          grep -Fq 'path_references_recheck_new_settings_changed_icon_and_added_script ... ok' "$log"
+          grep -Fq 'path_references_settings_publication_is_exclusive ... ok' "$log"
+          grep -Fq 'path_references_cover_custom_startup_and_build_scenes_and_decoded_keys ... ok' "$log"
+          grep -Fq 'path_references_respect_platform_case_and_normalize_separators ... ok' "$log"
           grep -Fq 'project_uses_walk_refuses_same_metadata_directory_swap_during_listing ... ok' "$log"
           grep -Fq 'rows_open_the_scene_or_prefab_and_select_the_instance ... ok' "$log"
           cargo test -p rot-editor --locked prefab_attachment
