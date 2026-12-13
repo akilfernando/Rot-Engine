@@ -438,14 +438,15 @@ children or components, until you unpack it, so nothing else can differ.
   for a value of an object that comes from an inner prefab (open that
   prefab instead), or for a Script value that points at another object.
 
-To find every instance, right-click the prefab in **Assets** and choose
-**Find Uses**. Under each saved scene and prefab
+To find the instances of a prefab, select it in **Assets** and choose
+[**Find Uses**](assets.md#find-where-an-asset-is-used). Under each saved scene and prefab
 the list names the instance roots and where they sit in the Hierarchy,
 such as `Lantern · Market Stall · inside Market Stall` for a lantern that
 comes with a stall. Click one to open that scene and select it; unsaved
 changes are asked about first. An instance in a prefab opens that prefab
 in Prefab Mode. Under **Open scene**, **Select All Instances** selects
-every instance in the scene you have open.
+the instances in the scene you have open. If the search is incomplete,
+**Select Listed Instances** selects only the matches Rot could check.
 
 In an approved AI connection, `scene_inspect` gives an instance object's
 `prefab_root_id` and, when its values differ, `prefab_overrides`.

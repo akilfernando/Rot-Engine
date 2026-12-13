@@ -49,6 +49,8 @@ impl SceneEditor {
             component.clear_ai_capture();
             component.clear_ai_scene_list();
             #[cfg(any(target_os = "linux", windows))]
+            component.clear_ai_uses();
+            #[cfg(any(target_os = "linux", windows))]
             component.clear_script_review();
             #[cfg(any(target_os = "linux", windows))]
             component.clear_build_request(None);

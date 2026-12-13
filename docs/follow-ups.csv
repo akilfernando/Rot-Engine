@@ -661,3 +661,4 @@ Rendering at scale,not verified,"Measure whole editor frames with 50,000 cubes a
 Visual scripting,not verified,"Check physical Tab and Shift+Tab, focus rings and closing the window while typing in Button Counter. Try the dialog again with 5,000 objects.",P5A-UX-GRAPH,hardware,open
 Build and platforms,not verified,"Review compiled distribution terms for generated KDE blur bindings, the windows-permissions MIT reference text and linked toolchain libraries before the public binary release.",P5A-GAME-HANDOFF,package,open
 AI workflow,flaw,"With Agent at 1024 by 560 the Build finished card covers part of Send. Keep the action usable while the result is visible.",P5A-GAME-HANDOFF,small,open
+Assets and import,flaw,"In Find Uses, distinguish nested instances when parents have the same name. In nested-prefabs both Market Stall lanterns have the same label even though each opens its own instance.",P5A-WIN-USES,small,open

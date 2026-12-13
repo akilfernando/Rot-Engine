@@ -185,7 +185,7 @@ pub(super) mod component_import_scale;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_model_lods.rs"]
 pub(super) mod component_model_lods;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_project_uses.rs"]
 pub(super) mod component_project_uses;
 #[path = "component_sound_audition.rs"]
@@ -583,6 +583,8 @@ pub(super) struct ComponentWorkspace {
     prefab_files: BTreeMap<String, rot_assets::PrefabFile>,
     scene_files: component_declared_properties::SceneFiles,
     prefab_refresh_pending: bool,
+    /// Prefab-only watcher updates need not publish a new asset catalog.
+    prefab_generation: u64,
     material_files: BTreeMap<String, rot_assets::MaterialFile>,
     /// Animation Clip files in Assets by sidecar ID.
     animation_clip_files: BTreeMap<String, rot_assets::AnimationClipFile>,
@@ -639,6 +641,8 @@ pub(super) struct ComponentWorkspace {
     handoff: handoff::Handoff,
     #[cfg(any(unix, windows))]
     ai_scene_list: Option<scene_list::PendingSceneList>,
+    #[cfg(any(target_os = "linux", windows))]
+    ai_asset_uses: Option<component_project_uses::PendingUses>,
     #[cfg(target_os = "linux")]
     terrain_reply: Option<asset_writes::TerrainReply>,
     /// A script creation waiting for the new file to import.
@@ -1117,6 +1121,7 @@ impl ComponentWorkspace {
             prefab_files,
             scene_files: Default::default(),
             prefab_refresh_pending: false,
+            prefab_generation: 0,
             material_files,
             animation_clip_files,
             timeline_files,
@@ -1164,6 +1169,8 @@ impl ComponentWorkspace {
             handoff: Default::default(),
             #[cfg(any(unix, windows))]
             ai_scene_list: None,
+            #[cfg(any(target_os = "linux", windows))]
+            ai_asset_uses: None,
             #[cfg(target_os = "linux")]
             terrain_reply: None,
             #[cfg(any(target_os = "linux", windows))]
@@ -1321,7 +1328,6 @@ impl ComponentWorkspace {
                 .first()
                 .map(|object| object.id.clone()),
         );
-        editor.reveal_after_open();
         editor.load_editor_scripts();
         editor
     }
@@ -3758,6 +3764,17 @@ impl ComponentWorkspace {
             return;
         }
         #[cfg(any(target_os = "linux", windows))]
+        if action == Action::FindUses {
+            if !self.asset_browser.file_dialog_open() && self.scene_picker.is_none() {
+                if let Some((id, source)) = self.selected_uses_asset() {
+                    self.begin_project_uses(ctx, id, source, true);
+                } else {
+                    self.error = Some(Text::ProjectUsesSelectAsset.plain().into());
+                }
+            }
+            return;
+        }
+        #[cfg(any(target_os = "linux", windows))]
         if action == Action::ImportAsset {
             if self.can_pick_asset_files() {
                 self.asset_picker = Some((
@@ -4327,7 +4344,7 @@ impl ComponentWorkspace {
             #[cfg(not(any(target_os = "linux", windows)))]
             Action::BakeLightProbes => return Handled::Package("not available on this platform"),
             #[cfg(any(target_os = "linux", windows))]
-            Action::ImportAsset => return Handled::NeedsContext,
+            Action::FindUses | Action::ImportAsset => return Handled::NeedsContext,
             #[cfg(not(any(target_os = "linux", windows)))]
             Action::ImportAsset => return Handled::Package("not available on this platform"),
             #[cfg(target_os = "linux")]
@@ -5889,7 +5906,7 @@ impl ComponentWorkspace {
                         return true;
                     }
                     #[cfg(any(target_os = "linux", windows))]
-                    if action == Action::AttachAssetToAgent {
+                    if matches!(action, Action::AttachAssetToAgent | Action::FindUses) {
                         return true;
                     }
                     matches!(
@@ -6016,6 +6033,14 @@ impl ComponentWorkspace {
                     #[cfg(any(target_os = "linux", windows))]
                     if action == Action::ImportAsset {
                         return !blocked && !transform_active && self.can_pick_asset_files();
+                    }
+                    #[cfg(any(target_os = "linux", windows))]
+                    if action == Action::FindUses {
+                        return !blocked
+                            && !asset_dialog
+                            && !transform_active
+                            && self.project_settings.is_none()
+                            && self.selected_uses_asset().is_some();
                     }
                     #[cfg(any(target_os = "linux", windows))]
                     if action == Action::AttachAssetToAgent {
@@ -6146,7 +6171,7 @@ impl ComponentWorkspace {
         self.show_prefab_stage_exit(&ctx);
         self.asset_use_reveal = None;
         self.show_asset_uses(&ctx);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.show_project_uses(&ctx);
         if let Some(document) = self.confirm_project_switch(&ctx) {
             return Some(document);
@@ -6155,6 +6180,15 @@ impl ComponentWorkspace {
             return Some(document);
         }
         self.show_save_layout(&ctx, escape_pressed);
+        #[cfg(any(target_os = "linux", windows))]
+        if self
+            .scene_picker
+            .as_ref()
+            .is_some_and(|picker| !picker.source_current(self))
+        {
+            self.scene_picker = None;
+            self.error = Some(Text::ProjectUsesChanged.plain().into());
+        }
         if let Some(mut picker) = self.scene_picker.take() {
             picker.version_control = self.version_control.status().cloned();
             let dirty = self.session.is_dirty();
@@ -6173,27 +6207,32 @@ impl ComponentWorkspace {
                     self.error = None;
                 }
                 Some(SceneChoice::Cancel) => {}
-                Some(SceneChoice::Open(pin, document, save)) => match pin.verify() {
-                    Ok(path) => {
-                        if !save || self.save() {
-                            if !save || path != self.path {
-                                #[cfg(any(unix, windows))]
-                                {
-                                    self.finish_capture_frame(&ctx, [None, None]);
-                                    self.revoke_ai_connection = true;
+                Some(SceneChoice::Open(mut pin, document, save)) => {
+                    match pin.check_source(Some(self)).and_then(|()| pin.verify()) {
+                        Ok(path) => {
+                            if !save || self.save() {
+                                if save {
+                                    pin.saved_source();
                                 }
-                                return Some(OpenedScene::Picked(pin, document));
+                                if !save || path != self.path {
+                                    #[cfg(any(unix, windows))]
+                                    {
+                                        self.finish_capture_frame(&ctx, [None, None]);
+                                        self.revoke_ai_connection = true;
+                                    }
+                                    return Some(OpenedScene::Picked(pin, document));
+                                }
+                            } else if let Some(error) = &self.error {
+                                picker.problem(error.clone());
+                                self.scene_picker = Some(picker);
                             }
-                        } else if let Some(error) = &self.error {
-                            picker.problem(error.clone());
+                        }
+                        Err(error) => {
+                            picker.problem(error);
                             self.scene_picker = Some(picker);
                         }
                     }
-                    Err(error) => {
-                        picker.problem(error);
-                        self.scene_picker = Some(picker);
-                    }
-                },
+                }
                 None => {
                     self.scene_picker = Some(picker);
                 }
@@ -6277,9 +6316,6 @@ impl ComponentWorkspace {
             if !cancel && opened.is_none() {
                 self.open_path = Some(path);
             } else {
-                if cancel {
-                    self.asset_browser.uses_reveal = None;
-                }
                 self.browser = Default::default();
                 self.error = None;
             }
