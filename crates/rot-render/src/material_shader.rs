@@ -877,7 +877,10 @@ enum Slot {
 /// first uses it is not held up; until it is ready the material draws as
 /// built in.
 #[derive(Default)]
-pub(crate) struct SurfaceBanks(BTreeMap<(u32, crate::LocalVariant), BTreeMap<String, Slot>>);
+pub(crate) struct SurfaceBanks {
+    slots: BTreeMap<(u32, crate::LocalVariant), BTreeMap<String, Slot>>,
+    pub(super) workers: crate::GpuWorkers,
+}
 
 /// Validate, compose and compile a source, with the pipelines it needs first.
 fn compile(
@@ -930,7 +933,7 @@ impl SurfaceBanks {
         warm: Vec<WarmKey>,
         repaint: &eframe::egui::Context,
     ) -> bool {
-        let banks = self.0.entry(target).or_default();
+        let banks = self.slots.entry(target).or_default();
         if let Some(slot) = banks.get_mut(source) {
             if let Slot::Pending(cell) = slot {
                 if let Some(bank) = cell.get() {
@@ -961,7 +964,10 @@ impl SurfaceBanks {
                 })
         };
         let slot = match worker {
-            Ok(_) => Slot::Pending(cell),
+            Ok(worker) => {
+                self.workers.track(worker);
+                Slot::Pending(cell)
+            }
             // No thread to spare: compile here, as before.
             Err(_) => Slot::Ready(compile(device, layout, target, source, &warm)),
         };
@@ -980,7 +986,7 @@ impl SurfaceBanks {
         target: (u32, crate::LocalVariant),
         source: &str,
     ) -> Option<&ScenePipelines> {
-        match self.0.get(&target)?.get(source)? {
+        match self.slots.get(&target)?.get(source)? {
             Slot::Ready(bank) => bank.as_ref(),
             Slot::Pending(_) => None,
         }
@@ -988,17 +994,18 @@ impl SurfaceBanks {
 
     /// Whether any source is still compiling.
     pub(crate) fn pending(&self) -> bool {
-        self.0.values().flat_map(BTreeMap::values).any(|slot| {
+        self.slots.values().flat_map(BTreeMap::values).any(|slot| {
             matches!(slot, Slot::Pending(cell)
                 if cell.get().is_none() && Arc::strong_count(cell) > 1)
         })
     }
 
-    /// Wait for every worker. Returns whether any source was still compiling.
+    /// Promote all outstanding results. Workers may still be cleaning up.
+    /// Returns whether any source was still compiling.
     #[cfg(test)]
     pub(crate) fn finish_pending(&mut self) -> bool {
         let mut waited = false;
-        for slot in self.0.values_mut().flat_map(BTreeMap::values_mut) {
+        for slot in self.slots.values_mut().flat_map(BTreeMap::values_mut) {
             if let Slot::Pending(cell) = slot {
                 while cell.get().is_none() && Arc::strong_count(cell) > 1 {
                     std::thread::sleep(std::time::Duration::from_millis(1));
