@@ -1,6 +1,37 @@
 //! Regression checks for Move to Folder in the live asset worker.
 use super::*;
 
+#[cfg(windows)]
+#[path = "project_move_windows_tests.rs"]
+mod windows;
+
+fn try_move(
+    root: &Path,
+    before: &Snapshot,
+    id: &str,
+    source: &str,
+    active: impl Fn() -> bool,
+) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return move_linux::move_to_folder(
+        &before.store,
+        &fs::File::open(root).unwrap(),
+        id,
+        Path::new(source),
+        Path::new(ARCHIVE),
+        active,
+    )
+    .map(drop);
+    #[cfg(windows)]
+    request(before, id, source)
+        .publish(
+            &crate::scene_editor::project_startup::ProjectDirectory::capture(root).unwrap(),
+            &before.store,
+            active,
+        )
+        .map(drop)
+}
+
 const ARCHIVE: &str = "Assets/Archive";
 const OBJ: &[u8] = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
 
@@ -690,14 +721,7 @@ fn move_to_folder_never_assigns_an_authored_id_to_a_late_competitor() {
         }
         true
     };
-    let result = move_linux::move_to_folder(
-        &before.store,
-        &fs::File::open(root).unwrap(),
-        "lantern",
-        Path::new(source),
-        Path::new(ARCHIVE),
-        active,
-    );
+    let result = try_move(root, &before, "lantern", source, active);
     let error = result.err().expect("cannot replace the competing prefab");
     assert_eq!(fs::read(&destination).unwrap(), stall, "{error}");
     assert_eq!(fs::read(root.join(source)).unwrap(), lantern);
@@ -744,14 +768,7 @@ fn move_to_folder_restores_the_source_if_final_settings_are_blocked() {
             }
             true
         };
-        let result = move_linux::move_to_folder(
-            &before.store,
-            &fs::File::open(root).unwrap(),
-            "prop",
-            Path::new(source),
-            Path::new(ARCHIVE),
-            active,
-        );
+        let result = try_move(root, &before, "prop", source, active);
         let error = result.err().expect("cannot replace the competing settings");
         assert_eq!(fs::read(&new_meta).unwrap(), b"other settings");
         if block_origin {
