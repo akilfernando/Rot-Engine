@@ -743,3 +743,125 @@ fn native_close_can_exit_with_a_focused_numeric_field_that_was_not_edited() {
     assert!(commands.contains(&egui::ViewportCommand::CancelClose));
     assert!(host.editor.close_ready_to_exit);
 }
+
+#[test]
+fn native_close_preserves_multi_inspector_text_without_a_recovery_target() {
+    use crate::workspace::Action;
+
+    for resolution in [None, Some(egui::Key::Escape), Some(egui::Key::Enter)] {
+        let project = tempfile::tempdir().unwrap();
+        let (mut host, ctx) = host(project.path());
+        let component = host.editor.component.as_mut().unwrap();
+        component.command(Action::CreateCube);
+        component.command(Action::CreateSphere);
+        let mut right = component.session.scene().objects[1].clone();
+        right.transform.translation[2] = 5.0;
+        component
+            .session
+            .put_object(component.session.revision(), right)
+            .unwrap();
+        component.selection = component
+            .session
+            .scene()
+            .objects
+            .iter()
+            .map(|object| object.id.clone())
+            .collect();
+        component.rebuild_draft();
+        assert!(component.multi_draft.is_some());
+        assert!(component.save());
+        let before = component.session.scene().clone();
+        let history = component.session.history_position();
+
+        let paint = |component: &mut ComponentWorkspace, events| {
+            ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    focused: true,
+                    ..Default::default()
+                },
+                |ui| {
+                    component.show(ui, &Default::default(), true);
+                },
+            )
+            .textures_delta
+            .clear();
+        };
+        paint(component, vec![]);
+        let position = super::super::component_field::test_field(&ctx, Text::ComponentPosition)
+            .expect("shared position input");
+        ctx.memory_mut(|memory| memory.request_focus(position));
+        paint(component, vec![]);
+        if resolution.is_some() {
+            paint(component, vec![egui::Event::Text("+=3".into())]);
+        }
+        assert!(ctx.memory(|memory| memory.has_focus(position)));
+        assert!(component.unfinished_field(&ctx).is_none());
+        assert_eq!(component.session.scene(), &before);
+        assert!(!component.session.is_dirty());
+
+        let commands = native_close(&mut host, &ctx);
+        assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+        let Some(resolution) = resolution else {
+            assert!(
+                host.editor.close_ready_to_exit,
+                "an untouched shared field can close"
+            );
+            continue;
+        };
+        assert!(
+            !host.editor.close_ready_to_exit,
+            "the shared edit was still buffered"
+        );
+        let component = host.editor.component.as_mut().unwrap();
+        paint(component, vec![]);
+        assert_eq!(
+            component.error.as_deref(),
+            Some(Text::FinishPendingEditBeforeClose.plain())
+        );
+        paint(
+            component,
+            vec![egui::Event::Key {
+                key: resolution,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        paint(component, vec![]);
+        let submitted = resolution == egui::Key::Enter;
+        let delta = if submitted { 3.0 } else { 0.0 };
+        assert_eq!(
+            component.session.history_position(),
+            (
+                history.0 + usize::from(submitted),
+                history.1 + usize::from(submitted)
+            )
+        );
+        for (object, original) in component
+            .session
+            .scene()
+            .objects
+            .iter()
+            .zip(&before.objects)
+        {
+            assert_eq!(
+                object.transform.translation[2],
+                original.transform.translation[2] + delta
+            );
+        }
+
+        let commands = native_close(&mut host, &ctx);
+        assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+        if submitted {
+            assert!(host.editor.component.as_ref().unwrap().close_pending);
+            assert!(!host.editor.close_ready_to_exit);
+        } else {
+            assert!(
+                host.editor.close_ready_to_exit,
+                "Escape cleared the buffered edit"
+            );
+        }
+    }
+}
