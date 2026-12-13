@@ -335,7 +335,6 @@ fn material_and_script_rows_and_a_reference_that_cannot_be_applied() {
     );
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn project_uses_stale_apply_all_keeps_the_overrides_and_the_prefab() {
     let (dir, mut editor) = sample_editor();
@@ -430,12 +429,42 @@ fn the_inspector_lists_overrides_and_apply_all_asks_with_the_uses() {
     assert!(texts
         .iter()
         .any(|text| text == "Apply 5 values to Lantern. These files use it:"));
-    assert!(texts
-        .iter()
-        .any(|text| text == "Scene · market.scene.json · 1"));
-    assert!(texts
-        .iter()
-        .any(|text| text == "Prefab · Assets/Market Stall.prefab · 1"));
+    assert!(
+        texts
+            .iter()
+            .any(|text| text == "Scene · market.scene.json · 4 instances · 1 direct reference"),
+        "{texts:?}"
+    );
+    // Once results replace the spinner, a later prefab can be below the
+    // clip rectangle. Scroll the centered modal, then check a painted row.
+    draw(&mut editor, vec![]);
+    let center = egui::pos2(800., 500.);
+    draw(&mut editor, vec![egui::Event::PointerMoved(center)]);
+    draw(
+        &mut editor,
+        vec![egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0., -360.),
+            modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+        }],
+    );
+    let mut rows = Vec::new();
+    for _ in 0..8 {
+        rows = draw(&mut editor, vec![]);
+        if rows
+            .iter()
+            .any(|text| text == "Prefab · Assets/Market Stall.prefab · 1 instance")
+        {
+            break;
+        }
+    }
+    assert!(
+        rows.iter()
+            .any(|text| text == "Prefab · Assets/Market Stall.prefab · 1 instance"),
+        "{rows:?}"
+    );
     let steps = editor.session.history_position().0;
     draw(
         &mut editor,

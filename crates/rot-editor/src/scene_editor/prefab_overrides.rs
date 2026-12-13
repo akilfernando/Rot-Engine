@@ -53,8 +53,8 @@ pub(super) struct ApplyAll {
     prefab: String,
     count: usize,
     revision: u64,
-    #[cfg(target_os = "linux")]
-    uses: Option<super::component_project_uses::Search>,
+    #[cfg(any(target_os = "linux", windows))]
+    uses: super::component_project_uses::Search,
 }
 
 /// What the cached rows were built for: revision, instance root, Prefab
@@ -389,15 +389,15 @@ impl ComponentWorkspace {
             .iter()
             .filter(|row| row.apply_blocked.is_none())
             .count();
-        #[cfg(target_os = "linux")]
-        let uses = Some(self.uses_search(_ctx, asset.clone(), source.clone(), false));
+        #[cfg(any(target_os = "linux", windows))]
+        let uses = self.uses_search(_ctx, asset.clone(), source.clone(), false);
         self.prefab_overrides.apply_all = Some(ApplyAll {
             root: root.to_owned(),
             asset,
             prefab: super::prefab_marks::display_name(&source).to_owned(),
             count,
             revision: self.session.revision(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             uses,
         });
     }
@@ -406,12 +406,8 @@ impl ComponentWorkspace {
         let Some(draft) = self.prefab_overrides.apply_all.take() else {
             return;
         };
-        #[cfg(target_os = "linux")]
-        if draft
-            .uses
-            .as_ref()
-            .is_some_and(|search| !search.current(self))
-        {
+        #[cfg(any(target_os = "linux", windows))]
+        if !draft.uses.current(self) {
             self.error = Some(Text::ProjectUsesChanged.plain().into());
             return;
         }
@@ -442,10 +438,10 @@ impl ComponentWorkspace {
                         .replace("{count}", &draft.count.to_string())
                         .replace("{prefab}", &draft.prefab),
                 );
-                #[cfg(target_os = "linux")]
-                if let Some(uses) = &draft.uses {
-                    // The list is for reading here; its rows open nothing.
-                    let _ = uses.list_ui(ui);
+                #[cfg(any(target_os = "linux", windows))]
+                {
+                    // The list is for reading here. Its rows open nothing.
+                    let _ = draft.uses.list_ui(ui);
                 }
                 let cancel = Text::ComponentCancel.plain();
                 let apply = Text::PrefabOverridesApplyAll.plain();
