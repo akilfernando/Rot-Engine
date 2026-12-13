@@ -50,6 +50,7 @@ fn start(root: &Path) -> (ProjectAssets, Snapshot) {
     (worker, snapshot)
 }
 
+#[cfg(target_os = "linux")]
 fn run(worker: &ProjectAssets, before: &Snapshot, action: FileAction) -> Vec<String> {
     let result = worker
         .file_action(action, before.store.state_identity())
@@ -60,6 +61,44 @@ fn run(worker: &ProjectAssets, before: &Snapshot, action: FileAction) -> Vec<Str
     result.errors
 }
 
+#[cfg(windows)]
+fn request(before: &Snapshot, id: &str, source: &str) -> MoveRequest {
+    let store = &before.store;
+    let hash = movable_identity(store, id, Path::new(source))
+        .unwrap()
+        .unwrap_or_else(|| {
+            format!(
+                "{:x}",
+                Sha256::digest(fs::read(store.root().join(source)).unwrap())
+            )
+        });
+    MoveRequest {
+        id: id.into(),
+        source: source.into(),
+        hash,
+        folder: ARCHIVE.into(),
+        origin_id: before.folder_ids[Path::new(source).parent().unwrap()],
+        destination_id: before.folder_ids[Path::new(ARCHIVE)],
+        catalog: store.state_identity(),
+    }
+}
+
+#[cfg(windows)]
+fn run(worker: &ProjectAssets, before: &Snapshot, (id, source): (&str, &str)) -> Vec<String> {
+    worker
+        .move_to_folder(request(before, id, source))
+        .unwrap()
+        .recv_timeout(Duration::from_secs(12))
+        .unwrap()
+        .errors
+}
+
+#[cfg(windows)]
+fn move_to<'a>(id: &'a str, source: &'a str) -> (&'a str, &'a str) {
+    (id, source)
+}
+
+#[cfg(target_os = "linux")]
 fn move_to(id: &str, source: &str) -> FileAction {
     FileAction::Move {
         id: id.into(),
@@ -163,6 +202,7 @@ fn move_to_folder_protects_the_imported_game_icon_in_settings() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn move_to_folder_keeps_a_missing_assets_destination_reserved() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -526,6 +566,7 @@ fn staged_move_settings(root: &Path) -> Option<PathBuf> {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn move_to_folder_rolls_back_only_its_own_settings_when_publication_fails() {
     for replace in [false, true] {
         let dir = tempfile::tempdir().unwrap();
@@ -566,6 +607,7 @@ fn move_to_folder_rolls_back_only_its_own_settings_when_publication_fails() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn move_to_folder_retains_the_prefab_id_after_its_moved_settings_are_replaced() {
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let bytes = fs::read(examples.join("content/nested-prefabs/Assets/Lantern.prefab")).unwrap();

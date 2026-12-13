@@ -1,12 +1,12 @@
 //! Stream names and IDs from an already-held Windows directory.
 
 use super::nt_result;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io;
-use std::mem::offset_of;
+use std::mem::{offset_of, size_of};
 use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
-use std::ptr::{null, null_mut};
+use std::ptr::{from_mut, from_ref, null, null_mut};
 use std::sync::Arc;
 use windows_sys::Wdk::Storage::FileSystem::{
     FileIdBothDirectoryInformation, FileIdExtdDirectoryInformation, NtQueryDirectoryFile,
@@ -14,10 +14,12 @@ use windows_sys::Wdk::Storage::FileSystem::{
 };
 use windows_sys::Win32::Foundation::{
     STATUS_INVALID_DEVICE_REQUEST, STATUS_INVALID_INFO_CLASS, STATUS_INVALID_PARAMETER,
-    STATUS_NOT_IMPLEMENTED, STATUS_NOT_SUPPORTED, STATUS_NO_MORE_FILES,
+    STATUS_NOT_IMPLEMENTED, STATUS_NOT_SUPPORTED, STATUS_NO_MORE_FILES, STATUS_NO_SUCH_FILE,
+    UNICODE_STRING,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+    FileIdInfo, GetFileInformationByHandleEx, FILE_ATTRIBUTE_DIRECTORY,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_ID_INFO,
 };
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
@@ -37,19 +39,53 @@ const BUFFER_SIZE: usize = 16 * 1024;
 struct QueryBuffer([u8; BUFFER_SIZE]);
 
 pub(super) fn entries(directory: Arc<File>) -> impl Iterator<Item = io::Result<Entry>> {
-    Entries {
-        directory,
-        buffer: QueryBuffer([0; BUFFER_SIZE]),
-        cursor: 0,
-        end: 0,
-        class: FileIdExtdDirectoryInformation,
-        restart: true,
-        done: false,
+    Entries::new(directory, None)
+}
+
+/// Confirm the actual spelling and identity through an independent listing
+/// of the held parent. Some filesystems echo the casing used to open a file.
+pub(super) fn verify_entry(
+    directory: File,
+    name: &str,
+    file: &File,
+    legacy_id: u64,
+) -> io::Result<()> {
+    let mut entries = Entries::new(Arc::new(directory), Some(name.encode_utf16().collect()));
+    while let Some(entry) = entries.next_entry()? {
+        if entry.name != OsStr::new(name) {
+            continue;
+        }
+        let id = if entries.class == FileIdExtdDirectoryInformation {
+            let mut info = FILE_ID_INFO::default();
+            // The file handle remains live, and info is the typed output buffer.
+            if unsafe {
+                GetFileInformationByHandleEx(
+                    file.as_raw_handle(),
+                    FileIdInfo,
+                    from_mut(&mut info).cast(),
+                    size_of::<FILE_ID_INFO>() as u32,
+                )
+            } == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            u128::from_ne_bytes(info.FileId.Identifier)
+        } else {
+            u128::from(legacy_id)
+        };
+        if id != 0 && entry.file_id == id {
+            return Ok(());
+        }
+        break;
     }
+    Err(io::Error::other(
+        "The opened file has a different name or identity.",
+    ))
 }
 
 struct Entries {
     directory: Arc<File>,
+    name: Option<Vec<u16>>,
     buffer: QueryBuffer,
     cursor: usize,
     end: usize,
@@ -59,8 +95,30 @@ struct Entries {
 }
 
 impl Entries {
+    fn new(directory: Arc<File>, name: Option<Vec<u16>>) -> Self {
+        Self {
+            directory,
+            name,
+            buffer: QueryBuffer([0; BUFFER_SIZE]),
+            cursor: 0,
+            end: 0,
+            class: FileIdExtdDirectoryInformation,
+            restart: true,
+            done: false,
+        }
+    }
+
     fn fill(&mut self) -> io::Result<bool> {
         let mut status_block = IO_STATUS_BLOCK::default();
+        let name = self.name.as_mut().map(|name| {
+            let bytes = (name.len() * size_of::<u16>()) as u16;
+            UNICODE_STRING {
+                Length: bytes,
+                MaximumLength: bytes,
+                Buffer: name.as_mut_ptr(),
+            }
+        });
+        let name = name.as_ref().map_or(null(), from_ref);
         loop {
             // The held directory is synchronous. Both output buffers
             // remain live for the query, and the data buffer is 8-byte aligned.
@@ -75,11 +133,12 @@ impl Entries {
                     self.buffer.0.len() as u32,
                     self.class,
                     false,
-                    null(),
+                    name,
                     self.restart,
                 )
             };
-            if status == STATUS_NO_MORE_FILES {
+            if status == STATUS_NO_MORE_FILES || (status == STATUS_NO_SUCH_FILE && !name.is_null())
+            {
                 return Ok(false);
             }
             if self.restart

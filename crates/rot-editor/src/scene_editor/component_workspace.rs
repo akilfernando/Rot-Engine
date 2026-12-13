@@ -615,7 +615,7 @@ pub(super) struct ComponentWorkspace {
     asset_import: Option<std::sync::mpsc::Receiver<super::project_assets::ImportResult>>,
     #[cfg(any(target_os = "linux", windows))]
     asset_import_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     asset_move: Option<(String, PathBuf)>,
     #[cfg(any(target_os = "linux", windows))]
     asset_import_error: Option<String>,
@@ -1143,7 +1143,7 @@ impl ComponentWorkspace {
             asset_import: None,
             #[cfg(any(target_os = "linux", windows))]
             asset_import_cancel: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             asset_move: None,
             #[cfg(any(target_os = "linux", windows))]
             asset_import_error: None,
@@ -1857,7 +1857,6 @@ impl ComponentWorkspace {
                             );
                         }
                     }
-                    #[cfg(target_os = "linux")]
                     let moved = self.asset_move.take();
                     self.asset_import_error = match errors.as_slice() {
                         [] => None,
@@ -1866,6 +1865,13 @@ impl ComponentWorkspace {
                             Some(format!("{first} ({} more import errors)", rest.len()))
                         }
                     };
+                    #[cfg(windows)]
+                    if errors.is_empty() {
+                        if let Some((id, destination)) = moved {
+                            self.poll_assets(ctx);
+                            self.select_moved_asset(id, &destination);
+                        }
+                    }
                     #[cfg(target_os = "linux")]
                     if !self.finish_script_create(ctx, &errors, created_script.as_ref())
                         && errors.is_empty()
@@ -1883,9 +1889,9 @@ impl ComponentWorkspace {
                     self.asset_import = None;
                     self.asset_import_cancel = None;
                     self.asset_import_error = Some("The project asset worker stopped.".into());
+                    self.asset_move = None;
                     #[cfg(target_os = "linux")]
                     {
-                        self.asset_move = None;
                         self.finish_native_visual_script_save(&[
                             "The project asset worker stopped.".into(),
                         ]);

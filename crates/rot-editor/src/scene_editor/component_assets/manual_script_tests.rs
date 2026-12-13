@@ -659,7 +659,6 @@ fn material_create_from_assets_rejects_invalid_names_and_escape_writes_nothing()
 }
 
 #[test]
-#[cfg(target_os = "linux")]
 fn move_to_folder_reveals_the_registered_destination_for_each_asset_kind() {
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let entries = [
@@ -699,6 +698,17 @@ fn move_to_folder_reveals_the_registered_destination_for_each_asset_kind() {
         editor.asset_browser.query = "not this asset".into();
         editor.asset_browser.type_filter = Some(Text::Mesh);
         editor.asset_browser.filter();
+        #[cfg(windows)]
+        editor.submit_move(MoveRequest {
+            id: id.into(),
+            source: source.clone(),
+            folder: folder.clone(),
+            hash: editor.move_hash(id, &source).unwrap(),
+            origin_id: editor.asset_browser.folder_ids[source.parent().unwrap()],
+            destination_id: editor.asset_browser.folder_ids[&folder],
+            catalog,
+        });
+        #[cfg(target_os = "linux")]
         editor.submit_asset_action(
             catalog,
             FileAction::Move {

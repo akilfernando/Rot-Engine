@@ -12,13 +12,15 @@ use rustix::fd::OwnedFd;
 use rustix::fs as at;
 #[cfg(target_os = "linux")]
 use rustix::io::Errno;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
+#[cfg(any(target_os = "linux", windows))]
+use std::io::Read;
 #[cfg(target_os = "linux")]
-use std::io::{Read, Write};
+use std::io::Write;
 #[cfg(target_os = "linux")]
 use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
 use std::path::{Path, PathBuf};
@@ -35,9 +37,13 @@ mod material_create;
 #[cfg(windows)]
 pub(super) use material_create::{ConfirmedMaterial, MaterialRequest, MaterialSubmission};
 #[cfg(windows)]
+mod move_windows;
+#[cfg(windows)]
 mod script_starter;
 #[cfg(windows)]
 mod windows_files;
+#[cfg(windows)]
+pub(super) use move_windows::MoveRequest;
 #[cfg(windows)]
 mod windows_import;
 #[cfg(windows)]
@@ -284,6 +290,8 @@ enum Job {
     ImportFiles(ImportBatch),
     #[cfg(target_os = "linux")]
     FileAction(FileJob),
+    #[cfg(windows)]
+    MoveAsset(Box<MoveRequest>, SyncSender<ImportResult>),
     AssetWrite(Box<AssetJob>),
     VisualScriptWrite(VisualScriptWrite, SyncSender<VisualScriptResult>),
     ReviewedScriptWrite(ReviewedScriptWrite, SyncSender<ReviewedScriptWriteResult>),
@@ -385,6 +393,16 @@ impl ProjectAssets {
             catalog,
             result,
         }))?;
+        Ok(reply)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn move_to_folder(
+        &self,
+        request: MoveRequest,
+    ) -> Result<Receiver<ImportResult>, String> {
+        let (result, reply) = mpsc::sync_channel(1);
+        self.submit(Job::MoveAsset(Box::new(request), result))?;
         Ok(reply)
     }
 
@@ -644,7 +662,6 @@ fn run(
         let mut material_result = None;
         let mut reflection_write = None;
         let mut reimport = None;
-        #[cfg(target_os = "linux")]
         let mut moved = None;
         #[cfg(target_os = "linux")]
         let mut restored = None;
@@ -697,6 +714,21 @@ fn run(
                 };
                 import_cancelled = batch.cancel.load(Ordering::Acquire);
                 import = Some((batch.result, failures));
+            }
+            #[cfg(windows)]
+            Ok(Job::MoveAsset(request, result)) => {
+                // Rescan both names even on failure. A second rename may have failed
+                // after settings were placed or another process changed a path.
+                paths.insert(request.source.clone());
+                if let Some(leaf) = request.source.file_name() {
+                    paths.insert(request.folder.join(leaf));
+                }
+                let mut failures = Vec::new();
+                match request.publish(&project, &store, active) {
+                    Ok(receipt) => moved = Some(receipt),
+                    Err(error) => failures.push(error),
+                }
+                import = Some((result, failures));
             }
             #[cfg(target_os = "linux")]
             Ok(Job::FileAction(job)) => {
@@ -978,6 +1010,9 @@ fn run(
         let folders_replaced = folder_ids != delivered_folders;
         #[cfg(not(windows))]
         let folders_replaced = false;
+        #[cfg(windows)]
+        let move_failure =
+            moved.and_then(|receipt| receipt.confirm(&store, &prefabs, &materials, &clips).err());
         #[cfg(target_os = "linux")]
         let moved = moved.map(|(id, path, hash)| {
             let matches = |key: &str, source: &str| key == id && Path::new(source) == path;
@@ -1034,8 +1069,9 @@ fn run(
         if let Some((result, failures)) = import {
             #[cfg(windows)]
             drop(import_destination);
-            #[cfg(target_os = "linux")]
             let mut failures = failures;
+            #[cfg(windows)]
+            failures.extend(move_failure);
             #[cfg(target_os = "linux")]
             if let Some((id, path, hash, authored)) = moved {
                 // An authored file has to be visible under the selected ID,
@@ -2222,7 +2258,7 @@ mod move_linux;
 
 /// A missing asset still owns its old path. A move must not reassign its
 /// identity or merge an unrelated import into the destination.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn check_move_destination(store: &AssetStore, destination: &str) -> Result<(), String> {
     let same = |path: &str| {
         path == destination || (cfg!(windows) && path.to_lowercase() == destination.to_lowercase())
@@ -2238,7 +2274,7 @@ fn check_move_destination(store: &AssetStore, destination: &str) -> Result<(), S
 }
 
 /// Models use the digest of the generated GLB, not always the raw file.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn verify_move_contents(
     input: impl Read,
     source: &str,
@@ -2268,7 +2304,7 @@ fn verify_move_contents(
 /// imported asset or model, or `None` for a material or prefab, which the
 /// project reads by its sidecar ID wherever it is. Scenes stay at the
 /// project root and are not offered.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn movable_identity(store: &AssetStore, id: &str, source: &Path) -> Result<Option<String>, String> {
     let changed = "The asset changed or is not ready. Refresh it and try again.";
     let relative = source.to_str().ok_or("Asset path must be Unicode.")?;
@@ -2445,7 +2481,7 @@ fn copy_source(
 #[path = "project_assets_watch_tests.rs"]
 mod watch_tests;
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", windows)))]
 #[path = "project_move_tests.rs"]
 mod move_tests;
 
