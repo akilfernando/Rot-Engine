@@ -232,6 +232,35 @@ impl PublicationDirectory {
         }
     }
 
+    /// Create a new direct child, pinned for rename or removal. Unlike
+    /// enter, this never adopts an entry created by someone else.
+    pub fn create_folder(&self, name: &str) -> io::Result<PublicationFolder> {
+        let file = nt_open(
+            Some(&self.directory),
+            leaf_units(name)?,
+            DIRECTORY_ACCESS | DELETE,
+            DIRECTORY_SHARE,
+            FILE_CREATE,
+            FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT,
+        )?;
+        if let Err(error) = check_directory(&file) {
+            if let Err(cleanup) = delete_open_file(&file) {
+                return Err(io::Error::other(format!(
+                    "{error}. Could not remove the new folder {name}: {cleanup}"
+                )));
+            }
+            return Err(error);
+        }
+        let mut ancestors = self.ancestors.clone();
+        ancestors.push(self.directory.clone());
+        Ok(PublicationFolder {
+            directory: PublicationDirectory {
+                directory: Arc::new(file),
+                ancestors,
+            },
+        })
+    }
+
     /// Create a vacant leaf with read, write and delete access. Other handles
     /// may read it until the owner releases or deletes it.
     pub fn create_file(&self, name: &str) -> io::Result<PublicationFile> {
@@ -263,28 +292,7 @@ impl PublicationFile {
 
     /// Publish under a new, vacant name relative to the same held directory.
     pub fn rename_noclobber(&self, name: &str) -> io::Result<()> {
-        let units = leaf_units(name)?;
-        let mut buffer = RenameBuffer {
-            replace: 0,
-            directory: self.directory.as_raw_handle(),
-            name_bytes: (units.len() * size_of::<u16>()) as u32,
-            name: [0; LEAF_UNITS + 2],
-        };
-        buffer.name[..units.len()].copy_from_slice(&units);
-        let length = size_of::<FILE_RENAME_INFORMATION>() as u32 + buffer.name_bytes;
-        let mut status_block = IO_STATUS_BLOCK::default();
-        // The file and target directory handles are borrowed, and the aligned
-        // buffer supplies the complete UTF-16 leaf for this synchronous call.
-        let status = unsafe {
-            NtSetInformationFile(
-                self.file.as_raw_handle(),
-                &mut status_block,
-                from_ref(&buffer).cast(),
-                length,
-                FileRenameInformation,
-            )
-        };
-        nt_result(status)
+        rename_child(&self.file, &self.directory, name)
     }
 
     pub fn delete(&self) -> io::Result<()> {
@@ -292,7 +300,60 @@ impl PublicationFile {
     }
 }
 
+/// An exclusively created directory. Its parent and all ancestors stay
+/// pinned, including after the directory is renamed within its parent.
+pub struct PublicationFolder {
+    directory: PublicationDirectory,
+}
+
+impl PublicationFolder {
+    pub fn directory(&self) -> &PublicationDirectory {
+        &self.directory
+    }
+
+    /// Change only the final name, and only if the new entry is vacant.
+    pub fn rename_noclobber(&self, name: &str) -> io::Result<()> {
+        let parent = self.directory.ancestors.last().expect("created child");
+        rename_child(self.directory.as_file(), parent, name)
+    }
+
+    /// Remove this directory if it is empty. Never walks its contents.
+    pub fn delete(&self) -> io::Result<()> {
+        delete_open_file(self.directory.as_file())
+    }
+}
+
+fn rename_child(file: &File, parent: &File, name: &str) -> io::Result<()> {
+    let units = leaf_units(name)?;
+    let mut buffer = RenameBuffer {
+        replace: 0,
+        directory: parent.as_raw_handle(),
+        name_bytes: (units.len() * size_of::<u16>()) as u32,
+        name: [0; LEAF_UNITS + 2],
+    };
+    buffer.name[..units.len()].copy_from_slice(&units);
+    let length = size_of::<FILE_RENAME_INFORMATION>() as u32 + buffer.name_bytes;
+    let mut status_block = IO_STATUS_BLOCK::default();
+    // The file and target directory handles are borrowed, and the aligned
+    // buffer supplies the complete UTF-16 leaf for this synchronous call.
+    let status = unsafe {
+        NtSetInformationFile(
+            file.as_raw_handle(),
+            &mut status_block,
+            from_ref(&buffer).cast(),
+            length,
+            FileRenameInformation,
+        )
+    };
+    nt_result(status)
+}
+
 fn plain_directory(file: File) -> io::Result<File> {
+    check_directory(&file)?;
+    Ok(file)
+}
+
+fn check_directory(file: &File) -> io::Result<()> {
     let metadata = file.metadata()?;
     if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(io::Error::new(
@@ -300,7 +361,7 @@ fn plain_directory(file: File) -> io::Result<File> {
             "Expected a direct directory.",
         ));
     }
-    Ok(file)
+    Ok(())
 }
 
 fn nt_open(
@@ -513,6 +574,81 @@ mod tests {
     use super::*;
     use std::fs;
     use std::io::Write;
+
+    #[test]
+    fn held_folder_publication_moves_a_nonempty_tree_and_refuses_competitors() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let parent = PublicationDirectory::open(&root).unwrap();
+        let stage = parent.create_folder(".rot-build-test").unwrap();
+        assert!(parent.create_folder(".rot-build-test").is_err());
+        assert!(parent.create_folder("..").is_err());
+        assert!(stage.rename_noclobber(r"other\game").is_err());
+        #[cfg(feature = "ipc")]
+        let expected = fs_id::FileID::new(stage.directory().as_file()).unwrap();
+        let path = root.join(".rot-build-test");
+        assert!(fs::rename(&path, root.join("elsewhere")).is_err());
+
+        let nested = stage.directory().create_folder("Scenes").unwrap();
+        let file = nested.directory().create_file("start.scene").unwrap();
+        file.as_file().write_all(b"scene").unwrap();
+        assert!(fs::write(path.join("Scenes/start.scene"), b"other").is_err());
+        assert!(fs::rename(path.join("Scenes"), root.join("moved")).is_err());
+
+        let occupied = root.join("occupied");
+        fs::write(&occupied, b"keep").unwrap();
+        fs::create_dir(root.join("other")).unwrap();
+        assert!(stage.rename_noclobber("occupied").is_err());
+        assert!(stage.rename_noclobber("other").is_err());
+        assert_eq!(fs::read(&occupied).unwrap(), b"keep");
+        assert!(root.join("other").is_dir());
+
+        // Windows filesystems can refuse to rename nonempty directories
+        // with open children. A refusal must keep every entry in place.
+        let attempt = stage.rename_noclobber("Game");
+        drop((file, nested));
+        if let Err(error) = attempt {
+            eprintln!("Folder rename needed closed descendants: {error}");
+            assert_eq!(fs::read(path.join("Scenes/start.scene")).unwrap(), b"scene");
+            assert!(!root.join("Game").exists());
+            stage.rename_noclobber("Game").unwrap();
+        } else {
+            eprintln!("Folder rename accepted held descendants");
+        }
+        assert!(!path.exists());
+        let game = root.join("Game");
+        let fresh = nt_open(
+            Some(parent.as_file()),
+            leaf_units("Game").unwrap(),
+            DIRECTORY_ACCESS,
+            DIRECTORY_SHARE | FILE_SHARE_DELETE,
+            FILE_OPEN,
+            FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT,
+        )
+        .unwrap();
+        #[cfg(feature = "ipc")]
+        assert_eq!(fs_id::FileID::new(&fresh).unwrap(), expected);
+        assert_eq!(fs::read(game.join("Scenes/start.scene")).unwrap(), b"scene");
+        assert!(fs::rename(&game, root.join("Elsewhere")).is_err());
+        assert!(stage.delete().is_err());
+        drop(stage);
+        fs::rename(game, root.join("Moved")).unwrap();
+        assert_eq!(
+            fs::read(root.join("Moved/Scenes/start.scene")).unwrap(),
+            b"scene"
+        );
+        drop(fresh);
+        let empty = parent.create_folder("cancelled").unwrap();
+        // Exercise the collision check even on filesystems which refuse
+        // every rename with open descendants.
+        assert!(empty.rename_noclobber("other").is_err());
+        assert!(empty.rename_noclobber("occupied").is_err());
+        assert!(root.join("other").is_dir());
+        assert_eq!(fs::read(&occupied).unwrap(), b"keep");
+        empty.delete().unwrap();
+        drop(empty);
+        assert!(!root.join("cancelled").exists());
+    }
 
     #[test]
     fn held_file_publication_refuses_existing_targets_and_deletes_the_same_file() {

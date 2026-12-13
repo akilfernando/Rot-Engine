@@ -776,10 +776,16 @@ impl ExportPayload {
     }
 
     pub fn write_to(self, path: &Path) -> Result<(), AssetError> {
+        self.write_into(File::create(path)?)
+    }
+
+    /// Stream to a file the caller already holds, preserving the source
+    /// digest check without opening an output name a second time.
+    pub fn write_into(self, mut output: impl std::io::Write) -> Result<(), AssetError> {
         match self {
-            Self::Bytes(bytes) | Self::CookedSound { bytes, .. } => Ok(fs::write(path, bytes)?),
+            Self::Bytes(bytes) | Self::CookedSound { bytes, .. } => Ok(output.write_all(&bytes)?),
             Self::StreamedSound { mut file, pin } => {
-                let actual = audio::copy_sound_source(&mut file, File::create(path)?)?;
+                let actual = audio::copy_sound_source(&mut file, output)?;
                 if actual != pin.source_sha256 {
                     return Err(error("Streamed sound changed during export"));
                 }

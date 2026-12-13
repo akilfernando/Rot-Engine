@@ -249,7 +249,7 @@ mod tests {
         assert!(sender
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
                 path: destination.clone(),
-                directory: crate::platform::build::open_directory(&destination).unwrap(),
+                directory: crate::platform::build::PublishedFolder::fixture(&destination).unwrap(),
                 check_warning: None,
             })))
             .is_ok());
@@ -305,7 +305,7 @@ mod tests {
         // handler is accidentally called during retirement.
         assert!(result
             .send(Ok(BuildArtifact::Folder(FolderArtifact {
-                directory: crate::platform::build::open_directory(&destination).unwrap(),
+                directory: crate::platform::build::PublishedFolder::fixture(&destination).unwrap(),
                 path: destination,
                 check_warning: None,
             })))

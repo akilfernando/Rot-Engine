@@ -45,6 +45,7 @@ impl BuildRequest {
 impl BuildPlayCheck {
     pub(super) fn stage(
         self,
+        files: &mut super::host_build::Staging,
         stage: &Path,
         source: &SavedComponentPin,
         manifest: &CreationManifest,
@@ -98,9 +99,14 @@ impl BuildPlayCheck {
         };
         let case_path = stage.join(PACKAGED_PATH);
         let directory = case_path.parent().expect("package check is in resources");
-        std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
-        std::fs::write(case_path, bytes).map_err(|error| error.to_string())?;
-        std::fs::write(stage.join(component_play_check::STAMP_PATH), stamp)
+        files
+            .mkdir_all(directory)
+            .map_err(|error| error.to_string())?;
+        files
+            .write(case_path, bytes)
+            .map_err(|error| error.to_string())?;
+        files
+            .write(stage.join(component_play_check::STAMP_PATH), stamp)
             .map_err(|error| error.to_string())?;
         Ok(None)
     }

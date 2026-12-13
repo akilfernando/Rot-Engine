@@ -50,7 +50,10 @@ fn command_line_build_runs_headless() {
         String::from_utf8_lossy(&built.stderr)
     );
     let report: Value = serde_json::from_slice(&built.stdout).expect("one JSON report");
-    assert_eq!(report["destination"], output.display().to_string());
+    assert_eq!(
+        report["destination"],
+        output.canonicalize().unwrap().display().to_string()
+    );
     assert_eq!(report["format"], "folder");
     assert_eq!(report["scenes"], 4);
     assert!(report["files"].as_u64().unwrap() > 4);

@@ -109,7 +109,7 @@ fn command_line_build_matches_the_dialog_byte_for_byte() {
 
     let command_line = scratch.path().join("Command Line Build");
     let built = headless(&project, &command_line, false, &player).unwrap();
-    assert_eq!(built.path, command_line);
+    assert_eq!(built.path, command_line.canonicalize().unwrap());
     assert_eq!(built.scenes, 4);
     assert!(!built.archive);
 

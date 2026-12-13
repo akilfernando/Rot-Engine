@@ -1,6 +1,8 @@
 //! Development Builds: what differs from a normal build, and what the Build
 //! dialog remembers for a project.
-use super::super::project_startup::{BuildFormat, BuildPreferences, ProjectDirectory};
+#[cfg(target_os = "linux")]
+use super::super::project_startup::BuildFormat;
+use super::super::project_startup::{BuildPreferences, ProjectDirectory};
 use super::tests::executable_fixture;
 use super::*;
 use rot_scene::{component_scene::ComponentScene, Scene, Session};

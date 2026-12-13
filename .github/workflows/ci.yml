@@ -113,6 +113,10 @@ jobs:
             target
           key: ${{ runner.os }}-rust-1.99.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
           restore-keys: ${{ runner.os }}-rust-1.99.1-
+      - name: Check held folder publication on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: bash
+        run: cargo test -p rot-support --features ipc --locked platform::open_files::tests::held_folder_publication_moves_a_nonempty_tree_and_refuses_competitors -- --exact --nocapture
       - name: Check workspace on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: bash
@@ -181,6 +185,7 @@ jobs:
         run: |
           cargo test -p rot-editor --locked portable_folder_build_preserves_existing_destinations
           cargo test -p rot-editor --locked folder_publication_refuses_late_competitors
+          cargo test -p rot-editor --locked windows_folder_build
           cargo test -p rot-assets --locked audio_cooks_are_selective_reproducible_and_pin_accepted_sources
           cargo test -p rot-editor --locked build_loads_streamed_music_from_relocated_package
 
@@ -198,6 +203,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS
           $env:ROT_CANOPY_PLAYER = (Resolve-Path 'target/x86_64-pc-windows-msvc/release/rot-player.exe').Path
+          cargo test -p rot-editor --locked windows_game_starts_with_verified_handles_held -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test -p rot-editor --locked relocated_canopy_build_persists_unlock -- --ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:ROT_SCRIPT_REPLAY_PLAYER = $env:ROT_CANOPY_PLAYER
