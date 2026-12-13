@@ -19,7 +19,7 @@ Usage: rot-motion-lab [OPTIONS]
   --hud-activations PATH At most 32 authored button activations after sorted tick boundaries
   --speed N        Generic runtime-only numeric speed override
   --scene PATH     Read a generic scene snapshot
-  --generic-demo   Use the embedded Scene5/Lua motion-comparison demo
+  --generic-demo   Compare two speeds in the built-in Lua scene
   --creation-info Print the cumulative runtime profile, including state-driven HUD panels, and exit
   --creation PATH Read an app.json creation descriptor and its relative resources
   --play-check     Run the packaged play check in isolation; JSON result, exit 2 if unsuccessful
@@ -28,15 +28,16 @@ Usage: rot-motion-lab [OPTIONS]
   --frames N       Close native window after 1–10000 frames
   -h, --help       Show help
 
-Generic mode consumes Scene5/Lua through the shared behavior backend. Native mode
-loads authored data without compiling it; Reset validates at dt0, Run/Step uses
-fixed dt0.1. Author/edit/save in rot-editor, then reopen this read-only viewer.
-Headless generic mode Resets and prints JSON with separate authored/runtime scenes.
---input-frames supplies one programmatic action frame per initial tick; the whole
-file validates before Reset. Remaining ticks are neutral; no native input is claimed.
+Use --scene for a saved scene or --generic-demo for the built-in example.
+The window starts paused. Choose Reset to check the scene, then Run or Step.
+Edit and save in Rot Engine, then reopen the scene here. In headless mode the
+JSON output includes the authored scene, the runtime scene and the duration
+of each tick in seconds (fixed_dt).
+--input-frames supplies one recorded action frame per initial tick. Motion Lab
+checks the whole file before Reset and uses neutral input for remaining ticks.
 --speed changes only the runtime snapshot of enabled numeric speed properties.
-Mesh references require explicit --resources ROOT --mesh ID=relative.obj mappings;
-missing meshes are errors. No scene, script, catalog, lock or cache file is written.
+Map each mesh with --resources ROOT --mesh ID=relative.obj. Missing meshes are
+errors. Motion Lab leaves the source scene and scripts unchanged.
 
 Creation mode reads app.json and resources relative to its directory, uses the
 authored fixed tick, and starts running after validation. --creation cannot be

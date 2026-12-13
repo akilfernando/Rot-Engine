@@ -74,7 +74,7 @@ def render(packages: list[dict], supplements) -> bytes:
         if "component" not in item:
             covered.update(targets)
         notes = [item["path"], item["source"], f"SHA-256 {item['sha256']}"]
-        notes += [item[k] for k in ("manifest", "component", "note") if k in item]
+        notes += [item[k] for k in ("manifest", "component", "note", "notes") if k in item]
         names = ", ".join(f"{name} {version}" for name, version in sorted(targets))
         groups.setdefault(data, []).append((names or "Rot Engine", "", "\n    ".join(notes)))
     for package in packages:

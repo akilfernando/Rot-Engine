@@ -1,36 +1,33 @@
 Rot Engine Motion Lab — Linux x86_64 development package
 
-Extract the complete archive into a fresh directory. The application consumes
-Scene5 behavior documents through the same kit as Yard. Its comparison demo has
-motion, properties and references, with no player, score or win-state concepts.
+Extract the complete archive into a fresh directory. Open a terminal in the
+rot-motion-lab folder. The sample uses Lua to move two objects at different
+speeds. Compare their positions in the running scene.
 
-Try:
+Run the demo or open the supplied scene
   ./rot-motion-lab --generic-demo --headless --ticks 10
   ./rot-motion-lab --generic-demo
   ./rot-motion-lab --scene resources/generic.scene.json --headless --ticks 10
   ./rot-motion-lab --scene resources/generic.scene.json --headless --speed 2
   ./rot-motion-lab --help
 
-Author sources/properties in Rot Engine editor, save the scene, then run the app on
-that file. Native generic mode starts paused; Reset validates the snapshot, then
-Run/Pause or Step advances it. Runtime transforms and speed overrides are never
-saved into the source document. Unsupported/unfinished code stays editable in
-the authoring tools but cannot run until repaired. Source documents are read
-only. No Rot Engine checkout, editor, MCP server, Cargo or account is needed to run.
+Use --generic-demo for the built-in example or --scene for a saved scene.
+The window starts paused. Choose Reset to check the scene, then Run/Pause
+or Step to advance it. With --headless, compare the authored and runtime
+transforms in the JSON output. A speed override changes only the running
+copy. You can edit the Lua properties in Rot Engine, save the scene and
+open it again here.
 
-The original no-argument and --script/--project modes remain the legacy Rhai
-compatibility experiment. They use a separate project1 format and do not convert
-Rhai into Lua. The generic mode adds no competing source/history editor.
+Use --creation PATH to run a packaged creation with its own app.json.
+Without an explicit scene or demo, Motion Lab looks for app.json beside
+the executable.
 
-Requirements: compatible Linux x86_64 loader/glibc and shared libraries listed
-in manifest.json. Native mode needs Wayland or X11, a Vulkan loader and a capable
-GPU/driver. Desktop/GPU libraries and drivers are not bundled. The interpreter
-is included in the application; a system Lua install is not required. This is a
-local development artifact, not a supported public release or platform matrix.
+This private development build needs the Linux x86_64 loader, glibc and
+shared libraries listed in manifest.json. To use the window, you also need
+Wayland or X11 and a Vulkan driver. Motion Lab includes its Lua interpreter.
 
-Original Rot Engine code/resources: MIT OR Apache-2.0, at your option. Dependencies
-retain their terms. LICENSE-MIT, LICENSE-APACHE, THIRD_PARTY_NOTICES.txt and
-SUPPLEMENTAL_NOTICES.txt retain readable texts; LICENSE-SOURCES.json records
-supplemental provenance. manifest.json identifies the active dependency closure,
-ELF requirements and hashes of payload files except itself. It contains no local
-source/cache paths. Other machines, GPUs and platforms remain unverified.
+Rot Engine and the sample are available under MIT or Apache-2.0 at your
+option. See LICENSE-MIT and LICENSE-APACHE. THIRD_PARTY_NOTICES.txt covers
+the locked workspace. SUPPLEMENTAL_NOTICES.txt and LICENSE-SOURCES.json
+cover the selected dependencies and component credits. See manifest.json
+for the selected packages, ELF requirements and payload hashes.

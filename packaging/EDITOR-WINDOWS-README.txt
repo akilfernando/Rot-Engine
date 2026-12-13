@@ -69,6 +69,13 @@ Build record and licenses
 
 manifest.json records the source revision, selected target, dependencies
 and payload hashes. Rot Engine and the sample are available under MIT or
-Apache-2.0 at your option. See LICENSE-MIT, LICENSE-APACHE,
-THIRD_PARTY_NOTICES.txt, SUPPLEMENTAL_NOTICES.txt, LICENSE-SOURCES.json
-and WINDOWS-LICENSE-SOURCES.json.
+Apache-2.0 at your option. See LICENSE-MIT and LICENSE-APACHE.
+
+THIRD_PARTY_NOTICES.txt covers the locked workspace. For the dependencies
+selected in this Windows kit and components outside Cargo, see
+SUPPLEMENTAL_NOTICES.txt and the two indexes, LICENSE-SOURCES.json and
+WINDOWS-LICENSE-SOURCES.json. The entry for windows-permissions identifies
+the MIT template and explains the missing upstream license file.
+
+The game's own THIRD_PARTY_NOTICES.txt covers the player on Windows and
+Linux. Keep it with the exported game.

@@ -29,13 +29,12 @@ script samples, Harbor Bell, navigation and platformer content, Rot Yard and
 Belt Crossing scenes); those projects are not part of this kit, so those
 tests fail here with "No such file or directory".
 
-Edit the example's owned scene/source or application presentation, then rebuild.
-The generic mode consumes Scene5/Lua through the shared kit. Sources/properties
-are authored in Rot Engine editor, with runtime transforms kept separate. The legacy
-Rhai application/project modes remain compatible and distinct. The app does not
-copy a new engine or grow another source/history editor.
+To change the motion, edit the Lua properties in the Rot Engine editor,
+save the scene and run the `--scene` command again. The runtime keeps its
+own copy of the transforms. To run a packaged creation, pass
+`--creation path/to/app.json`. Run `--help` to see the available options.
 
-Build and package with local compiler paths remapped:
+Use the following commands to build and package with local paths remapped.
 
 ```sh
 CFLAGS="-ffile-prefix-map=$PWD=/rot-source -ffile-prefix-map=$HOME=/rot-build" RUSTFLAGS="--remap-path-prefix=$PWD=/rot-source --remap-path-prefix=$HOME=/rot-build -C debuginfo=0" cargo build --locked --offline --release -p rot-motion-lab
