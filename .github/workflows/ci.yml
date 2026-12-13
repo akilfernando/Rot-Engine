@@ -147,6 +147,8 @@ jobs:
           grep -Fq 'unfinished_typing_in_an_inactive_prefab_stays_with_its_field ... ok' "$log"
           grep -Fq 'unfinished_typing_checks_the_same_mass_limit_as_enter ... ok' "$log"
           grep -Fq 'unfinished_typing_does_not_move_to_a_replacement_component ... ok' "$log"
+          grep -Fq 'unfinished_typing_does_not_turn_a_joint_limit_into_spring_damping ... ok' "$log"
+          grep -Fq 'unfinished_typing_survives_an_agent_edit_to_another_card ... ok' "$log"
 
       - name: Check profiler memory and Lua results on Windows
         if: steps.setup.outputs.scope != 'docs'

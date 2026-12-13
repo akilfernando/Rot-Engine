@@ -113,7 +113,7 @@ struct DraftScope {
     owner: egui::Id,
     target_id: String,
     target_name: String,
-    component_id: Option<String>,
+    card_generation: Option<u64>,
     component: String,
 }
 
@@ -172,7 +172,7 @@ pub(in crate::scene_editor) fn draft_document(ui: &egui::Ui, owner: egui::Id) ->
             owner,
             target_id: String::new(),
             target_name: String::new(),
-            component_id: None,
+            card_generation: None,
             component: String::new(),
         })
     })
@@ -195,7 +195,7 @@ pub(in crate::scene_editor) fn draft_object_part(
             owner: scope?.owner,
             target_id: id.to_owned(),
             target_name: name.to_owned(),
-            component_id: None,
+            card_generation: None,
             component: part.to_owned(),
         })
     })
@@ -204,12 +204,12 @@ pub(in crate::scene_editor) fn draft_object_part(
 /// Name the component card inside an object scope until the guard drops.
 pub(in crate::scene_editor) fn draft_component(
     ui: &egui::Ui,
-    component_id: Option<&str>,
+    card_generation: Option<u64>,
     heading: &str,
 ) -> ScopeGuard {
     enter_scope(ui, |scope| {
         scope.map(|scope| DraftScope {
-            component_id: component_id.map(str::to_owned),
+            card_generation,
             component: heading.to_owned(),
             ..scope
         })
@@ -256,7 +256,7 @@ fn observe(ctx: &egui::Context, widget: egui::Id, kind: Observed) {
 pub(in crate::scene_editor) struct UnfinishedField {
     pub target_id: String,
     pub target_name: String,
-    pub component_id: Option<String>,
+    pub card_generation: Option<u64>,
     pub component: String,
     pub field: String,
     pub text: String,
@@ -284,7 +284,7 @@ pub(in crate::scene_editor) fn unfinished(
     (text != original).then_some(UnfinishedField {
         target_id: observed.scope.target_id,
         target_name: observed.scope.target_name,
-        component_id: observed.scope.component_id,
+        card_generation: observed.scope.card_generation,
         component: observed.scope.component,
         field: observed.field,
         text,

@@ -2404,6 +2404,7 @@ impl ComponentWorkspace {
                                 &self.session.scene().materials,
                                 &self.material_files,
                                 component_inspector::ComponentControls {
+                                    card_generations: &self.card_generations,
                                     link_bindings,
                                     property_metadata: &property_metadata,
                                     references: &references,

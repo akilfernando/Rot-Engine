@@ -493,6 +493,7 @@ use super::component_workspace::component_declared_properties::{
 };
 
 pub(super) struct ComponentControls<'a> {
+    pub card_generations: &'a [u64],
     pub property_metadata: &'a BTreeMap<String, Metadata>,
     pub references: &'a References<'a>,
     pub actions: &'a rot_scene::input::ActionMap,
@@ -563,6 +564,7 @@ pub(super) fn components(
     controls: ComponentControls<'_>,
 ) -> ComponentEdits {
     let ComponentControls {
+        card_generations,
         property_metadata,
         references,
         actions,
@@ -746,7 +748,8 @@ pub(super) fn components(
         if reveal == Some(component.id.as_str()) {
             header.set_open(true);
         }
-        let card_scope = component_field::draft_component(ui, Some(&component.id), &heading);
+        let generation = card_generations.get(index).copied();
+        let card_scope = component_field::draft_component(ui, generation, &heading);
         let fields = |ui: &mut egui::Ui| match &mut component.kind {
             Component::Foliage(foliage) => {
                 mesh_reveal = mesh_fields(
@@ -1537,7 +1540,7 @@ pub(super) fn components(
             }
         };
         // An edit to one card must never reach the next card at the same position.
-        let (_, title, _) = header.body_unindented(|ui| ui.push_id(id, fields));
+        let (_, title, _) = header.body_unindented(|ui| ui.push_id((id, generation), fields));
         drop(card_scope);
         card.end(ui);
         if title.inner.clicked() {

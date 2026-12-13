@@ -2506,6 +2506,103 @@ fn unfinished_typing_does_not_move_to_a_replacement_component() {
 }
 
 #[test]
+fn unfinished_typing_does_not_turn_a_joint_limit_into_spring_damping() {
+    let mut rig = Rig::new(|scene| {
+        let mut joint = AddComponent::Joint.instance("joint".into());
+        let Component::Joint { kind, limits, .. } = &mut joint.kind else {
+            unreachable!()
+        };
+        *kind = JointKind::Ball;
+        *limits = Some([-1.5, 1.5]);
+        scene.objects[0].components.push(joint);
+    });
+    let before = rig.editor.session.scene().clone();
+    let original = std::fs::read(&rig.editor.path).unwrap();
+    let object = rig.editor.session.scene().objects[0].id.clone();
+    rig.focus_window(false);
+    rig.type_in(Text::ComponentMaxLimit, "0.4");
+    rig.pause_typing();
+    assert_eq!(rig.checkpoint().field_draft().unwrap().text, "0.4");
+
+    let mut spring = AddComponent::Joint.instance("joint".into());
+    let Component::Joint { kind, damping, .. } = &mut spring.kind else {
+        unreachable!()
+    };
+    *kind = JointKind::Spring;
+    *damping = 1.5;
+    let result = rig.editor.ai_command(
+        "scene",
+        "scene_components_edit",
+        &serde_json::json!({
+            "expected_session_token":"scene", "expected_revision":"0",
+            "edits":[{"operation":"replace","object_id":object,"component":spring}]
+        }),
+    );
+    assert_eq!(rig.editor.session.revision(), 1, "{result}");
+    let replaced = rig.editor.session.scene().clone();
+    let switched = rig.checkpoint().field_draft().is_some();
+    rig.frame(vec![]);
+    rig.pause_typing();
+    let redrawn = rig.checkpoint().field_draft().is_some();
+    rig.focus_window(true);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert!(
+        !switched && !redrawn && rig.editor.session.scene() == &replaced,
+        "removed limit observed after edit {switched}, after draw {redrawn}, revision {}",
+        rig.editor.session.revision()
+    );
+    assert_eq!(std::fs::read(&rig.editor.path).unwrap(), original);
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &before);
+}
+
+#[test]
+fn unfinished_typing_survives_an_agent_edit_to_another_card() {
+    let mut rig = Rig::new(|scene| {
+        scene.objects[0].components.extend([
+            AddComponent::AudioSource.instance("music".into()),
+            AddComponent::RigidBody.instance("body".into()),
+        ]);
+    });
+    let object = rig.editor.session.scene().objects[0].id.clone();
+    rig.focus_window(false);
+    rig.type_in(Text::AudioVolume, "0.4");
+    rig.pause_typing();
+    assert_eq!(rig.checkpoint().field_draft().unwrap().text, "0.4");
+
+    let mut body = AddComponent::RigidBody.instance("body".into());
+    let Component::RigidBody { mass, .. } = &mut body.kind else {
+        unreachable!()
+    };
+    *mass = 2.0;
+    let result = rig.editor.ai_command(
+        "scene",
+        "scene_components_edit",
+        &serde_json::json!({
+            "expected_session_token":"scene", "expected_revision":"0",
+            "edits":[{"operation":"replace","object_id":object,"component":body}]
+        }),
+    );
+    assert_eq!(rig.editor.session.revision(), 1, "{result}");
+    let replaced = rig.editor.session.scene().clone();
+    assert_eq!(rig.checkpoint().field_draft().unwrap().text, "0.4");
+    rig.frame(vec![]);
+    rig.pause_typing();
+    assert_eq!(rig.checkpoint().field_draft().unwrap().text, "0.4");
+    rig.focus_window(true);
+    rig.key(egui::Key::Enter);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.revision(), 2);
+    let Component::AudioSource(music) = &rig.editor.session.scene().objects[0].components[0].kind
+    else {
+        unreachable!()
+    };
+    assert_eq!(music.volume, 0.4);
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &replaced);
+}
+#[test]
 fn unfinished_typing_in_an_inactive_prefab_stays_with_its_field() {
     use rot_scene::component_scene::PrefabSource;
 
@@ -2523,10 +2620,6 @@ fn unfinished_typing_in_an_inactive_prefab_stays_with_its_field() {
     let source = "Assets/Body.prefab";
     let asset = "prefab-body";
     rot_assets::publish_project_prefab(&root, source, asset, None, Some(&bytes)).unwrap();
-    rig.editor.prefab_files.insert(
-        asset.into(),
-        rot_assets::PrefabFile::from_bytes(asset.into(), source.into(), bytes.clone().into()),
-    );
     rig.focus_window(false);
     rig.type_in(Text::ComponentMass, "7.234");
     rig.pause_typing();
@@ -2534,6 +2627,12 @@ fn unfinished_typing_in_an_inactive_prefab_stays_with_its_field() {
     assert_eq!(snapshot.field_draft().unwrap().document_id, host.id);
     // MCP can switch the document before the next Inspector pass. Both
     // documents have the same object and component IDs and the same mass.
+    // Install the accepted file after the last host frame, which can still
+    // consume the initial (empty) result from the async project scan.
+    rig.editor.prefab_files.insert(
+        asset.into(),
+        rot_assets::PrefabFile::from_bytes(asset.into(), source.into(), bytes.clone().into()),
+    );
     rig.editor.open_prefab_stage(asset).unwrap();
     let immediate = rig.checkpoint();
     let before = rig.editor.session.scene().clone();
