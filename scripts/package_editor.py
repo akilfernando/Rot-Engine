@@ -228,15 +228,15 @@ def package(root: Path, release_dir: Path | None, output: Path, *,
             destination = f"{SAMPLE_DESTINATION}/{name}"
             package_app.put(stage, destination, data)
             payload.add(destination)
-        for name, source in documents.items():
-            data = package_app.read_regular(root, source)
-            package_app.put(stage, name, data)
         if windows:
             meta = package_app.metadata(root, BINARIES, target, offline=False)
         else:
             meta = package_app.metadata(root, BINARIES)
         packages, active = selected_packages(meta)
-        license_text, dependencies = package_app.notices(root, active, windows=windows)
+        license_text, dependencies, indexes = package_app.notices(root, active, windows=windows)
+        for name, source in documents.items():
+            data = indexes[source] if source in indexes else package_app.read_regular(root, source)
+            package_app.put(stage, name, data)
         package_app.put(stage, "SUPPLEMENTAL_NOTICES.txt", license_text)
         manifest = {
             "schema": 1,

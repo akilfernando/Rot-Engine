@@ -126,8 +126,24 @@ class WindowsPackageTests(unittest.TestCase):
 
     @unittest.skipUnless(LLVM, "llvm-readobj required for native PE fixture inspection")
     def test_zip_relocation_manifests_and_target_specific_notices(self):
+        source = "packaging/windows-license-sources.json"
+        catalog = json.loads((package_app.ROOT / source).read_bytes())
+        template = next(item for item in catalog["texts"]
+                        if item["path"] == "licenses/windows-permissions-MIT-template.txt")
+        path = f"packaging/{template['path']}"
+        template_bytes = (package_app.ROOT / path).read_bytes()
+        package_app.put(self.root, path, template_bytes)
+        association, = template["packages"]
+        dependency = next(p for p in self.meta["packages"] if p["name"] == "windows-dep")
+        dependency.update(association, license="MIT")
+        self.meta["selected_packages"].remove(("windows-dep", "1"))
+        self.meta["selected_packages"].add((association["name"], association["version"]))
+        mixed = {**template, "packages": [association, {"name": "linux-only", "version": "1"}]}
+        package_app.put(self.root, source, json.dumps({**catalog, "texts": [mixed]}).encode())
+
         for target in editor_windows.TARGETS:
             with self.subTest(target=target):
+                self.output = self.base / f"{target} private kit.zip"
                 manifest = self.package(target)
                 expected = {f"{package_editor.SAMPLE_DESTINATION}/{name}" for name in package_editor.SAMPLE_FILES}
                 expected.update(package_editor.WINDOWS_DOCUMENTS)
@@ -150,9 +166,16 @@ class WindowsPackageTests(unittest.TestCase):
                 self.assertEqual(art["features"], ["default"])
                 self.assertEqual(art["executable"], f"{target}/release/rot-player.exe")
                 self.assertNotIn(str(self.base), json.dumps(manifest))
-                self.assertEqual([p["name"] for p in manifest["dependencies"]], ["windows-dep"])
-                self.assertIn("Pinned Windows upstream license", (root / "SUPPLEMENTAL_NOTICES.txt").read_text())
-                self.output.unlink()
+                self.assertEqual([p["name"] for p in manifest["dependencies"]], [association["name"]])
+                notices = (root / "SUPPLEMENTAL_NOTICES.txt").read_bytes()
+                self.assertIn(template_bytes, notices)
+                self.assertIn(b"SPDX MIT template", notices)
+                with self.subTest(file="SUPPLEMENTAL_NOTICES.txt"):
+                    entries = [json.loads(line) for line in notices.splitlines() if line.startswith(b"{")]
+                    self.assertEqual(entries, [template])
+                with self.subTest(file="WINDOWS-LICENSE-SOURCES.json"):
+                    index = json.loads((root / "WINDOWS-LICENSE-SOURCES.json").read_bytes())
+                    self.assertEqual(index, {**catalog, "texts": [template]})
 
     @unittest.skipUnless(LLVM, "llvm-readobj required for native PE fixture inspection")
     def test_pe_validates_architecture_import_tables_and_static_msvc_crt(self):

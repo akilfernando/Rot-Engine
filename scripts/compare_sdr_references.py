@@ -2,7 +2,7 @@
 Subsequent runs read only local files. Writes a Markdown table to stdout.
 """
 # SPDX-License-Identifier: Apache-2.0
-# KhronosGroup/ToneMapping PBR Neutral equations, Copyright 2024 The Khronos Group Inc.
+# KhronosGroup/ToneMapping PBR Neutral equations, Copyright 2024 The Khronos Group, Inc.
 # Translated to Python for the Rot SDR reference study. Upstream pins are below.
 from argparse import ArgumentParser
 from hashlib import sha256

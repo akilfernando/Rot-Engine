@@ -78,6 +78,30 @@ class EditorPackageTests(unittest.TestCase):
         package_app.put(sample_dir, "Assets/private.txt", b"PRIVATE FIXTURE")
         package_app.put(self.root, ".env", b"PRIVATE FIXTURE")
         package_app.put(self.release, "other", self.elf, executable=True)
+
+        def supplement(name, data, associations, **details):
+            path = f"licenses/{name}.txt"
+            package_app.put(self.root, f"packaging/{path}", data)
+            return {
+                "path": path, "sha256": hashlib.sha256(data).hexdigest(),
+                "source": f"https://example.invalid/{name}",
+                "packages": [{"name": package, "version": version}
+                             for package, version in associations],
+                **details,
+            }
+
+        shared_data = b"Shared upstream notice\r\n"
+        credit_data = b"Credit for an asset outside Cargo\r\n"
+        shared = supplement(
+            "shared", shared_data,
+            [("editor-dep", "1"), ("editor-dep", "2"), ("unselected-windows-dep", "1")],
+            component="Bundled asset", notes="Provenance for the shared text.",
+        )
+        inactive = supplement("other-version", b"Different version notice\n", [("editor-dep", "2")])
+        credit = supplement("standalone", credit_data, [], component="Standalone asset")
+        catalog = {"schema": 1, "notes": "Fixture provenance.", "texts": [shared, inactive, credit]}
+        package_app.put(self.root, "packaging/license-sources.json", json.dumps(catalog).encode())
+
         manifest = self.package()
         executables = {"rot-editor", "rot-player", "rot-mcp"}
         self.assertEqual(set(manifest["elf"]), executables)
@@ -122,10 +146,20 @@ class EditorPackageTests(unittest.TestCase):
         (extracted_sample / "Assets/Marker.lua").write_text("-- edited\n")
         names = [p["name"] for p in manifest["dependencies"]]
         self.assertEqual(names, ["editor-dep", "mcp-dep", "player-dep"])
-        notices = (payload / "SUPPLEMENTAL_NOTICES.txt").read_text()
+        notices = (payload / "SUPPLEMENTAL_NOTICES.txt").read_bytes()
         for name in ("editor-dep", "mcp-dep", "player-dep"):
-            self.assertIn(f"Readable notice for {name}", notices)
-        self.assertNotIn("unselected-windows-dep", notices)
+            self.assertIn(f"Readable notice for {name}".encode(), notices)
+        self.assertIn(shared_data, notices)
+        self.assertIn(credit_data, notices)
+        selected = [{**shared, "packages": [{"name": "editor-dep", "version": "1"}]}, credit]
+        with self.subTest(file="SUPPLEMENTAL_NOTICES.txt"):
+            entries = [json.loads(line) for line in notices.splitlines() if line.startswith(b"{")]
+            self.assertCountEqual(entries, selected)
+            self.assertNotIn(b"Different version notice", notices)
+        with self.subTest(file="LICENSE-SOURCES.json"):
+            index = json.loads((payload / "LICENSE-SOURCES.json").read_bytes())
+            self.assertCountEqual(index.pop("texts"), selected)
+            self.assertEqual(index, {"schema": 1, "notes": catalog["notes"]})
 
     def test_missing_or_linked_input_never_publishes(self):
         sample = self.root / package_editor.SAMPLE_SOURCE
