@@ -47,7 +47,7 @@ impl Rig {
     fn until(
         &mut self,
         editor: &mut ComponentWorkspace,
-        ready: impl Fn(&ComponentWorkspace) -> bool,
+        ready: impl Fn(&mut ComponentWorkspace) -> bool,
     ) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         loop {
@@ -81,6 +81,24 @@ fn runtime(editor: &mut ComponentWorkspace, op: &str, mut args: Value) -> Value 
     let reply = editor.ai_command("scene", op, &args);
     assert_eq!(reply["ok"], true, "{op}: {reply}");
     reply["result"].clone()
+}
+
+// The frame and the worker acknowledgement arrive independently. Match the
+// receipt before sending the next command, even when its frame is visible.
+fn completed(editor: &mut ComponentWorkspace, queued: &Value) -> bool {
+    let id = queued["operation_id"].as_str().unwrap();
+    let status = runtime(
+        editor,
+        "behavior_runtime_inspect",
+        json!({"operation_id": id}),
+    );
+    let receipt = &status["operation"];
+    assert_eq!(receipt["operation_id"], id, "{receipt}");
+    match receipt["state"].as_str() {
+        Some("pending") => false,
+        Some("completed") => true,
+        _ => panic!("Operation did not complete: {receipt}"),
+    }
 }
 
 /// The displayed scene's ID and tick.
@@ -140,15 +158,17 @@ fn editor_play_counts_the_loading_screen_and_switches_on_continue() {
 
     // An agent's Reset starts paused at tick 0 with the load asked for in
     // on_start; each Step is one tick.
-    runtime(&mut editor, "behavior_runtime_reset", json!({}));
+    let reset = runtime(&mut editor, "behavior_runtime_reset", json!({}));
     rig.until(&mut editor, |editor| {
-        shown(editor) == Some(("loading-screen".into(), 0)) && editor.runtime.in_play_mode()
+        completed(editor, &reset)
+            && shown(editor) == Some(("loading-screen".into(), 0))
+            && editor.runtime.in_play_mode()
     });
     let mut statuses = Vec::new();
     for tick in 1..=10u64 {
-        runtime(&mut editor, "behavior_runtime_step", json!({}));
+        let step = runtime(&mut editor, "behavior_runtime_step", json!({}));
         rig.until(&mut editor, |editor| {
-            shown(editor).is_some_and(|(_, at)| at == tick)
+            completed(editor, &step) && shown(editor).is_some_and(|(_, at)| at == tick)
         });
         assert_eq!(shown(&editor).unwrap().0, "loading-screen", "tick {tick}");
         statuses.push((
@@ -179,7 +199,7 @@ fn editor_play_counts_the_loading_screen_and_switches_on_continue() {
     // Continue, supplied as input to tick 11, switches to the Level.
     let state = runtime(&mut editor, "behavior_runtime_inspect", json!({}));
     assert_eq!(state["input"]["status"], "available", "{state}");
-    runtime(
+    let step = runtime(
         &mut editor,
         "behavior_runtime_step",
         json!({
@@ -191,7 +211,8 @@ fn editor_play_counts_the_loading_screen_and_switches_on_continue() {
         }),
     );
     rig.until(&mut editor, |editor| {
-        shown(editor).is_some_and(|(scene, _)| scene == "loading-screen-level")
+        completed(editor, &step)
+            && shown(editor).is_some_and(|(scene, _)| scene == "loading-screen-level")
     });
     assert_eq!(shown(&editor), Some(("loading-screen-level".into(), 0)));
     assert_eq!(
@@ -219,7 +240,7 @@ fn editor_play_counts_the_loading_screen_and_switches_on_continue() {
         level["input"]["map_identity"], state["input"]["map_identity"],
         "{level}"
     );
-    runtime(
+    let step = runtime(
         &mut editor,
         "behavior_runtime_step",
         json!({
@@ -231,7 +252,7 @@ fn editor_play_counts_the_loading_screen_and_switches_on_continue() {
         }),
     );
     rig.until(&mut editor, |editor| {
-        shown(editor) == Some(("loading-screen-level".into(), 1))
+        completed(editor, &step) && shown(editor) == Some(("loading-screen-level".into(), 1))
     });
 
     let state = runtime(&mut editor, "behavior_runtime_inspect", json!({}));

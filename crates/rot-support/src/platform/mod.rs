@@ -5,7 +5,7 @@ pub mod dirs;
 #[allow(unsafe_code)]
 mod open_files;
 #[cfg(windows)]
-pub use open_files::{delete_open_file, rename_open_file_noclobber};
+pub use open_files::{delete_open_file, valid_windows_leaf, PublicationDirectory, PublicationFile};
 #[cfg(feature = "ipc")]
 pub mod ipc;
 pub mod locale;

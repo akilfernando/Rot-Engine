@@ -652,3 +652,5 @@ AI workflow,flaw,Two signed-in trial turns stayed at Waiting for Codex after MCP
 AI workflow,not verified,Have a creator take Basic 3D and Canopy through both workflows. Technical trials used app-scoped events and recorded gameplay.,P5B-AI-EXIT,user,open
 Audio,flaw,Canopy Level 1 Player shows duplicate widget ID warnings over Audio Source fields in the debug Inspector. The release editor showed no overlay.,P5B-AI-EXIT,small,open
 Build and platforms,not verified,Try the private editor on a second Ubuntu desktop with physical input and audio. Ubuntu isolation and recorded input passed here.,P5A-LINUX-EDITOR,user,open
+Build and platforms,not verified,Try Explorer drops and the native file picker on a physical Windows desktop. Check both files after save and reopen.,P5A-WIN-IMPORT,hardware,open
+Assets and import,flaw,The thumbnail grid at 1280×800 truncates both colormap.png and textured_cube.glb even with empty space to the right.,P5A-WIN-IMPORT,small,open

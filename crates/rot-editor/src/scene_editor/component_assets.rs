@@ -503,7 +503,7 @@ impl Browser {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn import_folder(&self) -> PathBuf {
         if self.folder.starts_with("Assets") {
             self.folder.clone()

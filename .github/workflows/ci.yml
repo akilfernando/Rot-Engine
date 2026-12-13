@@ -145,12 +145,17 @@ jobs:
         run: |
           cargo test -p rot-editor --locked scene_editor::project_assets::watch_tests::portable_canopy_external_asset_refresh -- --exact
           cargo test -p rot-editor --locked platform::watcher::imp::tests::windows_rescan_notification_rebuilds_assets -- --exact
+          cargo test -p rot-editor --locked scene_editor::component_workspace::asset_import_tests::dropped_file_event_imports_into_the_open_workspace -- --exact
+          cargo test -p rot-editor --locked scene_editor::component_workspace::asset_import_tests::manual_asset_import_handles_collisions_errors_and_cancellation -- --exact
+          cargo test -p rot-editor --locked project_assets::windows_import::tests
           cargo test -p rot-editor --locked guarded_script_source::tests
           cargo test -p rot-editor --locked imported_attachment
           cargo test -p rot-editor --locked material_attachment
           cargo test -p rot-editor --locked prefab_attachment
           cargo test -p rot-editor --locked animation_clip_attachment
-          cargo test -p rot-support --locked platform::open_files::tests
+          cargo test -p rot-support --locked platform::open_files::tests::held_file_publication_refuses_existing_targets_and_deletes_the_same_file -- --exact
+          cargo test -p rot-support --locked platform::open_files::tests::publication_rejects_non_leaf_names_and_a_non_directory_child -- --exact
+          cargo test -p rot-support --locked platform::open_files::tests::publication_can_open_a_volume_root_without_descendants -- --exact
           cargo test -p rot-editor --locked project_assets::script_starter::tests
 
       - name: Check asset previews on Windows

@@ -507,11 +507,10 @@ impl ComponentWorkspace {
                 Text::PrefabFinishStage.plain(),
             ));
         }
-        #[cfg(target_os = "linux")]
-        let importing = self.asset_import.is_some();
-        #[cfg(windows)]
-        let importing = false;
-        if self.ai_asset_write.is_some() || self.ai_visual_script_write.is_some() || importing {
+        if self.ai_asset_write.is_some()
+            || self.ai_visual_script_write.is_some()
+            || self.asset_import.is_some()
+        {
             return Err(failed("asset_busy", "An asset operation is running."));
         }
         if self.ai_transition_pending() || self.authored_edit_pending() {
