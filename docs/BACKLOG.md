@@ -63,6 +63,7 @@ The user asked to prepare Rot for public launch. Test the editor and the moved g
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
+| [P5A-VK-EXPOSURE](briefs/P5A-VK-EXPOSURE.md) | Keep automatic exposure valid on Vulkan | Rendering | open |
 
 ### Phase 5A — Ship and scale
 
