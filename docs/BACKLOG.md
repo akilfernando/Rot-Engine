@@ -63,6 +63,7 @@ The user asked to prepare Rot for public launch. Test the editor and the moved g
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
+| [P5A-GAME-HANDOFF](briefs/P5A-GAME-HANDOFF.md) | Give every exported game the engine and dependency notices | Build | open |
 
 ### Phase 5A — Ship and scale
 
