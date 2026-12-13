@@ -63,7 +63,7 @@ The user asked to prepare Rot for public launch. Test the editor and the moved g
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-UX-GRAPH](briefs/P5A-UX-GRAPH.md) | Keep Visual Script fields and Save in reach on small screens | Editor | open |
+| [P5A-UX-GRAPH](briefs/P5A-UX-GRAPH.md) | Keep Visual Script fields and Save in reach on small screens | Editor | in progress — Sol, 2026-12-13 |
 
 ### Phase 5A — Ship and scale
 
