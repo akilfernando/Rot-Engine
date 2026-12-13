@@ -1,6 +1,6 @@
 //! Windows file operations that need creation-time ACLs or a held handle.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io;
 use std::mem::{offset_of, size_of};
@@ -23,8 +23,9 @@ use windows_sys::Win32::Foundation::{
     OBJ_CASE_INSENSITIVE, STATUS_SUCCESS, UNICODE_STRING,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FileDispositionInfo, GetFinalPathNameByHandleW, SetFileInformationByHandle, DELETE,
-    FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO,
+    FileBasicInfo, FileDispositionInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
+    GetFinalPathNameByHandleW, SetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, DELETE,
+    FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO, FILE_DISPOSITION_INFO,
     FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE,
     SYNCHRONIZE,
 };
@@ -99,14 +100,26 @@ fn leaf_units(name: &str) -> io::Result<Vec<u16>> {
 
 /// Holds a plain Windows directory and every ancestor from the volume or
 /// share root. Each child is opened by one name relative to the preceding handle.
+#[derive(Clone)]
 pub struct PublicationDirectory {
     directory: Arc<File>,
     ancestors: Vec<Arc<File>>,
+    share: u32,
 }
 
 impl PublicationDirectory {
     /// Open an existing canonical drive or UNC share path.
     pub fn open(path: &Path) -> io::Result<Self> {
+        Self::open_with_share(path, DIRECTORY_SHARE)
+    }
+
+    /// Hold folders against renames and writes to their directory handles
+    /// while a caller enumerates the path. Existing readers can keep it open.
+    pub fn open_for_read(path: &Path) -> io::Result<Self> {
+        Self::open_with_share(path, FILE_SHARE_READ)
+    }
+
+    fn open_with_share(path: &Path, share: u32) -> io::Result<Self> {
         let invalid = || {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -135,13 +148,14 @@ impl PublicationDirectory {
             None,
             volume,
             DIRECTORY_ACCESS,
-            DIRECTORY_SHARE,
+            share,
             FILE_OPEN,
             FILE_OPEN_REPARSE_POINT,
         )?;
         let mut directory = Self {
             directory: Arc::new(plain_directory(file)?),
             ancestors: Vec::new(),
+            share,
         };
         for component in components {
             let Component::Normal(name) = component else {
@@ -165,7 +179,7 @@ impl PublicationDirectory {
                 Some(&self.directory),
                 units.clone(),
                 DIRECTORY_ACCESS,
-                DIRECTORY_SHARE,
+                self.share,
                 FILE_OPEN,
                 FILE_OPEN_REPARSE_POINT,
             )
@@ -192,28 +206,65 @@ impl PublicationDirectory {
         Ok(())
     }
 
-    /// Read the held directory's spelling for a catalog source path.
-    pub fn path(&self) -> io::Result<PathBuf> {
-        let mut name = vec![0u16; PATH_UNITS];
-        // The directory and the buffer remain live through this synchronous call.
-        let written = unsafe {
-            GetFinalPathNameByHandleW(
-                self.directory.as_raw_handle(),
-                name.as_mut_ptr(),
-                name.len() as u32,
-                0, // FILE_NAME_NORMALIZED | VOLUME_NAME_DOS
-            )
-        } as usize;
-        if written == 0 {
+    /// Recheck the opened directories without resolving their names again.
+    pub fn verify_direct(&self) -> io::Result<()> {
+        for directory in self
+            .ancestors
+            .iter()
+            .chain(std::iter::once(&self.directory))
+        {
+            check_directory(directory)?;
+        }
+        Ok(())
+    }
+
+    /// Open one direct ordinary file for reading while excluding writers.
+    /// Return its change time as well as the handle so callers can compare
+    /// observations even if a file has kept its size and last-write time.
+    pub fn open_read(&self, name: &str) -> io::Result<(File, i64)> {
+        let file = nt_open(
+            Some(&self.directory),
+            leaf_units(name)?,
+            GENERIC_READ,
+            FILE_SHARE_READ,
+            FILE_OPEN,
+            FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT,
+        )?;
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(io::Error::other("Expected a direct regular file."));
+        }
+        if held_path(&file)?.file_name() != Some(OsStr::new(name)) {
+            return Err(io::Error::other("The opened file has a different name."));
+        }
+        let mut information = BY_HANDLE_FILE_INFORMATION::default();
+        // The File owns the handle for the duration of the synchronous call,
+        // which writes one fixed-size structure into the supplied buffer.
+        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut information) } == 0 {
             return Err(io::Error::last_os_error());
         }
-        if written >= name.len() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "Directory path is too long.",
-            ));
+        if information.nNumberOfLinks > 1 {
+            return Err(io::Error::other("The file has multiple hard links."));
         }
-        Ok(PathBuf::from(OsString::from_wide(&name[..written])))
+        let mut basic = FILE_BASIC_INFO::default();
+        // The handle and fixed-size output are valid for this synchronous call.
+        if unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                FileBasicInfo,
+                std::ptr::from_mut(&mut basic).cast(),
+                size_of::<FILE_BASIC_INFO>() as u32,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok((file, basic.ChangeTime))
+    }
+
+    /// Read the held directory's spelling for a catalog source path.
+    pub fn path(&self) -> io::Result<PathBuf> {
+        held_path(&self.directory)
     }
 
     /// Probe the direct entry, including links, without following it.
@@ -257,6 +308,7 @@ impl PublicationDirectory {
             directory: PublicationDirectory {
                 directory: Arc::new(file),
                 ancestors,
+                share: self.share,
             },
         })
     }
@@ -346,6 +398,29 @@ fn rename_child(file: &File, parent: &File, name: &str) -> io::Result<()> {
         )
     };
     nt_result(status)
+}
+
+fn held_path(file: &File) -> io::Result<PathBuf> {
+    let mut name = vec![0u16; PATH_UNITS];
+    // The file and the buffer remain live through this synchronous call.
+    let written = unsafe {
+        GetFinalPathNameByHandleW(
+            file.as_raw_handle(),
+            name.as_mut_ptr(),
+            name.len() as u32,
+            0, // FILE_NAME_NORMALIZED | VOLUME_NAME_DOS
+        )
+    } as usize;
+    if written == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if written >= name.len() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Directory path is too long.",
+        ));
+    }
+    Ok(PathBuf::from(OsString::from_wide(&name[..written])))
 }
 
 fn plain_directory(file: File) -> io::Result<File> {

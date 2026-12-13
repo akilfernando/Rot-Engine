@@ -208,7 +208,7 @@ struct ObservedFile {
 /// The bytes of a project's `strings.csv` and the table they parse to.
 pub(crate) type StringsFile = (std::sync::Arc<[u8]>, std::sync::Arc<StringTable>);
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ProjectDirectory {
     root: PathBuf,
     identity: Identity,
@@ -239,10 +239,20 @@ impl SceneRow {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ScenePin {
     project: ProjectDirectory,
     filename: String,
     stamp: Stamp,
+    search: Option<SearchMatch>,
+}
+
+/// The selected hit belongs only to the inspected file. Dropping the picker
+/// also drops the selection, even if another open uses the same path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SearchMatch {
+    digest: [u8; 32],
+    object: Option<String>,
 }
 
 impl ScenePin {
@@ -253,6 +263,19 @@ impl ScenePin {
     pub fn verify(&self) -> Result<PathBuf, String> {
         let observed = Observation::rooted(&self.project.root, Some(&self.project.identity))?;
         self.verify_in(&observed)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn with_search_selection(mut self, object: Option<String>) -> Self {
+        if let Some(hit) = &mut self.search {
+            hit.object = object;
+        }
+        self
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn search_selection(&self) -> Option<&str> {
+        self.search.as_ref()?.object.as_deref()
     }
 
     fn verify_in(&self, observed: &Observation) -> Result<PathBuf, String> {
@@ -322,6 +345,11 @@ impl ScenePin {
                 ),
                 _ => format!("Couldn't open {}. {failure}", self.filename),
             })?;
+        if let Some(hit) = &self.search {
+            if session.saved_pin().map(|pin| pin.digest()) != Some(hit.digest) {
+                return Err(self.changed());
+            }
+        }
         self.verify_in(&observed)?;
         Ok(super::OpenedScene::Components(path, Box::new(session)))
     }
@@ -584,11 +612,8 @@ impl ProjectDirectory {
             let startup = startup.as_deref() == Some(filename.as_str());
             let destination = destination.as_deref() == Some(filename.as_str());
             let active = active == filename;
-            if !startup && !active && !destination {
-                let folded = filename.to_ascii_lowercase();
-                if folded != "scene.json" && !folded.ends_with(".scene.json") {
-                    continue;
-                }
+            if !startup && !active && !destination && !regular_scene_name(&filename) {
+                continue;
             }
             if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
                 continue;
@@ -613,11 +638,56 @@ impl ProjectDirectory {
         Ok(rows)
     }
 
+    /// Some startup and travel destinations deliberately use a custom filename.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn search_scene_names(&self) -> Result<Vec<String>, String> {
+        #[cfg(windows)]
+        let _root = rot_support::platform::PinnedDirectory::open(&self.root).map_err(error)?;
+        let observed = Observation::rooted(&self.root, Some(&self.identity))?;
+        let file = observed.read_settings()?;
+        let settings = Settings::from_saved(file.as_ref())?;
+        observed.verify_root()?;
+        let mut names = Vec::new();
+        for scene in settings
+            .startup_scene
+            .into_iter()
+            .chain(settings.startup_transition.map(|route| route.target_scene))
+        {
+            validate_filename(&scene.file)?;
+            names.push(scene.file);
+        }
+        Ok(names)
+    }
+
+    /// Derive the pin from the handle whose bytes matched, never the next
+    /// occupant of that filename. The picker verifies it again before adoption.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn pin_search_match(
+        &self,
+        filename: &str,
+        file: &File,
+        bytes: &[u8],
+    ) -> Result<ScenePin, String> {
+        validate_filename(filename)?;
+        let pin = ScenePin {
+            project: self.clone(),
+            filename: filename.to_owned(),
+            stamp: stamp(file)?,
+            search: Some(SearchMatch {
+                digest: <sha2::Sha256 as sha2::Digest>::digest(bytes).into(),
+                object: None,
+            }),
+        };
+        pin.verify()?;
+        Ok(pin)
+    }
+
     pub(super) fn pin_scene(&self, row: &SceneRow) -> ScenePin {
         ScenePin {
             project: self.clone(),
             filename: row.filename.clone(),
             stamp: row.stamp.clone(),
+            search: None,
         }
     }
 
@@ -920,6 +990,11 @@ pub(crate) struct Observation {
 
 fn error(error: impl std::fmt::Display) -> String {
     error.to_string()
+}
+
+pub(super) fn regular_scene_name(file: &str) -> bool {
+    let folded = file.to_ascii_lowercase();
+    folded == "scene.json" || folded.ends_with(".scene.json")
 }
 
 fn validate_filename(file: &str) -> Result<(), String> {
@@ -1633,6 +1708,7 @@ impl Observation {
                 },
                 filename: route.target_scene.file.clone(),
                 stamp: stamp.as_ref().ok()?.clone(),
+                search: None,
             },
             route.target_scene.scene_id.clone(),
         ))
