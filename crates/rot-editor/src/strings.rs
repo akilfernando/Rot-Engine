@@ -3711,6 +3711,8 @@ editor_text! {
     ProjectUsesNone => "No references found in the open scene or the files searched.",
     ProjectUsesUnreadable => "Couldn't read",
     ProjectUsesPartial => "The search is incomplete. Some uses may be missing.",
+    ProjectUsesDeleteUnknown => "Rot couldn’t check which files use this asset.",
+    ProjectUsesTargetUnavailable => "Rot couldn’t identify a single imported asset for this file. Check Assets for import errors or duplicate IDs.",
     ProjectUsesChanged => "The scene or asset changed. Run Find Uses again.",
     ProjectUsesDeleteWarning => "These files use this asset and will lose it:",
     ImportScaleSaved => "Remove this model from {file} before changing its Import Scale.",

@@ -163,11 +163,14 @@ impl ComponentWorkspace {
     }
 
     pub(in crate::scene_editor) fn selected_uses_asset(&self) -> Option<(String, String)> {
-        let id = self.asset_browser.selected.as_ref()?;
+        self.listed_uses_asset(self.asset_browser.selected.as_deref()?)
+    }
+
+    pub(in crate::scene_editor) fn listed_uses_asset(&self, id: &str) -> Option<(String, String)> {
         let asset = self.search_asset(id)?;
         self.asset_browser
             .matches_search_row(id, &asset.source)
-            .then(|| (id.clone(), asset.source))
+            .then(|| (id.to_owned(), asset.source))
     }
 
     pub(in crate::scene_editor) fn uses_search(

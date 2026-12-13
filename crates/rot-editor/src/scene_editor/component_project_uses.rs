@@ -241,6 +241,15 @@ impl Search {
 }
 
 impl ComponentWorkspace {
+    pub(in crate::scene_editor) fn uses_asset_at(
+        &self,
+        source: &std::path::Path,
+    ) -> Option<(String, String)> {
+        let id = self.asset_browser.row_id_for(source.to_str()?)?;
+        self.listed_uses_asset(&id)
+            .filter(|(_, path)| std::path::Path::new(path) == source)
+    }
+
     /// Start a search for the asset at `source`; `window` opens Find Uses.
     pub(in crate::scene_editor) fn begin_project_uses(
         &mut self,
@@ -357,8 +366,10 @@ impl ComponentWorkspace {
                 close = true;
             }
             Some(Pick::Select(file)) => {
-                if let Some(row) = self.asset_browser.row_id_for(&file) {
+                if let Some((row, _)) = self.uses_asset_at(std::path::Path::new(&file)) {
                     self.asset_browser.selected = Some(row);
+                } else {
+                    self.error = Some(Text::ProjectUsesTargetUnavailable.plain().into());
                 }
                 close = true;
             }

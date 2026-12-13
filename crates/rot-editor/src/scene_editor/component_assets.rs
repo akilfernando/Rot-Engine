@@ -478,7 +478,10 @@ impl Browser {
             .get(id)
             .and_then(|index| self.rows.get(*index))
             .is_some_and(|row| {
-                row.source == source && row.status != AssetStatus::Missing && row.id == id
+                row.registered
+                    && row.source == source
+                    && row.status != AssetStatus::Missing
+                    && row.id == id
             })
     }
 
@@ -1925,7 +1928,7 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
 fn find_uses_action(ui: &mut egui::Ui, row: &AssetRow, unique: bool) -> Option<ContextAction> {
     if ui
         .add_enabled(
-            unique && row.status != AssetStatus::Missing,
+            unique && row.registered && row.status != AssetStatus::Missing,
             egui::Button::new(Text::ProjectUsesCommand.plain()),
         )
         .clicked()
@@ -2430,11 +2433,10 @@ impl ComponentWorkspace {
             }
             #[cfg(target_os = "linux")]
             Some(ContextAction::Delete(source)) => {
-                if let Some(id) = source
-                    .to_str()
-                    .and_then(|path| self.asset_browser.row_id_for(path))
-                {
-                    let path = source.to_string_lossy().into_owned();
+                // An unimportable file may still go to the project trash.
+                // Only show references for a unique, accepted asset.
+                self.asset_browser.project_uses = None;
+                if let Some((id, path)) = self.uses_asset_at(&source) {
                     self.begin_project_uses(ctx, id, path, false);
                 }
                 self.asset_browser
@@ -2641,6 +2643,78 @@ mod tests {
         .textures_delta
         .clear();
         assert_eq!(requested, [0]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn project_uses_delete_keeps_unregistered_files_and_cancels_stale_confirmations() {
+        use crate::scene_editor::component_workspace::prefab_marks::tests::{
+            sample_editor, LANTERN,
+        };
+        use crate::scene_editor::project_scenes::tests::key;
+
+        let (dir, mut editor) = sample_editor();
+        let broken = "Assets/Broken.prefab";
+        fs::write(dir.path().join(broken), b"{").unwrap();
+        let store = rot_assets::AssetStore::open(dir.path()).unwrap();
+        let (mut files, mut issues) = store.read_project_prefabs();
+        editor.adopt_prefabs(&mut files, &mut issues);
+        editor
+            .asset_browser
+            .refresh(&store, vec![], &issues, &files, &[]);
+        editor.assets = Some(store);
+        assert!(editor
+            .asset_browser
+            .rows
+            .iter()
+            .any(|row| row.source == broken && !row.registered));
+        let ctx = egui::Context::default();
+        editor_theme::configure(&ctx);
+        let draw = |editor: &mut ComponentWorkspace, events| {
+            ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ui| editor.asset_context_frame(ui.ctx(), false),
+            )
+            .textures_delta
+            .clear();
+        };
+        let ask = |editor: &mut ComponentWorkspace, source: &str| {
+            editor.asset_browser.context_action = Some(ContextAction::Delete(source.into()));
+            draw(editor, vec![]);
+            draw(editor, vec![]);
+            assert!(
+                editor.asset_browser.file_dialog.is_some(),
+                "missing confirmation for {source}"
+            );
+        };
+
+        ask(&mut editor, broken);
+        assert!(editor.asset_browser.project_uses.is_none());
+        draw(&mut editor, key(egui::Key::Escape));
+        assert!(editor.asset_browser.file_dialog.is_none());
+        assert_eq!(fs::read(dir.path().join(broken)).unwrap(), b"{");
+
+        let accepted = editor.prefab_files[LANTERN].source.clone();
+        let bytes = fs::read(dir.path().join(&accepted)).unwrap();
+        ask(&mut editor, &accepted);
+        assert!(editor.asset_browser.project_uses.is_some());
+        draw(&mut editor, key(egui::Key::Escape));
+        assert!(editor.asset_browser.file_dialog.is_none());
+        assert!(editor.asset_browser.project_uses.is_none());
+        ask(&mut editor, &accepted);
+        editor.prefab_files.get_mut(LANTERN).unwrap().hash = "replacement".into();
+        draw(&mut editor, key(egui::Key::Enter));
+        assert!(editor.asset_browser.file_dialog.is_none());
+        assert!(editor.asset_browser.project_uses.is_none());
+        assert_eq!(
+            editor.asset_import_error.as_deref(),
+            Some(Text::ProjectUsesChanged.plain())
+        );
+        assert_eq!(fs::read(dir.path().join(accepted)).unwrap(), bytes);
     }
 
     #[cfg(target_os = "linux")]

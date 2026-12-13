@@ -1,6 +1,136 @@
 use super::*;
 use crate::scene_editor::project_scenes::Picker;
 
+#[test]
+fn project_uses_palette_finds_the_selected_asset_and_escape_cancels() {
+    let (_folder, mut editor, copper, _) = texture_editor(false);
+    let ctx = egui::Context::default();
+    editor_theme::configure(&ctx);
+    let before = std::fs::read(&editor.path).unwrap();
+    let revision = editor.session.revision();
+    let history = editor.session.history_position();
+    let selection = editor.selection.clone();
+    editor.asset_browser.selected = Some(copper.clone());
+    let draw = |editor: &mut ComponentWorkspace, mut events: Vec<egui::Event>, modifiers| {
+        for event in &mut events {
+            if let egui::Event::Key {
+                modifiers: binding, ..
+            } = event
+            {
+                *binding = modifiers;
+            }
+        }
+        events.insert(0, egui::Event::ModifiersChanged(modifiers));
+        ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1366.0, 768.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                assert!(editor.show_workspace(ui, false).is_none());
+            },
+        )
+        .textures_delta
+        .clear();
+    };
+    let plain = egui::Modifiers::NONE;
+    let ctrl = egui::Modifiers {
+        ctrl: true,
+        command: true,
+        ..plain
+    };
+    draw(&mut editor, vec![], plain);
+    draw(&mut editor, key(egui::Key::K), ctrl);
+    draw(&mut editor, vec![], plain);
+    assert!(editor.palette.is_some());
+    draw(
+        &mut editor,
+        vec![egui::Event::Text("Find Uses".into())],
+        plain,
+    );
+    draw(&mut editor, vec![], plain);
+    draw(&mut editor, key(egui::Key::Enter), plain);
+    assert!(editor.palette.is_none());
+    assert_eq!(
+        editor
+            .asset_browser
+            .project_uses
+            .as_ref()
+            .expect("keyboard search")
+            .id,
+        copper
+    );
+    draw(&mut editor, vec![], plain);
+    draw(&mut editor, key(egui::Key::Escape), plain);
+    draw(&mut editor, vec![], plain);
+    assert!(editor.asset_browser.project_uses.is_none());
+    assert!(editor.scene_picker.is_none());
+    assert_eq!(editor.asset_browser.selected.as_ref(), Some(&copper));
+    assert_eq!(editor.selection, selection);
+    assert_eq!(editor.session.history_position(), history);
+    assert_eq!(editor.session.revision(), revision);
+    assert_eq!(std::fs::read(&editor.path).unwrap(), before);
+}
+
+#[test]
+fn project_uses_exit_cancels_search_and_keeps_the_dirty_scene() {
+    let (_dir, mut editor) = sample_editor();
+    let ctx = egui::Context::default();
+    let written = std::fs::read(&editor.path).unwrap();
+    rename(&mut editor, "Unsaved");
+    let revision = editor.session.revision();
+    editor.begin_project_uses(
+        &ctx,
+        LANTERN.into(),
+        editor.prefab_files[LANTERN].source.clone(),
+        true,
+    );
+    assert!(editor.asset_browser.project_uses.is_some());
+    editor.request_exit(false);
+    assert!(editor.close_pending && !editor.close_approved);
+    assert!(editor.asset_browser.project_uses.is_none());
+    assert!(editor.session.is_dirty());
+    assert_eq!(editor.session.revision(), revision);
+    assert_eq!(std::fs::read(&editor.path).unwrap(), written);
+}
+
+#[test]
+fn project_uses_selects_only_an_unambiguous_result_file() {
+    for ambiguous in [false, true] {
+        let (dir, mut editor) = sample_editor();
+        let store = rot_assets::AssetStore::open(dir.path()).unwrap();
+        let mut files: Vec<_> = editor.prefab_files.values().cloned().collect();
+        let source = editor.prefab_files[STALL].source.clone();
+        if ambiguous {
+            let mut other = editor.prefab_files[STALL].clone();
+            other.source = "Assets/Other.prefab".into();
+            files.push(other);
+        }
+        editor
+            .asset_browser
+            .refresh(&store, vec![], &[], &files, &[]);
+        editor.assets = Some(store);
+        editor.asset_browser.selected = Some(LANTERN.to_owned());
+        let ctx = egui::Context::default();
+        find_lantern(&mut editor, &ctx);
+        assert!(editor.pick_project_use(Some(Pick::Select(source)), &ctx));
+        if ambiguous {
+            assert_eq!(editor.asset_browser.selected.as_deref(), Some(LANTERN));
+            assert_eq!(
+                editor.error.as_deref(),
+                Some(Text::ProjectUsesTargetUnavailable.plain())
+            );
+        } else {
+            assert_eq!(editor.asset_browser.selected.as_deref(), Some(STALL));
+        }
+    }
+}
+
 fn request(editor: &mut ComponentWorkspace, ctx: &egui::Context) -> Picker {
     find_lantern(editor, ctx);
     assert!(editor.pick_project_use(
