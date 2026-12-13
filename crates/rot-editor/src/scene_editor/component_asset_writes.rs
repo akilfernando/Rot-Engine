@@ -18,6 +18,7 @@ pub(super) struct PendingWrite {
     catalog: AssetStateIdentity,
     worker: AssetWrite,
     phase: Phase,
+    confirm_settings: bool,
     history: Option<ProjectPlayerEdit>,
     app: Option<String>,
 }
@@ -523,6 +524,11 @@ impl ComponentWorkspace {
             .assets
             .as_ref()
             .ok_or_else(|| failed("assets_unavailable", "Wait for the project assets to load."))?;
+        // Unchanged preferences and catalog-only sources have no history.
+        let confirm_settings = matches!(
+            mutation,
+            AssetMutation::SetSoundSettings { .. } | AssetMutation::SetTextureSettings { .. }
+        );
         let history = if let AssetMutation::SetSoundSettings { id, settings } = &mutation {
             if !self.input_action_editable() {
                 return Err(failed("play_active", Text::AudioStopPlay.plain()));
@@ -581,6 +587,7 @@ impl ComponentWorkspace {
             catalog: store.state_identity(),
             worker,
             phase: Phase::Preparing(None),
+            confirm_settings,
             history,
             app: None,
         })
@@ -676,6 +683,17 @@ impl ComponentWorkspace {
                     let reply = outcome
                         .map_err(|message| ("asset_error".into(), message))
                         .and_then(|published| {
+                            let outcome = if pending.confirm_settings {
+                                let Some(current) = self.accepted_settings(&published.outcome) else {
+                                    return Err((
+                                        "stale_asset_revision".into(),
+                                        "Could not confirm the import settings. Refresh Assets and check the current settings before retrying.".into(),
+                                    ));
+                                };
+                                AssetOutcome::Asset(current.clone())
+                            } else {
+                                published.outcome
+                            };
                             if let Some(history) = pending.history.take() {
                                 self.session
                                     .edit_project_player(
@@ -701,7 +719,7 @@ impl ComponentWorkspace {
                             if let Some(warning) = published.warning {
                                 info["warning"] = json!(warning);
                             }
-                            match published.outcome {
+                            match outcome {
                                 AssetOutcome::Asset(asset) => info["asset"] = json!(asset),
                                 AssetOutcome::Model(model) => {
                                     info["model"] = asset_inspection::model_summary(&model)
@@ -720,6 +738,23 @@ impl ComponentWorkspace {
                 }
             },
         }
+    }
+
+    // The watcher can deliver a newer snapshot before we receive the reply.
+    // New image or sound bytes can keep the same preference and its Undo.
+    fn accepted_settings(&self, outcome: &AssetOutcome) -> Option<&rot_assets::AssetInfo> {
+        let written = outcome.as_asset()?;
+        self.assets
+            .as_ref()?
+            .asset_info(&written.id)
+            .filter(|current| {
+                current.status == rot_assets::AssetStatus::Ready
+                    && current.source == written.source
+                    && current.kind == written.kind
+                    && current.texture_role == written.texture_role
+                    && current.texture_settings == written.texture_settings
+                    && current.sound_settings() == written.sound_settings()
+            })
     }
 
     fn asset_prepare_failure(
@@ -788,6 +823,10 @@ fn worker_stopped() -> (String, String) {
         "The asset worker stopped.".into(),
     )
 }
+
+#[cfg(test)]
+#[path = "asset_receipt_tests.rs"]
+mod receipt_tests;
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
