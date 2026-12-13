@@ -752,3 +752,144 @@ fn move_to_folder_reveals_the_registered_destination_for_each_asset_kind() {
         assert_eq!(editor.asset_browser.folder, folder);
     }
 }
+
+#[test]
+fn move_to_folder_opens_from_assets_and_inspector_and_keeps_keyboard_focus() {
+    use egui::{Key, PointerButton};
+    for inspector in [false, true] {
+        let (project, mut editor, ctx) = open_project_with(|root| {
+            let path = root.join("Assets/Lantern.prefab");
+            let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../examples/content/nested-prefabs/Assets/Lantern.prefab");
+            fs::copy(sample, &path).unwrap();
+            fs::write(path.with_added_extension("rotmeta"), br#"{"id":"lantern"}"#).unwrap();
+        });
+        assert!(editor.asset_browser.reveal("lantern"));
+        let render = |editor: &mut ComponentWorkspace, events: Vec<egui::Event>| {
+            if !inspector {
+                return frame(editor, &ctx, events);
+            }
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    focused: true,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(960.0, 720.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    editor.asset_context_frame(&ctx, false);
+                    editor.asset_browser.inspect(
+                        ui,
+                        &editor.meshes,
+                        #[cfg(target_os = "linux")]
+                        editor.assets.as_ref(),
+                        BrowserActions {
+                            script_project: None,
+                            place: true,
+                            prefabs: true,
+                            place_prefabs: true,
+                            find_uses: true,
+                            attach_agent_shortcut: None,
+                        },
+                    );
+                },
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let press = |editor: &mut ComponentWorkspace, label: &str, button| {
+            render(editor, vec![]);
+            let pos = text_position(&render(editor, vec![]), label);
+            render(editor, vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                render(
+                    editor,
+                    vec![egui::Event::PointerButton {
+                        pos,
+                        button,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                );
+            }
+        };
+        if inspector {
+            press(
+                &mut editor,
+                Text::AssetActions.plain(),
+                PointerButton::Primary,
+            );
+        } else {
+            press(&mut editor, "Lantern.prefab", PointerButton::Secondary);
+        }
+        press(
+            &mut editor,
+            Text::AssetMoveFolderCommand.plain(),
+            PointerButton::Primary,
+        );
+        render(&mut editor, vec![]);
+        assert!(matches!(
+            editor.asset_browser.file_dialog,
+            Some((_, FileDialog::Move { .. }))
+        ));
+        render(&mut editor, vec![]);
+        render(&mut editor, vec![key(Key::Enter)]);
+        render(&mut editor, vec![]);
+        assert!(
+            egui::Popup::is_any_open(&ctx),
+            "Inspector menu: {inspector}"
+        );
+        render(&mut editor, vec![key(Key::Escape)]);
+        render(&mut editor, vec![]);
+        assert!(!egui::Popup::is_any_open(&ctx));
+        assert!(editor.asset_browser.file_dialog_open());
+        if inspector {
+            render(&mut editor, vec![key(Key::Escape)]);
+            assert!(!editor.asset_browser.file_dialog_open());
+            assert!(!editor.asset_import_busy());
+            assert!(project.path().join("Assets/Lantern.prefab").is_file());
+            continue;
+        }
+        render(&mut editor, vec![key(Key::Enter)]);
+        render(&mut editor, vec![]);
+        assert!(egui::Popup::is_any_open(&ctx));
+        let target = Path::new(FOLDER);
+        #[cfg(windows)]
+        let target = editor
+            .asset_browser
+            .folder_ids
+            .get_key_value(target)
+            .unwrap()
+            .0
+            .as_path();
+        let label = target.display().to_string();
+        press(&mut editor, &label, PointerButton::Primary);
+        assert!(!egui::Popup::is_any_open(&ctx));
+        render(&mut editor, vec![]);
+        render(&mut editor, vec![key(Key::Tab)]);
+        render(&mut editor, vec![key(Key::Enter)]);
+        assert!(
+            editor.asset_publish_pending(),
+            "Move did not start after Tab and Enter"
+        );
+        assert!(!editor.can_start_asset_creation());
+        assert!(!editor.editor_scripts_runnable());
+        wait(|| {
+            editor.asset_import_frame(&ctx, false);
+            editor.poll_assets(&ctx);
+            !editor.asset_import_busy()
+        });
+        assert!(
+            editor.asset_import_error.is_none(),
+            "{:?}",
+            editor.asset_import_error
+        );
+        assert!(project.path().join(FOLDER).join("Lantern.prefab").is_file());
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some("lantern"));
+        assert_eq!(editor.asset_browser.folder, Path::new(FOLDER));
+        assert!(editor.can_start_asset_creation());
+    }
+}

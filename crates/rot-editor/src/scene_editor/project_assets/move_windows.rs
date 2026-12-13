@@ -204,8 +204,11 @@ impl Pair<'_> {
         // Never expose this ID beside a file we did not move. A late
         // destination writer can win either name, even while a different
         // writer is occupying our old name and preventing rollback.
-        let stage = settings
-            .stage_for_move(self.target.held())
+        let mut nonce = [0; 16];
+        rot_support::platform::ipc::unpredictable_bytes(&mut nonce).map_err(|e| e.to_string())?;
+        let stage = rot_assets::project_move_recovery_name(u128::from_le_bytes(nonce));
+        settings
+            .stage_for_move(self.target.held(), &stage)
             .map_err(|e| format!("Could not move the settings. {e}"))?;
         let backup = format!("{}/{stage}", self.target.source);
         let failure = if !active() {
@@ -358,5 +361,56 @@ impl MoveRequest {
             _origin: origin,
             _target: target,
         })
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn move_to_folder_detects_replaced_files_between_read_and_pin() {
+    use std::fs;
+    for replace_meta in [false, true] {
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().canonicalize().unwrap();
+        let root = path.as_path();
+        fs::create_dir_all(root.join("Assets/Lights")).unwrap();
+        let directory = |path: &str| {
+            AssetDirectory::open(
+                PublicationDirectory::open(root).unwrap(),
+                Path::new(path),
+                false,
+            )
+            .unwrap()
+        };
+        let origin = directory("Assets");
+        let target = directory("Assets/Lights");
+        let pair = Pair {
+            origin: &origin,
+            target: &target,
+            leaf: "Lantern.prefab",
+            sidecar: "Lantern.prefab.rotmeta".into(),
+        };
+        let bytes = br#"{"id":"lantern"}"#;
+        fs::write(root.join("Assets").join(pair.leaf), b"Lantern").unwrap();
+        fs::write(root.join("Assets").join(&pair.sidecar), bytes).unwrap();
+        let (_, source) = Stamp::read(&origin, pair.leaf, 100).unwrap();
+        let (_, settings) = Stamp::read(&origin, &pair.sidecar, 100).unwrap();
+        let replace = if replace_meta {
+            &pair.sidecar
+        } else {
+            pair.leaf
+        };
+        let path = root.join("Assets").join(replace);
+        fs::rename(&path, root.join("previous")).unwrap();
+        fs::copy(root.join("previous"), &path).unwrap();
+        let error = pair.commit(source, settings, bytes, || true).err().unwrap();
+        assert_eq!(error, changed());
+        assert!(fs::read_dir(root.join("Assets/Lights"))
+            .unwrap()
+            .next()
+            .is_none());
+        assert_eq!(
+            fs::read(root.join("previous")).unwrap(),
+            fs::read(path).unwrap()
+        );
     }
 }

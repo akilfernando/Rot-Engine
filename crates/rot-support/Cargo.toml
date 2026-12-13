@@ -40,7 +40,7 @@ sysinfo = { version = "=0.38.4", default-features = false, features = ["system"]
 tempfile = "3"
 widestring = { version = "1", optional = true }
 windows-permissions = { version = "=0.2.4", optional = true }
-windows-sys = { version = "=0.61.2", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO"] }
+windows-sys = { version = "=0.61.2", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO"] }
 winsafe = { version = "=0.0.29", features = ["kernel", "raw-dylib"], optional = true }
 
 [dev-dependencies]

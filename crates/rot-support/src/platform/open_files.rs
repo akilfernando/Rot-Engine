@@ -61,6 +61,25 @@ const _: () = {
     );
 };
 
+/// Compare two paths with the same separators, including paths for which
+/// no file exists yet. Locale-dependent case mappings can disagree with
+/// Windows on names containing, for example, a Greek final sigma.
+pub fn windows_names_equal(left: &str, right: &str) -> bool {
+    use windows_sys::Win32::Globalization::{CompareStringOrdinal, CSTR_EQUAL};
+    if left.is_ascii() && right.is_ascii() {
+        return left.eq_ignore_ascii_case(right);
+    }
+    let left: Vec<_> = left.encode_utf16().collect();
+    let right: Vec<_> = right.encode_utf16().collect();
+    let (Ok(a), Ok(b)) = (i32::try_from(left.len()), i32::try_from(right.len())) else {
+        return true; // An uncheckable name must block a move.
+    };
+    // The two UTF-16 slices stay alive for the call. Lengths are in code
+    // units, and the last argument requests an ordinal case-insensitive test.
+    let result = unsafe { CompareStringOrdinal(left.as_ptr(), a, right.as_ptr(), b, 1) };
+    result == CSTR_EQUAL || result == 0
+}
+
 /// Windows names accepted as one ordinary directory entry. Internal staging
 /// names may start with a dot.
 pub fn valid_windows_leaf(name: &str) -> bool {
@@ -398,12 +417,11 @@ impl MoveFile {
 
     /// Keep settings away from any ordinary source while its move is pending.
     /// A failed rollback leaves the original bytes under this recovery name.
-    pub fn stage_for_move(&self, target: &PublicationDirectory) -> io::Result<String> {
-        let mut nonce = [0; 16];
-        super::ipc::unpredictable_bytes(&mut nonce)?;
-        let name = format!(".rot-move-{:032x}.recovery", u128::from_le_bytes(nonce));
-        rename_child(&self.file, target.as_file(), &name)?;
-        Ok(name)
+    pub fn stage_for_move(&self, target: &PublicationDirectory, name: &str) -> io::Result<()> {
+        if !name.starts_with('.') {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        rename_child(&self.file, target.as_file(), name)
     }
 
     /// Move into a held directory if the original name is vacant there.

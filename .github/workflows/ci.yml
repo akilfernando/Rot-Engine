@@ -198,7 +198,20 @@ jobs:
           grep -Fq 'rows_open_the_scene_or_prefab_and_select_the_instance ... ok' "$log"
           cargo test -p rot-editor --locked prefab_attachment
           cargo test -p rot-editor --locked animation_clip_attachment
-          cargo test -p rot-support --locked platform::open_files::tests::held_file_publication_refuses_existing_targets_and_deletes_the_same_file -- --exact
+          cargo test -p rot-support --locked held_file | tee "$log"
+          grep -Fq 'held_file_publication_refuses_existing_targets_and_deletes_the_same_file ... ok' "$log"
+          grep -Fq 'held_file_move_preserves_a_late_target_and_an_occupied_origin ... ok' "$log"
+          grep -Fq 'held_file_move_refuses_case_aliases_and_hard_links ... ok' "$log"
+          grep -Fq 'held_file_move_requires_readers_to_share_delete_and_excludes_writers ... ok' "$log"
+          cargo test -p rot-editor --locked move_to_folder | tee "$log"
+          grep -Fq 'move_to_folder_opens_from_assets_and_inspector_and_keeps_keyboard_focus ... ok' "$log"
+          grep -Fq 'move_to_folder_reserves_windows_names_with_contextual_case_mappings ... ok' "$log"
+          grep -Fq 'move_to_folder_refuses_a_redirected_destination_on_windows ... ok' "$log"
+          grep -Fq 'move_to_folder_keeps_all_interpretations_and_blocks_modified_settings ... ok' "$log"
+          grep -Fq 'move_to_folder_detects_replaced_files_between_read_and_pin ... ok' "$log"
+          grep -Fq 'move_to_folder_windows_pins_both_files_until_confirmation ... ok' "$log"
+          grep -Fq 'move_to_folder_never_assigns_an_authored_id_to_a_late_competitor ... ok' "$log"
+          grep -Fq 'move_to_folder_reserves_recovery_ids_through_two_imports ... ok' "$log"
           cargo test -p rot-support --locked platform::open_files::tests::publication_rejects_non_leaf_names_and_a_non_directory_child -- --exact
           cargo test -p rot-support --locked platform::open_files::tests::publication_can_open_a_volume_root_without_descendants -- --exact
           cargo test -p rot-editor --locked project_assets::script_starter::tests
@@ -535,6 +548,25 @@ jobs:
             ${{ runner.temp }}/rot-agent-material/Editor/material-*.png
             ${{ runner.temp }}/rot-agent-material/Editor/failure.png
             ${{ runner.temp }}/rot-agent-material/Editor/failure-labels.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Move a used prefab and check all four instances on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-asset-move" --asset-move
+          exit $LASTEXITCODE
+
+      - name: Capture Windows asset move
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-asset-move
+          path: |
+            ${{ runner.temp }}/rot-asset-move/Editor/move-*.png
+            ${{ runner.temp }}/rot-asset-move/Editor/failure.png
+            ${{ runner.temp }}/rot-asset-move/Editor/failure-labels.json
           if-no-files-found: ignore
           retention-days: 3
 

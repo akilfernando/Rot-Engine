@@ -2184,6 +2184,95 @@ def seed_agent_prefab_asset(fixture):
     }
 
 
+def exercise_asset_move(editor, client):
+    """Move a nested prefab twice while an approved app follows its ID."""
+    approval(editor, client, "Allow Once")
+    tools = {item["name"] for item in client.request("tools/list", {})["result"]["tools"]}
+    project = editor.scene.parent
+    leaf = "Lantern.prefab"
+    asset_id = "prefab-nested-lantern"
+    original = f"Assets/{leaf}"
+    moved = f"Assets/Lights/{leaf}"
+    pair = {ext: (project / (original + ext)).read_bytes() for ext in ("", ".rotmeta")}
+
+    def invoke(name, params):
+        return (call if name in tools else call_extra)(client, name, params)
+
+    def uses(source):
+        def ready():
+            response = invoke("asset_find_uses", {"asset_id": asset_id})
+            if response.get("error", {}).get("code") == "assets_loading":
+                return None
+            result = success(response)
+            return result if result["source"] == source else None
+
+        result = wait_until(ready, 30)
+        assert result["asset_id"] == asset_id and not result["partial"], result
+        assert len(result["open_scene"]["instances"]) == 4, result
+        assert not result["open_scene"]["unsaved_changes"], result
+        return result["files"]
+
+    def primary(node):
+        x0, y0, x1, y1 = node[3]
+        point = f"{(x0 + x1) / 2},{(y0 + y1) / 2}"
+        for action in ("move", "down", "up"):
+            editor.pointer(action, point)
+
+    def visible(label):
+        return [n for n in editor.nodes() if n[3] and n[2].replace("\\", "/") == label]
+
+    def choose(folder, *, cancel=False):
+        open_asset_context(editor, leaf)
+        primary(wait_until(lambda: next((n for n in editor.nodes()
+                                         if n[1] == "button" and n[3]
+                                         and n[2].startswith("Move to Folder")), None)))
+        editor.wait_for("Move to Folder")
+        chooser = wait_until(lambda: next((n for n in editor.nodes()
+                                           if n[3] and "Choose a folder" in n[2]), None))
+        # "Assets" also appears on the window menu and the dock. Choose a
+        # newly opened entry under the combo, independent of display scale.
+        previous = {n[0] for n in visible(folder)}
+        primary(chooser)
+        item = wait_until(lambda: next((n for n in visible(folder) if n[0] not in previous), None))
+        primary(item)
+        wait_until(lambda: visible(f"{folder}/{leaf}"))
+        if cancel:
+            editor.shot("move-choose-folder")
+            editor.key("Escape")
+        else:
+            cancel_row = wait_until(lambda: visible("Cancel"))[-1][3]
+            primary(wait_until(lambda: next((n for n in visible("Move") if n[1] == "button"
+                                             and n[3][1] <= (cancel_row[1] + cancel_row[3]) / 2 <= n[3][3]), None)))
+        wait_until(lambda: "Move to Folder" not in editor.labels())
+
+    def verify(path, previous):
+        wait_until(lambda: all((project / (path + ext)).is_file() and
+                               not (project / (previous + ext)).exists() for ext in pair), 30)
+        assert uses(path) == initial
+        for ext, saved in pair.items():
+            assert (project / (path + ext)).read_bytes() == saved
+        assert asset_tile(editor, leaf)
+        print(f"Verified {path}, both files and four uses of {asset_id}", flush=True)
+
+    initial = uses(original)
+    show_asset_browser(editor)
+    primary(wait_until(lambda: asset_tile(editor, "Blue Stall.prefab")))
+    choose("Assets/Lights", cancel=True)
+    verify(original, moved)
+    choose("Assets/Lights")
+    verify(moved, original)
+    editor.shot("move-lantern")
+    success(invoke("scene_rename", {**guards(snapshot(client)), "object_id": "camera",
+                                    "name": "Market Beacon"}))
+    wait_until(lambda: current_object(client, "camera")["name"] == "Market Beacon")
+    menu(editor, "Edit", "Undo")
+    wait_until(lambda: current_object(client, "camera")["name"] == "Overlook")
+    verify(moved, original)
+    choose("Assets")
+    verify(original, moved)
+    editor.shot("move-returned")
+
+
 def exercise_agent_prefab_asset(editor, provider_directory, fixture, expected):
     variant = Path(expected["source"]).name
     selected_source = "Assets/Market Stall.prefab"
@@ -3432,6 +3521,8 @@ def main():
                           help="attach and inspect a registered import in the native Agent dock")
     scenario.add_argument("--agent-material", action="store_true",
                           help="attach and read a registered material in the native Agent dock")
+    scenario.add_argument("--asset-move", action="store_true",
+                          help="move the nested lantern from Assets, inspect it in an approved app and move it back")
     scenario.add_argument("--agent-prefab-asset", action="store_true",
                           help="attach and read a registered prefab variant in the native Agent dock")
     scenario.add_argument("--agent-animation-clip", action="store_true",
@@ -3476,11 +3567,11 @@ def main():
         fixture = out / "Animation Clips"
         scene = fixture / "clips.scene.json"
         names = ()
-    elif args.agent_prefab_asset:
+    elif args.asset_move or args.agent_prefab_asset:
         sample = ROOT / "examples" / "content" / "nested-prefabs"
         fixture = out / "Nested Prefabs"
         scene = fixture / "market.scene.json"
-        names = ()
+        names = ("Market inspector",) if args.asset_move else ()
     elif args.visual_script_write or args.visual_script_review or agent_scenario:
         sample = ROOT / "examples" / "content" / "button-counter"
         fixture = out / "Button Counter"
@@ -3517,13 +3608,15 @@ def main():
         imports = seed_imported_attachment(fixture)
     if args.agent_material:
         materials = seed_agent_materials(fixture)
-    if args.agent_prefab_asset:
+    if args.asset_move or args.agent_prefab_asset:
         prefab_asset = seed_agent_prefab_asset(fixture)
+    if args.asset_move:
+        (fixture / "Assets" / "Lights").mkdir(exist_ok=True)
     if args.agent_prefab:
         prefab = seed_agent_prefab(fixture)
     if args.agent_lua_review:
         repair, repaired = seed_lua_repair(fixture)
-    if args.scene_open or attachment_scenario or args.agent_prefab or args.agent_lua_review or starter is not None:
+    if args.asset_move or args.scene_open or attachment_scenario or args.agent_prefab or args.agent_lua_review or starter is not None:
         seeded = {path: path.read_bytes() for path in fixture.rglob("*") if path.is_file()}
     with ExitStack() as stack:
         env = windows_profile(stack) if os.name == "nt" else {}
@@ -3545,7 +3638,9 @@ def main():
         clients = [launch_client(stack, args.adapter.resolve(strict=True), editor, env, name)
                    for name in names]
         try:
-            if args.visual_script_write:
+            if args.asset_move:
+                exercise_asset_move(editor, clients[0])
+            elif args.visual_script_write:
                 exercise_visual_script_write(editor, clients[0])
             elif args.visual_script_review:
                 exercise_visual_script_review(editor, clients[0])
@@ -3584,12 +3679,12 @@ def main():
             editor.dump_labels("failure")
             editor.shot("failure")
             raise
-    if args.scene_open or attachment_scenario or args.agent_prefab or args.agent_lua_review or starter is not None:
+    if args.asset_move or args.scene_open or attachment_scenario or args.agent_prefab or args.agent_lua_review or starter is not None:
         if args.agent_lua_review:
             seeded[fixture / agent_fixture.FAULT_SOURCE] = repaired
         for path, content in seeded.items():
             assert path.read_bytes() == content, path
-        if starter is not None or asset_attachment or args.agent_prefab or args.scene_open:
+        if args.asset_move or starter is not None or asset_attachment or args.agent_prefab or args.scene_open:
             added = set()
             for path in fixture.rglob("*"):
                 if (path.is_file() and path not in seeded and not path.name.endswith(".rot-lock")

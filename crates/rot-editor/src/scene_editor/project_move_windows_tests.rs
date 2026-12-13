@@ -183,3 +183,27 @@ fn move_to_folder_respects_windows_case_in_model_references() {
         "model.gltf",
     );
 }
+
+#[test]
+fn move_to_folder_reserves_windows_names_with_contextual_case_mappings() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let source = "Assets/xσ1.png";
+    let reserved = "Assets/Archive/xΣ1.png";
+    source_pair(root, source, "incoming", &png());
+    source_pair(root, reserved, "reserved", &png());
+    let (worker, before) = start(root);
+    assert_eq!(
+        before.store.asset_info("reserved").unwrap().status,
+        AssetStatus::Ready
+    );
+    drop(worker);
+    fs::remove_file(root.join(reserved)).unwrap();
+    fs::remove_file(root.join(reserved).with_added_extension("rotmeta")).unwrap();
+    let (worker, held) = start(root);
+    assert_eq!(
+        held.store.asset_info("reserved").unwrap().status,
+        AssetStatus::Missing
+    );
+    refused(root, &worker, &held, "incoming", source, "still belongs");
+}

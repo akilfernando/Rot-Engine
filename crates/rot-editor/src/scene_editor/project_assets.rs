@@ -2260,9 +2260,10 @@ mod move_linux;
 /// identity or merge an unrelated import into the destination.
 #[cfg(any(target_os = "linux", windows))]
 fn check_move_destination(store: &AssetStore, destination: &str) -> Result<(), String> {
-    let same = |path: &str| {
-        path == destination || (cfg!(windows) && path.to_lowercase() == destination.to_lowercase())
-    };
+    #[cfg(windows)]
+    let same = |path: &str| rot_support::platform::windows_names_equal(path, destination);
+    #[cfg(not(windows))]
+    let same = |path: &str| path == destination;
     if store.infos().any(|info| same(&info.source))
         || store.models().any(|model| same(&model.source))
     {

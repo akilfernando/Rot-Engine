@@ -819,14 +819,7 @@ fn move_to_folder_reserves_recovery_ids_through_two_imports() {
             }
             true
         };
-        let result = move_linux::move_to_folder(
-            &before.store,
-            &fs::File::open(root).unwrap(),
-            "flat",
-            Path::new(source),
-            Path::new(ARCHIVE),
-            active,
-        );
+        let result = try_move(root, &before, "flat", source, active);
         assert!(result.is_err());
         let backup = staged_move_settings(root).unwrap();
         for _ in 0..2 {
