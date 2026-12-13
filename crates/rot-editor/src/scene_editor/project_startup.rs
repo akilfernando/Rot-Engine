@@ -754,6 +754,13 @@ pub(super) struct PreparedSibling {
     staged: tempfile::NamedTempFile,
 }
 
+pub(super) struct PublishedSibling {
+    pub(super) path: PathBuf,
+    pub(super) session: Box<ComponentSession>,
+    #[cfg(windows)]
+    pub(super) guard: windows_scene::PublishedSceneGuard,
+}
+
 #[cfg(unix)]
 struct StagedScene {
     directory: File,
@@ -811,14 +818,19 @@ impl PreparedSibling {
     }
 
     #[cfg(windows)]
-    pub(super) fn publish(self) -> Result<(PathBuf, ComponentSession), String> {
-        self.staged
+    pub(super) fn publish(self) -> Result<PublishedSibling, String> {
+        let guard = self
+            .staged
             .publish(&self.project, &self.path, &self.stamp)?;
-        Ok((self.path, self.session))
+        Ok(PublishedSibling {
+            path: self.path,
+            session: Box::new(self.session),
+            guard,
+        })
     }
 
     #[cfg(not(windows))]
-    pub(super) fn publish(self) -> Result<(PathBuf, ComponentSession), String> {
+    pub(super) fn publish(self) -> Result<PublishedSibling, String> {
         self.project.verify()?;
         #[cfg(unix)]
         {
@@ -883,7 +895,10 @@ impl PreparedSibling {
         self.project
             .verify()
             .map_err(|error| format!("The scene was written to the original folder. {error}"))?;
-        Ok((self.path, self.session))
+        Ok(PublishedSibling {
+            path: self.path,
+            session: Box::new(self.session),
+        })
     }
 }
 
@@ -2525,11 +2540,18 @@ fn portable_project_scene_paths_reject_replaced_identities() {
         &rot_scene::Session::new(rot_scene::Scene::empty("canopy")).unwrap(),
     )
     .unwrap();
-    let (published, session) = project
+    let PublishedSibling {
+        path: published,
+        session,
+        #[cfg(windows)]
+        guard,
+    } = project
         .prepare_scene(filename, &scene)
         .unwrap()
         .publish()
         .unwrap();
+    #[cfg(windows)]
+    drop(guard);
     assert!(project.direct_sibling(&original_path));
     assert!(project.direct_sibling(&published));
     assert!(!project.direct_sibling(&root.join("nested").join(filename)));

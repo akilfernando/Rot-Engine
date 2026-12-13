@@ -109,20 +109,38 @@ fn crash(mut host: Host) {
     drop(host);
 }
 
-fn restore(host: &mut Host, ctx: &egui::Context, id: &str) {
+fn restore(host: &mut Host, ctx: &egui::Context, id: &str, sibling: &Path) {
+    // Keep the current window's worker active so its retirement requires an
+    // acknowledgement after the recovered scene has been published.
+    let checkpoint = workspace(host).recovery_capture(ctx).unwrap();
+    host.editor.recovery.dispatch(checkpoint).unwrap();
+    host.editor.recovery.wait_idle();
     host.editor
         .recover_component_checkpoint(id.into(), false, ctx)
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
-    while host.editor.component_recovery_worker.is_some()
-        || host.editor.recovery_transition.is_some()
-    {
+    while host.editor.component_recovery_worker.is_some() {
         host.editor.finish_recovered_component();
+        assert!(Instant::now() < deadline, "restore did not publish");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(host.editor.recovery_transition.is_some());
+    assert!(sibling.is_file());
+    #[cfg(windows)]
+    {
+        let root = sibling.parent().unwrap();
+        assert!(fs::OpenOptions::new().write(true).open(sibling).is_err());
+        assert!(fs::rename(sibling, root.join("Moved scene")).is_err());
+        assert!(fs::rename(root, root.with_file_name("Moved Project")).is_err());
+    }
+    while host.editor.recovery_transition.is_some() {
         host.input.observe(&egui::RawInput::default(), ctx);
         host.logic_tick(ctx);
         assert!(Instant::now() < deadline, "restore did not finish");
         std::thread::sleep(Duration::from_millis(1));
     }
+    // The adopted clean document may request retirement on the same worker.
+    host.editor.recovery.wait_idle();
     assert!(
         host.editor.recovery.warning.is_empty(),
         "{}",
@@ -190,7 +208,7 @@ fn committed_edit_recovers_as_a_sibling_and_the_slot_waits_for_accept() {
     assert!(fixture.store.scan().unwrap()[0].published.is_none());
 
     let mut second = fixture.window(&fixture.scene);
-    restore(&mut second, &ctx, &slot);
+    restore(&mut second, &ctx, &slot, &sibling);
     {
         let component = workspace(&mut second);
         assert_eq!(component.path, sibling);

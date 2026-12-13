@@ -128,7 +128,6 @@ jobs:
           cargo test -p rot-editor --locked completed_component_checkpoint_roundtrips_more_than_the_legacy_limit
           cargo test -p rot-editor --locked canopy_project_switch_cancel_preserves_workspace_and_saved_transform
           cargo test -p rot-editor --locked canopy_saved_flag_check_matches_current_content
-          cargo test -p rot-editor --locked save_as_keeps_current_edits_in_a_clean_independent_sibling
           cargo test -p rot-editor --locked creates_reopenable_project_without_reusing_existing_folder
 
       - name: Check profiler memory and Lua results on Windows
@@ -168,9 +167,11 @@ jobs:
         shell: bash
         run: |
           cargo test --locked -p rot-editor new_scene_staging
+          cargo test --locked -p rot-editor new_scene_handoff
           cargo test --locked -p rot-editor new_scene_name_preview
           cargo test --locked -p rot-editor new_scene_save_conflict
-          cargo test --locked -p rot-editor save_as_keeps_current_edits
+          cargo test --locked -p rot-editor requested_new_scene
+          cargo test --locked -p rot-editor save_as_keeps_current_edits_in_a_clean_independent_sibling
           cargo test --locked -p rot-editor save_as_refusal
           cargo test --locked -p rot-editor committed_edit_recovers_as_a_sibling
 
@@ -215,7 +216,6 @@ jobs:
           cargo test -p rot-editor --locked handoff::tests
           cargo test -p rot-editor --locked local_script_review_publication
           cargo test -p rot-editor --locked requested_scene_picker
-          cargo test -p rot-editor --locked requested_new_scene
           cargo test -p rot-editor --locked windows_editor_owned_panel
           cargo test -p rot-editor --locked agent_panel::process -- --nocapture
           cargo test -p rot-editor --locked windows_provider_directory

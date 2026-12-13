@@ -11,6 +11,10 @@ pub(super) struct StagedScene {
     cleanup_armed: bool,
 }
 
+pub(in crate::scene_editor) struct PublishedSceneGuard {
+    _staged: StagedScene,
+}
+
 impl StagedScene {
     pub(super) fn create(project: &ProjectDirectory, filename: &str) -> Result<Self, String> {
         let directory = PublicationDirectory::open(&project.root).map_err(error)?;
@@ -36,12 +40,12 @@ impl StagedScene {
         project: &ProjectDirectory,
         path: &Path,
         expected: &Stamp,
-    ) -> Result<(), String> {
+    ) -> Result<PublishedSceneGuard, String> {
         if let Err(failure) = self.rename_and_verify(project, path, expected) {
             return Err(self.fail(failure));
         }
         self.cleanup_armed = false;
-        Ok(())
+        Ok(PublishedSceneGuard { _staged: self })
     }
 
     fn rename_and_verify(

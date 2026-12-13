@@ -1,5 +1,5 @@
 //! Create a saved v23 sibling while the active document owns its drafts.
-use super::super::project_startup::PreparedSibling;
+use super::super::project_startup::{PreparedSibling, PublishedSibling};
 use super::{ComponentWorkspace, OpenedScene};
 use crate::{editor_theme, strings::Text, ui_kit as kit};
 use eframe::egui;
@@ -253,8 +253,8 @@ impl ComponentWorkspace {
         let project = self.startup_project.as_ref().map_err(Clone::clone)?;
         let mut scene = self.session.scene().clone();
         scene.id = new_scene_id();
-        let (path, session) = project.prepare_scene(filename, &scene)?.publish()?;
-        Ok(self.open_published_sibling(path, session))
+        let sibling = project.prepare_scene(filename, &scene)?.publish()?;
+        Ok(self.open_published_sibling(sibling))
     }
 
     fn create_sibling(&mut self, filename: &str, save: bool) -> Result<OpenedScene, String> {
@@ -285,27 +285,23 @@ impl ComponentWorkspace {
                 return Err(prepared.discard_with_error(failure));
             }
         }
-        let (path, session) = match prepared.publish() {
+        let sibling = match prepared.publish() {
             Ok(result) => result,
             Err(error) if save => {
-                self.refresh();
+                // Saving only updated the persisted baseline. Keep the active drafts.
                 return Err(format!("The current scene was saved. {error}"));
             }
             Err(error) => return Err(error),
         };
-        Ok(self.open_published_sibling(path, session))
+        Ok(self.open_published_sibling(sibling))
     }
 
-    fn open_published_sibling(
-        &mut self,
-        path: std::path::PathBuf,
-        session: rot_scene::component_scene::ComponentSession,
-    ) -> OpenedScene {
+    fn open_published_sibling(&mut self, sibling: PublishedSibling) -> OpenedScene {
         #[cfg(any(unix, windows))]
         {
             self.revoke_ai_connection = true;
         }
-        OpenedScene::Components(path, Box::new(session))
+        OpenedScene::Published(sibling)
     }
 
     fn save_before_new_scene(&mut self) -> Result<(), String> {
@@ -458,7 +454,7 @@ mod tests {
         )
         .is_none());
         assert_eq!(editor.new_scene.as_ref().unwrap().name, name);
-        let Some(OpenedScene::Components(path, session)) = requested_frame(
+        let Some(OpenedScene::Published(PublishedSibling { path, session, .. })) = requested_frame(
             &ctx,
             &mut editor,
             vec![key_event(egui::Key::Enter, true, egui::Modifiers::NONE)],
@@ -631,7 +627,10 @@ mod tests {
             "Title Card – 夜.scene.json"
         );
         frame(&mut editor, vec![key(egui::Key::Enter)]);
-        let Some(OpenedScene::Components(path, mut session)) = opened else {
+        let Some(OpenedScene::Published(PublishedSibling {
+            path, mut session, ..
+        })) = opened
+        else {
             panic!("Enter creates a component sibling");
         };
         assert_eq!(
@@ -719,8 +718,11 @@ mod tests {
             ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
         assert_eq!(editor.input_action_map, expected);
         let file = fs::read(&path).unwrap();
-        let Ok(OpenedScene::Components(created, session)) =
-            editor.create_sibling("Room 2.scene.json", false)
+        let Ok(OpenedScene::Published(PublishedSibling {
+            path: created,
+            session,
+            ..
+        })) = editor.create_sibling("Room 2.scene.json", false)
         else {
             panic!("New Scene creates a sibling");
         };
@@ -771,30 +773,56 @@ mod tests {
         assert!(editor.session.is_dirty());
         assert!(matches!(
             editor.create_sibling("Discard Target.scene.json", false),
-            Ok(OpenedScene::Components(_, _))
+            Ok(OpenedScene::Published(_))
         ));
         assert_eq!(fs::read(&old_path).unwrap(), b"external current scene edit");
 
         fs::write(&old_path, original).unwrap();
         assert!(matches!(
             editor.create_sibling("Save Target.scene.json", true),
-            Ok(OpenedScene::Components(_, _))
+            Ok(OpenedScene::Published(_))
         ));
         let saved = ComponentSession::open(old_path).unwrap();
         assert_eq!(saved.scene().objects[0].name, "Changed name");
     }
 
     #[test]
-    fn new_scene_save_conflict_after_saving_current_keeps_selection_and_undo() {
+    fn new_scene_save_conflict_after_saving_current_keeps_drafts_selection_and_undo() {
+        use rot_scene::{camera_output::CameraOutput, component_scene::Component};
+
         let folder = tempfile::tempdir().unwrap();
         let mut editor = workspace(folder.path());
-        editor.command(Action::CreateCube);
+        editor.command(Action::Create2dCamera);
         let id = editor.session.scene().objects[0].id.clone();
         editor.select(Some(id.clone()));
         editor.draft.as_mut().unwrap().name = "Changed name".into();
         assert!(editor.apply());
         let before = editor.session.scene().clone();
         let revision = editor.session.revision();
+        let draft = editor.draft.as_mut().unwrap();
+        let Component::Camera { output, .. } = &mut draft.components[0].kind else {
+            panic!("expected a camera");
+        };
+        *output = Some(CameraOutput::Viewport {
+            rect: [0.0, 0.0, 0.0, 1.0],
+            primary: true,
+            order: 0,
+        });
+        egui::Context::default()
+            .run_ui(egui::RawInput::default(), |ui| {
+                editor.commit_inspector(ui, None);
+            })
+            .textures_delta
+            .clear();
+        let warning = editor.inspector_error.clone().unwrap();
+        assert!(warning.contains("viewport must be"));
+        assert_eq!(editor.rejected_camera_output_revision, Some(revision));
+        let rejected = editor.draft.as_ref().unwrap().components.clone();
+        editor.draft.as_mut().unwrap().name = "Unapplied inspector text".into();
+        editor.begin_hierarchy_rename(0, false);
+        let rename = editor.hierarchy_rename.as_mut().unwrap();
+        rename.name = "Unapplied hierarchy text".into();
+        rename.error = Some("Choose a different object name".into());
         let filename = "Occupied.scene.json";
         let prepared = editor
             .startup_project
@@ -823,8 +851,21 @@ mod tests {
         assert_eq!(editor.session.revision(), revision);
         assert!(editor.selection.contains(&id));
         assert!(!editor.session.is_dirty());
+        assert_eq!(
+            editor.draft.as_ref().unwrap().name,
+            "Unapplied inspector text"
+        );
+        assert_eq!(editor.draft.as_ref().unwrap().components, rejected);
+        assert_eq!(editor.inspector_error.as_ref(), Some(&warning));
+        assert_eq!(editor.rejected_camera_output_revision, Some(revision));
+        let rename = editor.hierarchy_rename.as_ref().unwrap();
+        assert_eq!(rename.name, "Unapplied hierarchy text");
+        assert_eq!(
+            rename.error.as_deref(),
+            Some("Choose a different object name")
+        );
         editor.session.undo(revision).unwrap();
-        assert_eq!(editor.session.scene().objects[0].name, "Cube");
+        assert_eq!(editor.session.scene().objects[0].name, "2D Camera");
     }
 
     #[test]
@@ -841,7 +882,12 @@ mod tests {
         let mut expected = editor.session.scene().clone();
         let revision = editor.session.revision();
         let filename = "Scene Copy – 夜.scene.json";
-        let Ok(OpenedScene::Components(path, mut saved)) = editor.save_variant(filename) else {
+        let Ok(OpenedScene::Published(PublishedSibling {
+            path,
+            session: mut saved,
+            ..
+        })) = editor.save_variant(filename)
+        else {
             panic!("Save As should open the saved sibling");
         };
         assert_eq!(path, folder.path().canonicalize().unwrap().join(filename));
@@ -994,11 +1040,12 @@ mod tests {
             expected.matches(&target),
             "the complete staged stamp must match"
         );
-        let (_, session) = published.unwrap();
+        let published = published.unwrap();
         assert_eq!(
             ComponentSession::open(&target).unwrap().scene(),
-            session.scene()
+            published.session.scene()
         );
+        drop(published);
         let renamed = root.join("Moved scene");
         fs::rename(target, &renamed).unwrap();
         assert_eq!(fs::read(&renamed).unwrap(), original);
@@ -1068,5 +1115,69 @@ mod tests {
         assert_eq!(fs::read(winner).unwrap(), b"case variant");
         assert_eq!(fs::read(&editor.path).unwrap(), original);
         fs::rename(root, moved_project).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn new_scene_handoff_holds_windows_publications_until_adoption_or_abandonment() {
+        use crate::{recovery::Store, recovery_ui::RecoveryUi, scene_editor::SceneEditor};
+
+        for (save_as, adopt) in [(false, true), (true, true), (true, false)] {
+            let folder = tempfile::tempdir().unwrap();
+            let parent = folder.path().join("Parent");
+            let root = parent.join("Project");
+            fs::create_dir_all(&root).unwrap();
+            let current = workspace(&root);
+            let original = fs::read(&current.path).unwrap();
+            let mut editor = SceneEditor::with_component_for_test(current.path, current.session);
+            editor.recovery = RecoveryUi::at(Store::open(folder.path().join("recovery")).unwrap());
+            let current = editor.component.as_mut().unwrap();
+            let checkpoint = current.recovery_capture(&egui::Context::default()).unwrap();
+            editor.recovery.dispatch(checkpoint).unwrap();
+            editor.recovery.wait_idle();
+
+            let filename = "Second Room – 夜.scene.json";
+            let document = if save_as {
+                current.save_variant(filename)
+            } else {
+                current.create_sibling(filename, false)
+            }
+            .ok()
+            .unwrap();
+            let target = root.join(filename);
+            let published = fs::read(&target).unwrap();
+            editor.open_document(document);
+            assert!(
+                editor.recovery_transition.is_some(),
+                "the handoff must await its worker acknowledgement"
+            );
+            assert!(fs::OpenOptions::new().write(true).open(&target).is_err());
+            assert!(fs::rename(&target, root.join("Stolen scene")).is_err());
+            assert!(fs::rename(&root, parent.join("Moved Project")).is_err());
+            assert!(fs::rename(&parent, folder.path().join("Moved Parent")).is_err());
+
+            let adopted = if adopt {
+                editor.recovery.wait_idle();
+                editor.process_recovery_ack();
+                assert!(editor.recovery_transition.is_none());
+                let current = editor.component.as_ref().unwrap();
+                assert_eq!(current.path, target.canonicalize().unwrap());
+                assert_eq!(
+                    ComponentSession::open(&target).unwrap().scene(),
+                    current.session.scene()
+                );
+                Some(editor)
+            } else {
+                drop(editor);
+                None
+            };
+            assert_eq!(fs::read(root.join("scene.json")).unwrap(), original);
+            let moved = root.join("Movable scene");
+            fs::OpenOptions::new().write(true).open(&target).unwrap();
+            fs::rename(target, &moved).unwrap();
+            assert_eq!(fs::read(moved).unwrap(), published);
+            fs::rename(parent, folder.path().join("Moved Parent")).unwrap();
+            drop(adopted);
+        }
     }
 }
