@@ -76,7 +76,9 @@ pub(super) struct Nesting<'a> {
     files: HashMap<&'a str, (&'a str, Option<Value>)>,
     /// Prefab asset ID to the object IDs, in that prefab's own document,
     /// of the searched prefab's instance roots inside it.
-    roots: HashMap<String, Arc<[String]>>,
+    // The same intermediate prefab can be reached with different depth
+    // remaining. A shallow result must not validate a deeper chain.
+    roots: HashMap<(String, usize), Arc<[String]>>,
     remaining: usize,
     incomplete: bool,
     cancelled: &'a dyn Fn() -> bool,
@@ -120,14 +122,15 @@ impl<'a> Nesting<'a> {
     /// Work includes each link, each mapped root and the intermediate
     /// roots held by the cache. Reusing a cached list doesn't clone it.
     fn roots_in(&mut self, asset: &str, stack: &mut Vec<String>) -> Arc<[String]> {
-        if let Some(roots) = self.roots.get(asset) {
-            return Arc::clone(roots);
-        }
         if stack.iter().any(|seen| seen == asset)
-            || stack.len() > rot_scene::component_scene::MAX_PREFAB_NESTING
+            || stack.len() >= rot_scene::component_scene::MAX_PREFAB_NESTING
         {
             self.incomplete = true;
             return Arc::default();
+        }
+        let key = (asset.to_owned(), stack.len());
+        if let Some(roots) = self.roots.get(&key) {
+            return Arc::clone(roots);
         }
         let Some(value) = self
             .files
@@ -167,7 +170,7 @@ impl<'a> Nesting<'a> {
             entry.1 = Some(value);
         }
         let found = Arc::from(found);
-        self.roots.insert(asset.to_owned(), Arc::clone(&found));
+        self.roots.insert(key, Arc::clone(&found));
         found
     }
 
@@ -272,6 +275,37 @@ mod tests {
     }
 
     #[test]
+    fn project_uses_limits_nested_links_even_after_a_shallower_search() {
+        let limit = rot_scene::component_scene::MAX_PREFAB_NESTING;
+        let mut files = Instances::default();
+        for index in 0..=limit {
+            let child = if index == 0 {
+                "target".to_owned()
+            } else {
+                format!("p{}", index - 1)
+            };
+            files.prefabs.push(prefab(
+                &format!("p{index}"),
+                json!({"prefabs":{"x":link(&child,json!({"x":{"object":"x"}}))}}),
+            ));
+        }
+        for warm in [true, false] {
+            let mut nesting = Nesting::new(&files, "target", &|| false);
+            let mut chain = Vec::new();
+            let at_limit = format!("p{}", limit - 1);
+            if warm {
+                assert_eq!(&*nesting.roots_in(&at_limit, &mut chain), ["x"]);
+                assert!(!nesting.incomplete);
+            }
+            assert!(nesting
+                .roots_in(&format!("p{limit}"), &mut chain)
+                .is_empty());
+            assert!(nesting.incomplete);
+            assert_eq!(&*nesting.roots_in(&at_limit, &mut chain), ["x"]);
+        }
+    }
+
+    #[test]
     fn project_uses_bounds_intermediate_expansion_and_observes_cancellation() {
         let links = (0..12)
             .map(|index| (format!("i{index}"), link("target", json!({}))))
@@ -289,7 +323,7 @@ mod tests {
             .is_empty());
         assert!(partial);
         assert_eq!(limited.remaining, 0);
-        assert!(limited.roots["nested"].len() <= 3);
+        assert!(limited.roots[&("nested".to_owned(), 0)].len() <= 3);
         let mut stopped = Nesting::new(&instances, "target", &|| true);
         let mut partial = false;
         assert!(stopped

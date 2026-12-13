@@ -406,6 +406,9 @@ mod tests {
             "{large:?}"
         );
         assert_eq!(large.files_read, 0);
+        write(root, settings, r#"{"startup_scene":"wall"}"#);
+        let broken = find(root, &query, &|| false);
+        assert!(broken.uses.is_empty() && !broken.unreadable.is_empty());
     }
 
     #[test]

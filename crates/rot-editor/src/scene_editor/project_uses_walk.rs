@@ -193,6 +193,17 @@ impl Candidate {
 
 type ReadNames<'a> = dyn FnMut(&Candidate) -> Vec<String> + 'a;
 
+/// A settings file created after the root listing could add a scene
+/// which the listing deliberately ignored.
+pub(super) fn verify_no_settings(project: &ProjectDirectory) -> Result<(), String> {
+    let directory = Directory::open(project)?;
+    match directory.open_file(super::search::SETTINGS) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => project.verify(),
+        Err(error) => Err(message(error)),
+        Ok(_) => Err("Project settings appeared during the search. Search again.".into()),
+    }
+}
+
 struct Scan<'a> {
     read_names: &'a mut ReadNames<'a>,
     listing: Listing,

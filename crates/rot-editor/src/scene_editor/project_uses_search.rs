@@ -128,6 +128,11 @@ impl Reader<'_> {
         file: &walk::Candidate,
         report: &mut ProjectUses,
     ) -> Option<(File, Vec<u8>)> {
+        // Prefab sidecars also consume a file and their full byte count.
+        if report.files_read >= super::MAX_FILES {
+            report.truncated = true;
+            return None;
+        }
         let Some(remaining) = self.remaining.checked_sub(file.size()) else {
             report.truncated = true;
             return None;
@@ -172,10 +177,12 @@ pub(in crate::scene_editor) fn find_in(
             result.gap(SETTINGS, "The project settings file is too large.");
         } else if let Some((_, bytes)) = reader.read(file, &mut result) {
             match ProjectDirectory::search_scene_names(&bytes) {
-                Ok(declared) => names = declared,
+                Ok(declared) => {
+                    names = declared;
+                    settings = Some(bytes);
+                }
                 Err(reason) => result.gap(SETTINGS, reason),
             }
-            settings = Some(bytes);
         }
         names.clone()
     });
@@ -327,6 +334,11 @@ pub(in crate::scene_editor) fn find_in(
     if let Err(reason) = project.verify() {
         return ProjectUses::failure(reason);
     }
+    if settings_file.is_none() {
+        if let Err(reason) = walk::verify_no_settings(project) {
+            result.gap(SETTINGS, reason);
+        }
+    }
     if let Some((candidate, bytes)) = settings_file.zip(settings) {
         match candidate.verify_current(project, cancelled) {
             Ok(()) => {
@@ -345,4 +357,44 @@ pub(in crate::scene_editor) fn find_in(
         .unreadable
         .sort_by(|(a, _), (b, _)| (a.contains('/'), a).cmp(&(b.contains('/'), b)));
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn project_uses_detects_settings_created_after_the_listing() {
+        let folder = tempfile::tempdir().unwrap();
+        let project = ProjectDirectory::capture(folder.path()).unwrap();
+        walk::verify_no_settings(&project).unwrap();
+        std::fs::write(folder.path().join(SETTINGS), b"{}").unwrap();
+        assert!(walk::verify_no_settings(&project).is_err());
+    }
+
+    #[test]
+    fn project_uses_counts_sidecars_in_the_same_file_budget() {
+        let folder = tempfile::tempdir().unwrap();
+        let project = ProjectDirectory::capture(folder.path()).unwrap();
+        std::fs::create_dir(folder.path().join("Assets")).unwrap();
+        std::fs::write(folder.path().join("Assets/test.prefab"), b"{}").unwrap();
+        std::fs::write(folder.path().join("Assets/test.prefab.rotmeta"), b"{}").unwrap();
+        let source = walk::list_project(&project, &kind, &|| false, &mut |_| Vec::new())
+            .files
+            .pop()
+            .unwrap();
+        let sidecar = source.prefab_sidecar(&project, &|| false).unwrap();
+        let mut result = ProjectUses {
+            files_read: super::super::MAX_FILES - 1,
+            ..Default::default()
+        };
+        let mut reader = Reader {
+            project: &project,
+            cancelled: &|| false,
+            remaining: READ_BUDGET,
+        };
+        assert!(reader.read(&source, &mut result).is_some());
+        assert!(reader.read(&sidecar, &mut result).is_none());
+        assert!(result.truncated);
+        assert_eq!(result.files_read, super::super::MAX_FILES);
+    }
 }
