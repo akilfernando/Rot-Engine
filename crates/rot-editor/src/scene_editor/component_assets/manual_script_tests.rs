@@ -378,8 +378,23 @@ fn manual_script_starter_does_not_retarget_a_changed_catalog_or_project() {
     );
     let retired = tempfile::tempdir().unwrap();
     let moved = retired.path().join("original");
+    // A live Windows directory watch can prevent the fixture from moving the
+    // project. Stop it only across the swap, keeping the typed dialog and catalog.
+    #[cfg(windows)]
+    drop(editor.asset_watcher.take().unwrap());
     fs::rename(project.path(), &moved).unwrap();
     fs::create_dir_all(project.path().join(FOLDER)).unwrap();
+    #[cfg(windows)]
+    {
+        let watcher = crate::scene_editor::project_assets::ProjectAssets::start(
+            project.path().to_path_buf(),
+            &ctx,
+        )
+        .unwrap();
+        editor.asset_watcher = Some(watcher);
+    }
+    assert!(editor.asset_watcher.is_some());
+    assert_eq!(typed_name(&editor), "Retargeted");
     frame(&mut editor, &ctx, vec![key(egui::Key::Enter)]);
     assert!(!editor.asset_browser.file_dialog_open());
     assert!(!editor.asset_publish_pending());
