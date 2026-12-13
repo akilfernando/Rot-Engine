@@ -51,6 +51,12 @@ Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The
 
 ## Next
 
+### Windows builds
+
+| Package | Outcome | Lane | Status |
+| --- | --- | --- | --- |
+| [P5A-WIN-STARTER](briefs/P5A-WIN-STARTER.md) | Create Lua and Visual Script files by hand on Windows | Windows | open |
+
 ### First desktop release
 
 The user asked to prepare Rot for public launch. Test the editor and the moved game separately. Keep hardware and creator acceptance open until tried.
