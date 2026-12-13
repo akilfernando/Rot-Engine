@@ -61,6 +61,7 @@ fn frame(
             ..Default::default()
         },
         |ui| {
+            editor.start_queued_script_dialog(false);
             editor.menu_bar(ui, false, false);
             editor.asset_context_frame(ctx, false);
             editor.assets_panel(ui, false);
@@ -468,4 +469,70 @@ fn manual_script_starter_reserves_the_operation_and_preserves_approved_caller_vi
         Some(Text::ComponentScript)
     );
     assert_eq!(editor.session.history_position(), history);
+}
+
+#[test]
+fn manual_script_starter_full_workspace_takes_first_text_after_the_top_menu_closes() {
+    let (_project, mut editor, ctx) = open_project();
+    editor.command(Action::CreateCube);
+    let frame = |editor: &mut ComponentWorkspace, events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                events,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 800.0),
+                )),
+                focused: true,
+                ..Default::default()
+            },
+            |ui| {
+                editor.show_workspace(ui, true);
+            },
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let press = |editor: &mut ComponentWorkspace, pos| {
+        for pressed in [true, false] {
+            frame(
+                editor,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+    };
+    let output = frame(&mut editor, vec![]);
+    let assets = text_position(&output, Text::ComponentAssetsMenu.plain());
+    frame(&mut editor, vec![egui::Event::PointerMoved(assets)]);
+    press(&mut editor, assets);
+    let output = frame(&mut editor, vec![]);
+    let create = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.job.text == Text::ComponentCreate.plain() => {
+                Some(text.pos + text.galley.rect.center().to_vec2())
+            }
+            _ => None,
+        })
+        .max_by(|a, b| a.x.total_cmp(&b.x))
+        .expect("Assets menu shows Create");
+    frame(&mut editor, vec![egui::Event::PointerMoved(create)]);
+    let output = frame(&mut editor, vec![]);
+    let visual_script = text_position(&output, Text::AssetNewVisualScript.plain());
+    frame(&mut editor, vec![egui::Event::PointerMoved(visual_script)]);
+    press(&mut editor, visual_script);
+    assert!(!egui::Popup::is_any_open(&ctx));
+    frame(&mut editor, vec![egui::Event::Text("S".into())]);
+    assert_eq!(typed_name(&editor), "S");
+    frame(&mut editor, vec![egui::Event::Text("pinner".into())]);
+    assert_eq!(typed_name(&editor), "Spinner");
 }

@@ -2221,18 +2221,25 @@ impl ComponentWorkspace {
     }
 
     #[cfg(any(target_os = "linux", windows))]
-    pub(super) fn asset_context_frame(&mut self, ctx: &egui::Context, blocked: bool) {
+    pub(super) fn start_queued_script_dialog(&mut self, blocked: bool) {
         if blocked {
-            self.asset_browser.cancel_file_operations();
             return;
         }
-        // A folder menu queues the choice after this frame hook has already run.
-        // Arm its dialog before drawing so the first keystroke can reach it.
+        // Run before either menu. The release that closed the popup has
+        // already been handled when the name field first claims focus.
         if let Some((catalog, target)) = self.asset_browser.script_choice.take() {
             match self.validate_manual_script_target(&catalog, &target) {
                 Ok(()) => self.asset_browser.start_script_dialog(catalog, target),
                 Err(error) => self.asset_import_error = Some(error),
             }
+        }
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn asset_context_frame(&mut self, ctx: &egui::Context, blocked: bool) {
+        if blocked {
+            self.asset_browser.cancel_file_operations();
+            return;
         }
         if let Some((catalog, action)) = self.asset_browser.show_file_dialog(ctx) {
             match action {

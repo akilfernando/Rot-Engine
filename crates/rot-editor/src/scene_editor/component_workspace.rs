@@ -5797,6 +5797,8 @@ impl ComponentWorkspace {
             self.command_from_ui(&ctx, action);
         }
         self.editor_script_shortcuts(&ctx, shortcuts_blocked);
+        #[cfg(any(target_os = "linux", windows))]
+        self.start_queued_script_dialog(blocked || transform_active);
         self.menu_bar(ui, blocked, transform_active);
         self.main_toolbar(ui, blocked, transform_active, ai);
         #[cfg(target_os = "linux")]
