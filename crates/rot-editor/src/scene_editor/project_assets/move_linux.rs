@@ -152,65 +152,97 @@ pub(super) fn move_asset_pair(
         return Err("The source or its import settings changed. Try moving it again.".into());
     }
     free_pair(target, new, &new_meta)?;
+    // Keep settings hidden until we own the destination source as well.
+    // If another writer claims both names during rollback, the stable ID
+    // must never be attached to that writer's unrelated source.
+    let mut nonce = [0; 16];
+    rot_support::platform::ipc::unpredictable_bytes(&mut nonce).map_err(|e| e.to_string())?;
+    let stage = format!(".rot-move-{:032x}.recovery", u128::from_le_bytes(nonce));
     let no_replace = at::RenameFlags::NOREPLACE;
     let here =
         |folder: &OwnedFd, name: &str| at::statat(folder, name, at::AtFlags::SYMLINK_NOFOLLOW);
-    let same_settings = || {
-        here(target, &new_meta).is_ok_and(|current| {
-            // Rename itself changes ctime. Keep the original inode, size and mtime.
-            meta.st_dev == current.st_dev
-                && meta.st_ino == current.st_ino
-                && meta.st_size == current.st_size
-                && meta.st_mtime == current.st_mtime
-                && meta.st_mtime_nsec == current.st_mtime_nsec
-        })
-    };
+    let same_settings = || here(target, &stage).is_ok_and(|s| after_rename(&meta, &s));
+    let same_destination = || here(target, new).is_ok_and(|s| after_rename(&original, &s));
     at::renameat_with(
         origin,
         old_meta.as_str(),
         target,
-        new_meta.as_str(),
+        stage.as_str(),
         no_replace,
     )
     .map_err(|e| e.to_string())?;
-    let publish = if !active() {
-        Err("Project closed during the asset move.".into())
+
+    let mut original_at_origin = original;
+    let failure = if !active() {
+        "Project closed during the asset move.".to_owned()
     } else if !same_settings()
         || !here(origin, old).is_ok_and(|current| same_source_input(&original, &current))
     {
-        Err("The source or its settings changed during the asset move.".to_owned())
+        "The source or its settings changed during the asset move.".to_owned()
+    } else if let Err(error) = at::renameat_with(origin, old, target, new, no_replace) {
+        error.to_string()
     } else {
-        at::renameat_with(origin, old, target, new, no_replace).map_err(|e| e.to_string())
-    };
-    if let Err(error) = publish {
-        let rollback = if same_settings() {
-            at::renameat_with(
+        let reason = if !active() || !same_settings() || !same_destination() {
+            "The project, source or settings changed during the move.".to_owned()
+        } else {
+            match at::renameat_with(
+                target,
+                stage.as_str(),
                 target,
                 new_meta.as_str(),
+                no_replace,
+            ) {
+                Ok(()) => return Ok(()),
+                Err(error) => format!("Could not publish {new_meta}. {error}"),
+            }
+        };
+        // Never restore an unrecognized source or attach its original
+        // settings to a late occupant of either location.
+        if !same_destination() || at::renameat_with(target, new, origin, old, no_replace).is_err() {
+            return Err(format!("{reason} Could not return {new} to {old}. Check both folders and {stage} in the destination."));
+        }
+        original_at_origin = here(origin, old)
+            .map_err(|error| format!("{reason} Check {old} and {stage}. {error}"))?;
+        if !after_rename(&original, &original_at_origin) {
+            return Err(format!(
+                "{reason} {old} changed. Check {stage} in the destination."
+            ));
+        }
+        reason
+    };
+
+    if here(origin, old).is_ok_and(|current| same_source_input(&original_at_origin, &current)) {
+        if same_settings()
+            && at::renameat_with(
+                target,
+                stage.as_str(),
                 origin,
                 old_meta.as_str(),
                 no_replace,
             )
-            .map_err(|why| why.to_string())
-        } else {
-            Err(format!("The destination file {new_meta} changed."))
-        };
-        if let Err(why) = rollback {
-            // If the destination no longer holds our sidecar, a normal
-            // refresh would generate a new ID for the stranded prefab.
-            // Restore verified bytes only beside the same unchanged source.
-            if let Some((_, _, bytes)) = expected {
-                if !same_settings()
-                    && restore_verified(origin, old, &original, &old_meta, bytes).is_ok()
-                {
-                    return Err(format!("{error} {why} Restored {old_meta} beside the original source. Check {new_meta} before trying again."));
-                }
-            }
-            return Err(format!("{error} Could not restore {old_meta} from {new_meta}. {why} Check both folders before retrying."));
+            .is_ok()
+        {
+            return Err(failure);
         }
-        return Err(error);
+        // Only write beside the unchanged original, and never over a
+        // competitor. A normal refresh assigns IDs to unknown prefabs.
+        if let Some((_, _, bytes)) = expected {
+            if restore_verified(origin, old, &original_at_origin, &old_meta, bytes).is_ok() {
+                return Err(format!("{failure} Restored {old_meta} beside the original source. Check {new_meta} and {stage} before trying again."));
+            }
+        }
     }
-    Ok(())
+    Err(format!("{failure} Could not restore {old_meta}. Check {new_meta} and {stage} in the destination before retrying."))
+}
+
+// Rename changes ctime. The source and settings descriptors stay open so
+// their device/inode pairs cannot be reused while we check the new names.
+fn after_rename(previous: &at::Stat, current: &at::Stat) -> bool {
+    previous.st_dev == current.st_dev
+        && previous.st_ino == current.st_ino
+        && previous.st_size == current.st_size
+        && previous.st_mtime == current.st_mtime
+        && previous.st_mtime_nsec == current.st_mtime_nsec
 }
 
 fn restore_verified(

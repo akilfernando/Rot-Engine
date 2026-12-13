@@ -241,6 +241,12 @@ link or fill a missing one with the wrong image. Repair unreadable files or
 redirected folders, then try again. If an old asset still owns an empty
 destination, restore that asset or choose a different folder.
 
+Avoid editing either file in another program during a move. If another
+program takes both names, Rot may leave the original settings in a hidden
+`.rot-move-….recovery` file. Close the project and back up both folders.
+Match the recovery file to the original source before restoring its
+`.rotmeta` name. Keep any conflicting files until you have checked them.
+
 ## Find where an asset is used
 
 On Linux or Windows, select an imported asset in **Assets** and choose

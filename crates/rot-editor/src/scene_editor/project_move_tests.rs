@@ -512,6 +512,19 @@ fn move_to_folder_checks_a_registered_model_outside_the_assets_tree() {
     );
 }
 
+fn staged_move_settings(root: &Path) -> Option<PathBuf> {
+    fs::read_dir(root.join(ARCHIVE))
+        .unwrap()
+        .flatten()
+        .find(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".rot-move-")
+        })
+        .map(|entry| entry.path())
+}
+
 #[test]
 fn move_to_folder_rolls_back_only_its_own_settings_when_publication_fails() {
     for replace in [false, true] {
@@ -526,10 +539,10 @@ fn move_to_folder_rolls_back_only_its_own_settings_when_publication_fails() {
         let new_meta = root.join("Assets/Archive/new.obj.rotmeta");
         let destination = root.join("Assets/Archive/new.obj");
         let error = move_linux::move_asset_pair(&from, "old.obj", &target, "new.obj", None, || {
-            if new_meta.exists() {
+            if let Some(staged) = staged_move_settings(root) {
                 fs::write(&destination, b"another creator").unwrap();
                 if replace {
-                    fs::rename(&new_meta, root.join("saved.rotmeta")).unwrap();
+                    fs::rename(staged, root.join("saved.rotmeta")).unwrap();
                     fs::write(&new_meta, b"other settings").unwrap();
                 }
             }
@@ -579,8 +592,8 @@ fn move_to_folder_retains_the_prefab_id_after_its_moved_settings_are_replaced() 
             leaf,
             Some((&input, &meta, &old_content)),
             || {
-                if moved.exists() {
-                    fs::rename(&moved, root.join("saved.rotmeta")).unwrap();
+                if let Some(staged) = staged_move_settings(root) {
+                    fs::rename(staged, root.join("saved.rotmeta")).unwrap();
                     fs::write(&moved, b"other writer").unwrap();
                     if occupied_origin {
                         fs::write(&original, b"other change").unwrap();
@@ -605,6 +618,114 @@ fn move_to_folder_retains_the_prefab_id_after_its_moved_settings_are_replaced() 
             assert!(issues.is_empty(), "{issues:?}");
             assert_eq!(prefabs[0].id, "market-lantern");
             assert_eq!(fs::read(&original).unwrap(), old_content);
+        }
+    }
+}
+
+/// During the gap between the two renames, another application claims both
+/// the destination source and our old settings path. Never give its prefab
+/// our ID. The failed operation must leave all three inputs recoverable.
+#[test]
+fn move_to_folder_never_assigns_an_authored_id_to_a_late_competitor() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let samples =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/nested-prefabs/Assets");
+    let lantern = fs::read(samples.join("Lantern.prefab")).unwrap();
+    let stall = fs::read(samples.join("Market Stall.prefab")).unwrap();
+    let source = "Assets/Lantern.prefab";
+    let meta = root.join("Assets/Lantern.prefab.rotmeta");
+    let destination = root.join("Assets/Archive/Lantern.prefab");
+    source_pair(root, source, "lantern", &lantern);
+    let settings = fs::read(&meta).unwrap();
+    let competing = br#"{"id":"competing"}"#;
+    let (worker, before) = start(root);
+    drop(worker);
+    let active = || {
+        if !meta.exists() {
+            fs::write(&destination, &stall).unwrap();
+            fs::write(&meta, competing).unwrap();
+        }
+        true
+    };
+    let result = move_linux::move_to_folder(
+        &before.store,
+        &fs::File::open(root).unwrap(),
+        "lantern",
+        Path::new(source),
+        Path::new(ARCHIVE),
+        active,
+    );
+    let error = result.err().expect("cannot replace the competing prefab");
+    assert_eq!(fs::read(&destination).unwrap(), stall, "{error}");
+    assert_eq!(fs::read(root.join(source)).unwrap(), lantern);
+    assert_eq!(fs::read(&meta).unwrap(), competing);
+    for _ in 0..2 {
+        let store = AssetStore::open(root).unwrap();
+        let (files, _) = store.read_project_prefabs();
+        assert!(
+            !files
+                .iter()
+                .any(|file| file.id == "lantern" && file.source != source),
+            "a competing prefab acquired the original ID after: {error}"
+        );
+        assert_eq!(fs::read(&meta).unwrap(), competing);
+    }
+    let backup = staged_move_settings(root).expect("original settings kept for recovery");
+    assert_eq!(fs::read(&backup).unwrap(), settings);
+    assert!(
+        error.contains(backup.file_name().unwrap().to_str().unwrap()),
+        "{error}"
+    );
+}
+
+#[test]
+fn move_to_folder_restores_the_source_if_final_settings_are_blocked() {
+    for block_origin in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let source = "Assets/Prop.obj";
+        let old = root.join(source);
+        let old_meta = old.with_added_extension("rotmeta");
+        let new = root.join(ARCHIVE).join("Prop.obj");
+        let new_meta = new.with_added_extension("rotmeta");
+        source_pair(root, source, "prop", OBJ);
+        let settings = fs::read(&old_meta).unwrap();
+        let (worker, before) = start(root);
+        drop(worker);
+        let active = || {
+            if new.exists() && !old.exists() {
+                fs::write(&new_meta, b"other settings").unwrap();
+                if block_origin {
+                    fs::write(&old, b"other source").unwrap();
+                }
+            }
+            true
+        };
+        let result = move_linux::move_to_folder(
+            &before.store,
+            &fs::File::open(root).unwrap(),
+            "prop",
+            Path::new(source),
+            Path::new(ARCHIVE),
+            active,
+        );
+        let error = result.err().expect("cannot replace the competing settings");
+        assert_eq!(fs::read(&new_meta).unwrap(), b"other settings");
+        if block_origin {
+            assert_eq!(fs::read(&old).unwrap(), b"other source");
+            assert!(!old_meta.exists());
+            assert_eq!(fs::read(&new).unwrap(), OBJ);
+            let backup = staged_move_settings(root).unwrap();
+            assert_eq!(fs::read(&backup).unwrap(), settings);
+            assert!(
+                error.contains(backup.file_name().unwrap().to_str().unwrap()),
+                "{error}"
+            );
+        } else {
+            assert_eq!(fs::read(&old).unwrap(), OBJ);
+            assert_eq!(fs::read(&old_meta).unwrap(), settings);
+            assert!(!new.exists() && staged_move_settings(root).is_none());
         }
     }
 }
