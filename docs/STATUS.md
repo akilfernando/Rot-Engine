@@ -23,7 +23,7 @@ Phase 5B. [Active packages](BACKLOG.md#next). [Private Linux and Windows kits](g
 Bake local reflections. Edit prefabs in isolation, make variants and update all instances with one Undo. Cut, copy and paste hierarchies across scenes. On Linux and Windows, drop or import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Create, preview and edit PBR, emissive and Unlit materials and instances, lights, HDRI, fog and post-processing with motion blur, volumes by area and a camera's own look.
 Use Lua 5.5.1 modules, coroutines, events, fixed steps and seeded randomness. Add rigid bodies, joints, capsule and mesh colliders, collision layers and a character controller.
 Layer gestures over movement. Create a [Walk Controller](guide/walk-controller.md) on Linux, Windows or via MCP. Tune input, speed and framing.
-Find asset uses. Build for Windows and Linux.
+Find asset uses. Move files with path checks on Linux. Build for Windows and Linux.
 [Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs Codex on
 Linux and Windows with selection, model choice, Game captures, shared Undo, scene chats and Console faults.
 Both attach imports, materials, prefabs and clips, save chats and use Prefab Mode. Linux adds Claude Code.
@@ -56,7 +56,7 @@ Project actions take Hold, Tap, Double Tap, Invert, Scale and a Dead Zone; scrip
 
 - Network discovery beyond loopback (no broadcast was sent, no second machine). Synced Dynamic bodies: in-process and two-player tests only.
 - Synced spawns in two windows or a built game; tile strokes, the dope sheet and editor script dialogs by hand (tests and injected events only).
-- Water depth colour and shore fade: GPU probes and a hidden-window Game view only; no trunk before image, no built game.
+- Water depth colour and shore fade on Windows. A moved Linux build passed on Intel and NVIDIA.
 - More by area in [follow-ups.csv](follow-ups.csv).
 - Switching windows mid-edit by hand. Linux draft recovery passed.
 - Physical Windows Vulkan, keyboard startup, controller and stereo audio.
