@@ -57,12 +57,6 @@ Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The
 | --- | --- | --- | --- |
 | [P5A-WIN-STARTER](briefs/P5A-WIN-STARTER.md) | Create Lua and Visual Script files by hand on Windows | Windows | in progress — Sol, 2026-12-13 |
 
-### Desktop usability
-
-| Package | Outcome | Lane | Status |
-| --- | --- | --- | --- |
-| [P5A-UX-PICKER](briefs/P5A-UX-PICKER.md) | Reach every choice in Add Component and Choose Script | UX | in progress — Sol, 2026-12-13 |
-
 ### First desktop release
 
 The user asked to prepare Rot for public launch. Test the editor and the moved game separately. Keep hardware and creator acceptance open until tried.
@@ -70,6 +64,12 @@ The user asked to prepare Rot for public launch. Test the editor and the moved g
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
 | [P5A-GAME-HANDOFF](briefs/P5A-GAME-HANDOFF.md) | Give every exported game the engine and dependency notices | Build | in progress — Sol, 2026-12-13 |
+
+### Desktop usability
+
+| Package | Outcome | Lane | Status |
+| --- | --- | --- | --- |
+| [P5A-UX-PICKER](briefs/P5A-UX-PICKER.md) | Reach every choice in Add Component and Choose Script | UX | in progress — Sol, 2026-12-13 |
 
 ### Phase 5A — Ship and scale
 
