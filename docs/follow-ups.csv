@@ -654,3 +654,7 @@ Audio,flaw,Canopy Level 1 Player shows duplicate widget ID warnings over Audio S
 Build and platforms,not verified,Try the private editor on a second Ubuntu desktop with physical input and audio. Ubuntu isolation and recorded input passed here.,P5A-LINUX-EDITOR,user,open
 Build and platforms,not verified,Try Explorer drops and the native file picker on a physical Windows desktop. Check both files after save and reopen.,P5A-WIN-IMPORT,hardware,open
 Assets and import,flaw,The thumbnail grid at 1280×800 truncates both colormap.png and textured_cube.glb even with empty space to the right.,P5A-WIN-IMPORT,small,open
+Scenes and game flow,not verified,"On a Windows desktop save Button Counter with a new name, recover an interrupted edit and reopen both files after moving the project.",P5A-WIN-SCENE,hardware,open
+Scenes and game flow,flaw,An outside edit can land between verification and replacing an existing Windows scene. Preserve both versions during an overlapping save.,P5A-WIN-SCENE,package,open
+Build and platforms,flaw,Cold Empty game peaks at 165.5 MiB on the RTX 4060 against 143.1 MiB. Check driver and shader setup without weakening validation.,P5A-MEM-START,package,open
+Rendering at scale,not verified,"Measure whole editor frames with 50,000 cubes and mixed objects on a focused native display after the Vulkan allocation change.",P5A-MEM-START,hardware,open
