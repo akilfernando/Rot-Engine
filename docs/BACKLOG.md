@@ -53,6 +53,10 @@ Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The
 
 ### First desktop release
 
+| Package | Outcome | Lane | Status |
+| --- | --- | --- | --- |
+| [P5A-APP-TOOLS](briefs/P5A-APP-TOOLS.md) | Show approved apps only the commands the desktop can run | Repair | open |
+
 The user asked to prepare Rot for public launch. Test the editor and the moved game separately. Keep hardware and creator acceptance open until tried.
 
 [Start a private Linux or Windows trial](guide/getting-started.md). Use a fresh profile and copy the sample before editing.
