@@ -15,8 +15,10 @@ Lane Distribution · Size S
 3. Include both forms of source qualification in game notices. Fix the Khronos comma in Rot's own label and reference comment, update its SHA-256 in `packaging/license-sources.json`, and regenerate with `python3 scripts/game_notices.py`. Leave the renderer untouched. Explain how the inventories differ in the two private kit README files.
 4. Run the package and game tests, `python3 scripts/game_notices.py --check` and the full gate. Repackage the Linux kit and a Windows test fixture. Verify the real selected sets for Linux, Windows GNU and MSVC, the template disclosure and all standalone credits. Export a moved game with the fresh editor and compare its included notice bytes with the regenerated file. Verify the next paired private kits again.
 
+5. Check Motion Lab, which uses the shared Linux packager. The distributed instructions still say it accepts Rhai, `--project` and `--script`. In `examples/motion-lab/src/main.rs`, unknown options fail and a standalone program requires a scene, a demo or a creation descriptor. Correct those claims in the source and binary kit instructions. Package a release build, relocate it and exercise both documented headless routes and the runtime speed override. Confirm the scene stays unchanged.
+
 **Done when.** Selected packages, component credits and source qualifications agree between each supplemental file and its index. No inactive Rhai associations leak into this layer. Moved games contain the qualified, reproducible notice inventory. Source provenance checks are separate from approval to distribute.
 
-**Sample.** Button Counter and the private Linux and Windows editor kits.
+**Sample.** Button Counter, Motion Lab and the private Linux and Windows editor kits.
 
 **Not now.** Replacing a dependency, changing license terms or declaring legal clearance.
