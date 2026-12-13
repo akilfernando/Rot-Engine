@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "packaging/GAME-NOTICES.txt"
 TARGETS = ("x86_64-unknown-linux-gnu", "x86_64-pc-windows-gnu", "x86_64-pc-windows-msvc")
 BUILDS = (("-p", "rot-player"), ("-p", "rot-player", "-p", "rot-editor", "-p", "rot-mcp"),
-          ("--workspace",))
+          ("--workspace",), ("--workspace", "--all-features"))
 
 
 def player_tree(tree: str) -> set[tuple[str, str]]:
@@ -89,7 +89,7 @@ def render(packages: list[dict], supplements) -> bytes:
         "Rot Engine game player | Third-party notices", "",
         "The two Rot Engine licenses are in LICENSE-MIT and LICENSE-APACHE.",
         "These notices cover the locked player dependency inventory for Linux x86-64",
-        "and Windows x64, including build dependencies and shared build features.",
+        "and Windows x64, including shared build features and inspection builds.",
         "Some components may be unused on this platform. Game content is separate.",
         "Cargo license expressions are listed as declared by each package.", "",
         "Dependencies", *sorted(inventory), "",

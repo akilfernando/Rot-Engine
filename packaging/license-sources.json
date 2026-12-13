@@ -35,6 +35,10 @@
         {
           "name": "epaint_default_fonts",
           "version": "0.37.0"
+        },
+        {
+          "name": "egui_inspection",
+          "version": "0.37.0"
         }
       ]
     },
@@ -70,6 +74,10 @@
         },
         {
           "name": "epaint_default_fonts",
+          "version": "0.37.0"
+        },
+        {
+          "name": "egui_inspection",
           "version": "0.37.0"
         }
       ]

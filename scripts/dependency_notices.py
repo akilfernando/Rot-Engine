@@ -25,7 +25,7 @@ def cargo_metadata() -> dict:
     if not cargo:
         raise RuntimeError("cargo was not found on PATH or ~/.cargo/bin")
     result = subprocess.run(
-        [cargo, "metadata", "--locked", "--format-version", "1"],
+        [cargo, "metadata", "--locked", "--all-features", "--format-version", "1"],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -53,7 +53,7 @@ def external_packages(metadata: dict) -> list[dict]:
 
 def license_named(path: Path) -> bool:
     name = path.name.casefold()
-    return (
+    return path.suffix.casefold() != ".rs" and (
         name.startswith(("license", "licence", "copying", "notice"))
         or name.startswith(("ofl", "ufl"))
         or name in {"copyright", "patents", "unlicense", "attribution.md"}
@@ -78,6 +78,8 @@ SOURCE_HEADERS = {
         "src/transformation/voxelization/voxelized_volume.rs": (5, 17),
     },
     "libm": {
+        "src/math/cbrt.rs": (1, 5),
+        "src/math/exp.rs": (1, 10), "src/math/k_tanf.rs": (1, 10),
         "src/math/log.rs": (1, 11), "src/math/log1p.rs": (1, 11),
         "src/math/exp2.rs": (3, 25), "src/math/exp2f.rs": (3, 25),
     },
@@ -93,6 +95,7 @@ def package_texts(package: dict) -> tuple[list[tuple[str, bytes]], list[str]]:
     selected = headers.keys() | extras
     wayland = package["name"].startswith("wayland-")
     declared = package.get("license_file")
+    declared_relative = None
     if declared:
         license_path = (base / declared).resolve()
         try:
@@ -100,7 +103,8 @@ def package_texts(package: dict) -> tuple[list[tuple[str, bytes]], list[str]]:
         except ValueError:
             license_path = None
         if license_path and license_path.is_file():
-            found[license_path.relative_to(base.resolve()).as_posix()] = license_path
+            declared_relative = license_path.relative_to(base.resolve()).as_posix()
+            found[declared_relative] = license_path
 
     if base.is_dir():
         for path in base.rglob("*"):
@@ -135,8 +139,11 @@ def package_texts(package: dict) -> tuple[list[tuple[str, bytes]], list[str]]:
             # Retain the protocol-specific copyright block, not the XML payload.
             data = b"\n".join(re.findall(rb"<copyright>(.*?)</copyright>", data, re.DOTALL))
             relative += " (copyright)"
-        elif data.strip() and relative not in extras:
-            primary = True
+        elif data.strip():
+            root_license = "/" not in relative and relative.casefold().startswith(
+                ("license", "licence", "copying", "unlicense", "ofl", "ufl"))
+            if root_license or relative.startswith("LICENSES/") or relative == declared_relative:
+                primary = True
         if data.strip():
             texts.append((relative, data))
     # A credit for part of a dependency cannot stand in for the package license.
@@ -165,12 +172,12 @@ def outputs(metadata: dict) -> tuple[str, str, dict]:
     lines = [
         "# Third-party dependency inventory",
         "",
-        "Generated from `cargo metadata --locked --format-version 1` by `scripts/dependency_notices.py`.",
+        "Generated from `cargo metadata --locked --all-features --format-version 1` by `scripts/dependency_notices.py`.",
         "This inventory covers every external package in the locked workspace resolution, including optional and target-specific packages; it is not a list of what one particular binary includes.",
         "Cargo's declared SPDX license expression is metadata supplied by each package. Its presence is not an independent license review or certification.",
         "Project source licensing does not change the licenses of dependencies.",
         "",
-        f"External locked package versions: **{len(packages)}**. Packages with no discovered readable license text: **{len(missing)}**.",
+        f"External locked package versions: **{len(packages)}**. Packages with no discovered package-level license text: **{len(missing)}**.",
         "",
         "| Package | Version | Cargo source | Declared license expression | Upstream repository |",
         "| --- | --- | --- | --- | --- |",
@@ -190,7 +197,7 @@ def outputs(metadata: dict) -> tuple[str, str, dict]:
         lines.extend(f"- `{path.relative_to(ROOT).as_posix()}`" for path in bundled)
         lines.append("")
     if missing:
-        lines.append("No readable matching source text was found for the following packages; metadata declarations are retained above and absence of bundled text is not interpreted as permission:")
+        lines.append("The following packages lack a readable package-level license file in their Cargo source. The [common](../packaging/license-sources.json) and [Windows](../packaging/windows-license-sources.json) manifests supply additional texts for distribution. Use `python3 scripts/game_notices.py --check` to check the player inventory.")
         lines.append("")
         lines.extend(f"- `{item}`" for item in missing)
     else:
@@ -252,7 +259,7 @@ def main() -> int:
             print(f"--- {path.relative_to(ROOT)} (current)\n+++ {path.relative_to(ROOT)} (generated)")
             sys.stdout.writelines(difflib.unified_diff(current.splitlines(True), expected_text.splitlines(True)))
         return 1
-    print(f"dependency notices: {stats['packages']} package versions; {stats['text_groups']} unique texts / {stats['associations']} package-path associations; {len(stats['missing'])} missing readable texts")
+    print(f"dependency notices: {stats['packages']} package versions; {stats['text_groups']} unique texts / {stats['associations']} package-path associations; {len(stats['missing'])} without package-level license files")
     if stats["missing"]:
         print("missing: " + ", ".join(stats["missing"]))
     return 0

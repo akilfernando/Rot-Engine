@@ -16,7 +16,8 @@ To regenerate, run both without `--check`. Review changed texts before
 committing them. The editor embeds the game file at compile time.
 
 Check the locked player on Linux x86-64 and both Windows x64 toolchains,
-alone, with the editor and adapter, and in a workspace build. Shared
+alone, with the editor and adapter, and in workspace builds with default
+and all features, including inspection. Shared
 features can add dependencies. Inspect new source files with separate
 credits. Check the header ranges in `scripts/dependency_notices.py` after
 updates. The [common](../packaging/license-sources.json) and

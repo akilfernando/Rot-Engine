@@ -104,6 +104,26 @@ class GameNoticesTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "readable"):
             game_notices.render([package], [(fragment, b"More credits")])
 
+    def test_asset_licenses_do_not_satisfy_the_parent_library(self):
+        for name, file in (("gilrs", "SDL_GameControllerDB/LICENSE"),
+                           ("epaint_default_fonts", "fonts/OFL.txt"),
+                           ("epaint_default_fonts", "fonts/UFL.txt")):
+            with self.subTest(file=file):
+                package_app.put(self.root, file, b"Bundled asset license")
+                package = {**self.package, "name": name}
+                files, _ = dependency_notices.package_texts(package)
+                self.assertIn((file, b"Bundled asset license"), files)
+                with self.assertRaisesRegex(ValueError, "readable"):
+                    game_notices.render([package], [])
+                package["license_file"] = file
+                self.assertIn(b"Bundled asset license", game_notices.render([package], []))
+
+    def test_copying_module_is_not_a_license(self):
+        package_app.put(self.root, "src/copying.rs", b"fn copy() {}")
+        files, missing = dependency_notices.package_texts(self.package)
+        self.assertEqual(files, [])
+        self.assertTrue(missing)
+
     def test_windows_supplements_stay_out_of_linux_manifest(self):
         def paths(windows):
             return {item["path"] for item, _ in package_app.supplemental_texts(
@@ -116,7 +136,8 @@ class GameNoticesTests(unittest.TestCase):
 
     def test_embedded_text_covers_player_extras_and_both_platforms(self):
         output = game_notices.OUTPUT.read_bytes()
-        for phrase in ("lua55-5.5.1-LICENSE", "khronos-tone-mapping-NOTICE",
+        for phrase in ("egui_inspection 0.37.0", "rmp 0.8.15", "rmp-serde 1.3.1",
+                       "serde_bytes 0.11.19", "Alexei Sibidanov", "lua55-5.5.1-LICENSE", "khronos-tone-mapping-NOTICE",
                        "khronos-tone-mapping-LICENSE-APACHE", "CLDR 49",
                        "unicode-UCD-16.0.0.txt", "unicode-UCD-17.0.0.txt", "unicode-LICENSE-V3.txt",
                        "fonts/Hack-Regular.txt", "fonts/emoji-icon-font-mit-license.txt",
