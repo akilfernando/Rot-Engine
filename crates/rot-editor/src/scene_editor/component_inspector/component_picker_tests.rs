@@ -5,6 +5,7 @@ use egui::{vec2, Event, Modifiers, Pos2, Rect};
 struct PickerFrames {
     size: egui::Vec2,
     anchor_y: f32,
+    anchor_id: Option<egui::accesskit::NodeId>,
     menu: bool,
     project: tempfile::TempDir,
     assets: rot_assets::AssetStore,
@@ -31,6 +32,7 @@ impl PickerFrames {
         Self {
             size: vec2(1440., 900.),
             anchor_y: 0.,
+            anchor_id: None,
             menu: false,
             project,
             assets,
@@ -77,6 +79,15 @@ impl PickerFrames {
                 }
             },
         );
+        if let Some(tree) = output.platform_output.accesskit_update {
+            if let Some((id, _)) = tree
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some(Text::ComponentAdd.plain()))
+            {
+                self.anchor_id = Some(*id);
+            }
+        }
         output.textures_delta.clear();
         self.shapes = output.shapes;
     }
@@ -383,6 +394,101 @@ fn pointer_script_choice_keeps_picker_open_until_attach_or_dismiss() {
         assert!(
             frames.text_center(choose).is_none(),
             "{exit} left the chooser open"
+        );
+    }
+}
+
+#[test]
+fn a_new_script_cannot_inherit_focus_from_another_row() {
+    let mut frames = PickerFrames::new(&[("b", WEST_WALK), ("c", EAST_WALK)]);
+    frames.open();
+    frames.enter_script_page();
+    frames.frame(vec![]);
+    frames.key(egui::Key::ArrowUp);
+    frames.frame(vec![]);
+    // A background import sorts before the focused, last item.
+    let path = "Assets/Another.lua";
+    std::fs::write(frames.project.path().join(path), "return {}").unwrap();
+    frames.assets.import("a", path).unwrap();
+    frames.frame(vec![]);
+    frames.key(egui::Key::Enter);
+    let [AddComponent::Script { source, .. }] = frames.added.as_slice() else {
+        panic!("expected one script");
+    };
+    assert_eq!(source, "c");
+}
+
+#[test]
+fn filter_change_drops_in_flight_scroll_to_the_old_last_item() {
+    let mut frames = PickerFrames::new(&[]);
+    frames.size = vec2(1024., 640.);
+    frames.open();
+    frames.key(egui::Key::ArrowUp);
+    frames.frame(vec![]);
+    frames.frame(vec![]);
+    let field = frames.text_center(Text::ComponentSearch.plain()).unwrap();
+    frames.frame(click(field));
+    frames.type_text("e");
+    for _ in 0..32 {
+        frames.frame(vec![]);
+        assert!(
+            frames
+                .text_center(Text::ComponentMeshRenderer.plain())
+                .is_some(),
+            "old scroll target moved the first filtered entry out of view"
+        );
+    }
+    assert!(frames.text_center(Text::ComponentScript.plain()).is_none());
+}
+
+#[test]
+fn escape_and_immediate_accessibility_reopen_start_with_all_components() {
+    use egui::accesskit::{Action, ActionRequest, TreeId};
+    let mut frames = PickerFrames::new(&[("c", EAST_WALK)]);
+    frames.ctx.enable_accesskit();
+    frames.open();
+    frames.enter_script_page();
+    frames.type_text("east");
+    frames.key(egui::Key::Escape);
+    frames.frame(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+        action: Action::Click,
+        target_tree: TreeId::ROOT,
+        target_node: frames.anchor_id.unwrap(),
+        data: None,
+    })]);
+    frames.frame(vec![]);
+    assert!(frames.text_center(Text::ChooseScript.plain()).is_none());
+    assert!(frames
+        .text_center(Text::ComponentMeshRenderer.plain())
+        .is_some());
+    frames.enter_script_page();
+    frames.type_text("walk");
+    assert!(frames.text_center("Walk.lua").is_some());
+    assert!(frames.added.is_empty());
+}
+
+#[test]
+fn keyboard_focus_reveals_distinct_paths_for_truncated_duplicate_names() {
+    let base = "Assets/VeryLongDirectoryWithLotsOfCommonText/AnotherLongDirectory";
+    let east = format!("{base}/East/Walk.lua");
+    let west = format!("{base}/West/Walk.lua");
+    let mut frames = PickerFrames::new(&[("a", &east), ("b", &west)]);
+    frames.open();
+    frames.enter_script_page();
+    frames.frame(vec![]);
+    for path in [&east, &west] {
+        assert!(frames.shapes.iter().any(|s| matches!(&s.shape,
+            egui::epaint::Shape::Text(t) if t.galley.job.text == *path && t.galley.elided)));
+    }
+    for path in [&east, &west] {
+        frames.key(egui::Key::ArrowDown);
+        for _ in 0..4 {
+            frames.frame(vec![]);
+        }
+        assert!(
+            frames.shapes.iter().any(|s| matches!(&s.shape,
+            egui::epaint::Shape::Text(t) if t.galley.job.text == *path && !t.galley.elided)),
+            "missing focused path {path}"
         );
     }
 }

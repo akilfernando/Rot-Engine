@@ -9,15 +9,37 @@ pub(in crate::scene_editor) struct ComponentPicker {
     search: String,
     open: bool,
     picking_script: bool,
+    scroll_id: Option<egui::Id>,
     /// Component > Create Ragdoll was chosen.
     ragdoll: bool,
 }
 
-fn chosen(response: egui::Response) -> bool {
+fn chosen(ui: &mut egui::Ui, label: &str, script: Option<(&str, &str)>) -> bool {
+    // Asset refreshes and changes to the object can reorder the choices.
+    // Keep focus with the entry and never transfer it to its replacement.
+    let key = script.map_or(("component", label), |(id, _)| ("script", id));
+    let scope = egui::UiBuilder::new().scope_id(ui.make_persistent_id(key));
+    let response = ui
+        .scope_builder(scope, |ui| {
+            if script.is_some() {
+                ui.add(egui::Button::new(label).truncate())
+            } else {
+                ui.button(label)
+            }
+        })
+        .inner;
     if response.gained_focus() {
         response.scroll_to_me(None);
     }
-    response.clicked()
+    let clicked = response.clicked();
+    if let Some((_, path)) = script {
+        if response.has_focus() && ui.is_rect_visible(response.rect) {
+            response.show_tooltip_text(path);
+        } else {
+            response.on_hover_text(path);
+        }
+    }
+    clicked
 }
 
 impl ComponentPicker {
@@ -83,14 +105,18 @@ impl ComponentPicker {
             let row = ui.spacing().interact_size.y + gap;
             let rows = (ui.ctx().content_rect().height() * 0.5 / row).floor() - 3.;
             let height = rows.max(1.) * row - gap;
-            let mut list = egui::ScrollArea::vertical()
-                .id_salt(("component_choices", self.picking_script))
+            // A new result set starts at its first row, even during
+            // an animated jump to the previous list's last entry.
+            if !self.open || edit.changed() {
+                if let Some(id) = self.scroll_id {
+                    egui::scroll_area::State::default().store(ui.ctx(), id);
+                }
+            }
+            let list = egui::ScrollArea::vertical()
+                .id_salt("component_choices")
                 .min_scrolled_height(height)
                 .max_height(height);
-            if !self.open || edit.changed() {
-                list = list.vertical_scroll_offset(0.);
-            }
-            ui_kit::visible_scrollbar(ui, list, |ui| {
+            let choices = ui_kit::visible_scrollbar(ui, list, |ui| {
                 if self.picking_script {
                     let scripts: Vec<_> = assets
                         .into_iter()
@@ -116,10 +142,7 @@ impl ComponentPicker {
                         } else {
                             basename
                         };
-                        let selected = chosen(
-                            ui.add(egui::Button::new(label).truncate())
-                                .on_hover_text(&info.source),
-                        );
+                        let selected = chosen(ui, label, Some((&info.id, &info.source)));
                         if selected || (submit && add.is_none()) {
                             add = Some(AddComponent::Script {
                                 source: info.id.clone(),
@@ -309,7 +332,7 @@ impl ComponentPicker {
                         continue;
                     }
                     if kind.label().plain().to_ascii_lowercase().contains(&search)
-                        && (chosen(ui.button(kind.label().plain())) || submit && add.is_none())
+                        && (chosen(ui, kind.label().plain(), None) || submit && add.is_none())
                     {
                         add = Some(kind);
                         ui.close();
@@ -319,7 +342,7 @@ impl ComponentPicker {
                     .plain()
                     .to_ascii_lowercase()
                     .contains(&search)
-                    && (chosen(ui.button(Text::ComponentScript.plain())) || submit && add.is_none())
+                    && (chosen(ui, Text::ComponentScript.plain(), None) || submit && add.is_none())
                 {
                     // Keep typing in the same field even on the first script frame.
                     edit.request_focus();
@@ -337,7 +360,7 @@ impl ComponentPicker {
                         .contains(&search)
                 {
                     ui.separator();
-                    if chosen(ui.button(Text::LabelCreateRagdoll.plain()))
+                    if chosen(ui, Text::LabelCreateRagdoll.plain(), None)
                         || submit && add.is_none() && !enter_script_picker
                     {
                         self.ragdoll = true;
@@ -345,6 +368,7 @@ impl ComponentPicker {
                     }
                 }
             });
+            self.scroll_id = Some(choices.id);
         };
         // Script opens a second page in the same menu. Only a final choice
         // closes it from inside, so the search field also stays usable.
@@ -359,16 +383,15 @@ impl ComponentPicker {
                 .config(config)
                 .ui(ui, contents)
         };
-        let visible = popup.is_some() && add.is_none() && !self.ragdoll;
+        let visible =
+            popup.is_some_and(|p| !p.response.should_close()) && add.is_none() && !self.ragdoll;
         // A menu bar opens the popup in a hidden sizing pass. It can drop
         // focus when the rest of the editor handles the opening click.
         self.open = visible && !sizing && !enter_script_picker;
         if !self.open {
             self.search.clear();
         }
-        if enter_script_picker || !visible {
-            self.picking_script = enter_script_picker;
-        }
+        self.picking_script = visible && (enter_script_picker || self.picking_script);
         add
     }
 }
