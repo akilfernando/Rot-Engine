@@ -292,32 +292,62 @@ fn copy_windows_times(source: &Path, destination: &Path) {
         .unwrap();
 }
 
+// Windows can deny rename while the enumerator itself holds a parent.
+// Keep the real enumerated entry, release those handles, then feed that
+// entry to the same candidate or descent check after a successful swap.
+// A second observation of the filename would instead bless its new owner.
+#[cfg(windows)]
+fn before_swap(project: &ProjectDirectory, parent: Option<&str>, name: &str) -> Entry {
+    let root = Directory::open(project).unwrap();
+    let folder = match parent {
+        Some(folder) => root.open_child(folder).unwrap(),
+        None => root,
+    };
+    folder
+        .entries()
+        .unwrap()
+        .map(Result::unwrap)
+        .find(|entry| entry.name == name)
+        .unwrap()
+}
+
+#[cfg(windows)]
+fn swap(original: &Path, replacement: &Path) {
+    let moved = original.with_added_extension("moved");
+    fs::rename(original, &moved).unwrap();
+    fs::rename(replacement, original).unwrap();
+    copy_windows_times(&moved, original);
+    let old = fs::metadata(moved).unwrap();
+    let new = fs::metadata(original).unwrap();
+    assert_eq!(old.created().unwrap(), new.created().unwrap());
+    assert_eq!(old.modified().unwrap(), new.modified().unwrap());
+    if old.is_file() {
+        assert_eq!(old.len(), new.len());
+    }
+}
+
 #[test]
 #[cfg(windows)]
 fn project_uses_walk_refuses_same_metadata_file_swap_during_listing() {
     let (_home, project) = fixture();
-    let original = project.root().join("main.scene.json");
+    let name = "main.scene.json";
+    let original = project.root().join(name);
     let replacement = project.root().join("replacement");
     fs::write(&original, "first").unwrap();
     fs::write(&replacement, "other").unwrap();
-    copy_windows_times(&original, &replacement);
-
-    let listing = list(
-        &project,
-        &|name, at_root| {
-            if at_root && name == "main.scene.json" {
-                fs::rename(&original, project.root().join("moved")).unwrap();
-                fs::rename(&replacement, &original).unwrap();
-            }
-            kind_of(name, at_root)
-        },
-        &|| false,
+    let entry = before_swap(&project, None, name);
+    swap(&original, &replacement);
+    let root = Directory::open(&project).unwrap();
+    let result = Scan::candidate(
+        &root,
+        &entry,
+        name,
+        name,
+        FileKind::Scene,
+        &[root.identity().unwrap()],
     );
-    assert!(listing.files.is_empty());
-    assert_eq!(
-        listing.unreadable,
-        [("main.scene.json".into(), CHANGED.into())]
-    );
+    assert_eq!(result.err().as_deref(), Some(CHANGED));
+    assert_eq!(found(&project).files.len(), 1);
 }
 
 #[test]
@@ -328,22 +358,27 @@ fn project_uses_walk_refuses_same_metadata_directory_swap_during_listing() {
     let replacement = project.root().join("Replacement");
     fs::create_dir(&replacement).unwrap();
     fs::write(replacement.join("replacement.prefab"), "other").unwrap();
-    copy_windows_times(&original, &replacement);
-
-    let listing = list(
-        &project,
-        &|name, at_root| {
-            if !at_root && name == "Nested" {
-                fs::rename(&original, project.root().join("Moved")).unwrap();
-                fs::rename(&replacement, &original).unwrap();
-            }
-            kind_of(name, at_root)
-        },
-        &|| false,
-    );
-    assert!(listing.files.is_empty());
+    let entry = before_swap(&project, Some("Assets"), "Nested");
+    swap(&original, &replacement);
+    let root = Directory::open(&project).unwrap();
+    let assets = root.open_child("Assets").unwrap();
+    let mut scan = Scan {
+        read_names: &mut |_| Vec::new(),
+        listing: Listing::default(),
+        entries: 0,
+        halted: false,
+        kind_of: &kind_of,
+        cancelled: &|| false,
+    };
+    let mut ancestors = vec![root.identity().unwrap(), assets.identity().unwrap()];
+    scan.descend(&assets, &entry, "Nested", "Assets/Nested", &mut ancestors);
+    assert!(scan.listing.files.is_empty());
     assert_eq!(
-        listing.unreadable,
+        scan.listing.unreadable,
         [("Assets/Nested".into(), CHANGED.into())]
+    );
+    assert_eq!(
+        found(&project).files[0].relative,
+        "Assets/Nested/replacement.prefab"
     );
 }
