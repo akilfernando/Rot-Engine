@@ -54,7 +54,7 @@ impl Host {
             if self.input.human_pending {
                 component.defer_native_close_for_input();
             }
-            component.resolve_native_close_without_ui();
+            component.resolve_native_close_without_ui(ctx);
             if component.take_recovery_close() {
                 self.begin_component_close(ctx);
             }

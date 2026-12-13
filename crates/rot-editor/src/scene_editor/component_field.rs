@@ -86,7 +86,9 @@ fn edit_text(
     remember_input(&response);
     if (submit || response.lost_focus()) && !escape {
         *value = input.value;
-    } else if response.has_focus() {
+    } else if ui.memory(|memory| memory.has_focus(id)) {
+        // A window can repaint while unfocused. The field still owns its
+        // edit until egui transfers widget focus or the creator submits it.
         observe(
             ui.ctx(),
             response.id,
@@ -270,6 +272,20 @@ pub(in crate::scene_editor) fn unfinished(ctx: &egui::Context) -> Option<Unfinis
         original,
         valid,
     })
+}
+
+/// A focused numeric editor can hold newer text than its last undo point.
+pub(super) fn needs_resolution_before_close(ctx: &egui::Context) -> bool {
+    if unfinished(ctx).is_some() {
+        return true;
+    }
+    let Some(observed) = ctx.data(|data| data.get_temp::<ObservedField>(observed_id())) else {
+        return false;
+    };
+    matches!(observed.kind, Observed::Number { .. })
+        && ctx.memory(|memory| memory.has_focus(observed.widget))
+        && egui::TextEdit::load_state(ctx, observed.widget)
+            .is_some_and(|state| state.undoer().is_in_flux())
 }
 
 /// egui keeps a number field's typed text private. Its text editor records

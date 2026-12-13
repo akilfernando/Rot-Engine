@@ -5695,7 +5695,7 @@ impl ComponentWorkspace {
         if publishing || self.project_settings.is_some() {
             ui.disable();
         }
-        if native_close_requested && !self.native_close_waits_for_publication() {
+        if self.native_close_can_resolve() {
             self.resolve_native_close_in_ui(&ctx);
         }
         self.poll_runtime(&ctx);

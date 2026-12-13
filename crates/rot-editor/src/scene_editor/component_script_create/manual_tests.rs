@@ -525,3 +525,221 @@ fn native_close_is_not_replayed_after_document_replacement() {
     assert!(original.path().join(SOURCE).is_file());
     assert!(!next.path().join(SOURCE).exists());
 }
+
+#[test]
+fn native_close_is_consumed_by_the_build_dialog_without_closing_the_scene() {
+    let project = tempfile::tempdir().unwrap();
+    let (mut host, ctx) = host(project.path());
+    host.editor
+        .component
+        .as_mut()
+        .unwrap()
+        .open_build(crate::workspace::Action::Export);
+    assert!(host.editor.component.as_ref().unwrap().build.is_open());
+
+    let commands = native_close(&mut host, &ctx);
+    assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+    assert!(!host.editor.close_ready_to_exit);
+    let raw = egui::RawInput {
+        events: vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        ..Default::default()
+    };
+    let component = host.editor.component.as_mut().unwrap();
+    // Draw the Build dialog once before Escape, after viewport close was replaced.
+    ctx.run_ui(egui::RawInput::default(), |ui| {
+        component.show(ui, &host.editor.ai_status, true);
+    })
+    .textures_delta
+    .clear();
+    ctx.run_ui(raw, |ui| {
+        component.show(ui, &host.editor.ai_status, true);
+    })
+    .textures_delta
+    .clear();
+    assert!(!component.build.is_open());
+    host.input.observe(&egui::RawInput::default(), &ctx);
+    host.logic_tick(&ctx);
+    assert!(!host.editor.close_ready_to_exit);
+    assert!(host.editor.component_recovery_close.is_none());
+}
+
+#[test]
+fn native_close_keeps_a_painted_inspector_field_until_the_creator_resolves_it() {
+    let project = tempfile::tempdir().unwrap();
+    let (mut host, ctx) = host(project.path());
+    let component = host.editor.component.as_mut().unwrap();
+    component.command(crate::workspace::Action::CreateCube);
+    assert!(component.save());
+    let paint = |component: &mut ComponentWorkspace, focused, events| {
+        ctx.run_ui(
+            egui::RawInput {
+                events,
+                focused,
+                ..Default::default()
+            },
+            |ui| {
+                component.show(ui, &Default::default(), true);
+            },
+        )
+        .textures_delta
+        .clear();
+    };
+    paint(component, true, vec![]);
+    let name = super::super::component_field::test_field(&ctx, Text::ComponentName).unwrap();
+    ctx.memory_mut(|memory| memory.request_focus(name));
+    paint(component, true, vec![]);
+    paint(
+        component,
+        true,
+        vec![egui::Event::Text(" unsubmitted".into())],
+    );
+    assert!(!component.session.is_dirty());
+    assert!(!component.inspector_changed());
+    assert!(component
+        .unfinished_field(&ctx)
+        .unwrap()
+        .text
+        .ends_with(" unsubmitted"));
+
+    let commands = native_close(&mut host, &ctx);
+    assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+    assert!(!commands.contains(&egui::ViewportCommand::Close));
+    assert!(host.editor.component_recovery_close.is_none());
+    assert!(!host.editor.close_ready_to_exit);
+
+    let component = host.editor.component.as_mut().unwrap();
+    paint(component, false, vec![]);
+    assert_eq!(
+        component.error.as_deref(),
+        Some(Text::FinishPendingEditBeforeClose.plain())
+    );
+    assert!(component.unfinished_field(&ctx).is_some());
+    paint(
+        component,
+        true,
+        vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert!(component.session.is_dirty());
+    assert!(component.session.scene().objects[0]
+        .name
+        .ends_with(" unsubmitted"));
+    let commands = native_close(&mut host, &ctx);
+    assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+    assert!(host.editor.component.as_ref().unwrap().close_pending);
+    assert!(!host.editor.close_ready_to_exit);
+}
+
+#[test]
+fn native_close_handles_numeric_input_before_its_recovery_undo_point() {
+    let project = tempfile::tempdir().unwrap();
+    let (mut host, ctx) = host(project.path());
+    let component = host.editor.component.as_mut().unwrap();
+    component.command(crate::workspace::Action::Create2dCamera);
+    assert!(component.save());
+    let paint = |component: &mut ComponentWorkspace, events| {
+        ctx.run_ui(
+            egui::RawInput {
+                events,
+                focused: true,
+                ..Default::default()
+            },
+            |ui| {
+                component.show(ui, &Default::default(), true);
+            },
+        )
+        .textures_delta
+        .clear();
+    };
+    paint(component, vec![]);
+    let field = super::super::component_field::test_field(&ctx, Text::CameraNearClip).unwrap();
+    ctx.memory_mut(|memory| memory.request_focus(field));
+    paint(component, vec![]);
+    paint(
+        component,
+        vec![
+            egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            },
+            egui::Event::Text("3.25".into()),
+        ],
+    );
+    assert!(!component.session.is_dirty());
+    assert!(
+        component.unfinished_field(&ctx).is_none(),
+        "recovery has not seen the text yet"
+    );
+    assert!(
+        egui::TextEdit::load_state(&ctx, field)
+            .unwrap()
+            .undoer()
+            .is_in_flux(),
+        "test needs the still-buffered numeric input",
+    );
+
+    let commands = native_close(&mut host, &ctx);
+    assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+    assert!(!host.editor.close_ready_to_exit);
+    let component = host.editor.component.as_mut().unwrap();
+    paint(component, vec![]);
+    assert_eq!(
+        component.error.as_deref(),
+        Some(Text::FinishPendingEditBeforeClose.plain())
+    );
+    paint(
+        component,
+        vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert!(component.session.is_dirty());
+    let commands = native_close(&mut host, &ctx);
+    assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+    assert!(host.editor.component.as_ref().unwrap().close_pending);
+    assert!(!host.editor.close_ready_to_exit);
+}
+
+#[test]
+fn native_close_can_exit_with_a_focused_numeric_field_that_was_not_edited() {
+    let project = tempfile::tempdir().unwrap();
+    let (mut host, ctx) = host(project.path());
+    let component = host.editor.component.as_mut().unwrap();
+    component.command(crate::workspace::Action::Create2dCamera);
+    assert!(component.save());
+    let mut paint = || {
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            component.show(ui, &Default::default(), true);
+        })
+        .textures_delta
+        .clear();
+    };
+    paint();
+    let field = super::super::component_field::test_field(&ctx, Text::CameraNearClip).unwrap();
+    ctx.memory_mut(|memory| memory.request_focus(field));
+    paint();
+    paint();
+    assert!(ctx.memory(|memory| memory.has_focus(field)));
+
+    let commands = native_close(&mut host, &ctx);
+    assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+    assert!(host.editor.close_ready_to_exit);
+}

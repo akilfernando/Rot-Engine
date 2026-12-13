@@ -1,7 +1,6 @@
 //! Editor commands that need more than a line in `command()`: Copy, Cut,
 //! Paste, Select All, Exit, return to the project hub and the viewport views.
-use super::ComponentWorkspace;
-use super::NativeClose;
+use super::{component_field, ComponentWorkspace, NativeClose};
 use crate::strings::Text;
 use crate::workspace::Action;
 use eframe::egui;
@@ -226,6 +225,7 @@ impl ComponentWorkspace {
             || self.close_approved
             || self.hub_requested
             || self.prefab_stage_exit_pending()
+            || self.build_dialog_refuses_native_close()
         {
             return false;
         }
@@ -253,19 +253,31 @@ impl ComponentWorkspace {
         }
     }
 
-    pub(super) fn native_close_waits_for_publication(&self) -> bool {
+    fn build_dialog_refuses_native_close(&self) -> bool {
         #[cfg(any(target_os = "linux", windows))]
-        return self.build.is_open()
-            || self.build_after_save.is_some()
-            || (self.asset_import.is_some() || self.asset_publish_pending())
-                && !self.manual_script_create_publishing();
+        return self.build.is_open() || self.build_after_save.is_some();
         #[cfg(not(any(target_os = "linux", windows)))]
         false
     }
 
-    pub(in crate::scene_editor) fn resolve_native_close_without_ui(&mut self) {
-        if self.native_close == Some(NativeClose::Ready)
-            && !self.native_close_waits_for_publication()
+    pub(super) fn native_close_can_resolve(&mut self) -> bool {
+        if self.native_close != Some(NativeClose::Ready) {
+            return false;
+        }
+        if self.build_dialog_refuses_native_close() {
+            self.native_close = None;
+            return false;
+        }
+        #[cfg(any(target_os = "linux", windows))]
+        return !(self.asset_import.is_some() || self.asset_publish_pending())
+            || self.manual_script_create_publishing();
+        #[cfg(not(any(target_os = "linux", windows)))]
+        true
+    }
+
+    pub(in crate::scene_editor) fn resolve_native_close_without_ui(&mut self, ctx: &egui::Context) {
+        if self.native_close_can_resolve()
+            && !component_field::needs_resolution_before_close(ctx)
             && !self.authored_edit_pending()
             && self.hierarchy_rename.is_none()
             && !self.inspector_changed()
@@ -296,7 +308,10 @@ impl ComponentWorkspace {
             self.error = Some(Text::SceneEditorApplyOrCancelThe.plain().into());
         } else if self.new_scene.is_some() {
             self.error = Some(Text::NewSceneFinishBeforeClose.plain().into());
-        } else if self.surface_edit_pending() || self.inspector_changed() {
+        } else if self.surface_edit_pending()
+            || self.inspector_changed()
+            || component_field::needs_resolution_before_close(ctx)
+        {
             self.error = Some(Text::FinishPendingEditBeforeClose.plain().into());
         } else {
             self.request_exit(false);
