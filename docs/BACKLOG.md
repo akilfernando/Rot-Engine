@@ -55,7 +55,7 @@ Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-APP-TOOLS](briefs/P5A-APP-TOOLS.md) | Show approved apps only the commands the desktop can run | Repair | open |
+| [P5A-APP-TOOLS](briefs/P5A-APP-TOOLS.md) | Show approved apps only the commands the desktop can run | Repair | in progress — Sol, 2026-12-13 |
 
 The user asked to prepare Rot for public launch. Test the editor and the moved game separately. Keep hardware and creator acceptance open until tried.
 
