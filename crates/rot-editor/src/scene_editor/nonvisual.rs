@@ -5,6 +5,7 @@ use super::*;
 pub(super) struct InputGate {
     pub human_pending: bool,
     close_requested: bool,
+    pub(super) close_handled: bool,
     bridge_serviced: bool,
 }
 
@@ -22,20 +23,64 @@ impl InputGate {
                 _ => true,
             });
         self.close_requested = raw.viewport().close_requested();
+        self.close_handled = false;
         self.bridge_serviced = false;
     }
 }
 
 impl Host {
+    fn collect_native_close(&mut self, ctx: &egui::Context) {
+        let retiring =
+            self.editor.component_recovery_close.is_some() || self.component_replacement_pending();
+        if self.input.close_requested
+            && !self.input.close_handled
+            && (retiring || self.editor.component.is_some())
+        {
+            // eframe can close a minimized window after logic alone.
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.input.close_handled = true;
+            if !retiring && self.editor.component_recovery_worker.is_none() {
+                if let Some(component) = &mut self.editor.component {
+                    if component.queue_native_close() {
+                        ctx.request_repaint();
+                    }
+                }
+            }
+        }
+        if retiring || self.editor.component_recovery_worker.is_some() {
+            return;
+        }
+        if let Some(component) = &mut self.editor.component {
+            if self.input.human_pending {
+                component.defer_native_close_for_input();
+            }
+            component.resolve_native_close_without_ui(ctx);
+            if component.take_recovery_close() {
+                self.begin_component_close(ctx);
+            }
+        }
+    }
+
     pub(super) fn logic_tick(&mut self, ctx: &egui::Context) {
         if self.editor.close_ready_to_exit {
             return;
         }
+        self.collect_native_close(ctx);
         #[cfg(any(target_os = "linux", windows))]
         self.tick_agent_panel(ctx);
         #[cfg(any(target_os = "linux", windows))]
+        let retiring =
+            self.editor.component_recovery_close.is_some() || self.component_replacement_pending();
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(component) = &mut self.editor.component {
-            component.poll_script_create(ctx);
+            if let Some(error) = component.poll_script_create(ctx) {
+                if retiring {
+                    self.editor.retiring_script_error = Some(error);
+                }
+            }
+            if retiring || component.waiting_to_close() {
+                component.asset_import_frame(ctx, true);
+            }
             component.poll_script_review(ctx, self.editor.ai_status.paused);
             component.poll_handoff(ctx);
         }
@@ -57,6 +102,11 @@ impl Host {
                 .bridge
                 .as_ref()
                 .is_some_and(|bridge| !bridge.authority().live())
+                || self
+                    .editor
+                    .component
+                    .as_ref()
+                    .is_some_and(|component| component.waiting_to_close())
             {
                 self.poll_ai_publications(ctx);
                 // A publication can release the last obligation this tick.
@@ -81,7 +131,10 @@ impl Host {
             self.editor.component_close_maintenance(ctx);
             return;
         }
-        if self.input.close_requested && self.editor.component.is_none() {
+        if self.input.close_requested
+            && !self.input.close_handled
+            && self.editor.component.is_none()
+        {
             self.editor.close_ready_to_exit = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -106,6 +159,7 @@ impl Host {
             }
             self.editor.recovery_maintenance(ctx);
         }
+        self.collect_native_close(ctx);
     }
 
     pub(super) fn service_bridge(&mut self, ctx: &egui::Context) {
@@ -116,11 +170,20 @@ impl Host {
         let _ = ctx;
         #[cfg(any(unix, windows))]
         self.poll_connection(ctx);
+        if self.input.close_requested
+            || self
+                .editor
+                .component
+                .as_ref()
+                .is_some_and(|component| component.waiting_to_close())
+        {
+            return;
+        }
         #[cfg(any(unix, windows))]
         self.keep_listening(ctx);
         #[cfg(unix)]
         self.grant_trusted_app();
-        if self.input.bridge_serviced || self.input.close_requested {
+        if self.input.bridge_serviced {
             return;
         }
         #[cfg(any(unix, windows))]

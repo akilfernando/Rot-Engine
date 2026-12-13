@@ -3315,6 +3315,7 @@ editor_text! {
     InputActionsStopPlay => "Stop Play and finish pending changes to edit Input Actions.",
     InputF11Conflict => "F11 toggles fullscreen in the Linux player.",
     InputF11CaptureConflict => "F11 toggles fullscreen in the Linux player. Choose another key.",
+    FinishPendingEditBeforeClose => "Apply or cancel the pending edit before closing.",
     InputActionsCloseDraft => "Apply or cancel the Input Action changes before closing.",
     InputActionApplied => "Input action applied.",
     InputActionsNeedProject => "Input Actions belong to a saved project. Save the scene first.",

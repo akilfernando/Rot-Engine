@@ -303,6 +303,8 @@ pub struct SceneEditor {
     reopen_recovery: bool,
     component_recovery_worker: Option<std::sync::mpsc::Receiver<PreparedRecovery>>,
     component_recovery_close: Option<u64>,
+    /// An admitted manual script failed after closing or changing projects began.
+    retiring_script_error: Option<String>,
     recovery_transition: Option<RecoveryTransition>,
     close_ready_to_exit: bool,
     error: String,
@@ -344,6 +346,7 @@ impl SceneEditor {
             reopen_recovery: false,
             component_recovery_worker: None,
             component_recovery_close: None,
+            retiring_script_error: None,
             recovery_transition: None,
             close_ready_to_exit: false,
             error: String::new(),
@@ -395,10 +398,9 @@ impl SceneEditor {
     fn close_in_progress(&self) -> bool {
         self.close_ready_to_exit
             || self.component_recovery_close.is_some()
-            || self
-                .component
-                .as_ref()
-                .is_some_and(|component| component.ai_transition_pending())
+            || self.component.as_ref().is_some_and(|component| {
+                component.waiting_to_close() || component.ai_transition_pending()
+            })
     }
 
     /// Applies changed theme or UI scale preferences; the next frame paints it everywhere.
@@ -613,7 +615,13 @@ impl SceneEditor {
             if let Some((id, result)) = self.recovery.take_ack() {
                 debug_assert_eq!(id, request);
                 self.component_recovery_close = None;
+                let script_failed = self.retiring_script_error.take().is_some();
+                if script_failed {
+                    self.recovery.reschedule();
+                    ctx.request_repaint();
+                }
                 match result {
+                    Ok(()) if script_failed => {}
                     Ok(()) => {
                         self.close_ready_to_exit = true;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -812,6 +820,7 @@ impl SceneEditor {
             });
             return;
         }
+        let script_error = self.retiring_script_error.take();
         #[cfg(windows)]
         let mut picked_scene_guard = None;
         #[cfg(windows)]
@@ -896,6 +905,13 @@ impl SceneEditor {
                     .and_then(|render| rot_render::view_metrics(render, rot_render::ViewKey::Game)),
             );
         }
+        if let Some(error) = script_error {
+            if let Some(component) = &mut next.component {
+                component.report_scene_open_error(error);
+            } else if let Some(picker) = &mut next.project_picker {
+                picker.report_error(error);
+            }
+        }
         *self = *next;
         // Workspace adoption resolves the scene and project paths.
         #[cfg(windows)]
@@ -918,6 +934,18 @@ struct Host {
 }
 
 impl Host {
+    fn begin_component_close(&mut self, ctx: &egui::Context) {
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some(component) = &self.editor.component {
+            component.cancel_build_for_retirement();
+        }
+        #[cfg(any(unix, windows))]
+        self.disconnect_adapter();
+        self.editor.recovery.open = false;
+        self.editor.component_recovery_close = Some(self.editor.recovery.retire());
+        self.editor.component_close_maintenance(ctx);
+    }
+
     fn component_replacement_pending(&self) -> bool {
         matches!(
             self.editor.recovery_transition,
@@ -930,10 +958,6 @@ impl eframe::App for Host {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         if let Some(component) = &mut self.editor.component {
             component.input_raw_focus(ctx, raw);
-            #[cfg(any(unix, windows))]
-            if raw.viewport().close_requested() && !component.surface_edit_pending() {
-                self.disconnect_adapter();
-            }
         }
         self.input.observe(raw, ctx);
     }
@@ -975,7 +999,8 @@ impl eframe::App for Host {
             let cpu_usage = frame.info().cpu_usage;
             component.set_frame_cpu_seconds(cpu_usage);
             component.begin_profile_frame(frame_id, cpu_usage);
-            let document = component.show(ui, &self.editor.ai_status);
+            let document = component.show(ui, &self.editor.ai_status, self.input.close_handled);
+            component.advance_native_close_after_input(ui.ctx());
             #[cfg(any(unix, windows))]
             self.editor.ai_status.toast_ui(ui.ctx());
             let close = component.take_recovery_close();
@@ -1001,15 +1026,7 @@ impl eframe::App for Host {
                 self.editor.return_to_hub();
                 ui.ctx().request_repaint();
             } else if close {
-                #[cfg(any(target_os = "linux", windows))]
-                if let Some(component) = &self.editor.component {
-                    component.cancel_build_for_retirement();
-                }
-                #[cfg(any(unix, windows))]
-                self.disconnect_adapter();
-                self.editor.recovery.open = false;
-                self.editor.component_recovery_close = Some(self.editor.recovery.retire());
-                self.editor.component_close_maintenance(ui.ctx());
+                self.begin_component_close(ui.ctx());
             } else if let Some(document) = document {
                 self.input = Default::default();
                 self.editor.open_document(document);

@@ -640,7 +640,7 @@ pub(super) struct ComponentWorkspace {
     terrain_reply: Option<asset_writes::TerrainReply>,
     /// A script creation waiting for the new file to import.
     #[cfg(any(target_os = "linux", windows))]
-    ai_script_create: Option<script_create::PendingCreate>,
+    script_create: Option<script_create::PendingCreate>,
     /// Create > 3D Object > Terrain is writing its file: the parent the new
     /// object goes under once the mesh has imported.
     #[cfg(target_os = "linux")]
@@ -811,6 +811,7 @@ pub(super) struct ComponentWorkspace {
     build: super::component_build::BuildUi,
     #[cfg(any(target_os = "linux", windows))]
     build_after_save: Option<Action>,
+    native_close: Option<NativeClose>,
     close_pending: bool,
     close_prompt_focused: bool,
     clear_play_save_data_pending: bool,
@@ -844,6 +845,12 @@ pub(super) fn project_directory(scene_path: &std::path::Path) -> &std::path::Pat
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or_else(|| std::path::Path::new("."))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NativeClose {
+    Ready,
+    AfterInput,
 }
 
 pub(super) enum HistoryStepError {
@@ -974,7 +981,11 @@ impl ComponentWorkspace {
             Some(prior) => (
                 std::mem::take(&mut prior.meshes),
                 std::mem::take(&mut prior.textures),
-                std::mem::take(&mut prior.asset_browser),
+                {
+                    let mut browser = std::mem::take(&mut prior.asset_browser);
+                    browser.cancel_file_operations();
+                    browser
+                },
                 std::mem::take(&mut prior.prefab_files),
                 std::mem::take(&mut prior.material_files),
                 std::mem::take(&mut prior.material_resolved),
@@ -1147,7 +1158,7 @@ impl ComponentWorkspace {
             #[cfg(target_os = "linux")]
             terrain_reply: None,
             #[cfg(any(target_os = "linux", windows))]
-            ai_script_create: None,
+            script_create: None,
             #[cfg(target_os = "linux")]
             terrain_placement: None,
             #[cfg(all(any(target_os = "linux", windows), feature = "inspection"))]
@@ -1242,6 +1253,7 @@ impl ComponentWorkspace {
             build: Default::default(),
             #[cfg(any(target_os = "linux", windows))]
             build_after_save: None,
+            native_close: None,
             close_pending: false,
             close_prompt_focused: false,
             clear_play_save_data_pending: false,
@@ -1759,7 +1771,11 @@ impl ComponentWorkspace {
     }
 
     #[cfg(any(target_os = "linux", windows))]
-    fn asset_import_frame(&mut self, ctx: &egui::Context, blocked: bool) {
+    pub(in crate::scene_editor) fn asset_import_frame(
+        &mut self,
+        ctx: &egui::Context,
+        blocked: bool,
+    ) {
         use std::sync::mpsc::TryRecvError;
 
         if let Some(import) = &self.asset_import {
@@ -1778,14 +1794,7 @@ impl ComponentWorkspace {
                 }) => {
                     self.asset_import = None;
                     #[cfg(target_os = "linux")]
-                    let created_script = {
-                        // An app's creation leaves the Assets pane selection alone.
-                        let created_script =
-                            if self.finish_script_create(ctx, &errors, created_script.as_ref()) {
-                                None
-                            } else {
-                                created_script
-                            };
+                    {
                         self.finish_native_visual_script_save(&errors);
                         self.settle_terrain_stroke(&errors);
                         if let Some(stroke) = terrain_stroke {
@@ -1802,8 +1811,7 @@ impl ComponentWorkspace {
                             }
                             self.place_created_terrain(created_terrain);
                         }
-                        created_script
-                    };
+                    }
                     if self.asset_import_cancel.take().is_some() {
                         self.poll_assets(ctx);
                         if errors.is_empty() {
@@ -1829,16 +1837,15 @@ impl ComponentWorkspace {
                         }
                     };
                     #[cfg(target_os = "linux")]
-                    if errors.is_empty() {
-                        if let Some((id, destination)) = created_script {
-                            self.poll_assets(ctx);
-                            self.select_published_asset(id, &destination, true);
-                        } else if let Some((id, destination)) = created_material {
+                    if !self.finish_script_create(ctx, &errors, created_script.as_ref())
+                        && errors.is_empty()
+                    {
+                        if let Some((id, destination)) = created_material {
                             self.poll_assets(ctx);
                             self.select_created_material(id, &destination);
                         } else if let Some((id, destination)) = moved {
                             self.poll_assets(ctx);
-                            self.select_published_asset(id, &destination, false);
+                            self.select_moved_asset(id, &destination);
                         }
                     }
                 }
@@ -2083,7 +2090,8 @@ impl ComponentWorkspace {
         if self.asset_publish_pending() {
             return true;
         }
-        self.close_pending
+        self.native_close == Some(NativeClose::Ready)
+            || self.close_pending
             || self.close_approved
             || self.project_switch.is_some()
             || self.open_path.is_some()
@@ -2091,6 +2099,12 @@ impl ComponentWorkspace {
             || self.new_scene.is_some()
             || self.prefab_stage_exit_pending()
             || self.asset_browser.file_dialog_open()
+    }
+
+    /// Local input may still paint before a native close decision. Remote
+    /// preparation must not take that opportunity to start publishing.
+    pub(super) fn remote_publication_blocked(&self) -> bool {
+        self.waiting_to_close() || self.ai_transition_pending()
     }
 
     pub(super) fn adopt_workspace(&mut self, mut workspace: Workspace) {
@@ -3734,7 +3748,7 @@ impl ComponentWorkspace {
 
     fn command(&mut self, action: Action) -> Handled {
         #[cfg(any(target_os = "linux", windows))]
-        if self.asset_publish_pending() {
+        if self.asset_browser.file_dialog_open() || self.asset_publish_pending() {
             return Handled::Done;
         }
         if self.authored_edit_pending() {
@@ -5116,8 +5130,9 @@ impl ComponentWorkspace {
         &mut self,
         ui: &mut egui::Ui,
         ai: &super::ai_indicator::AiStatus,
+        close_already_handled: bool,
     ) -> Option<OpenedScene> {
-        self.show_workspace_with_ai(ui, true, Some(ai))
+        self.show_workspace_with_ai(ui, true, Some(ai), close_already_handled)
     }
 
     #[cfg(any(target_os = "linux", windows))]
@@ -5574,7 +5589,7 @@ impl ComponentWorkspace {
 
     #[cfg(test)]
     fn show_workspace(&mut self, ui: &mut egui::Ui, draw_viewport: bool) -> Option<OpenedScene> {
-        self.show_workspace_with_ai(ui, draw_viewport, None)
+        self.show_workspace_with_ai(ui, draw_viewport, None, false)
     }
 
     fn focused_panel_history(&self, ctx: &egui::Context, blocked: bool) -> Option<Action> {
@@ -5591,6 +5606,7 @@ impl ComponentWorkspace {
         ui: &mut egui::Ui,
         draw_viewport: bool,
         ai: Option<&super::ai_indicator::AiStatus>,
+        close_already_handled: bool,
     ) -> Option<OpenedScene> {
         let ctx = ui.ctx().clone();
         rot_app::rot_set_clipboard_key_routing(&ctx, false);
@@ -5605,11 +5621,18 @@ impl ComponentWorkspace {
         self.run_queued_editor_script();
         self.reload_saved_editor_scripts(&ctx);
         crate::focus::track_focus(&ctx);
+        let raw_close =
+            !close_already_handled && ctx.input(|input| input.viewport().close_requested());
+        if raw_close {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.queue_native_close();
+        }
+        let native_close_requested = self.native_close == Some(NativeClose::Ready);
         if self
             .project_switch
             .as_ref()
             .is_some_and(ProjectSwitch::choosing)
-            && !ctx.input(|input| input.viewport().close_requested())
+            && !native_close_requested
         {
             self.runtime.input_escape(&ctx);
             #[cfg(any(target_os = "linux", windows))]
@@ -5672,29 +5695,8 @@ impl ComponentWorkspace {
         if publishing || self.project_settings.is_some() {
             ui.disable();
         }
-        let surface_close_pending = self.defer_music_composer_close(&ctx)
-            || self.defer_visual_script_close(&ctx)
-            || self.defer_material_close(&ctx)
-            || self.defer_display_close(&ctx)
-            || self.defer_game_hud_close(&ctx)
-            || self.defer_camera_close(&ctx)
-            || self.defer_script_property_close(&ctx)
-            || (self.input_actions.pending()
-                && ctx.input(|input| input.viewport().close_requested()));
-        if surface_close_pending && self.input_actions.pending() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.error = Some(Text::InputActionsCloseDraft.plain().into());
-        }
-        if (build_open || publishing) && ctx.input(|input| input.viewport().close_requested()) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-        }
-        if !build_open
-            && !publishing
-            && !surface_close_pending
-            && ctx.input(|input| input.viewport().close_requested())
-        {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.request_exit(false);
+        if self.native_close_can_resolve() {
+            self.resolve_native_close_in_ui(&ctx);
         }
         self.poll_runtime(&ctx);
         self.update_sequencer(&ctx);
@@ -5736,9 +5738,8 @@ impl ComponentWorkspace {
         #[cfg(any(target_os = "linux", windows))]
         self.asset_import_frame(&ctx, blocked);
         let asset_dialog = self.asset_browser.file_dialog_open();
-        let interrupted = blocked
-            || asset_dialog
-            || ctx.input(|input| !input.focused || input.viewport().close_requested());
+        let interrupted =
+            blocked || asset_dialog || native_close_requested || ctx.input(|input| !input.focused);
         let escape_pressed = ctx.input(|input| input.key_pressed(egui::Key::Escape));
         if interrupted || self.runtime.in_play_mode() || escape_pressed {
             self.transform_tool.cancel();
@@ -5798,6 +5799,8 @@ impl ComponentWorkspace {
             self.command_from_ui(&ctx, action);
         }
         self.editor_script_shortcuts(&ctx, shortcuts_blocked);
+        #[cfg(any(target_os = "linux", windows))]
+        self.start_queued_script_dialog(blocked || transform_active);
         self.menu_bar(ui, blocked, transform_active);
         self.main_toolbar(ui, blocked, transform_active, ai);
         #[cfg(target_os = "linux")]

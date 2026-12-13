@@ -1,7 +1,7 @@
 # Make a third-person walk in Basic 3D
 
-Create a [Basic 3D project](getting-started.md#create-a-project) in the Linux
-editor. This exercise uses its Cube, Ground and Gameplay Camera. The
+Create a [Basic 3D project](getting-started.md#create-a-project) on Linux
+or Windows. This exercise uses its Cube, Ground and Gameplay Camera. The
 optional Walk Controller is an ordinary Lua file in your project's Assets.
 You can change its script or tune each attachment's speed in the Inspector.
 

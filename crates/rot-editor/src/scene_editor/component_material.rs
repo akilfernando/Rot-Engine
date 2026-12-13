@@ -932,9 +932,6 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn defer_material_close(&mut self, ctx: &egui::Context) -> bool {
-        if !ctx.input(|input| input.viewport().close_requested()) {
-            return false;
-        }
         let Some(draft) = &mut self.material_draft else {
             return false;
         };

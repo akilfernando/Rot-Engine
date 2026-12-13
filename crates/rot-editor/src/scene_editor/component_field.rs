@@ -10,6 +10,10 @@ struct Input<T> {
     value: T,
 }
 
+fn text_input_id(widget: egui::Id) -> egui::Id {
+    widget.with("property-input")
+}
+
 pub(super) fn text(
     ui: &mut egui::Ui,
     value: &mut String,
@@ -44,7 +48,7 @@ fn edit_text(
     widget: impl FnOnce(egui::TextEdit<'_>) -> egui::TextEdit<'_>,
 ) -> egui::Response {
     blur_on_pointer_press(ui, id);
-    let state_id = id.with("property-input");
+    let state_id = text_input_id(id);
     let mut input = ui
         .data_mut(|data| data.remove_temp::<Input<String>>(state_id))
         .filter(|input| input.original == *value)
@@ -86,7 +90,9 @@ fn edit_text(
     remember_input(&response);
     if (submit || response.lost_focus()) && !escape {
         *value = input.value;
-    } else if response.has_focus() {
+    } else if ui.memory(|memory| memory.has_focus(id)) {
+        // A window can repaint while unfocused. The field still owns its
+        // edit until egui transfers widget focus or the creator submits it.
         observe(
             ui.ctx(),
             response.id,
@@ -256,7 +262,7 @@ pub(in crate::scene_editor) fn unfinished(ctx: &egui::Context) -> Option<Unfinis
             end,
             integral,
         } => {
-            let text = number_text(ctx, observed.widget)?;
+            let (text, _) = number_text(ctx, observed.widget)?;
             let valid = parse_number(&text, current, start, end, integral).is_some();
             (text, original, Some(valid))
         }
@@ -272,17 +278,34 @@ pub(in crate::scene_editor) fn unfinished(ctx: &egui::Context) -> Option<Unfinis
     })
 }
 
+/// Close checks the widget buffer directly. Recovery also needs a single
+/// target object, which shared Inspector fields do not have.
+pub(super) fn needs_resolution_before_close(ctx: &egui::Context) -> bool {
+    let Some(widget) = ctx.memory(|memory| memory.focused()) else {
+        return false;
+    };
+    if let Some(input) = ctx.data(|data| data.get_temp::<Input<String>>(text_input_id(widget))) {
+        return input.value != input.original;
+    }
+    let Some(spec) = ctx.data(|data| data.get_temp::<NumberSpec>(widget.with(NUMBER_SPEC))) else {
+        return false;
+    };
+    // A numeric editor can hold newer text than its last recovery undo point.
+    number_text(ctx, widget).is_some_and(|(text, in_flux)| in_flux || text != spec.original)
+}
+
 /// egui keeps a number field's typed text private. Its text editor records
 /// the text as an undo point once typing pauses for a second, so recovery
 /// sees the text as of the last pause.
-fn number_text(ctx: &egui::Context, widget: egui::Id) -> Option<String> {
+fn number_text(ctx: &egui::Context, widget: egui::Id) -> Option<(String, bool)> {
     let mut undoer = egui::text_edit::TextEditState::load(ctx, widget)?.undoer();
-    if undoer.is_in_flux() {
+    let in_flux = undoer.is_in_flux();
+    if in_flux {
         ctx.request_repaint_after(std::time::Duration::from_millis(1100));
     }
     // Undo against a state no editor can hold returns the latest undo point.
     let probe = (egui::text::CCursorRange::default(), "\u{0}".to_owned());
-    undoer.undo(&probe).map(|(_, text)| text.clone())
+    undoer.undo(&probe).map(|(_, text)| (text.clone(), in_flux))
 }
 
 fn parse_number(text: &str, current: f64, start: f64, end: f64, integral: bool) -> Option<f64> {
@@ -698,6 +721,49 @@ pub(super) fn remember_test_field(ui: &egui::Ui, label: Text, id: egui::Id) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn close_protects_buffered_numeric_input_without_a_recovery_scope() {
+        let ctx = egui::Context::default();
+        let mut value = 1.0_f32;
+        let paint = |value: &mut f32, events| {
+            ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    focused: true,
+                    ..Default::default()
+                },
+                |ui| {
+                    number(ui, value, Text::CameraNearClip, 0.01, 0.1..=10.0);
+                },
+            )
+            .textures_delta
+            .clear();
+        };
+        paint(&mut value, vec![]);
+        let id = test_field(&ctx, Text::CameraNearClip).unwrap();
+        ctx.memory_mut(|memory| memory.request_focus(id));
+        paint(&mut value, vec![]);
+        assert!(!needs_resolution_before_close(&ctx));
+
+        paint(&mut value, vec![egui::Event::Text("5".into())]);
+        assert!(unfinished(&ctx).is_none());
+        assert_eq!(value, 1.0);
+        assert!(needs_resolution_before_close(&ctx));
+
+        paint(
+            &mut value,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert_eq!(value, 1.0);
+        assert!(!needs_resolution_before_close(&ctx));
+    }
 
     #[test]
     fn a_refusal_names_limits_a_creator_would_type_and_keeps_the_old_text_otherwise() {

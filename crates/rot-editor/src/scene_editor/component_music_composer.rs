@@ -1064,8 +1064,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn defer_music_composer_close(&mut self, ctx: &egui::Context) -> bool {
-        if !self.music_composer.is_open() || !ctx.input(|input| input.viewport().close_requested())
-        {
+        if !self.music_composer.is_open() {
             return false;
         }
         if self

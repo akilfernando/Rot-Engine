@@ -81,6 +81,16 @@ before switching.
 3. Use **File → Save As…** and **Save Scene As** to save a scene under a new
    name. Both scenes use the project's **Assets** folder.
 
+When you close a scene with unsaved changes, choose **Save and Close** to
+keep your work or **Discard and Close** to leave the scene file as it was.
+**Cancel** or Escape returns you to the editor. Files you already created
+in **Assets** stay in the project either way.
+
+If the editor stays minimized after you choose Close, restore its window to
+answer the prompt. If you need to finish an Inspector field first, press
+Enter to apply the value or Escape to cancel the edit. Then close the
+window again.
+
 ## Recover work after a crash
 
 While a scene has unsaved changes, the editor keeps a recovery copy on
