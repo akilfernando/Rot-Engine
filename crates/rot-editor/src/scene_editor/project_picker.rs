@@ -41,6 +41,10 @@ const PROJECT_ROW: f32 = 44.0;
 const MODIFIED_COLUMN: f32 = 140.0;
 
 impl ProjectPicker {
+    pub(super) fn report_error(&mut self, error: String) {
+        self.error = error;
+    }
+
     pub(super) fn switching() -> Self {
         Self {
             switching: true,

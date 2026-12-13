@@ -220,7 +220,7 @@ impl ComponentWorkspace {
 
     /// Exit the editor, or return to the project hub, after asking about
     /// unsaved changes. The window's own close button takes the same path.
-    pub(super) fn request_exit(&mut self, to_hub: bool) {
+    pub(in crate::scene_editor) fn request_exit(&mut self, to_hub: bool) {
         self.asset_browser.cancel_file_operations();
         if self.prefab_stage.is_some() {
             self.request_prefab_stage_exit(Some(to_hub));

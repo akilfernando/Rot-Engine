@@ -5111,8 +5111,9 @@ impl ComponentWorkspace {
         &mut self,
         ui: &mut egui::Ui,
         ai: &super::ai_indicator::AiStatus,
+        close_already_handled: bool,
     ) -> Option<OpenedScene> {
-        self.show_workspace_with_ai(ui, true, Some(ai))
+        self.show_workspace_with_ai(ui, true, Some(ai), close_already_handled)
     }
 
     #[cfg(any(target_os = "linux", windows))]
@@ -5569,7 +5570,7 @@ impl ComponentWorkspace {
 
     #[cfg(test)]
     fn show_workspace(&mut self, ui: &mut egui::Ui, draw_viewport: bool) -> Option<OpenedScene> {
-        self.show_workspace_with_ai(ui, draw_viewport, None)
+        self.show_workspace_with_ai(ui, draw_viewport, None, false)
     }
 
     fn focused_panel_history(&self, ctx: &egui::Context, blocked: bool) -> Option<Action> {
@@ -5586,6 +5587,7 @@ impl ComponentWorkspace {
         ui: &mut egui::Ui,
         draw_viewport: bool,
         ai: Option<&super::ai_indicator::AiStatus>,
+        close_already_handled: bool,
     ) -> Option<OpenedScene> {
         let ctx = ui.ctx().clone();
         rot_app::rot_set_clipboard_key_routing(&ctx, false);
@@ -5680,7 +5682,9 @@ impl ComponentWorkspace {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.error = Some(Text::InputActionsCloseDraft.plain().into());
         }
-        if (build_open || publishing) && ctx.input(|input| input.viewport().close_requested()) {
+        let native_close_requested =
+            !close_already_handled && ctx.input(|input| input.viewport().close_requested());
+        if (build_open || publishing) && native_close_requested {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         #[cfg(any(target_os = "linux", windows))]
@@ -5690,7 +5694,7 @@ impl ComponentWorkspace {
         if !build_open
             && (!publishing || closing_can_drain)
             && !surface_close_pending
-            && ctx.input(|input| input.viewport().close_requested())
+            && native_close_requested
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.request_exit(false);

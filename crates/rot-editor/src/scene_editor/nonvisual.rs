@@ -5,6 +5,7 @@ use super::*;
 pub(super) struct InputGate {
     pub human_pending: bool,
     close_requested: bool,
+    pub(super) close_handled: bool,
     bridge_serviced: bool,
 }
 
@@ -22,20 +23,58 @@ impl InputGate {
                 _ => true,
             });
         self.close_requested = raw.viewport().close_requested();
+        self.close_handled = false;
         self.bridge_serviced = false;
     }
 }
 
 impl Host {
+    #[cfg(any(target_os = "linux", windows))]
+    fn protect_script_native_close(&mut self, ctx: &egui::Context) {
+        if !self.input.close_requested || self.input.close_handled {
+            return;
+        }
+        let retiring =
+            self.editor.component_recovery_close.is_some() || self.component_replacement_pending();
+        let Some(component) = self.editor.component.as_mut() else {
+            return;
+        };
+        if !retiring && !component.manual_script_create_publishing() {
+            return;
+        }
+
+        // The backend can otherwise close an occluded window after logic alone.
+        // Claim the request before polling the script result, which may be ready.
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        self.input.close_handled = true;
+        if !retiring {
+            component.request_exit(false);
+            if component.take_recovery_close() {
+                self.begin_component_close(ctx);
+            } else {
+                ctx.request_repaint();
+            }
+        }
+    }
+
     pub(super) fn logic_tick(&mut self, ctx: &egui::Context) {
         if self.editor.close_ready_to_exit {
             return;
         }
         #[cfg(any(target_os = "linux", windows))]
+        self.protect_script_native_close(ctx);
+        #[cfg(any(target_os = "linux", windows))]
         self.tick_agent_panel(ctx);
         #[cfg(any(target_os = "linux", windows))]
+        let retiring =
+            self.editor.component_recovery_close.is_some() || self.component_replacement_pending();
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(component) = &mut self.editor.component {
-            component.poll_script_create(ctx);
+            if let Some(error) = component.poll_script_create(ctx) {
+                if retiring {
+                    self.editor.retiring_script_error = Some(error);
+                }
+            }
             component.poll_script_review(ctx, self.editor.ai_status.paused);
             component.poll_handoff(ctx);
         }

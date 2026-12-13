@@ -16,6 +16,8 @@ use serde_json::{json, Value};
 use std::path::{Component, Path, PathBuf};
 
 type CreateError = (String, String);
+const CREATE_UNCONFIRMED: &str =
+    "The script was written, but Assets could not confirm it. Inspect Assets before retrying.";
 
 pub(super) struct ManualScriptTarget {
     pub(super) project: ProjectDirectory,
@@ -97,7 +99,7 @@ impl ComponentWorkspace {
         self.script_create.is_some()
     }
 
-    pub(super) fn manual_script_create_publishing(&self) -> bool {
+    pub(in crate::scene_editor) fn manual_script_create_publishing(&self) -> bool {
         self.script_create
             .as_ref()
             .is_some_and(|pending| matches!(pending.caller, CreateCaller::Manual(_)))
@@ -419,6 +421,12 @@ impl ComponentWorkspace {
                     ),
                 ))
             }
+            None if matches!(caller, CreateCaller::Manual(_))
+                && errors.is_empty()
+                && created.is_some() =>
+            {
+                Err(failure("create_unconfirmed", CREATE_UNCONFIRMED))
+            }
             None => Err(failure(
                 "asset_error",
                 errors
@@ -431,16 +439,27 @@ impl ComponentWorkspace {
         true
     }
 
-    #[cfg(target_os = "linux")]
-    pub(in crate::scene_editor) fn poll_script_create(&mut self, ctx: &egui::Context) {
-        if self.script_create.is_some() {
-            // Drain the script worker even when a close or replacement hides the Assets UI.
+    /// Report a failed manual publication to a caller that may be retiring
+    /// the workspace. The Assets Console keeps its own copy for ordinary UI.
+    pub(in crate::scene_editor) fn poll_script_create(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> Option<String> {
+        let manual = self.manual_script_create_publishing();
+        if self.script_create_publishing() {
+            #[cfg(target_os = "linux")]
             self.asset_import_frame(ctx, true);
+            #[cfg(windows)]
+            self.poll_windows_script_create(ctx);
         }
+        if manual && !self.script_create_publishing() {
+            return self.asset_import_error.clone();
+        }
+        None
     }
 
     #[cfg(windows)]
-    pub(in crate::scene_editor) fn poll_script_create(&mut self, ctx: &egui::Context) {
+    fn poll_windows_script_create(&mut self, ctx: &egui::Context) {
         use std::sync::mpsc::TryRecvError;
 
         let Some(pending) = self.script_create.take() else {
@@ -468,10 +487,7 @@ impl ComponentWorkspace {
                     })
             });
             let Some(current) = current else {
-                return Err(failure(
-                    "create_unconfirmed",
-                    "The script was written, but Assets could not confirm it. Inspect Assets before retrying.",
-                ));
+                return Err(failure("create_unconfirmed", CREATE_UNCONFIRMED));
             };
             Ok(ConfirmedCreate {
                 id: created.id,
@@ -501,6 +517,11 @@ impl ComponentWorkspace {
                         Ok(())
                     })
                     .err();
+                if self.asset_import_error.is_some() && self.close_pending {
+                    self.close_pending = false;
+                    self.close_prompt_focused = false;
+                    self.close_to_hub = false;
+                }
             }
             CreateCaller::Approved { token, commit } => {
                 let reply = outcome.map(|created| {
@@ -517,7 +538,7 @@ impl ComponentWorkspace {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 #[path = "component_script_create/manual_tests.rs"]
 mod manual_tests;
 

@@ -642,7 +642,7 @@ mod tests {
                     dock_width = ui.available_width();
                     let editor = &mut host.editor;
                     let component = editor.component.as_mut().unwrap();
-                    component.show(ui, &editor.ai_status);
+                    component.show(ui, &editor.ai_status, false);
                     if std::mem::take(&mut component.request_connection) {
                         editor.ai_connection_requested = true;
                     }
