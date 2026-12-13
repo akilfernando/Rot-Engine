@@ -20,6 +20,13 @@ pub(super) fn is_fbx(source: &str) -> bool {
     source.ends_with(".fbx")
 }
 
+pub(super) fn visit_resource_names(
+    bytes: &[u8],
+    visit: impl FnMut(&str) -> Result<(), AssetError>,
+) -> Result<(), AssetError> {
+    scene::visit_resource_names(&container::parse(bytes)?, visit)
+}
+
 /// Convert binary FBX bytes to GLB bytes. `read_beside` reads a texture
 /// named relative to the FBX file.
 pub(super) fn convert(

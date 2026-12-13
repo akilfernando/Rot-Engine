@@ -1,4 +1,7 @@
-use rot_assets::{decode_packaged_mesh, AssetStore, MeshNormalPolicy, TextureRole};
+use rot_assets::{
+    decode_packaged_mesh, model_resource_paths, self_contained_model_hash, AssetStore,
+    MeshNormalPolicy, TextureRole,
+};
 use std::{collections::BTreeSet, fs, path::PathBuf, sync::Arc};
 
 #[test]
@@ -234,7 +237,11 @@ fn model_with_sampler(
         document["samplers"] = json!([sampler]);
         document["textures"][0]["sampler"] = json!(0);
     }
-    let mut document = serde_json::to_vec(&document).unwrap();
+    encode_glb(&document, &bin)
+}
+
+fn encode_glb(document: &serde_json::Value, bin: &[u8]) -> Vec<u8> {
+    let mut document = serde_json::to_vec(document).unwrap();
     document.resize(document.len().next_multiple_of(4), b' ');
     let total = 28 + document.len() + bin.len();
     let mut bytes = b"glTF".to_vec();
@@ -245,8 +252,41 @@ fn model_with_sampler(
     bytes.extend(document);
     bytes.extend((bin.len() as u32).to_le_bytes());
     bytes.extend(b"BIN\0");
-    bytes.extend(bin);
+    bytes.extend_from_slice(bin);
     bytes
+}
+
+#[test]
+fn move_reader_accepts_large_glb_and_rejects_truncated_input() {
+    use serde_json::json;
+    let source = "Assets/large.glb";
+    let small = model_bytes(vec![json!({"name":"Mesh","mesh":0})], 0.6);
+    let json_length = u32::from_le_bytes(small[12..16].try_into().unwrap()) as usize;
+    let mut document: serde_json::Value =
+        serde_json::from_slice(&small[20..20 + json_length]).unwrap();
+    let mut bin = small[28 + json_length..].to_vec();
+    bin.resize(33 * 1024 * 1024, 0);
+    document["buffers"][0]["byteLength"] = json!(bin.len());
+    let large = encode_glb(&document, &bin);
+    drop(bin);
+
+    assert!(model_resource_paths(source, &large).unwrap().is_empty());
+    let hash = self_contained_model_hash(source, &large).unwrap();
+    let short = &large[..large.len() - 1];
+    assert!(model_resource_paths(source, short).is_err());
+    assert!(self_contained_model_hash(source, short).is_err());
+    assert_ne!(self_contained_model_hash(source, &small).unwrap(), hash);
+
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir(root.path().join("Assets")).unwrap();
+    fs::write(root.path().join(source), &large).unwrap();
+    let mut store = AssetStore::open(root.path()).unwrap();
+    let imported = store.import_glb_at(0, "large", source).unwrap();
+    assert_eq!(hash, imported.hash);
+    assert_eq!(
+        AssetStore::open(root.path()).unwrap().model("large"),
+        Some(&imported)
+    );
 }
 
 #[test]
@@ -394,11 +434,20 @@ fn external_png_is_pinned_then_refreshed_by_a_texture_only_change() {
     let second_png = png(&[7, 64, 190]);
     fs::write(&texture, &first_png).unwrap();
     let nodes = vec![json!({"name":"Mesh","mesh":0})];
-    fs::write(
-        assets.join("model.glb"),
-        model_with_image(nodes.clone(), 0.6, Some("Textures/paint.png")),
-    )
-    .unwrap();
+    let model = model_with_image(nodes.clone(), 0.6, Some("Textures/paint.png"));
+    assert_eq!(
+        model_resource_paths("Assets/model.glb", &model).unwrap(),
+        ["Assets/Textures/paint.png"]
+    );
+    assert_eq!(
+        model_resource_paths("Assets/Moved/model.glb", &model).unwrap(),
+        ["Assets/Moved/Textures/paint.png"]
+    );
+    assert!(self_contained_model_hash("Assets/model.glb", &model)
+        .unwrap_err()
+        .to_string()
+        .contains("Assets/Textures/paint.png"));
+    fs::write(assets.join("model.glb"), model).unwrap();
     fs::write(
         assets.join("outside.glb"),
         model_with_image(nodes, 0.6, Some("../outside.png")),
@@ -688,6 +737,7 @@ fn encode_test_base64(bytes: &[u8]) -> String {
 #[test]
 fn gltf_with_external_bin_and_jpeg_texture_imports_reopens_and_refreshes() {
     use serde_json::json;
+    use sha2::{Digest, Sha256};
     let directory = tempfile::tempdir().unwrap();
     let assets = directory.path().join("Assets");
     let tex_dir = assets.join("Textures");
@@ -720,21 +770,24 @@ fn gltf_with_external_bin_and_jpeg_texture_imports_reopens_and_refreshes() {
             {"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"}
         ]
     });
-    fs::write(
-        assets.join("crate.gltf"),
-        serde_json::to_vec(&gltf).unwrap(),
-    )
-    .unwrap();
+    let bytes = serde_json::to_vec(&gltf).unwrap();
+    assert_eq!(
+        model_resource_paths("Assets/crate.gltf", &bytes).unwrap(),
+        ["Assets/crate.bin", "Assets/Textures/albedo.jpg"]
+    );
+    assert!(self_contained_model_hash("Assets/crate.gltf", &bytes)
+        .unwrap_err()
+        .to_string()
+        .contains("Assets/crate.bin"));
+    fs::write(assets.join("crate.gltf"), &bytes).unwrap();
 
     // Path traversal from .gltf buffer URI must still refuse cleanly.
     let mut escaping = gltf.clone();
     escaping["buffers"][0]["uri"] = json!("../secret.bin");
     fs::write(directory.path().join("secret.bin"), &bin).unwrap();
-    fs::write(
-        assets.join("escaping.gltf"),
-        serde_json::to_vec(&escaping).unwrap(),
-    )
-    .unwrap();
+    let escaping = serde_json::to_vec(&escaping).unwrap();
+    assert!(model_resource_paths("Assets/escaping.gltf", &escaping).is_err());
+    fs::write(assets.join("escaping.gltf"), escaping).unwrap();
 
     let (mut store, issues) = AssetStore::open_project(directory.path()).unwrap();
     assert_eq!(issues.len(), 1, "{issues:?}");
@@ -802,17 +855,55 @@ fn gltf_with_external_bin_and_jpeg_texture_imports_reopens_and_refreshes() {
         "data:image/jpeg;base64,{}",
         encode_test_base64(RED_JPEG)
     ));
-    let embedded_path = assets.join("embedded.gltf");
-    fs::write(&embedded_path, serde_json::to_vec(&data_uri_gltf).unwrap()).unwrap();
+    let data_uri_bytes = serde_json::to_vec(&data_uri_gltf).unwrap();
+    assert!(
+        model_resource_paths("Assets/embedded.gltf", &data_uri_bytes)
+            .unwrap()
+            .is_empty()
+    );
+    let embedded_hash = self_contained_model_hash("Assets/embedded.gltf", &data_uri_bytes).unwrap();
+    assert_ne!(
+        embedded_hash,
+        format!("{:x}", Sha256::digest(&data_uri_bytes))
+    );
+    assert_eq!(
+        self_contained_model_hash("Assets/Moved/embedded.gltf", &data_uri_bytes).unwrap(),
+        embedded_hash
+    );
+    let last = &data_uri_bytes[..data_uri_bytes.len() - 1];
+    assert!(model_resource_paths("Assets/embedded.gltf", last).is_err());
+    assert!(self_contained_model_hash("Assets/embedded.gltf", last).is_err());
+    fs::write(assets.join("embedded.gltf"), &data_uri_bytes).unwrap();
     let mut store2 = AssetStore::open(directory.path()).unwrap();
     let embedded = store2
         .import_glb_at(store2.revision(), "embedded", "Assets/embedded.gltf")
         .unwrap();
+    assert_eq!(embedded_hash, embedded.hash);
     let emb_tex = embedded.materials["Paint"]
         .base_color_texture
         .as_ref()
         .unwrap();
     assert!(store2.texture(emb_tex).unwrap().mips[0].bytes[0] > 170);
+}
+
+#[test]
+fn move_reader_hashes_glb_data_uri_as_an_embedded_image() {
+    use serde_json::json;
+    let source = "data.glb";
+    let uri = format!("data:image/jpeg;base64,{}", encode_test_base64(RED_JPEG));
+    let bytes = model_with_image(vec![json!({"name":"Mesh","mesh":0})], 0.6, Some(&uri));
+    assert!(model_resource_paths(source, &bytes).unwrap().is_empty());
+    let hash = self_contained_model_hash(source, &bytes).unwrap();
+
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join(source), &bytes).unwrap();
+    let mut store = AssetStore::open(root.path()).unwrap();
+    let imported = store.import_glb_at(0, "data", source).unwrap();
+    assert_eq!(hash, imported.hash);
+    let accepted = fs::read(root.path().join(".rot-models").join(format!("{hash}.glb"))).unwrap();
+    assert_ne!(accepted, bytes);
+    assert!(model_resource_paths(source, &accepted).unwrap().is_empty());
+    assert_eq!(self_contained_model_hash(source, &accepted).unwrap(), hash);
 }
 
 #[test]

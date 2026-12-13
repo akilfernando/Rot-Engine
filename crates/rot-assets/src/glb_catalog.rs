@@ -1,5 +1,6 @@
 //! One accepted GLB source generation is authoritative for all of its subresources.
 use super::{glb::DecodedModel, *};
+use std::{borrow::Cow, cell::RefCell};
 
 const ACCEPTED_DIRECTORY: &str = ".rot-models";
 
@@ -32,25 +33,19 @@ fn generation_path(directory: &Path, hash: &str) -> PathBuf {
     directory.join(format!("{hash}.glb"))
 }
 
-fn read_uri(
-    root: &Path,
-    source: &str,
-    uri: &str,
-    allowed_exts: Option<&[&str]>,
-    limit: usize,
-) -> Result<Vec<u8>, AssetError> {
+fn resource_path(source: &str, uri: &str, image: bool) -> Result<String, AssetError> {
     validate_project_relative(uri)?;
     if uri.contains([':', '%', '?', '#']) {
         return Err(error(
             "GLB external resources require a relative path without URI schemes or queries",
         ));
     }
-    if let Some(exts) = allowed_exts {
+    if image {
         let ext = Path::new(uri)
             .extension()
             .and_then(|ext| ext.to_str())
             .map(str::to_ascii_lowercase);
-        if !ext.as_deref().is_some_and(|ext| exts.contains(&ext)) {
+        if !matches!(ext.as_deref(), Some("png" | "jpg" | "jpeg")) {
             return Err(error(
                 "GLB external images require a relative PNG or JPEG path",
             ));
@@ -59,52 +54,121 @@ fn read_uri(
     let path = source
         .rsplit_once('/')
         .map_or_else(|| uri.to_owned(), |(folder, _)| format!("{folder}/{uri}"));
-    read_bounded(&confined_path(root, &path, false)?, limit)
+    validate_project_relative(&path)?;
+    Ok(path)
+}
+
+fn model_source_limit(source: &str) -> usize {
+    if source.ends_with(".gltf") {
+        glb::MAX_JSON_BYTES
+    } else {
+        MAX_GLB_SOURCE_BYTES
+    }
+}
+
+fn validate_model_source(source: &str, bytes: &[u8]) -> Result<(), AssetError> {
+    validate_glb_path(source)?;
+    if bytes.len() > model_source_limit(source) {
+        return Err(error(format!(
+            "{source:?} exceeds the model source size limit"
+        )));
+    }
+    Ok(())
+}
+
+fn pack_candidate<'a>(
+    source: &str,
+    bytes: &'a [u8],
+    read_resource: impl Fn(&str, bool) -> Result<Vec<u8>, AssetError>,
+) -> Result<Cow<'a, [u8]>, AssetError> {
+    if fbx::is_fbx(source) {
+        fbx::convert(bytes, &|name| read_resource(name, true))
+            .map(Cow::Owned)
+            .map_err(|e| error(format!("{source}: {e}")))
+    } else if source.ends_with(".gltf") {
+        glb::pack_gltf(
+            bytes,
+            |uri| read_resource(uri, false),
+            |uri| read_resource(uri, true),
+        )
+        .map(Cow::Owned)
+    } else {
+        let embedded = glb::embed_external_images(bytes, |uri| read_resource(uri, true))?;
+        Ok(embedded.map_or(Cow::Borrowed(bytes), Cow::Owned))
+    }
 }
 
 pub(super) fn read_candidate(root: &Path, source: &str) -> Result<Vec<u8>, AssetError> {
     validate_glb_path(source)?;
     let path = confined_path(root, source, false)?;
+    let bytes = read_bounded(&path, model_source_limit(source))?;
+    let candidate = pack_candidate(source, &bytes, |uri, image| {
+        let path = resource_path(source, uri, image)?;
+        let limit = if image {
+            MAX_TEXTURE_SOURCE_BYTES
+        } else {
+            MAX_GLB_SOURCE_BYTES
+        };
+        read_bounded(&confined_path(root, &path, false)?, limit)
+    })?;
+    Ok(match candidate {
+        Cow::Borrowed(_) => bytes,
+        Cow::Owned(packed) => packed,
+    })
+}
+
+/// Return the paths a model can load relative to its project-relative source.
+/// The supplied bytes are the only input read. FBX returns every supported
+/// fallback path, including ones that currently have no file.
+pub fn model_resource_paths(source: &str, bytes: &[u8]) -> Result<Vec<String>, AssetError> {
+    validate_model_source(source, bytes)?;
+    let mut paths = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut add = |path: String| {
+        if seen.insert(path.clone()) {
+            paths.push(path);
+        }
+    };
     if fbx::is_fbx(source) {
-        let bytes = read_bounded(&path, MAX_GLB_SOURCE_BYTES)?;
-        fbx::convert(&bytes, &|name| {
-            read_uri(
-                root,
-                source,
-                name,
-                Some(&["png", "jpg", "jpeg"]),
-                MAX_TEXTURE_SOURCE_BYTES,
-            )
-        })
-        .map_err(|e| error(format!("{source}: {e}")))
-    } else if source.ends_with(".gltf") {
-        let json = read_bounded(&path, glb::MAX_JSON_BYTES)?;
-        glb::pack_gltf(
-            &json,
-            |uri| read_uri(root, source, uri, None, MAX_GLB_SOURCE_BYTES),
-            |uri| {
-                read_uri(
-                    root,
-                    source,
-                    uri,
-                    Some(&["png", "jpg", "jpeg"]),
-                    MAX_TEXTURE_SOURCE_BYTES,
-                )
-            },
-        )
-    } else {
-        let bytes = read_bounded(&path, MAX_GLB_SOURCE_BYTES)?;
-        let embedded = glb::embed_external_images(&bytes, |uri| {
-            read_uri(
-                root,
-                source,
-                uri,
-                Some(&["png", "jpg", "jpeg"]),
-                MAX_TEXTURE_SOURCE_BYTES,
-            )
+        fbx::visit_resource_names(bytes, |name| {
+            if let Ok(path) = resource_path(source, name, true) {
+                add(path);
+            }
+            Ok(())
         })?;
-        Ok(embedded.unwrap_or(bytes))
+    } else {
+        glb::visit_resource_uris(bytes, source.ends_with(".gltf"), |uri, image| {
+            add(resource_path(source, uri, image)?);
+            Ok(())
+        })?;
     }
+    Ok(paths)
+}
+
+fn external_model_resource(path: &str) -> AssetError {
+    error(format!("model uses external resource {path:?}"))
+}
+
+/// Return the catalog digest of a self-contained model from supplied bytes.
+/// The digest covers the packed generation for FBX, JSON glTF and GLB data URIs.
+pub fn self_contained_model_hash(source: &str, bytes: &[u8]) -> Result<String, AssetError> {
+    validate_model_source(source, bytes)?;
+    if source.ends_with(".glb") {
+        glb::visit_resource_uris(bytes, false, |uri, image| {
+            Err(external_model_resource(&resource_path(source, uri, image)?))
+        })?;
+    }
+    let external = RefCell::new(None);
+    let candidate = pack_candidate(source, bytes, |uri, image| {
+        let path = resource_path(source, uri, image)?;
+        // FBX reports a failed lookup as an omitted texture and continues.
+        external.borrow_mut().get_or_insert_with(|| path.clone());
+        Err(external_model_resource(&path))
+    });
+    if let Some(path) = external.into_inner() {
+        return Err(external_model_resource(&path));
+    }
+    Ok(glb::decode("model", source, &candidate?)?.info.hash)
 }
 
 fn old_omitted_roughness(info: &ModelInfo, material: &str) -> bool {

@@ -1032,11 +1032,143 @@ fn resolve_image_mime(uri: &str, declared: Option<&str>, data_mime: Option<&str>
     }
 }
 
+fn image_uri(image: &serde_json::Value, view_count: usize) -> Result<Option<&str>, AssetError> {
+    let Some(uri) = image.get("uri") else {
+        if image["bufferView"]
+            .as_u64()
+            .is_none_or(|index| index >= view_count as u64)
+        {
+            return Err(error("GLB image references a missing bufferView"));
+        }
+        return Ok(None);
+    };
+    let uri = uri.as_str().ok_or_else(|| error("invalid GLB image URI"))?;
+    if image.get("bufferView").is_some() {
+        return Err(error("GLB image must use either bufferView or uri"));
+    }
+    Ok(Some(uri))
+}
+
+fn gltf_buffer(
+    buffer: &serde_json::Value,
+    previous_end: usize,
+) -> Result<(&str, usize, usize), AssetError> {
+    let uri = buffer
+        .get("uri")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| error("glTF external or data URI buffer requires a uri"))?;
+    let byte_length = buffer["byteLength"]
+        .as_u64()
+        .and_then(|size| usize::try_from(size).ok())
+        .ok_or_else(|| error("invalid glTF buffer byteLength"))?;
+    let offset = previous_end.next_multiple_of(4);
+    if checked_payload_bytes(offset, byte_length, MAX_GLB_SOURCE_BYTES).is_none() {
+        return Err(error("glTF buffers exceed the model size limit"));
+    }
+    Ok((uri, offset, byte_length))
+}
+
+fn embedded_glb_length(bin: &[u8], buffers: &[serde_json::Value]) -> Result<usize, AssetError> {
+    let [buffer] = buffers else {
+        return Err(error("GLB requires exactly one embedded buffer"));
+    };
+    if buffer.get("uri").is_some() {
+        return Err(error("GLB requires exactly one embedded buffer"));
+    }
+    buffer["byteLength"]
+        .as_u64()
+        .and_then(|size| usize::try_from(size).ok())
+        .filter(|&size| {
+            size <= bin.len() && bin.len() - size <= 3 && bin[size..].iter().all(|&byte| byte == 0)
+        })
+        .ok_or_else(|| error("invalid GLB embedded buffer length"))
+}
+
+fn resource_entries<'a>(
+    document: &'a serde_json::Value,
+    field: &str,
+) -> Result<&'a [serde_json::Value], AssetError> {
+    match document.get(field) {
+        None => Ok(&[]),
+        Some(entries) => entries
+            .as_array()
+            .map(Vec::as_slice)
+            .ok_or_else(|| error(format!("GLB {field} must be an array"))),
+    }
+}
+
+/// Inspect the declarations that packing uses before geometry is decoded.
+pub(super) fn visit_resource_uris(
+    bytes: &[u8],
+    json_source: bool,
+    mut visit: impl FnMut(&str, bool) -> Result<(), AssetError>,
+) -> Result<(), AssetError> {
+    let (json, bin) = if json_source {
+        if bytes.len() > MAX_JSON_BYTES {
+            return Err(error("glTF document exceeds the model size limit"));
+        }
+        (bytes, None)
+    } else {
+        chunks(bytes)?
+    };
+    let document: serde_json::Value = serde_json::from_slice(json)?;
+    if document["asset"]["version"].as_str() != Some("2.0") {
+        return Err(error("expected a glTF 2.0 document"));
+    }
+    let buffers = resource_entries(&document, "buffers")?;
+    let views = resource_entries(&document, "bufferViews")?;
+    let images = resource_entries(&document, "images")?;
+    if images.len() > MAX_MODEL_ITEMS || views.len() > MAX_MODEL_ITEMS * 5 {
+        return Err(error("GLB image or bufferView count exceeds import limits"));
+    }
+    let mut buffer_lengths = Vec::with_capacity(buffers.len());
+    if json_source {
+        let mut end = 0;
+        for buffer in buffers {
+            let (uri, offset, byte_length) = gltf_buffer(buffer, end)?;
+            end = offset + byte_length;
+            buffer_lengths.push(byte_length);
+            if uri.starts_with("data:") {
+                if decode_data_uri(uri)?.1.len() < byte_length {
+                    return Err(error("invalid glTF buffer byteLength"));
+                }
+            } else {
+                visit(uri, false)?;
+            }
+        }
+    } else if let Some(bin) = bin {
+        buffer_lengths.push(embedded_glb_length(bin, buffers)?);
+    } else if !buffers.is_empty() || !images.is_empty() {
+        return Err(error(
+            "GLB buffer and image declarations require an embedded BIN chunk",
+        ));
+    }
+    for value in views {
+        let view = BufferView::deserialize(value)?;
+        let length = buffer_lengths
+            .get(view.buffer)
+            .ok_or_else(|| error("GLB bufferView references a missing buffer"))?;
+        if view.byte_offset > *length || view.byte_length > length - view.byte_offset {
+            return Err(error("GLB bufferView escapes its buffer"));
+        }
+    }
+    for image in images {
+        if let Some(uri) = image_uri(image, views.len())? {
+            if uri.starts_with("data:") {
+                decode_data_uri(uri)?;
+            } else {
+                visit(uri, true)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn embed_image_entries(
     document: &mut serde_json::Value,
     views: &mut Vec<serde_json::Value>,
     combined: &mut Vec<u8>,
-    initial_view_count: u64,
+    initial_view_count: usize,
     read_image: &impl Fn(&str) -> Result<Vec<u8>, AssetError>,
 ) -> Result<(), AssetError> {
     use serde_json::{json, Value};
@@ -1048,19 +1180,9 @@ fn embed_image_entries(
     }
     let mut embedded: BTreeMap<String, (usize, String)> = BTreeMap::new();
     for image in images {
-        let Some(uri) = image.get("uri") else {
-            if image["bufferView"]
-                .as_u64()
-                .is_none_or(|index| index >= initial_view_count)
-            {
-                return Err(error("GLB image references a missing bufferView"));
-            }
+        let Some(uri) = image_uri(image, initial_view_count)? else {
             continue;
         };
-        let uri = uri.as_str().ok_or_else(|| error("invalid GLB image URI"))?;
-        if image.get("bufferView").is_some() {
-            return Err(error("GLB image must use either bufferView or uri"));
-        }
         let declared_mime = image.get("mimeType").and_then(Value::as_str);
         let (index, mime) = if let Some(entry) = embedded.get(uri) {
             entry.clone()
@@ -1147,19 +1269,7 @@ pub(super) fn pack_gltf(
     let mut buffer_offsets = Vec::with_capacity(buffers.len());
     let mut buffer_lengths = Vec::with_capacity(buffers.len());
     for buffer in &buffers {
-        let uri = buffer
-            .get("uri")
-            .and_then(Value::as_str)
-            .ok_or_else(|| error("glTF external or data URI buffer requires a uri"))?;
-        let byte_length = buffer
-            .get("byteLength")
-            .and_then(Value::as_u64)
-            .and_then(|size| usize::try_from(size).ok())
-            .ok_or_else(|| error("invalid glTF buffer byteLength"))?;
-        let offset = combined.len().next_multiple_of(4);
-        if checked_payload_bytes(offset, byte_length, MAX_GLB_SOURCE_BYTES).is_none() {
-            return Err(error("glTF buffers exceed the model size limit"));
-        }
+        let (uri, offset, byte_length) = gltf_buffer(buffer, combined.len())?;
         let data = if uri.starts_with("data:") {
             decode_data_uri(uri)?.1
         } else {
@@ -1194,7 +1304,7 @@ pub(super) fn pack_gltf(
         object.insert("buffer".into(), json!(0));
         object.insert("byteOffset".into(), json!(base_offset + view.byte_offset));
     }
-    let view_count = views.len() as u64;
+    let view_count = views.len();
     embed_image_entries(
         &mut document,
         &mut views,
@@ -1236,30 +1346,13 @@ pub(super) fn embed_external_images(
     }
     let bin = bin.ok_or_else(|| error("GLB external images require an embedded BIN chunk"))?;
     let mut document: Value = serde_json::from_slice(json_chunk)?;
-    let [buffer] = document
-        .get("buffers")
-        .and_then(Value::as_array)
-        .ok_or_else(|| error("GLB requires exactly one embedded buffer"))?
-        .as_slice()
-    else {
-        return Err(error("GLB requires exactly one embedded buffer"));
-    };
-    if buffer.get("uri").is_some() {
-        return Err(error("GLB requires exactly one embedded buffer"));
-    }
-    let length = buffer["byteLength"]
-        .as_u64()
-        .and_then(|size| usize::try_from(size).ok())
-        .filter(|&size| {
-            size <= bin.len() && bin.len() - size <= 3 && bin[size..].iter().all(|&byte| byte == 0)
-        })
-        .ok_or_else(|| error("invalid GLB embedded buffer length"))?;
+    let length = embedded_glb_length(bin, resource_entries(&document, "buffers")?)?;
     let mut views = document
         .get_mut("bufferViews")
         .and_then(Value::as_array_mut)
         .map(std::mem::take)
         .ok_or_else(|| error("GLB requires bufferViews"))?;
-    let view_count = views.len() as u64;
+    let view_count = views.len();
     for value in &views {
         let view: BufferView = serde_json::from_value(value.clone())?;
         if view.buffer != 0
@@ -1272,7 +1365,7 @@ pub(super) fn embed_external_images(
     for accessor in document["accessors"].as_array().into_iter().flatten() {
         if accessor["bufferView"]
             .as_u64()
-            .is_none_or(|index| index >= view_count)
+            .is_none_or(|index| index >= view_count as u64)
         {
             return Err(error("GLB accessor references a missing bufferView"));
         }

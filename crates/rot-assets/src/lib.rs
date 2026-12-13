@@ -49,6 +49,7 @@ pub use glb::{
     ModelMaterial, ModelNode, ModelOrthographicCamera, ModelPerspectiveCamera, ModelSkin,
     MAX_CLIP_BYTES, MAX_GLB_SOURCE_BYTES, MAX_MODEL_CLIPS,
 };
+pub use glb_catalog::{model_resource_paths, self_contained_model_hash};
 pub use glb_lod::{validate_lods, LodRatio, DEFAULT_LOD_RATIOS, MAX_MODEL_LODS};
 pub use probe_panorama::ProbePanoramaSource;
 #[doc(hidden)]
