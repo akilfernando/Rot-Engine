@@ -184,10 +184,11 @@ exact asset in its folder, or **Dismiss** to keep your current selection.
 For a Visual Script, choose **Edit Visual Script…** in the Inspector to
 continue by hand.
 
-On Windows, choose **Assets → Import…** to bring in a file. Use **Refresh
-assets** to pick up changes. Select the asset and use the Inspector for
-texture and sound settings, **Import Scale** or **LOD Count**. Ask the app
-to read `asset_inspect` again, then place the model with `scene_model_place`
+On Windows, choose **Assets → Import…** to bring in a file.
+Use **Assets → Refresh** to pick up changes. Select the asset in **Assets**.
+Use the Inspector to edit texture and sound settings, **Import Scale**
+or **LOD Count**. Ask the app to read `asset_inspect` again, then place
+the model with `scene_model_place`
 or assign a mesh with `scene_mesh`. Check the result in the scene. You can
 undo the placement with Ctrl+Z. Choose **File → Save** to keep the scene.
 

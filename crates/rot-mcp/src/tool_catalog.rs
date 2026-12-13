@@ -102,7 +102,7 @@ pub(super) fn platform_handoff(name: &str) -> Option<&'static str> {
             "Ask the creator to use Assets → Import… in the editor. Read asset_inspect again before placing the asset.",
         ),
         "asset_refresh" => Some(
-            "Ask the creator to choose Refresh assets in the editor or change sound settings in the Inspector. Then read asset_inspect again.",
+            "Ask the creator to choose Assets → Refresh or change sound settings in the Inspector. Then read asset_inspect again.",
         ),
         "asset_texture_settings" => Some(
             "Ask the creator to select the texture in Assets and change its import settings in the Inspector. Then read asset_inspect again.",
