@@ -84,6 +84,7 @@ impl OutputFormat {
         }
     }
     fn remembered(saved: super::project_startup::BuildFormat) -> Self {
+        #[cfg(target_os = "linux")]
         use super::project_startup::BuildFormat;
         match saved {
             #[cfg(target_os = "linux")]

@@ -154,7 +154,7 @@ fn windows_folder_build_honors_cancellation_while_hashing_and_at_both_moves() {
     let area = tempfile::tempdir().unwrap();
     let parent = area.path().canonicalize().unwrap();
     let destination = parent.join("Game");
-    for cancel_at in 0..=2 {
+    for cancel_at in 0..=3 {
         let mut stage = prepare(&parent);
         let starting_path = stage.path.clone();
         let inventory = stage.inventory(&AtomicBool::new(cancel_at == 0));
@@ -165,7 +165,7 @@ fn windows_folder_build_honors_cancellation_while_hashing_and_at_both_moves() {
             let result = stage.handoff(
                 &destination,
                 inventory.unwrap(),
-                cancel_at == 2,
+                cancel_at >= 2,
                 || {
                     calls.set(calls.get() + 1);
                     calls.get() == cancel_at

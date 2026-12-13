@@ -35,7 +35,7 @@ impl Fixture {
             ancestor,
             parent,
             destination,
-            scratch: scratch,
+            scratch,
         }
     }
 
@@ -103,8 +103,8 @@ impl Fixture {
     fn assert_only_foreign_stage_entry(&self, leaf: &str, failure: &BuildFailure) {
         let stage = self.stage();
         let foreign = stage.join(leaf);
-        assert_eq!(entries(&self.parent), [stage.clone()]);
-        assert_eq!(entries(&stage), [foreign.clone()]);
+        assert_eq!(entries(&self.parent), std::slice::from_ref(&stage));
+        assert_eq!(entries(&stage), std::slice::from_ref(&foreign));
         assert_eq!(fs::read(foreign).unwrap(), FOREIGN_BYTES);
 
         let stage_name = stage.file_name().unwrap().to_string_lossy();

@@ -246,6 +246,11 @@ impl Staging {
             }
         };
         let moved = if retry {
+            // A cancelled first attempt can still discard by handle. Avoid
+            // reopening and hashing the whole game just to clean it up.
+            if cancelled() {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
             self.owners.clear();
             if cancelled() {
                 Err(io::ErrorKind::Interrupted.into())
