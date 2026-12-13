@@ -14,10 +14,8 @@ use std::{
 #[path = "project_uses_search.rs"]
 mod search;
 pub(in crate::scene_editor) use search::find_in;
-#[cfg(any(target_os = "linux", windows, test))]
 #[path = "project_move_paths.rs"]
 mod moves;
-#[cfg(any(target_os = "linux", windows))]
 pub(in crate::scene_editor) use moves::check_move;
 #[cfg(test)]
 use moves::path_references;
