@@ -34,7 +34,11 @@ fn chosen(ui: &mut egui::Ui, label: &str, script: Option<(&str, &str)>) -> bool 
     let clicked = response.clicked();
     if let Some((_, path)) = script {
         if response.has_focus() && ui.is_rect_visible(response.rect) {
-            response.show_tooltip_text(path);
+            // Leave every choice visible and clickable when the user
+            // switches from the keyboard to the mouse.
+            let mut tip = egui::Tooltip::for_widget(&response);
+            tip.popup = tip.popup.align(egui::RectAlign::RIGHT_START);
+            tip.show(|ui| ui.label(path));
         } else {
             response.on_hover_text(path);
         }

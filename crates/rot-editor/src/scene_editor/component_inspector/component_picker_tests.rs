@@ -492,3 +492,19 @@ fn keyboard_focus_reveals_distinct_paths_for_truncated_duplicate_names() {
         );
     }
 }
+
+#[test]
+fn keyboard_path_preview_does_not_block_a_pointer_choice_on_the_next_row() {
+    let mut frames = PickerFrames::new(&[("a", EAST_WALK), ("b", WEST_WALK)]);
+    frames.open();
+    frames.enter_script_page();
+    frames.frame(vec![]);
+    frames.key(egui::Key::ArrowDown);
+    for _ in 0..5 {
+        frames.frame(vec![]);
+    }
+    let next = frames.text_center(WEST_WALK).unwrap();
+    frames.frame(click(next));
+    assert!(matches!(frames.added.as_slice(),
+        [AddComponent::Script { source, .. }] if source == "b"));
+}
