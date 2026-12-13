@@ -160,6 +160,13 @@ jobs:
           cargo test -p rot-support --locked platform::open_files::tests::publication_rejects_non_leaf_names_and_a_non_directory_child -- --exact
           cargo test -p rot-support --locked platform::open_files::tests::publication_can_open_a_volume_root_without_descendants -- --exact
           cargo test -p rot-editor --locked project_assets::script_starter::tests
+          log=$(mktemp)
+          cargo test -p rot-editor --locked -- manual_script_starter native_close close_protects_buffered_numeric_input | tee "$log"
+          grep -Fq 'manual_script_starter_from_both_menus_takes_first_text_and_keeps_scene_history ... ok' "$log"
+          grep -Fq 'native_close_protects_a_scene_with_or_without_unsaved_changes ... ok' "$log"
+          grep -Fq 'native_close_drains_an_approved_starter_and_its_receipt ... ok' "$log"
+          grep -Fq 'native_close_preserves_multi_inspector_text_without_a_recovery_target ... ok' "$log"
+          grep -Fq 'close_protects_buffered_numeric_input_without_a_recovery_scope ... ok' "$log"
 
       - name: Check asset previews on Windows
         if: steps.setup.outputs.scope != 'docs'
@@ -265,6 +272,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item Env:ROT_AGENT_PANEL_SMOKE_MCP
           Copy-Item $loader target/debug/vulkan-1.dll
+          python scripts/manual_script_smoke.py target/debug/rot-editor.exe "$env:RUNNER_TEMP\rot-manual-script" --native-close
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-session-smoke"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-visual-script-write" --visual-script-write
@@ -416,6 +425,19 @@ jobs:
           path: |
             ${{ runner.temp }}/rot-agent-lua-starter/Editor/lua-starter-*.png
             ${{ runner.temp }}/rot-agent-lua-starter/Editor/failure.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Capture Windows manual script creation
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-manual-script
+          path: |
+            ${{ runner.temp }}/rot-manual-script/Editor/manual-*.png
+            ${{ runner.temp }}/rot-manual-script/Reopen/manual-reopen.png
+            ${{ runner.temp }}/rot-manual-script/Editor/failure.png
+            ${{ runner.temp }}/rot-manual-script/Editor/failure-labels.json
           if-no-files-found: ignore
           retention-days: 3
 

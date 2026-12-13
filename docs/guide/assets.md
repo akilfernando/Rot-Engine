@@ -10,6 +10,26 @@ manager, move its `.rotmeta` file to match so scene references keep
 working. If an edit fails to import, check the asset's error details.
 The last successful import stays available while you fix the source.
 
+## Create a script
+
+On Linux or Windows, open a folder in **Assets** and choose **Assets →
+Create**. You can also right-click the destination folder. Choose a file
+to start with.
+
+- [Lua Script](scripting.md) gives you a file to edit in your code editor.
+- [Walk Controller](walk-controller.md) moves a character using input actions.
+- [Visual Script](visual-scripts.md) turns the object you attach it to when
+  you press Play.
+
+Type a name. Check the path shown below it. Press Enter to create the file
+or Escape to cancel. Rot adds the extension and selects the new file after
+import. If the name is taken, choose another one.
+
+Select an object in the Hierarchy, choose **Add Component**, type
+**Script** in the search field and pick the new file. Save the scene to
+keep the attachment. Undo can remove the attachment. The file stays in
+**Assets**.
+
 ## Bring in a model or texture
 
 1. On Linux or Windows, open the destination folder in **Assets**.
