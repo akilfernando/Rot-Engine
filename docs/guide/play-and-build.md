@@ -377,6 +377,13 @@ the editor.
    **Help → Keyboard Shortcuts**. Windows builds use the Windows editor
    and the matching `rot-player.exe` beside it.
 
+Leave the destination alone until the build finishes. If something else
+creates that folder first, choose a different name and build again. On
+Windows, Build and Run also checks the game files before launch. If Rot
+reports a change or a folder left behind, inspect that location before
+removing anything. You can move the complete folder after a successful
+build, even with the editor open.
+
 The icon is a project-relative PNG under `Assets/`, up to 512 × 512
 pixels. Build copies it into the game folder. Windows and X11 use it for
 the native window. On Wayland, the desktop shell chooses the window icon
