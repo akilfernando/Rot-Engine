@@ -476,15 +476,17 @@ impl Browser {
 
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn matches_search_row(&self, id: &str, source: &str) -> bool {
+        self.registered_status(id, source)
+            .is_some_and(|status| *status != AssetStatus::Missing)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn registered_status(&self, id: &str, source: &str) -> Option<&AssetStatus> {
         self.by_id
             .get(id)
             .and_then(|index| self.rows.get(*index))
-            .is_some_and(|row| {
-                row.registered
-                    && row.source == source
-                    && row.status != AssetStatus::Missing
-                    && row.id == id
-            })
+            .filter(|row| row.registered && row.source == source && row.id == id)
+            .map(|row| &row.status)
     }
 
     /// The asset ID of the row for `source`, if one is listed.
@@ -4137,6 +4139,11 @@ mod tests {
         let mut browser = Browser::default();
         browser.refresh(&store, Vec::new(), &issues, &[], &[]);
         let ready = &browser.rows[browser.by_id[&roughness]];
+        #[cfg(any(target_os = "linux", windows))]
+        assert_eq!(
+            browser.registered_status(&roughness, source),
+            Some(&AssetStatus::Ready)
+        );
         assert_eq!(ready.status, AssetStatus::Ready);
         assert_eq!(ready.settings, Some(Text::RoughnessMapLinear.plain()));
         assert_eq!(ready.label, "Roughness · Gray.png");

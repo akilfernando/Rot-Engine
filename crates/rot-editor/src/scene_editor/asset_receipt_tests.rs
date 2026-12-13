@@ -22,6 +22,10 @@ struct Trial {
 
 impl Trial {
     fn new(source: &str) -> Self {
+        Self::with_bytes(source, DISC)
+    }
+
+    fn with_bytes(source: &str, bytes: &[u8]) -> Self {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("scene.json");
         ComponentScene::from_legacy(
@@ -31,7 +35,7 @@ impl Trial {
         .save_new(&path)
         .unwrap();
         fs::create_dir(root.path().join("Assets")).unwrap();
-        fs::write(root.path().join(source), DISC).unwrap();
+        fs::write(root.path().join(source), bytes).unwrap();
         AssetStore::open(root.path())
             .unwrap()
             .import("tile", source)
@@ -46,10 +50,14 @@ impl Trial {
     }
 
     fn wait_for(&mut self, ready: impl Fn(&AssetStore) -> bool) {
+        self.wait_snapshot(|editor| editor.assets.as_ref().is_some_and(&ready));
+    }
+
+    fn wait_snapshot(&mut self, ready: impl Fn(&ComponentWorkspace) -> bool) {
         let deadline = Instant::now() + LIMIT;
         loop {
             self.editor.poll_assets(&self.ctx);
-            if self.editor.assets.as_ref().is_some_and(&ready) {
+            if ready(&self.editor) {
                 return;
             }
             assert!(
@@ -134,6 +142,83 @@ fn superseded_filter_does_not_create_an_inspector_undo() {
         fs::read(trial.root.path().join("Assets/tile.png.rotmeta")).unwrap(),
         external
     );
+}
+
+#[test]
+fn a_sidecar_error_can_arrive_without_a_new_revision() {
+    let mut trial = Trial::new(TILE);
+    trial.editor.queue_texture_settings("tile".into(), pixel());
+    trial.hold_result();
+    let revision = trial.store().revision();
+    let path = trial.root.path().join("Assets/tile.png.rotmeta");
+    fs::write(&path, b"{").unwrap();
+    trial
+        .editor
+        .asset_watcher
+        .as_ref()
+        .unwrap()
+        .refresh()
+        .unwrap();
+    trial.wait_snapshot(|editor| editor.asset_browser.issues.contains_key(TILE));
+    assert_eq!(trial.store().revision(), revision);
+    assert_eq!(trial.tile().status, rot_assets::AssetStatus::Ready);
+    trial.finish();
+    assert_eq!(trial.editor.session.history_position(), (0, 0));
+    assert!(trial.editor.asset_import_error.is_some());
+    assert_eq!(fs::read(path).unwrap(), b"{");
+}
+
+#[test]
+fn sound_undo_checks_which_settings_another_import_occupies() {
+    use rot_assets::{SoundEncoding, SoundLoadType};
+    let streaming = SoundImportSettings {
+        load_type: Some(SoundLoadType::Streaming),
+        ..Default::default()
+    };
+    for encoding in [SoundEncoding::PreserveSource, SoundEncoding::FlacBalanced] {
+        let mut trial = Trial::with_bytes(
+            "Assets/tile.wav",
+            include_bytes!("../../../../examples/content/timeline/Assets/Chime.wav"),
+        );
+        let original = trial.tile().sound_settings();
+        assert_eq!(original, SoundImportSettings::default());
+        trial.editor.queue_sound_settings("tile".into(), streaming);
+        trial.hold_result();
+        assert_eq!(trial.tile().sound_settings(), streaming);
+        let path = trial.root.path().join("Assets/tile.wav.rotmeta");
+        let entry: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let sibling = json!({"id":"other", "sound_encoding":encoding});
+        let external = serde_json::to_vec(&json!({"imports":[entry, sibling]})).unwrap();
+        fs::write(&path, &external).unwrap();
+        trial.refresh();
+        assert!(trial.editor.asset_browser.issues.is_empty());
+        assert_eq!(
+            trial.store().asset_info("other").unwrap().sound_encoding,
+            encoding
+        );
+        assert_eq!(trial.tile().sound_settings(), streaming);
+        trial.finish();
+        assert_eq!(fs::read(&path).unwrap(), external);
+        if encoding == original.encoding {
+            assert_eq!(trial.editor.session.history_position(), (0, 0));
+            assert!(trial
+                .editor
+                .asset_import_error
+                .as_deref()
+                .unwrap()
+                .contains("Undo"));
+        } else {
+            assert_eq!(trial.editor.session.history_position(), (1, 1));
+            assert!(trial.editor.asset_import_error.is_none());
+            let revision = trial.editor.session.revision();
+            trial.editor.prefab_history(revision, true).unwrap();
+            trial.wait_for(|store| store.asset_info("tile").unwrap().sound_settings() == original);
+            assert_eq!(
+                trial.store().asset_info("other").unwrap().sound_encoding,
+                encoding
+            );
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
