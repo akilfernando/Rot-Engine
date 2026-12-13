@@ -51,12 +51,6 @@ Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The
 
 ## Next
 
-### Windows builds
-
-| Package | Outcome | Lane | Status |
-| --- | --- | --- | --- |
-| [P5A-WIN-MATERIAL](briefs/P5A-WIN-MATERIAL.md) | Create and assign materials and instances on Windows | Windows | in progress — Sol, 2026-12-13 |
-
 ### First desktop release
 
 The user asked to prepare Rot for public launch. Test the editor and the moved game separately. Keep hardware and creator acceptance open until tried.
@@ -115,7 +109,7 @@ results in the [handoff](GUIDANCE-ROLLOUT.md#decisions-after-the-first-two-packa
 - **Audit repairs.** R-REDO, R-RECORDS, R-LOCALE, R-DOCK, R-EXPORT, R-CAM-TIME, R-JOIN, R-BULK, R-SAMPLES ([inventory](REFERENCE-PROJECTS.md)), R-RECOVER, R-MEM, R-MESH, R-CLIPS. All thirteen approved repairs are done.
 - **Correctness repairs (2026-12-03).** Terrain picking (`Terrain::ray_hit`), HDR mip downsampling (`downsample_hdr`), MSAA selection (`HdrSampleCounts`), standalone collider offsets (`StaticColliderSlot`).
 - **Desktop performance.** P5A-MEM-START.
-- **Windows builds.** P5A-WIN-BUILD, P5A-WIN-STARTER.
+- **Windows builds.** P5A-WIN-BUILD, P5A-WIN-STARTER, P5A-WIN-MATERIAL.
 
 Details are in `git log` and the archives:
 [2026-11-27](archive/BACKLOG-2026-11-27.md),

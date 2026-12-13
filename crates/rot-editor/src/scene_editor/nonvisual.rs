@@ -73,9 +73,12 @@ impl Host {
             self.editor.component_recovery_close.is_some() || self.component_replacement_pending();
         #[cfg(any(target_os = "linux", windows))]
         if let Some(component) = &mut self.editor.component {
-            if let Some(error) = component.poll_script_create(ctx) {
+            let error = component.poll_script_create(ctx);
+            #[cfg(windows)]
+            let error = error.or_else(|| component.poll_material_create(ctx));
+            if let Some(error) = error {
                 if retiring {
-                    self.editor.retiring_script_error = Some(error);
+                    self.editor.retiring_asset_error = Some(error);
                 }
             }
             if retiring || component.waiting_to_close() {
@@ -460,6 +463,11 @@ impl Host {
                 #[cfg(any(target_os = "linux", windows))]
                 if op == "scene_light_probe_bake" {
                     component.dispatch_light_probe_bake(ctx, &token, &args, lease);
+                    return;
+                }
+                #[cfg(windows)]
+                if op == "scene_material_set" && args.get("parent").is_some() {
+                    component.dispatch_material_create(&token, &args, lease);
                     return;
                 }
                 let app = lease.client_display_name();

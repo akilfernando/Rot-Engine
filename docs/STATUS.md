@@ -20,7 +20,7 @@ Phase 5B. [Active packages](BACKLOG.md#next). The [private Linux kit](../packagi
 
 ## What a creator can do today
 
-Bake local reflections. Edit prefabs in isolation, make variants and update all instances with one Undo. Cut, copy and paste hierarchies across scenes. On Linux and Windows, drop files or use Assets → Import for OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Edit PBR, emissive and Unlit materials with a preview, lights, HDRI, fog and post-processing with motion blur, volumes by area and a camera's own look.
+Bake local reflections. Edit prefabs in isolation, make variants and update all instances with one Undo. Cut, copy and paste hierarchies across scenes. On Linux and Windows, drop or import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Create, preview and edit PBR, emissive and Unlit materials and instances, lights, HDRI, fog and post-processing with motion blur, volumes by area and a camera's own look.
 Use Lua 5.5.1 modules, coroutines, events, fixed steps and seeded randomness. Add rigid bodies, joints, capsule and mesh colliders, collision layers and a character controller.
 Layer gestures over movement. Create a [Walk Controller](guide/walk-controller.md) on Linux, Windows or via MCP. Tune input, speed and framing.
 Build for Windows and Linux.

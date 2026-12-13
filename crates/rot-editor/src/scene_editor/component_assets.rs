@@ -33,6 +33,8 @@ use super::super::project_assets::{split_asset_filename, FileAction, ScriptLocat
 use super::super::project_assets::ScriptTemplate;
 #[cfg(any(target_os = "linux", windows))]
 use super::super::project_startup::ProjectDirectory;
+#[cfg(windows)]
+use super::material_create::ManualMaterialTarget;
 #[cfg(any(target_os = "linux", windows))]
 use super::script_create::ManualScriptTarget;
 
@@ -73,8 +75,6 @@ enum ContextAction {
     AttachToAgent(AssetAttachmentKey),
     #[cfg(target_os = "linux")]
     CreateFolder(PathBuf),
-    #[cfg(target_os = "linux")]
-    CreateMaterial(PathBuf),
     #[cfg(target_os = "linux")]
     CreateAnimationClip(PathBuf),
     #[cfg(target_os = "linux")]
@@ -368,6 +368,8 @@ pub(in crate::scene_editor) struct Browser {
     type_filter: Option<Text>,
     pub(super) catalog: Option<AssetStateIdentity>,
     folders: Vec<PathBuf>,
+    #[cfg(windows)]
+    pub(super) folder_ids: Arc<BTreeMap<PathBuf, [u64; 3]>>,
     #[cfg(target_os = "linux")]
     move_folders: Vec<PathBuf>,
     rows: Vec<AssetRow>,
@@ -381,7 +383,7 @@ pub(in crate::scene_editor) struct Browser {
     #[cfg(any(target_os = "linux", windows))]
     context_action: Option<ContextAction>,
     #[cfg(any(target_os = "linux", windows))]
-    script_choice: Option<(AssetStateIdentity, ManualScriptTarget)>,
+    creation_choice: Option<(AssetStateIdentity, FileDialog)>,
     #[cfg(any(target_os = "linux", windows))]
     file_dialog: Option<(AssetStateIdentity, FileDialog)>,
     #[cfg(any(target_os = "linux", windows))]
@@ -431,6 +433,8 @@ impl Default for Browser {
             type_filter: None,
             catalog: None,
             folders: vec![PathBuf::new(), "Assets".into()],
+            #[cfg(windows)]
+            folder_ids: Arc::default(),
             #[cfg(target_os = "linux")]
             move_folders: Vec::new(),
             rows: Vec::new(),
@@ -443,7 +447,7 @@ impl Default for Browser {
             #[cfg(any(target_os = "linux", windows))]
             context_action: None,
             #[cfg(any(target_os = "linux", windows))]
-            script_choice: None,
+            creation_choice: None,
             #[cfg(any(target_os = "linux", windows))]
             file_dialog: None,
             #[cfg(any(target_os = "linux", windows))]
@@ -521,25 +525,18 @@ impl Browser {
         template: ScriptTemplate,
     ) {
         if let Some(catalog) = self.catalog.clone() {
-            self.script_choice = Some((
+            self.creation_choice = Some((
                 catalog,
-                ManualScriptTarget {
-                    project: project.clone(),
-                    parent,
-                    template,
+                FileDialog::Script {
+                    name: String::new(),
+                    target: ManualScriptTarget {
+                        project: project.clone(),
+                        parent,
+                        template,
+                    },
                 },
             ));
         }
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(super) fn open_new_material(&mut self, parent: PathBuf) {
-        self.open = true;
-        self.start_file_dialog(FileDialog::Material {
-            parent,
-            name: String::new(),
-            instance_of: None,
-        });
     }
 
     /// Create → Animation Clip: a name dialog for an empty clip file.
@@ -549,23 +546,6 @@ impl Browser {
         self.start_file_dialog(FileDialog::AnimationClip {
             parent,
             name: String::new(),
-        });
-    }
-
-    /// Create → Material Instance on the selected material: a name dialog
-    /// for a new instance beside it.
-    #[cfg(target_os = "linux")]
-    pub(super) fn open_new_material_instance(&mut self, parent: &str, source: &str, name: &str) {
-        self.open = true;
-        let folder = Path::new(source)
-            .parent()
-            .map_or_else(|| PathBuf::from("Assets"), Path::to_path_buf);
-        self.start_file_dialog(FileDialog::Material {
-            parent: folder,
-            name: Text::AssetMaterialInstanceName
-                .plain()
-                .replace("{name}", name),
-            instance_of: Some(parent.to_owned()),
         });
     }
 
@@ -613,7 +593,7 @@ impl Browser {
 
     pub(super) fn file_dialog_open(&self) -> bool {
         #[cfg(any(target_os = "linux", windows))]
-        return self.file_dialog.is_some() || self.script_choice.is_some();
+        return self.file_dialog.is_some() || self.creation_choice.is_some();
         #[cfg(not(any(target_os = "linux", windows)))]
         false
     }
@@ -622,7 +602,7 @@ impl Browser {
         #[cfg(any(target_os = "linux", windows))]
         {
             self.context_action = None;
-            self.script_choice = None;
+            self.creation_choice = None;
             self.file_dialog = None;
         }
     }
@@ -1239,16 +1219,29 @@ impl Browser {
                                             ui.request_repaint();
                                         }
                                     }
-                                    #[cfg(target_os = "linux")]
                                     if ui
                                         .add_enabled(
-                                            folder.starts_with("Assets"),
+                                            folder.starts_with("Assets")
+                                                && (!cfg!(windows) || script_project.is_some()),
                                             egui::Button::new(Text::AssetNewMaterial.plain()),
                                         )
                                         .clicked()
                                     {
-                                        self.context_action =
-                                            Some(ContextAction::CreateMaterial(folder.clone()));
+                                        if let Some(catalog) = self.catalog.clone() {
+                                            self.creation_choice = Some((
+                                                catalog,
+                                                FileDialog::Material {
+                                                    parent: folder.clone(),
+                                                    name: String::new(),
+                                                    instance_of: None,
+                                                    #[cfg(windows)]
+                                                    target: ManualMaterialTarget::base(
+                                                        script_project.expect("enabled project"),
+                                                        self.folder_ids.get(folder).copied(),
+                                                    ),
+                                                },
+                                            ));
+                                        }
                                         ui.close();
                                     }
                                     #[cfg(target_os = "linux")]
@@ -2221,17 +2214,60 @@ impl ComponentWorkspace {
     }
 
     #[cfg(any(target_os = "linux", windows))]
-    pub(super) fn start_queued_script_dialog(&mut self, blocked: bool) {
+    pub(super) fn queue_material_dialog(
+        &mut self,
+        parent: PathBuf,
+        instance: Option<(String, String)>,
+    ) {
+        let Some(catalog) = self.asset_browser.catalog.clone() else {
+            return;
+        };
+        let (instance_of, name) = match instance {
+            Some((id, name)) => (
+                Some(id),
+                Text::AssetMaterialInstanceName
+                    .plain()
+                    .replace("{name}", &name),
+            ),
+            None => (None, String::new()),
+        };
+        #[cfg(windows)]
+        let target = match self.manual_material_target(&parent, instance_of.as_deref()) {
+            Ok(target) => target,
+            Err(error) => {
+                self.asset_import_error = Some(error);
+                return;
+            }
+        };
+        self.asset_browser.open = true;
+        self.asset_browser.creation_choice = Some((
+            catalog,
+            FileDialog::Material {
+                parent,
+                name,
+                instance_of,
+                #[cfg(windows)]
+                target,
+            },
+        ));
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn start_queued_creation_dialog(&mut self, blocked: bool) {
         if blocked {
             return;
         }
         // Run before either menu. The release that closed the popup has
         // already been handled when the name field first claims focus.
-        if let Some((catalog, target)) = self.asset_browser.script_choice.take() {
-            match self.validate_manual_script_target(&catalog, &target) {
-                Ok(()) => self.asset_browser.start_script_dialog(catalog, target),
-                Err(error) => self.asset_import_error = Some(error),
+        if let Some((catalog, dialog)) = self.asset_browser.creation_choice.take() {
+            if let FileDialog::Script { target, .. } = &dialog {
+                if let Err(error) = self.validate_manual_script_target(&catalog, target) {
+                    self.asset_import_error = Some(error);
+                    return;
+                }
             }
+            self.asset_browser.file_dialog = Some((catalog, dialog));
+            self.asset_browser.focus_file_name = true;
         }
     }
 
@@ -2245,6 +2281,12 @@ impl ComponentWorkspace {
             match action {
                 DialogAction::Script(target, name) => {
                     self.submit_manual_script_create(catalog, target, name);
+                }
+                #[cfg(windows)]
+                DialogAction::Material(target, folder, name) => {
+                    if let Err(error) = self.submit_new_material(&catalog, target, folder, name) {
+                        self.asset_import_error = Some(error);
+                    }
                 }
                 #[cfg(target_os = "linux")]
                 DialogAction::File(action) => self.submit_asset_action(catalog, action),
@@ -2261,11 +2303,6 @@ impl ComponentWorkspace {
                     parent,
                     name: String::new(),
                 });
-                ctx.request_repaint();
-            }
-            #[cfg(target_os = "linux")]
-            Some(ContextAction::CreateMaterial(parent)) => {
-                self.asset_browser.open_new_material(parent);
                 ctx.request_repaint();
             }
             #[cfg(target_os = "linux")]
@@ -2450,19 +2487,14 @@ impl ComponentWorkspace {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn select_created_material(&mut self, id: String, destination: &Path) {
         if self
             .material_files
             .get(&id)
             .is_some_and(|file| Path::new(&file.source) == destination)
         {
-            self.asset_browser.query.clear();
-            if let Some(parent) = destination.parent() {
-                self.asset_browser.folder = parent.to_owned();
-            }
-            self.asset_browser.selected = Some(id);
-            self.asset_browser.filter();
+            self.asset_browser.reveal(&id);
         }
     }
 

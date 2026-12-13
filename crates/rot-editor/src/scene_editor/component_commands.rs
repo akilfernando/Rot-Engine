@@ -268,6 +268,10 @@ impl ComponentWorkspace {
             self.native_close = None;
             return false;
         }
+        #[cfg(windows)]
+        if self.manual_material_create_publishing() {
+            return true;
+        }
         #[cfg(any(target_os = "linux", windows))]
         return !(self.asset_import.is_some() || self.asset_publish_pending())
             || self.manual_script_create_publishing();

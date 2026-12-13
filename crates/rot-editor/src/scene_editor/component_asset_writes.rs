@@ -753,6 +753,10 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn asset_publish_pending(&self) -> bool {
+        #[cfg(windows)]
+        if self.material_create_publishing() {
+            return true;
+        }
         if self.script_review_publishing() || self.script_create_publishing() {
             return true;
         }

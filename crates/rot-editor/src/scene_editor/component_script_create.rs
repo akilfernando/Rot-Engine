@@ -105,7 +105,16 @@ impl ComponentWorkspace {
             .is_some_and(|pending| matches!(pending.caller, CreateCaller::Manual(_)))
     }
 
-    pub(super) fn can_start_manual_script(&self) -> bool {
+    pub(super) fn stop_close_on_creation_failure(&mut self) {
+        self.native_close = None;
+        if self.close_pending {
+            self.close_pending = false;
+            self.close_prompt_focused = false;
+            self.close_to_hub = false;
+        }
+    }
+
+    pub(super) fn can_start_asset_creation(&self) -> bool {
         #[cfg(target_os = "linux")]
         if self.terrain_reply.is_some() {
             return false;
@@ -133,7 +142,7 @@ impl ComponentWorkspace {
         if store.root() != target.project.root() || !store.matches_identity(catalog) {
             return Err(Text::AssetChanged.plain().into());
         }
-        if !self.can_start_manual_script() {
+        if !self.can_start_asset_creation() {
             return Err(Text::AssetOperationBusy.plain().into());
         }
         Ok(())
@@ -518,12 +527,7 @@ impl ComponentWorkspace {
                     })
                     .err();
                 if self.asset_import_error.is_some() {
-                    self.native_close = None;
-                    if self.close_pending {
-                        self.close_pending = false;
-                        self.close_prompt_focused = false;
-                        self.close_to_hub = false;
-                    }
+                    self.stop_close_on_creation_failure();
                 }
             }
             CreateCaller::Approved { token, commit } => {

@@ -120,7 +120,7 @@ impl ComponentWorkspace {
                     ui.add_enabled_ui(
                         !blocked
                             && if cfg!(windows) {
-                                self.can_start_manual_script()
+                                self.can_start_asset_creation()
                             } else {
                                 self.asset_import.is_none() && self.ai_asset_write.is_none()
                             },
@@ -135,7 +135,7 @@ impl ComponentWorkspace {
                                     .startup_project
                                     .as_ref()
                                     .ok()
-                                    .filter(|_| self.can_start_manual_script());
+                                    .filter(|_| self.can_start_asset_creation());
                                 let template = super::asset_panel::script_creation_items(
                                     ui,
                                     project.is_some(),
@@ -145,38 +145,45 @@ impl ComponentWorkspace {
                                     self.asset_browser
                                         .queue_new_script(project, folder, template);
                                 }
+                                if ui.button(Text::AssetNewMaterial.plain()).clicked() {
+                                    self.queue_material_dialog(
+                                        self.asset_browser.import_folder(),
+                                        None,
+                                    );
+                                    ui.close();
+                                }
+                                #[cfg(target_os = "linux")]
+                                if ui.button(Text::AssetNewAnimationClip.plain()).clicked() {
+                                    self.asset_browser.open_new_animation_clip(
+                                        self.asset_browser.import_folder(),
+                                    );
+                                    ui.close();
+                                }
+                                let parent = self
+                                    .selected_material_file()
+                                    .filter(|(id, _, _)| self.material_resolved.contains_key(id));
+                                if ui
+                                    .add_enabled(
+                                        parent.is_some(),
+                                        egui::Button::new(Text::AssetNewMaterialInstance.plain()),
+                                    )
+                                    .on_disabled_hover_text(
+                                        Text::AssetMaterialInstanceNeedsParent.plain(),
+                                    )
+                                    .clicked()
+                                {
+                                    if let Some((id, source, name)) = parent {
+                                        let folder =
+                                            std::path::Path::new(&source).parent().map_or_else(
+                                                || "Assets".into(),
+                                                std::path::Path::to_path_buf,
+                                            );
+                                        self.queue_material_dialog(folder, Some((id, name)));
+                                    }
+                                    ui.close();
+                                }
                                 #[cfg(target_os = "linux")]
                                 {
-                                    if ui.button(Text::AssetNewMaterial.plain()).clicked() {
-                                        self.asset_browser
-                                            .open_new_material(self.asset_browser.import_folder());
-                                        ui.close();
-                                    }
-                                    if ui.button(Text::AssetNewAnimationClip.plain()).clicked() {
-                                        self.asset_browser.open_new_animation_clip(
-                                            self.asset_browser.import_folder(),
-                                        );
-                                        ui.close();
-                                    }
-                                    let parent = self.selected_material_file();
-                                    if ui
-                                        .add_enabled(
-                                            parent.is_some(),
-                                            egui::Button::new(
-                                                Text::AssetNewMaterialInstance.plain(),
-                                            ),
-                                        )
-                                        .on_disabled_hover_text(
-                                            Text::AssetMaterialInstanceNeedsParent.plain(),
-                                        )
-                                        .clicked()
-                                    {
-                                        if let Some((id, source, name)) = parent {
-                                            self.asset_browser
-                                                .open_new_material_instance(&id, &source, &name);
-                                        }
-                                        ui.close();
-                                    }
                                     let image = self.asset_browser.terrain_image();
                                     if ui
                                         .add_enabled(

@@ -31,6 +31,10 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 #[cfg(windows)]
+mod material_create;
+#[cfg(windows)]
+pub(super) use material_create::{ConfirmedMaterial, MaterialRequest, MaterialSubmission};
+#[cfg(windows)]
 mod script_starter;
 #[cfg(windows)]
 mod windows_files;
@@ -56,6 +60,8 @@ pub(super) struct Snapshot {
     pub(super) issues: Vec<ProjectFileIssue>,
     pub(super) warning: Option<String>,
     pub(super) folders: Vec<PathBuf>,
+    #[cfg(windows)]
+    pub(super) folder_ids: Arc<std::collections::BTreeMap<PathBuf, [u64; 3]>>,
     pub(super) prefabs: Vec<PrefabFile>,
     pub(super) materials: Vec<MaterialFile>,
     /// Animation Clip and Timeline files.
@@ -266,6 +272,12 @@ pub(super) struct PublishedReflection {
 
 type ReflectionResult = Result<PublishedReflection, (&'static str, String)>;
 
+#[cfg(windows)]
+pub(super) struct MaterialRollback {
+    pub receipt: ConfirmedMaterial,
+    pub error: (String, String),
+}
+
 enum Job {
     Refresh,
     #[cfg(any(target_os = "linux", windows))]
@@ -277,6 +289,10 @@ enum Job {
     ReviewedScriptWrite(ReviewedScriptWrite, SyncSender<ReviewedScriptWriteResult>),
     #[cfg(windows)]
     CreateScriptStarter(PreparedScriptStarter, SyncSender<script_starter::Result>),
+    #[cfg(windows)]
+    CreateMaterial(Box<MaterialSubmission>, SyncSender<material_create::Result>),
+    #[cfg(windows)]
+    DiscardMaterial(Box<MaterialRollback>, SyncSender<material_create::Result>),
     PublishReflection {
         bytes: Vec<u8>,
         catalog: rot_assets::AssetStateIdentity,
@@ -439,6 +455,44 @@ impl ProjectAssets {
         Ok(reply)
     }
 
+    #[cfg(windows)]
+    pub(super) fn create_material(
+        &self,
+        submission: MaterialSubmission,
+    ) -> Result<Receiver<material_create::Result>, String> {
+        let (result, reply) = mpsc::sync_channel(1);
+        self.submit(Job::CreateMaterial(Box::new(submission), result))?;
+        Ok(reply)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn discard_material(
+        &self,
+        rollback: Box<MaterialRollback>,
+    ) -> Result<Receiver<material_create::Result>, Box<MaterialRollback>> {
+        let (result, reply) = mpsc::sync_channel(1);
+        match self.jobs.try_send(Job::DiscardMaterial(rollback, result)) {
+            Ok(()) => {
+                let _ = self.signal.signal();
+            }
+            Err(mpsc::TrySendError::Full(Job::DiscardMaterial(rollback, _))) => {
+                return Err(rollback)
+            }
+            Err(mpsc::TrySendError::Disconnected(Job::DiscardMaterial(rollback, result))) => {
+                // Even in worker shutdown, keep filesystem cleanup off the editor thread.
+                let _ = std::thread::Builder::new()
+                    .name("rot-discard-material".into())
+                    .spawn(move || {
+                        let MaterialRollback { receipt, error } = *rollback;
+                        drop(receipt);
+                        let _ = result.try_send(Err(error));
+                    });
+            }
+            Err(_) => unreachable!("try_send returns the submitted discard job"),
+        }
+        Ok(reply)
+    }
+
     pub(super) fn publish_reflection(
         &self,
         bytes: Vec<u8>,
@@ -531,6 +585,8 @@ fn run(
     let mut store = AssetStore::open(&root).map_err(|err| err.to_string())?;
     let mut paths = BTreeSet::new();
     let mut delivered = None;
+    #[cfg(windows)]
+    let mut delivered_folders = Arc::default();
     let mut watcher = match watcher {
         Ok(watcher) => watcher,
         Err(error) => {
@@ -547,6 +603,8 @@ fn run(
                 issues,
                 warning,
                 folders: Vec::new(),
+                #[cfg(windows)]
+                folder_ids: Arc::default(),
                 prefabs,
                 materials,
                 clips,
@@ -580,6 +638,10 @@ fn run(
         let mut reviewed_source_write = None;
         #[cfg(windows)]
         let mut script_starter = None;
+        #[cfg(windows)]
+        let mut material_publication = None;
+        #[cfg(windows)]
+        let mut material_result = None;
         let mut reflection_write = None;
         let mut reimport = None;
         #[cfg(target_os = "linux")]
@@ -750,6 +812,44 @@ fn run(
                 }
                 script_starter = Some((result, outcome));
             }
+            #[cfg(windows)]
+            Ok(Job::DiscardMaterial(rollback, result)) => {
+                let MaterialRollback { receipt, error } = *rollback;
+                drop(receipt);
+                paths.insert(PathBuf::from("Assets"));
+                if let Err(issue) = watcher.refresh_asset_folders() {
+                    warning = Some(issue.to_string());
+                }
+                material_result = Some((result, Err(error)));
+            }
+            #[cfg(windows)]
+            Ok(Job::CreateMaterial(job, result)) => {
+                if !paths.is_empty() {
+                    store.reconcile_project_files(&paths, active);
+                }
+                let new_root = job.request.create_assets && job.folder_id.is_none();
+                let outcome =
+                    material_create::publish_submission(&store, *job, active, |held_id| {
+                        project
+                            .conversation_identity()
+                            .is_ok_and(|id| held_id == id)
+                    })
+                    .and_then(|published| {
+                        if new_root {
+                            watcher.refresh_asset_folders().map_err(|error| {
+                                ("assets_unavailable".into(), error.to_string())
+                            })?;
+                        }
+                        Ok(published)
+                    });
+                match outcome {
+                    Ok(published) => {
+                        paths.insert(PathBuf::from(&published.file.source));
+                        material_publication = Some((result, published));
+                    }
+                    Err(error) => material_result = Some((result, Err(error))),
+                }
+            }
             Ok(Job::PublishReflection {
                 bytes,
                 catalog,
@@ -796,7 +896,8 @@ fn run(
             || reflection_write.is_some()
             || import.is_some();
         #[cfg(windows)]
-        let operation_pending = operation_pending || script_starter.is_some();
+        let operation_pending =
+            operation_pending || script_starter.is_some() || material_result.is_some();
         if paths.is_empty() && delivered.is_some() && warning.is_none() && !operation_pending {
             let Some(changed) = wait(&mut watcher, wake, editor_changes, _context)? else {
                 break;
@@ -817,10 +918,26 @@ fn run(
                 store.reconcile_project_files_with_reimport(&paths, reimport.as_deref(), active);
             let (prefabs, prefab_issues) = store.read_project_prefabs();
             issues.extend(prefab_issues);
-            let (materials, material_issues) = store.read_project_materials();
-            issues.extend(material_issues);
             let (clips, clip_issues) = read_motion_files(&store);
             issues.extend(clip_issues);
+            let (materials, material_issues) = store.read_project_materials();
+            #[cfg(windows)]
+            let (materials, material_issues) =
+                if let Some((reply, published)) = material_publication {
+                    let result = published.confirm(&store, &materials, active);
+                    let accepted = result.is_ok();
+                    material_result = Some((reply, result));
+                    if accepted {
+                        (materials, material_issues)
+                    } else {
+                        // Confirmation dropped the held publication. Read again
+                        // before exposing the catalog to the Assets browser.
+                        store.read_project_materials()
+                    }
+                } else {
+                    (materials, material_issues)
+                };
+            issues.extend(material_issues);
             (issues, prefabs, materials, clips)
         } else {
             delivered.as_ref().map_or_else(
@@ -855,6 +972,12 @@ fn run(
         });
         let state = store.state_identity();
         let folders = watcher.folders();
+        #[cfg(windows)]
+        let folder_ids = watcher.folder_ids();
+        #[cfg(windows)]
+        let folders_replaced = folder_ids != delivered_folders;
+        #[cfg(not(windows))]
+        let folders_replaced = false;
         if delivered.as_ref().is_none_or(
             |(
                 previous,
@@ -868,6 +991,7 @@ fn run(
                 previous != &state
                     || previous_issues != &issues
                     || previous_warning != &warning
+                    || folders_replaced
                     || previous_folders != &folders
                     || previous_prefabs != &prefabs
                     || previous_materials != &materials
@@ -879,10 +1003,16 @@ fn run(
                 issues: issues.clone(),
                 warning: warning.clone(),
                 folders: folders.clone(),
+                #[cfg(windows)]
+                folder_ids: folder_ids.clone(),
                 prefabs: prefabs.clone(),
                 materials: materials.clone(),
                 clips: clips.clone(),
             }));
+            #[cfg(windows)]
+            {
+                delivered_folders = folder_ids;
+            }
             delivered = Some((
                 state,
                 issues,
@@ -1010,6 +1140,11 @@ fn run(
         #[cfg(windows)]
         if let Some((result, outcome)) = script_starter {
             let _ = result.try_send(outcome.and_then(|published| published.confirm(&store)));
+            _context.request_repaint();
+        }
+        #[cfg(windows)]
+        if let Some((reply, result)) = material_result {
+            let _ = reply.try_send(result);
             _context.request_repaint();
         }
         if let Some((reply, outcome)) = reflection_write {
@@ -1637,11 +1772,16 @@ pub(super) fn split_asset_filename(leaf: &str) -> Option<(&str, &str)> {
     leaf.rsplit_once('.')
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub(super) fn material_filename(input: &str) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
     let input = input.trim();
     let stem = input.strip_suffix(MATERIAL_EXTENSION).unwrap_or(input);
     validate_leaf(stem)?;
+    #[cfg(windows)]
+    if stem.trim() != stem || !windows_files::valid_component(stem) {
+        return Err("Enter a valid Windows material name.".into());
+    }
     if stem.chars().any(char::is_control) || stem.len() > 120 {
         return Err("Use a name up to 120 UTF-8 bytes without control characters.".into());
     }
@@ -1674,7 +1814,16 @@ fn create_material(
     let stem = file_name
         .strip_suffix(MATERIAL_EXTENSION)
         .expect("material extension");
-    let bytes = match instance_of {
+    let bytes = material_starter_bytes(stem, instance_of)?;
+    create_project_text_asset(store, root, folder, &file_name, &bytes, active)
+}
+
+#[cfg(any(target_os = "linux", windows))]
+pub(super) fn material_starter_bytes(
+    stem: &str,
+    instance_of: Option<String>,
+) -> Result<Vec<u8>, String> {
+    match instance_of {
         // A new instance overrides nothing yet.
         Some(parent) => rot_scene::MaterialInstance::new(
             Some(stem.to_owned()),
@@ -1689,8 +1838,7 @@ fn create_material(
         })
         .and_then(|source| source.write_json()),
     }
-    .map_err(|error| error.to_string())?;
-    create_project_text_asset(store, root, folder, &file_name, &bytes, active)
+    .map_err(|error| error.to_string())
 }
 
 /// Footprint and height a new terrain starts with. Edit the file, or scale

@@ -1,12 +1,13 @@
 //! Asset name and file-operation dialogs shared by both editor platforms.
 
 use super::*;
-#[cfg(target_os = "linux")]
 use crate::scene_editor::project_assets::material_filename;
 use crate::scene_editor::project_assets::script_filename;
 
 pub(super) enum DialogAction {
     Script(ManualScriptTarget, String),
+    #[cfg(windows)]
+    Material(ManualMaterialTarget, PathBuf, String),
     #[cfg(target_os = "linux")]
     File(FileAction),
 }
@@ -16,8 +17,9 @@ pub(super) enum FileDialog {
         target: ManualScriptTarget,
         name: String,
     },
-    #[cfg(target_os = "linux")]
     Material {
+        #[cfg(windows)]
+        target: ManualMaterialTarget,
         parent: PathBuf,
         name: String,
         /// The parent material's asset ID, for Create Material Instance.
@@ -53,6 +55,7 @@ impl Browser {
         self.focus_file_name = true;
     }
 
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn start_script_dialog(
         &mut self,
         catalog: AssetStateIdentity,
@@ -175,7 +178,6 @@ impl Browser {
             .show(ctx, |ui| {
                 enum NameFormat {
                     Script(PathBuf, ScriptTemplate),
-                    #[cfg(target_os = "linux")]
                     Material(PathBuf),
                     #[cfg(target_os = "linux")]
                     AnimationClip(PathBuf),
@@ -186,7 +188,6 @@ impl Browser {
                     FileDialog::Script { target, .. } => {
                         Some(NameFormat::Script(target.parent.clone(), target.template))
                     }
-                    #[cfg(target_os = "linux")]
                     FileDialog::Material { parent, .. } => {
                         Some(NameFormat::Material(parent.clone()))
                     }
@@ -213,7 +214,6 @@ impl Browser {
                         Text::ComponentCreate.plain(),
                         Some(name),
                     ),
-                    #[cfg(target_os = "linux")]
                     FileDialog::Material {
                         name, instance_of, ..
                     } => (
@@ -263,7 +263,15 @@ impl Browser {
                     let label = ui.label(Text::ComponentName.plain());
                     let id = ui.make_persistent_id("asset_file_name");
                     if focus_name {
-                        // Take focus before TextEdit processes the opening frame's events.
+                        // Start the selection before handling the opening frame's
+                        // text. The name and its undo history belong to this dialog.
+                        use egui::text::{CCursor, CCursorRange};
+                        let mut state = egui::text_edit::TextEditState::default();
+                        state.cursor.set_char_range(Some(CCursorRange::two(
+                            CCursor::new(0),
+                            CCursor::new(name.chars().count()),
+                        )));
+                        state.store(ctx, id);
                         ui.memory_mut(|memory| memory.request_focus(id));
                     }
                     let text = ui
@@ -273,15 +281,6 @@ impl Browser {
                         // The click that chose a menu item is outside the field.
                         // Keep the new field focused after egui handles that click.
                         text.request_focus();
-                        if !text.changed() {
-                            use egui::text::{CCursor, CCursorRange};
-                            let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
-                            state.cursor.set_char_range(Some(CCursorRange::two(
-                                CCursor::new(0),
-                                CCursor::new(name.chars().count()),
-                            )));
-                            state.store(ctx, id);
-                        }
                     }
                     let enter = ui.memory(|memory| memory.has_focus(id)) && ui.input_mut(|input| {
                         input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
@@ -332,8 +331,7 @@ impl Browser {
                                 }
                             }
                         }
-                        #[cfg(target_os = "linux")]
-                        Some(NameFormat::Material(parent)) => match material_filename(name) {
+                                                Some(NameFormat::Material(parent)) => match material_filename(name) {
                             Ok(filename) => {
                                 ui.label(parent.join(filename).display().to_string());
                                 true
@@ -383,6 +381,13 @@ impl Browser {
                 FileDialog::Script { target, name } => {
                     DialogAction::Script(target, name.trim().to_owned())
                 }
+                #[cfg(windows)]
+                FileDialog::Material {
+                    target,
+                    parent,
+                    name,
+                    ..
+                } => DialogAction::Material(target, parent, name),
                 #[cfg(target_os = "linux")]
                 other => DialogAction::File(self.legacy_file_action(other)?),
             },
