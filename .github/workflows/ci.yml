@@ -76,6 +76,12 @@ jobs:
     name: Windows workspace check
     runs-on: windows-latest
     timeout-minutes: 75
+    # Retain debug assertions. Discard symbols and incremental objects in
+    # the disposable check job so cache compression fits the job budget.
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,8 +119,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-rust-1.99.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
-          restore-keys: ${{ runner.os }}-rust-1.99.1-
+          key: ${{ runner.os }}-rust-1.99.1-check-v2-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
+          restore-keys: ${{ runner.os }}-rust-1.99.1-check-v2-
       - name: Check held folder publication on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: bash
@@ -222,6 +228,12 @@ jobs:
           cargo test -p rot-editor --locked windows_folder_build
           cargo test -p rot-assets --locked audio_cooks_are_selective_reproducible_and_pin_accepted_sources
           cargo test -p rot-editor --locked build_loads_streamed_music_from_relocated_package
+          log=$(mktemp)
+          cargo test -p rot-editor --locked -- build_result_tests:: component_build::notice::tests | tee "$log"
+          grep -Fq 'build_result_pointer_and_layout ... ok' "$log"
+          grep -Fq 'build_application_keeps_setup_and_retry_footer_visible_at_compact_heights ... ok' "$log"
+          grep -Fq 'launch_failure_preserves_the_artifact_report_with_a_visible_footer_and_focus ... ok' "$log"
+          grep -Fq 'a_delivered_build_reports_its_destination_and_time ... ok' "$log"
 
       - name: Check gamepad action routing on Windows
         if: steps.setup.outputs.scope != 'docs'

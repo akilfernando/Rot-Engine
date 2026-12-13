@@ -253,6 +253,39 @@ pub fn icon_button(
     response.on_hover_text(&tip).on_disabled_hover_text(tip)
 }
 
+/// A single-line status label with space reserved for adjacent controls.
+pub fn status_bar_label(
+    ui: &mut egui::Ui,
+    text: &str,
+    color: Color32,
+    reserved_width: f32,
+) -> egui::Response {
+    let width = (ui.available_width() - reserved_width - SPACE_XS).max(0.0);
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, CONTROL_HEIGHT),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.add(
+                egui::Label::new(RichText::new(text).size(TEXT_SMALL).color(color))
+                    .truncate()
+                    .selectable(false),
+            )
+        },
+    )
+    .inner
+}
+
+/// The standard icon hit area with padding that fits a one-line status bar.
+pub fn status_bar_icon(ui: &mut egui::Ui, icon: &str, name: &str) -> egui::Response {
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding = egui::vec2(SPACE_XXS, SPACE_XXS);
+        let response = icon_button(ui, icon, name, None, false);
+        crate::editor_theme::paint_focus_ring(ui, &response);
+        response
+    })
+    .inner
+}
+
 /// Width of the property label column for the current panel.
 pub fn label_column(ui: &egui::Ui) -> f32 {
     (ui.available_width() * LABEL_COLUMN).clamp(56.0, 200.0)

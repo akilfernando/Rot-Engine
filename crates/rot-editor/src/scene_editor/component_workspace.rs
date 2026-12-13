@@ -769,6 +769,7 @@ pub(super) struct ComponentWorkspace {
     /// The unusable lookup table already reported, why, and the texture count.
     lookup_table_warned: Option<(String, String, usize)>,
     screen_color: rot_render::ScreenColorCache,
+    pub(super) gpu_workers: rot_render::GpuWorkers,
     screen_color_renderer: Option<eframe::egui_wgpu::RenderState>,
     screen_color_context: Option<egui::Context>,
     camera_authoring: component_camera::Authoring,
@@ -1217,6 +1218,7 @@ impl ComponentWorkspace {
             sky_panorama_warned: None,
             lookup_table_warned: None,
             screen_color: Default::default(),
+            gpu_workers: Default::default(),
             screen_color_renderer: None,
             screen_color_context: None,
             light_aim: None,
@@ -1586,6 +1588,13 @@ impl ComponentWorkspace {
             }
             ui.ctx().request_repaint();
         }
+    }
+
+    // Called when a document connects to the editor, before it can start
+    // GPU work. A transferred cache already shares this same owner.
+    pub(super) fn attach_gpu_workers(&mut self, workers: &rot_render::GpuWorkers) {
+        self.gpu_workers = workers.clone();
+        self.screen_color = rot_render::ScreenColorCache::with_workers(workers.clone());
     }
 
     pub(super) fn adopt_screen_color_cache(&mut self, previous: &mut Self) {
@@ -5629,7 +5638,7 @@ impl ComponentWorkspace {
         }
     }
 
-    fn show_workspace_with_ai(
+    pub(super) fn show_workspace_with_ai(
         &mut self,
         ui: &mut egui::Ui,
         draw_viewport: bool,
@@ -5692,7 +5701,11 @@ impl ComponentWorkspace {
         };
         #[cfg(not(any(target_os = "linux", windows)))]
         let agent_modal_open = false;
-        let workspace_modal_open = guides_open || agent_modal_open;
+        #[cfg(any(target_os = "linux", windows))]
+        let build_report_open = self.build.report_open();
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let build_report_open = false;
+        let workspace_modal_open = guides_open || agent_modal_open || build_report_open;
         if !workspace_modal_open {
             self.runtime.input_escape(&ctx);
         }
@@ -5724,6 +5737,8 @@ impl ComponentWorkspace {
             ui.disable();
         }
         if self.native_close_can_resolve() {
+            #[cfg(any(target_os = "linux", windows))]
+            self.build.close_report_for_exit();
             self.resolve_native_close_in_ui(&ctx);
         }
         self.poll_runtime(&ctx);
@@ -6044,7 +6059,7 @@ impl ComponentWorkspace {
             blocked,
             transform_active,
             popup_was_open,
-            build_open,
+            build_open: build_open || build_report_open,
             asset_dialog,
             escape_pressed,
         };
@@ -6074,8 +6089,10 @@ impl ComponentWorkspace {
                 draft_dirty,
                 self.assets_loading(),
             );
-            if let Some(error) = self.build.show_notice(&ctx) {
-                self.error = Some(error);
+            if !self.close_pending {
+                if let Some(error) = self.build.show_report(&ctx) {
+                    self.error = Some(error);
+                }
             }
             self.show_build_save_prompt(&ctx);
         }

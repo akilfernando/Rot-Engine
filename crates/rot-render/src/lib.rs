@@ -31,6 +31,8 @@ pub mod frame_debugger;
 mod frustum;
 #[cfg(test)]
 mod geometry_probe;
+mod gpu_workers;
+pub use gpu_workers::GpuWorkers;
 mod ibl_gpu;
 mod instancing;
 #[cfg(test)]
@@ -686,7 +688,17 @@ pub fn install_with_sample_limit(
         sample_count,
         MAX_TARGET_BYTES
     );
-    render.renderer.write().callback_resources.insert(resources);
+    // Changing quality can replace the renderer during a frame. Leave
+    // running compilers with the new renderer, even if their slots go away.
+    let previous = {
+        let mut renderer = render.renderer.write();
+        if let Some(old) = renderer.callback_resources.get::<Resources>() {
+            resources.shared.surface_banks.workers = old.shared.surface_banks.workers.clone();
+            resources.shared.shadow_masks.workers = old.shared.shadow_masks.workers.clone();
+        }
+        renderer.callback_resources.insert(resources)
+    };
+    drop(previous);
     metrics
 }
 

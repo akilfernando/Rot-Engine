@@ -38,9 +38,13 @@ type CaptureJob = Box<dyn FnOnce(&mut ProbeBaker) + Send>;
 pub(super) struct ProbeWorker(SyncSender<CaptureJob>);
 
 impl ProbeWorker {
-    fn new(device: wgpu::Device, queue: wgpu::Queue) -> Result<Self, Failure> {
+    fn new(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        workers: &rot_render::GpuWorkers,
+    ) -> Result<Self, Failure> {
         let (send, queued) = mpsc::sync_channel::<CaptureJob>(1);
-        std::thread::Builder::new()
+        let worker = std::thread::Builder::new()
             .name("rot-probe-bake".into())
             .spawn(move || {
                 let mut baker = ProbeBaker::new(device, queue);
@@ -49,6 +53,7 @@ impl ProbeWorker {
                 }
             })
             .map_err(|error| fail("bake_unavailable", error.to_string()))?;
+        workers.track(worker);
         Ok(Self(send))
     }
 }
@@ -154,8 +159,16 @@ impl ProbeBake {
 }
 
 impl ComponentWorkspace {
-    pub(super) fn retire_probe_worker(&mut self) {
-        self.probe_worker = None;
+    #[cfg(test)]
+    pub(in crate::scene_editor) fn install_probe_queue_for_test(
+        &mut self,
+    ) -> impl FnOnce(Duration) -> Result<(), mpsc::RecvTimeoutError> + Send + 'static {
+        let (send, queued) = mpsc::sync_channel::<CaptureJob>(1);
+        self.probe_worker = Some(ProbeWorker(send));
+        move |timeout| queued.recv_timeout(timeout).map(|_| ())
+    }
+
+    pub(in crate::scene_editor) fn retire_probe_worker(&mut self) {
         if let Some(ProbeBake {
             phase: Phase::Capturing(capture),
             ..
@@ -167,6 +180,8 @@ impl ComponentWorkspace {
             ));
             capture.cancel.store(true, Ordering::Release);
         }
+        // Stop accepting work before the last editor owner joins the thread.
+        self.probe_worker = None;
     }
 
     pub(super) fn probe_bake_controls(&self, enabled: bool) -> Controls {
@@ -450,6 +465,7 @@ impl ComponentWorkspace {
                 self.probe_worker = Some(ProbeWorker::new(
                     renderer.device.clone(),
                     renderer.queue.clone(),
+                    &self.gpu_workers,
                 )?);
             }
             let job = Box::new(move |baker: &mut ProbeBaker| {

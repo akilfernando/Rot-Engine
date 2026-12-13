@@ -811,7 +811,11 @@ mod tests {
             slice(workspace, "fn create_menu(", "fn add_component("),
             slice(dock, "fn window_panel_items(", "fn assets_panel("),
             slice(chrome, "const TOOL_ACTIONS:", "impl ComponentWorkspace"),
-            slice(chrome, "fn viewport_tool_menu(", "fn status_progress("),
+            slice(
+                chrome,
+                "fn viewport_tool_menu(",
+                "workspace.shortcut_hint(action)",
+            ),
         ]
         .join("\n");
         for action in Action::ALL {

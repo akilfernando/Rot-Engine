@@ -45,6 +45,8 @@ mod component_workspace;
 mod connection;
 mod display_ui;
 mod frame_debugger;
+#[cfg(test)]
+mod gpu_shutdown_tests;
 mod hud_commands;
 mod hud_interaction;
 mod lighting_viewport;
@@ -271,6 +273,8 @@ struct AgentPanelTurn {
 
 pub struct SceneEditor {
     component: Option<Box<component_workspace::ComponentWorkspace>>,
+    // Outlives every document, including a return to the project hub.
+    gpu_workers: rot_render::GpuWorkers,
     project_picker: Option<project_picker::ProjectPicker>,
     workspace: Workspace,
     theme_applied: Option<(crate::editor_theme::ThemeChoice, crate::editor_theme::Style)>,
@@ -314,6 +318,7 @@ impl SceneEditor {
     fn shell(workspace: Workspace, recovery: crate::recovery_ui::RecoveryUi) -> Self {
         Self {
             component: None,
+            gpu_workers: Default::default(),
             project_picker: None,
             workspace,
             theme_applied: None,
@@ -891,7 +896,9 @@ impl SceneEditor {
                 "Previous recovery cleanup failed: {error}. Preserved entry remains in Recovery."
             ));
         }
+        next.gpu_workers = self.gpu_workers.clone();
         if let Some(component) = &mut next.component {
+            component.attach_gpu_workers(&next.gpu_workers);
             component.adopt_workspace(std::mem::replace(
                 &mut next.workspace,
                 Workspace::detached(),
@@ -1175,6 +1182,7 @@ fn run_host(startup: Startup) -> Result<(), String> {
                 Startup::Scene(path, session) => {
                     let mut component =
                         Box::new(component_workspace::ComponentWorkspace::new(path, *session));
+                    component.attach_gpu_workers(&editor.gpu_workers);
                     component.set_metrics(metrics);
                     component.set_screen_color_renderer(editor.render.clone());
                     component.set_game_metrics(editor.render.as_ref().and_then(|render| {

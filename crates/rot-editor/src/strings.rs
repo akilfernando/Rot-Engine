@@ -835,7 +835,7 @@ editor_text! {
     BuildCheckDetails => "Open Error Details, fix the reported issue, and retry.",
     BuildLaunched => "Build finished. Player launched.",
     BuildLaunchFailed => "Build finished, but the player couldn't start.",
-    BuildRunManually => "Open Error Details, then try running application from the build folder.",
+    BuildRunManually => "Open the build folder and try starting the game there.",
     BuildCancelling => "Cancelling build…",
     BuildCancelled => "Build cancelled.",
     BuildDetailsTooltip => "Show or hide the technical error",
@@ -2697,7 +2697,10 @@ editor_text! {
 
     // Export Commands
     BuildCancel => "Cancel Build",
-    BuildStatusClose => "Close Build Status",
+    BuildStatusClose => "Dismiss Build Result",
+    BuildReport => "Build Details",
+    BuildReportClose => "Close",
+    BuildLaunchFailedStatus => "Player launch failed",
     ExportCommandsStartTheGameWith => "Start the game with this camera.",
     ExportCommandsTheSavedPlayerView => "The game uses the saved camera.",
     ExportCommandsUseBuiltInAppearance => "Use Built-in Appearance for This Session",
