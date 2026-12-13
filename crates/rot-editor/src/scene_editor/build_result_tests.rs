@@ -604,8 +604,13 @@ fn open_failed_build_with_key(
 
 #[test]
 fn opening_a_manual_build_failure_with_enter_does_not_submit_a_retry() {
+    use crate::scene_editor::project_startup::{GameIdentity, Observation};
     let size = egui::vec2(1280.0, 800.0);
     let (mut rig, mut editor) = build_agent_rig(size);
+    Observation::read(rig.dir.path())
+        .unwrap()
+        .set_game_identity(GameIdentity::fresh().unwrap())
+        .unwrap();
     editor.assets = Some(rot_assets::AssetStore::open(rig.dir.path()).unwrap());
     editor.command(Action::Export);
     for _ in 0..3 {

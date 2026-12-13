@@ -973,7 +973,7 @@ impl Wire {
 
 impl NetDriver {
     /// A driver that announces and searches as `discovery` says. The
-    /// default driver searches nowhere.
+    /// default driver skips discovery and allows direct connections.
     pub fn new(discovery: Discovery) -> Self {
         Self {
             discovery,

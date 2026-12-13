@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "155f697e13a6f446743a717c15fe9116" },
   "startup_scene": {
     "file": "platformer.scene.json",
     "scene_id": "platformer-2d"

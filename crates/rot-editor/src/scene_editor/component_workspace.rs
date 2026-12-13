@@ -91,6 +91,8 @@ mod component_audio_settings;
 mod component_build_scenes;
 #[path = "component_display.rs"]
 mod component_display;
+#[path = "component_game_identity.rs"]
+mod component_game_identity;
 #[path = "component_game_variables.rs"]
 mod component_game_variables;
 #[path = "component_input_actions.rs"]
@@ -668,6 +670,7 @@ pub(super) struct ComponentWorkspace {
     pub(in crate::scene_editor) agent_panel: super::agent_panel::AgentPanel,
     project_settings: Option<ProjectPage>,
     startup_settings: Option<Result<super::project_startup::Observation, String>>,
+    previous_game_name: String,
     player_settings: Option<Result<component_player::PlayerSettings, String>>,
     build_scenes_settings: Option<Result<component_build_scenes::BuildScenesSettings, String>>,
     audio_settings: rot_scene::audio_mixer::AudioMixerSettings,
@@ -1078,6 +1081,7 @@ impl ComponentWorkspace {
             audio_mixer: Default::default(),
             project_settings: None,
             startup_settings: None,
+            previous_game_name: String::new(),
             player_settings: None,
             build_scenes_settings: None,
             audio_settings,
@@ -5302,12 +5306,25 @@ impl ComponentWorkspace {
                 .as_ref()
                 .ok()
                 .and_then(Observation::pinned_destination);
+            self.previous_game_name = observed
+                .as_ref()
+                .ok()
+                .and_then(|snapshot| snapshot.project_root().file_name())
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
             self.startup_settings = Some(observed);
         }
         let observation = self
             .startup_settings
             .as_ref()
             .expect("observed Startup Scene");
+        let game_id = observation
+            .as_ref()
+            .ok()
+            .filter(|current| current.player_settings_editable())
+            .and_then(|current| {
+                component_game_identity::show(ui, current, &mut self.previous_game_name, can_set)
+            });
         let selection = observation
             .as_ref()
             .map_err(String::as_str)
@@ -5425,7 +5442,9 @@ impl ComponentWorkspace {
             ui.colored_label(editor_theme::colors(ui).error, error);
         }
         if let Ok(observation) = observation {
-            let result = if choose {
+            let result = if let Some(id) = game_id {
+                Some(id.and_then(|value| observation.set_game_identity(value)))
+            } else if choose {
                 Some(observation.use_saved(&self.path, &self.session))
             } else if reset {
                 Some(observation.reset())

@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "326c40b894c1d4f9ebd3be3a2e4ce320" },
   "actions": {
     "look_x": {
       "label": "Look X",

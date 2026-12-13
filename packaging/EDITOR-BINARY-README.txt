@@ -6,10 +6,14 @@ Extract the entire archive into a directory you can write to:
   cd rot-engine
   ./rot-editor --scene examples/button-counter/counter.scene.json
 
-You can also launch ./rot-editor, choose Open Project and enter the absolute
-path to the examples/button-counter project folder in Location. Keep
-rot-editor, rot-player and rot-mcp side by side.
-From another working directory, use absolute paths to the editor and scene.
+You can also launch ./rot-editor, choose Open Project, then use Browse
+to select the examples/button-counter folder and click Open. You can
+enter the absolute folder path in Location instead. The folder opens
+its configured Startup Scene, counter.scene.json. To open a specific
+scene directly, use File → Open Scene or enter its absolute file path in
+Location. Keep rot-editor, rot-player and rot-mcp side by side. When
+launching from another working directory, use absolute paths to the
+editor and scene.
 You can edit the extracted example in place or copy its entire folder,
 including .rot-project.json and Assets, to a new project location.
 
@@ -25,6 +29,20 @@ can edit and build from this archive without a source checkout or Rust
 toolchain. Skip AI setup to work independently. To connect an app later,
 use Connect an AI App or register the absolute path to the included rot-mcp
 as a stdio server and approve its request in Rot.
+
+Keep progress across updates
+
+New projects and examples have a Game ID. Include .rot-project.json
+when you copy, move or back up the project. Keep the ID for updates.
+For a different game made from a copy, use Edit > Project Settings >
+Project > Change Game ID > Create Separate Game ID. Previous saves stay
+on disk.
+
+If an older project has no ID, choose Set Game ID before building.
+To keep previous saves, enter the exact project folder name used to
+build the old game and choose Keep Previous Saves. Games using that
+name share saves and settings. Choose Create Separate Game ID for a
+fresh start.
 
 Try Button Counter
 

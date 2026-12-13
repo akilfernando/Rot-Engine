@@ -17,6 +17,7 @@ fn changed_prefab_invalidates_each_scene_cook_and_preserves_saved_scene_files() 
         .unwrap();
     let origin = folder.path().join("Original Project");
     fs::create_dir(&origin).unwrap();
+    super::tests::keep_previous_saves(&origin, "Project");
     let runtime = Session::new(Scene::demo()).unwrap();
     let scene = ComponentScene::from_legacy(&runtime).unwrap();
     let source_root = &scene.objects[0].id;
@@ -204,6 +205,7 @@ fn a_built_scene_contains_the_current_inner_prefab() {
         .unwrap();
     let root = folder.path().join("Project");
     fs::create_dir(&root).unwrap();
+    super::tests::keep_previous_saves(&root, "Project");
     // The scene is saved with the house as it was; then the door grows.
     let (hash, house) = nested_prefabs(&root);
     let mut session = ComponentSession::new(
@@ -286,6 +288,7 @@ fn a_built_scene_contains_a_prefab_variant_with_the_current_base() {
         .unwrap();
     let root = folder.path().join("Project");
     fs::create_dir(&root).unwrap();
+    super::tests::keep_previous_saves(&root, "Project");
     let (hash, red_door) = variant_prefabs(&root);
     let mut session = ComponentSession::new(
         ComponentScene::from_legacy(&Session::new(Scene::empty("street")).unwrap()).unwrap(),
@@ -338,6 +341,7 @@ fn a_build_names_a_variant_that_no_longer_follows_its_base() {
         .unwrap();
     let root = folder.path().join("Project");
     fs::create_dir(&root).unwrap();
+    super::tests::keep_previous_saves(&root, "Project");
     let (hash, red_door) = variant_prefabs(&root);
     let mut session = ComponentSession::new(
         ComponentScene::from_legacy(&Session::new(Scene::empty("street")).unwrap()).unwrap(),
@@ -411,6 +415,7 @@ fn a_build_warns_about_a_missing_inner_prefab_and_keeps_the_saved_objects() {
         .unwrap();
     let root = folder.path().join("Project");
     fs::create_dir(&root).unwrap();
+    super::tests::keep_previous_saves(&root, "Project");
     let (hash, house) = nested_prefabs(&root);
     let mut session = ComponentSession::new(
         ComponentScene::from_legacy(&Session::new(Scene::empty("street")).unwrap()).unwrap(),

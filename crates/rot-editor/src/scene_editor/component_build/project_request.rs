@@ -65,17 +65,14 @@ impl BuildStartup {
                 observation.observed.verify_transition_target()?;
                 let source = observation.saved.as_deref().unwrap_or(session);
                 let player = observation.observed.player_window()?.clone();
+                let game_key = observation.observed.build_game_key()?;
                 let input = observation.observed.input_settings()?;
                 let audio = observation.observed.audio_settings()?;
                 let physics = observation.observed.physics_settings()?;
                 let game_variables = observation.observed.game_variables()?;
                 let request = BuildRequest::capture(source, assets).and_then(|mut request| {
                     request.project_root = observation.observed.project_root().to_owned();
-                    request.game_name = observation
-                        .observed
-                        .project_root()
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned());
+                    request.game_name = Some(game_key);
                     request.player = player;
                     request.input = input;
                     request.audio = audio.clone();
@@ -360,6 +357,12 @@ pub(crate) fn build_project_with(
     observed
         .player_window()
         .map_err(|error| ProjectBuildError::project(format!("Player settings: {error}")))?;
+    // Importing an unseen asset may write a sidecar and a project catalog.
+    // Reject unassigned games first. Capture rechecks this same observation
+    // under the project lock before using its key in the manifests.
+    if observed.game_identity().is_none() {
+        return Err(ProjectBuildError::project(Text::GameIdRequired.plain()));
+    }
     let startup = load_startup(observed).map_err(ProjectBuildError::project)?;
     let opened;
     let session = match startup.saved.as_deref() {

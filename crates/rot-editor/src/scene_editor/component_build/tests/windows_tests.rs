@@ -19,6 +19,7 @@ impl Fixture {
         let scratch = tempfile::tempdir().unwrap();
         let project = scratch.path().join("Project");
         fs::create_dir(&project).unwrap();
+        keep_previous_saves(&project, "Project");
         save_scene(&project.join("scene.json"), "first");
 
         // Keep the project and player outside the output ancestry. Their pins

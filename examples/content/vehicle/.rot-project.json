@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "39aa279d746d8e2d28b6f39ef2681b08" },
   "actions": {
     "brake": {
       "label": "Brake",

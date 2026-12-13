@@ -581,6 +581,9 @@ A callback can read its staged changes immediately. Accepted changes are
 written at the end of the tick and on quit. The engine reserves
 `rot.settings` in the default slot for input binding overrides and mixer
 gains. Editor Play keeps its own save data under the project.
+Built games use the [Game ID](guide/play-and-build.md#keep-saves-across-updates)
+in `.rot-project.json`. Keep that file when you move a project or build an
+update. Give a copy its own Game ID before using it for a different game.
 
 ### Networking
 
@@ -651,8 +654,8 @@ the session state they describe.
 
 Searching uses UDP port 47,777. A search sends a small request three times,
 300 ms apart, to the IPv4 broadcast address and to `127.0.0.1`. Only hosts
-of the same game, built from the same project, and the same network
-protocol answer. The address in `net_found` is where the answer came from.
+with the same Game ID and network protocol answer. Editor Play reads the
+ID when Play starts. Without an ID, Play skips discovery. The address in `net_found` is where the answer came from.
 A search reports at most 32 hosts. A host on `127.0.0.1` answers only this
 computer, and every host answers at most 20 searches a second. Only one game
 on a computer can announce at a time; another one that tries gets a Console

@@ -589,11 +589,7 @@ impl ProjectForm {
                                     ui,
                                     &mut self.path,
                                     &mut self.error,
-                                    if creating {
-                                        BrowseKind::Directory
-                                    } else {
-                                        BrowseKind::OpenScene
-                                    },
+                                    BrowseKind::Directory,
                                 );
                                 field
                             })
@@ -842,10 +838,12 @@ fn create_project(location: &Path, name: &str, template: Template) -> Result<Ope
         }
     })?;
     let scene = root.join("scene.json");
+    let settings = root.join(".rot-project.json");
     let assets = root.join("Assets");
     let gitignore = root.join(".gitignore");
     let mut created_assets = false;
     let mut created_gitignore = false;
+    let mut created_settings = false;
     let result = (|| -> Result<(), rot_scene::SceneError> {
         fs::create_dir(&assets)?;
         created_assets = true;
@@ -856,9 +854,21 @@ fn create_project(location: &Path, name: &str, template: Template) -> Result<Ope
             .open(&gitignore)?
             .write_all(PROJECT_GITIGNORE.as_bytes())?;
         created_gitignore = true;
+        let bytes = super::project_startup::new_project_settings()
+            .map_err(rot_scene::SceneError::Invalid)?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&settings)?;
+        created_settings = true;
+        file.write_all(&bytes)?;
+        drop(file);
         template.save_new(&scene)
     })();
     if let Err(error) = result {
+        if created_settings {
+            let _ = fs::remove_file(&settings);
+        }
         if created_assets {
             let _ = fs::remove_dir(&assets);
         }
@@ -891,6 +901,9 @@ pub(super) enum BrowseKind {
 }
 
 pub(super) type BrowseResult = Result<Option<PathBuf>, String>;
+
+#[cfg(test)]
+type TestPicker = std::sync::Arc<dyn Fn(BrowseKind) -> BrowseResult + Send + Sync>;
 
 #[derive(Default)]
 pub(super) struct FileBrowser {
@@ -942,6 +955,11 @@ pub(super) fn browse(
     kind: BrowseKind,
 ) -> std::sync::mpsc::Receiver<BrowseResult> {
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    #[cfg(test)]
+    if let Some(pick) = ctx.data(|data| data.get_temp::<TestPicker>(egui::Id::NULL)) {
+        tx.send(pick(kind)).unwrap();
+        return rx;
+    }
     std::thread::spawn(move || {
         let picked = match kind {
             BrowseKind::Directory => {
@@ -978,6 +996,109 @@ mod tests {
     use super::*;
 
     #[test]
+    fn open_project_browse_opens_startup_and_cancel_preserves_a_typed_scene() {
+        use egui::accesskit::{Action, ActionRequest, Role, TreeId, TreeUpdate};
+        use rot_scene::{component_scene::ComponentScene, Scene, Session};
+
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        let typed = root.join("scene.json");
+        let title = root.join("title.scene.json");
+        for (path, id) in [(&typed, "main"), (&title, "title")] {
+            ComponentScene::from_legacy(&Session::new(Scene::empty(id)).unwrap())
+                .unwrap()
+                .save_new(path)
+                .unwrap();
+        }
+        super::super::project_startup::Observation::read(&root)
+            .unwrap()
+            .use_saved(&title, &ComponentSession::open(&title).unwrap())
+            .unwrap();
+
+        let click = |tree: &TreeUpdate, label| {
+            let target_node = tree
+                .nodes
+                .iter()
+                .find(|(_, node)| node.role() == Role::Button && node.label() == Some(label))
+                .unwrap_or_else(|| panic!("missing {label} button"))
+                .0;
+            egui::Event::AccessKitActionRequest(ActionRequest {
+                action: Action::Click,
+                target_tree: TreeId::ROOT,
+                target_node,
+                data: None,
+            })
+        };
+        for (selected, expected) in [(Some(root.clone()), &title), (None, &typed)] {
+            let ctx = egui::Context::default();
+            crate::editor_theme::configure(&ctx);
+            ctx.enable_accesskit();
+            let pick: TestPicker = std::sync::Arc::new(move |kind| {
+                assert!(
+                    matches!(kind, BrowseKind::Directory),
+                    "Browse in Open Project must request a folder"
+                );
+                Ok(selected.clone())
+            });
+            ctx.data_mut(|data| data.insert_temp(egui::Id::NULL, pick));
+            let mut form = ProjectForm::open_project();
+            form.path = typed.to_str().unwrap().into();
+            let mut frame = |event: Option<egui::Event>| {
+                let mut result = (None, false);
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        events: event.into_iter().collect(),
+                        ..Default::default()
+                    },
+                    |ui| result = form.show(ui.ctx()),
+                );
+                output.textures_delta.clear();
+                (result, output.platform_output.accesskit_update.unwrap())
+            };
+            frame(None);
+            let (_, tree) = frame(None);
+            let ((session, close), tree) = frame(Some(click(&tree, Text::Browse.plain())));
+            assert!(
+                session.is_none() && !close,
+                "Browse should leave the form open"
+            );
+            let ((session, close), _) = frame(Some(click(&tree, Text::ComponentOpen.plain())));
+            let Some(OpenedScene::Components(path, _)) = session else {
+                panic!("expected the project form to open a scene");
+            };
+            assert!(close);
+            assert_eq!(&path, expected);
+        }
+    }
+
+    #[test]
+    fn unrelated_demo_projects_have_distinct_durable_game_ids() {
+        let outer = tempfile::tempdir().unwrap();
+        let create = |folder: &str, template| {
+            let parent = outer.path().join(folder);
+            fs::create_dir(&parent).unwrap();
+            create_project(&parent, "Demo", template).unwrap();
+            let project = parent.join("Demo");
+            let config = project.join(".rot-project.json");
+            let raw = fs::read(&config).expect("New Project needs a persistent Game ID");
+            let settings: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+            let id = settings["game_identity"]["id"].as_str().unwrap().to_owned();
+            assert_eq!(id.len(), 32);
+            assert!(id
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()));
+            let moved = parent.join("Moved game");
+            fs::rename(project, &moved).unwrap();
+            open_project(&moved).unwrap();
+            assert_eq!(fs::read(moved.join(".rot-project.json")).unwrap(), raw);
+            id
+        };
+        let a = create("A", Template::Basic3d);
+        assert_ne!(a, create("B", Template::Basic3d));
+        assert_ne!(a, create("C", Template::Empty));
+    }
+
+    #[test]
     fn new_projects_keep_editor_files_out_of_git() {
         let parent = tempfile::tempdir().unwrap();
         create_project(parent.path(), "Game", Template::Empty).unwrap();
@@ -1011,13 +1132,18 @@ mod tests {
             .status(&root, &std::sync::atomic::AtomicBool::new(false))
             .unwrap();
         let new = super::super::version_control::FileStatus::New;
-        for file in [".gitignore", "scene.json", "Assets/Gate.lua"] {
+        for file in [
+            ".gitignore",
+            ".rot-project.json",
+            "scene.json",
+            "Assets/Gate.lua",
+        ] {
             assert_eq!(status.file(file), Some(new), "{file}");
         }
         assert_eq!(status.file(".rot-assets.lock"), None);
         assert_eq!(status.file(".rot-cache/meshes/a.bin"), None);
         assert_eq!(status.file(".rot-trash/old.lua"), None);
-        assert_eq!(status.len(), 3, "{status:?}");
+        assert_eq!(status.len(), 4, "{status:?}");
     }
 
     #[test]

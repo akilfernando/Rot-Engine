@@ -55,9 +55,10 @@ host.net.search()                    -- listens for 2 seconds; up to 10
 
 Each host is reported once per search, so a script can build a **Join a
 game** list from `net_found` and call `host.net.join(event.address,
-event.port)` for the one the player picks. Only copies of the same game,
-built from the same project, find each other; editor Play finds a built
-copy of its project too.
+event.port)` for the one the player picks. Search finds copies with the
+same [Game ID](play-and-build.md#keep-saves-across-updates), including the
+project running in editor Play. If an older project has no ID, set it and
+restart Play to enable local network search and announcements.
 
 Searching uses UDP port 47,777 on the local network. On the host, a
 firewall must let the game receive UDP on port 47,777 and TCP on the port

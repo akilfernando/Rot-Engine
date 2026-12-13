@@ -20,8 +20,14 @@ fn canopy(scratch: &Path) -> PathBuf {
     project
 }
 
-/// A project with only `scene.json` and no Project Settings.
 fn small_project(scratch: &Path) -> PathBuf {
+    let project = unassigned_project(scratch);
+    super::tests::keep_previous_saves(&project, "Small Game");
+    project
+}
+
+/// A project with only `scene.json` and no Project Settings.
+fn unassigned_project(scratch: &Path) -> PathBuf {
     let project = scratch.join("Small Game");
     fs::create_dir_all(project.join("Assets")).unwrap();
     let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
@@ -130,6 +136,103 @@ fn command_line_build_matches_the_dialog_byte_for_byte() {
     );
     for (path, file) in &expected {
         assert!(actual[path] == *file, "{} differs", path.display());
+    }
+}
+
+#[test]
+fn games_with_equal_names_keep_separate_saves_through_rebuild_move_and_fork() {
+    use crate::scene_editor::project_startup::{GameIdentity, Observation};
+    use rot_support::save_data::SaveStore;
+
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    let profile = root.join("Profile");
+    fs::create_dir(&profile).unwrap();
+    let player = player_fixture(root);
+    let assign = |project: &Path| {
+        Observation::read(project)
+            .unwrap()
+            .set_game_identity(GameIdentity::fresh().unwrap())
+            .unwrap();
+    };
+    let new_demo = |name: &str| {
+        let parent = root.join(name);
+        let source = unassigned_project(&parent);
+        let demo = parent.join("Demo");
+        fs::rename(source, &demo).unwrap();
+        assign(&demo);
+        demo
+    };
+    let first = new_demo("Forest");
+    let second = new_demo("Island");
+    let play = |project: &Path, build: &str, expected: Option<u64>, score: u64| {
+        let destination = root.join(build);
+        let settings = project.join(".rot-project.json");
+        let prior = fs::read(&settings).unwrap();
+        headless(project, &destination, false, &player).unwrap();
+        assert_eq!(fs::read(settings).unwrap(), prior);
+        let resources = rot_app::ResourceRoot::new(&destination).unwrap();
+        let game = CreationManifest::load(&resources).unwrap();
+        let raw = game.game_name.as_deref().unwrap();
+        assert!(raw.starts_with("rot/"));
+        let key = game.save_game_name();
+        let observed = Observation::read(project).unwrap();
+        assert_eq!(observed.build_game_key().unwrap(), raw);
+        assert_eq!(observed.discovery_name().as_deref(), Some(key.as_str()));
+        let store = SaveStore::for_game(&profile, &key).unwrap();
+        let mut slot = store.load("default").unwrap();
+        assert_eq!(slot.data.get("score").and_then(|v| v.as_u64()), expected);
+        slot.data.insert("score".into(), score.into());
+        store.write("default", &slot.revision, &slot.data).unwrap();
+        key
+    };
+
+    let a = play(&first, "A", None, 14);
+    let b = play(&second, "B", None, 55);
+    assert_ne!(a, b);
+    let renamed = root.join("Moved project");
+    fs::rename(first, &renamed).unwrap();
+    assert_eq!(play(&renamed, "Moved", Some(14), 15), a);
+    assert_eq!(play(&second, "Rebuild", Some(55), 56), b);
+    let copy = root.join("Branch");
+    crate::scene_editor::copy_canopy_sample(&renamed, &copy).unwrap();
+    assert_eq!(play(&copy, "Update", Some(15), 16), a);
+    assign(&copy);
+    let fork = play(&copy, "Fork", None, 19);
+    assert_ne!(fork, a);
+    assert_ne!(fork, b);
+    assert_eq!(play(&renamed, "Original", Some(16), 17), a);
+}
+
+#[test]
+fn an_unassigned_game_cannot_be_published_or_modify_authored_files() {
+    let scratch = tempfile::tempdir().unwrap();
+    let project = unassigned_project(scratch.path());
+    let player = player_fixture(scratch.path());
+    let settings = project.join(".rot-project.json");
+    let scene = project.join("scene.json");
+    let bytes = fs::read(&scene).unwrap();
+    fs::write(
+        project.join("Assets/Triangle.obj"),
+        b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+    )
+    .unwrap();
+    let destination = scratch.path().join("No ID");
+    for existing in [None, Some(br#"{"player":{"title":"Blue Sky"}}"#.as_slice())] {
+        if let Some(contents) = existing {
+            fs::write(&settings, contents).unwrap();
+        }
+        let before = tree(&project);
+        let Err(failure) = headless(&project, &destination, false, &player) else {
+            panic!("Published a folder-named game with no game identity choice");
+        };
+        assert!(failure.message.contains("Game ID"), "{failure:?}");
+        assert!(!destination.exists());
+        assert_eq!(fs::read(&scene).unwrap(), bytes);
+        assert_eq!(fs::read(&settings).ok().as_deref(), existing);
+        assert!(!project.join("Assets/Triangle.obj.rotmeta").exists());
+        assert!(!project.join(".rot-assets.json").exists());
+        assert_eq!(tree(&project), before);
     }
 }
 
@@ -285,7 +388,8 @@ fn rooms(scratch: &Path, name: &str, second: bool, listed: bool) -> PathBuf {
         scene.save_new(project.join(file)).unwrap();
         entries.push(serde_json::json!({"file": file, "scene_id": id}));
     }
-    let mut settings = serde_json::json!({"startup_scene": entries[0]});
+    let mut settings =
+        serde_json::json!({"startup_scene": entries[0], "game_identity": {"legacy_name": name}});
     if listed {
         settings["scenes_in_build"] = entries.into();
     }

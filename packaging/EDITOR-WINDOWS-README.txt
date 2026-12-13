@@ -15,15 +15,33 @@ Open your first project
 2. Use Extract All to unpack every file into a new, short path, for example
    C:\RotTrial. Keep rot-editor.exe, rot-player.exe and rot-mcp.exe together
    inside rot-engine. Open only projects and scripts you trust.
-3. Double-click rot-editor.exe. Choose Open Project. In Location enter
-   the full path of the examples\button-counter folder. Or open PowerShell
-   in the extracted rot-engine folder and run
+3. Double-click rot-editor.exe and choose Open Project. Use Browse to
+   select the examples\button-counter folder and click Open. You can
+   also enter its full path in Location. Opening the folder loads its
+   configured Startup Scene, counter.scene.json. To open a specific scene
+   directly, choose File > Open Scene or enter its full file path in
+   Location. To open Counter from PowerShell, run this in the extracted
+   rot-engine folder.
 
      .\rot-editor.exe --scene .\examples\button-counter\counter.scene.json
 
    Editing this sample changes the extracted project. Keep a separate copy
    of the entire button-counter folder, including .rot-project.json, if you
    want to save your work outside the trial.
+
+Keep progress across updates
+
+New projects and examples have a Game ID. Include .rot-project.json
+when you copy, move or back up the project. Keep the ID for updates.
+For a different game made from a copy, use Edit > Project Settings >
+Project > Change Game ID > Create Separate Game ID. Previous saves stay
+on disk.
+
+If an older project has no ID, choose Set Game ID before building.
+To keep previous saves, enter the exact project folder name used to
+build the old game and choose Keep Previous Saves. Games using that
+name share saves and settings. Choose Create Separate Game ID for a
+fresh start.
 
 Try Button Counter
 

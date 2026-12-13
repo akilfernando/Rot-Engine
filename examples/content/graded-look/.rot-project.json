@@ -1,4 +1,5 @@
 {
+  "game_identity": { "id": "250025a829983d078507483257801a0d" },
   "startup_scene": {
     "file": "graded.scene.json",
     "scene_id": "graded-look"
