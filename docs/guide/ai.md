@@ -184,6 +184,20 @@ exact asset in its folder, or **Dismiss** to keep your current selection.
 For a Visual Script, choose **Edit Visual Script…** in the Inspector to
 continue by hand.
 
+On Windows, choose **Assets → Import…** to bring in a file.
+Use **Assets → Refresh** to pick up changes. Select the asset in **Assets**.
+Use the Inspector to edit texture and sound settings, **Import Scale**
+or **LOD Count**. Ask the app to read `asset_inspect` again, then place
+the model with `scene_model_place`
+or assign a mesh with `scene_mesh`. Check the result in the scene. You can
+undo the placement with Ctrl+Z. Choose **File → Save** to keep the scene.
+
+On Linux, an app can import a project file with `asset_import` or refresh
+it with `asset_refresh`. For an in-place scene save, the app needs the
+guards from `scene_persistence_inspect` and permission to use `scene_save`.
+After switching desktops, list the commands again. An unavailable command
+returns `unsupported_platform` and tells the app how to continue.
+
 ## Take over a scene object edit
 
 On Linux and Windows, ask the approved app to show you the object it
@@ -250,7 +264,7 @@ omit the section. Continue by passing `next_offset` as `arguments.offset`.
 For new behavior, an MCP-only client can create a Visual Script, edit its
 graph and attach it, as in [Make a first mechanic](#make-a-first-mechanic).
 The [Walk Controller](walk-controller.md) is a Lua starter available in
-Assets and through MCP. In the Linux editor, you can review an app's
+Assets and through MCP. On Linux and Windows, you can review an app's
 [Lua change](#review-a-lua-change) or
 [Visual Script change](visual-scripts.md#use-it-with-an-ai-app) in **AI Connection**.
 The editor or `rot-editor --build` starts a component-project
@@ -261,15 +275,15 @@ For Mesh Renderer LODs, inspect the component and use
 `scene_components_edit` to replace its ordered `lod_levels` array. Each
 entry contains `geometry` and a descending `screen_height` fraction in
 `(0, 1]`. Include the inspected asset revision when adding a new
-imported mesh reference. To generate LOD meshes for a model, send
-`asset_import_scale` with `lods`, for example `[0.5, 0.25]` (`[]` removes
-them); `asset_inspect` then lists each mesh's `lod_mesh_ids` under
-`mesh_lods`, ready for `lod_levels`.
+imported mesh reference. On Linux, an app can call `asset_import_scale`
+with `lods` set to `[0.5, 0.25]` to generate two levels or `[]` to remove
+them. On either desktop, `asset_inspect` lists each mesh's `lod_mesh_ids`
+under `mesh_lods`, ready for `lod_levels`.
 
-To change a texture's import settings, discover `asset_texture_settings`
-through `rot_tools` and send the asset ID with any of `max_size`,
-`compression` (`automatic` or `none`), `filter` and `edges`; omitted keys
-keep their values and the change is one step in **Edit → Undo**. Each
+On Linux, discover `asset_texture_settings` through `rot_tools`. Send
+the asset ID with any of `max_size`, `compression` (`automatic` or `none`),
+`filter` and `edges`. Omitted keys keep their values. You can undo the
+change in one step with **Edit → Undo**. Each
 texture row of `asset_inspect` reports `build_format` (`bc1`, `bc3`,
 `bc4`, `bc5` or `uncompressed`) and `build_gpu_bytes`, the GPU memory a
 built game uses for it. [Texture settings](assets.md#set-a-textures-size-filter-and-edges)
@@ -487,7 +501,9 @@ shows the value as a `scene_ref`. No asset revision is needed.
 
 ## Sculpt a terrain
 
-Discover `terrain_create` and `terrain_sculpt` through `rot_tools`.
+On Linux, discover `terrain_create` and `terrain_sculpt` through `rot_tools`.
+On Windows, use an existing terrain mesh or create the terrain on Linux.
+
 `terrain_create` without an `image` writes a flat `Assets/Terrain.terrain`
 (then `Terrain 2`, and so on); with one, the heights come from the image.
 It places no object: give the mesh to an object with `scene_mesh`.
@@ -608,9 +624,9 @@ clears them. Changing a value never recompiles the shader.
 `texture_a` and `texture_b` read the material's `shader_textures`, for
 example `[{"texture": "asset-…", "linear": true}]`: the first entry is
 `texture_a`, the second `texture_b`, and a null texture reads white. Use
-`"linear": true` for data such as noise and masks, with a texture imported
-by `asset_import` with `texture_role` `data_linear`; leave it false for a
-colour image imported as `base_color_srgb`. `material_inspect` lists the
+`"linear": true` for data such as noise and masks. Pick a texture with
+the `data_linear` role. On Linux an app can set this `texture_role` with
+`asset_import`. Leave `linear` false for a `base_color_srgb` image. `material_inspect` lists the
 ones the shader calls in `shader_textures_used`. A material cannot have
 both `shader_textures` and `terrain_layers`.
 

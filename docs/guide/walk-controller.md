@@ -89,4 +89,5 @@ commands with `rot_tools` and inspect `topic:components` for component shapes.
 5. Change only `speed` through `scene_components_edit` using
    `set_script_number`. After a stale-revision refusal, reread and keep
    any new camera framing. Reset and repeat the same input to compare
-   displacement. Read `scene_persistence_inspect` before `scene_save`.
+   displacement. On Windows, use **File → Save** in the editor. On Linux,
+   an app can read `scene_persistence_inspect` before `scene_save`.

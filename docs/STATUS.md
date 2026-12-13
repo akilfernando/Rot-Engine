@@ -29,11 +29,10 @@ Linux and Windows with selection, model choice, Game captures, shared Undo, scen
 Both attach imports, materials, prefabs and clips, save chats and use Prefab Mode. Linux adds Claude Code.
 Approved apps start Play, read Profiler frames and reverb, and capture
 stopped or paused Game and Canvas menus.
-Both create Lua and Visual Script starters. Review source, check refreshes, builds, new scenes and saved-scene opens in Agent or AI Connection.
-Apps list saved scenes and Build order and read asset, prefab or material IDs.
-Review object and asset offers in Agent or AI Connection. Apps can request New Project.
+Both create Lua and Visual Script starters. Review source, checks, builds, scene requests and object or asset offers in Agent or AI Connection.
+Apps list scenes and Build order and read asset, prefab and material IDs. Apps can request New Project.
 Use Help → Authoring Guides or `rot_tools` for movement, framing and
-[lighting](guide/harbor-bell-lighting.md). Search commands in `rot_tools`.
+[lighting](guide/harbor-bell-lighting.md). Find commands for your desktop in `rot_tools`. On Windows, save scenes by hand.
 Describe components, [Lua](LUA-API.md) headings or one component edit.
 Help → Documentation opens the [guide](guide/README.md).
 Lock the Inspector to an object. Script properties take sliders, dropdowns, curves and groups. Component menus reset, copy, paste, move or remove.

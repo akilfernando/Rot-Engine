@@ -318,8 +318,11 @@ jobs:
         run: |
           cargo test -p rot-support --locked --features ipc windows_empty_lock
           cargo test -p rot-editor --locked scene_editor::project_picker::request::tests::request_
-          cargo test -p rot-mcp --locked project_start
-          cargo test -p rot-mcp --locked tool_list_is_small_and_every_tool_is_described
+          set -o pipefail
+          log=$(mktemp)
+          cargo test -p rot-mcp --locked | tee "$log"
+          grep -Fq 'desktop_commands::listings_search_and_describe_match_this_editor' "$log"
+          grep -Fq 'desktop_commands::cached_commands_hand_off_locally_and_leave_the_next_edit_pinned' "$log"
 
       - name: Exercise independent AI sessions on Windows
         if: steps.setup.outputs.scope != 'docs'

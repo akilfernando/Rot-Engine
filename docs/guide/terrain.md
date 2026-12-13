@@ -2,6 +2,8 @@
 
 A terrain is a `.terrain` file in **Assets** that imports as a mesh. You
 sculpt it, paint it with up to four textures and paint foliage onto it.
+Creating, sculpting and painting the ground require the Linux editor.
+On Windows you can open the sample and use an existing terrain mesh.
 For water, see [Add water](look.md#add-water).
 
 ## Look at the hills

@@ -47,11 +47,12 @@ keep the attachment. Undo can remove the attachment. The file stays in
    keep highlights above display white for **Lit** shading with **Surface HDR**.
    To use TGA transparency in a material, export straight alpha and set the
    material's alpha mode to **Mask** or **Blend**. Gray images import as gray
-   color; **Asset Actions → Import as Roughness** reads an image as a
-   roughness map instead.
+   color. On Linux, **Asset Actions → Import as Roughness** reads an
+   image as a roughness map instead.
 5. If import fails, select the file and read **Error Details**. Repair or
-   replace the source at the same path, then use **Asset Actions →
-   Reimport** to retry.
+   replace the source at the same path. Choose **Assets → Refresh** to
+   pick up the change. On Linux, **Asset Actions → Reimport** also
+   retries a single file.
 
 Try a self-contained GLB for a model, or PNG, JPEG, TGA or Radiance HDR
 for a texture. For glTF and FBX files with external buffers or textures,
@@ -326,10 +327,12 @@ asset's `.rotmeta` file. Each Inspector edit can be undone through **Edit →
 Undo**, and a failed Reimport keeps the last accepted clip. Repair the source
 before building again.
 
-Connected apps can read these settings with `asset_inspect` and change them
-together in one Undo entry with `asset_refresh` using the current scene and
-asset guards. Pass `sound_compression` as `preserve_source` or `flac`. Set
-`sound_quality` to `economy`, `balanced`, or `high` when FLAC is selected.
+Connected apps can read these settings with `asset_inspect`. On Windows,
+change them in the Inspector and ask the app to check again. On Linux,
+the app can call `asset_refresh` with current scene and asset guards. The
+settings change together in one Undo step. Pass `sound_compression` as
+`preserve_source` or `flac`. With FLAC, set `sound_quality` to `economy`,
+`balanced`, or `high`.
 Use `sound_load_type` to change how the clip is loaded.
 
 ## Make and assign a material
@@ -371,7 +374,7 @@ values. Vertex colors multiply the material tint and Base Color texture.
 Vertex alpha affects **Mask** and **Blend** materials. If your exporter
 uses sparse colors, export a dense color stream to retain the paint.
 
-If you imported the model before vertex color support, select it in **Assets**
+On Linux, select a model imported before vertex color support in **Assets**
 and choose **Reimport**. Existing placements pick up the paint and keep
 their scene edits and material assignments. To try it, import
 [`VertexPaint.gltf`](../../examples/vertex-colors/VertexPaint.gltf) and choose
@@ -386,11 +389,11 @@ the lights. Other materials on the same model stay lit. Try it with
 A glTF material with `KHR_materials_emissive_strength` sets
 [Emission Intensity](look.md#make-a-surface-glow) on the placed material.
 Try it with [`EmissiveSign.gltf`](../../examples/vertex-colors/EmissiveSign.gltf).
-Models imported before this support keep an intensity of 1 until you
-choose **Reimport** and place them again.
+Models imported before this support keep an intensity of 1. On Linux,
+choose **Reimport** and place them again to pick up the new value.
 
-If you imported the model before Unlit support, **Reimport** updates the
-model and its thumbnail. Copies already in the scene belong to the scene
+For a model imported before Unlit support, **Reimport** on Linux updates
+the model and its thumbnail. Copies already in the scene belong to the scene
 and stay lit, with any edits you made. Place the model again to get the
 Unlit material, or set **Shading** to **Unlit** on the existing copy.
 

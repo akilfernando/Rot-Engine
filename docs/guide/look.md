@@ -94,9 +94,9 @@ finished image. They apply to Surface HDR scenes in the Lit view.
 
 - **Lookup Table** grades the colour with an image: a strip of 16, 32 or 64
   squares (256x16, 1024x32 or 4096x64 pixels). Red runs across each
-  square, green down it and blue from square to square. Select the image
-  in the Project panel, choose **Import as Linear Data**, then pick it
-  here. **Lookup Strength** blends from the ungraded image (0) to the full
+  square, green down it and blue from square to square. Choose a strip
+  already imported as Linear Data. On Linux, select an image in **Assets**
+  and choose **Import as Linear Data** to make it available here. **Lookup Strength** blends from the ungraded image (0) to the full
   grade (1). A strip of another size, an image with another role, or one
   that is missing or still importing leaves the image ungraded and is
   named in the Console. `scripts/make_lookup_tables.py` writes a neutral
@@ -123,8 +123,9 @@ the Scene view's debug views are drawn without these three effects.
 With every field at its default nothing extra is drawn and the scene file
 does not change. A scene that sets one of these fields needs this version
 of the editor: an older editor refuses to open it and names the field.
-AI apps import a strip with `asset_import` and `texture_role`
-`data_linear`, and set the same values in `post_process` through
+On Linux, AI apps can import a strip with `asset_import` and `texture_role`
+`data_linear`. On either desktop, an app can use an existing strip and
+set the same values in `post_process` through
 `scene_display_set` as `color_lookup` (`texture`, `strength`),
 `film_grain` (`strength`, `size`) and `chromatic_aberration`
 (`strength`). A script can change any post-processing value while the
@@ -525,8 +526,8 @@ stripes, checks, gradients or a grid in world space.
     **Texture A** or **Texture B** row for each one the shader calls,
     with a texture picker and a **Linear data** tick. Tick it for data:
     the picker then lists textures imported as Linear Data, which are read
-    as stored, without the sRGB curve. To import an image that way, select
-    it in the Project panel and choose **Import as Linear Data**. Leave the
+    as stored, without the sRGB curve. On Linux, select an image in
+    **Assets** and choose **Import as Linear Data**. Leave the
     tick off for colour images. An empty slot reads white. A material with
     **Terrain Layers** cannot also have shader textures; they share the
     same slots.

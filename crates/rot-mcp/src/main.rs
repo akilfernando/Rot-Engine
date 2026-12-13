@@ -43,8 +43,6 @@ const SHARED_INSTRUCTIONS: &str = concat!(
     "Rot Engine edits the open scene. The creator sees scene changes and shares Undo. ",
     "Use scene_inspect to find object IDs. Pin edits with expected_session_token and expected_revision from the read. ",
     "After a stale edit, reread the affected state. viewport_screenshot shows the result. ",
-    "Use scene_persistence_inspect for scene_save guards. v23 saves the active scene in place. ",
-    "If the save outcome is unknown, inspect the receipt before taking further action. ",
     "Use rot_tools action list with arguments.query (for example prefab uses or game camera) to find commands. Describe any command with rot_tools. Call advertised matches directly and additional commands through rot_tools. List without arguments for all extras and reference topics. ",
     "Through rot_tools, use project_localization_inspect and project_localization_edit for translations, scene_animation_set for clips, and scene_timeline_shot_inspect for camera blends. ",
     "For Add, describe topic:components with arguments.type (e.g. collider) for fields and a direct Add template. For other edits, describe scene_components_edit with arguments.operation (e.g. paint_tiles). ",
@@ -1959,6 +1957,9 @@ impl Server {
         mut arguments: Value,
         bridge: &mut impl FnMut(&str, &Value) -> Value,
     ) -> Value {
+        if let Some(message) = tool_catalog::platform_handoff(name) {
+            return domain_error("unsupported_platform", message);
+        }
         let schema = tool_definition(name).map_or(&Value::Null, |tool| &tool["inputSchema"]);
         decimals_as_strings(schema, &mut arguments);
         if name == "scene_components_edit" {
@@ -2136,6 +2137,10 @@ impl Server {
                         .as_str()
                         .filter(|name| trust::valid_name(name))
                         .map(str::to_owned);
+                    let saving = tool_catalog::platform_handoff("scene_save").unwrap_or(concat!(
+                        "Use scene_persistence_inspect for scene_save guards. v23 saves the active scene in place. ",
+                        "If the save outcome is unknown, inspect the receipt before taking further action."
+                    ));
                     let routing = if self.bound_to_editor {
                         BOUND_INSTRUCTIONS
                     } else {
@@ -2144,7 +2149,7 @@ impl Server {
                     Ok(
                         json!({"protocolVersion":PROTOCOL,"capabilities":{"tools":{}},
                         "serverInfo":{"name":"rot-mcp","version":env!("CARGO_PKG_VERSION")},
-                        "instructions":format!("{SHARED_INSTRUCTIONS}{routing}")}),
+                        "instructions":format!("{SHARED_INSTRUCTIONS}{saving} {routing}")}),
                     )
                 }
             }
@@ -2351,6 +2356,11 @@ fn main() {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    mod desktop_commands;
+
+    const DIRECT_TOOL_COUNT: usize =
+        30 + 2 * cfg!(unix) as usize + 2 * cfg!(target_os = "linux") as usize;
 
     #[test]
     fn screenshot_waits_for_new_pixels_and_preserves_scene_guards() {
@@ -3274,6 +3284,14 @@ mod tests {
             );
             let instructions = init["result"]["instructions"].as_str().unwrap();
             assert_eq!(instructions.contains(BOUND_INSTRUCTIONS), bound_to_editor);
+            assert_eq!(instructions.contains("scene_save"), cfg!(unix));
+            assert_eq!(
+                instructions.contains("scene_persistence_inspect"),
+                cfg!(unix)
+            );
+            if !cfg!(unix) {
+                assert!(instructions.contains("File → Save"));
+            }
             assert_eq!(
                 instructions.contains(DISCOVERY_INSTRUCTIONS),
                 !bound_to_editor
@@ -3289,7 +3307,7 @@ mod tests {
             let root = &root["result"];
             assert_eq!(
                 root["tools"].as_array().unwrap().len(),
-                if bound_to_editor { 31 } else { 34 }
+                DIRECT_TOOL_COUNT - if bound_to_editor { 3 } else { 0 }
             );
             assert!(names_contain(root, "scene_inspect"));
             for name in ["project_list", "project_connect", "project_disconnect"] {
@@ -3353,7 +3371,7 @@ mod tests {
         eprintln!("tools/list bytes={bytes}");
         assert!(bytes < 15_000, "tools/list is {bytes} bytes");
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 34);
+        assert_eq!(tools.len(), DIRECT_TOOL_COUNT);
         let component_edit = tools
             .iter()
             .find(|tool| tool["name"] == "scene_components_edit")
@@ -3431,26 +3449,28 @@ mod tests {
             .unwrap()
             .contains(&json!("cylinder")));
 
-        let save = tools
-            .iter()
-            .find(|tool| tool["name"] == "scene_save")
-            .unwrap();
-        let schema = &save["inputSchema"];
-        assert_eq!(
-            schema["required"],
-            json!([
-                "expected_session_token",
-                "expected_revision",
-                "expected_persistence_token"
-            ])
-        );
-        for field in schema["required"].as_array().unwrap() {
+        if cfg!(unix) {
+            let save = tools
+                .iter()
+                .find(|tool| tool["name"] == "scene_save")
+                .unwrap();
+            let schema = &save["inputSchema"];
             assert_eq!(
-                schema["properties"][field.as_str().unwrap()]["type"],
-                "string"
+                schema["required"],
+                json!([
+                    "expected_session_token",
+                    "expected_revision",
+                    "expected_persistence_token"
+                ])
             );
+            for field in schema["required"].as_array().unwrap() {
+                assert_eq!(
+                    schema["properties"][field.as_str().unwrap()]["type"],
+                    "string"
+                );
+            }
+            assert!(schema["properties"].get("filename").is_none());
         }
-        assert!(schema["properties"].get("filename").is_none());
 
         let component_edit = tools
             .iter()
@@ -3598,6 +3618,7 @@ mod tests {
         assert_eq!(edits, 1);
     }
 
+    #[cfg(unix)]
     #[test]
     fn save_requires_explicit_guards_and_never_retargets() {
         let mut server = ready();
@@ -4178,7 +4199,12 @@ mod tests {
             }).unwrap();
             assert_eq!(
                 response["result"]["structuredContent"]["error"]["code"],
-                "owner_validation"
+                if !cfg!(unix) && matches!(name, "scene_persistence_inspect" | "scene_save") {
+                    "unsupported_platform"
+                } else {
+                    "owner_validation"
+                },
+                "{name}"
             );
         }
         // Do not silently clamp scale, numeric range or work limits in the adapter.
@@ -4279,7 +4305,12 @@ mod tests {
             ).unwrap();
             assert_eq!(
                 response["result"]["structuredContent"]["error"]["code"],
-                "asset_error"
+                if !cfg!(target_os = "linux") && matches!(name, "asset_import" | "asset_refresh") {
+                    "unsupported_platform"
+                } else {
+                    "asset_error"
+                },
+                "{name}"
             );
         }
         assert!(!valid_arguments("asset_rename", &import));
@@ -4418,7 +4449,11 @@ mod tests {
         ).unwrap();
         assert_eq!(
             response["result"]["structuredContent"]["error"]["code"],
-            "asset_error"
+            if cfg!(target_os = "linux") {
+                "asset_error"
+            } else {
+                "unsupported_platform"
+            }
         );
         let schemas = tools();
         let listed = schemas["tools"].as_array().unwrap();
