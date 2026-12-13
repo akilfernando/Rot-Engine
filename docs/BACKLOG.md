@@ -61,7 +61,7 @@ Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-RECOVERY-INPUT](briefs/P5A-RECOVERY-INPUT.md) | Preserve draft Inspector numbers after the window loses focus | Repair | open |
+| [P5A-RECOVERY-INPUT](briefs/P5A-RECOVERY-INPUT.md) | Preserve draft Inspector numbers after the window loses focus | Repair | in progress — Sol, 2026-12-13 |
 
 The user asked to prepare Rot for public launch. Test the editor and the moved game separately. Keep hardware and creator acceptance open until tried.
 
