@@ -62,17 +62,11 @@ pub(super) fn move_to_folder(
         .ok_or("The destination is not Unicode.")?;
     let limit = AssetStore::project_source_limit(to).map_err(|e| e.to_string())?;
     let sidecar = format!("{leaf}.rotmeta");
-    for name in [leaf, sidecar.as_str()] {
-        match at::statat(&target, name, at::AtFlags::SYMLINK_NOFOLLOW) {
-            Ok(_) => return Err(format!("Destination already contains {name}.")),
-            Err(Errno::NOENT) => {}
-            Err(e) => return Err(e.to_string()),
-        }
-    }
+    free_pair(&target, leaf, &sidecar)?;
     check_move_destination(store, to)?;
     let project = ProjectDirectory::capture(store.root())?;
     let cancelled = || !active();
-    let check = project_uses_scan::check_move(&project, relative, to, &cancelled)?;
+    let check = project_uses_scan::check_move(&project, store, relative, to, &cancelled)?;
     let (input, original) = open(&origin, leaf, limit)?;
     let (settings, original_meta) =
         read_source_input(&origin, &sidecar, rot_assets::MAX_PROJECT_SIDECAR_BYTES)?;
@@ -95,20 +89,116 @@ pub(super) fn move_to_folder(
                 check.verify(&cancelled).map_err(fail)?;
                 folder_current(held_root, source.parent().unwrap(), &origin).map_err(fail)?;
                 folder_current(held_root, folder, &target).map_err(fail)?;
-                let named = |name: &str| {
-                    at::statat(&origin, name, at::AtFlags::SYMLINK_NOFOLLOW)
-                        .map_err(|e| fail(e.to_string()))
-                };
-                if !same_source_input(&original, &named(leaf)?)
-                    || !same_source_input(&original_meta, &named(&sidecar)?)
-                {
-                    return Err(fail(
-                        "The source or its import settings changed. Try moving it again.".into(),
-                    ));
-                }
-                move_asset_pair(&origin, leaf, &target, leaf, &active).map_err(fail)
+                move_asset_pair(
+                    &origin,
+                    leaf,
+                    &target,
+                    leaf,
+                    Some((&original, &original_meta)),
+                    &active,
+                )
+                .map_err(fail)
             })
             .map_err(|e| e.to_string())
     })?;
     Ok(destination)
+}
+
+fn free_pair(target: &OwnedFd, new: &str, sidecar: &str) -> Result<(), String> {
+    for name in [new, sidecar] {
+        match at::statat(target, name, at::AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(_) => return Err(format!("Destination already contains {name}.")),
+            Err(Errno::NOENT) => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Ok(())
+}
+
+fn held_entry(parent: &OwnedFd, name: &str) -> Result<(OwnedFd, at::Stat), String> {
+    let file = at::openat(
+        parent,
+        name,
+        at::OFlags::PATH | at::OFlags::NOFOLLOW | at::OFlags::CLOEXEC,
+        at::Mode::empty(),
+    )
+    .map_err(|e| format!("{name}: {e}"))?;
+    let stat = at::fstat(&file).map_err(|e| e.to_string())?;
+    if at::FileType::from_raw_mode(stat.st_mode) != at::FileType::RegularFile {
+        return Err("Expected a regular source file and its import sidecar.".into());
+    }
+    Ok((file, stat))
+}
+
+pub(super) fn move_asset_pair(
+    origin: &OwnedFd,
+    old: &str,
+    target: &OwnedFd,
+    new: &str,
+    expected: Option<(&at::Stat, &at::Stat)>,
+    active: impl Fn() -> bool,
+) -> Result<(), String> {
+    let old_meta = format!("{old}.rotmeta");
+    let new_meta = format!("{new}.rotmeta");
+    if !active() {
+        return Err("Project closed before the asset was moved.".into());
+    }
+    // A live descriptor prevents the inode from being reused during recovery.
+    let (_source, original) = held_entry(origin, old)?;
+    let (_settings, meta) = held_entry(origin, &old_meta)?;
+    if expected.is_some_and(|(file, sidecar)| {
+        !same_source_input(file, &original) || !same_source_input(sidecar, &meta)
+    }) {
+        return Err("The source or its import settings changed. Try moving it again.".into());
+    }
+    free_pair(target, new, &new_meta)?;
+    let no_replace = at::RenameFlags::NOREPLACE;
+    let here =
+        |folder: &OwnedFd, name: &str| at::statat(folder, name, at::AtFlags::SYMLINK_NOFOLLOW);
+    let same_settings = || {
+        here(target, &new_meta).is_ok_and(|current| {
+            // Rename itself changes ctime. Keep the original inode, size and mtime.
+            meta.st_dev == current.st_dev
+                && meta.st_ino == current.st_ino
+                && meta.st_size == current.st_size
+                && meta.st_mtime == current.st_mtime
+                && meta.st_mtime_nsec == current.st_mtime_nsec
+        })
+    };
+    at::renameat_with(
+        origin,
+        old_meta.as_str(),
+        target,
+        new_meta.as_str(),
+        no_replace,
+    )
+    .map_err(|e| e.to_string())?;
+    let publish = if !active() {
+        Err("Project closed during the asset move.".into())
+    } else if !same_settings()
+        || !here(origin, old).is_ok_and(|current| same_source_input(&original, &current))
+    {
+        Err("The source or its settings changed during the asset move.".to_owned())
+    } else {
+        at::renameat_with(origin, old, target, new, no_replace).map_err(|e| e.to_string())
+    };
+    if let Err(error) = publish {
+        if !same_settings() {
+            return Err(format!("{error} The destination file {new_meta} changed. Check it and the original {old_meta} before retrying."));
+        }
+        at::renameat_with(
+            target,
+            new_meta.as_str(),
+            origin,
+            old_meta.as_str(),
+            no_replace,
+        )
+        .map_err(|e| {
+            format!(
+                "Asset move failed ({error}). Could not restore {old_meta} from {new_meta} ({e})."
+            )
+        })?;
+        return Err(error);
+    }
+    Ok(())
 }

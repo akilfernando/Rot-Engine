@@ -435,3 +435,29 @@ fn a_rollback_that_cannot_remove_a_folder_says_which_and_why() {
     assert!(!root.join("Assets/Made/x.txt").exists());
     assert!(left_message(&left).starts_with("These files could not be put back: Assets/Made ("));
 }
+
+#[test]
+#[cfg(any(target_os = "linux", windows))]
+fn path_references_block_script_publication_during_move_recheck() {
+    use crate::scene_editor::project_startup::ProjectDirectory;
+    let folder = project();
+    let root = folder.path();
+    fs::create_dir_all(root.join("Assets")).unwrap();
+    let file = root.join("Assets/tool.lua");
+    fs::write(&file, "return {}").unwrap();
+    let mut files = RunFiles::default();
+    files
+        .write(root, "tool.lua", b"return require('helper')", true)
+        .unwrap();
+    let held = ProjectDirectory::capture(root).unwrap();
+    held.with_move_lock(|| {
+        assert!(files.commit().is_err());
+        assert_eq!(fs::read(&file).unwrap(), b"return {}");
+        Ok(())
+    })
+    .unwrap();
+    files.commit().unwrap();
+    assert_eq!(fs::read(&file).unwrap(), b"return require('helper')");
+    assert!(files.roll_back().is_empty());
+    assert_eq!(fs::read(&file).unwrap(), b"return {}");
+}

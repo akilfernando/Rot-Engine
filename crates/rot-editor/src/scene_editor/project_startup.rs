@@ -2426,9 +2426,6 @@ impl Observation {
     pub(super) fn set_player_window(&self, player: PlayerWindow) -> Result<(), String> {
         player.validate_project()?;
         let before = self.raw_player_window()?;
-        if before.icon != player.icon && player.icon.is_some() {
-            player.read_icon(&rot_app::ResourceRoot::new(&self.root)?)?;
-        }
         self.replace_player_window(&before, player)
     }
 
@@ -2447,6 +2444,11 @@ impl Observation {
             }
             if settings.player == player {
                 return Ok(());
+            }
+            // A Move can finish between the preview and publication. Check
+            // changed paths under the same project lock, including Undo.
+            if settings.player.icon != player.icon && player.icon.is_some() {
+                player.read_icon(&rot_app::ResourceRoot::new(&self.root)?)?;
             }
             settings.player = player;
             self.publish_settings(&settings)

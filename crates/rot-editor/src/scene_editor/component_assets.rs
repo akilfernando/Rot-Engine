@@ -2538,20 +2538,14 @@ impl ComponentWorkspace {
 
     #[cfg(target_os = "linux")]
     pub(super) fn select_moved_asset(&mut self, id: String, destination: &Path) {
-        if self
-            .assets
-            .as_ref()
-            .and_then(|assets| assets.asset_info(&id))
-            .is_some_and(|info| {
-                Path::new(&info.source) == destination && info.status == AssetStatus::Ready
-            })
-        {
-            if let Some(parent) = destination.parent() {
-                self.asset_browser.folder = parent.to_owned();
-            }
-            self.asset_browser.selected = Some(id);
-            self.asset_browser.filter();
-        } else {
+        // The catalog for imported textures, scripts and meshes is only
+        // part of Assets. Models and authored files have their own readers.
+        let browser = &mut self.asset_browser;
+        let current = browser.by_id.get(&id).is_some_and(|&index| {
+            let row = &browser.rows[index];
+            row.status == AssetStatus::Ready && Path::new(&row.source) == destination
+        });
+        if !current || browser.ambiguous_agent_assets.contains(&id) || !browser.reveal(&id) {
             self.asset_import_error = Some(Text::AssetMoveCatalogChanged.plain().into());
         }
     }

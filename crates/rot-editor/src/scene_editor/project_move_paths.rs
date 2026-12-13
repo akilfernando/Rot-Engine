@@ -86,6 +86,7 @@ fn json_names(value: &Value, source: &str) -> bool {
 
 fn listing(
     project: &ProjectDirectory,
+    registered: &[(String, Kind)],
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<walk::Candidate<Kind>>, String> {
     let mut declared = Ok(Vec::new());
@@ -119,12 +120,28 @@ fn listing(
             ));
         }
     }
-    Ok(list.files)
+    let mut files = list.files;
+    let listed = files.len();
+    for (name, kind) in registered {
+        if files[..listed]
+            .binary_search_by(|entry| entry.relative.cmp(name))
+            .is_err()
+        {
+            if files.len() >= super::MAX_FILES {
+                return Err(format!("Too many files to check {name} before this move."));
+            }
+            let extra = walk::Candidate::registered(project, name, *kind, cancelled)
+                .map_err(|e| format!("Could not check registered source {name}. {e}"))?;
+            files.push(extra);
+        }
+    }
+    Ok(files)
 }
 
 pub(in crate::scene_editor) struct MoveCheck {
     project: ProjectDirectory,
     files: Vec<walk::Candidate<Kind>>,
+    registered: Vec<(String, Kind)>,
 }
 
 impl MoveCheck {
@@ -135,7 +152,7 @@ impl MoveCheck {
         &self,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<(), String> {
-        if listing(&self.project, cancelled)? != self.files {
+        if listing(&self.project, &self.registered, cancelled)? != self.files {
             return Err(
                 "A project file changed while checking paths. Try moving the asset again.".into(),
             );
@@ -146,11 +163,36 @@ impl MoveCheck {
 
 pub(in crate::scene_editor) fn check_move(
     project: &ProjectDirectory,
+    store: &rot_assets::AssetStore,
     source: &str,
     destination: &str,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<MoveCheck, String> {
-    let (check, named) = scan(project, source, destination, cancelled)?;
+    // Project imports can name a file outside Assets, including a root
+    // glTF whose image URI starts with Assets/. Never walk unrelated trees.
+    let mut sources = std::collections::BTreeMap::new();
+    for path in store
+        .models()
+        .map(|m| &m.source)
+        .chain(store.infos().map(|i| &i.source))
+    {
+        if cancelled() {
+            return Err("Move cancelled.".into());
+        }
+        if let Some(file_kind) = kind(path, false) {
+            sources.insert(path.clone(), file_kind);
+            if sources.len() > super::MAX_FILES {
+                return Err("Too many registered project files for a move.".into());
+            }
+        }
+    }
+    let (check, named) = scan(
+        project,
+        source,
+        destination,
+        sources.into_iter().collect(),
+        cancelled,
+    )?;
     if !named.is_empty() {
         return Err(format!(
             "{} {} this asset by its path. Update the listed files first.",
@@ -165,9 +207,10 @@ fn scan(
     project: &ProjectDirectory,
     source: &str,
     destination: &str,
+    registered: Vec<(String, Kind)>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(MoveCheck, Vec<String>), String> {
-    let files = listing(project, cancelled)?;
+    let files = listing(project, &registered, cancelled)?;
     let mut remaining = 512_u64 * 1024 * 1024;
     let mut named = Vec::new();
     for file in &files {
@@ -215,6 +258,7 @@ fn scan(
         MoveCheck {
             project: project.clone(),
             files,
+            registered,
         },
         named,
     ))
@@ -223,7 +267,14 @@ fn scan(
 #[cfg(test)]
 pub(super) fn path_references(root: &std::path::Path, source: &str) -> Result<Vec<String>, String> {
     let project = ProjectDirectory::capture(root)?;
-    scan(&project, source, "Assets/Archive/unused", &|| false).map(|(_, names)| names)
+    scan(
+        &project,
+        source,
+        "Assets/Archive/unused",
+        Vec::new(),
+        &|| false,
+    )
+    .map(|(_, names)| names)
 }
 
 #[cfg(test)]
@@ -233,6 +284,16 @@ mod tests {
 
     const SOURCE: &str = "Assets/Title Card.png";
     const TARGET: &str = "Assets/Archive/Title Card.png";
+
+    fn check_move(
+        project: &ProjectDirectory,
+        source: &str,
+        destination: &str,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<MoveCheck, String> {
+        let store = rot_assets::AssetStore::open(project.root()).unwrap();
+        super::check_move(project, &store, source, destination, cancelled)
+    }
 
     fn project() -> (tempfile::TempDir, ProjectDirectory) {
         let dir = tempfile::tempdir().unwrap();

@@ -110,6 +110,44 @@ impl<K: Document> Candidate<K> {
         self.stamp.size
     }
 
+    /// The catalog can also contain project-relative sources outside the
+    /// normal Assets tree. Open only the registered components by name.
+    #[cfg(any(target_os = "linux", test))]
+    pub(super) fn registered(
+        project: &ProjectDirectory,
+        relative: &str,
+        kind: K,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Self, String> {
+        let mut directory = Directory::open(project)?;
+        let mut ancestors = Vec::new();
+        let mut parts = relative.split('/').peekable();
+        loop {
+            check_cancelled(cancelled)?;
+            let name = parts.next().ok_or(CHANGED)?;
+            if name.is_empty()
+                || matches!(name, "." | "..")
+                || !platform::valid_leaf(name)
+                || ancestors.len() > MAX_DEPTH
+            {
+                return Err("Invalid or excessively deep registered source path.".into());
+            }
+            ancestors.push(directory.identity().map_err(message)?);
+            if parts.peek().is_none() {
+                let file = directory.open_file(name).map_err(message)?;
+                let stamp = file.stamp().map_err(message)?;
+                check_size(kind, stamp.size)?;
+                return Ok(Self {
+                    kind,
+                    relative: relative.to_owned(),
+                    ancestors,
+                    stamp,
+                });
+            }
+            directory = directory.open_child(name).map_err(message)?;
+        }
+    }
+
     pub(super) fn read(
         &self,
         project: &ProjectDirectory,

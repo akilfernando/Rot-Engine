@@ -1475,7 +1475,7 @@ fn file_action(
                 store
                     .with_current_catalog(|| {
                         store.validate_movable_sidecar(source.to_str().unwrap_or_default())?;
-                        move_asset_pair(&folder, leaf, &folder, &name, &active)
+                        move_linux::move_asset_pair(&folder, leaf, &folder, &name, None, &active)
                             .map_err(rot_assets::AssetError)
                     })
                     .map_err(|error| error.to_string())?;
@@ -1514,7 +1514,7 @@ fn file_action(
             store
                 .with_current_catalog(|| {
                     store.validate_movable_sidecar(source.to_str().unwrap_or_default())?;
-                    move_asset_pair(&folder, leaf, &target, leaf, &active)
+                    move_linux::move_asset_pair(&folder, leaf, &target, leaf, None, &active)
                         .map_err(rot_assets::AssetError)
                 })
                 .map_err(|error| error.to_string())?;
@@ -2215,52 +2215,6 @@ fn open_source_folder<'a>(root: &fs::File, source: &'a Path) -> Result<(OwnedFd,
         .and_then(|leaf| leaf.to_str())
         .ok_or("Invalid source file.")?;
     Ok((folder, leaf))
-}
-
-#[cfg(target_os = "linux")]
-fn move_asset_pair(
-    origin: &OwnedFd,
-    old: &str,
-    target: &OwnedFd,
-    new: &str,
-    active: impl Fn() -> bool,
-) -> Result<(), String> {
-    let original_sidecar = format!("{old}.rotmeta");
-    let new_sidecar = format!("{new}.rotmeta");
-    for name in [old, &original_sidecar] {
-        let file = at::statat(origin, name, at::AtFlags::SYMLINK_NOFOLLOW)
-            .map_err(|error| format!("{name}: {error}"))?;
-        if at::FileType::from_raw_mode(file.st_mode) != at::FileType::RegularFile {
-            return Err("Expected a regular source file and its import sidecar.".into());
-        }
-    }
-    if !active() {
-        return Err("Project closed before the asset was moved.".into());
-    }
-    let no_replace = at::RenameFlags::NOREPLACE;
-    at::renameat_with(
-        origin,
-        original_sidecar.as_str(),
-        target,
-        new_sidecar.as_str(),
-        no_replace,
-    )
-    .map_err(|error| error.to_string())?;
-    if let Err(error) = at::renameat_with(origin, old, target, new, no_replace) {
-        if let Err(rollback) = at::renameat_with(
-            target,
-            new_sidecar.as_str(),
-            origin,
-            original_sidecar.as_str(),
-            no_replace,
-        ) {
-            return Err(format!(
-                "Asset move failed ({error}). Couldn't restore its sidecar ({rollback})."
-            ));
-        }
-        return Err(error.to_string());
-    }
-    Ok(())
 }
 
 #[cfg(target_os = "linux")]

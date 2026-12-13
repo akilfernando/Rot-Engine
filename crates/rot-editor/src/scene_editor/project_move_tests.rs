@@ -452,3 +452,102 @@ fn move_to_folder_checks_the_candidate_model_generation() {
         .unwrap_err();
     assert!(error.contains("Reimport"), "{error}");
 }
+
+#[test]
+fn move_to_folder_prevents_a_prechecked_icon_from_being_saved_or_replayed_afterwards() {
+    use crate::scene_editor::project_startup::ProjectDirectory;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let source = "Assets/Title.png";
+    source_pair(root, source, "title", &png());
+    let (worker, snapshot) = start(root);
+    let project = ProjectDirectory::capture(root).unwrap();
+    let pending = project.observe().unwrap();
+    let before = pending.raw_player_window().unwrap();
+    let mut icon = before.clone();
+    icon.icon = Some(source.into());
+    // The editor can already have previewed the old location before Move.
+    icon.read_icon(&rot_app::ResourceRoot::new(root).unwrap())
+        .unwrap()
+        .unwrap();
+    let errors = run(&worker, &snapshot, move_to("title", source));
+    assert!(errors.is_empty(), "{errors:?}");
+    let _updated = next(&worker);
+    assert!(pending
+        .replace_player_window(&before, icon.clone())
+        .is_err());
+    assert_eq!(
+        project.observe().unwrap().raw_player_window().unwrap(),
+        before
+    );
+    icon.icon = Some("Assets/Archive/Title.png".into());
+    pending.set_player_window(icon.clone()).unwrap();
+    assert_eq!(
+        project.observe().unwrap().raw_player_window().unwrap(),
+        icon
+    );
+}
+
+#[test]
+fn move_to_folder_checks_a_registered_model_outside_the_assets_tree() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    source_pair(root, "Assets/Title.png", "title", &png());
+    put(root, "Title.gltf", &triangle(Some("Assets/Title.png")));
+    let mut store = AssetStore::open(root).unwrap();
+    store.import_glb_at(0, "outside", "Title.gltf").unwrap();
+    drop(store);
+    let (worker, snapshot) = start(root);
+    assert_eq!(
+        snapshot.store.model("outside").unwrap().source,
+        "Title.gltf"
+    );
+    refused(
+        root,
+        &worker,
+        &snapshot,
+        "title",
+        "Assets/Title.png",
+        "Title.gltf",
+    );
+}
+
+#[test]
+fn move_to_folder_rolls_back_only_its_own_settings_when_publication_fails() {
+    for replace in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        source_pair(root, "Assets/old.obj", "old", OBJ);
+        fs::create_dir_all(root.join(ARCHIVE)).unwrap();
+        let held_root = fs::File::open(root).unwrap();
+        let from = open_folder(&held_root, Path::new("Assets")).unwrap();
+        let target = open_folder(&held_root, Path::new(ARCHIVE)).unwrap();
+        let old_meta = root.join("Assets/old.obj.rotmeta");
+        let new_meta = root.join("Assets/Archive/new.obj.rotmeta");
+        let destination = root.join("Assets/Archive/new.obj");
+        let error = move_linux::move_asset_pair(&from, "old.obj", &target, "new.obj", None, || {
+            if new_meta.exists() {
+                fs::write(&destination, b"another creator").unwrap();
+                if replace {
+                    fs::rename(&new_meta, root.join("saved.rotmeta")).unwrap();
+                    fs::write(&new_meta, b"other settings").unwrap();
+                }
+            }
+            true
+        })
+        .unwrap_err();
+        assert_eq!(fs::read(&destination).unwrap(), b"another creator");
+        assert_eq!(fs::read(root.join("Assets/old.obj")).unwrap(), OBJ);
+        if replace {
+            assert!(!old_meta.exists());
+            assert_eq!(fs::read(new_meta).unwrap(), b"other settings");
+            assert!(
+                error.contains("new.obj.rotmeta") && error.contains("old.obj.rotmeta"),
+                "{error}"
+            );
+        } else {
+            assert!(!new_meta.exists());
+            assert_eq!(fs::read(old_meta).unwrap(), br#"{"id":"old"}"#);
+        }
+    }
+}

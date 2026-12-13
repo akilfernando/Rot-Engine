@@ -753,6 +753,12 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn asset_publish_pending(&self) -> bool {
+        // An editor script must not publish a new path reference while
+        // the asset worker is checking or moving a source.
+        #[cfg(target_os = "linux")]
+        if self.asset_move.is_some() {
+            return true;
+        }
         #[cfg(windows)]
         if self.material_create_publishing() {
             return true;

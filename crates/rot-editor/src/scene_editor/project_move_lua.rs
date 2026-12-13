@@ -13,12 +13,25 @@ pub(super) fn names(
 ) -> Result<bool, String> {
     let relative = source.strip_prefix("Assets/").unwrap_or(source);
     let module = relative.strip_suffix(".lua");
-    let mut previous = ["", "", ""];
+    let mut previous = [""; 5];
     for token in rot_behavior::lua_source_tokens(text) {
+        // Only a table field has the Inspector's suffix semantics. A local
+        // variable named script can still hold an exact read_asset path.
+        let field = editor
+            && (matches!(&previous[2..], ["{" | "," | ";", "script", "="])
+                || matches!(previous, ["{" | "," | ";", "[", "script key", "]", "="]));
+        if field && token == "(" {
+            continue;
+        }
+        let mut syntax = token;
         if let Some(literal) = string(token)? {
             let value = literal.as_ref();
-            if editor && matches!(previous, ["{" | "," | ";", "script", "="]) {
-                if buttons::names(value, source) != buttons::names(value, destination) {
+            if value == "script" {
+                syntax = "script key";
+            }
+            if field {
+                let binding = value.trim();
+                if buttons::names(binding, source) != buttons::names(binding, destination) {
                     return Ok(true);
                 }
             } else if same_path(value, source)
@@ -28,7 +41,8 @@ pub(super) fn names(
                 return Ok(true);
             }
         }
-        previous = [previous[1], previous[2], token];
+        previous.rotate_left(1);
+        previous[4] = syntax;
     }
     Ok(false)
 }
@@ -114,8 +128,14 @@ fn string(token: &str) -> Result<Option<Cow<'_, str>>, String> {
                 out.push(u8::try_from(value).map_err(|_| invalid())?);
             }
             b @ (b'\\' | b'"' | b'\'') => out.push(b),
-            // Control characters cannot occur in a Rot asset path.
-            b'a' | b'b' | b'f' | b'n' | b'r' | b't' | b'v' | b'\n' | b'\r' => return Ok(None),
+            b'a' => out.push(7),
+            b'b' => out.push(8),
+            b'f' => out.push(12),
+            b'n' => out.push(b'\n'),
+            b'r' => out.push(b'\r'),
+            b't' => out.push(b'\t'),
+            b'v' => out.push(11),
+            b'\n' | b'\r' => out.push(b'\n'),
             _ => return Err(invalid()),
         }
     }
@@ -135,6 +155,32 @@ mod tests {
             true
         )
         .unwrap());
+        for line in [
+            r#"return { inspector={ ['script'] = ('Scripts/helper.lua') } }"#,
+            r#"return { gizmo = { script = '  Scripts/helper.lua\t' } }"#,
+            r#"return { gizmo = { ["scr\105pt"] = 'Scripts/helper.lua' } }"#,
+        ] {
+            assert!(
+                names(
+                    line,
+                    "Assets/More/Scripts/helper.lua",
+                    "Assets/Archive/helper.lua",
+                    true
+                )
+                .unwrap(),
+                "{line}"
+            );
+            assert!(
+                !names(
+                    line,
+                    "Assets/More/Scripts/helper.lua",
+                    "Assets/More/Far/Scripts/helper.lua",
+                    true
+                )
+                .unwrap(),
+                "{line}"
+            );
+        }
         let file = "Assets/Scripts/helper.lua";
         let to = "Assets/Archive/helper.lua";
         for line in [

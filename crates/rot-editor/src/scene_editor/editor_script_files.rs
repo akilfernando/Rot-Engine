@@ -415,13 +415,34 @@ impl RunFiles {
         String::from_utf8(bytes).map_err(|_| message(Text::ScriptFileNotUtf8, path))
     }
 
+    // Other windows can run a script while this project is being scanned
+    // for Move. Serialize only the final publication or recovery, never Lua.
+    fn with_publication_lock<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> Result<T, String> {
+        #[cfg(any(target_os = "linux", windows))]
+        if !self.staged.is_empty() || !self.committed.is_empty() {
+            use crate::scene_editor::project_startup::ProjectDirectory;
+            let root = self
+                .assets
+                .as_deref()
+                .and_then(Path::parent)
+                .ok_or("The script's Assets folder is no longer available.")?;
+            let project = ProjectDirectory::capture(root)?;
+            return project.with_move_lock(|| Ok(run(self)));
+        }
+        Ok(run(self))
+    }
+
     /// Give each staged file its name, in the order the run wrote them.
     /// If one cannot take its name, every file this run named is put back
     /// and the folders it made are removed; the error says what was left.
     pub(super) fn commit(&mut self) -> Result<(), String> {
+        self.with_publication_lock(Self::commit_locked)?
+    }
+
+    fn commit_locked(&mut self) -> Result<(), String> {
         for staged in std::mem::take(&mut self.staged) {
             if let Err(error) = self.commit_one(staged) {
-                let left = self.roll_back();
+                let left = self.roll_back_locked();
                 return Err(if left.is_empty() {
                     error
                 } else {
@@ -487,6 +508,18 @@ impl RunFiles {
     /// remove the folders it created. Returns what could not be put back,
     /// with why.
     pub(super) fn roll_back(&mut self) -> Vec<String> {
+        // A failed lock attempt has no committed names to restore.
+        self.staged.clear();
+        self.with_publication_lock(Self::roll_back_locked)
+            .unwrap_or_else(|error| {
+                self.committed
+                    .iter()
+                    .map(|item| format!("{} ({error})", item.relative))
+                    .collect()
+            })
+    }
+
+    fn roll_back_locked(&mut self) -> Vec<String> {
         self.staged.clear();
         let mut left = Vec::new();
         for committed in std::mem::take(&mut self.committed).into_iter().rev() {
