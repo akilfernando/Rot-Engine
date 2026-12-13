@@ -1,24 +1,20 @@
 use super::{
-    classify, message, EntryKind, File, Identity, Metadata, OpenFile, OsString, ProjectDirectory,
-    CHANGED,
+    classify, message, EntryKind, File, Identity, OpenFile, OsString, ProjectDirectory, CHANGED,
 };
 use rot_support::platform::{valid_windows_leaf, PublicationDirectory};
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::io;
 use std::os::windows::fs::MetadataExt;
-use std::path::PathBuf;
 
 pub(super) struct Directory {
     held: PublicationDirectory,
-    path: PathBuf,
 }
 
 impl Directory {
     pub(super) fn open(project: &ProjectDirectory) -> Result<Self, String> {
-        let path = project.root().to_owned();
-        let held = PublicationDirectory::open_for_read(&path).map_err(message)?;
-        let directory = Self { held, path };
+        let held = PublicationDirectory::open_for_read(project.root()).map_err(message)?;
+        let directory = Self { held };
         if directory.identity().map_err(message)?.volume_and_file_id()
             != project.conversation_identity()?
         {
@@ -46,8 +42,7 @@ impl Directory {
         if held.path()?.file_name() != Some(OsStr::new(name)) {
             return Err(io::Error::other(CHANGED));
         }
-        let path = self.path.join(name);
-        Ok(Self { held, path })
+        Ok(Self { held })
     }
 
     pub(super) fn open_file(&self, name: &str) -> io::Result<OpenFile> {
@@ -56,13 +51,16 @@ impl Directory {
     }
 
     pub(super) fn entries(&self) -> io::Result<impl Iterator<Item = io::Result<Entry>>> {
-        // PublicationDirectory holds every directory in the path against
-        // deletion and writes while std enumerates the name.
-        Ok(self.path.read_dir()?.map(|entry| {
+        Ok(self.held.read_entries().map(|entry| {
             let entry = entry?;
             Ok(Entry {
-                name: entry.file_name(),
-                metadata: entry.metadata()?,
+                name: entry.name,
+                file_id: entry.file_id,
+                directory: entry.directory,
+                redirected: entry.redirected,
+                created: entry.created,
+                modified: entry.modified,
+                bytes: entry.bytes,
             })
         }))
     }
@@ -70,21 +68,39 @@ impl Directory {
 
 pub(super) struct Entry {
     pub(super) name: OsString,
-    metadata: Metadata,
+    file_id: u128,
+    directory: bool,
+    redirected: bool,
+    created: u64,
+    modified: u64,
+    bytes: u64,
 }
 
 impl Entry {
     pub(super) fn class(&self, _parent: &Directory, _name: &str) -> io::Result<EntryKind> {
-        Ok(classify(&self.metadata))
+        Ok(self.kind())
+    }
+
+    fn kind(&self) -> EntryKind {
+        if self.redirected {
+            EntryKind::Redirected
+        } else if self.directory {
+            EntryKind::Directory
+        } else {
+            EntryKind::File
+        }
     }
 
     pub(super) fn verify(&self, file: &File) -> io::Result<()> {
         let opened = file.metadata()?;
-        if classify(&opened) != classify(&self.metadata)
-            || opened.creation_time() != self.metadata.creation_time()
+        let [_, low, high] = Identity::from_file(file)?.volume_and_file_id();
+        let file_id = u128::from(low) | (u128::from(high) << 64);
+        if file_id == 0
+            || file_id != self.file_id
+            || classify(&opened) != self.kind()
+            || opened.creation_time() != self.created
             || (opened.is_file()
-                && (opened.len() != self.metadata.len()
-                    || opened.last_write_time() != self.metadata.last_write_time()))
+                && (opened.len() != self.bytes || opened.last_write_time() != self.modified))
         {
             return Err(io::Error::other(CHANGED));
         }

@@ -26,10 +26,12 @@ use windows_sys::Win32::Storage::FileSystem::{
     FileBasicInfo, FileDispositionInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
     GetFinalPathNameByHandleW, SetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, DELETE,
     FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO, FILE_DISPOSITION_INFO,
-    FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE,
-    SYNCHRONIZE,
+    FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, FILE_TRAVERSE, SYNCHRONIZE,
 };
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
+
+mod read_directory;
 
 const PATH_UNITS: usize = 32_768;
 const LEAF_UNITS: usize = 255;
@@ -126,7 +128,7 @@ impl PublicationDirectory {
                 "Expected a canonical Windows drive or share path.",
             )
         };
-        let mut components = path.components();
+        let mut components = path.components().peekable();
         let Some(Component::Prefix(prefix)) = components.next() else {
             return Err(invalid());
         };
@@ -144,10 +146,17 @@ impl PublicationDirectory {
             .chain(prefix.as_os_str().encode_wide().skip(4))
             .chain(std::iter::once(u16::from(b'\\')))
             .collect();
+        let read_access = |leaf| {
+            if share == FILE_SHARE_READ && leaf {
+                DIRECTORY_ACCESS | FILE_LIST_DIRECTORY
+            } else {
+                DIRECTORY_ACCESS
+            }
+        };
         let file = nt_open(
             None,
             volume,
-            DIRECTORY_ACCESS,
+            read_access(components.peek().is_none()),
             share,
             FILE_OPEN,
             FILE_OPEN_REPARSE_POINT,
@@ -157,11 +166,15 @@ impl PublicationDirectory {
             ancestors: Vec::new(),
             share,
         };
-        for component in components {
+        while let Some(component) = components.next() {
             let Component::Normal(name) = component else {
                 return Err(invalid());
             };
-            directory.enter(name.to_str().ok_or_else(invalid)?, false)?;
+            directory.enter_with_access(
+                name.to_str().ok_or_else(invalid)?,
+                false,
+                read_access(components.peek().is_none()),
+            )?;
         }
         Ok(directory)
     }
@@ -173,12 +186,21 @@ impl PublicationDirectory {
 
     /// Move into an existing direct child directory, optionally creating it.
     pub fn enter(&mut self, name: &str, create: bool) -> io::Result<()> {
+        let access = if self.share == FILE_SHARE_READ {
+            DIRECTORY_ACCESS | FILE_LIST_DIRECTORY
+        } else {
+            DIRECTORY_ACCESS
+        };
+        self.enter_with_access(name, create, access)
+    }
+
+    fn enter_with_access(&mut self, name: &str, create: bool, access: u32) -> io::Result<()> {
         let units = leaf_units(name)?;
         let open = || {
             nt_open(
                 Some(&self.directory),
                 units.clone(),
-                DIRECTORY_ACCESS,
+                access,
                 self.share,
                 FILE_OPEN,
                 FILE_OPEN_REPARSE_POINT,
@@ -189,7 +211,7 @@ impl PublicationDirectory {
                 match nt_open(
                     Some(&self.directory),
                     units.clone(),
-                    DIRECTORY_ACCESS,
+                    access,
                     DIRECTORY_SHARE,
                     FILE_CREATE,
                     FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT,
@@ -216,6 +238,12 @@ impl PublicationDirectory {
             check_directory(directory)?;
         }
         Ok(())
+    }
+
+    /// Enumerate names and file IDs on a read directory's held handle.
+    /// Start one enumeration per directory handle at a time.
+    pub fn read_entries(&self) -> impl Iterator<Item = io::Result<read_directory::Entry>> {
+        read_directory::entries(Arc::clone(&self.directory))
     }
 
     /// Open one direct ordinary file for reading while excluding writers.
