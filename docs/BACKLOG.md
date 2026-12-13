@@ -61,7 +61,7 @@ Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-MOVE-PATHS](briefs/P5A-MOVE-PATHS.md) | Keep links and import settings intact when moving assets | Repair | open |
+| [P5A-MOVE-PATHS](briefs/P5A-MOVE-PATHS.md) | Keep links and import settings intact when moving assets | Repair | in progress — Sol, 2026-12-13 |
 
 The user asked to prepare Rot for public launch. Test the editor and the moved game separately. Keep hardware and creator acceptance open until tried.
 
