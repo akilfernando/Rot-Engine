@@ -22,7 +22,6 @@ Anyone may add a line that needs ordering or action. The user or planner orders 
 - The user wants a “comprehensive collection of all best-practices and presets” with room for distinct games. The [Sol handoff](GUIDANCE-ROLLOUT.md) links the investigation to the [rollout lane](#authoring-guidance-rollout).
 - Navigation performance after P5B-169 ([PR #152](https://github.com/akilfernando/Rot-Engine/pull/152)): profile ground updates, route validation and A* separately in the moving-obstacle stress case. Compare reusable A* scratch first, with identical routes and replan counts. Consider tile-local connectivity if whole-grid relabeling remains dominant.
 - Shipping candidate: package saved component Play Checks per scene in native development builds, verify identity from the cooked content and reproduce Rot Yard's gate failure after moving the build. [Verification example](DIRECTION.md#verification-example)
-- Motion Lab passed the relocated Linux demo, scene and speed checks on 2026-12-13. The last reported source kit run still had 14 tests that read projects outside that kit. Recheck those tests separately.
 - Music Composer follow-up requested by the user: import external MIDI and turn a hummed or played melody into editable notes, with pitch and rhythm correction.
 - AI app handoff: a catalog-only MCP adapter holds no socket. After reading
   a scene, an idle adapter kept its socket for 35 s. A second client could
@@ -70,7 +69,6 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-ASSET-RECEIPT](briefs/P5A-ASSET-RECEIPT.md) | Match import success and Undo to the accepted asset | Assets | in progress — Sol, 2026-12-13 |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
-| [P5A-SOURCE-EXAMPLE](briefs/P5A-SOURCE-EXAMPLE.md) | Run the editable Motion Lab tests after moving the source | Ship | in progress — Sol, 2026-12-13 |
 | [P5B-198](briefs/P5B-198.md) | Animation: play one character's clips on another skeleton | Play | in progress — Opus helper, 2026-12-11 |
 | [P5B-199](briefs/P5B-199.md) | Shaders: reuse a group of nodes across materials | Look | in progress — Opus helper, 2026-12-11 |
 | [P5B-200](briefs/P5B-200.md) | Editor shell: pop a pane out into its own window | Editor | ready |
@@ -110,6 +108,7 @@ results in the [handoff](GUIDANCE-ROLLOUT.md#decisions-after-the-first-two-packa
 - **GPU shutdown.** P5A-GPU-EXIT.
 - **Correctness repairs (2026-12-03).** Terrain picking (`Terrain::ray_hit`), HDR mip downsampling (`downsample_hdr`), MSAA selection (`HdrSampleCounts`), standalone collider offsets (`StaticColliderSlot`).
 - **Desktop usability.** P5A-UX-PICKER, P5A-UX-BUILD-RESULT.
+- **Standalone builds.** P5A-SOURCE-EXAMPLE.
 - **Desktop performance.** P5A-MEM-START.
 - **Windows builds.** P5A-WIN-BUILD, P5A-WIN-STARTER, P5A-WIN-MATERIAL, P5A-WIN-USES, P5A-WIN-MOVE.
 
