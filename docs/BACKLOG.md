@@ -55,7 +55,7 @@ Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-WIN-BUILD](briefs/P5A-WIN-BUILD.md) | Publish and run the verified Windows game folder | Windows | open |
+| [P5A-WIN-BUILD](briefs/P5A-WIN-BUILD.md) | Publish and run the verified Windows game folder | Windows | in progress — Sol, 2026-12-13 |
 
 ### First desktop release
 
