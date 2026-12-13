@@ -58,7 +58,7 @@ Project actions take Hold, Tap, Double Tap, Invert, Scale and a Dead Zone; scrip
 - Synced spawns in two windows or a built game; tile strokes, the dope sheet and editor script dialogs by hand (tests and injected events only).
 - Water depth colour and shore fade: GPU probes and a hidden-window Game view only; no trunk before image, no built game.
 - More by area in [follow-ups.csv](follow-ups.csv).
-- Physical window switching during typing. On Linux, an inactive editor recovered valid and invalid draft numbers after forced exit. Scene and prefab edits also survived.
+- Switching windows mid-edit by hand. Linux draft recovery passed.
 - Physical Windows Vulkan, keyboard startup, controller and stereo audio.
 - Canopy look feel and pointer-to-display gizmo latency.
 
