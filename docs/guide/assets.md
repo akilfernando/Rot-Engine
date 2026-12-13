@@ -228,7 +228,8 @@ move it back the same way. Scenes stay at the project root.
 
 ## Find where an asset is used
 
-Select the asset in the **Assets** panel and choose **Assets → Find Uses**.
+On Linux or Windows, select an imported asset in **Assets** and choose
+**Assets → Find Uses**.
 You can also right-click the asset, or press **Ctrl+K** with the asset
 selected and run **Find Uses**. You can assign the command a shortcut.
 
@@ -248,6 +249,10 @@ destination even if they have custom filenames. Under `Assets`, it checks
 visible `.prefab` and `.material.json` files. It skips hidden folders,
 hidden files except `.rot-project.json`, and the asset's own definition.
 It cannot follow references constructed in scripts.
+
+If two files have the same asset ID, resolve the conflict before choosing
+a result. On Linux you can still move a failed import to the project trash.
+If Rot can’t check its references, review the file before confirming.
 
 **An incomplete search can miss uses.** Check the listed files, refresh
 Assets and search again before removing a file. Rot flags unreadable,
