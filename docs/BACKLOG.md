@@ -68,7 +68,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
-| [P5A-WIN-MOVE](briefs/P5A-WIN-MOVE.md) | Move a used file and its settings to another folder on Windows | Windows builds | open |
+| [P5A-WIN-MOVE](briefs/P5A-WIN-MOVE.md) | Move a used file and its settings to another folder on Windows | Windows builds | in progress — Sol, 2026-12-13 |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5A-KIT-NOTICES](briefs/P5A-KIT-NOTICES.md) | Keep selected credits and source details with each kit and game | Distribution | in progress — Sol, 2026-12-13 |
 | [P5B-198](briefs/P5B-198.md) | Animation: play one character's clips on another skeleton | Play | in progress — Opus helper, 2026-12-11 |
