@@ -500,15 +500,16 @@ impl AssetStore {
         expected: TextureImportSettings,
         replacement: TextureImportSettings,
     ) -> Result<(), AssetError> {
-        if self
+        let record = self
             .registry
             .assets
             .get(id)
-            .is_none_or(|record| record.kind != AssetKind::Texture || record.source != source)
-            || !source.starts_with("Assets/")
-        {
-            return Err(error("The texture asset moved or was removed."));
-        }
+            .filter(|record| {
+                record.kind == AssetKind::Texture
+                    && record.source == source
+                    && source.starts_with("Assets/")
+            })
+            .ok_or_else(|| error("The texture asset moved or was removed."))?;
         replacement.validate()?;
         let path = sidecar_path(&confined_path(&self.root, source, false)?);
         let previous = load_metadata(&path)?;
@@ -516,8 +517,12 @@ impl AssetStore {
         let entry = entries
             .iter_mut()
             .find(|entry| entry.id == id)
-            .ok_or_else(|| error("The texture sidecar no longer has the accepted ID."))?;
-        if entry.texture_settings() != expected.normalized() {
+            .ok_or_else(|| {
+                error("The texture sidecar no longer has the accepted ID. Refresh and retry.")
+            })?;
+        if settings(AssetKind::Texture, entry)?.1 != record.texture_role
+            || entry.texture_settings() != expected.normalized()
+        {
             return Err(error(
                 "The texture import settings changed on disk; refresh and retry.",
             ));

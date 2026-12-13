@@ -156,6 +156,85 @@ fn sidecar_settings_reach_the_imported_texture_the_cache_and_the_cooked_file() {
     assert_eq!(texture.sampling.filter, TextureFilterMode::Pixel);
 }
 
+fn unchanged_texture(store: &AssetStore, id: &str) -> PreparedAsset {
+    store
+        .request_at(
+            store.revision(),
+            AssetMutation::SetTextureSettings {
+                id: id.into(),
+                settings: TextureImportSettings {
+                    max_size: Some(8192), // Equivalent to the default.
+                    ..Default::default()
+                },
+            },
+        )
+        .unwrap()
+        .prepare()
+}
+
+#[test]
+fn unchanged_texture_settings_recheck_the_prepared_interpretation() {
+    let (dir, mut store, id) = project(None);
+    let sidecar = dir.path().join("Assets/wall.png.rotmeta");
+    let catalog = dir.path().join(REGISTRY);
+    let original = fs::read(&sidecar).unwrap();
+    let registry = fs::read(&catalog).unwrap();
+    let revision = store.revision();
+    let current = unchanged_texture(&store, &id);
+    store.publish_project_request(current, || true).unwrap();
+    assert_eq!(store.revision(), revision);
+    assert_eq!(fs::read(&sidecar).unwrap(), original);
+    assert_eq!(fs::read(&catalog).unwrap(), registry);
+
+    let pending = unchanged_texture(&store, &id);
+    let pixel = TextureImportSettings {
+        filter: TextureFilterMode::Pixel,
+        ..Default::default()
+    };
+    store
+        .edit_texture_settings(&id, "Assets/wall.png", Default::default(), pixel)
+        .unwrap();
+    let external = fs::read(&sidecar).unwrap();
+    let error = store.publish_project_request(pending, || true).unwrap_err();
+    assert!(error.to_string().contains("refresh"), "{error}");
+    assert_eq!(fs::read(&sidecar).unwrap(), external);
+    assert_eq!(fs::read(&catalog).unwrap(), registry);
+    assert_eq!(store.revision(), revision);
+    assert!(store
+        .update_project_files(&BTreeSet::from([sidecar]), || true)
+        .is_empty());
+    assert_eq!(store.asset_info(&id).unwrap().texture_settings, pixel);
+}
+
+#[test]
+fn unchanged_texture_settings_require_the_managed_id_but_not_a_catalog_sidecar() {
+    let (dir, mut store, id) = project(None);
+    let sidecar = dir.path().join("Assets/wall.png.rotmeta");
+    let pending = unchanged_texture(&store, &id);
+    let original = fs::read_to_string(&sidecar).unwrap();
+    let other_role = original.replace("base_color_srgb", "roughness_linear");
+    assert_ne!(original, other_role);
+    fs::write(&sidecar, &other_role).unwrap();
+    assert!(store.publish_project_request(pending, || true).is_err());
+    assert_eq!(fs::read_to_string(&sidecar).unwrap(), other_role);
+
+    let pending = unchanged_texture(&store, &id);
+    let other = original.replace(&id, "other");
+    fs::write(&sidecar, &other).unwrap();
+    assert!(store.publish_project_request(pending, || true).is_err());
+    assert_eq!(fs::read_to_string(&sidecar).unwrap(), other);
+    let pending = unchanged_texture(&store, &id);
+    fs::remove_file(&sidecar).unwrap();
+    assert!(store.publish_project_request(pending, || true).is_err());
+    assert!(!sidecar.exists());
+
+    fs::write(dir.path().join("old.png"), png(16, 16)).unwrap();
+    store.import("old", "old.png").unwrap();
+    let pending = unchanged_texture(&store, "old");
+    store.publish_project_request(pending, || true).unwrap();
+    assert!(!dir.path().join("old.png.rotmeta").exists());
+}
+
 #[test]
 fn changing_settings_reimports_only_that_texture_and_writes_only_set_fields() {
     let dir = tempfile::tempdir().unwrap();
