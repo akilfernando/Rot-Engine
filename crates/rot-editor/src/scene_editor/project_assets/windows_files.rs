@@ -1,6 +1,8 @@
 //! Held Windows paths and staged files for publishing new project assets.
 
-use rot_support::platform::{valid_windows_leaf, PublicationDirectory, PublicationFile};
+use rot_support::platform::{
+    valid_windows_leaf, PublicationDirectory, PublicationFile, PublicationFolder,
+};
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::Path;
@@ -12,7 +14,7 @@ pub(super) struct StagedFile {
 
 impl StagedFile {
     pub(super) fn create(directory: &AssetDirectory, leaf: &str) -> io::Result<Self> {
-        let file = directory.held.create_file(leaf)?;
+        let file = directory.held().create_file(leaf)?;
         Ok(Self { file, keep: false })
     }
 
@@ -50,7 +52,15 @@ impl Drop for StagedFile {
 
 pub(super) struct AssetDirectory {
     pub(super) source: String,
-    held: PublicationDirectory,
+    held: HeldDirectory,
+}
+
+enum HeldDirectory {
+    Existing(PublicationDirectory),
+    CreatedAssets {
+        folder: PublicationFolder,
+        keep: bool,
+    },
 }
 
 impl AssetDirectory {
@@ -72,11 +82,64 @@ impl AssetDirectory {
             root.enter(name, false).ok()?;
         }
         let source = relative_asset_path(&project, &root.path().ok()?)?;
-        Some(Self { source, held: root })
+        Some(Self {
+            source,
+            held: HeldDirectory::Existing(root),
+        })
+    }
+
+    pub(super) fn create_assets(root: &PublicationDirectory) -> io::Result<Self> {
+        Ok(Self {
+            source: "Assets".into(),
+            held: HeldDirectory::CreatedAssets {
+                folder: root.create_folder("Assets")?,
+                keep: false,
+            },
+        })
+    }
+
+    pub(super) fn identity(&self) -> io::Result<[u64; 3]> {
+        crate::platform::file_identity::Identity::from_file(self.held().as_file())
+            .map(|identity| identity.volume_and_file_id())
+    }
+
+    fn held(&self) -> &PublicationDirectory {
+        match &self.held {
+            HeldDirectory::Existing(directory) => directory,
+            HeldDirectory::CreatedAssets { folder, .. } => folder.directory(),
+        }
+    }
+
+    pub(super) fn keep_created(&mut self) {
+        if let HeldDirectory::CreatedAssets { keep, .. } = &mut self.held {
+            *keep = true;
+        }
+    }
+
+    pub(super) fn pin_file(&self, name: &str) -> io::Result<File> {
+        if !valid_component(name) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        // Our directory handle and its ancestors deny renames and deletion.
+        // pin_regular opens the final entry without traversing reparse points.
+        crate::platform::file_identity::pin_regular(&self.held().path()?.join(name))
     }
 
     pub(super) fn occupied(&self, name: &str) -> io::Result<bool> {
-        self.held.occupied(name)
+        self.held().occupied(name)
+    }
+}
+
+impl Drop for AssetDirectory {
+    fn drop(&mut self) {
+        if let HeldDirectory::CreatedAssets {
+            folder,
+            keep: false,
+        } = &self.held
+        {
+            // Removes only the held directory, and only if it is still empty.
+            let _ = folder.delete();
+        }
     }
 }
 

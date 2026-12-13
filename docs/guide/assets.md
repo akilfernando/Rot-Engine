@@ -276,8 +276,11 @@ Use `sound_load_type` to change how the clip is loaded.
 
 ## Make and assign a material
 
-1. Choose **Assets → Create → Material…**. Enter a name such as
-   **Paint** and click **Create**. Rot saves a `.material.json` file.
+1. On Linux or Windows, open the destination folder in **Assets**.
+   Choose **Assets → Create → Material…** or right-click the folder and
+   choose **Material…**. Type **Clay** and check the path. Enter creates
+   the file and Escape cancels. If the name is taken, choose another one.
+   Rot selects `Clay.material.json` in **Assets**.
 2. Select the new material file and click **Edit Material…** in its
    Inspector. In **PBR (Standard)**, use **Base Color Map** to pick
    your imported texture. **Metallic** and **Roughness** set the surface response.
@@ -287,6 +290,19 @@ Use `sound_load_type` to change how the clip is loaded.
 4. Assign the same file to another renderer to share its appearance.
    Edits to a shared material affect the renderers that use it.
 5. Select **File → Save** to save the scene's material assignment.
+
+For a green version of Clay, select the file and choose **Assets → Create →
+Material Instance…**. Type **Clay Moss** to replace the suggested name.
+Open **Edit Material…**, choose **Override** beside **Tint**, click the
+color swatch and choose a green. Assign **Clay Moss** to the cube and
+save. Other objects that use **Clay** keep their original color.
+[More about material instances](look.md#make-variants-of-a-material)
+
+To share a material that exists only in a scene, select an object using it
+and open **Mesh Renderer → Edit Material → Save as Asset…**. Rot saves
+the new file under `Assets/` and updates its scene users. It adds a number
+if the name is taken. Undo can restore scene assignments. The new file
+stays in **Assets**.
 
 A compatible GLB can bring in its own materials. Look in **Import Warnings**
 when a model's textures or finish differ from the source.

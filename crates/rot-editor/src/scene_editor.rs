@@ -304,7 +304,7 @@ pub struct SceneEditor {
     component_recovery_worker: Option<std::sync::mpsc::Receiver<PreparedRecovery>>,
     component_recovery_close: Option<u64>,
     /// An admitted manual script failed after closing or changing projects began.
-    retiring_script_error: Option<String>,
+    retiring_asset_error: Option<String>,
     recovery_transition: Option<RecoveryTransition>,
     close_ready_to_exit: bool,
     error: String,
@@ -346,7 +346,7 @@ impl SceneEditor {
             reopen_recovery: false,
             component_recovery_worker: None,
             component_recovery_close: None,
-            retiring_script_error: None,
+            retiring_asset_error: None,
             recovery_transition: None,
             close_ready_to_exit: false,
             error: String::new(),
@@ -615,13 +615,13 @@ impl SceneEditor {
             if let Some((id, result)) = self.recovery.take_ack() {
                 debug_assert_eq!(id, request);
                 self.component_recovery_close = None;
-                let script_failed = self.retiring_script_error.take().is_some();
-                if script_failed {
+                let asset_failed = self.retiring_asset_error.take().is_some();
+                if asset_failed {
                     self.recovery.reschedule();
                     ctx.request_repaint();
                 }
                 match result {
-                    Ok(()) if script_failed => {}
+                    Ok(()) if asset_failed => {}
                     Ok(()) => {
                         self.close_ready_to_exit = true;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -820,7 +820,7 @@ impl SceneEditor {
             });
             return;
         }
-        let script_error = self.retiring_script_error.take();
+        let asset_error = self.retiring_asset_error.take();
         #[cfg(windows)]
         let mut picked_scene_guard = None;
         #[cfg(windows)]
@@ -905,7 +905,7 @@ impl SceneEditor {
                     .and_then(|render| rot_render::view_metrics(render, rot_render::ViewKey::Game)),
             );
         }
-        if let Some(error) = script_error {
+        if let Some(error) = asset_error {
             if let Some(component) = &mut next.component {
                 component.report_scene_open_error(error);
             } else if let Some(picker) = &mut next.project_picker {

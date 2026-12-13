@@ -32,6 +32,75 @@ impl PartialEq for MaterialFile {
 impl Eq for MaterialFile {}
 
 impl AssetStore {
+    /// Check exclusive registration of each ID without assigning missing sidecars.
+    /// `None` means the ID must be unused. Safe to call under the catalog lock.
+    #[cfg(windows)]
+    pub fn conflicting_material_ids(
+        &self,
+        expected: &[(&str, Option<&str>)],
+    ) -> Result<BTreeSet<String>, AssetError> {
+        let mut registrations = BTreeMap::new();
+        let mut conflicts = BTreeSet::new();
+        for &(id, source) in expected {
+            validate_id(id)?;
+            registrations.insert(id, (source, 0));
+            if self.registry.has_asset_id(id) {
+                conflicts.insert(id.to_owned());
+            }
+        }
+        // Include registrations the watcher has yet to import, as well as
+        // prefab, animation, timeline and material IDs absent from the registry.
+        for source in project_paths(&self.root, "")? {
+            if Self::project_source_limit(&source).is_err() {
+                continue;
+            }
+            let path = self.root.join(&source);
+            let sidecar = sidecar_path(&path);
+            let unreadable = |issue: &dyn std::fmt::Display| {
+                error(format!("Could not check {source}.rotmeta for an existing asset ID. Close any program holding the file and retry. {issue}"))
+            };
+            match fs::symlink_metadata(&sidecar) {
+                Err(issue) if issue.kind() == ErrorKind::NotFound => continue,
+                Err(issue) => return Err(unreadable(&issue)),
+                Ok(metadata)
+                    if !metadata.is_file()
+                        || !super::super::is_direct_entry(&metadata)
+                        || metadata.len() > MAX_PROJECT_SIDECAR_BYTES as u64 =>
+                {
+                    continue
+                }
+                Ok(_) => {}
+            }
+            // A missing, oversized or malformed registration owns no ID. A temporary
+            // sharing violation does not establish that an ID is free.
+            let bytes = read_bounded(&sidecar, MAX_PROJECT_SIDECAR_BYTES)
+                .map_err(|issue| unreadable(&issue))?;
+            let Ok(entries) = parse_metadata(&bytes) else {
+                continue;
+            };
+            for entry in entries {
+                let Some((expected_source, count)) = registrations.get_mut(entry.id.as_str())
+                else {
+                    continue;
+                };
+                let registered = confined_path(&self.root, &source, false)?;
+                if !fs::symlink_metadata(registered)?.is_file() {
+                    continue;
+                }
+                *count += 1;
+                if *expected_source != Some(source.as_str()) || *count != 1 {
+                    conflicts.insert(entry.id);
+                }
+            }
+        }
+        for (id, (source, count)) in registrations {
+            if source.is_some() && count == 0 {
+                conflicts.insert(id.to_owned());
+            }
+        }
+        Ok(conflicts)
+    }
+
     pub fn read_project_materials(&self) -> (Vec<MaterialFile>, Vec<ProjectFileIssue>) {
         let paths = match project_paths(&self.root, MATERIAL_EXTENSION) {
             Ok(paths) => paths,

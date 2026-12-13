@@ -80,6 +80,14 @@ impl SceneEditor {
 
     /// Locally admitted work has its own lifetime, including after peer EOF.
     pub(super) fn publication_draining(&self) -> bool {
+        #[cfg(windows)]
+        if self
+            .component
+            .as_ref()
+            .is_some_and(|component| component.material_create_publishing())
+        {
+            return true;
+        }
         #[cfg(any(target_os = "linux", windows))]
         if self.component.as_ref().is_some_and(|component| {
             component.script_review_publishing()

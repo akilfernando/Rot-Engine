@@ -61,7 +61,7 @@ fn frame(
             ..Default::default()
         },
         |ui| {
-            editor.start_queued_script_dialog(false);
+            editor.start_queued_creation_dialog(false);
             editor.menu_bar(ui, false, false);
             editor.asset_context_frame(ctx, false);
             editor.assets_panel(ui, false);
@@ -156,29 +156,7 @@ fn manual_script_starter_from_both_menus_takes_first_text_and_keeps_scene_histor
             browser.query = "excluded".into();
             browser.type_filter = Some(Text::Mesh);
             browser.filter();
-            let output = frame(&mut editor, &ctx, vec![]);
-            if context_menu {
-                click(
-                    &mut editor,
-                    &ctx,
-                    text_position(&output, "Target"),
-                    egui::PointerButton::Secondary,
-                );
-            } else {
-                click(
-                    &mut editor,
-                    &ctx,
-                    text_position(&output, Text::ComponentAssetsMenu.plain()),
-                    egui::PointerButton::Primary,
-                );
-                let output = frame(&mut editor, &ctx, vec![]);
-                let create = text_position(&output, Text::ComponentCreate.plain());
-                click(&mut editor, &ctx, create, egui::PointerButton::Primary);
-            }
-            // Allow the popup's sizing pass before finding the menu item.
-            let output = frame(&mut editor, &ctx, vec![]);
-            let option = text_position(&output, label.plain());
-            click(&mut editor, &ctx, option, egui::PointerButton::Primary);
+            choose_creation(&mut editor, &ctx, context_menu.then_some("Target"), label);
             let name = if context_menu {
                 format!("Context {name}")
             } else {
@@ -252,8 +230,8 @@ fn choose_script(editor: &mut ComponentWorkspace, folder: &str) {
 
 fn typed_name(editor: &ComponentWorkspace) -> &str {
     match &editor.asset_browser.file_dialog {
-        Some((_, FileDialog::Script { name, .. })) => name,
-        _ => panic!("the script name dialog is not open"),
+        Some((_, FileDialog::Script { name, .. } | FileDialog::Material { name, .. })) => name,
+        _ => panic!("the name dialog is not open"),
     }
 }
 
@@ -550,4 +528,132 @@ fn manual_script_starter_full_workspace_takes_first_text_after_the_top_menu_clos
     assert_eq!(typed_name(&editor), "S");
     frame(&mut editor, vec![egui::Event::Text("pinner".into())]);
     assert_eq!(typed_name(&editor), "Spinner");
+}
+
+fn choose_creation(
+    editor: &mut ComponentWorkspace,
+    ctx: &egui::Context,
+    folder: Option<&str>,
+    label: Text,
+) {
+    let output = frame(editor, ctx, vec![]);
+    if let Some(folder) = folder {
+        click(
+            editor,
+            ctx,
+            text_position(&output, folder),
+            egui::PointerButton::Secondary,
+        );
+    } else {
+        click(
+            editor,
+            ctx,
+            text_position(&output, Text::ComponentAssetsMenu.plain()),
+            egui::PointerButton::Primary,
+        );
+        let output = frame(editor, ctx, vec![]);
+        click(
+            editor,
+            ctx,
+            text_position(&output, Text::ComponentCreate.plain()),
+            egui::PointerButton::Primary,
+        );
+    }
+    // Let the popup finish sizing before choosing the item.
+    let output = frame(editor, ctx, vec![]);
+    click(
+        editor,
+        ctx,
+        text_position(&output, label.plain()),
+        egui::PointerButton::Primary,
+    );
+}
+
+fn finish_material(editor: &mut ComponentWorkspace, ctx: &egui::Context, expected: &str) -> String {
+    frame(editor, ctx, vec![key(egui::Key::Enter)]);
+    assert!(!editor.asset_browser.file_dialog_open());
+    wait(|| {
+        #[cfg(windows)]
+        assert_eq!(editor.poll_material_create(ctx), None);
+        editor.asset_import_frame(ctx, false);
+        editor.poll_assets(ctx);
+        !editor.asset_import_busy()
+    });
+    assert_eq!(editor.asset_import_error, None);
+    let browser = &editor.asset_browser;
+    let id = browser.selected.as_deref().expect("new material selected");
+    assert_eq!(editor.material_files[id].source, expected);
+    assert!(browser.visible.contains(&browser.by_id[id]));
+    assert_eq!(browser.folder, Path::new(expected).parent().unwrap());
+    assert!(editor.material_resolved.contains_key(id));
+    id.to_owned()
+}
+
+#[test]
+fn material_create_from_folder_and_assets_keeps_instances_together_and_selection_visible() {
+    const SUB: &str = "Assets/Logic/Bleu été";
+    let (project, mut editor, ctx) = open_project_with(|root| {
+        fs::create_dir_all(root.join(SUB)).unwrap();
+    });
+    editor.command(Action::CreateCube);
+    let history = editor.session.history_position();
+    let before = editor.session.revision();
+    let saved = fs::read(project.path().join("scene.json")).unwrap();
+    let browser = &mut editor.asset_browser;
+    browser.folder = "Assets/Visible".into();
+    browser.query = "excluded".into();
+    browser.type_filter = Some(Text::Mesh);
+    browser.filter();
+    choose_creation(&mut editor, &ctx, Some("Bleu été"), Text::AssetNewMaterial);
+    frame(&mut editor, &ctx, vec![egui::Event::Text("Clay".into())]);
+    assert_eq!(typed_name(&editor), "Clay");
+    let source = format!("{SUB}/Clay.material.json");
+    let base = finish_material(&mut editor, &ctx, &source);
+    let previous = fs::read(project.path().join(&source)).unwrap();
+    frame(&mut editor, &ctx, vec![]);
+    choose_creation(&mut editor, &ctx, None, Text::AssetNewMaterialInstance);
+    frame(
+        &mut editor,
+        &ctx,
+        vec![egui::Event::Text("Clay Moss".into())],
+    );
+    assert_eq!(typed_name(&editor), "Clay Moss");
+    let instance = finish_material(&mut editor, &ctx, &format!("{SUB}/Clay Moss.material.json"));
+    let resolved = &editor.material_resolved[&instance];
+    assert_eq!(resolved.instance.as_ref().unwrap().parent, base);
+    let mut expected = editor.material_resolved[&base].material.clone();
+    expected.name = Some("Clay Moss".into());
+    assert_eq!(resolved.material, expected);
+    assert_eq!(fs::read(project.path().join(&source)).unwrap(), previous);
+    assert_eq!(editor.session.history_position(), history);
+    assert_eq!(editor.session.revision(), before);
+    assert_eq!(fs::read(project.path().join("scene.json")).unwrap(), saved);
+}
+
+#[test]
+fn material_create_from_assets_rejects_invalid_names_and_escape_writes_nothing() {
+    let (project, mut editor, ctx) = open_project();
+    editor.asset_browser.folder = FOLDER.into();
+    editor.asset_browser.filter();
+    for input in ["Cancelled", "../Outside"] {
+        choose_creation(&mut editor, &ctx, None, Text::AssetNewMaterial);
+        frame(&mut editor, &ctx, vec![egui::Event::Text(input.into())]);
+        if input.starts_with('.') {
+            frame(&mut editor, &ctx, vec![key(egui::Key::Enter)]);
+            assert!(editor.asset_browser.file_dialog_open());
+        }
+        frame(&mut editor, &ctx, vec![key(egui::Key::Escape)]);
+        assert!(!editor.asset_browser.file_dialog_open());
+        assert!(!editor.asset_import_busy());
+        assert!(editor.asset_browser.selected.is_none());
+        assert_eq!(
+            fs::read_dir(project.path().join(FOLDER)).unwrap().count(),
+            0
+        );
+        frame(&mut editor, &ctx, vec![]);
+    }
+    assert!(!project
+        .path()
+        .join("Assets/Logic/Outside.material.json")
+        .exists());
 }

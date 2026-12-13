@@ -1436,7 +1436,7 @@ impl ComponentWorkspace {
                 .startup_project
                 .as_ref()
                 .ok()
-                .filter(|_| !blocked && self.can_start_manual_script()),
+                .filter(|_| !blocked && self.can_start_asset_creation()),
             ..actions
         };
         let (selected, place) = self.asset_browser.show(

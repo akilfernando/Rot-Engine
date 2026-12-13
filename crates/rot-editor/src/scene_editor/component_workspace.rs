@@ -287,6 +287,10 @@ mod scene_list;
 #[path = "component_script_create.rs"]
 mod script_create;
 
+#[cfg(windows)]
+#[path = "component_material_create.rs"]
+mod material_create;
+
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_probe_bake.rs"]
 mod probe_bake;
@@ -641,6 +645,8 @@ pub(super) struct ComponentWorkspace {
     /// A script creation waiting for the new file to import.
     #[cfg(any(target_os = "linux", windows))]
     script_create: Option<script_create::PendingCreate>,
+    #[cfg(windows)]
+    material_create: Option<material_create::Pending>,
     /// Create > 3D Object > Terrain is writing its file: the parent the new
     /// object goes under once the mesh has imported.
     #[cfg(target_os = "linux")]
@@ -1159,6 +1165,8 @@ impl ComponentWorkspace {
             terrain_reply: None,
             #[cfg(any(target_os = "linux", windows))]
             script_create: None,
+            #[cfg(windows)]
+            material_create: None,
             #[cfg(target_os = "linux")]
             terrain_placement: None,
             #[cfg(all(any(target_os = "linux", windows), feature = "inspection"))]
@@ -1736,6 +1744,10 @@ impl ComponentWorkspace {
         {
             match update {
                 Ok(mut snapshot) => {
+                    #[cfg(windows)]
+                    {
+                        self.asset_browser.folder_ids = snapshot.folder_ids;
+                    }
                     self.adopt_prefabs(&mut snapshot.prefabs, &mut snapshot.issues);
                     self.adopt_material_files(&mut snapshot.materials, &mut snapshot.issues);
                     self.adopt_animation_clips(&mut snapshot.clips, &mut snapshot.issues);
@@ -5800,7 +5812,7 @@ impl ComponentWorkspace {
         }
         self.editor_script_shortcuts(&ctx, shortcuts_blocked);
         #[cfg(any(target_os = "linux", windows))]
-        self.start_queued_script_dialog(blocked || transform_active);
+        self.start_queued_creation_dialog(blocked || transform_active);
         self.menu_bar(ui, blocked, transform_active);
         self.main_toolbar(ui, blocked, transform_active, ai);
         #[cfg(target_os = "linux")]

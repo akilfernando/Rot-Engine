@@ -208,7 +208,7 @@ struct ObservedFile {
 /// The bytes of a project's `strings.csv` and the table they parse to.
 pub(crate) type StringsFile = (std::sync::Arc<[u8]>, std::sync::Arc<StringTable>);
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct ProjectDirectory {
     root: PathBuf,
     identity: Identity,

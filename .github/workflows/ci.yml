@@ -156,6 +156,15 @@ jobs:
           cargo test -p rot-editor --locked guarded_script_source::tests
           cargo test -p rot-editor --locked imported_attachment
           cargo test -p rot-editor --locked material_attachment
+          log=$(mktemp)
+          cargo test -p rot-editor --locked -- material_create_ windows_folder_ids_ | tee "$log"
+          grep -Fq 'material_create_from_folder_and_assets_keeps_instances_together_and_selection_visible ... ok' "$log"
+          grep -Fq 'material_create_promotes_only_after_confirmation_and_undo_keeps_the_file ... ok' "$log"
+          grep -Fq 'material_create_approved_override_can_be_assigned_and_reopened_without_writing_the_parent ... ok' "$log"
+          grep -Fq 'material_create_waits_for_readable_sidecars_before_claiming_an_id ... ok' "$log"
+          grep -Fq 'material_create_preserves_unrelated_oversized_sidecars ... ok' "$log"
+          grep -Fq 'material_create_stale_approval_rolls_back_before_reply_and_allows_retry ... ok' "$log"
+          grep -Fq 'windows_folder_ids_detect_same_path_replacement ... ok' "$log"
           cargo test -p rot-editor --locked prefab_attachment
           cargo test -p rot-editor --locked animation_clip_attachment
           cargo test -p rot-support --locked platform::open_files::tests::held_file_publication_refuses_existing_targets_and_deletes_the_same_file -- --exact
