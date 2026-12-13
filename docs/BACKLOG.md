@@ -65,6 +65,12 @@ The user asked to prepare Rot for public launch. Test the editor and the moved g
 | --- | --- | --- | --- |
 | [P5A-WIN-EDITOR](briefs/P5A-WIN-EDITOR.md) | Extract the Windows editor and build a game | Build | in progress — Sol, 2026-12-13 |
 
+### Desktop usability
+
+| Package | Outcome | Lane | Status |
+| --- | --- | --- | --- |
+| [P5A-UX-BUILD-RESULT](briefs/P5A-UX-BUILD-RESULT.md) | Reach Send and inspect the game after a build | UX | open |
+
 ### Phase 5A — Ship and scale
 
 P4-EXIT is complete. Use the first open package with completed dependencies in each reviewer-proposed lane.
