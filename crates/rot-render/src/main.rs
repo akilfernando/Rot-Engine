@@ -168,6 +168,7 @@ struct Runtime {
 type ScreenColorCandidate = Result<PreparedScreenColor, String>;
 
 struct ScreenColorPreview {
+    workers: rot_render::GpuWorkers,
     path: PathBuf,
     status: String,
     pending: Option<mpsc::Receiver<ScreenColorCandidate>>,
@@ -181,6 +182,7 @@ impl ScreenColorPreview {
     ) -> Self {
         let result = screen_color_candidate(render, &path);
         let mut preview = Self {
+            workers: Default::default(),
             path,
             status: String::new(),
             pending: None,
@@ -241,7 +243,8 @@ impl ScreenColorPreview {
                 let _ = send.send(screen_color_candidate(&render, &path));
                 context.request_repaint();
             }) {
-                Ok(_) => {
+                Ok(worker) => {
+                    self.workers.track(worker);
                     self.pending = Some(receive);
                     self.status = "Refreshing screen color…".into();
                 }

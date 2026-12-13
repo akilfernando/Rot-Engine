@@ -2613,7 +2613,10 @@ enum MaskSlot {
 /// `alpha`, by source, shared by every view. Like the surface banks, a new
 /// source compiles on a worker so no frame waits for it.
 #[derive(Default)]
-pub(super) struct MaskBanks(BTreeMap<String, MaskSlot>);
+pub(super) struct MaskBanks {
+    slots: BTreeMap<String, MaskSlot>,
+    pub(super) workers: crate::GpuWorkers,
+}
 
 impl MaskBanks {
     /// Start compiling `source`'s shadow pipelines if it is new, and
@@ -2625,7 +2628,7 @@ impl MaskBanks {
         source: &str,
         repaint: &egui::Context,
     ) -> bool {
-        if let Some(slot) = self.0.get_mut(source) {
+        if let Some(slot) = self.slots.get_mut(source) {
             if let MaskSlot::Pending(cell) = slot {
                 if let Some(pipelines) = cell.get() {
                     *slot = MaskSlot::Ready(pipelines.clone());
@@ -2635,11 +2638,11 @@ impl MaskBanks {
             }
             return matches!(slot, MaskSlot::Pending(_));
         }
-        if self.0.len() >= 64 {
-            self.0.clear();
+        if self.slots.len() >= 64 {
+            self.slots.clear();
         }
         let Some(shader) = crate::material_shader::shadow_mask_shader(source) else {
-            self.0.insert(source.to_owned(), MaskSlot::Ready(None));
+            self.slots.insert(source.to_owned(), MaskSlot::Ready(None));
             return false;
         };
         let cell = Arc::new(OnceLock::new());
@@ -2656,30 +2659,34 @@ impl MaskBanks {
                 })
         };
         let slot = match worker {
-            Ok(_) => MaskSlot::Pending(cell),
+            Ok(worker) => {
+                self.workers.track(worker);
+                MaskSlot::Pending(cell)
+            }
             Err(_) => MaskSlot::Ready(
                 crate::material_shader::shadow_mask_shader(source)
                     .and_then(|shader| compile_mask(device, &shared.mask_layout, &shader)),
             ),
         };
         let pending = matches!(slot, MaskSlot::Pending(_));
-        self.0.insert(source.to_owned(), slot);
+        self.slots.insert(source.to_owned(), slot);
         pending
     }
 
     /// The pipelines for `source`, once compiled.
     pub fn get(&self, source: &str) -> Option<&[[wgpu::RenderPipeline; 2]; 2]> {
-        match self.0.get(source)? {
+        match self.slots.get(source)? {
             MaskSlot::Ready(pipelines) => pipelines.as_ref(),
             MaskSlot::Pending(_) => None,
         }
     }
 
-    /// Wait for every worker. Returns whether any was still compiling.
+    /// Promote all outstanding results. Workers may still be cleaning up.
+    /// Returns whether any was still compiling.
     #[cfg(test)]
     pub fn finish_pending(&mut self) -> bool {
         let mut waited = false;
-        for slot in self.0.values_mut() {
+        for slot in self.slots.values_mut() {
             if let MaskSlot::Pending(cell) = slot {
                 while cell.get().is_none() && Arc::strong_count(cell) > 1 {
                     std::thread::sleep(std::time::Duration::from_millis(1));
