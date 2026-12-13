@@ -61,7 +61,7 @@ Repair, UX and [Phase 4](../examples/rot-platformer/README.md) are complete. The
 
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
-| [P5A-UX-PICKER](briefs/P5A-UX-PICKER.md) | Reach every choice in Add Component and Choose Script | UX | open |
+| [P5A-UX-PICKER](briefs/P5A-UX-PICKER.md) | Reach every choice in Add Component and Choose Script | UX | in progress — Sol, 2026-12-13 |
 
 ### First desktop release
 
