@@ -300,6 +300,7 @@ impl Suite {
                     })
                 }),
                 fault: None,
+                show_in_status: true,
                 repeats: 1,
             })
             .collect();
@@ -313,6 +314,7 @@ impl Suite {
             text: format!("{}: {}", Text::PlayChecks.plain(), self.summary()),
             location: None,
             fault: None,
+            show_in_status: true,
             repeats: 1,
         });
         entries

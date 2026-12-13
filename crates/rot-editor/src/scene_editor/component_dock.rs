@@ -2601,6 +2601,10 @@ fn release_modifiers(input: &egui::InputState) -> Option<egui::Modifiers> {
 #[path = "dock_layouts_tests.rs"]
 mod dock_layouts_tests;
 
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[path = "build_result_tests.rs"]
+mod build_result_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

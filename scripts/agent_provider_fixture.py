@@ -43,6 +43,8 @@ CONFIRM_COUNTER_REPLY = "The saved button-counter scene is open."
 LANDING_PROMPT = "Confirm that Landing is open."
 LANDING_REPLY = "Landing is open."
 BUILD_PROMPT = "Request a standalone build of Counter for review."
+BUILD_CHECK_PROMPT = "Check my last build and which scene is open."
+BUILD_CHECK_REPLY = "The build finished and Counter is still open."
 BUILD_REPLY = "Open Review Build Request in Agent to choose a build folder."
 FAULT_SOURCE = "Assets/Marker.lua"
 FAULT_MARKER = "Counter Marker smoke fault"
@@ -810,6 +812,22 @@ def main():
             with panel_client(rot) as client:
                 assert panel_call(client, "scene_inspect")["scene_id"] == "button-counter"
             emit("item.completed", item={"type": "agent_message", "text": RESUME_REPLY})
+            emit("turn.completed")
+            return 0
+        if request == BUILD_CHECK_PROMPT:
+            stage = "checking the last build and current scene through stock MCP"
+            assert context["scene"] == "counter.scene.json"
+            request_id = int((directory / "build-request-id").read_text(encoding="utf-8"))
+            with panel_client(rot) as client:
+                state = panel_call(client, "scene_inspect")
+                assert state["scene_id"] == "button-counter" and not state["dirty"]
+                result = panel_call(client, "rot_tools", {
+                    "action": "call", "name": "creation_build_request_inspect",
+                    "arguments": {"request_id": request_id},
+                })
+                assert result["request_id"] == request_id
+                assert result["state"] == "completed" and result["published"] is True
+            emit("item.completed", item={"type": "agent_message", "text": BUILD_CHECK_REPLY})
             emit("turn.completed")
             return 0
         if request == BUILD_PROMPT:

@@ -288,13 +288,8 @@ impl AiStatus {
 #[cfg(any(unix, windows))]
 pub(super) fn paint_toast(ctx: &egui::Context, text: &str) -> egui::Rect {
     use crate::ui_kit::tokens::SPACE_L;
-    let inset = 40.0;
-    #[cfg(any(target_os = "linux", windows))]
-    let inset = super::component_build::notice_rect(ctx).map_or(inset, |card| {
-        ctx.content_rect().bottom() - card.top() + crate::ui_kit::tokens::SPACE_S
-    });
     egui::Area::new(toast_id())
-        .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-SPACE_L, -inset))
+        .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-SPACE_L, -40.0))
         .interactable(false)
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {

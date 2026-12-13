@@ -516,6 +516,17 @@ fn provider_index(provider: Provider) -> usize {
 }
 
 impl AgentPanel {
+    #[cfg(test)]
+    pub(super) fn composer_fixture(executable: PathBuf) -> Self {
+        let mut executables = std::array::from_fn(|_| None);
+        executables[provider_index(Provider::Codex)] = Some(executable);
+        Self {
+            executables: Some(executables),
+            draft: "Private composer test".into(),
+            ..Self::default()
+        }
+    }
+
     pub(in crate::scene_editor) fn provider_path(&self, provider: Provider) -> Option<&Path> {
         let executables = self.executables.as_ref()?;
         executables
