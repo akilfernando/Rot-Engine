@@ -187,9 +187,11 @@ frame costs.
 - **GPU Scene (ms)** uses GPU timestamps from the start of the shadow pass
   through the end of the color pass, or the color pass by itself. UI, post
   effects, composite and presentation are outside that span. Some frames
-  wait for results, skip timing while another frame's readback is busy,
-  or draw without a scene callback. A device without timestamp queries
-  shows **Unavailable** where a scene callback ran.
+  wait for results, skip timing while three earlier readbacks are still
+  busy, or draw without a scene callback. A frame the Frame Debugger
+  captures is not timed and shows **Frame Debugger Capture**. A device
+  without timestamp queries shows **Unavailable** where a scene callback
+  ran.
 - **Process Resident (MiB)** is the editor process's RSS on Linux or working
   set on Windows. It is sampled at most every 250 ms during actual editor
   frames. Hover to see the sample age.
@@ -203,6 +205,43 @@ The Profiler follows frames the editor is already drawing and adds each
 frame when eframe reports its CPU time on the next frame. It covers both
 Edit and Play and keeps the capture in memory for the open document. Vulkan queuing gives the present cadence, while physical display
 timing depends on the compositor and monitor.
+
+### GPU passes
+
+Open **GPU Passes** to see the selected frame's GPU time for each render
+pass, in the order the frame ran them: **Shadows** (every cascade and the
+local shadow atlas together), **Light Clusters**, **Scene Color** (opaque
+and transparent draws together), **Selection Mask**, **Velocity**,
+**Temporal AA**, **Ambient Occlusion** (with its blur), **Depth of Field**,
+**Motion Blur**, **Auto Exposure** and **Bloom**. A pass the frame did not
+run is not listed. The names match the Frame Debugger's. Each time runs
+from the pass's first GPU timestamp to its last, so the list adds up to
+about the frame's GPU span, not to GPU Scene, which stops at Scene Color.
+
+**Composite and UI** is always **Not Measured**: the final composite and
+the editor or game UI are drawn in the UI's own pass, which has no
+timestamps. Environment and BRDF bakes, render-texture cameras and
+per-draw costs are not timed either. On an adapter without timestamp
+queries the tab says GPU timing is not supported on this adapter.
+
+### Engine systems
+
+Open **Systems** while Play runs to see where the selected frame's Play
+tick spent its CPU time. **Tick** holds each engine system in the order it
+runs: **Input**, **Timeline**, **Animators** (with root motion),
+**Events**, **Scripts** (the `on_update` calls), **Coroutines**, **AI**,
+**Navigation**, **Net Sync**, **Two Bone IK**, **Transforms** (committing
+the tick's poses), **Physics**, **Particles** and **Audio**. Expand
+**Scripts** for each callback's self time and calls; these rows cover
+every Lua callback in the tick, including events and coroutines.
+**Other Tick Work** is tick time outside those systems. The bar under the
+tree lays the systems out by start time; hover a span for its time.
+
+**Render Prepare** is the renderer's CPU preparation, and **Other CPU
+Work** is the rest of the frame's CPU Work. In the editor the Play tick
+runs on its own thread, so it is not part of CPU Work. Systems are timed
+only while the Profiler records; otherwise the tick checks one flag per
+system and runs unchanged.
 
 ### Profile a built game
 
@@ -219,13 +258,27 @@ over the last 300 frames: **CPU Work**, **Renderer Prepare**, **GPU Scene**,
   A frame without a tick shows 0.
 
 Click or drag on the chart to select a frame; **Left**, **Right** and **End**
-work as in the editor. Click **Profiler** again, or close the panel, to stop:
-the history is cleared and the game records nothing, times no Lua and asks
-for no extra frames. The panel is not in a normal build.
+work as in the editor. Under the chart, expand **GPU Passes** and **Systems**
+for the selected frame, as described above. In a built game the ticks run
+inside the frame, so **Other CPU Work** leaves them out. Each callback row
+is under **Scripts** in **Systems**. Click **Profiler** again, or close the
+panel, to stop: the history is cleared and the game records nothing, times
+nothing and asks for no extra frames. The panel is not in a normal build.
 
-The built game's Profiler has no **Scripts** view with per-callback rows,
-and it does not save a capture or send one to the editor. Process Resident
-reads Linux only; on Windows it shows **Unavailable**.
+Click **Save Capture** to write the recorded frames to a JSON file in the
+game's logs folder, beside its log; the panel shows the file's path. A run
+without a logs folder cannot save. Process Resident reads Linux only; on
+Windows it shows **Unavailable**.
+
+### Open a saved capture
+
+In the editor's Profiler, click **Open Capture…** and pick a capture a
+Development Build saved. The capture replaces the editor's frames in the
+pane, read-only, with the built game's tracks, **GPU Passes** and
+**Systems**. Its file, game and graphics adapter are shown above the
+chart. Click **Close Capture** to return to the editor's own frames, which
+keep recording underneath. There is no live link from the editor to a
+running game, and the editor cannot compare two ranges of frames.
 
 ### Find a slow Lua callback
 
