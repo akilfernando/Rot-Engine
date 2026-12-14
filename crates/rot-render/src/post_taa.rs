@@ -323,6 +323,7 @@ impl Taa {
         encoder: &mut wgpu::CommandEncoder,
         input: TaaInput<'_>,
         debugger: Option<&mut crate::frame_debugger::Builder>,
+        timer: &mut crate::profiler::PassTimer<'_>,
     ) {
         if self.targets.as_ref().is_none_or(|t| t.size != input.size) {
             let history = || {
@@ -444,6 +445,7 @@ impl Taa {
                             store: wgpu::StoreOp::Store,
                         },
                     })],
+                    timestamp_writes: timer.render(crate::profiler::GpuPass::TemporalAa),
                     ..Default::default()
                 });
                 pass.set_pipeline(&input.shared.resolve);

@@ -464,6 +464,7 @@ fn timed_step(
             velocity,
         },
         None,
+        &mut crate::profiler::PassTimer::off(),
     );
     mark(&mut encoder, false);
     encoder.resolve_query_set(&queries, 0..2, &resolve, 0);

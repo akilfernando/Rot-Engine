@@ -119,6 +119,7 @@ pub mod net;
 mod save_settings;
 pub mod script_profile;
 mod script_properties;
+pub mod system_profile;
 pub use script_properties::{
     fitted_property, inspect_script_properties, LayoutGroup, LayoutRow, PropertyHint,
     PropertyHints, PropertyLayout, ScriptProperties, ShowIf, MAX_LAYOUT_HEADING_CHARS,
@@ -2674,6 +2675,8 @@ mod source_variation_tests;
 mod spatial_tests;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+mod system_profile_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

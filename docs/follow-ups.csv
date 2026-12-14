@@ -726,3 +726,10 @@ Scripting,flaw,"A Script:call error cannot be caught: the sandbox has no pcall, 
 Scripting,not verified,"Event-listener set_transform order against another script's write to the same object was not compared between the batch and per-slot paths; Script:call writes were",P5B-205,small,open
 Scripting,not verified,Script calls and on_late_update were checked headlessly and in the player's play test only; not seen in an editor window or a built game window,P5B-205,small,open
 Scripting,not verified,"The on_late_update pose refresh was timed on a busy shared machine (about 0.1 ms a tick at 10,000 objects), not in a quiet interval",P5B-205,small,open
+Profiling and debugging,not verified,GPU pass times were probed on the Intel Iris Xe adapter only; the NVIDIA adapter was not run (driver mismatch on this machine),P5B-207,hardware,open
+Profiling and debugging,flaw,"The Frame Debugger lists a Temporal AA event on Reset and Hold frames, which run no TAA pass, so GPU Passes and the debugger differ on those frames",P5B-207,small,open
+Profiling and debugging,not verified,"Open Capture… goes through the native file dialog, which no test drives; tests open the saved file directly",P5B-207,small,open
+Profiling and debugging,not verified,"The GPU cost of the timestamp writes themselves was not measured; only the tick's CPU cost with system spans on and off was",P5B-207,small,open
+Profiling and debugging,left out,"The editor's Systems tab shows the Play tick drawn in the frame; ticks the worker ran between editor frames are not shown, as in Scripts",P5B-207,small,open
+Profiling and debugging,flaw,"While following the newest frame, GPU Passes shows Pending, and after Pause the newest frames show Unresolved at Pause; select an earlier frame to read passes",P5B-207,small,open
+Profiling and debugging,not verified,"The built game's GPU Passes and Systems sections and Save Capture were checked in an egui test only, not in a running Development Build",P5B-207,small,open

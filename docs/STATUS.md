@@ -40,7 +40,7 @@ and order. Lua can load scenes behind a loading screen, keep chosen objects acro
 Play Checks explain stale results, record Play input, replay one room load and verify Development Builds. Development Builds show Stats and Profiler.
 Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses and cook FLAC. Script particles with noise, sub emitters. Draw lines and trails.
 Wire colors, textures, noise and normals in Material Graph with node previews and shared functions, or write WGSL. Game and builds take TAA and object motion blur.
-Preview assets. Profile frames and Lua.
+Preview assets. Profile GPU passes, systems and Lua; open build captures.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces and vertices, pick component icons and orbit in Orthographic. Play from the Scene view.
 Mesh Renderers have LODs, generated for models, and occlusion by cube walls.
 Dock Scene, Game and Camera Preview; maximize or pop out panes and save layouts. Split, mute or fix the size of Game, show camera feeds on materials, follow targets around walls.

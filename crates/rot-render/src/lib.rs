@@ -57,6 +57,8 @@ mod occlusion_probe;
 #[cfg(test)]
 mod particle_probe;
 mod particles;
+#[cfg(test)]
+mod pass_time_probe;
 mod post_extras;
 #[cfg(test)]
 mod post_extras_probe;
@@ -5123,12 +5125,6 @@ impl Target {
         }
     }
 }
-struct Timestamps {
-    queries: wgpu::QuerySet,
-    resolve: wgpu::Buffer,
-    read: wgpu::Buffer,
-    pending: Arc<Mutex<bool>>,
-}
 mod camera_presentation;
 mod camera_texture;
 mod game_capture;
@@ -6793,10 +6789,12 @@ impl SceneCallback {
         } else {
             r.editor_grid_sdr.as_ref()
         };
-        let timing = view
-            .timestamps
-            .as_ref()
-            .filter(|t| !*t.pending.lock().expect("timestamp lock"));
+        // A frame the Frame Debugger captures shares its commands with the
+        // debugger's replays, so it is not timed.
+        let timestamps = view.timestamps.as_ref().filter(|_| debugger.is_none());
+        let slot = timestamps.and_then(|t| t.free().map(|slot| (t, slot)));
+        let mut timer = slot.map_or_else(profiler::PassTimer::off, |(t, slot)| t.timer(slot));
+        let captured = debugger.is_some();
         let mut updated_local_lights = if self.lighting.local_shadow_casters.is_empty() {
             Vec::new()
         } else {
@@ -6826,7 +6824,6 @@ impl SceneCallback {
                 camera_projection: Mat4::from_cols_array(&self.camera_projection),
                 local_casters: &self.lighting.local_shadow_casters,
                 context: &self.context,
-                timestamps: timing.map(|t| &t.queries),
                 shader_time: self.lighting.uniform.ambient[3],
                 wind: self.wind,
                 max_sun_size: self.quality.shadow_resolution,
@@ -6834,6 +6831,7 @@ impl SceneCallback {
             },
             &mut updated_local_lights,
             debugger.as_mut(),
+            &mut timer,
         );
         let local_lights_slice = if updated_local_lights.is_empty() {
             &self.lighting.local_lights
@@ -6847,6 +6845,7 @@ impl SceneCallback {
             self.cluster_camera,
             target.size,
             local_lights_slice,
+            &mut timer,
         );
         if dispatched {
             if let Some(debugger) = &mut debugger {
@@ -6948,11 +6947,9 @@ impl SceneCallback {
                     depth_ops,
                     stencil_ops: None,
                 }),
-                timestamp_writes: timing.map(|t| wgpu::RenderPassTimestampWrites {
-                    query_set: &t.queries,
-                    beginning_of_pass_write_index: opaque_pass.then_some(2),
-                    end_of_pass_write_index: (blended_pass || !split).then_some(3),
-                }),
+                // A split scene is one group: the opaque pass's start to
+                // the blended pass's end.
+                timestamp_writes: timer.render(profiler::GpuPass::Scene),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -7067,7 +7064,7 @@ impl SceneCallback {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: timer.render(profiler::GpuPass::Selection),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -7150,6 +7147,7 @@ impl SceneCallback {
                 },
                 plan,
                 debugger.as_mut(),
+                &mut timer,
             )
         });
         {
@@ -7192,6 +7190,7 @@ impl SceneCallback {
                 },
                 velocity,
                 debugger.as_mut(),
+                &mut timer,
             );
             // Auto exposure still adapting, or TAA still settling.
             if post_out.repaint || taa_plan.is_some_and(|plan| plan.repaint) {
@@ -7219,54 +7218,36 @@ impl SceneCallback {
                 &self.context,
             );
         }
-        if let Some(t) = timing {
-            *t.pending.lock().expect("timestamp lock") = true;
-            let has_shadow = shadow.rendered;
-            let count = if has_shadow { 4 } else { 2 };
-            encoder.resolve_query_set(
-                &t.queries,
-                if has_shadow { 0..4 } else { 2..4 },
-                &t.resolve,
-                0,
-            );
-            encoder.copy_buffer_to_buffer(&t.resolve, 0, &t.read, 0, count * 8);
-            let buffer = t.read.clone();
-            let pending = t.pending.clone();
+        let timing = slot.is_some_and(|(timestamps, slot)| {
             let metrics = view.metrics.clone();
-            let period = queue.get_timestamp_period() as f64;
+            let period = f64::from(queue.get_timestamp_period());
             let record = view.metrics.lock().expect("metrics lock").frames >= 10;
             let profile = self.receipt.0.profiler.clone();
-            encoder.map_buffer_on_submit(&t.read, wgpu::MapMode::Read, .., move |result| {
-                if result.is_ok() {
-                    let bytes = buffer
-                        .slice(..)
-                        .get_mapped_range()
-                        .expect("completed timestamp mapping");
-                    let values: &[u64] = bytemuck::cast_slice(&bytes);
-                    let durations = gpu_durations(values, has_shadow, period);
+            timestamps.resolve(slot, timer, encoder, move |read| {
+                let Some((values, layout)) = read else {
                     if let Some(profile) = profile {
-                        profile.complete(durations.map(|(total, _, _)| total));
+                        profile.complete(None, Default::default());
                     }
-                    if let Some((total, color, depth)) = durations {
-                        let mut m = metrics.lock().expect("metrics lock");
-                        m.last_gpu_scene_us = Some(total);
-                        if record && m.gpu_scene_us.len() < MAX_SAMPLES {
-                            m.gpu_scene_us.push(total);
-                            m.gpu_color_us.push(color);
-                            m.gpu_shadow_us.push(depth);
-                        }
-                    }
-                    drop(bytes);
-                    buffer.unmap();
-                } else {
-                    if let Some(profile) = profile {
-                        profile.complete(None);
-                    }
-                    eprintln!("Rot Engine GPU timestamp readback failed: {result:?}");
+                    return;
+                };
+                let durations = profiler::scene_span(values, layout, period);
+                if let Some(profile) = profile {
+                    profile.complete(
+                        durations.map(|(total, _, _)| total),
+                        profiler::pass_times(values, layout, period),
+                    );
                 }
-                *pending.lock().expect("timestamp lock") = false;
-            });
-        }
+                if let Some((total, color, depth)) = durations {
+                    let mut m = metrics.lock().expect("metrics lock");
+                    m.last_gpu_scene_us = Some(total);
+                    if record && m.gpu_scene_us.len() < MAX_SAMPLES {
+                        m.gpu_scene_us.push(total);
+                        m.gpu_color_us.push(color);
+                        m.gpu_shadow_us.push(depth);
+                    }
+                }
+            })
+        });
         let mut metrics = view.metrics.lock().expect("metrics lock");
         metrics.frames += 1;
         if metrics.frames > 10 && metrics.cpu_prepare_us.len() < MAX_SAMPLES {
@@ -7332,7 +7313,8 @@ impl SceneCallback {
             profile.prepared(
                 self.cpu_us + start.elapsed().as_secs_f64() * 1.0e6,
                 &metrics,
-                timing.is_some(),
+                timing,
+                captured,
             );
         }
         self.receipt
@@ -7399,29 +7381,6 @@ fn composite_draw<'a>(
         },
         (Some((extras, shared)), None) => (&shared.host, Some(&extras.bind)),
         (None, effect) => (effect.map_or(&r.composite, PreparedScreenColor::host), None),
-    }
-}
-
-// Resolve only written queries. A missing shadow pass is None, not measured0;
-// total includes any real inter-pass GPU gap rather than summing subintervals.
-fn gpu_durations(values: &[u64], shadow: bool, period: f64) -> Option<(f64, f64, Option<f64>)> {
-    if !period.is_finite() || period <= 0. {
-        return None;
-    }
-    let us = |ticks: u64| ticks as f64 * period / 1000.;
-    if shadow {
-        let v = values.get(..4)?;
-        if v.windows(2).any(|p| p[1] < p[0]) {
-            return None;
-        }
-        Some((us(v[3] - v[0]), us(v[3] - v[2]), Some(us(v[1] - v[0]))))
-    } else {
-        let v = values.get(..2)?;
-        if v[1] < v[0] {
-            return None;
-        }
-        let color = us(v[1] - v[0]);
-        Some((color, color, None))
     }
 }
 
@@ -7784,31 +7743,6 @@ mod tests {
         assert_eq!(sources[1].object.as_ref(), "culled-opaque");
     }
     use super::*;
-    #[test]
-    fn gpu_intervals_preserve_missing_shadow_and_complete_scene_gap() {
-        assert_eq!(
-            gpu_durations(&[10, 30, 40, 70], true, 1000.),
-            Some((60., 30., Some(20.)))
-        );
-        assert_eq!(
-            gpu_durations(&[40, 70], false, 1000.),
-            Some((30., 30., None))
-        );
-        for values in [
-            &[10, 9, 40, 70][..],
-            &[10, 30, 29, 70],
-            &[10, 30, 40, 39],
-            &[10, 30, 40],
-        ] {
-            assert_eq!(gpu_durations(values, true, 1000.), None);
-        }
-        assert_eq!(gpu_durations(&[40, 39], false, 1000.), None);
-        assert_eq!(gpu_durations(&[], false, 1000.), None);
-        for period in [0., -1., f64::NAN, f64::INFINITY] {
-            assert_eq!(gpu_durations(&[10, 20], false, period), None);
-        }
-    }
-
     /// The surface shader declares every texture its pipeline layout holds
     /// for the fragment stage. The scene depth binding is the sixteenth:
     /// exactly wgpu's default limit, the one the editor requests.

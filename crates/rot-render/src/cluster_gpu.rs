@@ -284,6 +284,7 @@ impl ClusterGpu {
         camera: ClusterCamera,
         target_size: [u32; 2],
         local_lights: &[LocalLightGpu],
+        timer: &mut crate::profiler::PassTimer<'_>,
     ) -> bool {
         let count = local_lights.len().min(MAX_GPU_LOCAL_LIGHTS);
         let lights_slice = &local_lights[..count];
@@ -315,7 +316,7 @@ impl ClusterGpu {
 
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("clustered light cull pass"),
-            timestamp_writes: None,
+            timestamp_writes: timer.compute(crate::profiler::GpuPass::Cluster),
         });
         pass.set_pipeline(&self.compute_pipeline);
         pass.set_bind_group(0, &self.compute_bind, &[]);

@@ -318,6 +318,7 @@ impl Motion {
         encoder: &mut wgpu::CommandEncoder,
         input: Option<MotionInput<'_>>,
         debugger: Option<&mut crate::frame_debugger::Builder>,
+        timer: &mut crate::profiler::PassTimer<'_>,
     ) -> bool {
         let Some(input) = input else {
             self.history = History::default();
@@ -433,6 +434,7 @@ impl Motion {
                         store: wgpu::StoreOp::Store,
                     },
                 })],
+                timestamp_writes: timer.render(crate::profiler::GpuPass::MotionBlur),
                 ..Default::default()
             });
             pass.set_pipeline(if multisampled {

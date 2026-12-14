@@ -297,7 +297,12 @@ impl View {
         let displayed = frame.play.as_ref();
         let extra = frame.extra.as_ref();
         let mut action = None;
-        let sample = extra.or_else(|| displayed.and_then(|view| view.capture.as_ref()));
+        // A tick that ran no Lua still carries its systems; it has no rows here.
+        let sample = extra.or_else(|| {
+            displayed
+                .and_then(|view| view.capture.as_ref())
+                .filter(|capture| capture.profile.report.totals.calls != 0)
+        });
         let status = if frame.script_evicted {
             Text::ProfileDetailEvicted.plain().to_owned()
         } else if let Some(sample) = extra {
