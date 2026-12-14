@@ -927,6 +927,15 @@ fn switching_layouts_leaves_a_pane_hidden_in_the_other_layout_hidden() {
         settle_windows(&mut rig, &mut editor, &windows);
         assert!(editor.popped.contains(Pane::Timeline), "{action:?}");
         assert!(!tile_visible(&editor, Pane::Timeline), "{action:?}");
+        if action == Action::LayoutSideBySide {
+            // Saved as this layout has it: hidden, not docked.
+            let file = read_layout(&rig);
+            let saved = repair_tree(&file["layouts"]["side_by_side"]).unwrap();
+            assert!(!saved.is_visible(tile_of(&saved, Pane::Timeline).unwrap()));
+            editor.save_named_layout("Side").unwrap();
+            let named = &editor.dock_layouts.saved[0].tree;
+            assert!(!named.is_visible(tile_of(named, Pane::Timeline).unwrap()));
+        }
     }
     let other = editor.other_dock.as_ref().unwrap();
     assert!(

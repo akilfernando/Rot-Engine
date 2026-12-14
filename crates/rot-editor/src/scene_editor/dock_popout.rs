@@ -111,11 +111,11 @@ impl PoppedPanes {
         }
     }
 
-    /// Show each popped-out pane's tile in a copy of the dock, as if
-    /// docked: how a layout is saved.
+    /// Show the tiles `hide_in` hid in a copy of the dock now drawn, as if
+    /// the panes were docked: how a layout is saved.
     pub(super) fn show_in(&self, tree: &mut Tree<Pane>) {
-        for popped in &self.panes {
-            if let Some(tile) = tile_of(tree, popped.pane) {
+        for pane in &self.hid {
+            if let Some(tile) = tile_of(tree, *pane) {
                 tree.set_visible(tile, true);
             }
         }
