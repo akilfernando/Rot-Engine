@@ -510,7 +510,7 @@ Profiling and debugging,Draw debug lines and shapes from script,Debug.DrawLine,D
 Profiling and debugging,Set breakpoints in script code,Debugger breakpoints,Blueprint breakpoints,common,done,Script Debugger; guide scripting.md
 Profiling and debugging,Step through code and inspect variables,Step and Locals,Step and Watch,common,partial,Step over and continue only; no step into or out or watches
 Profiling and debugging,Record frame times over a session,Profiler,Unreal Insights,common,done,guide play-and-build.md
-Profiling and debugging,See which engine systems take each frame's time,Profiler Hierarchy view,Insights Timing view,common,done,Systems tab: each tick's engine systems as a tree and a timeline bar, editor and builds (P5B-207)
+Profiling and debugging,See which engine systems take each frame's time,Profiler Hierarchy view,Insights Timing view,common,done,"Systems tab: each tick's engine systems as a tree and a timeline bar, editor and builds (P5B-207)"
 Profiling and debugging,Find the slowest script function,Profiler Hierarchy,Blueprint profiling in Insights,common,done,Lua self time per callback
 Profiling and debugging,Measure GPU time,GPU Usage module,ProfileGPU,common,done,GPU Passes lists each render pass's time; composite and UI are not measured (P5B-207)
 Profiling and debugging,Check memory use,Memory Profiler,Memory Insights,common,partial,Process RSS and tracked GPU assets; no snapshot or per-object breakdown
