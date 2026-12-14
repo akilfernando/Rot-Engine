@@ -697,3 +697,11 @@ Editor shell,left out,"On Wayland a popped-out window's position is not saved or
 Editor shell,flaw,A popped-out window's new size is saved after it holds still for half a second; quitting sooner keeps the size saved before,P5B-200,small,open
 Editor shell,not verified,"Script Panels, Profiler, Frame Debugger, Audio Mixer and Undo History popped out: tests drew Inspector, Hierarchy, Console, Assets and Timeline windows",P5B-200,small,open
 Editor shell,flaw,An editor built before P5B-200 that rewrites layout.json drops the popped list; those panes open docked next time,P5B-200,small,open
+Shaders,flaw,"Node Preview steps a World-driven Height as on its square (+U is World +X, +V is World -Y); on a mesh with other tangents the shader steps along them, so the two can differ",P5B-204,small,open
+Shaders,flaw,"Normal From Height emits the position-dependent part of its Height chain twice more, so such a graph reaches the 8 KiB WGSL limit sooner; that refusal does not name the node",P5B-204,small,open
+Shaders,flaw,"Normal From Height steps a UV-driven Height per unit of UV and a World-driven one per metre, so one Strength tilts differently on a mesh whose UV does not span 1 m",P5B-204,small,open
+Shaders,flaw,"surface_point, normalize, gradient_noise, cell_noise and tangent_to_world are now reserved Float parameter names; a saved graph that used one is refused until renamed",P5B-204,small,open
+Shaders,not verified,Dark spots where Normal From Height tilts steeply (Strength 0.15 on Scale 7 noise in Belt Crossing) were not traced in the lighting or shadow code,P5B-204,small,open
+Shaders,not verified,"No human walkthrough of the Normals group, the puddle or the cobbles; only injected ui_drive input on the Intel adapter and in-process tests",P5B-204,user,open
+Shaders,not verified,"GPU checks for the noise, Normal From Height and the Normal output ran on the Intel adapter only; the NVIDIA driver here reports a library version mismatch",P5B-204,small,open
+Shaders,not verified,The puddle's drifting ripples were not watched moving; the screenshots are stills with Animate Materials off,P5B-204,small,open
