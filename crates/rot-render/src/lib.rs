@@ -4544,7 +4544,11 @@ impl HdrSampleCounts {
     fn for_anti_aliasing(self, anti_aliasing: Option<rot_scene::AntiAliasing>) -> u32 {
         match anti_aliasing {
             Some(rot_scene::AntiAliasing::Msaa2x) => self.choose(2),
-            Some(rot_scene::AntiAliasing::Fxaa | rot_scene::AntiAliasing::Off) => 1,
+            Some(
+                rot_scene::AntiAliasing::Fxaa
+                | rot_scene::AntiAliasing::Taa
+                | rot_scene::AntiAliasing::Off,
+            ) => 1,
             _ => self.max(),
         }
     }
@@ -6107,8 +6111,12 @@ impl SceneCallback {
             } else {
                 0.0
             };
+        // TAA draws FXAA in its place until its resolve runs.
         let fxaa_enabled = applied_hdr
-            && post.anti_aliasing == rot_scene::AntiAliasing::Fxaa
+            && matches!(
+                post.anti_aliasing,
+                rot_scene::AntiAliasing::Fxaa | rot_scene::AntiAliasing::Taa
+            )
             && effective_mode == ShadingMode::Lit;
         let debug_bypass = match effective_mode {
             ShadingMode::Lit => 0.0,
@@ -9234,6 +9242,10 @@ mod tests {
         );
         assert_eq!(
             counts_1_4.for_anti_aliasing(Some(rot_scene::AntiAliasing::Off)),
+            1
+        );
+        assert_eq!(
+            counts_1_4.for_anti_aliasing(Some(rot_scene::AntiAliasing::Taa)),
             1
         );
         assert_eq!(counts_1_4.for_anti_aliasing(None), 4);

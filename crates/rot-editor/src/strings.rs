@@ -2649,6 +2649,7 @@ editor_text! {
     ScenePostAaMsaa4x => "MSAA 4×",
     ScenePostAaMsaa2x => "MSAA 2×",
     ScenePostAaFxaa => "FXAA",
+    ScenePostAaTaa => "TAA",
     ScenePostAaOff => "Off",
     ScenePostTonemapper => "Tonemapper",
     ScenePostTmPbrNeutral => "PBR Neutral",

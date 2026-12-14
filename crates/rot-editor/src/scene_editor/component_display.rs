@@ -595,6 +595,7 @@ fn edit_post_process(ui: &mut egui::Ui, draft: &mut PostProcessDraft) {
         AntiAliasing::Msaa4x => Text::ScenePostAaMsaa4x,
         AntiAliasing::Msaa2x => Text::ScenePostAaMsaa2x,
         AntiAliasing::Fxaa => Text::ScenePostAaFxaa,
+        AntiAliasing::Taa => Text::ScenePostAaTaa,
         AntiAliasing::Off => Text::ScenePostAaOff,
     };
     ui_kit::property_row_with_label(ui, Text::ScenePostAntiAliasing.plain(), |ui, label| {
@@ -605,6 +606,7 @@ fn edit_post_process(ui: &mut egui::Ui, draft: &mut PostProcessDraft) {
                     AntiAliasing::Msaa4x,
                     AntiAliasing::Msaa2x,
                     AntiAliasing::Fxaa,
+                    AntiAliasing::Taa,
                     AntiAliasing::Off,
                 ] {
                     if ui
@@ -2601,6 +2603,33 @@ mod tests {
         let stale = editor.ai_command("scene", "scene_display_set", &request);
         assert_eq!(stale["error"]["code"], "stale_revision");
         assert_eq!(editor.session.scene(), &expected);
+
+        // TAA by its file name, as an AI client sends it.
+        let inspected = editor.ai_command("scene", "material_inspect", &json!({}));
+        let observed = &inspected["result"];
+        let mut replacement = observed["post_process"].clone();
+        replacement["anti_aliasing"] = json!("taa");
+        let taa = editor.ai_command(
+            "scene",
+            "scene_display_set",
+            &json!({
+                "expected_session_token": observed["session_token"],
+                "expected_revision": observed["revision"],
+                "post_process": replacement,
+            }),
+        );
+        assert_eq!(taa["ok"], true, "{taa}");
+        assert_eq!(
+            editor
+                .session
+                .scene()
+                .post_process
+                .as_ref()
+                .unwrap()
+                .anti_aliasing,
+            AntiAliasing::Taa
+        );
+        assert_eq!(taa["result"]["post_process"]["anti_aliasing"], "taa");
     }
 
     #[test]
