@@ -1,7 +1,8 @@
 //! Capture the native root frames the editor already draws.
 //!
 //! The frame ring and its chart are `rot_render::profiler::Recorder`. The
-//! editor keeps its Lua callback detail beside it, one entry per frame.
+//! editor keeps its Lua callback detail beside it, one entry per frame. A
+//! capture a Development Build saved opens read-only in place of the ring.
 
 mod scripts;
 pub(super) use scripts::Action as ScriptAction;
@@ -11,10 +12,13 @@ use crate::strings::Text;
 use eframe::egui;
 #[cfg(test)]
 use rot_render::profiler::{asset_breakdown, AssetBytes, Frame, Gpu, Sample, CAPACITY};
-use rot_render::profiler::{Pending, Receipt, Recorder, EDITOR_TRACKS};
+use rot_render::profiler::{
+    gpu_passes_ui, systems_ui, CpuFrame, Pending, Receipt, Recorder, BUILD_TRACKS, EDITOR_TRACKS,
+};
 use rot_scene::component_scene::ComponentScene;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
+use std::path::Path;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc,
@@ -27,11 +31,32 @@ use wgpu_hal::vulkan::rot_present;
 const SCRIPT_HISTORY_BYTES: usize = 16 * 1024 * 1024;
 static SCRIPT_EPOCH: AtomicU64 = AtomicU64::new(1);
 
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+enum Tab {
+    #[default]
+    Overview,
+    GpuPasses,
+    Systems,
+    Scripts,
+}
+
+/// A saved capture, shown read-only.
+struct Opened {
+    /// The file, game and adapter it came from.
+    title: String,
+    recorder: Recorder,
+}
+
 #[derive(Default)]
 pub(super) struct Profiler {
     recorder: Recorder,
     script_epoch: u64,
-    scripts_open: bool,
+    tab: Tab,
+    opened: Option<Opened>,
+    /// Why the last capture did not open.
+    open_error: Option<String>,
+    /// The last Play profile's systems, reused while that tick is shown.
+    last_cpu: Option<(Arc<PlayProfile>, Arc<CpuFrame>)>,
     scripts: scripts::View,
     script_bytes: usize,
     /// Lua detail for each recorded frame, in the same order as the recorder's.
@@ -86,13 +111,81 @@ impl Profiler {
             } else {
                 "latest"
             };
-            json!({
+            let mut value = json!({
                 "id":frame.id.to_string(), "selection":selection, "tracks":tracks,
                 "gpu_scene_state":recorder.gpu_state_label(frame),
                 "resident_sample_age_ms":frame.resident.map(|(_, age)| age.as_millis())
-            })
+            });
+            // GPU passes, and the Play tick's systems and Lua callbacks.
+            value
+                .as_object_mut()
+                .expect("frame object")
+                .extend(rot_app::profile_capture::inspect_detail(frame));
+            value
         });
-        json!({"recording":recorder.recording(), "frame_count":recorder.frames.len(), "frame":frame})
+        let mut value = json!({"recording":recorder.recording(), "frame_count":recorder.frames.len(), "frame":frame});
+        if let Some(opened) = &self.opened {
+            value["open_capture"] =
+                json!({"title":opened.title, "frame_count":opened.recorder.frames.len()});
+        }
+        value
+    }
+
+    /// Show a capture a Development Build saved, read-only, in place of the
+    /// editor's frames.
+    pub(super) fn open_capture(&mut self, path: &Path) {
+        let capture = rot_app::profile_capture::open(path).and_then(|capture| {
+            if capture.frames.is_empty() {
+                Err("It has no frames".into())
+            } else {
+                Ok(capture)
+            }
+        });
+        let capture = match capture {
+            Ok(capture) => capture,
+            Err(error) => {
+                self.open_error = Some(format!("Couldn't open the capture. {error}."));
+                return;
+            }
+        };
+        let mut title = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        for part in [
+            Some(&capture.game).filter(|game| !game.is_empty()),
+            capture.adapter.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            title.push_str(" · ");
+            title.push_str(part);
+        }
+        let mut recorder = Recorder::default();
+        let skip = capture
+            .frames
+            .len()
+            .saturating_sub(rot_render::profiler::CAPACITY);
+        recorder.frames = capture.frames.into_iter().skip(skip).collect();
+        self.opened = Some(Opened { title, recorder });
+        self.open_error = None;
+        if self.tab == Tab::Scripts {
+            self.tab = Tab::Overview;
+        }
+    }
+
+    /// The Play tick's systems and callbacks go with the frame being drawn.
+    fn note_play_profile(&mut self, profile: &Arc<PlayProfile>) {
+        let cpu = match &self.last_cpu {
+            Some((seen, cpu)) if Arc::ptr_eq(seen, profile) => Some(cpu.clone()),
+            _ => rot_app::profile_capture::cpu_frame([(Some(profile.tick), &profile.report)])
+                .map(Arc::new),
+        };
+        if let Some(cpu) = cpu {
+            self.last_cpu = Some((profile.clone(), cpu.clone()));
+            self.recorder.set_cpu(cpu);
+        }
     }
 
     fn set_recording(&mut self, recording: bool) {
@@ -236,6 +329,9 @@ impl Profiler {
                 .unwrap_or_else(|| Arc::new(scripts::Capture::new(profile.clone(), find)))
         });
         pending.play = Some(scripts::Displayed::new(frame, capture));
+        if let Some(profile) = captured {
+            self.note_play_profile(profile);
+        }
     }
 
     pub(super) fn capture_script_exception(
@@ -268,22 +364,46 @@ impl Profiler {
         if let Some(action) = self.click.take() {
             return Some(action);
         }
+        let (mut open, mut close) = (false, false);
         let frame_label = ui
             .horizontal(|ui| {
-                let recording = self.recorder.recording();
-                let (button, tip) = if recording {
-                    ("Pause", "Freeze the capture")
+                if self.opened.is_some() {
+                    close = ui
+                        .button(Text::ProfileCloseCapture.plain())
+                        .on_hover_text("Return to the editor's frames")
+                        .clicked();
                 } else {
-                    ("Record", "Record new editor frames")
-                };
-                if ui.button(button).on_hover_text(tip).clicked() {
-                    self.set_recording(!recording);
+                    let recording = self.recorder.recording();
+                    let (button, tip) = if recording {
+                        ("Pause", "Freeze the capture")
+                    } else {
+                        ("Record", "Record new editor frames")
+                    };
+                    if ui.button(button).on_hover_text(tip).clicked() {
+                        self.set_recording(!recording);
+                    }
+                    open = ui
+                        .button(Text::ProfileOpenCapture.plain())
+                        .on_hover_text("Open a capture a Development Build saved")
+                        .clicked();
                 }
-                ui.selectable_value(&mut self.scripts_open, false, Text::ProfileOverview.plain());
-                ui.selectable_value(&mut self.scripts_open, true, Text::ProfileScripts.plain());
-                let frames = &self.recorder.frames;
-                if self.scripts_open && !frames.is_empty() {
-                    let mut index = self.recorder.selection();
+                ui.selectable_value(&mut self.tab, Tab::Overview, Text::ProfileOverview.plain());
+                ui.selectable_value(
+                    &mut self.tab,
+                    Tab::GpuPasses,
+                    Text::ProfileGpuPasses.plain(),
+                );
+                ui.selectable_value(&mut self.tab, Tab::Systems, Text::ProfileSystems.plain());
+                if self.opened.is_none() {
+                    ui.selectable_value(&mut self.tab, Tab::Scripts, Text::ProfileScripts.plain());
+                }
+                let recorder = match &mut self.opened {
+                    Some(opened) => &mut opened.recorder,
+                    None => &mut self.recorder,
+                };
+                let mut index = recorder.selection();
+                let frames = &recorder.frames;
+                if self.tab != Tab::Overview && !frames.is_empty() {
                     let slider = egui::Slider::new(&mut index, 0..=frames.len().saturating_sub(1))
                         .show_value(false);
                     let response = ui
@@ -297,10 +417,10 @@ impl Profiler {
                         )
                     });
                     if response.changed() {
-                        self.recorder.selected = Some(frames[index].id);
+                        recorder.selected = Some(frames[index].id);
                     }
                     if ui.button(Text::ProfileFollowLatest.plain()).clicked() {
-                        self.recorder.selected = None;
+                        recorder.selected = None;
                     }
                 }
                 ui.allocate_space(egui::vec2(
@@ -310,29 +430,78 @@ impl Profiler {
                 .1
             })
             .inner;
-        if self.recorder.frames.is_empty() {
-            ui.label(if self.recorder.recording() {
+        if open {
+            let picked = crate::platform::dialogs::pick_file(
+                Text::ProfileOpenCapture.plain(),
+                "Profiler Capture",
+                &["json"],
+            );
+            if let Some(path) = picked {
+                self.open_capture(&path);
+            }
+        }
+        if close {
+            self.opened = None;
+        }
+        if let Some(error) = &self.open_error {
+            ui.label(error.as_str());
+        }
+        if let Some(opened) = &self.opened {
+            ui.weak(opened.title.as_str())
+                .on_hover_text("A saved capture; read-only");
+        }
+        let (recorder, tracks): (_, &[_]) = match &mut self.opened {
+            Some(opened) => (&mut opened.recorder, &BUILD_TRACKS),
+            None => (&mut self.recorder, &EDITOR_TRACKS),
+        };
+        if recorder.frames.is_empty() {
+            ui.label(if recorder.recording() {
                 "Waiting for frames"
             } else {
                 "No Frames Recorded"
             });
             return None;
         }
-        let action = if self.scripts_open {
-            let index = self.recorder.selection();
-            let frame = &self.script_frames[index];
-            debug_assert_eq!(frame.id, self.recorder.frames[index].id);
-            self.scripts.show(ui, frame, scene)
-        } else {
-            egui::ScrollArea::vertical().show(ui, |ui| self.recorder.chart(ui, &EDITOR_TRACKS));
-            None
+        // A built game's tick runs inside its CPU Work; the editor's runs on
+        // the Play worker.
+        let built = self.opened.is_some();
+        let recorder = match &mut self.opened {
+            Some(opened) => &mut opened.recorder,
+            None => &mut self.recorder,
+        };
+        let action = match self.tab {
+            Tab::Scripts => {
+                let index = recorder.selection();
+                let frame = &self.script_frames[index];
+                debug_assert_eq!(frame.id, recorder.frames[index].id);
+                self.scripts.show(ui, frame, scene)
+            }
+            Tab::Overview => {
+                egui::ScrollArea::vertical().show(ui, |ui| recorder.chart(ui, tracks));
+                None
+            }
+            Tab::GpuPasses => {
+                let frame = &recorder.frames[recorder.selection()];
+                let state = recorder.gpu_state_label(frame);
+                egui::ScrollArea::vertical().show(ui, |ui| gpu_passes_ui(ui, frame, state));
+                None
+            }
+            Tab::Systems => {
+                let frame = &recorder.frames[recorder.selection()];
+                egui::ScrollArea::vertical().show(ui, |ui| systems_ui(ui, frame, built));
+                None
+            }
         };
         self.scripts.source_window(ui.ctx());
+        let recorder = match &self.opened {
+            Some(opened) => &opened.recorder,
+            None => &self.recorder,
+        };
         ui.put(
             frame_label,
             egui::Label::new(format!(
                 "Frame {}",
-                self.recorder.frames[self.recorder.selection()].id
+                recorder.frames[recorder.selection()].id
             )),
         );
         action
@@ -431,6 +600,8 @@ mod tests {
         assert_eq!(selected["frame"]["gpu_scene_state"], "Pending");
         assert_eq!(selected["frame"]["tracks"][3]["value"], Value::Null);
         assert_eq!(selected["frame"]["resident_sample_age_ms"], 32);
+        assert_eq!(selected["frame"]["gpu_passes"], json!([]));
+        assert!(selected["frame"].get("ticks").is_none());
         assert_eq!(profiler.inspect_frame(), selected);
         assert_eq!(profiler.recorder.selected, Some(20));
         assert!(profiler.recorder.recording());
@@ -440,6 +611,229 @@ mod tests {
         assert_eq!(paused["recording"], false);
         assert_eq!(paused["frame"]["id"], "20");
         assert_eq!(paused["frame"]["gpu_scene_state"], "Unresolved at Pause");
+    }
+
+    /// A Play profile of tick 8 with an Input and a Physics span and one
+    /// script's on_update.
+    fn play_profile(epoch: u64) -> Arc<PlayProfile> {
+        use rot_behavior::{script_profile, system_profile};
+        let span = |system, start, duration| system_profile::Span {
+            system,
+            start: Duration::from_micros(start),
+            duration: Duration::from_micros(duration),
+        };
+        Arc::new(PlayProfile {
+            epoch,
+            key: Default::default(),
+            visit: None,
+            scene_id: Some("scene".into()),
+            tick: 8,
+            previous_tick: 7,
+            revision: 8,
+            operation: crate::behavior_worker::ProfileOperation::Step,
+            aborted: false,
+            report: script_profile::Report {
+                totals: script_profile::Totals {
+                    time: Duration::from_micros(300),
+                    calls: 1,
+                    failed: 0,
+                },
+                rows: vec![script_profile::Row {
+                    source_id: "Assets/door.lua".into(),
+                    origin: None,
+                    source_hash: None,
+                    line: None,
+                    callback: script_profile::Callback::Update,
+                    event: None,
+                    totals: script_profile::Totals {
+                        time: Duration::from_micros(300),
+                        calls: 1,
+                        failed: 0,
+                    },
+                    owners: Vec::new(),
+                    other_owners: Default::default(),
+                }],
+                ticks: vec![system_profile::Tick {
+                    total: Duration::from_micros(1500),
+                    spans: vec![
+                        span(system_profile::System::Input, 0, 50),
+                        span(system_profile::System::Scripts, 100, 400),
+                        span(system_profile::System::Physics, 600, 700),
+                    ],
+                }],
+                ..Default::default()
+            },
+        })
+    }
+
+    /// The drawn text of one pass of the Profiler pane, 900 by 360.
+    fn pane_texts(ctx: &egui::Context, profiler: &mut Profiler) -> Vec<String> {
+        let mut texts = Vec::new();
+        for _ in 0..3 {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 360.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| profiler.ui(ui),
+            );
+            output.textures_delta.clear();
+            texts = output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect();
+        }
+        texts
+    }
+
+    #[test]
+    fn systems_tab_shows_the_play_ticks_systems_and_callbacks() {
+        let mut profiler = Profiler::default();
+        profiler.set_recording(true);
+        profiler.begin_frame(5, Some(0.004));
+        let profile = play_profile(profiler.script_epoch());
+        profiler.note_play_profile(&profile);
+        profiler.begin_frame(6, Some(0.004));
+        // The next frame shows the same tick and shares its detail.
+        profiler.note_play_profile(&profile);
+        profiler.begin_frame(7, Some(0.004));
+        profiler.set_recording(false);
+        let [first, second] = [&profiler.frames[0], &profiler.frames[1]];
+        let cpu = first.cpu.as_ref().expect("the tick's systems");
+        assert!(Arc::ptr_eq(cpu, second.cpu.as_ref().unwrap()));
+        assert_eq!(cpu.ticks[0].number, Some(8));
+        assert_eq!(cpu.scripts[0].script, "Assets/door.lua");
+
+        profiler.selected = Some(5);
+        let inspected = profiler.inspect_frame();
+        let ticks = &inspected["frame"]["ticks"];
+        assert_eq!(ticks[0]["tick"], "8");
+        assert_eq!(ticks[0]["systems"][2]["system"], "Physics");
+        assert_eq!(ticks[0]["systems"][2]["us"], 700.0);
+        assert_eq!(inspected["frame"]["scripts"][0]["callback"], "on_update");
+
+        profiler.tab = Tab::Systems;
+        let ctx = egui::Context::default();
+        let texts = pane_texts(&ctx, &mut profiler);
+        for text in [
+            "Systems",
+            "Tick 8  1.500 ms",
+            "Input",
+            "Scripts  0.400 ms",
+            "Physics",
+            "Other Tick Work",
+            "Render Prepare",
+            "Other CPU Work",
+        ] {
+            assert!(texts.iter().any(|t| t == text), "{text}: {texts:?}");
+        }
+        // The bar names the wide spans.
+        assert_eq!(texts.iter().filter(|t| *t == "Physics").count(), 2);
+    }
+
+    #[test]
+    fn editor_opens_a_capture_a_development_build_saved_read_only() {
+        use rot_render::profiler::{GpuPass, PassTimes};
+        let mut passes = PassTimes::default();
+        passes.push(GpuPass::Shadows, 300.0);
+        passes.push(GpuPass::Scene, 900.0);
+        passes.span_us = Some(1250.0);
+        let frame = |id: u64| Frame {
+            id,
+            cpu_ms: Some(3.0),
+            present_ms: Some(16.6),
+            lua_ms: Some(0.3),
+            render: Sample {
+                prepare_us: Some(800.0),
+                gpu: Gpu::MeasuredUs(1200.0),
+                passes,
+                ..Default::default()
+            },
+            resident: None,
+            cpu: rot_app::profile_capture::cpu_frame([(Some(id), &play_profile(1).report)])
+                .map(Arc::new),
+        };
+        let folder = tempfile::tempdir().unwrap();
+        // The same writer a Development Build's Save Capture uses.
+        let path = rot_app::profile_capture::save(
+            folder.path(),
+            &rot_app::profile_capture::Capture {
+                game: "Sample Game".into(),
+                adapter: Some("Test Adapter".into()),
+                frames: (40..44).map(frame).collect(),
+            },
+        )
+        .unwrap();
+
+        let mut profiler = Profiler::default();
+        profiler.set_recording(true);
+        profiler.tab = Tab::Scripts;
+        profiler.open_capture(&path);
+        assert!(profiler.open_error.is_none());
+        assert_eq!(profiler.tab, Tab::Overview);
+        let ctx = egui::Context::default();
+        let texts = pane_texts(&ctx, &mut profiler);
+        let has = |texts: &[String], text: &str| texts.iter().any(|t| t == text);
+        let title = format!(
+            "{} · Sample Game · Test Adapter",
+            path.file_name().unwrap().to_string_lossy()
+        );
+        for text in [
+            "Close Capture",
+            "Frame 43",
+            "Lua (ms)  0.30",
+            "GPU Passes",
+            title.as_str(),
+        ] {
+            assert!(has(&texts, text), "{text}: {texts:?}");
+        }
+        // Read-only: no recording controls and no Scripts tab over it.
+        for text in ["Pause", "Record", "Open Capture…", "Scripts"] {
+            assert!(!has(&texts, text), "{text}: {texts:?}");
+        }
+        // The editor keeps recording its own frames beneath.
+        assert!(profiler.recorder.recording());
+        let inspected = profiler.inspect_frame();
+        assert_eq!(inspected["open_capture"]["frame_count"], 4);
+
+        profiler.tab = Tab::Systems;
+        let texts = pane_texts(&ctx, &mut profiler);
+        for text in ["Tick 43  1.500 ms", "Physics", "Render Prepare"] {
+            assert!(has(&texts, text), "{text}: {texts:?}");
+        }
+        profiler.tab = Tab::GpuPasses;
+        let texts = pane_texts(&ctx, &mut profiler);
+        for text in [
+            "Shadows",
+            "0.300 ms",
+            "Scene Color",
+            "0.900 ms",
+            "Composite and UI",
+        ] {
+            assert!(has(&texts, text), "{text}: {texts:?}");
+        }
+
+        profiler.opened = None;
+        let texts = pane_texts(&ctx, &mut profiler);
+        assert!(
+            has(&texts, "Open Capture…") && has(&texts, "Pause"),
+            "{texts:?}"
+        );
+
+        std::fs::write(folder.path().join("broken.json"), "{}").unwrap();
+        profiler.open_capture(&folder.path().join("broken.json"));
+        assert!(profiler.opened.is_none());
+        assert_eq!(
+            profiler.open_error.as_deref(),
+            Some("Couldn't open the capture. not a Rot Profiler capture.")
+        );
     }
 
     #[test]
