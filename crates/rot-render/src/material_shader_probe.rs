@@ -62,6 +62,8 @@ fn draws_with(
 struct Extra {
     /// A Roughness map, sampled nearest.
     roughness: Option<Arc<rot_assets::Texture>>,
+    /// A Normal map, sampled nearest; the only extra a PBR pair carries.
+    normal: Option<Arc<rot_assets::Texture>>,
     parameters: BTreeMap<String, [f32; 4]>,
     /// The shader's own textures, sampled nearest; a Data texture is linear.
     shader_textures: Vec<Option<Arc<rot_assets::Texture>>>,
@@ -133,6 +135,10 @@ fn draws_extra(
                 material.roughness_texture = Some("rough".into());
                 material.filter = rot_scene::TextureFilter::Nearest;
             }
+            if extra.normal.is_some() {
+                material.normal_texture = Some("normal".into());
+                material.filter = rot_scene::TextureFilter::Nearest;
+            }
             material.shader_parameters = extra.parameters.clone();
             material.alpha_mode = extra.alpha_mode;
             material.shader_textures = extra
@@ -162,6 +168,12 @@ fn draws_extra(
         .roughness
         .iter()
         .map(|map| ("rough".into(), Arc::clone(map)))
+        .chain(
+            extra
+                .normal
+                .iter()
+                .map(|map| ("normal".into(), Arc::clone(map))),
+        )
         .chain(
             extra
                 .shader_textures
@@ -292,6 +304,7 @@ fn graph_sample_cases(
         metallic: None,
         opacity: None,
         vertex_offset: None,
+        normal: None,
     };
     // Green is light on the left and dark on the right, red the other way,
     // so reading the wrong channel fails.
@@ -376,6 +389,7 @@ fn graph_output_cases() -> [(
         metallic,
         opacity,
         vertex_offset: None,
+        normal: None,
     };
     let mut glow = band();
     glow.extend([
@@ -465,6 +479,7 @@ fn graph_maths_cases() -> Vec<MathsCase> {
         metallic: None,
         opacity: None,
         vertex_offset: None,
+        normal: None,
     };
     // `nodes` ending in Float node "w", mixing black to white by it.
     let grey = |mut nodes: Vec<(&'static str, K)>| {
@@ -664,10 +679,14 @@ fn render_planes(
     Option<[u8; 3]>,
 ) {
     let (groups, camera, view, projection) = if let Some([roughness, metallic]) = case.pbr {
-        draws_pair(
+        draws_extra(
             source,
             (MaterialResponse::Dielectric { roughness }, metallic),
             (MaterialResponse::Dielectric { roughness: 0.5 }, 0.),
+            &Extra {
+                normal: case.extra.normal.clone(),
+                ..Default::default()
+            },
         )
     } else {
         let response = if case.lit {
@@ -1038,6 +1057,54 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     assert!(
         near(flat, no_normal),
         "a result with no direction keeps the surface's own normal: {flat:?} {no_normal:?}"
+    );
+    // A graph's Normal output under the same sun: (0.5, 0.5, 1) is the flat
+    // tangent-space normal and draws as no normal; a constant tilt draws as
+    // a Normal map texel that stores the same vector.
+    let normal_graph = |value: [f32; 3]| {
+        use rot_scene::MaterialNodeKind as K;
+        graph_source(vec![
+            ("base", K::BaseColor),
+            ("tilt", K::Color { value }),
+            (
+                "out",
+                K::Output {
+                    color: Some("base".into()),
+                    emission: None,
+                    roughness: None,
+                    metallic: None,
+                    opacity: None,
+                    vertex_offset: None,
+                    normal: Some("tilt".into()),
+                },
+            ),
+        ])
+    };
+    let texel = [217_u8, 140, 222, 255];
+    let stored = [texel[0], texel[1], texel[2]].map(|byte| f32::from(byte) / 255.0);
+    pbr.set(Some([0.5, 0.0]));
+    let (_, graph_flat, _, _, _, _) = render(hdr, Some(&normal_graph([0.5, 0.5, 1.0])));
+    let (_, graph_tilt, _, _, _, _) = render(hdr, Some(&normal_graph(stored)));
+    extra.borrow_mut().normal = Some(row_texture(rot_assets::TextureRole::Normal, [texel; 2]));
+    let (_, mapped_tilt, _, _, _, _) = render(hdr, None);
+    extra.borrow_mut().normal = None;
+    pbr.set(None);
+    let within =
+        |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).map(|(&a, b)| a.abs_diff(b)).max().unwrap();
+    assert!(
+        within(flat, graph_flat) <= 3,
+        "a Normal of (0.5, 0.5, 1) draws as no normal: {flat:?} {graph_flat:?}"
+    );
+    assert!(
+        far(flat, graph_tilt),
+        "a tilted Normal is lit differently: {flat:?} {graph_tilt:?}"
+    );
+    assert!(
+        within(mapped_tilt, graph_tilt) <= 3,
+        "a tilted Normal matches a Normal map texel of the same vector: {mapped_tilt:?} {graph_tilt:?}"
+    );
+    eprintln!(
+        "GPU probe: graph Normal output passed; flat {flat:?} = (0.5, 0.5, 1) {graph_flat:?}, Normal map texel {texel:?} {mapped_tilt:?} = graph {graph_tilt:?}"
     );
     // A function that reads the material's texture compiles into the real
     // pipeline and samples what is bound: without a texture, the white
@@ -1472,6 +1539,7 @@ fn graph_noise_cases() -> Vec<(
                     metallic: None,
                     opacity: None,
                     vertex_offset: None,
+                    normal: None,
                 },
             ),
         ]);
@@ -1823,6 +1891,7 @@ fn belt_west_inline() -> rot_scene::MaterialGraph {
                 metallic: None,
                 opacity: None,
                 vertex_offset: None,
+                normal: None,
             },
         ),
     ];

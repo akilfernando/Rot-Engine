@@ -996,6 +996,7 @@ fn kind_groups() -> [(Option<Text>, Vec<MaterialNodeKind>); 5] {
                 metallic: None,
                 opacity: None,
                 vertex_offset: None,
+                normal: None,
             }],
         ),
     ]
@@ -1060,6 +1061,7 @@ fn port_name(port: MaterialPort) -> &'static str {
         MaterialPort::Opacity => Text::MaterialGraphPortOpacity,
         MaterialPort::Power => Text::MaterialGraphPortPower,
         MaterialPort::VertexOffset => Text::MaterialGraphPortVertexOffset,
+        MaterialPort::Normal => Text::MaterialGraphPortNormal,
         MaterialPort::Input(_) => Text::MaterialGraphFunctionInput,
     }
     .plain()

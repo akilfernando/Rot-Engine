@@ -19,7 +19,7 @@ fn assert_valid_module(shader: &str) {
 }
 
 /// Text the view and noise builtins and Mask alpha add to a module.
-const ADDED: [&str; 8] = [
+const ADDED: [&str; 10] = [
     "rot_view_direction",
     "rot_fresnel",
     "material_shading_normal",
@@ -28,6 +28,8 @@ const ADDED: [&str; 8] = [
     "rot_gradient_noise",
     "rot_cell_noise",
     "rot_noise_mix",
+    "rot_tangent_to_world",
+    "material_tangent",
 ];
 
 #[test]
@@ -69,7 +71,12 @@ fn a_material_using_neither_feature_composes_the_surface_unchanged() {
         // The checked functions are emitted as before the view and noise
         // builtins existed: with them, Naga writes each removed stub's
         // blank lines.
-        let every_builtin: Vec<_> = BUILTINS.iter().chain(&NOISE_BUILTINS).copied().collect();
+        let every_builtin: Vec<_> = BUILTINS
+            .iter()
+            .chain(&NOISE_BUILTINS)
+            .chain(&TANGENT_BUILTINS)
+            .copied()
+            .collect();
         let with_view = validated_set_with(
             source,
             LABEL,
@@ -172,6 +179,7 @@ fn view_direction_and_fresnel_work_in_every_function() {
                     metallic: None,
                     opacity: Some("rim".into()),
                     vertex_offset: None,
+                    normal: None,
                 },
             ),
         ],

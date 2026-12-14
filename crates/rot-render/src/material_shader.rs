@@ -315,6 +315,43 @@ const NOISE_BUILTINS: [Builtin; 2] = [
 ];
 const NOISE_FUNCTIONS: &str = include_str!("material_noise.wgsl");
 
+/// The tangent-frame builtin: a tangent-space vector, such as a decoded
+/// normal map texel, turned into world space around `normal` with the
+/// mesh's tangent, as the Normal map is applied.
+pub const TANGENT_TO_WORLD: &str = "tangent_to_world";
+const TANGENT_BUILTINS: [Builtin; 1] = [Builtin {
+    name: TANGENT_TO_WORLD,
+    emitted: "rot_tangent_to_world",
+    stub: "fn tangent_to_world(normal: vec3<f32>, tangent_space: vec3<f32>) -> vec3<f32> { return normal + tangent_space; }",
+    pure: false,
+}];
+/// The frame is built around `normal` by Gram-Schmidt, as the Normal map
+/// path builds it around the mesh normal; where the tangent is missing or
+/// lies along `normal` there is no frame and `normal` is returned.
+const TANGENT_FUNCTIONS: &str = "
+var<private> material_tangent: vec4<f32>;
+fn rot_tangent_to_world(normal: vec3<f32>, tangent_space: vec3<f32>) -> vec3<f32> {
+    let n = safe_unit(normal);
+    let ortho_t = material_tangent.xyz - n * dot(material_tangent.xyz, n);
+    if dot(ortho_t, ortho_t) <= 1e-12 {
+        return normal;
+    }
+    let t = safe_unit(ortho_t);
+    let b = cross(n, t) * material_tangent.w;
+    return t * tangent_space.x + b * tangent_space.y + n * tangent_space.z;
+}
+";
+/// The shadow pass draws no normals and has no tangent: the frame is
+/// missing there.
+const TANGENT_SHADOW_FUNCTIONS: &str = "
+fn rot_tangent_to_world(normal: vec3<f32>, tangent_space: vec3<f32>) -> vec3<f32> {
+    return normal;
+}
+";
+/// Where the shader keeps the vertex tangent for `tangent_to_world`: before
+/// the first material function runs.
+const TANGENT_ANCHOR: &str = "    material_instance = v.instance;\n";
+
 /// Named parameters one material shader may declare: one uniform lane each.
 pub const MAX_SHADER_PARAMETERS: usize = 4;
 
@@ -325,7 +362,7 @@ pub const MAX_SHADER_PARAMETERS: usize = 4;
 fn builtins(source: &str) -> Vec<Builtin> {
     let (plain, view) = BUILTINS.split_at(PLAIN_BUILTINS);
     let mut builtins = plain.to_vec();
-    for group in [view, &NOISE_BUILTINS] {
+    for group in [view, &NOISE_BUILTINS, &TANGENT_BUILTINS] {
         if group.iter().any(|builtin| source.contains(builtin.name)) {
             builtins.extend_from_slice(group);
         }
@@ -335,7 +372,7 @@ fn builtins(source: &str) -> Vec<Builtin> {
 
 /// The signature and use of each later builtin, added to a refusal that
 /// names it, so the message says how to call it.
-const USAGE: [(&str, &str); 4] = [
+const USAGE: [(&str, &str); 5] = [
     (
         FRESNEL,
         "fresnel takes (world: vec3<f32>, power: f32) and returns f32: pass the point and a number, such as fresnel(world, 3.0)",
@@ -351,6 +388,10 @@ const USAGE: [(&str, &str); 4] = [
     (
         CELL_NOISE,
         "cell_noise takes (p: vec2<f32>) and returns f32 from 0 to 1, such as cell_noise(uv * 8.0)",
+    ),
+    (
+        TANGENT_TO_WORLD,
+        "tangent_to_world takes (normal: vec3<f32>, tangent_space: vec3<f32>) and returns vec3<f32>, such as tangent_to_world(base, vec3(0.2, 0.0, 1.0))",
     ),
 ];
 
@@ -492,12 +533,16 @@ fn checked(source: &str) -> Result<Checked, String> {
     )
 }
 
-/// Whether a checked source calls one of the noise builtins.
-fn calls_noise(checked: &Checked) -> bool {
+/// Whether a checked source calls one of `group`.
+fn calls_any(checked: &Checked, group: &[Builtin]) -> bool {
     checked
         .called
         .iter()
-        .any(|name| NOISE_BUILTINS.iter().any(|builtin| builtin.name == *name))
+        .any(|name| group.iter().any(|builtin| builtin.name == *name))
+}
+
+fn calls_noise(checked: &Checked) -> bool {
+    calls_any(checked, &NOISE_BUILTINS)
 }
 
 /// What happens to a function's result before the shader uses it.
@@ -622,6 +667,14 @@ fn composed_with_surface(source: &str, surface: &str) -> Result<String, String> 
         }
         insert_after(&mut shader, SHADING_ANCHOR, &normal);
     }
+    let tangents = calls_any(&checked, &TANGENT_BUILTINS);
+    if tangents {
+        insert_after(
+            &mut shader,
+            TANGENT_ANCHOR,
+            "    material_tangent = v.tangent;\n",
+        );
+    }
     if let Some(result) = &calls[ALPHA_CONTRACT] {
         // Mask tests the alpha function's result against Alpha Cutoff,
         // given the same coverage the Blend call gets.
@@ -646,6 +699,9 @@ fn composed_with_surface(source: &str, surface: &str) -> Result<String, String> 
     }
     if calls_noise(&checked) {
         shader.push_str(NOISE_FUNCTIONS);
+    }
+    if tangents {
+        shader.push_str(TANGENT_FUNCTIONS);
     }
     Ok(shader)
 }
@@ -784,6 +840,9 @@ pub(crate) fn shadow_mask_shader(source: &str) -> Option<String> {
     shader.push_str(&checked.functions);
     if calls_noise(&checked) {
         shader.push_str(NOISE_FUNCTIONS);
+    }
+    if calls_any(&checked, &TANGENT_BUILTINS) {
+        shader.push_str(TANGENT_SHADOW_FUNCTIONS);
     }
     Some(shader)
 }
@@ -1091,6 +1150,10 @@ mod vertex_tests;
 #[cfg(test)]
 #[path = "material_noise_tests.rs"]
 mod noise_tests;
+
+#[cfg(test)]
+#[path = "material_normal_tests.rs"]
+mod normal_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1665,6 +1728,7 @@ mod tests {
                     metallic: id("u"),
                     opacity: None,
                     vertex_offset: None,
+                    normal: None,
                 },
             ),
         ];
@@ -2053,6 +2117,7 @@ fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, speed: f32, glow: 
             metallic: id("fade"),
             opacity: id("fade"),
             vertex_offset: None,
+            normal: None,
         };
         material.set_material_graph(graph).unwrap();
         let source = material.surface_shader.clone().unwrap();

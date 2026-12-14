@@ -488,9 +488,15 @@ parameters shows a picker and a **Linear data** tick for each slot the
 graph samples. An empty slot reads white. A material with terrain layers
 cannot sample a texture, because the layers use the same slots.
 
-**Output** has six inputs. **Color** is the base colour and must be
+**Output** has seven inputs. **Color** is the base colour and must be
 connected. **Emission** takes a Color of light added on top of the lit
-surface; **Roughness**, **Metallic** and **Opacity** take Floats. An input
+surface; **Roughness**, **Metallic** and **Opacity** take Floats. **Normal**
+takes a Color read as a normal map texel is: red tilts toward +U, green
+toward the top of a texture on the surface (where V is 0) and blue is
+straight out, each 0 to 1 with 0.5 for no tilt, so (0.5, 0.5, 1) leaves
+the surface as it is. It tilts the normal on top of
+the material's **Normal** map, using the mesh's tangents; on a mesh without
+them it has no effect. **Base Color** cannot feed it. An input
 left on **Material value** keeps what the material's own settings give.
 Opacity fades the surface when **Alpha Mode** is **Blend** and cuts holes
 below **Alpha Cutoff** when it is **Mask**, in the surface and its shadow;
@@ -608,7 +614,12 @@ stripes, checks, gradients or a grid in world space.
    `normal` with the arguments of `surface`. Its `base` is the shading
    normal in world space, after the normal map; return the normal to light
    with, of any length. It makes ripples, grooves and bumps without a
-   texture, and Unlit materials ignore it. The
+   texture, and Unlit materials ignore it. `tangent_to_world(base, v)`
+   turns `v`, a tangent-space vector such as a decoded normal map texel
+   (x toward +U, y toward the top of the texture, z out), into world
+   space around `base` with the
+   mesh's tangent, as the Normal map is applied; on a mesh without
+   tangents it returns `base`. The
    [ripples sample](../../examples/content/material-shader/ripples.wgsl)
    is ready to paste.
 7. To move or bend the material's picture, call `base_texture(uv)` with

@@ -198,6 +198,7 @@ fn a_graph_vertex_offset_passes_the_contract_and_moves_vertices() {
                 metallic: None,
                 opacity: None,
                 vertex_offset: None,
+                normal: None,
             },
         ),
     ];

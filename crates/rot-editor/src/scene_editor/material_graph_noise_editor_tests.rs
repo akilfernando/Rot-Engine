@@ -2,6 +2,103 @@
 //! input in the material editor.
 use super::*;
 
+/// A draft on "lit" of Base Color, a Color "tilt" and Output, whose Normal
+/// reads `normal`.
+fn normal_draft(editor: &mut ComponentWorkspace, normal: Option<&str>) {
+    let graph: rot_scene::MaterialGraph = serde_json::from_value(json!({"nodes":[
+        {"id":"base","position":[0.0,0.0],"kind":{"type":"base_color"}},
+        {"id":"tilt","position":[0.0,120.0],"kind":{"type":"color","value":[0.7,0.5,0.9]}},
+        {"id":"output","position":[260.0,0.0],"kind":{"type":"output","color":"base","normal":normal}}
+    ]}))
+    .unwrap();
+    edit_lit(editor);
+    editor.material_draft.as_mut().unwrap().graph = Some(graph_editor::Draft::new(graph));
+}
+
+#[test]
+fn material_graph_output_normal_is_wired_in_the_inspector_and_base_color_there_is_refused() {
+    let directory = project();
+    let mut editor = editor(directory.path());
+    let before = editor.session.scene().materials["lit"].clone();
+    normal_draft(&mut editor, None);
+    let (position, _) = editor.session.history_position();
+    let mut ui = Driver::new();
+    ui.frame(&mut editor, Vec::new());
+    ui.frame(&mut editor, Vec::new());
+    // Normal sits between Metallic and Opacity and keeps the material's
+    // normal until connected.
+    let mut unset: Vec<_> = ui
+        .texts
+        .iter()
+        .filter(|(shown, _)| shown == Text::MaterialGraphMaterialValue.plain())
+        .map(|(_, rect)| rect.center())
+        .collect();
+    assert_eq!(unset.len(), 6, "{:?}", ui.texts);
+    unset.sort_by(|a, b| a.y.total_cmp(&b.y));
+    let normal = unset[3];
+    let label_y = |ui: &Driver, text: &str| {
+        ui.texts
+            .iter()
+            .filter(|(shown, _)| shown == text)
+            .map(|(_, rect)| rect.center().y)
+            .fold(f32::NEG_INFINITY, f32::max)
+    };
+    assert!(label_y(&ui, "Metallic · Float") < label_y(&ui, "Normal · Color"));
+    assert!(label_y(&ui, "Normal · Color") < label_y(&ui, "Opacity · Blend or Mask only"));
+    ui.frame(&mut editor, vec![egui::Event::PointerMoved(normal)]);
+    for pressed in [true, false] {
+        ui.frame(
+            &mut editor,
+            vec![egui::Event::PointerButton {
+                pos: normal,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+    }
+    ui.frame(&mut editor, Vec::new());
+    ui.click(&mut editor, "Color · tilt");
+    ui.click(&mut editor, Text::MaterialGraphApply.plain());
+    assert_eq!(editor.session.history_position().0, position + 1);
+    let applied = &editor.session.scene().materials["lit"];
+    let output = applied
+        .material_graph
+        .as_ref()
+        .unwrap()
+        .nodes
+        .iter()
+        .find(|node| node.id == "output")
+        .unwrap();
+    assert_eq!(
+        output.kind.input(rot_scene::MaterialPort::Normal),
+        Some("tilt")
+    );
+    let source = applied.surface_shader.as_deref().unwrap();
+    assert!(source.contains("fn normal(base: vec3<f32>"), "{source}");
+    assert!(source.contains("tangent_to_world(base, "), "{source}");
+    editor.material_draft = None;
+    editor.command(Action::Undo);
+    assert_eq!(editor.session.scene().materials["lit"], before);
+
+    // Base Color in the Normal chain: Apply names the node and changes
+    // nothing.
+    normal_draft(&mut editor, Some("base"));
+    let (position, _) = editor.session.history_position();
+    ui.frame(&mut editor, Vec::new());
+    ui.frame(&mut editor, Vec::new());
+    ui.click(&mut editor, Text::MaterialGraphApply.plain());
+    assert_eq!(editor.session.history_position().0, position);
+    assert!(
+        ui.texts
+            .iter()
+            .any(|(shown, _)| shown.contains("Normal cannot use a Base Color node")),
+        "{:?}",
+        ui.texts
+    );
+    assert_eq!(editor.session.scene().materials["lit"], before);
+}
+
 #[test]
 fn material_graph_noise_group_adds_gradient_noise_and_voronoi_as_one_undo_step() {
     let directory = project();

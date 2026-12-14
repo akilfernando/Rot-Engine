@@ -51,6 +51,7 @@ impl Default for MaterialGraph {
                         metallic: None,
                         opacity: None,
                         vertex_offset: None,
+                        normal: None,
                     },
                 },
             ],
@@ -230,6 +231,11 @@ pub enum MaterialNodeKind {
         roughness: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         metallic: Option<String>,
+        /// Which way the surface seems to face: a Color in tangent space,
+        /// 0 to 1 per axis as a normal map stores it, applied on top of the
+        /// material's own normal. Its chain may not use Base Color.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        normal: Option<String>,
         /// Blend materials only; other alpha modes ignore it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         opacity: Option<String>,
@@ -337,6 +343,7 @@ pub enum MaterialPort {
     Opacity,
     Power,
     VertexOffset,
+    Normal,
     /// A Function node's named input, by its index in the function.
     Input(u8),
 }
@@ -360,6 +367,7 @@ impl MaterialPort {
             Self::Opacity => "Opacity",
             Self::Power => "Power",
             Self::VertexOffset => "Vertex Offset",
+            Self::Normal => "Normal",
             Self::Input(_) => "Input",
         }
     }
@@ -425,6 +433,7 @@ macro_rules! input_slot {
             (Self::Output { emission, .. }, MaterialPort::Emission) => emission,
             (Self::Output { roughness, .. }, MaterialPort::Roughness) => roughness,
             (Self::Output { metallic, .. }, MaterialPort::Metallic) => metallic,
+            (Self::Output { normal, .. }, MaterialPort::Normal) => normal,
             (Self::Output { opacity, .. }, MaterialPort::Opacity) => opacity,
             (Self::Output { vertex_offset, .. }, MaterialPort::VertexOffset) => vertex_offset,
             (
@@ -463,8 +472,8 @@ impl MaterialNodeKind {
 
     fn fixed_ports(&self) -> &'static [(MaterialPort, MaterialValueType)] {
         use MaterialPort::{
-            Color, Edge, Emission, Metallic, Opacity, Power, Roughness, Value, VertexOffset,
-            Weight, A, B, U, V,
+            Color, Edge, Emission, Metallic, Normal, Opacity, Power, Roughness, Value,
+            VertexOffset, Weight, A, B, U, V,
         };
         use MaterialValueType::{Color as Rgb, Float};
         match self {
@@ -485,6 +494,7 @@ impl MaterialNodeKind {
                 (Emission, Rgb),
                 (Roughness, Float),
                 (Metallic, Float),
+                (Normal, Rgb),
                 (Opacity, Float),
                 (VertexOffset, Rgb),
             ],
@@ -602,6 +612,7 @@ impl MaterialNodeKind {
                     MaterialPort::Emission
                         | MaterialPort::Roughness
                         | MaterialPort::Metallic
+                        | MaterialPort::Normal
                         | MaterialPort::Opacity
                         | MaterialPort::VertexOffset
                 )
@@ -783,6 +794,9 @@ impl MaterialGraph {
             self.visit_input(output, port, links, &mut chain_marks, Some(&mut order))?;
             if port == MaterialPort::VertexOffset {
                 vertex_chain_allowed(&self.nodes, &order)?;
+            }
+            if port == MaterialPort::Normal {
+                normal_chain_allowed(&self.nodes, &order)?;
             }
             order.push(output);
             for &index in &order {
@@ -1197,6 +1211,16 @@ impl MaterialGraph {
                 )
                 .unwrap();
             }
+            // A Normal is stored 0 to 1 per axis, as a normal map is; the
+            // engine turns it into world space around the material's normal.
+            MaterialNodeKind::Output { .. } if output == MaterialPort::Normal => {
+                write!(
+                    source,
+                    "tangent_to_world(base, graph_node_{} * 2.0 - vec3<f32>(1.0))",
+                    input(output)
+                )
+                .unwrap();
+            }
             MaterialNodeKind::Output { .. } => {
                 write!(source, "graph_node_{}", input(output)).unwrap();
             }
@@ -1209,11 +1233,12 @@ impl MaterialGraph {
 }
 
 /// The Output node's inputs and the material function each one emits.
-const OUTPUT_FUNCTIONS: [(MaterialPort, &str); 6] = [
+const OUTPUT_FUNCTIONS: [(MaterialPort, &str); 7] = [
     (MaterialPort::Color, "surface"),
     (MaterialPort::Emission, "emission"),
     (MaterialPort::Roughness, "roughness"),
     (MaterialPort::Metallic, "metallic"),
+    (MaterialPort::Normal, "normal"),
     (MaterialPort::Opacity, "alpha"),
     (MaterialPort::VertexOffset, "vertex_offset"),
 ];
@@ -1278,6 +1303,22 @@ fn vertex_chain_allowed(nodes: &[MaterialNode], order: &[usize]) -> Result<(), M
         ));
     }
     Ok(())
+}
+
+/// Refuse Base Color in the Normal chain: the `normal` function's `base` is
+/// the surface's normal, not a colour.
+fn normal_chain_allowed(nodes: &[MaterialNode], order: &[usize]) -> Result<(), MaterialGraphError> {
+    match order
+        .iter()
+        .find(|&&index| matches!(nodes[index].kind, MaterialNodeKind::BaseColor))
+    {
+        Some(&index) => Err(MaterialGraphError::new(
+            Some(&nodes[index].id),
+            None,
+            "Normal cannot use a Base Color node: there it reads the surface's normal.",
+        )),
+        None => Ok(()),
+    }
 }
 
 /// How a validated graph's inputs connect: node indexes by ID and each
@@ -1433,6 +1474,7 @@ fn valid_parameter(name: &str) -> bool {
                 | "fresnel"
                 | "gradient_noise"
                 | "cell_noise"
+                | "tangent_to_world"
                 | "f32"
                 | "vec2"
                 | "vec3"
@@ -1486,3 +1528,7 @@ mod function_tests;
 #[cfg(test)]
 #[path = "material_graph_noise_tests.rs"]
 mod noise_tests;
+
+#[cfg(test)]
+#[path = "material_graph_normal_tests.rs"]
+mod normal_tests;
