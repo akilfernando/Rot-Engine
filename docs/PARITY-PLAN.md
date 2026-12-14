@@ -78,7 +78,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Materials | 2 | 14 of 15 done, 1 partial | Decals beyond base colour, changing maps or the shader from a script, and the remaining glTF material extensions | 5B |
 | Shaders | 2 | 13 of 17 done, 4 partial | Vector values in the graph, functions inside functions, full-screen passes and per-camera shader settings | 5B |
 | Lighting and shadows | 2 | 13 of 15 done, 2 partial | Lightmap textures, probe grids and more than one bounce, area lights | 5B |
-| Post-processing | 2 | 18 of 18 done | Motion vectors for transparent objects and particles; bokeh shapes and exposure metering choices; a camera's own anti-aliasing | 5B |
+| Post-processing | 2 | 18 of 18 done, 0 partial | Motion vectors for transparent objects and particles; bokeh shapes and exposure metering choices; a camera's own anti-aliasing | 5B |
 | Rendering at scale | 2 | 7 of 9 done, 1 partial | Occlusion by meshes other than large cubes, static batching (measured small gain), streaming, an attributed mixed-scene tail | 5A, 5B |
 | Scripting | 2 | 16 of 20 done, 4 partial | Handles to other scripts, per-frame callbacks, nested Inspector fields, completion checked in a language server | Future scripting work |
 | Physics | 2 | 14 of 17 done, 3 partial | Vehicle gears, an engine curve, anti-roll, drift tuning and wheel effects; getting up from a ragdoll, partial ragdolls, self-collision control | 5A, 5B |
