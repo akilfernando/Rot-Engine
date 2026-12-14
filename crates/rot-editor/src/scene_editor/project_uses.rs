@@ -502,8 +502,11 @@ mod tests {
 
     #[test]
     fn find_uses_of_a_material_function_counts_each_function_node() {
-        let root =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/belt-crossing");
+        // The project folder must be a direct path, so resolve the `..`.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/belt-crossing")
+            .canonicalize()
+            .unwrap();
         let found = find(
             &root,
             &Query {

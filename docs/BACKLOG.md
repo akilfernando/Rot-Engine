@@ -67,7 +67,9 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-200](briefs/P5B-200.md) | Editor shell: pop a pane out into its own window | Editor | in progress — Opus helper, 2026-12-14 |
-| [P5B-202](briefs/P5B-202.md) | Lighting: bake indirect light into static scenery | Look | ready |
+| [P5B-202](briefs/P5B-202.md) | Lighting: bake indirect light into static scenery | Look | in progress — Opus helper, 2026-12-14 |
+| [P5B-203](briefs/P5B-203.md) | Post-processing: motion vectors for moving objects | Look | ready |
+| [P5B-204](briefs/P5B-204.md) | Shaders: noise nodes and a Normal output in Material Graph | Look | ready |
 
 ### Phase 5B — Production tools
 
