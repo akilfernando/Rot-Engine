@@ -420,6 +420,26 @@ mod tests {
     }
 
     #[test]
+    fn find_uses_of_a_material_function_counts_each_function_node() {
+        let root =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/belt-crossing");
+        let found = find(
+            &root,
+            &Query {
+                id: "matfn-belt-crossing-belt-scroll",
+                source: "Assets/Belt Scroll.matfn.json",
+            },
+            &|| false,
+        );
+        let rows: Vec<_> = found
+            .uses
+            .iter()
+            .map(|row| (row.kind, row.file.as_str(), row.count))
+            .collect();
+        assert_eq!(rows, [(FileKind::Scene, "loading-bay.scene.json", 2)]);
+    }
+
+    #[test]
     fn find_lists_saved_files_in_order_and_names_unreadable_ones() {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();

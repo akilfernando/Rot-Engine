@@ -22,6 +22,9 @@ pub(in crate::scene_editor) struct FunctionFile {
     pub(in crate::scene_editor) loaded: Option<LoadedMaterialFunction>,
 }
 
+/// One Add Node group: its heading, then each entry's label and node.
+pub(super) type AddGroup = (Option<Text>, Vec<(String, MaterialNodeKind)>);
+
 /// A function file open in the canvas.
 pub(in crate::scene_editor) struct FunctionMode {
     pub(in crate::scene_editor) asset: String,
@@ -30,8 +33,6 @@ pub(in crate::scene_editor) struct FunctionMode {
     pub(in crate::scene_editor) before: Arc<[u8]>,
     pub(in crate::scene_editor) inputs: Vec<MaterialFunctionInput>,
     pub(in crate::scene_editor) output: MaterialFunctionOutput,
-    /// Each input's name in the file as opened; `None` for an added input.
-    pub(in crate::scene_editor) opened_as: Vec<Option<String>>,
     /// The material graph to return to.
     pub(in crate::scene_editor) material: Draft,
 }
@@ -85,11 +86,6 @@ impl Draft {
             asset: file.id.clone(),
             name: file.name.clone(),
             before,
-            opened_as: function
-                .inputs
-                .iter()
-                .map(|input| Some(input.name.clone()))
-                .collect(),
             inputs: function.inputs,
             output: function.output,
             material: self,
@@ -107,6 +103,11 @@ impl Draft {
 
     pub(in crate::scene_editor) fn function_mode(&self) -> Option<&FunctionMode> {
         self.function.as_deref()
+    }
+
+    #[cfg(test)]
+    pub(in crate::scene_editor) fn function_mode_mut(&mut self) -> Option<&mut FunctionMode> {
+        self.function.as_deref_mut()
     }
 
     /// The open function as it stands in the canvas.
@@ -147,7 +148,7 @@ impl Draft {
 
     /// The Add Node menu: the usual groups and, in a material, the
     /// project's function files; in a function, its inputs instead.
-    pub(super) fn add_groups(&self) -> Vec<(Option<Text>, Vec<(String, MaterialNodeKind)>)> {
+    pub(super) fn add_groups(&self) -> Vec<AddGroup> {
         let mut groups: Vec<_> = kind_groups()
             .into_iter()
             .map(|(group, kinds)| {
@@ -338,7 +339,6 @@ impl Draft {
         }
         if let Some(number) = removed {
             let input = function.inputs.remove(number);
-            function.opened_as.remove(number);
             let readers: Vec<String> = self
                 .graph
                 .nodes
@@ -374,7 +374,6 @@ impl Draft {
                 name,
                 value_type: MaterialValueType::Float,
             });
-            function.opened_as.push(None);
             changed = true;
         }
 
@@ -444,4 +443,69 @@ fn type_picker(ui: &mut egui::Ui, salt: &str, label: Text, value: &mut MaterialV
         false
     });
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rot_scene::MaterialPort;
+
+    #[test]
+    fn material_graph_add_node_offers_function_files_and_the_card_names_their_inputs() {
+        let body: MaterialFunction = serde_json::from_value(serde_json::json!({
+            "inputs": [{"name": "Speed", "type": "float"}],
+            "nodes": [
+                {"id":"in","position":[0,0],"kind":{"type":"function_input","name":"Speed","value_type":"float"}},
+                {"id":"twice","position":[0,0],"kind":{"type":"add","a":"in","b":"in"}}
+            ],
+            "output": {"type": "float", "source": "twice"}
+        }))
+        .unwrap();
+        let bytes: Arc<[u8]> = body.to_json().into_bytes().into();
+        let file = FunctionFile {
+            id: "matfn-scroll".into(),
+            name: "Scroll".into(),
+            loaded: Some(LoadedMaterialFunction::read(&bytes).unwrap()),
+        };
+        let mut draft = Draft::new(MaterialGraph::default());
+        draft.functions = vec![file.clone()];
+        let groups = draft.add_groups();
+        let (_, functions) = groups
+            .iter()
+            .find(|(group, _)| matches!(group, Some(Text::MaterialGraphFunctions)))
+            .unwrap();
+        assert_eq!(functions.len(), 1);
+        assert_eq!(functions[0].0, "Scroll");
+        draft.add_node(functions[0].1.clone());
+        let index = draft.graph.nodes.len() - 1;
+        let kind = &draft.graph.nodes[index].kind;
+        assert_eq!(draft.card_title(kind), "Scroll");
+        let types = draft.graph.output_types();
+        assert_eq!(
+            draft.port_label(&types, index, MaterialPort::Input(0)),
+            "Speed · Float"
+        );
+
+        // Edit Function… opens the file in the same canvas, with its inputs
+        // offered as nodes and read as 0 by Node Preview.
+        let opened = draft.open_function(&file, bytes, body.clone());
+        assert_eq!(opened.function_body().unwrap(), body);
+        let groups = opened.add_groups();
+        assert!(groups
+            .iter()
+            .all(|(group, _)| !matches!(group, Some(Text::MaterialGraphFunctions))));
+        let (_, inputs) = groups
+            .iter()
+            .find(|(group, _)| matches!(group, Some(Text::MaterialFunctionInputs)))
+            .unwrap();
+        assert_eq!(inputs[0].0, "Function Input · Speed");
+        let preview = preview_graph(&opened.graph);
+        assert!(!preview.has_functions());
+        assert!(preview.node_evaluator(1).is_ok());
+        // The material preview reads the material with the function as edited.
+        assert!(opened.material_graph().emit_wgsl().is_ok());
+        let back = opened.close_function();
+        assert!(back.function_mode().is_none());
+        assert_eq!(back.graph.nodes.len(), 3);
+    }
 }

@@ -699,7 +699,7 @@ editor_text! {
     MaterialFunctionEdit => "Edit Function",
     MaterialFunctionCreate => "Create Material Function",
     MaterialFunctionKind => "Material Function",
-    MaterialFunctionMissingWarning => "Material {material} uses a missing function file {function}. It renders its stored copy.",
+    MaterialFunctionMissingWarning => "Function file {function} is missing. These materials render their stored copy: {materials}",
     MaterialFunctionStaleWarning => "Material {material} keeps its stored copy of {function}: {error}",
     MaterialSurfaceSource => "Surface WGSL Source",
     MaterialSurfaceHelp => "Functions: surface, emission, roughness, metallic, normal. time: f32 animates.",

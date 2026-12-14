@@ -137,7 +137,17 @@ fn graph_schema() -> Value {
                 super::object_schema(json!({
                     "type":{"const":"sample_texture"},"slot":{"enum":["a","b"]},
                     "channel":{"enum":["color","r","g","b","a"]},"u":input.clone(),"v":input.clone()
-                }),vec!["type","slot","channel"])
+                }),vec!["type","slot","channel"]),
+                super::object_schema(json!({
+                    "type":{"const":"function"},
+                    "function":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$",
+                        "description":"A Material Function file's ID from project_material_function_inspect."},
+                    "inputs":{"type":"object","maxProperties":rot_scene::MAX_MATERIAL_FUNCTION_INPUTS,
+                        "additionalProperties":input.clone(),
+                        "description":"The file's input names, each mapped to the node ID it reads."},
+                    "digest":{"type":"string","description":"Filled in by the editor; omit."},
+                    "body":{"type":"object","description":"Filled in by the editor; omit."}
+                }),vec!["type","function"])
             ]}
         }),
         vec!["id", "position", "kind"],
@@ -149,7 +159,7 @@ fn graph_schema() -> Value {
         vec!["nodes"],
     );
     graph["type"] = json!(["object", "null"]);
-    graph["description"] = json!("Node IDs in input fields connect that node's output. Add, Subtract, Multiply, Divide, One Minus and Clamp take two Floats or two Colors and output the same type; Divide by 0 gives 0. Fract, Sine (in turns: 1 is a full cycle, result -1..1), Power, Smoothstep, Step and Mix weight take Float. world_x/y/z output the world position in metres; time is seconds of Play. Mix A/B and Output color and emission take Color; Output roughness, metallic and opacity take Float. Output color is required; an omitted emission, roughness, metallic or opacity keeps the material's own value. opacity fades alpha_mode blend and, with alpha_mode mask, cuts holes where it is below alpha_cutoff, in the surface and its shadow; opaque ignores it. Optional Output vertex_offset takes a Color read as X, Y, Z metres each vertex moves in world space (each axis held within 1 m; the shadow moves too); its chain cannot use base_color, sample_texture or fresnel. fresnel outputs a Float: 0 facing the camera, 1 edge-on, raised to its Float power input (default_power when unconnected). sample_texture reads shader_textures slot a (texture_a) or b; channel color is a Color, r/g/b/a a Float; unconnected u/v use the mesh UV. One connected Output is required. Omitted keeps the graph, null clears it. A graph replaces WGSL; to replace a graph with WGSL pass a null graph and surface_shader source together.");
+    graph["description"] = json!("Node IDs in input fields connect that node's output. Add, Subtract, Multiply, Divide, One Minus and Clamp take two Floats or two Colors and output the same type; Divide by 0 gives 0. Fract, Sine (in turns: 1 is a full cycle, result -1..1), Power, Smoothstep, Step and Mix weight take Float. world_x/y/z output the world position in metres; time is seconds of Play. Mix A/B and Output color and emission take Color; Output roughness, metallic and opacity take Float. Output color is required; an omitted emission, roughness, metallic or opacity keeps the material's own value. opacity fades alpha_mode blend and, with alpha_mode mask, cuts holes where it is below alpha_cutoff, in the surface and its shadow; opaque ignores it. Optional Output vertex_offset takes a Color read as X, Y, Z metres each vertex moves in world space (each axis held within 1 m; the shadow moves too); its chain cannot use base_color, sample_texture or fresnel. fresnel outputs a Float: 0 facing the camera, 1 edge-on, raised to its Float power input (default_power when unconnected). sample_texture reads shader_textures slot a (texture_a) or b; channel color is a Color, r/g/b/a a Float; unconnected u/v use the mesh UV. function places a Material Function file by ID: its inputs map each of the file's input names to a node, its output is the file's output type, and the editor fills in its stored copy. One connected Output is required. Omitted keeps the graph, null clears it. A graph replaces WGSL; to replace a graph with WGSL pass a null graph and surface_shader source together.");
     graph
 }
 
@@ -608,8 +618,9 @@ mod tests {
         let kinds = nodes["items"]["properties"]["kind"]["oneOf"]
             .as_array()
             .unwrap();
-        // The 13 earlier kinds, ten maths and world-position kinds, Fresnel.
-        assert_eq!(kinds.len(), 24);
+        // The 13 earlier kinds, ten maths and world-position kinds, Fresnel
+        // and Function.
+        assert_eq!(kinds.len(), 25);
         let kind = |name: &str| {
             kinds
                 .iter()
@@ -633,6 +644,11 @@ mod tests {
             json!(["string", "null"])
         );
         assert!(kind("fresnel")["properties"]["default_power"].is_object());
+        assert_eq!(kind("function")["required"], json!(["type", "function"]));
+        assert_eq!(
+            kind("function")["properties"]["inputs"]["additionalProperties"]["type"],
+            json!(["string", "null"])
+        );
         // The WGSL source describes both view builtins and Mask alpha.
         let wgsl = definition["result"]["inputSchema"]["properties"]["material"]["properties"]
             ["surface_shader"]["description"]

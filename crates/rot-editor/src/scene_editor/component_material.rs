@@ -15,7 +15,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[path = "material_function_files.rs"]
-mod material_function_files;
+pub(super) mod material_function_files;
 #[cfg(all(unix, test))]
 #[path = "material_graph_texture_tests.rs"]
 mod material_graph_texture_tests;
@@ -2150,7 +2150,7 @@ impl ComponentWorkspace {
             self.commit_material(
                 revision,
                 id,
-                material(&args["material"], prior.as_ref())?,
+                material(&args["material"], prior.as_ref(), &self.material_functions)?,
                 assignment.zip(exact.as_deref()),
                 None,
             )

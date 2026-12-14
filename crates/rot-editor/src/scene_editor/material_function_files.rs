@@ -12,6 +12,12 @@ use rot_scene::{
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+#[path = "material_function_mcp.rs"]
+pub(in crate::scene_editor) mod mcp;
+#[cfg(test)]
+#[path = "material_function_editor_tests.rs"]
+mod tests;
+
 /// The file name of `source` without its folder and ending.
 pub(in crate::scene_editor) fn function_file_name(source: &str) -> String {
     let leaf = source.rsplit('/').next().unwrap_or(source);
@@ -134,19 +140,19 @@ impl ComponentWorkspace {
         }
         let mut updates = Vec::new();
         let mut warnings = Vec::new();
+        // Each missing file, with the materials that place it.
+        let mut missing: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         for (id, material) in &self.session.scene().materials {
             let Some(graph) = material.material_graph.as_ref() else {
                 continue;
             };
             for function in graph.authored().function_ids() {
                 if !self.material_function_files.contains_key(function) {
-                    warnings.push((
-                        format!("missing {id} {function}"),
-                        Text::MaterialFunctionMissingWarning
-                            .plain()
-                            .replace("{material}", &format!("{:?}", material_name(id, material)))
-                            .replace("{function}", &format!("{function:?}")),
-                    ));
+                    let users = missing.entry(function).or_default();
+                    let name = format!("{:?}", material_name(id, material));
+                    if !users.contains(&name) {
+                        users.push(name);
+                    }
                 }
             }
             match refreshed(material, &self.material_functions) {
@@ -168,6 +174,15 @@ impl ComponentWorkspace {
                 }
                 None => {}
             }
+        }
+        for (function, users) in missing {
+            warnings.push((
+                format!("missing {function}"),
+                Text::MaterialFunctionMissingWarning
+                    .plain()
+                    .replace("{function}", &format!("{function:?}"))
+                    .replace("{materials}", &users.join(", ")),
+            ));
         }
         let revision = self.session.revision();
         for (id, value) in updates {
@@ -218,12 +233,9 @@ impl ComponentWorkspace {
         }
     }
 
-    /// Apply the function open in `graph`: refuse a renamed or removed
-    /// input that a material connects and an edit that a material cannot
-    /// compile, then write the file over the bytes it was opened from and
-    /// update every scene material that places it, in one Undo step.
-    /// `editing` names the material the function was opened from. Returns
-    /// the file as written.
+    /// Apply the function open in `graph` with [`Self::write_material_function`].
+    /// `editing` names the material the function was opened from, whose
+    /// graph in the canvas is checked too. Returns the file as written.
     pub(in crate::scene_editor) fn apply_material_function(
         &mut self,
         graph: &graph_editor::Draft,
@@ -232,6 +244,26 @@ impl ComponentWorkspace {
         let (Some(mode), Some(body)) = (graph.function_mode(), graph.function_body()) else {
             return Err(Text::MaterialFunctionNotFound.plain().into());
         };
+        self.write_material_function(
+            &mode.asset,
+            &mode.before,
+            body,
+            Some((editing, &mode.material.graph)),
+        )
+    }
+
+    /// Replace the function file `asset`, read as `before`, with `body`:
+    /// refuse a renamed or removed input that a material connects and an
+    /// edit that a scene material cannot compile, then write the file over
+    /// `before` and update every scene material that places it, in one Undo
+    /// step. `opened` is a material graph being edited outside the scene.
+    pub(in crate::scene_editor) fn write_material_function(
+        &mut self,
+        asset: &str,
+        before: &Arc<[u8]>,
+        body: MaterialFunction,
+        opened: Option<(&str, &MaterialGraph)>,
+    ) -> Result<LoadedMaterialFunction, String> {
         body.validate().map_err(|error| error.to_string())?;
         let mut others: Vec<(String, &OpaqueMaterial)> = self
             .session
@@ -253,7 +285,7 @@ impl ComponentWorkspace {
         };
         let mut placed: Vec<(String, MaterialGraph)> = others
             .iter()
-            .filter(|(_, material)| places(material, &mode.asset))
+            .filter(|(_, material)| places(material, asset))
             .map(|(id, material)| {
                 let name = material_name(id, material).to_owned();
                 (
@@ -262,16 +294,17 @@ impl ComponentWorkspace {
                 )
             })
             .collect();
-        // The material this function was opened from, as it stands.
-        placed.push((editing.to_owned(), mode.material.graph.clone()));
-        input_renames_refused(mode, &loaded.body, &placed)?;
+        if let Some((name, graph)) = opened {
+            placed.push((name.to_owned(), graph.clone()));
+        }
+        input_renames_refused(asset, before, &loaded.body, &placed)?;
         let mut materials = BTreeMap::new();
         for (id, material) in &self.session.scene().materials {
-            if !places(material, &mode.asset) {
+            if !places(material, asset) {
                 continue;
             }
             let mut graph = material.material_graph.as_ref().unwrap().authored().clone();
-            graph.refresh_function(&mode.asset, &loaded);
+            graph.refresh_function(asset, &loaded);
             let mut next = material.clone();
             next.set_material_graph(graph).map_err(|error| {
                 Text::MaterialFunctionBreaks
@@ -283,20 +316,16 @@ impl ComponentWorkspace {
         }
         let current = self
             .material_function_files
-            .get(&mode.asset)
+            .get(asset)
             .ok_or_else(|| Text::MaterialFunctionNotFound.plain().to_owned())?;
-        if current.bytes != mode.before {
+        if current.bytes != *before {
             return Err(Text::MaterialFunctionChanged.plain().into());
         }
-        if *after == *mode.before {
+        if *after == **before {
             return Ok(loaded);
         }
         let root = project_directory(&self.path).to_path_buf();
-        let (asset, path, before) = (
-            mode.asset.clone(),
-            current.source.clone(),
-            mode.before.clone(),
-        );
+        let (asset, path, before) = (asset.to_owned(), current.source.clone(), before.clone());
         let edit = ProjectFileEdit::MaterialFunction {
             asset: asset.clone(),
             path: path.clone(),
@@ -345,17 +374,21 @@ impl ComponentWorkspace {
     }
 }
 
-/// Refuse an input renamed or removed while a material connects it, naming
-/// the material.
+/// Refuse an input of the file as read from `before` that `body` renames
+/// or removes while a material connects it, naming the material.
 fn input_renames_refused(
-    mode: &graph_editor::FunctionMode,
+    asset: &str,
+    before: &[u8],
     body: &MaterialFunction,
     placed: &[(String, MaterialGraph)],
 ) -> Result<(), String> {
-    let gone = mode
-        .opened_as
+    let Ok(opened) = MaterialFunction::read_json(before) else {
+        return Ok(());
+    };
+    let gone = opened
+        .inputs
         .iter()
-        .flatten()
+        .map(|input| &input.name)
         .filter(|name| body.input_index(name).is_none());
     for name in gone {
         for (material, graph) in placed {
@@ -363,7 +396,7 @@ fn input_renames_refused(
                 matches!(
                     &node.kind,
                     MaterialNodeKind::Function { function, inputs, .. }
-                        if *function == mode.asset && inputs.contains_key(name)
+                        if function == asset && inputs.contains_key(name)
                 )
             });
             if connected {
