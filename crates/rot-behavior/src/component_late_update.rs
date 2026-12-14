@@ -26,8 +26,10 @@ impl LatePass<'_> {
 }
 
 impl Engine {
-    /// Run each active `on_late_update`. Returns whether a pose may have
-    /// moved, so batched scripts take the new poses next tick.
+    /// Run each active `on_late_update`. Returns whether a pose a batched
+    /// script holds may have moved, so the batch takes the new poses next
+    /// tick. Writes through `Object:set_transform` always count, as they do
+    /// from event listeners and coroutines.
     pub(super) fn run_late_updates(
         &self,
         callback: &CurrentCallback,
@@ -62,6 +64,10 @@ impl Engine {
     ) -> Result<bool, Diagnostic> {
         let committed = &pass.world.local_transforms;
         let mut moved = false;
+        // A batched script keeps its own copy of its owner's pose. Moving any
+        // other object needs no copy refreshed, which at 10,000 batched
+        // scripts would cost as much again as the batch itself.
+        let mut batch_owned: Option<Vec<bool>> = None;
         for (index, slot) in pass.world.scripts.iter().enumerate() {
             if !pass.runs(modules, index) {
                 continue;
@@ -112,7 +118,14 @@ impl Engine {
                             context(diag(DiagnosticCode::InvalidOutput, Phase::Output, &message))
                         })?;
                 }
-                moved = true;
+                let owned = batch_owned.get_or_insert_with(|| {
+                    let mut owned = vec![false; committed.len()];
+                    for &owner in modules.batch.iter().flat_map(|b| &b.owner_index_vec) {
+                        owned[owner] = true;
+                    }
+                    owned
+                });
+                moved |= owned[slot.owner_index];
                 stage_transform_write(committed, staged, slot.owner_index, pose);
             }
         }

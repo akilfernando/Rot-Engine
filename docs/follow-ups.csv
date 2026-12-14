@@ -702,3 +702,4 @@ Scripting,left out,"In on_late_update, Object reads see poses staged this tick b
 Scripting,flaw,"A Script:call error cannot be caught: the sandbox has no pcall, so a caller must check Script.enabled and the object first",P5B-205,small,open
 Scripting,not verified,"Event-listener set_transform order against another script's write to the same object was not compared between the batch and per-slot paths; Script:call writes were",P5B-205,small,open
 Scripting,not verified,Script calls and on_late_update were checked headlessly and in the player's play test only; not seen in an editor window or a built game window,P5B-205,small,open
+Scripting,not verified,"The on_late_update pose refresh was timed on a busy shared machine (about 0.1 ms a tick at 10,000 objects), not in a quiet interval",P5B-205,small,open

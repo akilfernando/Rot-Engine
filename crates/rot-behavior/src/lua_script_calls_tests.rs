@@ -636,6 +636,42 @@ fn on_late_update_sees_explicit_writes_and_its_own_writes_apply() {
 }
 
 #[test]
+fn a_batched_update_sees_its_object_moved_by_on_late_update_next_tick() {
+    // The same script and a second script on the object both move it late.
+    let both = r#"return {
+        on_update = function(transform, _, _, host)
+            host.log("update " .. transform.translation[1])
+            transform.translation[1] = transform.translation[1] + 1
+        end,
+        on_late_update = function(transform)
+            transform.translation[1] = transform.translation[1] + 10
+        end,
+    }"#;
+    let update = r#"return { on_update = function(transform, _, _, host)
+        host.log("update " .. transform.translation[1])
+        transform.translation[1] = transform.translation[1] + 1
+    end }"#;
+    let late = r#"return { on_late_update = function(transform)
+        transform.translation[1] = transform.translation[1] + 10
+    end }"#;
+    let one = |scripts: &[(&str, &str)]| {
+        let mut scene = empty_component_scene("late-batch");
+        scene.objects.push(simple_object("mover", None));
+        for (id, text) in scripts {
+            let file = format!("{id}-file");
+            let path = format!("Assets/{id}.lua");
+            attach_file_script(&mut scene, "mover", id, &file, &path, text, BTreeMap::new());
+        }
+        run(&scene, 3)
+    };
+    for (logs, poses, batch) in [one(&[("a", both)]), one(&[("a", update), ("b", late)])] {
+        assert!(batch, "the update runs in the batch");
+        assert_eq!(logs, ["update 0.0", "update 11.0", "update 22.0"]);
+        assert_eq!(poses, [[33.0, 0.0, 0.0]]);
+    }
+}
+
+#[test]
 fn a_failed_on_late_update_rolls_back_the_tick() {
     let follower = r#"return { on_late_update = function(transform, _, _, host)
         transform.translation[1] = 9
@@ -678,4 +714,90 @@ fn properties_are_a_read_only_view() {
         error.message.contains("Script.properties is read-only"),
         "{error}"
     );
+}
+
+/// `objects` plain objects, a moving target and a camera that follows it in
+/// `callback`; with `movers`, each plain object also moves itself.
+fn late_bench_scene(objects: usize, movers: bool, callback: &str) -> ComponentScene {
+    const MOVE: &str = r#"return { on_update = function(transform, _, dt)
+        transform.translation[1] = transform.translation[1] + dt
+    end }"#;
+    let mut scene = empty_component_scene("late-bench");
+    for i in 0..objects {
+        scene.objects.push(simple_object(&format!("o{i:05}"), None));
+    }
+    scene.objects.push(simple_object("target", None));
+    scene.objects.push(simple_object("camera", None));
+    let mut owners: Vec<String> = vec!["target".into()];
+    if movers {
+        owners.extend((0..objects).map(|i| format!("o{i:05}")));
+    }
+    for owner in &owners {
+        let id = format!("{owner}-move");
+        attach_file_script(
+            &mut scene,
+            owner,
+            &id,
+            "move",
+            "Scripts/move.lua",
+            MOVE,
+            BTreeMap::new(),
+        );
+    }
+    let follow = format!(
+        r#"return {{ {callback} = function(transform, _, _, host)
+            local at = host.find("target").world_transform.translation
+            transform.translation[1] = at[1]
+        end }}"#
+    );
+    attach_file_script(
+        &mut scene,
+        "camera",
+        "camera-follow",
+        "follow",
+        "Scripts/follow.lua",
+        &follow,
+        BTreeMap::new(),
+    );
+    scene
+}
+
+fn late_bench_p50(scene: &ComponentScene) -> f64 {
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(scene, 0).unwrap();
+    let mut samples = Vec::with_capacity(100);
+    for frame in 0..110 {
+        let start = std::time::Instant::now();
+        engine.step(&mut runtime).unwrap();
+        if frame >= 10 {
+            samples.push(start.elapsed().as_secs_f64() * 1000.0);
+        }
+    }
+    let target = runtime.object_translation("target").unwrap();
+    let camera = runtime.object_translation("camera").unwrap();
+    assert!(target[0] > 0.0 && camera[0] > 0.0);
+    samples.sort_by(f64::total_cmp);
+    samples[samples.len() / 2]
+}
+
+#[test]
+#[ignore = "release timing of the on_late_update pose refresh; run with --release --ignored --nocapture"]
+fn bench_late_update_snapshot_refresh() {
+    // The same follower in on_update reads tick-start poses and needs no
+    // refresh; in on_late_update it pays for one copy of the staged local
+    // poses and one world resolve per tick.
+    for (objects, movers) in [
+        (1_000, false),
+        (10_000, false),
+        (1_000, true),
+        (10_000, true),
+    ] {
+        let early = late_bench_p50(&late_bench_scene(objects, movers, "on_update"));
+        let late = late_bench_p50(&late_bench_scene(objects, movers, "on_late_update"));
+        println!(
+            "{objects} objects, movers {movers}: on_update {early:.3} ms, \
+             on_late_update {late:.3} ms, difference {:.3} ms",
+            late - early
+        );
+    }
 }
