@@ -848,7 +848,10 @@ impl ComponentWorkspace {
         self.dock_dragging = tree.dragged_id(ui.ctx()).is_some();
         self.painted_viewports = Default::default();
         self.live_views.clear();
-        self.hierarchy_clipboard_focus = None;
+        // A popped-out Hierarchy resets it in its own window's pass.
+        if !self.popped.contains(Pane::Hierarchy) {
+            self.hierarchy_clipboard_focus = None;
+        }
         self.scene_clipboard_anchor = None;
         self.draw_camera_preview = draw_viewport;
         // A pane maximized by hand wins over Maximize on Play.

@@ -4,6 +4,7 @@
 use super::dock_popout::{viewport_id, PoppedPane};
 use super::tests::{button, pane_rect, parent_of, Rig};
 use super::*;
+use rot_scene::component_scene::ComponentScene;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -507,4 +508,226 @@ fn pane_active_and_pane_drawn_count_a_popped_out_pane() {
         !editor.active_console(),
         "the main window's Ctrl+F is not the popped-out Console's"
     );
+}
+
+fn key(key: egui::Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {
+    [true, false]
+        .into_iter()
+        .map(|pressed| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        })
+        .collect()
+}
+
+fn ctrl() -> egui::Modifiers {
+    egui::Modifiers::CTRL | egui::Modifiers::COMMAND
+}
+
+/// The Inspector in its own window, which has keyboard focus; the main
+/// window does not. The first object is selected.
+fn popped_inspector() -> (
+    Rig,
+    ComponentWorkspace,
+    Rc<RefCell<Windows>>,
+    ComponentScene,
+) {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    let windows = install(&rig.ctx);
+    settle_windows(&mut rig, &mut editor, &windows);
+    let first = editor.session.scene().objects[0].id.clone();
+    editor.select(Some(first));
+    editor.pop_out(Pane::Inspector);
+    windows
+        .borrow_mut()
+        .focused
+        .insert(viewport_id(Pane::Inspector));
+    unfocused(&mut rig, &mut editor, &windows, 3);
+    let before = editor.session.scene().clone();
+    (rig, editor, windows, before)
+}
+
+/// Main-window passes while the popped-out window has keyboard focus.
+fn unfocused(
+    rig: &mut Rig,
+    editor: &mut ComponentWorkspace,
+    windows: &Rc<RefCell<Windows>>,
+    passes: usize,
+) {
+    for _ in 0..passes {
+        pass(rig, editor, windows, false, vec![]);
+    }
+}
+
+/// Focus `field` in the Inspector's window, then send it `events`.
+fn type_in_window(
+    rig: &mut Rig,
+    editor: &mut ComponentWorkspace,
+    windows: &Rc<RefCell<Windows>>,
+    field: Text,
+    events: Vec<egui::Event>,
+) {
+    let id = component_field::test_field(&rig.ctx, field)
+        .unwrap_or_else(|| panic!("{} in the window", field.plain()));
+    let window = viewport_id(Pane::Inspector);
+    windows.borrow_mut().focus.insert(window, id);
+    unfocused(rig, editor, windows, 1);
+    windows.borrow_mut().events.insert(window, events);
+    unfocused(rig, editor, windows, 2);
+}
+
+#[test]
+fn ctrl_z_sent_to_the_popped_out_window_undoes_an_inspector_edit() {
+    let (mut rig, mut editor, windows, before) = popped_inspector();
+    let window = viewport_id(Pane::Inspector);
+    type_in_window(
+        &mut rig,
+        &mut editor,
+        &windows,
+        Text::ComponentEnabled,
+        key(egui::Key::Enter, egui::Modifiers::NONE),
+    );
+    let after = editor.session.scene().clone();
+    assert_ne!(after, before, "Enter on the checkbox edits the scene");
+    assert!(after.objects[0]
+        .components
+        .iter()
+        .any(|component| !component.enabled));
+
+    // Ctrl+Z goes to the popped-out window only.
+    windows
+        .borrow_mut()
+        .events
+        .insert(window, key(egui::Key::Z, ctrl()));
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert_eq!(editor.session.scene(), &before, "undone");
+    assert!(editor.popped.input.focused);
+
+    // Ctrl+Shift+Z redoes it there too.
+    windows
+        .borrow_mut()
+        .events
+        .insert(window, key(egui::Key::Z, ctrl() | egui::Modifiers::SHIFT));
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert_eq!(editor.session.scene(), &after, "redone");
+}
+
+#[test]
+fn an_unfinished_field_in_the_window_holds_its_close_and_the_main_close_and_is_recovered() {
+    let (mut rig, mut editor, windows, before) = popped_inspector();
+    let window = viewport_id(Pane::Inspector);
+    let mut typing = key(egui::Key::A, egui::Modifiers::COMMAND);
+    typing.push(egui::Event::Text("Renamed".into()));
+    type_in_window(&mut rig, &mut editor, &windows, Text::ComponentName, typing);
+    assert_eq!(editor.session.scene(), &before, "still in the field");
+    assert!(editor.popped.input.field_pending);
+    // Recovery, polled from the main window, sees the text.
+    let (_, _, _, drafts) = editor.recovery_status(&rig.ctx);
+    assert_ne!(drafts, 0, "the typed name is kept for recovery");
+    assert_eq!(
+        editor.unfinished_field(&rig.ctx).map(|field| field.text),
+        Some("Renamed".to_owned())
+    );
+
+    // Closing the window keeps it open.
+    windows.borrow_mut().close.insert(window);
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert!(editor.popped.contains(Pane::Inspector));
+    assert_eq!(windows.borrow().shown.len(), 1, "still open");
+    assert_eq!(
+        editor.error.as_deref(),
+        Some(Text::FinishPendingEditBeforeClose.plain())
+    );
+    // So does closing the main window.
+    editor.error = None;
+    assert!(editor.queue_native_close());
+    pass(&mut rig, &mut editor, &windows, true, vec![]);
+    assert_eq!(
+        editor.error.as_deref(),
+        Some(Text::FinishPendingEditBeforeClose.plain())
+    );
+    assert!(!editor.close_approved && !editor.close_pending);
+
+    // Enter applies the name; then the window closes and the pane docks.
+    windows
+        .borrow_mut()
+        .events
+        .insert(window, key(egui::Key::Enter, egui::Modifiers::NONE));
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert_eq!(editor.session.scene().objects[0].name, "Renamed");
+    assert!(!editor.popped.input.field_pending);
+    windows.borrow_mut().close.insert(window);
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert!(!editor.popped.contains(Pane::Inspector));
+    assert!(windows.borrow().shown.is_empty());
+    assert!(tile_visible(&editor, Pane::Inspector));
+}
+
+#[test]
+fn a_dialog_in_the_main_window_disables_the_popped_out_pane() {
+    let (mut rig, mut editor, windows, before) = popped_inspector();
+    let window = viewport_id(Pane::Inspector);
+    let lock = |windows: &Rc<RefCell<Windows>>| {
+        windows.borrow().nodes[&window]
+            .iter()
+            .find(|(label, _, _)| label == Text::InspectorLock.plain())
+            .cloned()
+            .expect("Lock Inspector")
+    };
+    assert!(!lock(&windows).2, "enabled");
+    editor.begin_save_layout();
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert!(lock(&windows).2, "disabled while Save Layout is open");
+    // Its shortcuts wait too.
+    let id = component_field::test_field(&rig.ctx, Text::ComponentEnabled).unwrap();
+    windows.borrow_mut().focus.insert(window, id);
+    windows
+        .borrow_mut()
+        .events
+        .insert(window, key(egui::Key::Enter, egui::Modifiers::NONE));
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert_eq!(editor.session.scene(), &before);
+
+    editor.dock_layouts.dialog = None;
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert!(!lock(&windows).2, "enabled again");
+}
+
+#[test]
+fn leaving_the_window_applies_its_edit_and_open_project_closes_it_until_cancelled() {
+    let (mut rig, mut editor, windows, _) = popped_inspector();
+    let window = viewport_id(Pane::Inspector);
+    let mut typing = key(egui::Key::A, egui::Modifiers::COMMAND);
+    typing.push(egui::Event::Text("Renamed".into()));
+    type_in_window(&mut rig, &mut editor, &windows, Text::ComponentName, typing);
+    assert!(editor.popped.input.field_pending);
+    // The creator clicks into the main window: the popped-out window
+    // loses focus and its field applies, as a field in the dock does.
+    {
+        let mut windows = windows.borrow_mut();
+        windows.focused.remove(&window);
+        windows
+            .events
+            .insert(window, vec![egui::Event::WindowFocused(false)]);
+    }
+    for _ in 0..2 {
+        pass(&mut rig, &mut editor, &windows, true, vec![]);
+    }
+    assert_eq!(editor.session.scene().objects[0].name, "Renamed");
+    assert!(!editor.popped.input.field_pending && !editor.popped.input.focused);
+
+    // Open Project's chooser replaces the workspace view: no windows.
+    editor.command(Action::OpenProject);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(windows.borrow().shown.is_empty());
+    assert!(editor.popped.contains(Pane::Inspector), "remembered");
+    // Back from the chooser, the window opens again with the edit kept.
+    editor.project_switch = None;
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert_eq!(windows.borrow().shown.len(), 1);
+    assert_eq!(editor.session.scene().objects[0].name, "Renamed");
 }

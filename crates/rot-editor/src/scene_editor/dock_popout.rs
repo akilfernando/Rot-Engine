@@ -49,6 +49,22 @@ pub(in crate::scene_editor) struct PoppedPanes {
     /// When a window last changed size or place: `layout.json` is written
     /// once it settles, not on every frame of a drag.
     moved_at: Option<f64>,
+    /// From the windows' last passes, for the main window's own checks.
+    pub(in crate::scene_editor::component_workspace) input: PoppedInput,
+}
+
+/// What the popped-out windows' last passes saw. The main window's pass
+/// runs before theirs, so it reads these one frame late.
+#[derive(Default)]
+pub(in crate::scene_editor) struct PoppedInput {
+    /// One of them has keyboard focus.
+    pub(in crate::scene_editor::component_workspace) focused: bool,
+    /// A field in one holds an edit to apply or cancel before closing.
+    pub(in crate::scene_editor::component_workspace) field_pending: bool,
+    /// A field in one owns typing; a selection change waits for it.
+    pub(in crate::scene_editor::component_workspace) owns_input: bool,
+    /// The Inspector field being edited there, for recovery.
+    pub(in crate::scene_editor::component_workspace) field: Option<crate::recovery::FieldDraft>,
 }
 
 impl PoppedPanes {
@@ -199,6 +215,13 @@ impl ComponentWorkspace {
         env: PaneEnv,
     ) {
         let panes: Vec<Pane> = self.popped.panes.iter().map(|popped| popped.pane).collect();
+        // Read in the main window's pass: a dialog there holds every pane.
+        let main_modal = env.blocked
+            || env.asset_dialog
+            || self.project_settings.is_some()
+            || self.palette.is_some()
+            || ctx.memory(egui::Memory::top_modal_layer).is_some();
+        let mut input = PoppedInput::default();
         for pane in panes {
             let Some(popped) = self.popped.panes.iter().find(|popped| popped.pane == pane) else {
                 continue;
@@ -213,9 +236,10 @@ impl ComponentWorkspace {
                 builder = builder.with_position(position);
             }
             ctx.show_viewport_immediate(viewport_id(pane), builder, |ui, class| {
-                self.popped_pane_ui(ui, class, pane, env);
+                self.popped_pane_ui(ui, class, pane, env, main_modal, &mut input);
             });
         }
+        self.popped.input = input;
         if let Some(moved) = self.popped.moved_at {
             let now = ctx.input(|input| input.time);
             if now - moved >= SETTLE_SECONDS {
@@ -227,36 +251,113 @@ impl ComponentWorkspace {
         }
     }
 
-    /// One popped-out window's pass.
+    /// One popped-out window's pass: its own focus, keys and close button,
+    /// then the pane.
     fn popped_pane_ui(
         &mut self,
         ui: &mut egui::Ui,
         class: egui::ViewportClass,
         pane: Pane,
         env: PaneEnv,
+        main_modal: bool,
+        input: &mut PoppedInput,
     ) {
         let ctx = ui.ctx().clone();
-        // Without native windows the pane is drawn in an egui window.
-        let own_window = class == egui::ViewportClass::Immediate;
-        if own_window {
-            if ctx.input(|input| input.viewport().close_requested()) {
+        let blocked = env.blocked || main_modal;
+        // Without native windows the pane is drawn in an egui window, and
+        // the main window's pass already handled the keys.
+        if class != egui::ViewportClass::Immediate {
+            let env = PaneEnv { blocked, ..env };
+            ui.add_enabled_ui(!main_modal, |ui| self.draw_popped_pane(ui, pane, env));
+            return;
+        }
+        rot_app::rot_set_clipboard_key_routing(&ctx, false);
+        crate::focus::track_focus(&ctx);
+        if ctx.input(|input| input.viewport().close_requested()) {
+            if component_field::needs_resolution_before_close(&ctx) {
+                // The window stays until the edit is applied or cancelled.
+                self.error = Some(Text::FinishPendingEditBeforeClose.plain().into());
+            } else {
                 self.dock_in(pane);
                 ctx.request_repaint_of(egui::ViewportId::ROOT);
                 return;
             }
-            let size = ctx.viewport_rect().size();
-            let position = ctx.input(|input| input.viewport().outer_rect.map(|rect| rect.min));
-            if let Some(popped) = self.popped.get_mut(pane) {
-                if popped.size != size || popped.position != position {
-                    popped.size = size;
-                    popped.position = position;
-                    self.popped.moved_at = Some(ctx.input(|input| input.time));
-                }
+        }
+        let size = ctx.viewport_rect().size();
+        let position = ctx.input(|input| input.viewport().outer_rect.map(|rect| rect.min));
+        if let Some(popped) = self.popped.get_mut(pane) {
+            if popped.size != size || popped.position != position {
+                popped.size = size;
+                popped.position = position;
+                self.popped.moved_at = Some(ctx.input(|input| input.time));
             }
         }
-        let palette = editor_theme::colors(ui);
+        let focused = ctx.input(|input| input.focused);
+        let env = PaneEnv {
+            blocked,
+            popup_was_open: egui::Popup::is_any_open(&ctx),
+            escape_pressed: ctx.input(|input| input.key_pressed(egui::Key::Escape)),
+            ..env
+        };
+        // The same shortcuts, and the same command path, as the main window.
+        let shortcuts_blocked = blocked
+            || env.asset_dialog
+            || env.transform_active
+            || self.project_settings.is_some()
+            || self.runtime.input_owned()
+            || self.palette.is_some();
+        if !shortcuts_blocked && pane == Pane::Console {
+            self.console.search_shortcut(&ctx);
+        }
+        if !blocked && !env.asset_dialog && pane == Pane::FrameDebugger {
+            self.frame_debugger.handle_keys(&ctx);
+        }
+        let object_clipboard = self.object_clipboard_shortcuts(&ctx, shortcuts_blocked);
+        let action = self
+            .focused_panel_history(&ctx, shortcuts_blocked)
+            .or_else(|| {
+                self.workspace
+                    .component_shortcuts(&ctx, shortcuts_blocked, object_clipboard)
+            });
+        // Panel moves, Maximize and Pop Out act on the main window's dock.
+        if let Some(action) = action.filter(|action| {
+            !matches!(
+                action,
+                Action::NextPanel
+                    | Action::PreviousPanel
+                    | Action::MaximizePanel
+                    | Action::PopOutPanel
+            )
+        }) {
+            self.command_from_ui(&ctx, action);
+        }
+        self.editor_script_shortcuts(&ctx, shortcuts_blocked);
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(editor_theme::colors(ui).surface))
+            .show(ui, |ui| {
+                ui.add_enabled_ui(!main_modal, |ui| self.draw_popped_pane(ui, pane, env));
+            });
+        input.focused |= focused;
+        input.field_pending |= component_field::needs_resolution_before_close(&ctx);
+        input.owns_input |= component_field::owns_input(&ctx);
+        if input.field.is_none() {
+            input.field = self.unfinished_field(&ctx);
+        }
+        let route_clipboard_keys = focused
+            && !shortcuts_blocked
+            && !egui::Popup::is_any_open(&ctx)
+            && (self.workspace.capturing_shortcut()
+                || self.object_clipboard_shortcuts(&ctx, shortcuts_blocked));
+        rot_app::rot_set_clipboard_key_routing(&ctx, route_clipboard_keys);
+    }
+
+    fn draw_popped_pane(&mut self, ui: &mut egui::Ui, pane: Pane, env: PaneEnv) {
+        if pane == Pane::Hierarchy {
+            // Object Copy and Paste follow the Hierarchy into its window.
+            self.hierarchy_clipboard_focus = None;
+        }
         let draw = PaneDraw {
-            palette,
+            palette: editor_theme::colors(ui),
             env,
             draw_viewport: false,
             #[cfg(any(target_os = "linux", windows))]
@@ -265,13 +366,7 @@ impl ComponentWorkspace {
         };
         // The Inspector's camera preview paints through the main window.
         let camera_preview = std::mem::replace(&mut self.draw_camera_preview, false);
-        if own_window {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(palette.surface))
-                .show(ui, |ui| self.draw_pane(ui, pane, draw));
-        } else {
-            self.draw_pane(ui, pane, draw);
-        }
+        self.draw_pane(ui, pane, draw);
         self.draw_camera_preview = camera_preview;
     }
 }
