@@ -843,6 +843,24 @@ and release decision. [Creator trials](#what-to-try-with-creators)
 
 ### Work with an agent inside the editor
 
+On 2026-12-14 the user asked to take a broad request through an agreed
+brief to a verified, playable result. Keep clear edits direct. Give the
+creator a single Start action and a single progress indicator with access
+to connection controls. A provider finishing its turn cannot establish
+that the game works. Continue while making progress within the agreed
+scope, without a turn or elapsed-time cap on the goal. Stop for a decision,
+blocker, usage limit or creator interruption. Require explicit resumption.
+
+The requested order after the brief is goal verification, fewer Rot prompts,
+a dockable Preview, then an end-to-end original card-game trial. Keep project
+consent explicit and offer a revocable session grant per project and docked
+provider. The user chose automatic validated Lua changes for all approved
+connections with one global **Review each Lua edit** preference. Keep
+external app trust separate and preserve provider safeguards and consequential
+operation reviews. The user wants the goal and intentionally shared Preview
+media to survive restart in private local editor storage. Defer isolated 3D
+previews until the image and audio workflow works.
+
 On 2026-12-04 the user endorsed a dockable agent panel. A creator working
 in Rot should be able to choose a supported agent installed on their machine,
 such as Codex, Claude Code or Antigravity, and prompt it beside the viewport.

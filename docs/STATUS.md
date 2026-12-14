@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-13.
+Updated 2026-12-14.
 [Checks through 2026-12-03](archive/STATUS-2026-12-03.md),
 [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
@@ -24,13 +24,11 @@ Bake local reflections. Edit prefabs in isolation, make variants and update all 
 Use Lua 5.5.1 modules, coroutines, events, fixed steps and seeded randomness. Add rigid bodies, joints, capsule and mesh colliders, collision layers and a character controller.
 Layer gestures over movement. Create a [Walk Controller](guide/walk-controller.md) on Linux, Windows or via MCP. Tune input, speed and framing.
 Find asset uses. Move files with path checks. Build for Windows and Linux.
-[Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs Codex on
-Linux and Windows with selection, model choice, Game captures, shared Undo, scene chats and Console faults.
-Both attach imports, materials, prefabs and clips, save chats and use Prefab Mode. Linux adds Claude Code.
+[Agent](guide/ai.md#prompt-an-agent-inside-rot) runs Codex on Linux and Windows, plus Claude Code on Linux. Edit game briefs, choose models, save scene chats, share Undo and Game captures, attach selections, faults, imports, materials, prefabs and clips, and use Prefab Mode.
 Approved apps start Play, read Profiler frames and reverb, and capture
 stopped or paused Game and Canvas menus.
 Both create Lua and Visual Script starters. Review source, checks, builds, scene requests and object or asset offers in Agent or AI Connection.
-Apps list scenes and Build order and read asset, prefab and material IDs. Apps can request New Project.
+Apps list scenes, build order, asset, prefab and material IDs and request New Project.
 Use Help → Authoring Guides or `rot_tools` for movement, framing and
 [lighting](guide/harbor-bell-lighting.md). Find commands for your desktop in `rot_tools`. On Windows, save scenes by hand.
 Describe components, [Lua](LUA-API.md) headings or one component edit.

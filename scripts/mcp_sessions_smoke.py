@@ -1028,6 +1028,63 @@ def open_compact_agent_review(editor, review, capture, *, focus_hint=None):
     editor.key("Enter")
 
 
+def exercise_agent_brief(editor, verifier, provider_directory):
+    def allow():
+        editor.wait_for("Allow Once", seconds=25)
+        time.sleep(.75)
+        editor.click("Allow Once")
+
+    def focus_notes():
+        field = next(n[0] for n in editor.nodes()
+                     if n[1] == "multilineTextInput" and n[2] == "Other scope details…")
+        editor.events([{"AccessKitActionRequest": {
+            "action": "focus", "targetTree": bytes(16), "targetNode": field, "data": None,
+        }}])
+        return field
+
+    def ask():
+        set_agent_draft(editor, agent_fixture.BRIEF_PROMPT)
+        editor.key("Enter")
+        allow()
+        editor.wait_for("Game brief", seconds=25)
+        editor.wait_for("Start")
+        assert guards(snapshot(verifier)) == guards(before)
+
+    approval(editor, verifier, "Allow Once")
+    before = snapshot(verifier)
+    original = current_object(verifier, "marker")["transform"]
+    open_agent(editor)
+    ask()
+    editor.shot("brief-compact")
+    focus_notes()
+    editor.key("Tab")
+    assert editor.focused() is not None
+    focus_notes()
+    editor.key("Escape")
+    assert read_agent_draft(editor) == agent_fixture.BRIEF_PROMPT
+    ask()
+    if os.name == "nt" or editor.foreground:
+        editor.call({"Resize": {"width": 1920, "height": 1080}})
+    else:
+        editor.resize(1920, 1080)
+    editor.click("Full game")
+    editor.wait_for("Milestone 3")
+    editor.shot("brief-full")
+    field = focus_notes()
+    editor.events([{"AccessKitActionRequest": {
+        "action": "setValue", "targetTree": bytes(16), "targetNode": field,
+        "data": {"value": "No campaign"},
+    }}])
+    editor.click("Start")
+    allow()
+    editor.wait_for(agent_fixture.BRIEF_DONE, seconds=25)
+    editor.wait_for("Send")
+    assert current_object(verifier, "marker")["transform"] == moved(original, .25)
+    assert int(snapshot(verifier)["revision"]) == int(before["revision"]) + 1
+    assert (provider_directory / "launches.txt").read_text().splitlines() == ["started"] * 3
+    editor.shot("brief-executed")
+
+
 def exercise_agent_dock(editor, verifier, provider_directory, sample):
     changed_files = {
         relative: path.read_bytes()
@@ -3505,6 +3562,7 @@ def main():
                           help="exercise creator review and Play in Button Counter")
     scenario.add_argument("--scene-open", action="store_true",
                           help="open saved Button Counter scenes from AI Connection and Agent")
+    scenario.add_argument("--agent-brief", action="store_true", help="Agree on a game brief and start work")
     scenario.add_argument("--agent-dock", action="store_true",
                           help="exercise the docked Agent with a private provider and stock MCP")
     scenario.add_argument("--agent-build", action="store_true",
@@ -3560,7 +3618,7 @@ def main():
     asset_attachment = (args.agent_imported_asset or args.agent_material
                         or args.agent_prefab_asset or args.agent_animation_clip)
     attachment_scenario = args.agent_fault or asset_attachment
-    agent_scenario = (args.agent_dock or args.agent_build or args.scene_open or attachment_scenario or args.agent_prefab
+    agent_scenario = (args.agent_brief or args.agent_dock or args.agent_build or args.scene_open or attachment_scenario or args.agent_prefab
                       or args.agent_lua_review or starter is not None)
     if args.agent_animation_clip:
         sample = ROOT / "examples" / "content" / "animation-clips"
@@ -3586,7 +3644,7 @@ def main():
             names = (f"Agent {starter.kind.title()} Starter Verifier",)
         elif args.agent_build:
             names = ("Agent Build Verifier",)
-        elif args.agent_dock:
+        elif args.agent_dock or args.agent_brief:
             names = ("Agent Dock Verifier",)
         elif args.scene_open:
             names = (SCENE_OPEN_ASSISTANT,)
@@ -3646,6 +3704,8 @@ def main():
                 exercise_visual_script_review(editor, clients[0])
             elif args.scene_open:
                 exercise_scene_open(editor, clients[0], provider_directory, seeded)
+            elif args.agent_brief:
+                exercise_agent_brief(editor, clients[0], provider_directory)
             elif args.agent_dock:
                 exercise_agent_dock(editor, clients[0], provider_directory, sample)
             elif args.agent_build:

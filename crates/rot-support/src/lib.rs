@@ -2,6 +2,7 @@
 
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
+pub mod agent_brief;
 pub mod authoring_guides;
 pub mod platform;
 pub mod save_data;

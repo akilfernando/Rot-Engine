@@ -17,6 +17,11 @@ import tomllib
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mcp_smoke import Adapter
 
+BRIEF_PROMPT = "Make an original poker-inspired card game."
+BRIEF_RULES = "Deal five cards, discard twice, score pairs with one bonus."
+BRIEF_LOOK = "Paper cards, pointer and keyboard controls, sliding deals."
+BRIEF_ROUND = "Play a round, see the result and restart."
+BRIEF_DONE = "Started the agreed round."
 FIRST_PROMPT = "Move Marker a quarter unit."
 STOP_PROMPT = "Move Marker three quarters of a unit."
 FINAL_PROMPT = "Move Marker half a unit and show me Game."
@@ -714,6 +719,37 @@ def main():
         instructions, context = sys.stdin.buffer.read().decode("utf-8").split("\n", 1)
         context = json.loads(context)
         request = context["request"]
+        if request == BRIEF_PROMPT:
+            stage = "requesting the game brief"
+            assert context["authoring_guides"] and ("agent_brief_request" in instructions or "brief" in context)
+            if "brief" in context:
+                stage = "checking answers and executing"
+                assert context["brief"] == {
+                    "scope": "full_game", "scope_notes": "No campaign",
+                    "mechanics": BRIEF_RULES, "presentation": BRIEF_LOOK,
+                    "milestones": [BRIEF_ROUND, "Try three opponents.", "Win the tournament."],
+                }
+                inspect_and_move(rot, .25)
+                reply = BRIEF_DONE
+            else:
+                with panel_client(rot) as client:
+                    scene = panel_call(client, "scene_inspect")
+                    guards = {"expected_session_token": scene["session_token"],
+                              "expected_revision": scene["revision"]}
+                    result = panel_call(client, "rot_tools", {
+                        "action": "call", "name": "agent_brief_request",
+                        "arguments": {**guards, "mechanics": [BRIEF_RULES, "Draw to a target."],
+                                      "presentation": [BRIEF_LOOK, "Neon cards and quick cuts."],
+                                      "milestones": [BRIEF_ROUND, "Try three opponents.", "Win the tournament."]},
+                    })
+                    assert result["status"] == "awaiting_answers"
+                    refusal = client.call("scene_rename", {**guards, "object_id": "marker",
+                                                          "name": "Too early"})["structuredContent"]
+                    assert refusal["error"]["code"] == "awaiting_answers", refusal
+                reply = "Choose how the first round should play."
+            emit("item.completed", item={"type": "agent_message", "text": reply})
+            emit("turn.completed")
+            return 0
         if request in (REVEAL_OBJECT_PROMPT, REVEAL_ASSET_PROMPT):
             stage = "requesting a creator reveal through the stock adapter"
             reply = request_reveal(rot, request)

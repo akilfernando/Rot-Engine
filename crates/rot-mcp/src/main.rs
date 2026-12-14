@@ -1,4 +1,5 @@
 //! Narrow MCP 2025-06-18 stdio profile. See the crate README for limits.
+mod agent_brief;
 mod animation_clip_tools;
 mod animation_tools;
 mod asset_reveal_tools;
@@ -542,6 +543,9 @@ fn exact_keys(object: &Map<String, Value>, required: &[&str], optional: &[&str])
 fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if name == project_start::NAME {
         return project_start::valid(arguments);
+    }
+    if name == rot_support::agent_brief::REQUEST {
+        return rot_support::agent_brief::Proposal::parse(arguments).is_some();
     }
     if asset_reveal_tools::supported(name) {
         return asset_reveal_tools::valid(name, arguments);
@@ -1684,6 +1688,7 @@ fn tools() -> Value {
     tools.extend(component_tools::list());
     tools.extend(hierarchy_tools::list());
     tools.push(asset_reveal_tools::object_definition());
+    tools.push(agent_brief::definition());
     tools.extend(material_tools::list());
     tools.extend(lighting_tools::list());
     tools.extend(view_tools::list());
@@ -3854,6 +3859,7 @@ mod tests {
                 "scene_group_create",
                 "scene_reparent",
                 "scene_object_reveal_request",
+                "agent_brief_request",
                 "material_inspect",
                 "scene_material_set",
                 "scene_material_assign",
