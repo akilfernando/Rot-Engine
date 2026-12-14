@@ -131,4 +131,16 @@ fn edits_through_mcp_are_checked_against_the_scene() {
     assert_eq!(area.camera.as_deref(), Some("room-camera"));
     assert_eq!(area.tag.as_deref(), Some("player"));
     assert_eq!((area.priority, area.size), (4, [6.0, 3.0, 6.0]));
+    // Deleting the camera the area shows is refused.
+    let kept = rig.editor.session.scene().clone();
+    let holder = kept.objects[1].id.clone();
+    let revision = rig.editor.session.revision();
+    let error = rig
+        .editor
+        .session
+        .remove_subtree(revision, &holder)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Camera Area room-area camera"), "{error}");
+    assert_eq!(rig.editor.session.scene(), &kept);
 }

@@ -213,6 +213,17 @@ fn edits_through_mcp_are_checked_and_the_stopped_view_is_centred_on_the_target()
         (eye[0] - 4.0).abs() < 1e-5 && (eye[1] - 1.5).abs() < 1e-5 && (eye[2] - 10.0).abs() < 1e-5,
         "{camera}"
     );
+    // Deleting the target while the camera follows it is refused.
+    let followed = rig.editor.session.scene().clone();
+    let revision = rig.editor.session.revision();
+    let error = rig
+        .editor
+        .session
+        .remove_subtree(revision, &runner)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Follow target"), "{error}");
+    assert_eq!(rig.editor.session.scene(), &followed);
     rig.editor.command(Action::Undo);
     assert_eq!(rig.editor.session.scene(), &before);
 }

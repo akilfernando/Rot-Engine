@@ -261,6 +261,10 @@ Camera with its complete `view`, adding
 `look_at: {target, offset, damping}`. `describe topic:components` through
 `rot_tools` lists the fields.
 
+An orthographic camera can instead slide across and up to keep an object
+in view, with a dead zone and level bounds: see
+[Follow the player with the camera](2d.md#follow-the-player-with-the-camera).
+
 ## Click the world and pin labels to objects
 
 Scripts convert between pixels of **Game** and the world through a
@@ -356,7 +360,9 @@ it while an area holds, and `host.active_camera()` reports it. Where areas
 holding the target overlap, the highest **Priority** wins, then the first
 in the Hierarchy. A game that starts with the target inside an area shows
 that area's camera at once. A selected camera's **Active Camera** row
-reads *A Camera Area holds its target* while one does.
+reads *A Camera Area holds its target* while one does. Deleting an area's
+target or camera is refused while the area names it; a target or camera
+destroyed in **Play** is cleared from the area.
 
 A connected AI app adds `camera_area` with `scene_components_edit`:
 `size`, `camera`, `target` or `tag` (not both), `priority`, `blend_in` and
