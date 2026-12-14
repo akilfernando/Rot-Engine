@@ -83,6 +83,8 @@ All former Codex lanes are open to Claude.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-BRIEF](briefs/P5B-AI-BRIEF.md) | Start work from an editable playable brief | in progress — Sol, 2026-12-14 |
+| [P5B-AI-GOAL](briefs/P5B-AI-GOAL.md) | Continue until the agreed outcome is verified | deferred — P5B-AI-BRIEF |
 
 ### Authoring guidance rollout
 
