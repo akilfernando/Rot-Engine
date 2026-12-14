@@ -211,7 +211,11 @@ impl ComponentWorkspace {
         })
     }
 
+    /// Drawn this frame, in the dock or in its own window.
     pub(super) fn pane_drawn(&self, pane: Pane) -> bool {
+        if self.popped.contains(pane) {
+            return true;
+        }
         self.dock.as_ref().is_some_and(|tree| {
             shown_pane(
                 tree,

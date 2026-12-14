@@ -805,6 +805,8 @@ pub(super) struct ComponentWorkspace {
     dock_requests: Vec<component_dock::DockRequest>,
     /// The maximized pane and the saved named layouts.
     dock_layouts: component_dock::DockLayouts,
+    /// Panes in their own windows; their tiles stay in `dock`, hidden.
+    popped: component_dock::PoppedPanes,
     dock_dragging: bool,
     closing_tabs: Vec<egui_tiles::TileId>,
     pane_focus: Option<(Pane, Option<u64>)>,
@@ -1254,6 +1256,7 @@ impl ComponentWorkspace {
             dock_borrowed: false,
             dock_requests: Vec::new(),
             dock_layouts: Default::default(),
+            popped: Default::default(),
             dock_dragging: false,
             closing_tabs: Vec::new(),
             pane_focus: None,
