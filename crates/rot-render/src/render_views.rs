@@ -140,7 +140,7 @@ pub(super) struct ViewResources {
     /// The lookup table and uniform while a post effect after the tonemapper is on.
     pub(super) post_extras: Option<crate::post_extras::ViewExtras>,
     pub(super) retained_image_eligible: std::sync::atomic::AtomicBool,
-    pub(super) timestamps: Option<Timestamps>,
+    pub(super) timestamps: Option<crate::profiler::Timestamps>,
     pub(super) metrics: MetricsHandle,
 
     pub generation: u64,
@@ -189,29 +189,7 @@ impl ViewResources {
             contents: bytemuck::cast_slice(&display_packet),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let timestamps = device
-            .features()
-            .contains(wgpu::Features::TIMESTAMP_QUERY)
-            .then(|| Timestamps {
-                queries: device.create_query_set(&wgpu::QuerySetDescriptor {
-                    label: Some("shadow/color GPU times"),
-                    ty: wgpu::QueryType::Timestamp,
-                    count: 4,
-                }),
-                resolve: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("scene timestamp resolve"),
-                    size: 32,
-                    usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-                    mapped_at_creation: false,
-                }),
-                read: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("scene timestamp readback"),
-                    size: 32,
-                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                    mapped_at_creation: false,
-                }),
-                pending: Arc::new(Mutex::new(false)),
-            });
+        let timestamps = crate::profiler::Timestamps::new(device);
         Self {
             capture_in_flight: std::sync::Weak::new(),
             ibl,

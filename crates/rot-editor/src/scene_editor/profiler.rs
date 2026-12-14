@@ -387,6 +387,7 @@ mod tests {
                     ..Default::default()
                 },
                 resident: Some((8 * 1024 * 1024, Duration::from_millis(32))),
+                cpu: None,
             },
             Frame {
                 id: 21,
@@ -399,9 +400,13 @@ mod tests {
                     ..Default::default()
                 },
                 resident: None,
+                cpu: None,
             },
         ]);
-        profiler.recorder.gpu_pending = Some((20, Receipt::default()));
+        profiler
+            .recorder
+            .gpu_pending
+            .push_back((20, Receipt::default()));
         let latest = profiler.inspect_frame();
         assert_eq!(latest["frame_count"], 2);
         assert_eq!(latest["frame"]["id"], "21");
@@ -429,7 +434,7 @@ mod tests {
         assert_eq!(profiler.inspect_frame(), selected);
         assert_eq!(profiler.recorder.selected, Some(20));
         assert!(profiler.recorder.recording());
-        assert_eq!(profiler.recorder.gpu_pending.as_ref().unwrap().0, 20);
+        assert_eq!(profiler.recorder.gpu_pending[0].0, 20);
         profiler.set_recording(false);
         let paused = profiler.inspect_frame();
         assert_eq!(paused["recording"], false);
@@ -502,7 +507,7 @@ mod tests {
         assert_eq!(profiler.frames.len(), CAPACITY);
         assert_eq!(profiler.frames.back().unwrap().id, CAPACITY as u64);
         assert!(profiler.resident.is_none());
-        assert!(profiler.gpu_pending.is_none());
+        assert!(profiler.gpu_pending.is_empty());
     }
 
     #[test]
@@ -598,9 +603,11 @@ mod tests {
                 asset_bytes: Some(35_600_000 + id % 25 * 18_000),
                 assets: None,
                 gpu: Gpu::MeasuredUs(960.0 + (id % 15) as f64 * 14.0),
+                passes: Default::default(),
             },
             lua_ms: None,
             resident: Some((140_000_000 + id % 60 * 100_000, Duration::ZERO)),
+            cpu: None,
         };
         for recording in [false, true] {
             let ctx = egui::Context::default();

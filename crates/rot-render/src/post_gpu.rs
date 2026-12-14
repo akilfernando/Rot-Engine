@@ -522,9 +522,11 @@ impl PostGpu {
         scene: SceneChange,
         velocity: Option<super::post_velocity::Output<'_>>,
         mut debugger: Option<&mut crate::frame_debugger::Builder>,
+        timer: &mut crate::profiler::PassTimer<'_>,
     ) -> PostOutputs<'a> {
         use super::post_velocity::Vectors;
         use crate::frame_debugger::{Pass, Preview};
+        use crate::profiler::GpuPass;
         let neutral_velocity = self.neutral_velocity_view.clone();
         let velocity_view = velocity.map_or(&neutral_velocity, |output| output.view);
         // Temporal anti-aliasing first: everything after it reads the
@@ -549,6 +551,7 @@ impl PostGpu {
                     },
                 },
                 debugger.as_deref_mut(),
+                timer,
             );
         }
         let ssao = post
@@ -670,6 +673,7 @@ impl PostGpu {
                             store: wgpu::StoreOp::Store,
                         },
                     })],
+                    timestamp_writes: timer.render(GpuPass::Occlusion),
                     ..Default::default()
                 });
                 pass.set_pipeline(if samples > 1 {
@@ -702,6 +706,7 @@ impl PostGpu {
                             store: wgpu::StoreOp::Store,
                         },
                     })],
+                    timestamp_writes: timer.render(GpuPass::Occlusion),
                     ..Default::default()
                 });
                 pass.set_pipeline(&self.ssao_blur_pipeline);
@@ -754,6 +759,7 @@ impl PostGpu {
                 scene_changed: scene.changed,
             },
             debugger.as_deref_mut(),
+            timer,
         );
         if lens.rebind {
             self.bloom_cached_color_id = None;
@@ -883,6 +889,7 @@ impl PostGpu {
                             store: wgpu::StoreOp::Store,
                         },
                     })],
+                    timestamp_writes: timer.render(GpuPass::Bloom),
                     ..Default::default()
                 });
                 pass.set_pipeline(if mip == 0 {
@@ -921,6 +928,7 @@ impl PostGpu {
                             store: wgpu::StoreOp::Store,
                         },
                     })],
+                    timestamp_writes: timer.render(GpuPass::Bloom),
                     ..Default::default()
                 });
                 pass.set_pipeline(&self.bloom_up_pipeline);

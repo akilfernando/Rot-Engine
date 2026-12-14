@@ -172,7 +172,6 @@ impl Probe {
                         camera_projection: Mat4::IDENTITY,
                         local_casters: &[],
                         context,
-                        timestamps: None,
                         shader_time: 0.0,
                         wind: [0.0; 4],
                         max_sun_size: None,
@@ -180,6 +179,7 @@ impl Probe {
                     },
                     &mut [],
                     None,
+                    &mut crate::profiler::PassTimer::off(),
                 ));
                 // This is the actual production binding choice, including the
                 // neutral fallback while an occupied slot retains a live map.

@@ -341,7 +341,6 @@ pub(super) struct Request<'a> {
     pub camera_projection: Mat4,
     pub local_casters: &'a [LocalShadowCaster],
     pub context: &'a egui::Context,
-    pub timestamps: Option<&'a wgpu::QuerySet>,
     /// The seconds of Play the frame's material shaders see.
     pub shader_time: f32,
     /// The wind Foliage sways in now (`foliage_wind::uniform`).
@@ -1112,6 +1111,7 @@ impl ShadowGpu {
         request: Request<'_>,
         local_lights_out: &mut [LocalLightGpu],
         mut debugger: Option<&mut frame_debugger::Builder>,
+        timer: &mut crate::profiler::PassTimer<'_>,
     ) -> Frame {
         reap_slot(&mut self.retiring);
         reap_slot(&mut self.csm_retiring);
@@ -1343,22 +1343,8 @@ impl ShadowGpu {
             }
 
             let has_atlas = !tile_vps.is_empty() && self.atlas_active.is_some();
-            let total_passes = planned_cascades.len() + usize::from(has_atlas);
-            let mut pass_index = 0_usize;
-            let pass_timestamps = |index: usize| {
-                let begin = (index == 0).then_some(0);
-                let end = (index + 1 == total_passes).then_some(1);
-                if begin.is_none() && end.is_none() {
-                    return None;
-                }
-                request
-                    .timestamps
-                    .map(|query_set| wgpu::RenderPassTimestampWrites {
-                        query_set,
-                        beginning_of_pass_write_index: begin,
-                        end_of_pass_write_index: end,
-                    })
-            };
+            // Every cascade and the local atlas are timed as one group.
+            use crate::profiler::GpuPass;
 
             if let Some(csm) = self
                 .csm_active
@@ -1377,7 +1363,7 @@ impl ShadowGpu {
                             }),
                             stencil_ops: None,
                         }),
-                        timestamp_writes: pass_timestamps(pass_index),
+                        timestamp_writes: timer.render(GpuPass::Shadows),
                         ..Default::default()
                     });
                     let frustum = Frustum::from_view_projection(cascade.view_projection);
@@ -1401,7 +1387,6 @@ impl ShadowGpu {
                             trace,
                         );
                     }
-                    pass_index += 1;
                 }
                 self.passes += 1;
                 frame.rendered = true;
@@ -1420,7 +1405,7 @@ impl ShadowGpu {
                         }),
                         stencil_ops: None,
                     }),
-                    timestamp_writes: pass_timestamps(pass_index),
+                    timestamp_writes: timer.render(GpuPass::Shadows),
                     ..Default::default()
                 });
                 let mut trace = debugger.as_ref().map(|_| frame_debugger::Trace::default());
@@ -1541,13 +1526,7 @@ impl ShadowGpu {
                                 0,
                                 bytemuck::bytes_of(&packet),
                             );
-                            let ts = request.timestamps.map(|query_set| {
-                                wgpu::RenderPassTimestampWrites {
-                                    query_set,
-                                    beginning_of_pass_write_index: Some(0),
-                                    end_of_pass_write_index: Some(1),
-                                }
-                            });
+                            let ts = timer.render(crate::profiler::GpuPass::Shadows);
                             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                                 label: Some("opaque Sun shadow depth"),
                                 color_attachments: &[],

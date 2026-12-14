@@ -882,7 +882,6 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
                 camera_projection: Mat4::IDENTITY,
                 local_casters: &[],
                 context: &context,
-                timestamps: None,
                 shader_time: 0.0,
                 wind: [0.0; 4],
                 max_sun_size: None,
@@ -890,6 +889,7 @@ fn verify_alpha_shadows(device: &wgpu::Device, queue: &wgpu::Queue) {
             },
             &mut [],
             None,
+            &mut crate::profiler::PassTimer::off(),
         );
         let image = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("alpha shadow probe image"),

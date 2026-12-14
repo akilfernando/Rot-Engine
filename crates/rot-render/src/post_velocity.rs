@@ -731,6 +731,7 @@ impl View {
         scene: Scene<'_>,
         plan: Plan,
         debugger: Option<&mut crate::frame_debugger::Builder>,
+        timer: &mut crate::profiler::PassTimer<'_>,
     ) -> Option<Output<'_>> {
         let targets = self.targets.as_mut()?;
         self.drawn = plan.records.len();
@@ -843,6 +844,7 @@ impl View {
                         store: wgpu::StoreOp::Store,
                     },
                 })],
+                timestamp_writes: timer.render(crate::profiler::GpuPass::Velocity),
                 ..Default::default()
             });
             pass.set_bind_group(0, &targets.bind.as_ref().expect("made").3, &[]);

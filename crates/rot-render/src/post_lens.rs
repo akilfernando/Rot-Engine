@@ -455,6 +455,7 @@ impl Lens {
             .map_or(&shared.neutral_exposure, |e| &e.texture)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn run(
         &mut self,
         shared: &LensShared,
@@ -463,8 +464,10 @@ impl Lens {
         encoder: &mut wgpu::CommandEncoder,
         input: LensInput<'_>,
         mut debugger: Option<&mut crate::frame_debugger::Builder>,
+        timer: &mut crate::profiler::PassTimer<'_>,
     ) -> LensFrame {
         use crate::frame_debugger::{Event, Kind, Pass, Preview};
+        use crate::profiler::GpuPass;
         let mut rebind = false;
         let half = [(input.size[0] / 2).max(1), (input.size[1] / 2).max(1)];
 
@@ -615,6 +618,7 @@ impl Lens {
                 let mut render = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some(label),
                     color_attachments: &attachments,
+                    timestamp_writes: timer.render(GpuPass::DepthOfField),
                     ..Default::default()
                 });
                 match pass {
@@ -679,6 +683,7 @@ impl Lens {
             encoder,
             motion,
             debugger.as_deref_mut(),
+            timer,
         ) {
             if let Some(exposure) = &mut self.exposure {
                 exposure.bind = None;
@@ -783,7 +788,7 @@ impl Lens {
             {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("post auto exposure pass"),
-                    timestamp_writes: None,
+                    timestamp_writes: timer.compute(GpuPass::Exposure),
                 });
                 pass.set_pipeline(&shared.exposure);
                 pass.set_bind_group(0, &exposure.bind.as_ref().expect("created").1, &[]);
