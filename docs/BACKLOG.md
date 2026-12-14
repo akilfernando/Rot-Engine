@@ -68,6 +68,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-205](briefs/P5B-205.md) | Scripting: call another script, and run after other updates | Play | in progress — Opus helper, 2026-12-14 |
 | [P5B-206](briefs/P5B-206.md) | Cameras: culling layers, camera areas and 2D follow | Play | in progress — Opus helper, 2026-12-14 |
+| [P5B-207](briefs/P5B-207.md) | Profiling: GPU time per pass, CPU time per system, saved captures | Tools | in progress — Opus helper, 2026-12-14 |
 
 ### Phase 5B — Production tools
 
