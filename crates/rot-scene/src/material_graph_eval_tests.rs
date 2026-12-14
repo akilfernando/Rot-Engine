@@ -214,6 +214,16 @@ fn material_graph_preview_evaluates_every_node_kind_as_its_wgsl_formula() {
             json!({"type":"voronoi","v":"half","scale":-2.0}),
             Float(crate::material_noise::cell_noise([-0.5, -1.0])),
         ),
+        // The slopes of Height one step along +U and +V times Strength, as
+        // a normal stored 0 to 1; on the preview square +V runs down World Y.
+        (
+            json!({"type":"normal_from_height","height":"u","strength":"half"}),
+            Color(stored([-0.5, 0.0, 1.0])),
+        ),
+        (
+            json!({"type":"normal_from_height","height":"wy","default_strength":2.0}),
+            Color(stored([0.0, -2.0, 1.0])),
+        ),
     ];
     let mut kinds = std::collections::HashSet::new();
     for (kind, expected) in cases {
@@ -227,7 +237,13 @@ fn material_graph_preview_evaluates_every_node_kind_as_its_wgsl_formula() {
         );
     }
     // Every kind but Output has a case.
-    assert_eq!(kinds.len(), 25);
+    assert_eq!(kinds.len(), 26);
+}
+
+/// A tangent-space normal stored 0 to 1 per axis.
+fn stored(normal: [f32; 3]) -> [f32; 3] {
+    let length = normal.iter().map(|axis| axis * axis).sum::<f32>().sqrt();
+    normal.map(|axis| axis / length * 0.5 + 0.5)
 }
 
 #[test]

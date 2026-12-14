@@ -315,21 +315,35 @@ const NOISE_BUILTINS: [Builtin; 2] = [
 ];
 const NOISE_FUNCTIONS: &str = include_str!("material_noise.wgsl");
 
-/// The tangent-frame builtin: a tangent-space vector, such as a decoded
-/// normal map texel, turned into world space around `normal` with the
-/// mesh's tangent, as the Normal map is applied.
+/// The tangent-frame builtins. `tangent_to_world` turns a tangent-space
+/// vector, such as a decoded normal map texel, into world space around
+/// `normal` with the mesh's tangent, as the Normal map is applied.
+/// `surface_point` moves a world point `offset` metres along the surface:
+/// x toward +U and y toward +V of the material's UV.
 pub const TANGENT_TO_WORLD: &str = "tangent_to_world";
-const TANGENT_BUILTINS: [Builtin; 1] = [Builtin {
-    name: TANGENT_TO_WORLD,
-    emitted: "rot_tangent_to_world",
-    stub: "fn tangent_to_world(normal: vec3<f32>, tangent_space: vec3<f32>) -> vec3<f32> { return normal + tangent_space; }",
-    pure: false,
-}];
-/// The frame is built around `normal` by Gram-Schmidt, as the Normal map
-/// path builds it around the mesh normal; where the tangent is missing or
-/// lies along `normal` there is no frame and `normal` is returned.
+pub const SURFACE_POINT: &str = "surface_point";
+const TANGENT_BUILTINS: [Builtin; 2] = [
+    Builtin {
+        name: TANGENT_TO_WORLD,
+        emitted: "rot_tangent_to_world",
+        stub: "fn tangent_to_world(normal: vec3<f32>, tangent_space: vec3<f32>) -> vec3<f32> { return normal + tangent_space; }",
+        pure: false,
+    },
+    Builtin {
+        name: SURFACE_POINT,
+        emitted: "rot_surface_point",
+        stub: "fn surface_point(world: vec3<f32>, offset: vec2<f32>) -> vec3<f32> { return world + vec3<f32>(offset, 0.0); }",
+        pure: false,
+    },
+];
+/// Each frame is built by Gram-Schmidt, as the Normal map path builds it
+/// around the mesh normal; where the tangent is missing or lies along the
+/// normal there is no frame and the input comes back unchanged. The
+/// bitangent points along the mesh's own V, which the material's UV flips,
+/// so `surface_point` steps against it for +V.
 const TANGENT_FUNCTIONS: &str = "
 var<private> material_tangent: vec4<f32>;
+var<private> material_surface_normal: vec3<f32>;
 fn rot_tangent_to_world(normal: vec3<f32>, tangent_space: vec3<f32>) -> vec3<f32> {
     let n = safe_unit(normal);
     let ortho_t = material_tangent.xyz - n * dot(material_tangent.xyz, n);
@@ -340,6 +354,16 @@ fn rot_tangent_to_world(normal: vec3<f32>, tangent_space: vec3<f32>) -> vec3<f32
     let b = cross(n, t) * material_tangent.w;
     return t * tangent_space.x + b * tangent_space.y + n * tangent_space.z;
 }
+fn rot_surface_point(world: vec3<f32>, offset: vec2<f32>) -> vec3<f32> {
+    let n = material_surface_normal;
+    let ortho_t = material_tangent.xyz - n * dot(material_tangent.xyz, n);
+    if dot(ortho_t, ortho_t) <= 1e-12 {
+        return world;
+    }
+    let t = safe_unit(ortho_t);
+    let b = cross(n, t) * material_tangent.w;
+    return world + t * offset.x - b * offset.y;
+}
 ";
 /// The shadow pass draws no normals and has no tangent: the frame is
 /// missing there.
@@ -347,9 +371,12 @@ const TANGENT_SHADOW_FUNCTIONS: &str = "
 fn rot_tangent_to_world(normal: vec3<f32>, tangent_space: vec3<f32>) -> vec3<f32> {
     return normal;
 }
+fn rot_surface_point(world: vec3<f32>, offset: vec2<f32>) -> vec3<f32> {
+    return world;
+}
 ";
-/// Where the shader keeps the vertex tangent for `tangent_to_world`: before
-/// the first material function runs.
+/// Where the shader keeps the vertex tangent and the mesh normal for the
+/// tangent-frame builtins: before the first material function runs.
 const TANGENT_ANCHOR: &str = "    material_instance = v.instance;\n";
 
 /// Named parameters one material shader may declare: one uniform lane each.
@@ -372,7 +399,7 @@ fn builtins(source: &str) -> Vec<Builtin> {
 
 /// The signature and use of each later builtin, added to a refusal that
 /// names it, so the message says how to call it.
-const USAGE: [(&str, &str); 5] = [
+const USAGE: [(&str, &str); 6] = [
     (
         FRESNEL,
         "fresnel takes (world: vec3<f32>, power: f32) and returns f32: pass the point and a number, such as fresnel(world, 3.0)",
@@ -392,6 +419,10 @@ const USAGE: [(&str, &str); 5] = [
     (
         TANGENT_TO_WORLD,
         "tangent_to_world takes (normal: vec3<f32>, tangent_space: vec3<f32>) and returns vec3<f32>, such as tangent_to_world(base, vec3(0.2, 0.0, 1.0))",
+    ),
+    (
+        SURFACE_POINT,
+        "surface_point takes (world: vec3<f32>, offset: vec2<f32>) and returns vec3<f32>, such as surface_point(world, vec2(0.01, 0.0))",
     ),
 ];
 
@@ -672,7 +703,7 @@ fn composed_with_surface(source: &str, surface: &str) -> Result<String, String> 
         insert_after(
             &mut shader,
             TANGENT_ANCHOR,
-            "    material_tangent = v.tangent;\n",
+            "    material_tangent = v.tangent;\n    material_surface_normal = safe_unit(normal);\n",
         );
     }
     if let Some(result) = &calls[ALPHA_CONTRACT] {

@@ -1508,14 +1508,17 @@ fn pixel_centres(uvs: [[f32; 2]; 2]) -> [[f32; 2]; 2] {
     })
 }
 
-/// Gradient Noise and Voronoi graphs, each weighting a black to white Mix,
-/// with the seconds of Play each is drawn at: at the mesh UV, at a wired U,
-/// and scrolled by Time.
-fn graph_noise_cases() -> Vec<(
+/// A named graph and the seconds of Play it is drawn at.
+type TimedGraph = (
     &'static str,
     Vec<(&'static str, rot_scene::MaterialNodeKind)>,
     f32,
-)> {
+);
+
+/// Gradient Noise and Voronoi graphs, each weighting a black to white Mix,
+/// with the seconds of Play each is drawn at: at the mesh UV, at a wired U,
+/// and scrolled by Time.
+fn graph_noise_cases() -> Vec<TimedGraph> {
     use rot_scene::MaterialNodeKind as K;
     let id = |id: &str| Some(id.to_owned());
     let grey = |mut nodes: Vec<(&'static str, K)>| {
@@ -1611,13 +1614,106 @@ fn graph_noise_cases() -> Vec<(
     ]
 }
 
+/// Normal From Height graphs drawn as their colour, the normal stored 0 to
+/// 1, with the seconds of Play each is drawn at: over noise at the mesh UV,
+/// over Voronoi, and over noise read at World X scrolled by Time, which
+/// steps the world point along the plane.
+fn graph_height_cases() -> Vec<TimedGraph> {
+    use rot_scene::MaterialNodeKind as K;
+    let id = |id: &str| Some(id.to_owned());
+    let shown = |mut nodes: Vec<(&'static str, K)>, strength: f32| {
+        nodes.extend([
+            (
+                "bump",
+                K::NormalFromHeight {
+                    height: id("h"),
+                    strength: None,
+                    default_strength: strength,
+                },
+            ),
+            (
+                "out",
+                K::Output {
+                    color: id("bump"),
+                    emission: None,
+                    roughness: None,
+                    metallic: None,
+                    opacity: None,
+                    vertex_offset: None,
+                    normal: None,
+                },
+            ),
+        ]);
+        nodes
+    };
+    vec![
+        (
+            "normal from height of gradient noise at the mesh UV",
+            shown(
+                vec![(
+                    "h",
+                    K::GradientNoise {
+                        u: None,
+                        v: None,
+                        scale: 8.0,
+                    },
+                )],
+                0.1,
+            ),
+            0.0,
+        ),
+        (
+            "normal from height of voronoi at the mesh UV",
+            shown(
+                vec![(
+                    "h",
+                    K::Voronoi {
+                        u: None,
+                        v: None,
+                        scale: 6.0,
+                    },
+                )],
+                0.05,
+            ),
+            0.0,
+        ),
+        (
+            "normal from height of noise across the world, scrolled by time",
+            shown(
+                vec![
+                    ("x", K::WorldX),
+                    ("y", K::WorldY),
+                    ("time", K::Time),
+                    (
+                        "scrolled",
+                        K::Add {
+                            a: id("x"),
+                            b: id("time"),
+                        },
+                    ),
+                    (
+                        "h",
+                        K::GradientNoise {
+                            u: id("scrolled"),
+                            v: id("y"),
+                            scale: 5.0,
+                        },
+                    ),
+                ],
+                0.2,
+            ),
+            0.75,
+        ),
+    ]
+}
+
 /// The editor's Node Preview evaluator agrees with the shader: each maths
 /// case and each Sample Texture case, read back at its two samples on the
 /// right plane, matches the value the CPU evaluator gives the node feeding
 /// Output's Color at the same UV, world position and time. Readings and
 /// predictions are sRGB bytes; they agree within 3 of 255 in each channel.
-/// No sample sits on a Step or Fract edge. The noise cases are read at
-/// eight points each.
+/// No sample sits on a Step or Fract edge. The noise and Normal From Height
+/// cases are read at eight points each.
 #[test]
 #[ignore = "requires a Vulkan device; root runs for rendering changes"]
 fn material_graph_preview_gpu_probe() {
@@ -1767,6 +1863,29 @@ fn material_graph_preview_gpu_probe() {
     }
     eprintln!("GPU probe: graph noise matched Node Preview within {noise_worst} of 255 (limit 3)");
     worst = worst.max(noise_worst);
+    // Normal From Height's stepped copies, at the same points.
+    let mut height_worst = 0;
+    for (name, nodes, seconds) in graph_height_cases() {
+        let source = graph_source(nodes.clone());
+        for uvs in [
+            [[0.13, 0.21], [0.62, 0.77]],
+            [[0.37, 0.55], [0.88, 0.12]],
+            [[0.21, 0.91], [0.71, 0.33]],
+            [[0.49, 0.08], [0.94, 0.64]],
+        ] {
+            let uvs = pixel_centres(uvs);
+            let gpu = read(&source, seconds, &Extra::default(), uvs);
+            let cpu = predict(&nodes, seconds, uvs, &white);
+            let off = difference(gpu, cpu);
+            assert!(off <= 3, "{name} at {uvs:?}: GPU {gpu:?}, CPU {cpu:?}");
+            height_worst = height_worst.max(off);
+            reads.push((name, gpu));
+        }
+    }
+    eprintln!(
+        "GPU probe: Normal From Height matched Node Preview within {height_worst} of 255 (limit 3)"
+    );
+    worst = worst.max(height_worst);
     // The Sample Texture cases on a two-texel Data row sampled nearest
     // with Repeat: the CPU side reads the same texels.
     use rot_assets::TextureRole::Data;

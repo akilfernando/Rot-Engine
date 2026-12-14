@@ -19,7 +19,9 @@ fn assert_valid_module(shader: &str) {
 }
 
 /// Text the view and noise builtins and Mask alpha add to a module.
-const ADDED: [&str; 10] = [
+const ADDED: [&str; 12] = [
+    "rot_surface_point",
+    "material_surface_normal",
     "rot_view_direction",
     "rot_fresnel",
     "material_shading_normal",

@@ -181,3 +181,69 @@ fn material_graph_noise_group_adds_gradient_noise_and_voronoi_as_one_undo_step()
     editor.command(Action::Undo);
     assert_eq!(editor.session.scene().materials["lit"], before);
 }
+
+#[test]
+fn material_graph_normals_group_adds_normal_from_height_wired_to_a_noise() {
+    let directory = project();
+    let mut editor = editor(directory.path());
+    let before = editor.session.scene().materials["lit"].clone();
+    let graph: rot_scene::MaterialGraph = serde_json::from_value(json!({"nodes":[
+        {"id":"base","position":[0.0,0.0],"kind":{"type":"base_color"}},
+        {"id":"ripple","position":[0.0,120.0],"kind":{"type":"gradient_noise","scale":8.0}},
+        {"id":"output","position":[260.0,0.0],"kind":{"type":"output","color":"base"}}
+    ]}))
+    .unwrap();
+    edit_lit(&mut editor);
+    editor.material_draft.as_mut().unwrap().graph = Some(graph_editor::Draft::new(graph));
+    let (position, _) = editor.session.history_position();
+    let mut ui = Driver::new();
+    ui.frame(&mut editor, Vec::new());
+    ui.frame(&mut editor, Vec::new());
+    // Normals has its own group, after Noise and before Texture.
+    ui.click(&mut editor, Text::MaterialGraphAddNode.plain());
+    let y = |ui: &Driver, text: Text| {
+        ui.texts
+            .iter()
+            .find(|(shown, _)| shown == text.plain())
+            .unwrap_or_else(|| panic!("{text:?}: {:?}", ui.texts))
+            .1
+            .center()
+            .y
+    };
+    assert!(y(&ui, Text::MaterialGraphVoronoi) < y(&ui, Text::MaterialGraphNormals));
+    assert!(y(&ui, Text::MaterialGraphNormals) < y(&ui, Text::MaterialGraphNormalFromHeight));
+    assert!(y(&ui, Text::MaterialGraphNormalFromHeight) < y(&ui, Text::MaterialGraphTexture));
+    ui.click(&mut editor, Text::MaterialGraphNormalFromHeight.plain());
+    // Height needs a source; Strength reads Default Strength, a number,
+    // until connected.
+    for text in ["Height · Float", "Strength · Float"] {
+        assert!(ui.shows(text), "{text} is drawn: {:?}", ui.texts);
+    }
+    assert_eq!(
+        ui.texts
+            .iter()
+            .filter(|(shown, _)| shown == Text::MaterialGraphDefaultStrength.plain())
+            .count(),
+        2,
+        "the unconnected Strength and its number: {:?}",
+        ui.texts
+    );
+    ui.click(&mut editor, Text::MaterialGraphNoSource.plain());
+    ui.click(&mut editor, "Gradient Noise · ripple");
+    ui.click(&mut editor, Text::MaterialGraphApply.plain());
+    assert_eq!(editor.session.history_position().0, position + 1);
+    let applied = &editor.session.scene().materials["lit"];
+    let graph = applied.material_graph.as_ref().unwrap();
+    assert!(
+        graph.nodes.iter().any(|node| node.kind
+            == MaterialNodeKind::NormalFromHeight {
+                height: Some("ripple".into()),
+                strength: None,
+                default_strength: rot_scene::DEFAULT_NORMAL_STRENGTH,
+            }),
+        "{graph:?}"
+    );
+    editor.material_draft = None;
+    editor.command(Action::Undo);
+    assert_eq!(editor.session.scene().materials["lit"], before);
+}

@@ -441,8 +441,8 @@ parameter values. Graphs render in Surface HDR.
 
 ### Pulse and fade
 
-**Add Node…** groups nodes under **Sources**, **Maths**, **Noise** and
-**Texture**.
+**Add Node…** groups nodes under **Sources**, **Maths**, **Noise**,
+**Normals** and **Texture**.
 For a glow that pulses once a second, connect **Time** to **Sine**. Sine
 counts in turns, so 1 is a full cycle, and it runs from −1 to 1. Multiply
 the result by a **Float** of 0.5 and add 0.5 to get 0 to 1, then use it
@@ -508,7 +508,8 @@ glow over the lit belt. Emission, Roughness and Metallic have no effect on
 an **Unlit** material. **Vertex Offset** takes a Color read as X, Y and Z:
 the metres each vertex moves in world space, each held within 1 m, with
 its shadow. Its nodes run for each vertex, so **Base Color**, **Sample
-Texture** and **Fresnel** cannot feed it; **Apply Graph** names the node.
+Texture**, **Fresnel** and **Normal From Height** cannot feed it; **Apply
+Graph** names the node.
 
 ### See a node's output
 
@@ -619,7 +620,10 @@ stripes, checks, gradients or a grid in world space.
    (x toward +U, y toward the top of the texture, z out), into world
    space around `base` with the
    mesh's tangent, as the Normal map is applied; on a mesh without
-   tangents it returns `base`. The
+   tangents it returns `base`. `surface_point(world, offset)` returns the
+   point `offset` metres along the surface from `world`, x toward +U and
+   y toward +V, to read a height there and compare; without tangents, and
+   in shadows, it returns `world`. The
    [ripples sample](../../examples/content/material-shader/ripples.wgsl)
    is ready to paste.
 7. To move or bend the material's picture, call `base_texture(uv)` with

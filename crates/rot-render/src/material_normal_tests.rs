@@ -154,3 +154,140 @@ fn a_graph_normal_output_compiles_to_the_normal_function_through_the_tangent_fra
         assert!(shader.contains("rot_material_normal("));
     }
 }
+
+const STEP: &str = "fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return tangent_to_world(base, surface_point(world, vec2<f32>(0.01, 0.0)) - world); }";
+
+#[test]
+fn surface_point_keeps_the_normal_with_the_tangent_and_is_refused_in_vertex_offset() {
+    assert_eq!(
+        surface_shader_builtins(STEP).unwrap(),
+        [TANGENT_TO_WORLD, SURFACE_POINT]
+    );
+    let shader = composed(STEP).unwrap();
+    assert_valid_module(&shader);
+    assert_eq!(shader.matches("fn rot_surface_point(").count(), 1);
+    assert!(shader.contains(&format!(
+        "{TANGENT_ANCHOR}    material_tangent = v.tangent;\n    material_surface_normal = safe_unit(normal);\n"
+    )));
+    let moving =
+        format!("{STEP}\nfn vertex_offset({HEAD}) -> vec3<f32> {{ return vec3<f32>(0.0); }}");
+    let shadow = shadow_mask_shader(&moving).unwrap();
+    assert!(shadow.ends_with(TANGENT_SHADOW_FUNCTIONS));
+    assert_valid_module(&shadow);
+    let source = format!(
+        "fn vertex_offset({HEAD}) -> vec3<f32> {{ return surface_point(world, uv) - world; }}"
+    );
+    let error = validate_surface_shader(&source).unwrap_err();
+    assert!(
+        error.contains(": vertex_offset cannot call surface_point:"),
+        "{error}"
+    );
+    let source = format!("fn surface({HEAD}) -> vec3<f32> {{ return surface_point(world, 0.5); }}");
+    let error = validate_surface_shader(&source).unwrap_err();
+    assert!(
+        error.contains("surface_point takes (world: vec3<f32>, offset: vec2<f32>)"),
+        "{error}"
+    );
+}
+
+/// A graph whose Output Normal is Normal From Height over a scrolling
+/// noise and a texture, with its Height also read by the roughness.
+fn bumpy_graph() -> rot_scene::MaterialGraph {
+    use rot_scene::{MaterialNode, MaterialNodeKind as K, MaterialTextureChannel as C};
+    let id = |id: &str| Some(id.to_owned());
+    let nodes = [
+        ("base", K::BaseColor),
+        ("wx", K::WorldX),
+        ("time", K::Time),
+        (
+            "scroll",
+            K::Add {
+                a: id("wx"),
+                b: id("time"),
+            },
+        ),
+        (
+            "ripple",
+            K::GradientNoise {
+                u: id("scroll"),
+                v: None,
+                scale: 4.0,
+            },
+        ),
+        (
+            "grain",
+            K::SampleTexture {
+                slot: rot_scene::MaterialTextureSlot::A,
+                channel: C::R,
+                u: None,
+                v: None,
+            },
+        ),
+        (
+            "height",
+            K::Multiply {
+                a: id("ripple"),
+                b: id("grain"),
+            },
+        ),
+        (
+            "bump",
+            K::NormalFromHeight {
+                height: id("height"),
+                strength: None,
+                default_strength: 0.5,
+            },
+        ),
+        (
+            "out",
+            K::Output {
+                color: id("base"),
+                emission: None,
+                roughness: id("height"),
+                metallic: None,
+                opacity: None,
+                vertex_offset: None,
+                normal: id("bump"),
+            },
+        ),
+    ];
+    rot_scene::MaterialGraph {
+        nodes: nodes
+            .into_iter()
+            .map(|(id, kind)| MaterialNode {
+                id: id.into(),
+                position: [0.0; 2],
+                kind,
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn a_normal_from_height_graph_compiles_without_derivatives_after_its_steps() {
+    let mut material = rot_scene::OpaqueMaterial::default();
+    material.set_material_graph(bumpy_graph()).unwrap();
+    let source = material.surface_shader.clone().unwrap();
+    validate_surface_shader(&source).unwrap();
+    for call in [
+        "surface_point(world, ",
+        "uv + vec2<f32>(",
+        "gradient_noise(",
+    ] {
+        assert!(source.contains(call), "{call}: {source}");
+    }
+    assert!(!source.contains("dpdx") && !source.contains("fwidth"));
+    let shader = composed(&source).unwrap();
+    assert_valid_module(&shader);
+    for variant in [
+        crate::LocalVariant::default(),
+        crate::LocalVariant {
+            reflections: true,
+            light_probes: true,
+        },
+    ] {
+        assert_valid_module(
+            &composed_with_surface(&source, crate::surface_shader_variant(variant)).unwrap(),
+        );
+    }
+}
