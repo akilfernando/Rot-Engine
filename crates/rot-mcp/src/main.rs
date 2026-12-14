@@ -15,6 +15,7 @@ mod hud_tools;
 mod lighting_tools;
 mod localization_tools;
 mod lua_completion_tools;
+mod material_function_tools;
 mod material_tools;
 mod music_tools;
 mod nav_tools;
@@ -758,6 +759,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if timeline_file_tools::supported(name) {
         return timeline_file_tools::valid(name, arguments);
+    }
+    if material_function_tools::supported(name) {
+        return material_function_tools::valid(name, arguments);
     }
     if music_tools::supported(name) {
         return music_tools::valid(name, arguments);
@@ -1714,6 +1718,7 @@ fn tools() -> Value {
     tools.extend(localization_tools::list());
     tools.extend(animation_clip_tools::list());
     tools.extend(timeline_file_tools::list());
+    tools.extend(material_function_tools::list());
     tools.extend(sorting_layer_tools::list());
     tools.extend(game_variable_tools::list());
     tools.extend(animation_tools::list());
@@ -3908,6 +3913,9 @@ mod tests {
                 "project_timeline_inspect",
                 "project_timeline_create",
                 "project_timeline_edit",
+                "project_material_function_inspect",
+                "project_material_function_create",
+                "project_material_function_edit",
                 "project_sorting_layers_set",
                 "project_game_variables_set",
                 "scene_animation_set",

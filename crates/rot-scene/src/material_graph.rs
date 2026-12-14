@@ -4,6 +4,7 @@ use crate::{
     MAX_SURFACE_SHADER_BYTES,
 };
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 use std::ops::Deref;
@@ -210,6 +211,25 @@ pub enum MaterialNodeKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         vertex_offset: Option<String>,
     },
+    /// Inside a function file only: the value of the function's input
+    /// `name`, which takes `value_type`.
+    FunctionInput {
+        name: String,
+        value_type: MaterialValueType,
+    },
+    /// A function file's nodes placed as one node. `function` is the file's
+    /// asset ID, `inputs` connects each named input to a source node, and
+    /// `body` is a copy of the file as it was when `digest` (the SHA-256 of
+    /// its bytes) was read, so the material compiles without the project.
+    Function {
+        function: String,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        inputs: BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        digest: String,
+        #[serde(default)]
+        body: Arc<MaterialFunction>,
+    },
 }
 
 /// Which of the material's `shader_textures` a Sample Texture node reads.
@@ -289,9 +309,13 @@ pub enum MaterialPort {
     Opacity,
     Power,
     VertexOffset,
+    /// A Function node's named input, by its index in the function.
+    Input(u8),
 }
 
 impl MaterialPort {
+    /// The port's name; a Function node's input is named by
+    /// [`MaterialNodeKind::port_label`].
     pub fn label(self) -> &'static str {
         match self {
             Self::A => "A",
@@ -308,11 +332,13 @@ impl MaterialPort {
             Self::Opacity => "Opacity",
             Self::Power => "Power",
             Self::VertexOffset => "Vertex Offset",
+            Self::Input(_) => "Input",
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MaterialValueType {
     Float,
     Color,
@@ -382,7 +408,22 @@ macro_rules! input_slot {
 }
 
 impl MaterialNodeKind {
-    pub fn ports(&self) -> &'static [(MaterialPort, MaterialValueType)] {
+    /// The node's inputs in card order: a fixed list per node type, and for
+    /// a Function node its function's named inputs.
+    pub fn ports(&self) -> Cow<'static, [(MaterialPort, MaterialValueType)]> {
+        if let Self::Function { body, .. } = self {
+            return Cow::Owned(
+                body.inputs
+                    .iter()
+                    .enumerate()
+                    .map(|(index, input)| (MaterialPort::Input(index as u8), input.value_type))
+                    .collect(),
+            );
+        }
+        Cow::Borrowed(self.fixed_ports())
+    }
+
+    fn fixed_ports(&self) -> &'static [(MaterialPort, MaterialValueType)] {
         use MaterialPort::{
             Color, Edge, Emission, Metallic, Opacity, Power, Roughness, Value, VertexOffset,
             Weight, A, B, U, V,
@@ -419,7 +460,20 @@ impl MaterialNodeKind {
             | Self::Time
             | Self::Float { .. }
             | Self::Color { .. }
-            | Self::BaseColor => &[],
+            | Self::BaseColor
+            | Self::FunctionInput { .. }
+            | Self::Function { .. } => &[],
+        }
+    }
+
+    /// A port's name on this node: a Function node's input by its name.
+    pub fn port_label(&self, port: MaterialPort) -> &str {
+        match (self, port) {
+            (Self::Function { body, .. }, MaterialPort::Input(index)) => body
+                .inputs
+                .get(index as usize)
+                .map_or(port.label(), |input| input.name.as_str()),
+            _ => port.label(),
         }
     }
 
@@ -436,15 +490,37 @@ impl MaterialNodeKind {
                 ..
             } => Some(MaterialValueType::Color),
             Self::Output { .. } => None,
+            Self::FunctionInput { value_type, .. } => Some(*value_type),
+            Self::Function { body, .. } => Some(body.output.value_type),
             _ => Some(MaterialValueType::Float),
         }
     }
 
     pub fn input(&self, port: MaterialPort) -> Option<&str> {
+        if let Self::Function { inputs, body, .. } = self {
+            let MaterialPort::Input(index) = port else {
+                return None;
+            };
+            let input = body.inputs.get(index as usize)?;
+            return inputs.get(&input.name).map(String::as_str);
+        }
         input_slot!(self, port, None).as_deref()
     }
 
     pub fn set_input(&mut self, port: MaterialPort, source: Option<String>) -> bool {
+        if let Self::Function { inputs, body, .. } = self {
+            let MaterialPort::Input(index) = port else {
+                return false;
+            };
+            let Some(input) = body.inputs.get(index as usize) else {
+                return false;
+            };
+            match source {
+                Some(source) => inputs.insert(input.name.clone(), source),
+                None => inputs.remove(&input.name),
+            };
+            return true;
+        }
         *input_slot!(self, port, false) = source;
         true
     }
@@ -497,6 +573,8 @@ impl MaterialNodeKind {
 pub struct MaterialGraphError {
     pub node: Option<String>,
     pub port: Option<MaterialPort>,
+    /// The input's name when `port` is a Function node's named input.
+    pub input: Option<String>,
     pub message: String,
 }
 
@@ -505,6 +583,7 @@ impl MaterialGraphError {
         Self {
             node: node.map(str::to_owned),
             port,
+            input: None,
             message: message.into(),
         }
     }
@@ -514,7 +593,9 @@ impl fmt::Display for MaterialGraphError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(node) = &self.node {
             write!(formatter, "Node {node:?}")?;
-            if let Some(port) = self.port {
+            if let Some(input) = &self.input {
+                write!(formatter, " / {input}")?;
+            } else if let Some(port) = self.port {
                 write!(formatter, " / {}", port.label())?;
             }
             write!(formatter, ": ")?;
@@ -592,7 +673,21 @@ impl MaterialGraph {
         self.compile().map(|compiled| compiled.source)
     }
 
+    /// Compile the graph; a graph with Function nodes compiles as its
+    /// [expansion](Self::expanded), with errors naming the authored nodes.
     fn compile(&self) -> Result<CompiledGraph, MaterialGraphError> {
+        if !self.has_functions() {
+            return self.compile_nodes();
+        }
+        let expanded = self.expanded()?;
+        expanded.check_wires()?;
+        expanded
+            .graph
+            .compile_nodes()
+            .map_err(|error| expanded.authored_error(error))
+    }
+
+    fn compile_nodes(&self) -> Result<CompiledGraph, MaterialGraphError> {
         if self.nodes.len() > MAX_MATERIAL_GRAPH_NODES {
             return Err(MaterialGraphError::new(
                 None,
@@ -762,7 +857,7 @@ impl MaterialGraph {
         mut order: Option<&mut Vec<usize>>,
     ) -> Result<(), MaterialGraphError> {
         marks[index] = Visit::Visiting;
-        for &(port, _) in self.nodes[index].kind.ports() {
+        for &(port, _) in self.nodes[index].kind.ports().iter() {
             self.visit_input(index, port, links, marks, order.as_deref_mut())?;
         }
         marks[index] = Visit::Finished;
@@ -1046,6 +1141,9 @@ impl MaterialGraph {
             MaterialNodeKind::Output { .. } => {
                 write!(source, "graph_node_{}", input(output)).unwrap();
             }
+            MaterialNodeKind::FunctionInput { .. } | MaterialNodeKind::Function { .. } => {
+                unreachable!("functions are expanded before emission")
+            }
         }
         source.push_str(";\n");
     }
@@ -1301,6 +1399,20 @@ unsized use using varying virtual volatile wgsl where with writeonly yield
 mod eval;
 pub use eval::{MaterialInputs, MaterialPoint, MaterialValue, NodeEvaluator, NodeSwatch};
 
+#[path = "material_function.rs"]
+mod function;
+pub use function::{
+    material_function_digest, ExpandedGraph, LoadedMaterialFunction, MaterialFunction,
+    MaterialFunctionInput, MaterialFunctionLibrary, MaterialFunctionOutput,
+    MATERIAL_FUNCTION_EXTENSION, MATERIAL_FUNCTION_FORMAT, MATERIAL_FUNCTION_VERSION,
+    MAX_MATERIAL_FUNCTION_BYTES, MAX_MATERIAL_FUNCTION_INPUTS,
+    MAX_MATERIAL_FUNCTION_INPUT_NAME_BYTES,
+};
+
 #[cfg(test)]
 #[path = "material_graph_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "material_function_tests.rs"]
+mod function_tests;

@@ -1159,6 +1159,43 @@ fn graphics_settings_sample_window_rows_ask_for_a_window_and_keep_the_choice() {
 }
 
 #[test]
+fn graphics_settings_sample_steps_through_the_anti_aliasing_choices() {
+    use rot_scene::AntiAliasing;
+    let mut run = play("graphics-settings", "settings.scene.json");
+    step(&mut run, 1);
+    let drawn = |run: &Run| {
+        game(run)
+            .draw_frame()
+            .post_process()
+            .cloned()
+            .unwrap_or_default()
+            .anti_aliasing
+    };
+    assert_eq!(
+        text(&run, "anti-aliasing-text").as_deref(),
+        Some("Anti-Aliasing: MSAA 4x")
+    );
+    assert_eq!(drawn(&run), AntiAliasing::Msaa4x);
+    for (label, choice) in [
+        ("MSAA 2x", AntiAliasing::Msaa2x),
+        ("FXAA", AntiAliasing::Fxaa),
+        ("TAA", AntiAliasing::Taa),
+        ("Off", AntiAliasing::Off),
+        ("MSAA 4x", AntiAliasing::Msaa4x),
+    ] {
+        run.app_mut()
+            .dispatch_game_ui(UiInput::Click("anti-aliasing".into()), Default::default())
+            .unwrap();
+        step(&mut run, 1);
+        assert_eq!(
+            text(&run, "anti-aliasing-text").as_deref(),
+            Some(format!("Anti-Aliasing: {label}").as_str())
+        );
+        assert_eq!(drawn(&run), choice, "{label}");
+    }
+}
+
+#[test]
 fn post_volumes_sample_changes_the_look_as_the_camera_enters_the_hall() {
     let mut run = play("post-volumes", "courtyard.scene.json");
     // What the Game camera draws: the frame's settings with the volumes

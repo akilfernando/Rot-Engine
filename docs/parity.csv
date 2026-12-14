@@ -152,7 +152,7 @@ Materials,Swap an object's material from script,Renderer.material,Set Material,c
 Materials,Project a texture onto surfaces as a decal,Decal Projector,Decal Actor,common,partial,Base color only; no normal or roughness decals or decals on blended surfaces (P5B-105)
 Materials,"Use clear coat, sheen, transmission or subsurface",Lit shader features (HDRP),Shading Models,advanced,none,KHR_materials_clearcoat is refused on import
 Materials,Add height-map parallax to a surface,Height Map,Bump Offset,advanced,none,
-Shaders,Build a custom surface look by wiring nodes,Shader Graph,Material Editor,common,partial,"Graph lacks a normal output, noise and subgraphs (P5B-95, P5B-99)"
+Shaders,Build a custom surface look by wiring nodes,Shader Graph,Material Editor,common,partial,"Graph lacks a normal output and noise (P5B-95, P5B-99)"
 Shaders,Write a surface shader in code,HLSL shader,Custom node,common,partial,WGSL functions of straight-line let statements up to 8 KiB; guide/look.md
 Shaders,Animate a material over time,Time node,Time node,common,done,Time in graph and time argument in WGSL; guide/look.md
 Shaders,Scroll or distort texture coordinates,Tiling And Offset,Panner,common,done,Belt Crossing sample
@@ -168,7 +168,7 @@ Shaders,Soften edges or tint by depth behind a surface,Scene Depth,SceneDepth,co
 Shaders,Write a full-screen effect shader,Fullscreen Shader Graph,Post Process Material,common,partial,"Screen Color Shader edits one pixel's color; no neighbors, depth or passes"
 Shaders,See a node's output while building the graph,Node previews,Node previews,common,done,Node Preview shows the selected node as an image with its range; no swatch on each card (P5B-191)
 Shaders,See compile errors and apply changes live,Shader compile errors,Apply and Stats,common,done,Compile and Apply keeps the last good shader; guide/look.md
-Shaders,Reuse a group of nodes across materials,Sub Graph,Material Function,common,none,Follow-up P5B-99
+Shaders,Reuse a group of nodes across materials,Sub Graph,Material Function,common,partial,"Function files with named inputs and one output; no function inside a function (P5B-199)"
 Shaders,Set one shader value for every material at once,Shader.SetGlobalFloat,Material Parameter Collection,advanced,none,
 Shaders,Switch shader features on or off per material,Keywords,Static Switch Parameter,advanced,none,
 Shaders,Write a custom lighting model,Custom lighting in Shader Graph,Custom shading model,advanced,none,
@@ -202,7 +202,7 @@ Post-processing,Grade with a lookup table,Color Lookup,Color Grading LUT,common,
 Post-processing,Darken the screen edges,Vignette,Vignette,common,done,
 Post-processing,Add ambient occlusion,Screen Space Ambient Occlusion,Ambient Occlusion,common,done,SSAO in Post-Processing
 Post-processing,Smooth jagged edges with MSAA or FXAA,MSAA and FXAA,MSAA and FXAA,common,done,
-Post-processing,Use temporal anti-aliasing,TAA,TAA and TSR,common,none,
+Post-processing,Use temporal anti-aliasing,TAA,TAA and TSR,common,partial,"Game view and builds; no motion vectors, so objects moving past a still camera trail (P5B-201)"
 Post-processing,Blur what is out of focus,Depth of Field,Depth of Field,common,done,No bokeh shapes or physical aperture (P5B-107)
 Post-processing,Blur fast motion,Motion Blur,Motion Blur,common,partial,Camera motion only: objects moving past a still camera stay sharp (P5B-197)
 Post-processing,Add distance and height fog,Fog,Exponential Height Fog,common,done,Linear and exponential with height; guide/look.md

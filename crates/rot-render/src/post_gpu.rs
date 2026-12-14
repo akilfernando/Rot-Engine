@@ -107,6 +107,8 @@ pub(super) struct PostGpu {
 
     lens_shared: post_lens::LensShared,
     lens: post_lens::Lens,
+    /// Temporal anti-aliasing's history: nothing until TAA is chosen.
+    pub taa: super::post_taa::Taa,
     view_generation: u64,
     bound_ssao_live: bool,
     bound_bloom_live: bool,
@@ -423,6 +425,7 @@ impl PostGpu {
         Self {
             lens_shared: shared.lens.clone(),
             lens: post_lens::Lens::new(device, linear_sampler.clone()),
+            taa: Default::default(),
             linear_sampler,
             neutral_ao_view,
             neutral_bloom_view,
@@ -473,8 +476,15 @@ impl PostGpu {
         self.lens.motion_allocated()
     }
 
+    /// Whether this view holds temporal anti-aliasing history images.
+    #[cfg(test)]
+    pub fn taa_allocated(&self) -> bool {
+        self.taa.allocated()
+    }
+
     pub fn invalidate_views(&mut self) {
         self.lens.invalidate_views();
+        self.taa.invalidate_views();
         self.ssao_cached_depth_id = None;
         self.ssao_depth_bind = None;
         self.bloom_cached_color_id = None;
@@ -494,10 +504,29 @@ impl PostGpu {
         depth_view: &wgpu::TextureView,
         projection: Mat4,
         post: Option<&rot_scene::PostProcess>,
+        taa: Option<(&super::post_taa::TaaShared, super::post_taa::Plan)>,
         scene: SceneChange,
         mut debugger: Option<&mut crate::frame_debugger::Builder>,
     ) -> PostOutputs<'a> {
         use crate::frame_debugger::{Pass, Preview};
+        // Temporal anti-aliasing first: everything after it reads the
+        // resolved scene colour.
+        if let Some((shared, plan)) = taa {
+            self.taa.run(
+                device,
+                queue,
+                encoder,
+                super::post_taa::TaaInput {
+                    shared,
+                    sampler: &self.linear_sampler,
+                    plan,
+                    size: target_size,
+                    color: color_view,
+                    depth: depth_view,
+                },
+                debugger.as_deref_mut(),
+            );
+        }
         let ssao = post
             .filter(|_| applied_hdr)
             .map(|p| p.ssao)

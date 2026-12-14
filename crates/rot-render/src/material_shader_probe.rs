@@ -1575,3 +1575,205 @@ fn material_graph_preview_gpu_probe() {
         reads.len()
     );
 }
+
+/// Belt Crossing's westbound belt as it was before its scrolling nodes
+/// moved into `Belt Scroll.matfn.json`: every node inline.
+fn belt_west_inline() -> rot_scene::MaterialGraph {
+    use rot_scene::MaterialNodeKind as K;
+    let id = |id: &str| Some(id.to_owned());
+    let nodes = [
+        ("uv", K::UvU),
+        (
+            "bands",
+            K::Float {
+                value: 4.0,
+                parameter: None,
+            },
+        ),
+        ("clock", K::Time),
+        (
+            "speed",
+            K::Float {
+                value: 1.0,
+                parameter: id("speed"),
+            },
+        ),
+        (
+            "repeat",
+            K::Multiply {
+                a: id("uv"),
+                b: id("bands"),
+            },
+        ),
+        (
+            "scroll",
+            K::Multiply {
+                a: id("clock"),
+                b: id("speed"),
+            },
+        ),
+        (
+            "phase",
+            K::Add {
+                a: id("repeat"),
+                b: id("scroll"),
+            },
+        ),
+        ("wrap", K::Fract { value: id("phase") }),
+        (
+            "edge",
+            K::Float {
+                value: 0.5,
+                parameter: None,
+            },
+        ),
+        (
+            "mask",
+            K::Step {
+                edge: id("edge"),
+                value: id("wrap"),
+            },
+        ),
+        (
+            "dark",
+            K::Color {
+                value: [0.03, 0.05, 0.055],
+            },
+        ),
+        (
+            "amber",
+            K::Color {
+                value: [0.92, 0.43, 0.045],
+            },
+        ),
+        (
+            "stripes",
+            K::Mix {
+                a: id("dark"),
+                b: id("amber"),
+                weight: id("mask"),
+            },
+        ),
+        (
+            "surface",
+            K::Output {
+                color: id("stripes"),
+                emission: None,
+                roughness: None,
+                metallic: None,
+                opacity: None,
+                vertex_offset: None,
+            },
+        ),
+    ];
+    rot_scene::MaterialGraph {
+        nodes: nodes
+            .into_iter()
+            .map(|(id, kind)| rot_scene::MaterialNode {
+                id: id.into(),
+                position: [0.0; 2],
+                kind,
+            })
+            .collect(),
+    }
+}
+
+/// A Function node draws the pixels its nodes draw inline: the westbound
+/// belt as the sample saves it, with its scrolling nodes in a function,
+/// and the same belt with every node inline give the same bytes at each
+/// reading, at two times and both speeds.
+#[test]
+#[ignore = "requires a Vulkan device; root runs for rendering changes"]
+fn material_function_gpu_probe() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::VULKAN,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter =
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .expect("Vulkan adapter");
+    let descriptor = wgpu::DeviceDescriptor {
+        required_features: adapter.features()
+            & (wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+                | wgpu::Features::POLYGON_MODE_LINE),
+        ..Default::default()
+    };
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&descriptor)).expect("Vulkan device");
+    let Some(hdr_samples) = supported_hdr_samples(&adapter, &device, 1) else {
+        eprintln!("GPU probe: HDR format unavailable; material function cases skipped");
+        return;
+    };
+    let mut r = Resources::new(&device, &queue, COLOR, 1);
+    r.enable_hdr(&device, hdr_samples);
+    let mut resources = egui_wgpu::CallbackResources::default();
+    resources.insert(r);
+    let context = egui::Context::default();
+    let hdr = DisplayProfile::SurfaceHdr { exposure_stops: 0. };
+
+    let [function, _] = belt_materials();
+    let authored = function.material_graph.as_ref().unwrap().authored();
+    assert!(
+        authored
+            .nodes
+            .iter()
+            .any(|node| matches!(node.kind, rot_scene::MaterialNodeKind::Function { .. })),
+        "the sample's belt places its function"
+    );
+    let mut inline = function.clone();
+    inline.set_material_graph(belt_west_inline()).unwrap();
+    let sources = [&function, &inline].map(|material| material.surface_shader.clone().unwrap());
+
+    let gamma = egui::ecolor::gamma_u8_from_linear_f32;
+    let dark = [0.03, 0.05, 0.055].map(gamma);
+    let amber = [0.92, 0.43, 0.045].map(gamma);
+    let mut reads = Vec::new();
+    for (uvs, time, speed) in [
+        ([1. / 16., 3. / 16.], 0., 1.),
+        ([1. / 16., 3. / 16.], 0.5, 1.),
+        ([1. / 32., 1. / 32.], 0.25, 1.),
+        ([1. / 32., 1. / 32.], 0.25, -1.),
+    ] {
+        let mut extra = Extra::default();
+        extra.parameters.insert("speed".into(), [speed, 0., 0., 0.]);
+        let [placed, written] = sources.each_ref().map(|source| {
+            let mut draw = || {
+                render_planes(
+                    &device,
+                    &queue,
+                    &context,
+                    &mut resources,
+                    hdr_samples,
+                    hdr,
+                    Some(source),
+                    time,
+                    PlaneCase {
+                        pbr: None,
+                        lit: false,
+                        extra: &extra,
+                        sample_uvs: uvs,
+                        sample_vs: [0.5, 0.5],
+                    },
+                )
+            };
+            draw();
+            let (_, left, right, _, _, _) = draw();
+            [left, right]
+        });
+        assert_eq!(
+            placed, written,
+            "U {uvs:?} at {time} s, speed {speed}: function {placed:?}, inline {written:?}"
+        );
+        for reading in placed {
+            let near =
+                |colour: [u8; 3]| reading.iter().zip(colour).all(|(&a, b)| a.abs_diff(b) <= 2);
+            assert!(near(dark) || near(amber), "a stripe colour: {reading:?}");
+        }
+        reads.push(placed);
+    }
+    eprintln!(
+        "GPU probe: material function drew the inline belt's bytes at {} readings: {reads:?}; WGSL identical: {}",
+        reads.len() * 2,
+        sources[0] == sources[1]
+    );
+}

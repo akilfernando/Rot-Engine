@@ -221,7 +221,12 @@ impl super::ComponentWorkspace {
     ) {
         let mut sequences = BTreeMap::new();
         files.retain(|file| {
-            let read = if file.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION) {
+            let read = if file
+                .source
+                .ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION)
+            {
+                rot_scene::MaterialFunction::read_json(&file.bytes).map(|_| ())
+            } else if file.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION) {
                 rot_scene::timeline_sequence::TimelineSequence::read_json(&file.bytes).map(
                     |sequence| {
                         sequences.insert(file.id.clone(), sequence);
@@ -243,9 +248,16 @@ impl super::ComponentWorkspace {
             }
             true
         });
+        let is_function = |file: &&rot_assets::AnimationClipFile| {
+            file.source
+                .ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION)
+        };
+        self.adopt_material_functions(files.iter().filter(is_function).cloned().collect());
         self.animation_clip_files = files
             .iter()
-            .filter(|file| !file.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION))
+            .filter(|file| {
+                !file.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION) && !is_function(file)
+            })
             .map(|file| (file.id.clone(), file.clone()))
             .collect();
         self.timeline_files = files

@@ -595,6 +595,12 @@ pub(super) struct ComponentWorkspace {
     timeline_files: BTreeMap<String, rot_assets::TimelineFile>,
     /// The readable Timeline files, parsed, for previews and the Inspector.
     timeline_sequences: BTreeMap<String, rot_scene::timeline_sequence::TimelineSequence>,
+    /// Material Function files in Assets by asset ID, refreshed with the clips.
+    material_function_files: BTreeMap<String, rot_assets::MaterialFunctionFile>,
+    /// The readable Material Function files, with their digests.
+    material_functions: rot_scene::MaterialFunctionLibrary,
+    /// Material Function problems already told in the Console.
+    material_function_warnings: std::collections::BTreeSet<String>,
     /// Each accepted material file resolved: instances flattened onto
     /// their parents, with effective hashes. Rebuilt with `material_files`.
     material_resolved: BTreeMap<String, rot_scene::ResolvedMaterial>,
@@ -1036,6 +1042,14 @@ impl ComponentWorkspace {
             .as_deref_mut()
             .map(|prior| std::mem::take(&mut prior.timeline_sequences))
             .unwrap_or_default();
+        let material_function_files = prior
+            .as_deref_mut()
+            .map(|prior| std::mem::take(&mut prior.material_function_files))
+            .unwrap_or_default();
+        let material_functions = prior
+            .as_deref_mut()
+            .map(|prior| std::mem::take(&mut prior.material_functions))
+            .unwrap_or_default();
         asset_browser.selected = None;
         let fit = !session.scene().objects.is_empty();
         let (rows, parents) = hierarchy_rows(&session.scene().objects);
@@ -1129,6 +1143,9 @@ impl ComponentWorkspace {
             animation_clip_files,
             timeline_files,
             timeline_sequences,
+            material_function_files,
+            material_functions,
+            material_function_warnings: Default::default(),
             material_resolved,
             broken_material_files,
             applied_material_hashes,

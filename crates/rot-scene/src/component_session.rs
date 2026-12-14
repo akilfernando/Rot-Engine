@@ -265,6 +265,14 @@ pub enum ProjectFileEdit {
         before: Option<Arc<[u8]>>,
         after: Option<Arc<[u8]>>,
     },
+    /// One edit of a Material Function file: its whole bytes before and
+    /// after. The scene materials that place it change in the same step.
+    MaterialFunction {
+        asset: String,
+        path: String,
+        before: Arc<[u8]>,
+        after: Arc<[u8]>,
+    },
 }
 
 impl ProjectFileEdit {
@@ -273,9 +281,9 @@ impl ProjectFileEdit {
             Self::Player(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
             Self::Material(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
             Self::Strings(edit) => std::mem::swap(&mut edit.before, &mut edit.after),
-            Self::Terrain { before, after, .. } | Self::AnimationClip { before, after, .. } => {
-                std::mem::swap(before, after)
-            }
+            Self::Terrain { before, after, .. }
+            | Self::AnimationClip { before, after, .. }
+            | Self::MaterialFunction { before, after, .. } => std::mem::swap(before, after),
             Self::TimelineFile { before, after, .. } => std::mem::swap(before, after),
         }
         self
@@ -1084,6 +1092,36 @@ impl ComponentSession {
             id: id.to_owned(),
             value: Some(value),
         }])
+    }
+
+    /// Write a project file and replace scene materials in one Undo step,
+    /// as a Material Function edit does with the materials that place it.
+    /// Undo writes the file's earlier bytes and restores the materials.
+    pub fn set_materials_with_project_file(
+        &mut self,
+        expected: u64,
+        materials: BTreeMap<String, OpaqueMaterial>,
+        edit: ProjectFileEdit,
+        publish: impl FnOnce() -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
+        self.check_revision(expected)?;
+        for value in materials.values() {
+            value.validate()?;
+        }
+        let changes = materials
+            .into_iter()
+            .filter(|(id, value)| {
+                self.scene
+                    .materials
+                    .get(id)
+                    .is_some_and(|current| current != value)
+            })
+            .map(|(id, value)| SceneChange::Material {
+                id,
+                value: Some(value),
+            })
+            .collect::<Vec<_>>();
+        self.commit_with_project(changes, None, no_prefab_publisher, Some(edit), publish)
     }
 
     /// Create or replace a scene-owned material, optionally assigning a new

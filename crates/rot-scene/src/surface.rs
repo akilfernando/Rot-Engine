@@ -382,6 +382,10 @@ pub enum AntiAliasing {
     Msaa4x,
     Msaa2x,
     Fxaa,
+    /// Temporal anti-aliasing: one sample, moved by a sub-pixel offset each
+    /// draw and blended with the previous draws. Views without a history,
+    /// such as the editor's Scene view, draw FXAA in its place.
+    Taa,
     Off,
 }
 
