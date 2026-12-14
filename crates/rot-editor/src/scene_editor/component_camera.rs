@@ -831,6 +831,7 @@ impl ComponentWorkspace {
                     CameraSelectionReason::HighestPriority => Text::CameraHighestPriority,
                     CameraSelectionReason::PreferredTie => Text::CameraPreferredTie,
                     CameraSelectionReason::HierarchyTie => Text::CameraHierarchyTie,
+                    CameraSelectionReason::CameraArea => Text::CameraAreaHolds,
                 };
                 ui.vertical(|ui| {
                     ui.label(name).on_hover_text(&active.component_id);

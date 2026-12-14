@@ -335,6 +335,7 @@ fn references(component: &Component) -> Vec<&str> {
             ids.extend(ik.target.as_deref());
             ids.extend(ik.pole.as_deref());
         }
+        Component::CameraArea(area) => ids.extend(area.target.as_deref()),
         Component::Vehicle(vehicle) => {
             ids.extend(
                 vehicle
@@ -383,21 +384,26 @@ fn refusal(scene: &ComponentScene, kept: &[bool], source: &str) -> Option<String
                     }
                 }
             }
-            if let Component::Timeline(timeline) = &component.kind {
-                if let Some(id) = timeline
-                    .component_ids()
-                    .find(|id| !kept_components.contains(id.as_str()))
-                {
-                    let owner = scene
-                        .objects
-                        .iter()
-                        .find(|o| o.components.iter().any(|c| &c.id == id))
-                        .map_or(id.as_str(), |o| o.name.as_str());
-                    return Some(format!(
-                        "Kept object \"{}\" refers to \"{owner}\", which stays in {source}. Keep \"{owner}\" too or clear the reference.",
-                        object.name
-                    ));
-                }
+            // Components named on other objects: a Timeline's, a Camera
+            // Area's camera.
+            let named: Vec<&String> = match &component.kind {
+                Component::Timeline(timeline) => timeline.component_ids().collect(),
+                Component::CameraArea(area) => area.camera.iter().collect(),
+                _ => Vec::new(),
+            };
+            if let Some(id) = named
+                .into_iter()
+                .find(|id| !kept_components.contains(id.as_str()))
+            {
+                let owner = scene
+                    .objects
+                    .iter()
+                    .find(|o| o.components.iter().any(|c| &c.id == id))
+                    .map_or(id.as_str(), |o| o.name.as_str());
+                return Some(format!(
+                    "Kept object \"{}\" refers to \"{owner}\", which stays in {source}. Keep \"{owner}\" too or clear the reference.",
+                    object.name
+                ));
             }
         }
     }

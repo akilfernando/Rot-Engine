@@ -1575,6 +1575,18 @@ impl ComponentSession {
                             .iter_mut()
                             .chain(ik.pole.iter_mut())
                             .for_each(remap),
+                        // A copied area shows the copied camera when both
+                        // were copied together.
+                        Component::CameraArea(area) => {
+                            area.target.iter_mut().for_each(remap);
+                            if let Some(copy) = area
+                                .camera
+                                .as_ref()
+                                .and_then(|id| result.component_ids.get(id))
+                            {
+                                area.camera = Some(copy.clone());
+                            }
+                        }
                         Component::Vehicle(vehicle) => {
                             crate::vehicle::wheel_objects_mut(vehicle).for_each(remap)
                         }

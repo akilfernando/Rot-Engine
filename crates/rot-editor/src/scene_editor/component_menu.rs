@@ -130,6 +130,7 @@ fn reset(item: &mut ComponentInstance) {
         Component::KeepAcrossScenes => AddComponent::KeepAcrossScenes,
         Component::AudioReverbZone(_) => AddComponent::AudioReverbZone,
         Component::PostProcessVolume(_) => AddComponent::PostProcessVolume,
+        Component::CameraArea(_) => AddComponent::CameraArea,
         Component::AnimationPlayer(_) => AddComponent::AnimationPlayer,
         Component::ParticleSystem(_) => AddComponent::ParticleSystem,
         Component::SpriteRenderer(_) => AddComponent::SpriteRenderer,

@@ -306,6 +306,7 @@ pub fn component_type(component: &Component) -> &'static str {
         Component::Vehicle(_) => "vehicle",
         Component::AudioReverbZone(_) => "audio_reverb_zone",
         Component::PostProcessVolume(_) => "post_process_volume",
+        Component::CameraArea(_) => "camera_area",
         Component::AnimationPlayer(_) => "animation_player",
         Component::Camera { .. } => "camera",
         Component::Animator { .. } => "animator",

@@ -2,8 +2,9 @@
 mod camera;
 use crate::camera_output::{ordered_outputs, CameraOutput, CameraOutputView};
 use crate::component_scene::{
-    CameraView, ChaseLook, Component, ComponentScene, Geometry, MeshLodLevel, ObjectHierarchy,
-    ThirdPersonFollowView, TransformCameraPose, TransformLens, TransformProjection,
+    CameraSelectionReason, CameraView, ChaseLook, Component, ComponentScene, Geometry,
+    MeshLodLevel, ObjectHierarchy, ThirdPersonFollowView, TransformCameraPose, TransformLens,
+    TransformProjection,
 };
 use crate::foliage::FoliageRows;
 use crate::{
@@ -1000,6 +1001,8 @@ pub struct ComponentDrawPlan {
     active_camera: ActiveSelection,
     primary_viewport: Option<([f32; 4], i32)>,
     camera_outputs: Vec<PlannedCameraOutput>,
+    /// Whether the scene has a Camera Area, so Play tests its target.
+    camera_areas: bool,
     light_budget_exceeded: bool,
     ui: Option<Arc<crate::game_ui::UiDrawPlan>>,
     audio: Option<crate::component_audio::AudioPlan>,
@@ -1448,6 +1451,7 @@ impl ComponentDrawPlan {
                     | Component::UiImage(_)
                     | Component::AudioReverbZone(_)
                     | Component::PostProcessVolume(_)
+                    | Component::CameraArea(_)
                     | Component::Script { .. } => {}
                 }
             }
@@ -1531,6 +1535,11 @@ impl ComponentDrawPlan {
             active_camera,
             primary_viewport,
             camera_outputs,
+            camera_areas: scene
+                .objects
+                .iter()
+                .flat_map(|object| &object.components)
+                .any(|component| matches!(component.kind, Component::CameraArea(_))),
             light_budget_exceeded,
             ui: crate::game_ui::UiDrawPlan::new(scene, hierarchy),
             audio: crate::component_audio::AudioPlan::new(scene, hierarchy),
@@ -1557,6 +1566,86 @@ impl ComponentDrawPlan {
     /// Whether a camera hides a layer, so frames need objects' layers.
     pub fn hides_layers(&self) -> bool {
         self.camera_culling.is_some()
+    }
+
+    /// Whether the scene has a Camera Area, enabled or not.
+    pub fn has_camera_areas(&self) -> bool {
+        self.camera_areas
+    }
+
+    /// The camera a Camera Area shows over every priority, if one does.
+    pub fn raised_camera(&self) -> Option<&str> {
+        self.active_camera
+            .as_deref()
+            .filter(|camera| camera.reason == CameraSelectionReason::CameraArea)
+            .map(|camera| camera.component_id.as_str())
+    }
+
+    /// This plan with `camera` shown over every Camera priority, as a Camera
+    /// Area does while its target is inside. `None`, or a camera that cannot
+    /// be the gameplay camera, restores the choice by priority, which keeps
+    /// following the scene's priorities and `set_active_camera` beneath.
+    /// Only the active camera, its split region and the orbit view change.
+    pub fn with_raised_camera(
+        &self,
+        scene: &ComponentScene,
+        hierarchy: &ObjectHierarchy,
+        camera: Option<&str>,
+    ) -> Self {
+        let mut plan = self.clone();
+        let selection = (!plan.cameras.is_empty())
+            .then(|| scene.camera_selection_raised(hierarchy, camera))
+            .flatten();
+        let player_view = selection.and_then(|camera| match camera.view {
+            CameraView::Orbit(view) => Some(view.clone()),
+            _ => None,
+        });
+        Arc::make_mut(&mut plan.base_scene).player_view = player_view;
+        plan.primary_viewport = selection.and_then(|camera| match &camera.component.kind {
+            Component::Camera {
+                output:
+                    Some(CameraOutput::Viewport {
+                        rect,
+                        primary: true,
+                        order,
+                    }),
+                ..
+            } => Some((*rect, *order)),
+            _ => None,
+        });
+        plan.active_camera =
+            selection.map(|camera| Arc::new(ActiveCamera::from_selection(scene, camera)));
+        plan
+    }
+
+    /// Puts this plan's active camera into `frame`, built from an earlier
+    /// plan of the same scene and transforms, without rebuilding the rest.
+    pub fn refresh_frame_camera(
+        &self,
+        frame: &mut SceneDrawFrame,
+        world: &[DMat4],
+        rotations: &[DQuat],
+        overrides: &RuntimeVisualOverrides,
+    ) -> Result<(), SceneError> {
+        let (player_view, transform_camera) = match &self.active_camera {
+            Some(camera) => self.resolve_camera(
+                &camera.component_id,
+                world,
+                rotations,
+                overrides.camera_fovs.get(&camera.component_id).copied(),
+            )?,
+            None => (None, None),
+        };
+        frame.active_camera = self.active_camera.clone();
+        frame.primary_viewport = self.primary_viewport;
+        frame.transform_camera = transform_camera;
+        if let Some(hierarchy) = &mut frame.hierarchy {
+            Arc::make_mut(hierarchy).player_view = player_view;
+        }
+        if frame.scene.player_view != self.base_scene.player_view {
+            Arc::make_mut(&mut frame.scene).player_view = self.base_scene.player_view.clone();
+        }
+        Ok(())
     }
 
     pub fn has_transform_camera(&self) -> bool {

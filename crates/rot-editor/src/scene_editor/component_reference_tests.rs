@@ -170,6 +170,20 @@ pub(crate) const ENTRIES: &[Entry] = &[
         ],
     },
     Entry {
+        key: "camera_area",
+        headers: &[],
+        purpose: "Shows its camera in Play while a target object, or any object with a tag, is inside its box.",
+        fields: &[
+            f("size", &[T::ComponentSize]),
+            f("camera", &[T::CameraAreaCamera]),
+            f("target", &[T::CameraAreaTarget]),
+            w("tag", &[T::AiTargetTag], "Target is Object with Tag"),
+            f("priority", &[T::CameraPriority]),
+            f("blend_in", &[T::CameraAreaBlendIn]),
+            f("blend_out", &[T::CameraAreaBlendOut]),
+        ],
+    },
+    Entry {
         key: "character_controller",
         headers: &[],
         purpose: "Moves a character by script along the ground and up steps and slopes, stopped by colliders.",
@@ -752,6 +766,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::LightProbe,
         A::AudioReverbZone,
         A::PostProcessVolume,
+        A::CameraArea,
         A::AnimationPlayer,
     ]
     .into_iter()

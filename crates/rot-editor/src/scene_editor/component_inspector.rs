@@ -68,6 +68,7 @@ pub(super) enum AddComponent {
     Script { source: String, owner: String },
     AudioReverbZone,
     PostProcessVolume,
+    CameraArea,
     AnimationPlayer,
 }
 
@@ -79,6 +80,7 @@ impl AddComponent {
             Self::KeepAcrossScenes => Text::KeepAcrossScenes,
             Self::AudioReverbZone => Text::AudioReverbZone,
             Self::PostProcessVolume => Text::PostVolume,
+            Self::CameraArea => Text::CameraArea,
             Self::AnimationPlayer => Text::AnimationPlayer,
             Self::ParticleSystem => Text::ParticleSystem,
             Self::SpriteRenderer => Text::SpriteRenderer,
@@ -133,6 +135,7 @@ impl AddComponent {
                 Self::KeepAcrossScenes => Component::KeepAcrossScenes,
                 Self::AudioReverbZone => Component::AudioReverbZone(Default::default()),
                 Self::PostProcessVolume => Component::PostProcessVolume(Default::default()),
+                Self::CameraArea => Component::CameraArea(Default::default()),
                 Self::AnimationPlayer => Component::AnimationPlayer(Default::default()),
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
@@ -424,6 +427,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::KeepAcrossScenes => Text::KeepAcrossScenes,
         Component::AudioReverbZone(_) => Text::AudioReverbZone,
         Component::PostProcessVolume(_) => Text::PostVolume,
+        Component::CameraArea(_) => Text::CameraArea,
         Component::AnimationPlayer(_) => Text::AnimationPlayer,
         Component::ParticleSystem(_) => Text::ParticleSystem,
         Component::SpriteRenderer(_) => Text::SpriteRenderer,
@@ -663,6 +667,7 @@ pub(super) fn components(
                 | Component::KeepAcrossScenes
                 | Component::AudioReverbZone(_)
                 | Component::PostProcessVolume(_)
+                | Component::CameraArea(_)
                 | Component::AnimationPlayer(_)
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
@@ -1409,6 +1414,13 @@ pub(super) fn components(
             Component::PostProcessVolume(volume) => {
                 super::component_workspace::component_post_volume::fields(ui, volume);
             }
+            Component::CameraArea(area) => super::component_camera_area::fields(
+                ui,
+                area,
+                &draft_id,
+                &component.id,
+                scene_objects,
+            ),
             Component::AnimationPlayer(player) => {
                 use super::component_workspace::component_animation_player as card;
                 card::settings(ui, &component.id, player, animation_clips);

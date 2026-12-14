@@ -520,6 +520,9 @@ pub enum CameraSelectionReason {
     HighestPriority,
     PreferredTie,
     HierarchyTie,
+    /// A Camera Area holding its target shows this camera over every
+    /// priority while the game runs.
+    CameraArea,
 }
 
 #[derive(Clone, Copy)]
@@ -551,6 +554,49 @@ impl ComponentScene {
     pub fn effective_camera(&self, hierarchy: &ObjectHierarchy) -> Option<(usize, &CameraView)> {
         self.camera_selection(hierarchy)
             .map(|camera| (camera.owner, camera.view))
+    }
+
+    /// The selection with `raised` shown over every priority, as a Camera
+    /// Area does, when it names an enabled gameplay camera; otherwise the
+    /// choice by priority.
+    pub fn camera_selection_raised(
+        &self,
+        hierarchy: &ObjectHierarchy,
+        raised: Option<&str>,
+    ) -> Option<CameraSelection<'_>> {
+        let raised = raised.and_then(|id| {
+            self.objects
+                .iter()
+                .enumerate()
+                .filter(|(owner, _)| hierarchy.effectively_enabled[*owner])
+                .flat_map(|(owner, object)| {
+                    object
+                        .components
+                        .iter()
+                        .map(move |component| (owner, component))
+                })
+                .find_map(|(owner, component)| match &component.kind {
+                    Component::Camera {
+                        view,
+                        priority,
+                        output,
+                        ..
+                    } if component.id == id
+                        && component.enabled
+                        && CameraOutput::is_primary(output.as_ref()) =>
+                    {
+                        Some(CameraSelection {
+                            owner,
+                            component,
+                            view,
+                            priority: *priority,
+                            reason: CameraSelectionReason::CameraArea,
+                        })
+                    }
+                    _ => None,
+                })
+        });
+        raised.or_else(|| self.camera_selection(hierarchy))
     }
 
     pub fn camera_selection(&self, hierarchy: &ObjectHierarchy) -> Option<CameraSelection<'_>> {
@@ -750,6 +796,7 @@ impl ComponentScene {
                     Component::AudioListener | Component::KeepAcrossScenes => {}
                     Component::AudioReverbZone(zone) => zone.validate(&component.id)?,
                     Component::PostProcessVolume(volume) => volume.validate(&component.id)?,
+                    Component::CameraArea(area) => area.validate(&component.id)?,
                     Component::AnimationPlayer(player) => player.validate(&component.id)?,
                     Component::ParticleSystem(system) => system.validate(&component.id)?,
                     Component::SpriteRenderer(sprite) => sprite.validate(&component.id)?,
@@ -1168,7 +1215,49 @@ impl ComponentScene {
         if has_camera_outputs {
             crate::camera_output::ordered_outputs(self, &object_indices)?;
         }
+        self.validate_camera_areas(&object_indices)?;
         Ok(hierarchy)
+    }
+
+    /// A Camera Area names a Camera that can be the gameplay camera, and a
+    /// target object that exists.
+    fn validate_camera_areas(&self, objects: &HashMap<&str, usize>) -> Result<(), SceneError> {
+        let components = || self.objects.iter().flat_map(|object| &object.components);
+        for component in components() {
+            let Component::CameraArea(area) = &component.kind else {
+                continue;
+            };
+            if let Some(camera) = &area.camera {
+                let output = components().find_map(|other| match &other.kind {
+                    Component::Camera { output, .. } if &other.id == camera => Some(output),
+                    _ => None,
+                });
+                match output {
+                    None => {
+                        return Err(SceneError::Invalid(format!(
+                            "Camera Area {} camera {camera} is missing.",
+                            component.id
+                        )))
+                    }
+                    Some(output) if !CameraOutput::is_primary(output.as_ref()) => {
+                        return Err(SceneError::Invalid(format!(
+                            "Camera Area {} camera {camera} has an auxiliary output; choose a gameplay camera.",
+                            component.id
+                        )))
+                    }
+                    Some(_) => {}
+                }
+            }
+            if let Some(target) = &area.target {
+                if !objects.contains_key(target.as_str()) {
+                    return Err(SceneError::Invalid(format!(
+                        "Camera Area {} target {target} is missing.",
+                        component.id
+                    )));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn validate_render_resources(
@@ -2415,6 +2504,7 @@ pub enum Component {
     Vehicle(crate::vehicle::Vehicle),
     AudioReverbZone(crate::audio_zone::AudioReverbZone),
     PostProcessVolume(crate::post_volume::PostProcessVolume),
+    CameraArea(crate::camera_area::CameraArea),
     AnimationPlayer(crate::animation_clip::AnimationPlayer),
 
     Camera {
@@ -2785,7 +2875,7 @@ pub struct ObjectHierarchy {
 
 impl ObjectHierarchy {
     // Parents precede their descendants. Siblings follow authored order.
-    fn precedes(&self, first: usize, second: usize) -> bool {
+    pub(crate) fn precedes(&self, first: usize, second: usize) -> bool {
         if first == second {
             return false;
         }

@@ -282,6 +282,7 @@ pub(super) fn merge_live_into_authored(authored: &ObjectNode, live: &ObjectNode)
             | (Component::KeepAcrossScenes, Component::KeepAcrossScenes)
             | (Component::AudioReverbZone(_), Component::AudioReverbZone(_))
             | (Component::PostProcessVolume(_), Component::PostProcessVolume(_))
+            | (Component::CameraArea(_), Component::CameraArea(_))
             | (Component::AnimationPlayer(_), Component::AnimationPlayer(_))
             | (Component::UiCanvas(_), Component::UiCanvas(_))
             | (Component::UiRect(_), Component::UiRect(_))
@@ -513,6 +514,7 @@ pub(super) fn show(
                             | Component::KeepAcrossScenes
                             | Component::AudioReverbZone(_)
                             | Component::PostProcessVolume(_)
+                            | Component::CameraArea(_)
                             | Component::AnimationPlayer(_) => {}
                             Component::UiCanvas(value) => component_game_ui::canvas_fields(ui, value),
                             Component::UiRect(value) => component_game_ui::rect_fields(ui, value),

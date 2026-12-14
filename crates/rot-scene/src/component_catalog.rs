@@ -12,6 +12,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "audio_source",
     "behavior_tree",
     "camera",
+    "camera_area",
     "character_controller",
     "collider",
     "decal",
@@ -174,6 +175,21 @@ fn audio_reverb_zone_entry() -> Value {
         "reverb": optional("number", zone.reverb, "0..1. The bus's reverb while the listener is inside."),
         "blend_distance": optional("number", zone.blend_distance, "0..1000 scene units outside the shape over which the amount blends back to the bus's own (Project Settings or set_bus_reverb)."),
         "priority": optional("integer", zone.priority, "-1000..1000. Where zones overlap the highest wins, then the nearest centre. Scripts read the bus's own amount with host.audio.bus_reverb.")
+    })
+}
+
+/// The Camera Area. Kept apart so the catalog's other entries stay as they
+/// were.
+fn camera_area_entry() -> Value {
+    let area = crate::camera_area::CameraArea::default();
+    json!({
+        "size": optional("number[3]", area.size, "Box width, height and depth, each above 0 and at most 10000, centred on the object and turning and scaling with it."),
+        "camera": optional("ID or null", Value::Null, "Camera component shown while the target is inside: one with no output or a split region, not a render texture. Null does nothing."),
+        "target": optional("ID or null", Value::Null, "Object whose position is tested each fixed tick; no collider is needed. Use target or tag, not both."),
+        "tag": optional("string or null", Value::Null, "Instead of a target: any enabled object with this tag."),
+        "priority": optional("integer", area.priority, "-1000..1000. Where areas holding their target overlap the highest wins, then the first in the Hierarchy. The area sits above Camera priorities and host.set_active_camera, which still apply beneath it."),
+        "blend_in": optional("number", area.blend_in, "0..30 seconds to blend to the area's camera on entering."),
+        "blend_out": optional("number", area.blend_out, "0..30 seconds to blend back to the camera beneath on leaving.")
     })
 }
 
@@ -662,6 +678,7 @@ pub fn catalog() -> Value {
     catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
     catalog["audio_reverb_zone"] = audio_reverb_zone_entry();
     catalog["post_process_volume"] = post_process_volume_entry();
+    catalog["camera_area"] = camera_area_entry();
     catalog["nav_obstacle"] = nav_obstacle_entry();
     catalog["animation_player"] = animation_player_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
@@ -770,6 +787,7 @@ mod tests {
             Component::UiLayout(_) => "ui_layout",
             Component::AudioReverbZone(_) => "audio_reverb_zone",
             Component::PostProcessVolume(_) => "post_process_volume",
+            Component::CameraArea(_) => "camera_area",
             Component::AnimationPlayer(_) => "animation_player",
         };
         ComponentInstance {
@@ -991,6 +1009,15 @@ mod tests {
                 reverb: 0.25,
                 blend_distance: 3.0,
                 priority: 7,
+            }),
+            Component::CameraArea(crate::camera_area::CameraArea {
+                size: [1.0, 2.0, 3.0],
+                camera: Some("room-camera".into()),
+                target: Some("player".into()),
+                tag: Some("hero".into()),
+                priority: 7,
+                blend_in: 1.5,
+                blend_out: 2.5,
             }),
             Component::PostProcessVolume(crate::post_volume::PostProcessVolume {
                 global: true,

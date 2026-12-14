@@ -72,6 +72,7 @@ mod debug_draw;
 mod scene_flow;
 pub use scene_flow::{saved_window, SceneLoad, SceneRequest, SceneSession, SCENE_LOAD_STAGES};
 mod runtime_camera;
+mod runtime_camera_area;
 mod runtime_chase_camera;
 mod runtime_culling;
 mod runtime_look_at;

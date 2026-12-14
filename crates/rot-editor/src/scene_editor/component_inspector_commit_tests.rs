@@ -3094,6 +3094,9 @@ mod component_reference_render;
 #[path = "camera_post_tests.rs"]
 mod camera_post;
 
+#[path = "camera_area_tests.rs"]
+mod camera_area;
+
 #[path = "camera_culling_tests.rs"]
 mod camera_culling;
 

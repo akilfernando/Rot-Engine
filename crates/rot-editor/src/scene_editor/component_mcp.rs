@@ -3028,6 +3028,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::KeepAcrossScenes => "keep_across_scenes",
         Component::AudioReverbZone(_) => "audio_reverb_zone",
         Component::PostProcessVolume(_) => "post_process_volume",
+        Component::CameraArea(_) => "camera_area",
         Component::AnimationPlayer(_) => "animation_player",
         Component::ParticleSystem(_) => "particle_system",
         Component::SpriteRenderer(_) => "sprite_renderer",

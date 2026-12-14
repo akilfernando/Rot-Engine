@@ -111,6 +111,20 @@ Shows the scene from this object in Game, a part of it, or a render texture. Ins
 | Post-Processing, Scene, Off, Own, Override | `post_processing` | string or object | scene: the scene's post_process, host.post.set values and volumes. off: default values with the scene's anti_aliasing. {own: values shaped like a post_process_volume's overrides}: set at full weight after volumes; values not named still follow volumes. Same names, ranges and refusals as the volume's overrides. A texture output does not draw color_lookup, film_grain, chromatic_aberration or motion_blur. Omit when replacing to keep it. | `"scene"` |
 | Culling Layers | `hidden_layers` | integer | Culling Layers: bit n (0..31) leaves objects on collision layer n, and their shadows and particles, out of this camera's view, its render texture and its Camera Preview. 0 draws every layer. Layers come from project_physics; a deleted layer's bit hides nothing. Lights, UI, debug shapes and the Scene view are not culled. Omit when replacing to keep it. | `0` |
 
+## Camera Area
+
+Shows its camera in Play while a target object, or any object with a tag, is inside its box. Inspector header: **Camera Area**. Catalog type: `camera_area`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Size | `size` | number[3] | Box width, height and depth, each above 0 and at most 10000, centred on the object and turning and scaling with it. | `[10.0,5.0,10.0]` |
+| Camera | `camera` | ID or null | Camera component shown while the target is inside: one with no output or a split region, not a render texture. Null does nothing. | None |
+| Target | `target` | ID or null | Object whose position is tested each fixed tick; no collider is needed. Use target or tag, not both. | None |
+| Target Tag (when Target is Object with Tag) | `tag` | string or null | Instead of a target: any enabled object with this tag. | None |
+| Priority | `priority` | integer | -1000..1000. Where areas holding their target overlap the highest wins, then the first in the Hierarchy. The area sits above Camera priorities and host.set_active_camera, which still apply beneath it. | `0` |
+| Blend In | `blend_in` | number | 0..30 seconds to blend to the area's camera on entering. | `0.5` |
+| Blend Out | `blend_out` | number | 0..30 seconds to blend back to the camera beneath on leaving. | `0.5` |
+
 ## Canvas
 
 Is the root of a Game UI drawn over the game view, scaled from a reference height. Inspector header: **Canvas**. Catalog type: `ui_canvas`.

@@ -198,6 +198,7 @@ impl ObjectSession {
                     Component::Animator { .. } => "Animator",
                     Component::Joint { .. } => "Joint",
                     Component::TwoBoneIk(_) => "TwoBoneIk",
+                    Component::CameraArea(_) => "CameraArea",
                     Component::Vehicle(_) => "Vehicle",
                     Component::CharacterController { .. } => "CharacterController",
                     Component::MeshRenderer { .. }
@@ -554,6 +555,12 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                         return false;
                     }
                 }
+                // A destroyed target leaves the area holding nothing.
+                Component::CameraArea(area) => {
+                    if area.target.as_ref().is_some_and(|id| !live.contains(id)) {
+                        area.target = None;
+                    }
+                }
                 Component::TwoBoneIk(ik) => {
                     // A destroyed target or pole leaves the chain as animated.
                     for id in [&mut ik.target, &mut ik.pole] {
@@ -617,5 +624,25 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
     }
     if !gameplay_camera_present {
         scene.gameplay_camera = None;
+    }
+    // A Camera Area whose camera was destroyed with its object shows
+    // nothing more.
+    let cameras: HashSet<_> = scene
+        .objects
+        .iter()
+        .flat_map(|object| &object.components)
+        .filter(|component| matches!(component.kind, Component::Camera { .. }))
+        .map(|component| component.id.clone())
+        .collect();
+    for component in scene
+        .objects
+        .iter_mut()
+        .flat_map(|object| &mut object.components)
+    {
+        if let Component::CameraArea(area) = &mut component.kind {
+            if area.camera.as_ref().is_some_and(|id| !cameras.contains(id)) {
+                area.camera = None;
+            }
+        }
     }
 }
