@@ -443,6 +443,7 @@ impl SpawnedScripts {
             if module.is_some() && slot.active {
                 modules.pending_spawn_start.push(index);
             }
+            modules.calls.publish(index, module.as_ref());
             if index == world.scripts.len() {
                 world.scripts.push(slot);
                 modules.instances.push(module);

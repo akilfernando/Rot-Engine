@@ -1394,14 +1394,30 @@ pub(super) struct Module {
     on_trigger_exit: Option<Function>,
     on_animation_event: Option<Function>,
     on_net_message: Option<Function>,
+    on_late_update: Option<Function>,
     pub(super) host: Table,
     pub(super) props: Table,
+    /// What other scripts reach through `Script:call` and `Script.properties`.
+    pub(super) call: Rc<script_calls::CallTarget>,
     pub(super) defaults: Option<super::script_properties::Defaults>,
     pub(super) last_attempt: u64,
     pub(super) source_hash: String,
 }
 
+#[path = "lua_script_calls.rs"]
+mod script_calls;
+pub(super) use script_calls::ScriptCalls;
+
 impl Module {
+    pub(super) fn set_props(&mut self, props: Table) {
+        self.call.set_props(props.clone());
+        self.props = props;
+    }
+
+    pub(super) fn handles_late_update(&self) -> bool {
+        self.on_late_update.is_some()
+    }
+
     pub(super) fn handles_animation_event(&self) -> bool {
         self.on_animation_event.is_some()
     }
@@ -1770,10 +1786,12 @@ pub(super) struct Modules {
     pub(super) lookup: Rc<ObjectLookup>,
     pub(super) events: Rc<RefCell<EventBus>>,
     pub(super) coroutines: Rc<RefCell<CoroutineScheduler>>,
+    pub(super) calls: Rc<ScriptCalls>,
     pub(super) pending_spawn_start: Vec<usize>,
 }
 
 impl Modules {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         engine: &Engine,
         instances: Vec<Option<Module>>,
@@ -1782,6 +1800,7 @@ impl Modules {
         lookup: Rc<ObjectLookup>,
         events: Rc<RefCell<EventBus>>,
         coroutines: Rc<RefCell<CoroutineScheduler>>,
+        calls: Rc<ScriptCalls>,
     ) -> Option<Rc<RefCell<Self>>> {
         instances.iter().any(Option::is_some).then(|| {
             let batch = BatchState::try_build(engine, &instances, slots)
@@ -1798,9 +1817,21 @@ impl Modules {
                 lookup,
                 events,
                 coroutines,
+                calls,
                 pending_spawn_start: Vec::new(),
             }))
         })
+    }
+
+    /// Mark the slots whose Lua ran outside their own callback in a tick
+    /// that failed, so the next step is refused until they are replaced.
+    pub(super) fn mark_ran(&mut self, ran: &[usize], attempt: u64) {
+        for &index in ran {
+            if let Some(Some(module)) = self.instances.get_mut(index) {
+                module.last_attempt = module.last_attempt.max(attempt);
+                self.max_attempt = self.max_attempt.max(attempt);
+            }
+        }
     }
 
     pub(super) fn validate(&self, engine: &Engine, tick: u64) -> Result<(), Diagnostic> {
@@ -1934,10 +1965,20 @@ impl SafePayload {
         depth: usize,
         budget: &mut usize,
     ) -> mlua::Result<Self> {
+        Self::from_lua_as(value, snapshot, depth, budget, "event payload")
+    }
+
+    /// Copy a value under the payload rules; `what` names it in errors.
+    fn from_lua_as(
+        value: &Value,
+        snapshot: &CallbackSnapshot,
+        depth: usize,
+        budget: &mut usize,
+        what: &str,
+    ) -> mlua::Result<Self> {
+        let fail = |problem: &str| mlua::Error::runtime(format!("{what} {problem}"));
         if depth > MAX_PAYLOAD_DEPTH {
-            return Err(mlua::Error::runtime(
-                "event payload nesting exceeds maximum depth (4)",
-            ));
+            return Err(fail("nesting exceeds maximum depth (4)"));
         }
         match value {
             Value::Nil => Ok(Self::Nil),
@@ -1945,53 +1986,47 @@ impl SafePayload {
             Value::Integer(i) => Ok(Self::Integer(*i)),
             Value::Number(n) => {
                 if !n.is_finite() {
-                    return Err(mlua::Error::runtime("event payload number must be finite"));
+                    return Err(fail("number must be finite"));
                 }
                 Ok(Self::Number(*n))
             }
             Value::String(s) => {
                 if s.as_bytes().len() > MAX_PAYLOAD_STRING_BYTES {
-                    return Err(mlua::Error::runtime(
-                        "event payload string exceeds 4096 bytes",
-                    ));
+                    return Err(fail("string exceeds 4096 bytes"));
                 }
                 let text = s.to_str()?.to_owned();
                 Ok(Self::String(text))
             }
             Value::UserData(ud) => {
-                let handle = ud.borrow::<ObjectHandle>().map_err(|_| {
-                    mlua::Error::runtime("event payload only accepts Object handles as userdata")
-                })?;
+                let handle = ud
+                    .borrow::<ObjectHandle>()
+                    .map_err(|_| fail("only accepts Object handles as userdata"))?;
                 if handle.index_in(snapshot).is_none() {
-                    return Err(mlua::Error::runtime(
-                        "event payload Object handle must belong to the current Play session",
+                    return Err(fail(
+                        "Object handle must belong to the current Play session",
                     ));
                 }
                 Ok(Self::Object(handle.id.clone()))
             }
             Value::Table(tbl) => {
                 if tbl.metatable().is_some() {
-                    return Err(mlua::Error::runtime(
-                        "event payload tables must not have metatables",
-                    ));
+                    return Err(fail("tables must not have metatables"));
                 }
                 let mut entries = Vec::new();
                 for pair in tbl.pairs::<Value, Value>() {
                     let (k, v) = pair?;
                     if *budget >= MAX_PAYLOAD_KEYS {
-                        return Err(mlua::Error::runtime(
-                            "event payload exceeds 64 keys across nested tables",
-                        ));
+                        return Err(fail("exceeds 64 keys across nested tables"));
                     }
                     *budget += 1;
-                    let sk = Self::from_lua(&k, snapshot, depth + 1, budget)?;
-                    let sv = Self::from_lua(&v, snapshot, depth + 1, budget)?;
+                    let sk = Self::from_lua_as(&k, snapshot, depth + 1, budget, what)?;
+                    let sv = Self::from_lua_as(&v, snapshot, depth + 1, budget, what)?;
                     entries.push((sk, sv));
                 }
                 Ok(Self::Table(entries))
             }
-            _ => Err(mlua::Error::runtime(
-                "event payload only supports nil, booleans, numbers, strings, plain tables, and Object handles",
+            _ => Err(fail(
+                "only supports nil, booleans, numbers, strings, plain tables, and Object handles",
             )),
         }
     }
@@ -2107,6 +2142,9 @@ pub(super) fn emit_event_lua(lua: &Lua, (name, payload): (LuaString, Value)) -> 
         let Some(sub_host) = hosts.get(module_index).and_then(|h| h.as_ref()) else {
             continue;
         };
+        if let Some(calls) = &snapshot.calls {
+            calls.note_ran(module_index);
+        }
         let _slot_guard = push_slot_override(&snapshot, module_index);
         let arg = payload.to_lua(lua, session)?;
         snapshot.profile(
@@ -2491,6 +2529,7 @@ pub(super) struct ObjectLookup {
     joint_indices: HashMap<String, usize>,
     first_joint_indices: HashMap<usize, usize>,
     pub(super) slots: Arc<Vec<SlotMeta>>,
+    slot_indices: std::cell::OnceCell<HashMap<String, usize>>,
 }
 
 #[derive(Debug)]
@@ -2887,7 +2926,22 @@ impl ObjectLookup {
             joint_indices,
             first_joint_indices,
             slots,
+            slot_indices: std::cell::OnceCell::new(),
         }
+    }
+
+    /// The script slot of a Script component, built on first use.
+    pub(super) fn slot_index(&self, component_id: &str) -> Option<usize> {
+        self.slot_indices
+            .get_or_init(|| {
+                self.slots
+                    .iter()
+                    .enumerate()
+                    .map(|(index, slot)| (slot.component_id.clone(), index))
+                    .collect()
+            })
+            .get(component_id)
+            .copied()
     }
 
     pub(super) fn raw_protections(&self) -> Protections {
@@ -3071,6 +3125,9 @@ pub(super) struct CallbackSnapshot {
     events: Option<Rc<RefCell<EventBus>>>,
     coroutines: Option<Rc<RefCell<CoroutineScheduler>>>,
     host_per_slot: Option<Rc<Vec<Option<Table>>>>,
+    calls: Option<Rc<ScriptCalls>>,
+    /// The batch cursor of the outermost `Script:call` from a batched update.
+    call_cursor: Cell<Option<usize>>,
     batch_state: Option<Table>,
     batch_slots: Option<Arc<Vec<usize>>>,
     chase_cameras: Option<Arc<[rot_scene::ChaseCameraSample]>>,
@@ -3258,6 +3315,8 @@ pub(super) struct CallbackContext<'a> {
     pub(super) events: Option<Rc<RefCell<EventBus>>>,
     pub(super) coroutines: Option<Rc<RefCell<CoroutineScheduler>>>,
     pub(super) host_per_slot: Option<Rc<Vec<Option<Table>>>>,
+    /// Call targets by slot, for `Script:call`.
+    pub(super) calls: Option<Rc<ScriptCalls>>,
     pub(super) batch_state: Option<Table>,
     pub(super) batch_slots: Option<Arc<Vec<usize>>>,
     /// Committed follow camera samples, for `Camera.look_yaw` and `look_pitch`.
@@ -3300,6 +3359,8 @@ impl CurrentCallback {
             events: ctx.events,
             coroutines: ctx.coroutines,
             host_per_slot: ctx.host_per_slot,
+            calls: ctx.calls,
+            call_cursor: Cell::new(None),
             batch_state: ctx.batch_state,
             batch_slots: ctx.batch_slots,
             chase_cameras: ctx.chase_cameras,
@@ -3513,6 +3574,26 @@ impl CurrentCallback {
         }
     }
 
+    /// Stage every explicit transform write still pending, whichever
+    /// callback made it. True when there was one.
+    pub(super) fn flush_pending_transforms(
+        &self,
+        committed: &[Transform],
+        staged: &mut Option<Vec<Transform>>,
+    ) -> bool {
+        let snapshot = self.snapshot();
+        snapshot.transforms_dirty.set(false);
+        let transforms = std::mem::take(&mut snapshot.writes.borrow_mut().transforms);
+        let pending = !transforms.is_empty();
+        for (index, pose) in transforms {
+            let current = staged.as_deref().unwrap_or(committed);
+            if !same_transform(&current[index], &pose) {
+                staged.get_or_insert_with(|| committed.to_vec())[index] = pose;
+            }
+        }
+        pending
+    }
+
     pub(super) fn finish_writes(
         &self,
         committed: &[Transform],
@@ -3632,6 +3713,27 @@ impl CurrentCallback {
             snapshot.writes_dirty.set(true);
         }
     }
+
+    /// Replace the local and world poses `Object` reads see, returning the
+    /// ones they replace.
+    pub(super) fn swap_poses(&self, poses: Poses) -> Poses {
+        let mut snapshot = self
+            .0
+            .app_data_mut::<CallbackSnapshot>()
+            .expect("live callback snapshot");
+        Poses {
+            local: std::mem::replace(&mut snapshot.transforms, poses.local),
+            world: std::mem::replace(&mut snapshot.world_matrices, poses.world),
+            rotations: std::mem::replace(&mut snapshot.world_rotations, poses.rotations),
+        }
+    }
+}
+
+/// The poses a callback snapshot reads objects from.
+pub(super) struct Poses {
+    pub(super) local: Arc<Vec<Transform>>,
+    pub(super) world: Arc<Vec<DMat4>>,
+    pub(super) rotations: Arc<Vec<DQuat>>,
 }
 
 impl Drop for CurrentCallback {
@@ -3830,6 +3932,9 @@ impl UserData for ObjectHandle {
             let cursor = snapshot.current_cursor();
             let mut writes = snapshot.writes.borrow_mut();
             if snapshot.batch_state.is_some() && snapshot.batch_override_depth.get() == 0 {
+                writes.transform_log.push((cursor, index, transform));
+            } else if let Some(cursor) = snapshot.call_cursor.get() {
+                // A callee of a batched update writes at its caller's place.
                 writes.transform_log.push((cursor, index, transform));
             } else {
                 writes.transforms.insert(index, transform);
@@ -4082,6 +4187,16 @@ impl UserData for ObjectHandle {
                     }
                     _ => Ok(None),
                 }
+            },
+        );
+        methods.add_method(
+            "script",
+            |lua, object, (name, id): (LuaString, Option<LuaString>)| {
+                let snapshot = current_callback(lua)?;
+                let Some(owner) = object.index_in(&snapshot) else {
+                    return Ok(None);
+                };
+                script_calls::find(lua, &snapshot, owner, &name, id.as_ref())
             },
         );
     }
@@ -6340,6 +6455,8 @@ impl Engine {
             let on_trigger_exit: Option<Function> = module.raw_get("on_trigger_exit")?;
             let on_animation_event: Option<Function> = module.raw_get("on_animation_event")?;
             let on_net_message: Option<Function> = module.raw_get("on_net_message")?;
+            let on_late_update: Option<Function> = module.raw_get("on_late_update")?;
+            let functions = script_calls::offered_functions(&self.lua, module)?;
             if start.is_none()
                 && on_enable.is_none()
                 && on_disable.is_none()
@@ -6354,6 +6471,8 @@ impl Engine {
                 && on_trigger_exit.is_none()
                 && on_animation_event.is_none()
                 && on_net_message.is_none()
+                && on_late_update.is_none()
+                && functions.is_none()
             {
                 return Ok(None);
             }
@@ -6370,6 +6489,7 @@ impl Engine {
                 defaults.as_ref(),
                 session,
             )?;
+            let call = script_calls::CallTarget::new(functions, host.clone(), props.clone());
             Ok(Some(Module {
                 start,
                 on_enable,
@@ -6386,8 +6506,10 @@ impl Engine {
                 on_trigger_exit,
                 on_animation_event,
                 on_net_message,
+                on_late_update,
                 host,
                 props,
+                call,
                 defaults,
                 last_attempt: 0,
                 source_hash: String::new(),
@@ -6472,6 +6594,10 @@ impl Module {
                     Profile::Start,
                 )?);
             }
+        }
+        if matches!(event, Lifecycle::Enable) {
+            // Other scripts may call it once its first enable and start return.
+            self.call.mark_started();
         }
         Ok(output)
     }
@@ -6729,6 +6855,44 @@ impl Module {
             .profile_callback(Profile::Update, callback, Some(&self.source_hash), || {
                 callback.call::<()>((&scratch.table, &self.props, dt, &self.host))
             })
+            .map_err(|e| engine.error(e, Phase::Update, DiagnosticCode::Runtime))?;
+        if let Some(code) = engine.failure.get() {
+            return Err(Diagnostic::plain(
+                code,
+                Phase::Update,
+                "behavior instruction budget or cancellation triggered",
+            ));
+        }
+        scratch
+            .read_if_changed(transform)
+            .map_err(|e| engine.error(e, Phase::Output, DiagnosticCode::InvalidOutput))
+    }
+
+    /// `on_late_update(transform, properties, dt, host)`; the pose when the
+    /// callback changed its transform table.
+    pub(super) fn late_update(
+        &mut self,
+        engine: &Engine,
+        transform: &Transform,
+        dt: f64,
+        attempted_tick: u64,
+    ) -> Result<Option<Transform>, Diagnostic> {
+        let Some(callback) = &self.on_late_update else {
+            return Ok(None);
+        };
+        self.last_attempt = attempted_tick;
+        engine.debug_phase(Phase::Update);
+        let scratch = &engine.component_cache.transform_scratch;
+        scratch
+            .load(transform)
+            .map_err(|e| engine.error(e, Phase::Update, DiagnosticCode::Runtime))?;
+        engine
+            .profile_callback(
+                Profile::LateUpdate,
+                callback,
+                Some(&self.source_hash),
+                || callback.call::<()>((&scratch.table, &self.props, dt, &self.host)),
+            )
             .map_err(|e| engine.error(e, Phase::Update, DiagnosticCode::Runtime))?;
         if let Some(code) = engine.failure.get() {
             return Err(Diagnostic::plain(

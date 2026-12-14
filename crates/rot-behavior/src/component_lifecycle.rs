@@ -211,6 +211,7 @@ impl Engine {
                 events: Some(Rc::clone(&modules.events)),
                 coroutines: Some(Rc::clone(&modules.coroutines)),
                 host_per_slot: Some(Rc::clone(&modules.host_per_slot)),
+                calls: Some(Rc::clone(&modules.calls)),
                 batch_state: None,
                 batch_slots: None,
                 chase_cameras: runtime.draw_frame.chase_camera_samples().cloned(),

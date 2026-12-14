@@ -60,6 +60,45 @@ Lua with `host.find_with_tag("player")` or `host.find_all_with_tag("coin")`.
 
 Sound has its own page: [Add sound](audio.md).
 
+## Call another script
+
+One script can run functions that another script offers, like calling a
+method on another component in Unity. Open the
+[Script Calls sample](../../examples/content/script-calls/README.md) and
+press **Play**: a lever opens a door through the door's script, and the
+camera follows the runner.
+
+1. In the script that offers something, add a `functions` table. Each
+   function receives that script's own `properties` and `host`, then
+   whatever the caller passes:
+
+   ```lua
+   functions = {
+       open = function(properties, host, by)
+           host.log("Opened by " .. by)
+       end,
+   },
+   ```
+
+2. In the calling script, add a `door = "object"` property and drag the
+   door from **Hierarchy** onto it. In `on_start`, get its script by file
+   name: `door = properties.door:script("Door")` for `Assets/Door.lua`.
+3. Call it with `door:call("open", host.self.name)`. The call runs at once
+   and returns the function's results. `door.properties.height` reads the
+   door's properties; they cannot be changed from the caller.
+
+Values are copied each way, so a table the caller changes afterwards does
+not change the door's copy. If the door script is disabled, its object is
+inactive, it has not started or it has no such function, the call stops
+Play with an error that names the script and the object. Check
+`door.enabled` and `door.object.enabled` first when that can happen. The
+rules are in [Script](../LUA-API.md#script).
+
+To move a camera after everything else has moved in a tick, use
+`on_late_update` instead of `on_update`. It runs after every script's
+`on_update`, and reading another object's pose in it gives where that
+object moved this tick, so the camera does not trail one tick behind.
+
 ## Move between waypoints with vectors and lists
 
 Open `examples/content/waypoints/patrol.scene.json` and press **Play**. The

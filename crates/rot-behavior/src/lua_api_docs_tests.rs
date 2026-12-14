@@ -226,6 +226,16 @@ fn registered_lua_api_members_are_documented() -> mlua::Result<()> {
         "Vehicle",
     )?;
     check_userdata(
+        lua.create_userdata(super::script_calls::ScriptHandle {
+            session: Weak::new(),
+            id: String::new(),
+            owner: String::new(),
+            name: String::new(),
+            object_name: String::new(),
+        })?,
+        "Script",
+    )?;
+    check_userdata(
         lua.create_userdata(crate::lua_curve::CurveHandle(
             rot_scene::CurvePreset::Linear.curve(),
         ))?,

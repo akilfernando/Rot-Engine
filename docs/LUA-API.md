@@ -62,7 +62,7 @@ on a Lua build where `global` is reserved. See the
 
 ## Script lifecycle
 
-Return a table with at least one callback. The runtime ignores callback return values. Use module locals for state that lasts between callbacks. Each attachment gets its own Lua instance, even when attachments use the same file. Successful source reload starts a fresh instance at the current pose. Failed loading or initialization keeps the working instance. A runtime error during a tick pauses Play at the previous committed frame.
+Return a table with at least one callback or a `functions` table of functions other scripts may call; see [Script](#script). The runtime ignores callback return values. Use module locals for state that lasts between callbacks. Each attachment gets its own Lua instance, even when attachments use the same file. Successful source reload starts a fresh instance at the current pose. Failed loading or initialization keeps the working instance. A runtime error during a tick pauses Play at the previous committed frame.
 
 | Callback | When it runs |
 | --- | --- |
@@ -76,10 +76,18 @@ Return a table with at least one callback. The runtime ignores callback return v
 | `on_animation_event(transform, properties, name, host, value)` | Runs on scripts on an Animator's object when playback crosses a named event marker, and on a Timeline's or Animation Player's object when it reaches one of its Events. `value` is the Timeline event's number or text, or `nil` for an event without one and for Animator events; a function taking four arguments still runs. |
 | `on_net_message(transform, properties, message, host)` | Runs on scripts on an object when another game sends it a message with `host.net.send_to`. `message` is `{name, from, data, object}`: the message name, the sender's peer ID, the payload and this object. Runs after `host.on` network events, before `on_update`. |
 | `on_update(transform, properties, dt, host)` | Runs each tick with a positive time scale. `dt` is the fixed step in seconds multiplied by time scale. |
+| `on_late_update(transform, properties, dt, host)` | Runs each tick with a positive time scale, after every script's `on_update` and the tick's coroutines, in the same script order. Object reads in it see the poses staged earlier in the tick, so a camera can follow what moved this tick. |
 | `on_collision_enter(transform, properties, other, host, contact)` | Runs when solid collider contact with `other` begins. |
 | `on_collision_exit(transform, properties, other, host)` | Runs when solid collider contact with `other` ends. |
 | `on_trigger_enter(transform, properties, other, host)` | Runs when a sensor overlap with `other` begins. |
 | `on_trigger_exit(transform, properties, other, host)` | Runs when a sensor overlap with `other` ends. |
+
+`on_late_update` is Unity's `LateUpdate`. In it, `Object.transform`,
+`Object.world_transform` and `host.self` read the local poses that
+`on_update`, coroutines, event listeners and script calls staged earlier in
+the tick; later `on_late_update` writes are not seen until the next tick.
+Physics queries still read the tick-start world. An error in it fails the
+tick as an error in `on_update` does.
 
 Contact callbacks receive an Object handle and deliver the previous physics step's contact changes before `on_update`. The physics step records up to 4,096 contact events. `host` is read-only and its functions are available during callbacks, including event listeners and scheduled coroutines. Files returning a legacy `update` member use the older script lifecycle.
 
@@ -810,6 +818,83 @@ Use `host.self`, `host.find`, or a query or event to get an Object. Use `Object:
 | `Object:set_layer(name)` | Stages an exact, case-sensitive collision layer name for the current Play session. Unknown names raise an error. Queries see committed layer assignments. |
 | `Object:children()` | Returns a 1-based array of immediate child handles. |
 | `Object:component(kind [, id])` | Returns the first matching component when the exact ID is omitted, or selects that exact component on this object. Returns `nil` when missing. Kind is `Light`, `MeshRenderer`, `Camera`, `RigidBody`, `Joint`, `CharacterController`, `NavAgent`, `Timeline`, `AnimationPlayer`, `Animator`, `AudioSource`, `ParticleSystem`, `LineRenderer`, `TrailRenderer`, `SpriteRenderer`, `Tilemap`, `Water`, `TwoBoneIk`, `Vehicle`, `BehaviorTree`, `NavArea`, `NavObstacle`, `UiText`, `UiImage`, `UiButton`, `UiSlider`, `UiToggle`, `UiInputField`, `UiDropdown` or `UiRect`. An ID is at most 128 UTF-8 bytes. |
+| `Object:script(name [, id])` | Returns a [Script](#script) handle for the first Script on this object whose file is `name`, exact and case-sensitive: `"Door"` for `Assets/Door.lua`. With `id`, only the Script with that component ID matches. Returns `nil` when missing. A disabled Script still has a handle; see `Script.enabled`. |
+
+### Script
+
+`Object:script` gets another script on an object. Call the functions it
+offers and read its properties, like Unity's `GetComponent<Door>().Open()`.
+The [Script Calls sample](../examples/content/script-calls/README.md) has a
+lever that opens a door and a camera that follows in `on_late_update`.
+
+A script offers functions by returning them in `functions`. Each receives
+the script's own `properties` and `host`, then the caller's arguments:
+
+```lua
+-- Assets/Door.lua
+local open = false
+return {
+    functions = {
+        open = function(properties, host, by)
+            open = true
+            host.log("Opened by " .. by)
+        end,
+        is_open = function() return open end,
+    },
+}
+```
+
+```lua
+-- Assets/Lever.lua: point the door property at the door's object
+local door
+return {
+    properties = { door = "object" },
+    on_start = function(transform, properties, host)
+        door = properties.door:script("Door")
+    end,
+    on_trigger_enter = function(transform, properties, other, host)
+        if not door:call("is_open") then door:call("open", host.self.name) end
+    end,
+}
+```
+
+| Signature | Behavior and limits |
+| --- | --- |
+| `Script:call(name, ...)` | Runs the script's function `name` now and returns its results. It runs as that script: `host.self` is its object, its `Object:set_transform` writes apply in call order, and the profiler counts its time as a `Script:call` row for it. |
+| `Script.properties` | A read-only view of the script's current properties. A table reads as a copy; a function or coroutine reads as `nil`. Assigning to it raises an error. |
+| `Script.object` | The script's Object. |
+| `Script.enabled` | Whether the Script component is enabled. |
+
+Arguments and results are copied under the event payload rules in
+[Coroutines, events and logs](#coroutines-events-and-logs): an Object
+handle can be passed, but a function, a Script handle or a table with a
+metatable cannot, and changing a returned table does not change the other
+script. Calls and `host.emit` share the limit of eight nested levels. A
+call uses the caller's instruction budget, and Object reads in the called
+function see the same poses as the caller's.
+
+A handle finds its script by component ID each time it is used, so it keeps
+working after the script is reloaded. A call raises an error that names the
+script and its object when:
+
+- the object is inactive or the Script is disabled;
+- the script has not started yet: its `on_start` has not returned, and
+  scripts start in component ID order;
+- the script uses the legacy `update` or state API and offers no functions;
+- it offers no function with that name;
+- its object was destroyed, or the handle is from a scene that is no longer
+  loaded.
+
+Reading `properties` raises the error for a disabled, legacy or state
+script, a destroyed object or an old scene. It works on an inactive object
+and before the script's `on_start` has returned. There is no `pcall`, so check
+`Script.enabled` and `Script.object.enabled` first when the other script
+may be off. An error inside a called function fails the tick like any other
+script error. The world rolls back and the called script counts as having
+run, so Play does not continue until it, the caller and any other script
+that ran are replaced or Play restarts. Calls stay inside one game and never
+go over the network. A breakpoint in the called script does not stop during
+a call.
 
 ### Light
 
@@ -1836,6 +1921,7 @@ A file in the project's `Editor/` folder returns `{ name = "...", run = function
 ## Profiling callbacks
 
 The editor's [Profiler Scripts view](guide/play-and-build.md#find-a-slow-lua-callback)
-reports callback self time and calls for a captured Play tick. An event listener or
-scheduled coroutine resume has its own row. The enclosing callback's self time
+reports callback self time and calls for a captured Play tick. An event listener,
+scheduled coroutine resume or function run by `Script:call` has its own row,
+charged to the script that runs it. The enclosing callback's self time
 excludes the time spent in those nested rows.

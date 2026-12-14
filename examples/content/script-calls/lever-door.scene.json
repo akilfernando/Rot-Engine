@@ -1,0 +1,98 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "script-calls",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-6.0, 3.5, 9.0], "rotation": [-0.32, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "components": [
+          {"id": "camera-camera", "enabled": true, "type": "camera",
+           "view": {"type": "transform_perspective", "vertical_fov_degrees": 45.0}},
+          {"id": "camera-follow", "enabled": true, "type": "script",
+           "binding": {"object_id": "camera", "source_id": "script-calls-follow-lua",
+                       "enabled": true,
+                       "properties": {"target": {"type": "object_ref", "value": "runner"}}},
+           "source_kind": "asset"}
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.0, 0.0, 0.0], "rotation": [-0.8, -0.5, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "components": [
+          {"id": "sun-light", "enabled": true, "type": "light", "color": [1.0, 1.0, 1.0],
+           "intensity": 1.0, "kind": {"type": "directional"}}
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "Floor",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [0.0, -0.05, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [20.0, 0.1, 8.0]},
+        "components": [
+          {"id": "floor-mesh", "enabled": true, "type": "mesh_renderer",
+           "geometry": {"type": "cube"}, "tint": [0.35, 0.38, 0.42, 1]}
+        ]
+      },
+      {
+        "id": "lever",
+        "name": "Lever",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-2.0, 0.5, -1.5], "rotation": [0.0, 0.0, 0.0], "scale": [0.2, 1.0, 0.2]},
+        "components": [
+          {"id": "lever-mesh", "enabled": true, "type": "mesh_renderer",
+           "geometry": {"type": "cube"}, "tint": [0.95, 0.8, 0.2, 1]},
+          {"id": "lever-pull", "enabled": true, "type": "script",
+           "binding": {"object_id": "lever", "source_id": "script-calls-lever-lua",
+                       "enabled": true,
+                       "properties": {"runner": {"type": "object_ref", "value": "runner"},
+                                      "door": {"type": "object_ref", "value": "door"}}},
+           "source_kind": "asset"}
+        ]
+      },
+      {
+        "id": "door",
+        "name": "Door",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [2.0, 1.5, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [0.4, 3.0, 3.0]},
+        "components": [
+          {"id": "door-mesh", "enabled": true, "type": "mesh_renderer",
+           "geometry": {"type": "cube"}, "tint": [0.3, 0.6, 0.9, 1]},
+          {"id": "door-motion", "enabled": true, "type": "script",
+           "binding": {"object_id": "door", "source_id": "script-calls-door-lua",
+                       "enabled": true, "properties": {}},
+           "source_kind": "asset"}
+        ]
+      },
+      {
+        "id": "runner",
+        "name": "Runner",
+        "enabled": true,
+        "parent": null,
+        "transform": {"translation": [-6.0, 0.5, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+        "components": [
+          {"id": "runner-mesh", "enabled": true, "type": "mesh_renderer",
+           "geometry": {"type": "cube"}, "tint": [0.9, 0.55, 0.2, 1]},
+          {"id": "runner-walk", "enabled": true, "type": "script",
+           "binding": {"object_id": "runner", "source_id": "script-calls-runner-lua",
+                       "enabled": true,
+                       "properties": {"door": {"type": "object_ref", "value": "door"}}},
+           "source_kind": "asset"}
+        ]
+      }
+    ],
+    "background": [0.06, 0.08, 0.1],
+    "ambient": {"color": [1.0, 1.0, 1.0], "intensity": 0.15},
+    "gameplay_camera": "camera-camera"
+  }
+}

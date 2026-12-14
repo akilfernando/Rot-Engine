@@ -720,3 +720,9 @@ Post-processing,flaw,"Mask materials draw motion vectors without their cutout: a
 Post-processing,not verified,"Motion vectors for occlusion copies, split-screen views and render scale have unit tests or reasoning only, no GPU probe",P5B-203,small,open
 Post-processing,not verified,"The Velocity pass's own GPU cost is not timed; bench_taa_pass times only the TAA resolve reading the vectors",P5B-203,small,open
 Post-processing,not verified,"Object motion blur and TAA judged by eye in a running game: the graded-look Moving scene and an animated character",P5B-203,user,open
+Scripting,flaw,A breakpoint in a script's function does not stop while another script runs it through Script:call; the debugger keeps the caller's context,P5B-205,small,open
+Scripting,left out,"In on_late_update, Object reads see poses staged this tick but raycasts, overlaps and sweeps still read the tick-start world",P5B-205,small,open
+Scripting,flaw,"A Script:call error cannot be caught: the sandbox has no pcall, so a caller must check Script.enabled and the object first",P5B-205,small,open
+Scripting,not verified,"Event-listener set_transform order against another script's write to the same object was not compared between the batch and per-slot paths; Script:call writes were",P5B-205,small,open
+Scripting,not verified,Script calls and on_late_update were checked headlessly and in the player's play test only; not seen in an editor window or a built game window,P5B-205,small,open
+Scripting,not verified,"The on_late_update pose refresh was timed on a busy shared machine (about 0.1 ms a tick at 10,000 objects), not in a quiet interval",P5B-205,small,open
