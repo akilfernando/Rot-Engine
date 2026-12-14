@@ -99,6 +99,9 @@ pub struct SceneDrawFrame {
     camera_shakes: Option<Arc<[crate::camera_shake::CameraShakeSample]>>,
     /// Shapes scripts drew with `host.debug`, shown while the game runs.
     debug_shapes: Option<Arc<crate::debug_draw::DebugShapes>>,
+    /// Objects' layers, resolved with project settings and run-time
+    /// `set_layer`, while a camera hides a layer.
+    object_layers: Option<Arc<crate::camera_culling::ObjectLayers>>,
 }
 
 impl SceneDrawFrame {
@@ -127,6 +130,7 @@ impl SceneDrawFrame {
             wind_override: None,
             camera_shakes: None,
             debug_shapes: None,
+            object_layers: None,
         }
     }
 
@@ -156,7 +160,18 @@ impl SceneDrawFrame {
             wind_override: None,
             camera_shakes: None,
             debug_shapes: None,
+            object_layers: None,
         }
+    }
+
+    /// Every object's layer for cameras' Culling Layers; none while no
+    /// camera hides a layer.
+    pub fn object_layers(&self) -> Option<&Arc<crate::camera_culling::ObjectLayers>> {
+        self.object_layers.as_ref()
+    }
+
+    pub fn set_object_layers(&mut self, layers: Option<Arc<crate::camera_culling::ObjectLayers>>) {
+        self.object_layers = layers;
     }
 
     pub fn particles(&self) -> Option<&Arc<crate::particles::ParticleFrame>> {
@@ -635,6 +650,8 @@ pub struct HierarchyDraw {
     post_volumes: Vec<crate::post_volume::VolumeFrame>,
     /// Cameras whose Post-processing is not Scene, sorted by ID.
     camera_looks: Option<Arc<[crate::camera_post::CameraLook]>>,
+    /// Cameras that hide a layer, sorted by ID.
+    camera_culling: Option<Arc<[crate::camera_culling::CameraCulling]>>,
     matrices: Arc<Vec<Mat4>>,
     lighting: Arc<Lighting>,
     player_view: Option<ResolvedPlayerView>,
@@ -697,6 +714,7 @@ impl HierarchyDraw {
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
             camera_looks: None,
+            camera_culling: None,
             light_probes: Vec::new(),
             has_attached_lights: false,
             skin_matrices: Arc::new(Vec::new()),
@@ -723,6 +741,12 @@ impl HierarchyDraw {
     /// [`crate::camera_post::look_of`].
     pub fn camera_looks(&self) -> &[crate::camera_post::CameraLook] {
         self.camera_looks.as_deref().unwrap_or_default()
+    }
+
+    /// Cameras that hide a layer, sorted by ID for
+    /// [`crate::camera_culling::hidden_of`].
+    pub fn camera_culling(&self) -> &[crate::camera_culling::CameraCulling] {
+        self.camera_culling.as_deref().unwrap_or_default()
     }
 
     pub fn attached_lighting(&self) -> Option<&Lighting> {
@@ -778,6 +802,7 @@ impl HierarchyDraw {
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
             camera_looks: None,
+            camera_culling: None,
             light_probes: Vec::new(),
             has_attached_lights: true,
             skin_matrices: Arc::new(Vec::new()),
@@ -805,6 +830,7 @@ impl HierarchyDraw {
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
             camera_looks: None,
+            camera_culling: None,
             light_probes: Vec::new(),
             has_attached_lights: true,
             skin_matrices: Arc::new(skin_matrices),
@@ -967,6 +993,7 @@ pub struct ComponentDrawPlan {
     light_owners: Vec<LightOwner>,
     probe_owners: Vec<(usize, usize, bool)>,
     camera_looks: Option<Arc<[crate::camera_post::CameraLook]>>,
+    camera_culling: Option<Arc<[crate::camera_culling::CameraCulling]>>,
     cameras: BTreeMap<String, RuntimeCamera>,
     chase_cameras: Vec<PlannedChaseCamera>,
     look_at_cameras: Vec<PlannedLookAt>,
@@ -1069,6 +1096,7 @@ impl ComponentDrawPlan {
         enabled: Option<&[bool]>,
     ) -> HierarchyDraw {
         draw.camera_looks.clone_from(&self.camera_looks);
+        draw.camera_culling.clone_from(&self.camera_culling);
         for &(owner, slot, initially_enabled) in &self.probe_owners {
             let part = &scene.objects[owner].components[slot];
             if !enabled.map_or(initially_enabled, |flags| flags[owner]) {
@@ -1496,6 +1524,7 @@ impl ComponentDrawPlan {
             light_owners,
             probe_owners,
             camera_looks: crate::camera_post::camera_looks(scene),
+            camera_culling: crate::camera_culling::camera_culling(scene),
             cameras,
             chase_cameras,
             look_at_cameras,
@@ -1523,6 +1552,11 @@ impl ComponentDrawPlan {
     /// Authored Sorting Orders, which runtime sprite frames start from.
     pub fn sprites(&self) -> Option<&Arc<crate::sprite::SpriteFrame>> {
         self.sprites.as_ref()
+    }
+
+    /// Whether a camera hides a layer, so frames need objects' layers.
+    pub fn hides_layers(&self) -> bool {
+        self.camera_culling.is_some()
     }
 
     pub fn has_transform_camera(&self) -> bool {

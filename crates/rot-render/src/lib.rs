@@ -2,6 +2,8 @@
 mod asset_gpu;
 pub mod benchmark;
 #[cfg(test)]
+mod camera_culling_tests;
+#[cfg(test)]
 mod camera_post_tests;
 #[cfg(test)]
 mod camera_screen_tests;
@@ -1659,6 +1661,13 @@ struct DrawScene<'a> {
     camera_key: u64,
     /// Shapes a running game's scripts drew with `host.debug`.
     debug_shapes: Option<&'a Arc<rot_scene::debug_draw::DebugShapes>>,
+    /// Cameras that hide a layer, sorted by ID.
+    camera_culling: &'a [rot_scene::camera_culling::CameraCulling],
+    /// Objects' layers while a camera hides one; without them every object
+    /// counts as Default.
+    object_layers: Option<&'a rot_scene::camera_culling::ObjectLayers>,
+    /// The layers the camera this view draws hides; 0 for the Scene view.
+    hidden_layers: u32,
 }
 
 impl<'a> From<&'a Scene> for DrawScene<'a> {
@@ -1690,6 +1699,9 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             camera_post: None,
             camera_key: 0,
             debug_shapes: None,
+            camera_culling: &[],
+            object_layers: None,
+            hidden_layers: 0,
         }
     }
 }
@@ -1728,6 +1740,8 @@ impl<'a> DrawScene<'a> {
             post_process: frame.post_process(),
             post_volumes: prepared.map_or(&[], rot_scene::HierarchyDraw::post_volumes),
             camera_looks: prepared.map_or(&[], rot_scene::HierarchyDraw::camera_looks),
+            camera_culling: prepared.map_or(&[], rot_scene::HierarchyDraw::camera_culling),
+            object_layers: frame.object_layers().map(Arc::as_ref),
             camera_outputs: frame.camera_outputs(),
             debug_shapes: frame.debug_shapes().filter(|shapes| !shapes.is_empty()),
             ..frame.scene().into()
@@ -1750,7 +1764,8 @@ impl<'a> DrawScene<'a> {
     }
 
     /// This draw as the camera with this component ID sees it: with its
-    /// Post-processing choice, when that is not Scene.
+    /// Post-processing choice, when that is not Scene, and without the
+    /// layers it hides.
     fn for_camera(self, camera: Option<&str>) -> Self {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::hash::DefaultHasher::new();
@@ -1759,8 +1774,20 @@ impl<'a> DrawScene<'a> {
             camera_post: camera
                 .and_then(|id| rot_scene::camera_post::look_of(self.camera_looks, id)),
             camera_key: hasher.finish(),
+            hidden_layers: rot_scene::camera_culling::hidden_of(self.camera_culling, camera),
             ..self
         }
+    }
+
+    /// Whether this view leaves the object out: a render texture's
+    /// exclusion, or a layer its camera hides.
+    fn skips(&self, object: &str) -> bool {
+        self.excluded_objects.iter().any(|id| id == object)
+            || (self.hidden_layers != 0
+                && self.object_layers.map_or_else(
+                    || rot_scene::camera_culling::hides_without_layers(self.hidden_layers),
+                    |layers| layers.hides(self.hidden_layers, object),
+                ))
     }
 
     /// This view's place in game time, while the host draws motion blur or
@@ -3054,6 +3081,12 @@ fn render_draw_scene_to(
 ) -> ViewportInteraction {
     let draw = DrawScene {
         lod_bias: navigation.quality.lod_bias.get(),
+        // The Scene view draws every layer; its camera feeds still cull.
+        hidden_layers: if navigation.player_view {
+            draw.hidden_layers
+        } else {
+            0
+        },
         ..draw
     };
     let scene = draw.scene;
@@ -3987,7 +4020,8 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         visible_range: 0..0,
     };
     for (order_idx, (object, matrix)) in rows {
-        if draw.excluded_objects.contains(&object.id) {
+        // Before the shadow check: a left-out object casts nothing here.
+        if draw.skips(&object.id) {
             continue;
         }
         let cast = draw
@@ -4260,7 +4294,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     let particle_draws = particles::draws(
         draw.particles.map(Arc::as_ref),
         textures,
-        draw.excluded_objects,
+        |owner| draw.skips(owner),
         transparent_depth,
     );
     let mut transparent = Vec::new();

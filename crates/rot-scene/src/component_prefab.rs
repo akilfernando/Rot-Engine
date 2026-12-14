@@ -1590,6 +1590,7 @@ mod tests {
             priority: 0,
             output: None,
             post_processing: Default::default(),
+            hidden_layers: 0,
         };
         let changed = PrefabSource::from_document(changed).unwrap();
         assert!(session

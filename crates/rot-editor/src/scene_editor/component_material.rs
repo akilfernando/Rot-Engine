@@ -2448,6 +2448,7 @@ mod tests {
                         excluded_objects,
                     }),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             }];
             scene.objects.push(object);

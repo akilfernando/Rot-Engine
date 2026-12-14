@@ -876,6 +876,7 @@ mod tests {
                         order: 0,
                     }),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             ));
         }
@@ -969,6 +970,7 @@ mod tests {
                         order: 0,
                     }),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             ));
         }

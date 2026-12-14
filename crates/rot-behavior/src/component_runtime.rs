@@ -142,6 +142,8 @@ pub(crate) struct ComponentWorld {
     spare_rotations: ScratchPool<DQuat>,
     /// Running camera shakes by camera component ID.
     pub(super) shakes: super::runtime_shake::Shakes,
+    /// Objects' layers last published for Culling Layers.
+    pub(super) culling: super::runtime_culling::CullingCache,
 }
 
 impl Runtime {
@@ -2488,6 +2490,10 @@ impl Engine {
         }
         runtime.script_logs.clear();
         runtime.commit_revision = next_commit;
+        world_mut.publish_object_layers(
+            &mut runtime.draw_frame,
+            runtime.scene_flow.physics_settings(),
+        );
         world_mut.publish_particles(
             &mut runtime.draw_frame,
             &mut runtime.script_logs,
@@ -3002,6 +3008,14 @@ impl Engine {
             }
             runtime.binding_command = Some(command);
         }
+        runtime
+            .component_world
+            .as_mut()
+            .expect("component reload")
+            .publish_object_layers(
+                &mut runtime.draw_frame,
+                runtime.scene_flow.physics_settings(),
+            );
         runtime
             .component_world
             .as_mut()
@@ -3866,6 +3880,7 @@ impl Engine {
                 spare_world: ScratchPool::default(),
                 spare_rotations: ScratchPool::default(),
                 shakes: Default::default(),
+                culling: Default::default(),
             }),
         };
         {
@@ -4000,6 +4015,10 @@ impl Engine {
                 runtime.scene_flow.physics_settings().sorting_layers(),
                 &layered_scene,
                 &world.hierarchy,
+            );
+            world.publish_object_layers(
+                &mut runtime.draw_frame,
+                runtime.scene_flow.physics_settings(),
             );
             world.publish_particles(
                 &mut runtime.draw_frame,
@@ -4144,6 +4163,10 @@ impl Engine {
             // Cleared first, so a particle warning from this tick reaches
             // the Console.
             runtime.script_logs.clear();
+            world_mut.publish_object_layers(
+                &mut runtime.draw_frame,
+                runtime.scene_flow.physics_settings(),
+            );
             world_mut.publish_particles(
                 &mut runtime.draw_frame,
                 &mut runtime.script_logs,
@@ -4271,6 +4294,10 @@ impl Engine {
             if let Some(presentation) = presentation {
                 presentation.commit(&mut runtime.draw_frame, world_mut, None);
             }
+            world_mut.publish_object_layers(
+                &mut runtime.draw_frame,
+                runtime.scene_flow.physics_settings(),
+            );
             world_mut.publish_particles(
                 &mut runtime.draw_frame,
                 &mut runtime.script_logs,
@@ -5884,6 +5911,10 @@ impl Engine {
         if let Some(presentation) = camera_presentation {
             presentation.commit(&mut runtime.draw_frame, world_mut, camera_switch);
         }
+        world_mut.publish_object_layers(
+            &mut runtime.draw_frame,
+            runtime.scene_flow.physics_settings(),
+        );
         world_mut.publish_particles(
             &mut runtime.draw_frame,
             &mut runtime.script_logs,
@@ -6895,6 +6926,7 @@ mod tests {
                     output: None,
                     view: CameraView::transform_perspective(60.0),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             }],
         );
@@ -7475,6 +7507,7 @@ mod tests {
                     output: None,
                     view: CameraView::transform_perspective(50.0),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             }],
         );
@@ -8126,6 +8159,7 @@ mod tests {
                         output: None,
                         view: CameraView::transform_perspective(45.0),
                         post_processing: Default::default(),
+                        hidden_layers: 0,
                     },
                 },
             ],

@@ -248,6 +248,7 @@ mod tests {
             priority: 0,
             output,
             post_processing: Default::default(),
+            hidden_layers: 0,
         }
     }
 

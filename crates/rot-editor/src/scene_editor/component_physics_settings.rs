@@ -4,7 +4,7 @@ use super::{ComponentWorkspace, RUNTIME_GENERATION};
 use crate::{editor_theme, scene_editor::component_field, strings::Text, ui_kit};
 use eframe::egui;
 use rot_scene::{
-    component_scene::ProjectPlayerEdit,
+    component_scene::{ProjectFileEdit, ProjectPlayerEdit},
     physics_settings::{LayerAssignment, PhysicsSettings, DEFAULT_LAYER, LAYER_COUNT},
     SceneError,
 };
@@ -94,7 +94,7 @@ impl ComponentWorkspace {
         if &after == before {
             return Ok(());
         }
-        self.record_physics_edit(before, &after, label, || {
+        self.record_physics_edit(before, &after, label, None, || {
             observed
                 .replace_physics_settings(before, after.clone())
                 .map_err(SceneError::Invalid)
@@ -108,6 +108,7 @@ impl ComponentWorkspace {
         before: &PhysicsSettings,
         after: &PhysicsSettings,
         label: Text,
+        removed: Option<u8>,
         publish: impl FnOnce() -> Result<(), SceneError>,
     ) -> Result<(), SceneError> {
         let encode = |physics: &PhysicsSettings| {
@@ -121,12 +122,23 @@ impl ComponentWorkspace {
             before: encode(before)?,
             after: encode(after)?,
         };
-        self.session.edit_project_player(
-            self.session.revision(),
-            label.plain(),
-            history,
-            publish,
-        )?;
+        match removed {
+            // Cameras in this scene stop hiding the deleted layer in the
+            // same step, so a layer made in its slot later shows.
+            Some(layer) => self.session.remove_layer_with_project_file(
+                self.session.revision(),
+                layer,
+                label.plain(),
+                ProjectFileEdit::Player(history),
+                publish,
+            )?,
+            None => self.session.edit_project_player(
+                self.session.revision(),
+                label.plain(),
+                history,
+                publish,
+            )?,
+        };
         Ok(())
     }
 
@@ -212,9 +224,13 @@ impl ComponentWorkspace {
     ) -> Result<(), SceneError> {
         let after = observed
             .remove_physics_layer(&removal.before, removal.layer, |after, publish| {
-                self.record_physics_edit(&removal.before, after, Text::PhysicsRemoveLayer, || {
-                    publish().map_err(SceneError::Invalid)
-                })
+                self.record_physics_edit(
+                    &removal.before,
+                    after,
+                    Text::PhysicsRemoveLayer,
+                    Some(removal.layer),
+                    || publish().map_err(SceneError::Invalid),
+                )
                 .map_err(|error| error.to_string())
             })
             .map_err(SceneError::Invalid)?;
@@ -530,6 +546,63 @@ mod tests {
     fn scene() -> ComponentScene {
         ComponentScene::from_legacy(&rot_scene::Session::new(rot_scene::Scene::demo()).unwrap())
             .unwrap()
+    }
+
+    #[test]
+    fn deleting_a_layer_clears_it_from_cameras_in_the_same_undo_step() {
+        use rot_scene::component_scene::{CameraView, Component, ComponentInstance};
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("scene.json");
+        let mut authored = scene();
+        authored.objects[0].components.push(ComponentInstance {
+            id: "minimap-camera".into(),
+            enabled: true,
+            kind: Component::Camera {
+                view: CameraView::transform_perspective(60.0),
+                priority: 0,
+                output: None,
+                post_processing: Default::default(),
+                hidden_layers: 1 << 31 | 1,
+            },
+        });
+        authored.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let hidden = |editor: &ComponentWorkspace| {
+            editor.session.scene().objects[0]
+                .components
+                .iter()
+                .find_map(|component| match component.kind {
+                    Component::Camera { hidden_layers, .. } => Some(hidden_layers),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let ctx = egui::Context::default();
+        editor.edit_layer_name(&ctx, 31, "Weapon").unwrap();
+        assert!(editor.save());
+        let observed = editor.observed_physics().unwrap();
+        let removal = LayerRemoval {
+            layer: 31,
+            before: editor.physics_settings.clone(),
+            revision: editor.session.revision(),
+            count: Some(0),
+            scan: None,
+            focus_cancel: false,
+        };
+        editor.remove_layer(&observed, &removal).unwrap();
+        assert_eq!(editor.physics_settings.name(31), None);
+        assert_eq!(hidden(&editor), 1, "the deleted layer's bit is cleared");
+        assert!(editor.session.is_dirty(), "the scene changed with it");
+        assert_eq!(
+            editor.session.history_label(true),
+            Some(Text::PhysicsRemoveLayer.plain())
+        );
+        // One step brings back the layer and the camera's bit together.
+        assert!(editor.history_step(editor.session.revision(), true).is_ok());
+        assert_eq!(editor.physics_settings.name(31), Some("Weapon"));
+        assert_eq!(hidden(&editor), 1 << 31 | 1);
+        assert!(!editor.session.is_dirty());
     }
 
     #[test]

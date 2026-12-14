@@ -88,10 +88,25 @@ fn play_with(folder: &str, scene: &str, configure: impl FnOnce(&mut PlayerApp)) 
         .unwrap()
     };
     app.route_script_logs_to_stderr();
+    if let Some(physics) = project_physics(&example) {
+        app.set_physics_settings(physics);
+    }
     configure(&mut app);
     let mut run = rot_app::Runtime::new(app, DT).unwrap();
     run.reset().unwrap();
     run
+}
+
+/// The project's collision and Sorting Layers, as a build carries them.
+fn project_physics(example: &Path) -> Option<rot_scene::physics_settings::PhysicsSettings> {
+    #[derive(serde::Deserialize)]
+    struct Project {
+        #[serde(default)]
+        physics: Option<rot_scene::physics_settings::PhysicsSettings>,
+    }
+    let example = example.canonicalize().unwrap();
+    let text = fs::read_to_string(example.join(".rot-project.json")).ok()?;
+    serde_json::from_str::<Project>(&text).unwrap().physics
 }
 
 fn game(run: &Run) -> &rot_behavior::Runtime {
@@ -1273,6 +1288,19 @@ fn camera_looks_sample_greys_the_right_view_and_keeps_the_left() {
         ["right-camera"],
         "the right view is a split region"
     );
+    // Culling Layers: the right view hides Marker, where the green block
+    // is; the left view draws it, and both draw the other blocks.
+    let culling = frame.hierarchy().unwrap().camera_culling();
+    let layers = frame.object_layers().expect("the project's layers");
+    let hides = |camera: &str, object: &str| {
+        let hidden = rot_scene::camera_culling::hidden_of(culling, Some(camera));
+        layers.hides(hidden, object)
+    };
+    assert!(hides("right-camera", "green-block"));
+    assert!(!hides("left-camera", "green-block"));
+    for block in ["red-block", "blue-block", "floor"] {
+        assert!(!hides("right-camera", block) && !hides("left-camera", block));
+    }
 }
 
 #[test]

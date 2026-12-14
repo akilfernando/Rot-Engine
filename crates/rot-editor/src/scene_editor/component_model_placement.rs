@@ -293,6 +293,7 @@ impl ComponentWorkspace {
                         priority: 0,
                         output: None,
                         post_processing: Default::default(),
+                        hidden_layers: 0,
                     },
                 });
             }

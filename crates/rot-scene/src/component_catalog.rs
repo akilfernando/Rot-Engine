@@ -642,6 +642,11 @@ pub fn catalog() -> Value {
         "scene",
         "scene: the scene's post_process, host.post.set values and volumes. off: default values with the scene's anti_aliasing. {own: values shaped like a post_process_volume's overrides}: set at full weight after volumes; values not named still follow volumes. Same names, ranges and refusals as the volume's overrides. A texture output does not draw color_lookup, film_grain, chromatic_aberration or motion_blur. Omit when replacing to keep it.",
     );
+    catalog["camera"]["hidden_layers"] = optional(
+        "integer",
+        0,
+        "Culling Layers: bit n (0..31) leaves objects on collision layer n, and their shadows and particles, out of this camera's view, its render texture and its Camera Preview. 0 draws every layer. Layers come from project_physics; a deleted layer's bit hides nothing. Lights, UI, debug shapes and the Scene view are not culled. Omit when replacing to keep it.",
+    );
     catalog["timeline"]["property_tracks"] = property_tracks_entry();
     catalog["timeline"]["sequence"] = optional(
         "string",
@@ -1082,6 +1087,7 @@ mod tests {
                 }),
                 view: CameraView::transform_perspective(60.),
                 post_processing: crate::camera_post::CameraPostProcessing::Off,
+                hidden_layers: 1 << 3,
             },
             Component::CharacterController {
                 radius: 0.5,

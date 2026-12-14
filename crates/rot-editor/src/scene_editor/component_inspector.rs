@@ -223,6 +223,7 @@ impl AddComponent {
                     output: None,
                     view: CameraView::transform_perspective(45.0),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
                 Self::Script { source, owner } => Component::Script {
                     binding: BehaviorBinding {
@@ -518,6 +519,8 @@ pub(super) struct ComponentControls<'a> {
     pub(super) collider_edit: &'a super::component_workspace::component_collider::InspectorState,
     pub(super) legacy_display: bool,
     pub(super) sorting_layers: &'a rot_scene::sorting_layers::SortingLayers,
+    /// Project collision layers, which Culling Layers lists.
+    pub(super) collision_layers: &'a rot_scene::physics_settings::PhysicsSettings,
     pub(super) probe: component_reflection_probe::Controls,
     pub(super) editor_script_buttons: EditorScriptButtons<'a>,
     /// Animation Clip files in Assets by asset ID.
@@ -588,6 +591,7 @@ pub(super) fn components(
         clipboard,
         legacy_display,
         sorting_layers,
+        collision_layers,
         probe,
         editor_script_buttons: script_buttons,
         animation_clips,
@@ -1025,6 +1029,7 @@ pub(super) fn components(
                 priority,
                 output,
                 post_processing,
+                hidden_layers,
             } => {
                 submit |= camera_priority_field(ui, priority);
                 let (changed, reveal) = super::component_workspace::component_camera::output_fields(
@@ -1042,6 +1047,11 @@ pub(super) fn components(
                     ui,
                     post_processing,
                     output.as_ref(),
+                );
+                submit |= super::component_workspace::component_camera::culling_fields(
+                    ui,
+                    hidden_layers,
+                    collision_layers,
                 );
             }
             Component::ReflectionProbe(value) => {

@@ -1389,6 +1389,7 @@ impl ComponentScene {
                         output: None,
                         view: view.clone().into(),
                         post_processing: Default::default(),
+                        hidden_layers: 0,
                     },
                 }],
             });
@@ -2428,6 +2429,10 @@ pub enum Component {
             skip_serializing_if = "crate::camera_post::CameraPostProcessing::is_scene"
         )]
         post_processing: crate::camera_post::CameraPostProcessing,
+        /// Culling Layers: bit `n` leaves objects on layer `n` out of this
+        /// camera's view. Empty draws every layer and is not written.
+        #[serde(default, skip_serializing_if = "no_hidden_layers")]
+        hidden_layers: u32,
     },
     Animator {
         binding: AnimationBinding,
@@ -2863,6 +2868,10 @@ impl ObjectHierarchy {
 
 fn camera_priority_is_default(priority: &i32) -> bool {
     *priority == 0
+}
+
+fn no_hidden_layers(hidden_layers: &u32) -> bool {
+    *hidden_layers == 0
 }
 
 #[cfg(test)]
@@ -4384,6 +4393,7 @@ mod tests {
                 priority: 0,
                 output: None,
                 post_processing: Default::default(),
+                hidden_layers: 0,
             }
         );
         let mut json = Vec::new();

@@ -627,7 +627,7 @@ fn frame_debugger_gpu_probe() {
                 }],
                 ..Default::default()
             });
-            let draws = particles::draws(Some(&emitter), &BTreeMap::new(), &[], |_| 0.0);
+            let draws = particles::draws(Some(&emitter), &BTreeMap::new(), |_| false, |_| 0.0);
             let callback = SceneCallback {
                 motion: None,
                 fixed_size: None,

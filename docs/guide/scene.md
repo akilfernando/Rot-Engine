@@ -311,6 +311,29 @@ Add children separately when they draw their own geometry. If the editor
 reports a cycle, exclude the display objects that would make a camera
 sample its own image, directly or through another camera.
 
+## Hide layers from one camera
+
+A camera can leave out whole layers, for example a minimap that skips the
+player's weapon. Name a layer under **Edit → Project Settings → Physics**
+and choose it in each object's **Layer** row. Then select the camera and untick the layer under **Culling Layers**. The
+camera, its **Viewport** region, its **Render Texture** and **Camera
+Preview** stop drawing those objects, their shadows and their particles.
+Other cameras and the **Scene** view still draw them. Lights, the Canvas
+and debug shapes are never hidden.
+
+Each Culling Layers change is one Undo step. The camera stores the layers
+it hides, so a layer you add later is drawn until you untick it. Deleting
+a layer shows its objects again everywhere and clears it from cameras in
+the open scene. In **Play**, `object:set_layer` moves an object between
+layers from the next frame. A render texture's cycle check still reads
+only **Exclude Object**: hiding a monitor's layer does not stop a cycle
+report, so exclude the monitor itself.
+
+A connected AI app sets `hidden_layers` on the Camera with
+`scene_components_edit`: bit `n` hides layer `n`, and a replacement that
+leaves it out keeps it. The `examples/content/camera-looks` sample's right
+view hides one layer.
+
 ## Reuse the assembly as a prefab
 
 1. Right-click the assembly's root in **Hierarchy** and choose **Save as

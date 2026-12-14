@@ -327,6 +327,8 @@ editor_text! {
     CameraLookAtOffsetHint => "Point to aim at, in the target's own axes.",
     CameraLookAtDamping => "Look At Damping",
     CameraLookAtDampingHint => "Seconds to turn most of the way to the target. 0 aims at once.",
+    CameraCullingLayers => "Culling Layers",
+    CameraCullingLayersHint => "Untick a layer to leave its objects and their shadows out of this view.",
     CameraFollow => "Follow",
     CameraWorldTarget => "World Target",
     CameraYaw => "Yaw",
