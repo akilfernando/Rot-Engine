@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-13.
+Updated 2026-12-14.
 [Checks through 2026-12-03](archive/STATUS-2026-12-03.md),
 [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
@@ -26,6 +26,7 @@ Layer gestures over movement. Create a [Walk Controller](guide/walk-controller.m
 Find asset uses. Move files with path checks. Build for Windows and Linux.
 [Window → Agent](guide/ai.md#prompt-an-agent-inside-rot) runs Codex on
 Linux and Windows with selection, model choice, Game captures, shared Undo, scene chats and Console faults.
+Agent offers an editable game brief and starts work from the answers.
 Both attach imports, materials, prefabs and clips, save chats and use Prefab Mode. Linux adds Claude Code.
 Approved apps start Play, read Profiler frames and reverb, and capture
 stopped or paused Game and Canvas menus.
