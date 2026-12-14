@@ -1875,3 +1875,7 @@ mod vertex_offset_cull_tests;
 #[cfg(test)]
 #[path = "modular_kit_tests.rs"]
 mod modular_kit_tests;
+
+#[cfg(test)]
+#[path = "sprite_pick_tests.rs"]
+mod sprite_pick_tests;

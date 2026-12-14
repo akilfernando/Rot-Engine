@@ -200,8 +200,7 @@ fn eligible(draw: DrawScene<'_>, row: usize) -> bool {
 }
 
 fn row_matrix(draw: DrawScene<'_>, row: usize) -> Mat4 {
-    draw.matrices
-        .map_or_else(|| model(&draw.scene.objects[row]), |matrices| matrices[row])
+    draw.row_matrix(row)
 }
 
 /// Calls `visit` with each displayed local vertex of a row: the mesh at the

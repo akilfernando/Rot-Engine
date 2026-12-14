@@ -1930,12 +1930,30 @@ impl<'a> DrawScene<'a> {
             .objects
             .iter()
             .enumerate()
-            .map(move |(index, object)| {
-                let matrix = self
-                    .matrices
-                    .map_or_else(|| model(object), |matrices| matrices[index]);
-                (object, matrix)
-            })
+            .map(move |(index, object)| (object, self.row_matrix(index)))
+    }
+
+    /// The world matrix a row draws with.
+    fn row_matrix(self, row: usize) -> Mat4 {
+        let object = &self.scene.objects[row];
+        let matrix = self
+            .matrices
+            .map_or_else(|| model(object), |matrices| matrices[row]);
+        self.sprite_quad(object)
+            .map_or(matrix, |quad| matrix * quad)
+    }
+
+    /// A sprite showing a frame of another size or pivot than its authored
+    /// one: the change to its rectangle, so drawing, picking, culling and
+    /// framing all use the rectangle drawn.
+    fn sprite_quad(self, object: &Object) -> Option<Mat4> {
+        let sprites = self.sprites?;
+        let material = object.material.as_deref()?;
+        if object.primitive != Some(rot_scene::Primitive::Plane) || !material.starts_with("sprite.")
+        {
+            return None;
+        }
+        sprites.get(material)?.quad_matrix()
     }
 
     /// The object's mesh: a generated one by its ID, else the asset's.

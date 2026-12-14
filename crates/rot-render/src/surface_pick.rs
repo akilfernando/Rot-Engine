@@ -342,9 +342,7 @@ pub(super) fn support(
     let mut support = f64::INFINITY;
     for row in rows {
         let object = &draw.scene.objects[row];
-        let matrix = draw
-            .matrices
-            .map_or_else(|| model(object), |matrices| matrices[row]);
+        let matrix = draw.row_matrix(row);
         let (geometry, _) =
             draw.geometry_at(row, object, matrix, meshes, view_projection, &mut lod);
         let world = matrix.as_dmat4();
