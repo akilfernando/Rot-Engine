@@ -129,10 +129,36 @@ pub struct NodeSwatch {
 }
 
 impl MaterialGraph {
+    /// Run `read` with node `index`'s evaluator. A graph with Function nodes
+    /// is [expanded](Self::expanded) first and `index` names the authored
+    /// node, so a Function node shows its output.
+    pub fn with_node_evaluator<R>(
+        &self,
+        index: usize,
+        read: impl FnOnce(Result<NodeEvaluator<'_>, MaterialGraphError>) -> R,
+    ) -> R {
+        if !self.has_functions() {
+            return read(self.node_evaluator(index));
+        }
+        match self.expanded() {
+            Ok(expanded) => read(expanded.node_evaluator(index)),
+            Err(error) => read(Err(error)),
+        }
+    }
+
     /// The chain that computes node `index`, checked as [`Self::emit_wgsl`]
     /// checks a chain that reaches Output: types, cycles, missing inputs and
     /// node settings, for that node and its upstream nodes only.
+    /// A graph with Function nodes evaluates through
+    /// [`ExpandedGraph::node_evaluator`](super::ExpandedGraph::node_evaluator).
     pub fn node_evaluator(&self, index: usize) -> Result<NodeEvaluator<'_>, MaterialGraphError> {
+        if self.has_functions() {
+            return Err(MaterialGraphError::new(
+                None,
+                None,
+                "Expand the graph's functions before evaluating a node.",
+            ));
+        }
         let node = &self.nodes[index];
         if matches!(node.kind, MaterialNodeKind::Output { .. }) {
             return Err(MaterialGraphError::new(
@@ -166,7 +192,7 @@ impl MaterialGraph {
             }
             position[index] = number;
             let mut inputs = [None; 3];
-            for (input, &(port, _)) in inputs.iter_mut().zip(node.kind.ports()) {
+            for (input, &(port, _)) in inputs.iter_mut().zip(node.kind.ports().iter()) {
                 *input = node.kind.input(port).map(|source| position[by_id[source]]);
             }
             match node.kind {
@@ -279,6 +305,9 @@ impl NodeEvaluator<'_> {
                     }
                 }
                 K::Output { .. } => unreachable!("an Output is never part of a chain"),
+                K::FunctionInput { .. } | K::Function { .. } => {
+                    unreachable!("a chain is evaluated after functions are expanded")
+                }
             };
             // A generic node working on Colours keeps a Colour.
             let next = match (step.ty, next) {

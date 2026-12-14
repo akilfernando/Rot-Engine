@@ -80,6 +80,8 @@ enum ContextAction {
     #[cfg(target_os = "linux")]
     CreateAnimationClip(PathBuf),
     #[cfg(target_os = "linux")]
+    CreateMaterialFunction(PathBuf),
+    #[cfg(target_os = "linux")]
     OpenScript {
         id: String,
         source: PathBuf,
@@ -404,14 +406,26 @@ pub(in crate::scene_editor) struct Browser {
 pub(super) const ANIMATION_CLIP_KIND: &str = "Animation Clip";
 /// The row kind of a Timeline file.
 pub(super) const TIMELINE_FILE_KIND: &str = "Timeline";
+/// The row kind of a Material Function file.
+pub(super) const MATERIAL_FUNCTION_KIND: &str = "Material Function";
 
-/// The row kind of a keyed-motion file by its ending.
+/// The row kind of a keyed-motion or function file by its ending.
 fn motion_kind(source: &str) -> &'static str {
     if source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION) {
         TIMELINE_FILE_KIND
+    } else if source.ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION) {
+        MATERIAL_FUNCTION_KIND
     } else {
         ANIMATION_CLIP_KIND
     }
+}
+
+/// Whether `source` is listed from the clips list: an Animation Clip,
+/// Timeline or Material Function file.
+fn listed_with_clips(source: &str) -> bool {
+    source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
+        || source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
+        || source.ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION)
 }
 
 impl Default for Browser {
@@ -562,6 +576,16 @@ impl Browser {
     pub(super) fn open_new_animation_clip(&mut self, parent: PathBuf) {
         self.open = true;
         self.start_file_dialog(FileDialog::AnimationClip {
+            parent,
+            name: String::new(),
+        });
+    }
+
+    /// Create → Material Function: a name dialog for an empty function file.
+    #[cfg(target_os = "linux")]
+    pub(super) fn open_new_material_function(&mut self, parent: PathBuf) {
+        self.open = true;
+        self.start_file_dialog(FileDialog::MaterialFunction {
             parent,
             name: String::new(),
         });
@@ -899,9 +923,7 @@ impl Browser {
                 if represented {
                     return None;
                 }
-                let kind = if source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
-                    || source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
-                {
+                let kind = if listed_with_clips(source) {
                     motion_kind(source)
                 } else if source.ends_with(rot_assets::MATERIAL_EXTENSION) {
                     "Material"
@@ -1300,6 +1322,21 @@ impl Browser {
                                     {
                                         self.context_action = Some(
                                             ContextAction::CreateAnimationClip(folder.clone()),
+                                        );
+                                        ui.close();
+                                    }
+                                    #[cfg(target_os = "linux")]
+                                    if ui
+                                        .add_enabled(
+                                            folder.starts_with("Assets"),
+                                            egui::Button::new(
+                                                Text::AssetNewMaterialFunction.plain(),
+                                            ),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.context_action = Some(
+                                            ContextAction::CreateMaterialFunction(folder.clone()),
                                         );
                                         ui.close();
                                     }
@@ -1857,8 +1894,7 @@ fn move_action(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
         && (row.registered
             || row.model
             || row.source.ends_with(rot_assets::MATERIAL_EXTENSION)
-            || row.source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
-            || row.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
+            || listed_with_clips(&row.source)
             || row.source.ends_with(".prefab"));
     if ui
         .add_enabled(
@@ -2428,6 +2464,11 @@ impl ComponentWorkspace {
             #[cfg(target_os = "linux")]
             Some(ContextAction::CreateAnimationClip(parent)) => {
                 self.asset_browser.open_new_animation_clip(parent);
+                ctx.request_repaint();
+            }
+            #[cfg(target_os = "linux")]
+            Some(ContextAction::CreateMaterialFunction(parent)) => {
+                self.asset_browser.open_new_material_function(parent);
                 ctx.request_repaint();
             }
             #[cfg(target_os = "linux")]

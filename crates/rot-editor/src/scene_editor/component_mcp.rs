@@ -34,6 +34,7 @@ fn history_edit_label(op: &str) -> Text {
         "scene_display_set" => Text::SceneDisplay,
         "project_localization_edit" => Text::LocalizationPage,
         "project_animation_clip_edit" => Text::AnimationClip,
+        "project_material_function_edit" => Text::MaterialFunctionEdit,
         "project_sorting_layers_set" => Text::SortingLayers,
         "project_game_variables_set" => Text::GameVariablesPage,
         "scene_material_set" | "scene_material_assign" | "scene_material_copy" => {
@@ -115,6 +116,8 @@ impl ComponentWorkspace {
                     | "project_localization_edit"
                     | "project_sorting_layers_set"
                     | "project_game_variables_set"
+                    | "project_material_function_create"
+                    | "project_material_function_edit"
             )
         {
             if args["expected_session_token"].as_str() != Some(token) {
@@ -143,6 +146,8 @@ impl ComponentWorkspace {
             self.animation_clip_command(token, op, args)
         } else if super::component_timeline_file::supported(op) {
             self.timeline_file_command(token, op, args)
+        } else if super::component_material::material_function_files::mcp::supported(op) {
+            self.material_function_command(token, op, args)
         } else if matches!(
             op,
             "behavior_runtime_inspect"

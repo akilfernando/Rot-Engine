@@ -467,6 +467,51 @@ and any texture slot notes, or an `error` naming the node and input that
 stop it. Compare the scene session and revision across pages before making
 a guarded edit.
 
+### Reuse nodes with a function
+
+A Material Function file holds a group of nodes with named inputs and one
+output, so several materials can use the same chain. In **Assets**, choose
+**Create → Material Function…**, or right-click a folder and choose
+**Material Function…**. Name it; the file is `<name>.matfn.json`.
+
+In a material graph, **Add Node…** lists the project's functions under
+**Functions**. The card takes the file's name and has one input per named
+input; connect them like any other input. Select the card and choose
+**Edit Function…** to open the file in the same canvas. Under **Inputs**,
+add, rename and remove inputs and set each to Float or Color. **Add
+Node…** offers a **Function Input** node for each one; it reads what the
+material connects. Set **Output Type**, and **Output Source** to the node
+the function returns. Node Preview reads each input as 0 here. A function
+cannot hold **Output**, a Float with a **Parameter Name**, or another
+Function.
+
+**Apply Function** writes the file and updates every material in the
+scene that uses it, in one Undo step. **Cancel** returns to the material
+without writing. Apply stops when the file changed on disk after it was
+opened, when a material connects an input you renamed or removed (the
+message names the material), or when a material would no longer compile.
+Undo restores the file and the materials.
+
+Each Function node keeps a copy of the file, so the material renders,
+plays and builds without the project. When a scene opens, a copy that
+differs from the file takes the file's version. If the file is missing,
+the material keeps its copy and the Console shows one warning that names
+the materials. An error inside a function names the Function node and its
+input, and the 128-node limit counts the function's nodes.
+
+In Belt Crossing, both belts use `Assets/Belt Scroll.matfn.json`: the
+scrolling phase, with a **Speed** input that each belt connects to its own
+`speed` parameter. Select the **Belt Scroll** card in either belt's graph,
+choose **Edit Function…**, and change the **Float** of 4 to 6. After
+**Apply Function**, the westbound belt shows six stripes and the eastbound
+belt six arrows. **Find Uses** on the file lists the scene.
+
+For MCP, discover `project_material_function_inspect`,
+`project_material_function_create` and `project_material_function_edit`
+with `rot_tools`. Edit takes `expected_digest` from inspect and is one
+Undo step. In `scene_material_set`, a `function` node names the file's ID
+and maps each input name to a node; the editor fills in its copy.
+
 ## Give a material its own shader
 
 A material can carry a small WGSL function that computes its base color:

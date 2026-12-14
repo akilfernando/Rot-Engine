@@ -1,0 +1,95 @@
+{
+  "format": "rot-material-function",
+  "version": 1,
+  "inputs": [
+    {
+      "name": "Speed",
+      "type": "float"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "uv",
+      "position": [
+        0.0,
+        0.0
+      ],
+      "kind": {
+        "type": "uv_u"
+      }
+    },
+    {
+      "id": "bands",
+      "position": [
+        0.0,
+        100.0
+      ],
+      "kind": {
+        "type": "float",
+        "value": 4.0
+      }
+    },
+    {
+      "id": "clock",
+      "position": [
+        0.0,
+        240.0
+      ],
+      "kind": {
+        "type": "time"
+      }
+    },
+    {
+      "id": "speed",
+      "position": [
+        0.0,
+        340.0
+      ],
+      "kind": {
+        "type": "function_input",
+        "name": "Speed",
+        "value_type": "float"
+      }
+    },
+    {
+      "id": "repeat",
+      "position": [
+        210.0,
+        0.0
+      ],
+      "kind": {
+        "type": "multiply",
+        "a": "uv",
+        "b": "bands"
+      }
+    },
+    {
+      "id": "scroll",
+      "position": [
+        210.0,
+        240.0
+      ],
+      "kind": {
+        "type": "multiply",
+        "a": "clock",
+        "b": "speed"
+      }
+    },
+    {
+      "id": "phase",
+      "position": [
+        420.0,
+        110.0
+      ],
+      "kind": {
+        "type": "add",
+        "a": "repeat",
+        "b": "scroll"
+      }
+    }
+  ],
+  "output": {
+    "type": "float",
+    "source": "phase"
+  }
+}

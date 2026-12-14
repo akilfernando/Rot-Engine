@@ -125,9 +125,13 @@ fn shader_parameters(
         .collect()
 }
 
+/// A material from its wire form. Each `function` node of a graph takes
+/// its digest and stored copy from `functions`, the project's readable
+/// Material Function files.
 pub(super) fn material(
     value: &Value,
     prior: Option<&OpaqueMaterial>,
+    functions: &rot_scene::MaterialFunctionLibrary,
 ) -> Result<OpaqueMaterial, CommandError> {
     let map = value
         .as_object()
@@ -359,7 +363,7 @@ pub(super) fn material(
         let layers = candidate.terrain_layers.len();
         candidate.terrain_layer_tiling.truncate(layers);
     }
-    apply_shader_fields(&mut candidate, map)?;
+    apply_shader_fields(&mut candidate, map, functions)?;
     candidate
         .restore_graph_parameter_defaults()
         .map_err(|failure| error("invalid_arguments", failure.to_string()))?;
@@ -396,6 +400,7 @@ fn shader_texture(value: &Value) -> Result<rot_scene::ShaderTexture, CommandErro
 fn apply_shader_fields(
     material: &mut OpaqueMaterial,
     map: &Map<String, Value>,
+    functions: &rot_scene::MaterialFunctionLibrary,
 ) -> Result<(), CommandError> {
     let shader = map.get("surface_shader");
     let graph = map.get("material_graph");
@@ -406,7 +411,10 @@ fn apply_shader_fields(
                 "Choose a material graph or WGSL.",
             ));
         }
-        let graph: rot_scene::MaterialGraph = serde_json::from_value(graph.clone())
+        let mut graph: rot_scene::MaterialGraph = serde_json::from_value(graph.clone())
+            .map_err(|failure| error("invalid_graph", failure.to_string()))?;
+        graph
+            .fill_functions(functions)
             .map_err(|failure| error("invalid_graph", failure.to_string()))?;
         if material
             .material_graph

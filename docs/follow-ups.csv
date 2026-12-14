@@ -671,3 +671,10 @@ Animation,flaw,"Removing a model from Take Clips From is refused only while the 
 Animation,flaw,"Hips travel scales by the rest hips height above the model origin, so a model whose origin is not at its feet gets the wrong ratio",P5B-198,small,open
 Animation,not verified,"A retargeted copy in Preview, a Timeline track and an exported build; the player, editor Play's engine and the export snapshot were checked",P5B-198,small,open
 Animation,not verified,Project open time with many models that take clips; every copy is baked again on each open,P5B-198,small,open
+Shaders,left out,"Edit Function checks the open scene and material files only; a rename used by a scene that is not open is not refused, and its copy refreshes by digest on open",P5B-199,small,open
+Shaders,left out,".material.json files keep the function copy saved in them; the editor refreshes it in memory and the file changes only when saved again",P5B-199,small,open
+Shaders,left out,"A missing function file cannot be relinked to another file; the Function node keeps its ID and stored copy until it is replaced",P5B-199,small,open
+Shaders,flaw,"material_inspect returns each Function node's stored copy in full, so a graph page with several functions is larger",P5B-199,small,open
+Shaders,not verified,"Edit Function from an open prefab stage was not exercised; MCP refuses function create and edit while a stage is open",P5B-199,small,open
+Shaders,not verified,No human walkthrough of the Function card or Edit Function; only injected ui_drive input and in-process tests,P5B-199,user,open
+Shaders,not verified,"An injected ctrl+Z right after Done on the material editor did not undo Edit Function; Edit → Undo did. Keyboard focus after the dialog was not traced",P5B-199,small,open
