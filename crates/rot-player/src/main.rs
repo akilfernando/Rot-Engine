@@ -436,6 +436,8 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
     )?;
     app.set_debug_draw(debug_draw_requested(&options));
     let game_name = manifest.save_game_name();
+    // The Profiler's Save Capture writes beside the log.
+    let mut capture_folder = None;
     if !options.headless {
         let path = start_log(
             &manifest,
@@ -443,6 +445,10 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
             &game_name,
             debug_draw_requested(&options),
         );
+        capture_folder = path
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
         app.set_log_path(path.map(|path| path.display().to_string()));
     }
     let store = rot_support::platform::dirs::data_dir()
@@ -617,6 +623,7 @@ fn execute_creation(options: Options, descriptor: &Path) -> Result<(), String> {
                     .initial_camera
                     .map(|camera| camera.camera_state())
                     .transpose()?,
+                capture_folder,
             },
             development,
             player_icon,

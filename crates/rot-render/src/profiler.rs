@@ -29,7 +29,7 @@ pub enum Gpu {
     MeasuredUs(f64),
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sample {
     pub prepare_us: Option<f64>,
     /// GPU bytes of live and retiring imported meshes and textures.

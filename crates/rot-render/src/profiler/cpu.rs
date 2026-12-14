@@ -94,7 +94,7 @@ pub fn gpu_passes_ui(ui: &mut egui::Ui, frame: &Frame, state: &str) {
     for (pass, us) in frame.render.passes.iter() {
         row(ui, pass.label(), &ms(us));
     }
-    row(ui, "Composite and UI", "Not measured")
+    row(ui, "Composite and UI", "Not Measured")
         .on_hover_text("Drawn in the UI's own pass, which has no timestamps");
 }
 

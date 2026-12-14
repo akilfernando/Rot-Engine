@@ -156,6 +156,9 @@ enum SavePublication {
     Discard,
 }
 
+/// Tick reports a Development Build keeps until its Profiler takes them.
+const MAX_SCRIPT_REPORTS: usize = 64;
+
 /// Standalone runtime application driving a packaged v23 scene.
 pub struct PlayerApp {
     /// Rumble from the last committed tick, for the native host only.
@@ -188,10 +191,11 @@ pub struct PlayerApp {
     script_logs_to_stderr: bool,
     /// Whether `host.debug` shapes are queued and drawn (`--debug-draw`).
     debug_draw: bool,
-    /// The Development Build's Profiler is on: ticks time their Lua.
+    /// The Development Build's Profiler is on: ticks time their systems
+    /// and Lua.
     script_timing: bool,
-    /// Lua time of the ticks since the host last took it.
-    script_time: std::time::Duration,
+    /// Each tick's report since the host last took them, by game tick.
+    script_reports: Vec<(u64, rot_behavior::script_profile::Report)>,
     /// The log file `host.log_path()` returns.
     log_path: Option<String>,
     pending_input: Option<ActionFrame>,
@@ -290,7 +294,7 @@ impl PlayerApp {
             script_logs_to_stderr: false,
             debug_draw: false,
             script_timing: false,
-            script_time: std::time::Duration::ZERO,
+            script_reports: Vec::new(),
             log_path: None,
             pending_input: None,
             last_input: None,
@@ -1240,12 +1244,12 @@ impl Application for PlayerApp {
 
     fn set_script_timing(&mut self, on: bool) {
         self.script_timing = on;
-        self.script_time = std::time::Duration::ZERO;
+        self.script_reports.clear();
     }
 
-    fn take_script_time(&mut self) -> Option<std::time::Duration> {
+    fn take_script_reports(&mut self) -> Option<Vec<(u64, rot_behavior::script_profile::Report)>> {
         self.script_timing
-            .then(|| std::mem::take(&mut self.script_time))
+            .then(|| std::mem::take(&mut self.script_reports))
     }
 
     fn service_network(&mut self) -> bool {
@@ -1769,7 +1773,12 @@ impl Application for PlayerApp {
         }
         let result = engine.step_with_device_input(runtime, &input, mouse_position, &devices);
         if self.script_timing {
-            self.script_time += engine.finish_script_profile().totals.time;
+            let report = engine.finish_script_profile();
+            // A host that stops taking reports keeps only the latest ticks.
+            if self.script_reports.len() == MAX_SCRIPT_REPORTS {
+                self.script_reports.remove(0);
+            }
+            self.script_reports.push((runtime.tick(), report));
         }
         if result.is_err() {
             self.cancel_action_input();
@@ -2383,7 +2392,7 @@ mod tests {
             let mut lua = Vec::new();
             for _ in 0..5 {
                 runtime.step().unwrap();
-                lua.push(runtime.app_mut().take_script_time());
+                lua.push(runtime.app_mut().take_script_reports());
             }
             let game = runtime.app().runtime.as_ref().unwrap();
             let scene = game.updated_component_scene().unwrap();
@@ -2393,12 +2402,20 @@ mod tests {
         let (off_tick, off_moved, off_lua) = run(false);
         let (on_tick, on_moved, on_lua) = run(true);
         assert!(off_lua.iter().all(Option::is_none), "off, nothing is timed");
-        assert!(
-            on_lua
+        // The built game keeps each tick's whole report: its callbacks and
+        // its systems' spans.
+        for reports in &on_lua {
+            let [(tick, report)] = reports.as_deref().unwrap() else {
+                panic!("one tick per step: {reports:?}");
+            };
+            assert!(*tick > 0);
+            assert!(!report.totals.time.is_zero() && report.rows.len() == 1);
+            assert_eq!(report.ticks.len(), 1);
+            assert!(report.ticks[0]
+                .spans
                 .iter()
-                .all(|time| time.is_some_and(|time| !time.is_zero())),
-            "{on_lua:?}"
-        );
+                .any(|span| span.system == rot_behavior::system_profile::System::Scripts));
+        }
         assert_eq!(off_tick, on_tick);
         assert_eq!(off_moved, on_moved);
         assert!(on_moved[0] > 0.0, "the script ran: {on_moved:?}");
