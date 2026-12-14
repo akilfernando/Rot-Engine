@@ -134,6 +134,8 @@ pub struct Report {
     pub rows: Vec<Row>,
     pub other: Totals,
     pub detail_limited: bool,
+    /// Each Play tick the operation ran, with its systems' spans.
+    pub ticks: Vec<crate::system_profile::Tick>,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -205,6 +207,7 @@ struct Attempt {
     detail_limited: bool,
     project: Option<Rc<RefCell<crate::lua_modules::ProjectModules>>>,
     hashes: HashMap<String, String>,
+    spans: crate::system_profile::Spans,
 }
 
 #[derive(Clone, Default)]
@@ -248,6 +251,10 @@ impl Attempt {
 impl Capture {
     fn begin(&self, project: &Rc<RefCell<crate::lua_modules::ProjectModules>>) {
         self.0.borrow_mut().project = Some(project.clone());
+    }
+
+    pub(super) fn with_spans(&self, f: impl FnOnce(&mut crate::system_profile::Spans)) {
+        f(&mut self.0.borrow_mut().spans);
     }
 
     pub(super) fn source(
@@ -430,7 +437,9 @@ impl Capture {
             rows,
             other,
             detail_limited: attempt.detail_limited,
+            ticks: std::mem::take(&mut attempt.spans.ticks),
         };
+        attempt.spans = Default::default();
         attempt.total = Totals::default();
         attempt.detail_limited = false;
         attempt.project = None;
