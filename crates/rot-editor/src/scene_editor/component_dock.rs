@@ -2519,6 +2519,7 @@ impl ComponentWorkspace {
                                     legacy_display: self.session.scene().display
                                         == rot_scene::DisplayProfile::LegacySdr,
                                     sorting_layers: self.physics_settings.sorting_layers(),
+                                    collision_layers: &self.physics_settings,
                                     allow_collider_fit: allow_inspector_actions && !blocked,
                                     allow_mesh_reveal: allow_mesh_reveal && !blocked,
                                     collider_fit_feedback: self
@@ -3136,6 +3137,7 @@ mod tests {
                 priority: 0,
                 output: None,
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         });
         let mut editor = rig.editor_with(scene);

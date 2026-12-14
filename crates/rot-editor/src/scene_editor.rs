@@ -24,8 +24,10 @@ mod component_behavior_tree;
 mod component_build;
 #[cfg(any(target_os = "linux", windows))]
 pub(crate) use component_build::{build_project_with, installed_player, ProjectBuild};
+mod component_camera_area;
 mod component_chase_camera;
 mod component_field;
+mod component_follow_2d;
 mod component_help;
 mod component_history_label;
 mod component_inspector;

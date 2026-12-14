@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 78 open rows of size `user` in
+This covers all 79 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-14. They are of three kinds:
 
-- **Hands-on checks** (63 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (64 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 193 minutes of checks plus
+  grouped so each project is opened once. About 197 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 78 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, and J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, and E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -193,6 +193,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. Turn on **2D** on the Scene view's bar. Select **Level**, click a tile under **Tile Palette**, then choose **Box**. Press on an empty cell, drag 4 cells right and 2 up, and release. Count the painted cells, then Ctrl+Z. 2. Choose **Fill**, click an empty cell, then Ctrl+Z. Press Escape twice. 3. **Play** and click **Game**. The runner starts on **Ledge**. Press S (or the down arrow) to drop through it. Walk under it with A/D and jump up through it with Space.
 - Works: Box paints exactly the 5 by 3 rectangle from the press cell to the release cell, and one Ctrl+Z removes it. Fill paints the empty cells joined to the one you clicked, and one Ctrl+Z removes them. The runner drops through only when you press S, passes up through the ledge from below and lands on top.
 - Fault: The rectangle is taller or shorter than the drag, it is offset from the pointer, Undo takes more than one step, or the runner sticks inside the ledge, cannot drop or cannot land on it.
+
+### E3. Cameras — Camera Area blends and 2D follow have not been watched by a person in a running game (4 min)
+- Open: the same copy. Needs an editor installed from main after P5B-206.
+- Do: 1. **Play** and run the runner right along the level for 20 s, jumping onto the platforms, then back left to the start. 2. Run right into the roofed back room at the far end, wait two seconds, then run back out. 3. **Stop**.
+- Works: The view holds still while the runner moves a little, then follows smoothly and a little ahead in the direction of travel; it never shows past the level's left, right, top or bottom edge. Entering the back room blends over about half a second to the room's camera, and leaving blends back to the following view.
+- Fault: The view jitters, lags far behind or overshoots, shows empty space past an edge of the level, cuts instead of blending, or stays on the room's camera after the runner leaves.
 
 ## F. Terrain copy (`~/rot-hands-on/terrain`, open `hills.scene.json`)
 

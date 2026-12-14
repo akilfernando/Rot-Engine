@@ -12,9 +12,15 @@ pub(super) fn validate(clip: &ObjectClip) -> Result<(), String> {
         .iter()
         .map(|object| object.id.as_str())
         .collect();
+    let components: HashSet<_> = clip
+        .objects()
+        .iter()
+        .flat_map(|object| &object.components)
+        .map(|component| component.id.as_str())
+        .collect();
     for object in clip.objects() {
         for component in &object.components {
-            if let Some(dependency) = unsupported(&component.kind, &ids) {
+            if let Some(dependency) = unsupported(&component.kind, &ids, &components) {
                 let summary = Text::ObjectPasteBlocked
                     .plain()
                     .replace("{name}", &object.name);
@@ -25,7 +31,11 @@ pub(super) fn validate(clip: &ObjectClip) -> Result<(), String> {
     Ok(())
 }
 
-fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
+fn unsupported(
+    component: &Component,
+    ids: &HashSet<&str>,
+    components: &HashSet<&str>,
+) -> Option<String> {
     let outside = |id: &str, field: Text| {
         (!ids.contains(id)).then(|| {
             Text::ObjectPasteExternalReference
@@ -103,6 +113,10 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
                     view.look_at_target()
                         .and_then(|id| outside(id, Text::CameraLookAt))
                 })
+                .or_else(|| {
+                    view.follow_2d_target()
+                        .and_then(|id| outside(id, Text::CameraFollowTarget))
+                })
         }
         Component::Animator { .. } => Some(remove(Text::ComponentAnimator)),
         Component::Script { .. } => Some(remove(Text::ComponentScript)),
@@ -132,6 +146,16 @@ fn unsupported(component: &Component, ids: &HashSet<&str>) -> Option<String> {
         ]
         .into_iter()
         .find_map(|(id, field)| id.as_deref().and_then(|id| outside(id, field))),
+        Component::CameraArea(area) => area
+            .target
+            .as_deref()
+            .and_then(|id| outside(id, Text::CameraAreaTarget))
+            .or_else(|| {
+                area.camera
+                    .as_deref()
+                    .filter(|id| !components.contains(id))
+                    .map(|id| clear(id, Text::CameraAreaCamera))
+            }),
         Component::Vehicle(vehicle) => vehicle.wheels.iter().find_map(|wheel| {
             wheel
                 .object

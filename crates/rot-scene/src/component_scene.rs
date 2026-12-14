@@ -234,6 +234,9 @@ pub struct TransformOrthographic {
     /// Turn toward an object every tick.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look_at: Option<CameraLookAt>,
+    /// Slide across and up to keep an object in view, for 2D games.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow: Option<crate::camera_follow_2d::CameraFollow2d>,
 }
 
 impl TransformOrthographic {
@@ -244,6 +247,7 @@ impl TransformOrthographic {
             aspect_ratio,
             clip,
             look_at: None,
+            follow: None,
         }
     }
 }
@@ -350,6 +354,14 @@ impl TransformLens {
         match self {
             Self::Perspective(lens) => &mut lens.look_at,
             Self::Orthographic(lens) => &mut lens.look_at,
+        }
+    }
+
+    /// The 2D follow setting; orthographic views only.
+    pub fn follow(&self) -> Option<&crate::camera_follow_2d::CameraFollow2d> {
+        match self {
+            Self::Perspective(_) => None,
+            Self::Orthographic(lens) => lens.follow.as_ref(),
         }
     }
 
@@ -460,6 +472,30 @@ impl CameraView {
         }
     }
 
+    /// The object an orthographic Transform camera's 2D follow keeps in view.
+    pub fn follow_2d_target(&self) -> Option<&str> {
+        match self {
+            Self::Transform(lens) => lens.follow().map(|follow| follow.target.as_str()),
+            Self::Orbit(_) | Self::ThirdPersonFollow(_) => None,
+        }
+    }
+
+    pub fn follow_2d_target_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::Transform(TransformLens::Orthographic(lens)) => {
+                lens.follow.as_mut().map(|follow| &mut follow.target)
+            }
+            _ => None,
+        }
+    }
+
+    /// Clears a 2D follow; the camera stays where it was authored.
+    pub fn clear_follow_2d(&mut self) {
+        if let Self::Transform(TransformLens::Orthographic(lens)) = self {
+            lens.follow = None;
+        }
+    }
+
     pub fn validate_settings(&self) -> Result<(), SceneError> {
         match self {
             Self::Orbit(view) => view.validate_settings(),
@@ -523,6 +559,9 @@ pub enum CameraSelectionReason {
     HighestPriority,
     PreferredTie,
     HierarchyTie,
+    /// A Camera Area holding its target shows this camera over every
+    /// priority while the game runs.
+    CameraArea,
 }
 
 #[derive(Clone, Copy)]
@@ -554,6 +593,49 @@ impl ComponentScene {
     pub fn effective_camera(&self, hierarchy: &ObjectHierarchy) -> Option<(usize, &CameraView)> {
         self.camera_selection(hierarchy)
             .map(|camera| (camera.owner, camera.view))
+    }
+
+    /// The selection with `raised` shown over every priority, as a Camera
+    /// Area does, when it names an enabled gameplay camera; otherwise the
+    /// choice by priority.
+    pub fn camera_selection_raised(
+        &self,
+        hierarchy: &ObjectHierarchy,
+        raised: Option<&str>,
+    ) -> Option<CameraSelection<'_>> {
+        let raised = raised.and_then(|id| {
+            self.objects
+                .iter()
+                .enumerate()
+                .filter(|(owner, _)| hierarchy.effectively_enabled[*owner])
+                .flat_map(|(owner, object)| {
+                    object
+                        .components
+                        .iter()
+                        .map(move |component| (owner, component))
+                })
+                .find_map(|(owner, component)| match &component.kind {
+                    Component::Camera {
+                        view,
+                        priority,
+                        output,
+                        ..
+                    } if component.id == id
+                        && component.enabled
+                        && CameraOutput::is_primary(output.as_ref()) =>
+                    {
+                        Some(CameraSelection {
+                            owner,
+                            component,
+                            view,
+                            priority: *priority,
+                            reason: CameraSelectionReason::CameraArea,
+                        })
+                    }
+                    _ => None,
+                })
+        });
+        raised.or_else(|| self.camera_selection(hierarchy))
     }
 
     pub fn camera_selection(&self, hierarchy: &ObjectHierarchy) -> Option<CameraSelection<'_>> {
@@ -756,6 +838,7 @@ impl ComponentScene {
                     Component::AudioListener | Component::KeepAcrossScenes => {}
                     Component::AudioReverbZone(zone) => zone.validate(&component.id)?,
                     Component::PostProcessVolume(volume) => volume.validate(&component.id)?,
+                    Component::CameraArea(area) => area.validate(&component.id)?,
                     Component::AnimationPlayer(player) => player.validate(&component.id)?,
                     Component::ParticleSystem(system) => system.validate(&component.id)?,
                     Component::SpriteRenderer(sprite) => sprite.validate(&component.id)?,
@@ -918,6 +1001,21 @@ impl ComponentScene {
                                     return Err(SceneError::Invalid(format!(
                                         "Camera {} Look At target {} is missing.",
                                         component.id, look.target
+                                    )));
+                                }
+                            }
+                            if let Some(follow) = lens.follow() {
+                                follow.validate(&component.id)?;
+                                if lens.look_at().is_some() {
+                                    return Err(SceneError::Invalid(format!(
+                                        "Camera {} has Look At and Follow; choose one.",
+                                        component.id
+                                    )));
+                                }
+                                if !object_indices.contains_key(follow.target.as_str()) {
+                                    return Err(SceneError::Invalid(format!(
+                                        "Camera {} Follow target {} is missing.",
+                                        component.id, follow.target
                                     )));
                                 }
                             }
@@ -1174,7 +1272,49 @@ impl ComponentScene {
         if has_camera_outputs {
             crate::camera_output::ordered_outputs(self, &object_indices)?;
         }
+        self.validate_camera_areas(&object_indices)?;
         Ok(hierarchy)
+    }
+
+    /// A Camera Area names a Camera that can be the gameplay camera, and a
+    /// target object that exists.
+    fn validate_camera_areas(&self, objects: &HashMap<&str, usize>) -> Result<(), SceneError> {
+        let components = || self.objects.iter().flat_map(|object| &object.components);
+        for component in components() {
+            let Component::CameraArea(area) = &component.kind else {
+                continue;
+            };
+            if let Some(camera) = &area.camera {
+                let output = components().find_map(|other| match &other.kind {
+                    Component::Camera { output, .. } if &other.id == camera => Some(output),
+                    _ => None,
+                });
+                match output {
+                    None => {
+                        return Err(SceneError::Invalid(format!(
+                            "Camera Area {} camera {camera} is missing.",
+                            component.id
+                        )))
+                    }
+                    Some(output) if !CameraOutput::is_primary(output.as_ref()) => {
+                        return Err(SceneError::Invalid(format!(
+                            "Camera Area {} camera {camera} has an auxiliary output; choose a gameplay camera.",
+                            component.id
+                        )))
+                    }
+                    Some(_) => {}
+                }
+            }
+            if let Some(target) = &area.target {
+                if !objects.contains_key(target.as_str()) {
+                    return Err(SceneError::Invalid(format!(
+                        "Camera Area {} target {target} is missing.",
+                        component.id
+                    )));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn validate_render_resources(
@@ -1395,6 +1535,7 @@ impl ComponentScene {
                         output: None,
                         view: view.clone().into(),
                         post_processing: Default::default(),
+                        hidden_layers: 0,
                     },
                 }],
             });
@@ -1823,7 +1964,29 @@ impl ComponentScene {
             );
             crate::camera_look_at::aim(world[index].w_axis.truncate(), point, rotation)
         });
-        lens.resolve_pose(world[index], aimed.unwrap_or(rotation))
+        // A 2D follow is centred on its target at once here; Play adds the
+        // dead zone, damping and look-ahead.
+        let placed = match lens {
+            TransformLens::Orthographic(ortho) => ortho
+                .follow
+                .as_ref()
+                .and_then(|follow| {
+                    let target = self
+                        .objects
+                        .iter()
+                        .position(|object| object.id == follow.target)?;
+                    Some(crate::camera_follow_2d::stopped_placement(
+                        ortho,
+                        follow,
+                        world[index],
+                        rotation,
+                        world[target].w_axis.truncate(),
+                    ))
+                })
+                .unwrap_or(world[index]),
+            TransformLens::Perspective(_) => world[index],
+        };
+        lens.resolve_pose(placed, aimed.unwrap_or(rotation))
     }
 
     /// Resolve a camera without a running physics world, including stopped Game
@@ -2421,6 +2584,7 @@ pub enum Component {
     Vehicle(crate::vehicle::Vehicle),
     AudioReverbZone(crate::audio_zone::AudioReverbZone),
     PostProcessVolume(crate::post_volume::PostProcessVolume),
+    CameraArea(crate::camera_area::CameraArea),
     AnimationPlayer(crate::animation_clip::AnimationPlayer),
 
     Camera {
@@ -2435,6 +2599,10 @@ pub enum Component {
             skip_serializing_if = "crate::camera_post::CameraPostProcessing::is_scene"
         )]
         post_processing: crate::camera_post::CameraPostProcessing,
+        /// Culling Layers: bit `n` leaves objects on layer `n` out of this
+        /// camera's view. Empty draws every layer and is not written.
+        #[serde(default, skip_serializing_if = "no_hidden_layers")]
+        hidden_layers: u32,
     },
     Animator {
         binding: AnimationBinding,
@@ -2787,7 +2955,7 @@ pub struct ObjectHierarchy {
 
 impl ObjectHierarchy {
     // Parents precede their descendants. Siblings follow authored order.
-    fn precedes(&self, first: usize, second: usize) -> bool {
+    pub(crate) fn precedes(&self, first: usize, second: usize) -> bool {
         if first == second {
             return false;
         }
@@ -2870,6 +3038,10 @@ impl ObjectHierarchy {
 
 fn camera_priority_is_default(priority: &i32) -> bool {
     *priority == 0
+}
+
+fn no_hidden_layers(hidden_layers: &u32) -> bool {
+    *hidden_layers == 0
 }
 
 #[cfg(test)]
@@ -4391,6 +4563,7 @@ mod tests {
                 priority: 0,
                 output: None,
                 post_processing: Default::default(),
+                hidden_layers: 0,
             }
         );
         let mut json = Vec::new();

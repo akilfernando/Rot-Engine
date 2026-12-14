@@ -164,8 +164,23 @@ pub(crate) const ENTRIES: &[Entry] = &[
         fields: &[
             f("priority", &[T::CameraPriority]),
             f("output", &[T::CameraOutput, T::CameraOutputPrimary, T::CameraOutputOrder, T::CameraOutputExcludeObject]),
-            f("view", &[T::CameraMode, T::CameraProjection, T::CameraVerticalFov, T::CameraNearClip, T::CameraFarClip, T::CameraVerticalSize, T::CameraTarget, T::CameraPivotHeight, T::CameraArmDistance, T::CameraElevation, T::CameraProbeRadius, T::CameraRecoverySpeed, T::CameraPlayerLook, T::CameraLookAt, T::CameraLookAtOffset, T::CameraLookAtDamping]),
+            f("view", &[T::CameraMode, T::CameraProjection, T::CameraVerticalFov, T::CameraNearClip, T::CameraFarClip, T::CameraVerticalSize, T::CameraTarget, T::CameraPivotHeight, T::CameraArmDistance, T::CameraElevation, T::CameraProbeRadius, T::CameraRecoverySpeed, T::CameraPlayerLook, T::CameraLookAt, T::CameraLookAtOffset, T::CameraLookAtDamping, T::CameraFollowTarget, T::CameraFollowOffset, T::CameraDeadZone, T::CameraFollowDamping, T::CameraLookAhead, T::CameraFollowBounds, T::CameraBoundsMin, T::CameraBoundsMax]),
             f("post_processing", &[T::ScenePost, T::CameraPostScene, T::CameraPostOff, T::CameraPostOwn, T::PostVolumeOverride]),
+            f("hidden_layers", &[T::CameraCullingLayers]),
+        ],
+    },
+    Entry {
+        key: "camera_area",
+        headers: &[],
+        purpose: "Shows its camera in Play while a target object, or any object with a tag, is inside its box.",
+        fields: &[
+            f("size", &[T::ComponentSize]),
+            f("camera", &[T::CameraAreaCamera]),
+            f("target", &[T::CameraAreaTarget]),
+            w("tag", &[T::AiTargetTag], "Target is Object with Tag"),
+            f("priority", &[T::CameraPriority]),
+            f("blend_in", &[T::CameraAreaBlendIn]),
+            f("blend_out", &[T::CameraAreaBlendOut]),
         ],
     },
     Entry {
@@ -751,6 +766,7 @@ pub(crate) fn samples() -> Vec<Component> {
         A::LightProbe,
         A::AudioReverbZone,
         A::PostProcessVolume,
+        A::CameraArea,
         A::AnimationPlayer,
     ]
     .into_iter()
@@ -1053,6 +1069,8 @@ const SAMPLE_OBJECTS: &[(&str, &str)] = &[
     ("Switch", "platformer-2d/platformer.scene.json"),
     ("Gate", "platformer-2d/platformer.scene.json"),
     ("Backdrop", "platformer-2d/platformer.scene.json"),
+    ("Back Room", "platformer-2d/platformer.scene.json"),
+    ("Room Camera", "platformer-2d/platformer.scene.json"),
     ("Director", "timeline/lift-and-door.scene.json"),
     ("Walker", "harbor-bell/harbor-bell.scene.json"),
     ("Boathouse", "harbor-bell/harbor-bell.scene.json"),

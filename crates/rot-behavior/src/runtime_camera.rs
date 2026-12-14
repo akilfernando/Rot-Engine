@@ -112,8 +112,14 @@ pub(super) struct CameraPresentation {
 }
 
 impl CameraPresentation {
-    pub(super) fn stage(draw: &SceneDrawFrame, switch: Option<&CameraSwitch>) -> Option<Self> {
-        if switch.is_none() && draw.camera_blend().is_none() {
+    /// `areas` stages even without a switch or blend, since a Camera Area
+    /// may switch cameras later in the tick.
+    pub(super) fn stage(
+        draw: &SceneDrawFrame,
+        switch: Option<&CameraSwitch>,
+        areas: bool,
+    ) -> Option<Self> {
+        if switch.is_none() && draw.camera_blend().is_none() && !areas {
             return None;
         }
         Some(Self {

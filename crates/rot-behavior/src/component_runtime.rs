@@ -142,6 +142,10 @@ pub(crate) struct ComponentWorld {
     spare_rotations: ScratchPool<DQuat>,
     /// Running camera shakes by camera component ID.
     pub(super) shakes: super::runtime_shake::Shakes,
+    /// Objects' layers last published for Culling Layers.
+    pub(super) culling: super::runtime_culling::CullingCache,
+    /// The Camera Area holding its target, shown over every priority.
+    pub(super) camera_area: super::runtime_camera_area::AreaState,
 }
 
 impl Runtime {
@@ -1604,7 +1608,7 @@ impl Engine {
         if patch.is_empty() {
             return Ok(false);
         }
-        let camera_presentation = CameraPresentation::stage(&runtime.draw_frame, None);
+        let camera_presentation = CameraPresentation::stage(&runtime.draw_frame, None, false);
         let previous_chase = runtime.draw_frame.chase_camera_samples().cloned();
         let Some(world) = &runtime.component_world else {
             return Ok(false);
@@ -2049,6 +2053,7 @@ impl Engine {
                     | Component::KeepAcrossScenes
                     | Component::AudioReverbZone(_)
                     | Component::PostProcessVolume(_)
+                    | Component::CameraArea(_)
                     | Component::AnimationPlayer(_)
                     | Component::ParticleSystem(_)
                     | Component::LineRenderer(_)
@@ -2534,6 +2539,10 @@ impl Engine {
                 ));
             }
         }
+        // A live edit keeps the holding area; the next tick tests again.
+        world_mut
+            .update_camera_area(&mut runtime.draw_frame, false)
+            .map_err(invalid_commit)?;
         world_mut.publish_chase_cameras(
             &mut runtime.draw_frame,
             previous_chase.as_ref(),
@@ -2545,6 +2554,10 @@ impl Engine {
         }
         runtime.script_logs.clear();
         runtime.commit_revision = next_commit;
+        world_mut.publish_object_layers(
+            &mut runtime.draw_frame,
+            runtime.scene_flow.physics_settings(),
+        );
         world_mut.publish_particles(
             &mut runtime.draw_frame,
             &mut runtime.script_logs,
@@ -3023,7 +3036,7 @@ impl Engine {
         }) = camera_update
         {
             let switch = camera_writes.and_then(|writes| writes.switch.as_ref());
-            let presentation = CameraPresentation::stage(&runtime.draw_frame, switch);
+            let presentation = CameraPresentation::stage(&runtime.draw_frame, switch, false);
             let world = runtime.component_world.as_mut().expect("component reload");
             if !Arc::ptr_eq(&scene, &world.scene) {
                 modules.lookup = Rc::new(ObjectLookup::new(
@@ -3039,6 +3052,10 @@ impl Engine {
             world.timeline.sync(&world.scene);
             world.visual_overrides = Arc::new(overrides);
             world.draw_plan = draw_plan;
+            // A holding area stays over the new priorities.
+            world
+                .update_camera_area(&mut draw, false)
+                .map_err(invalid_commit)?;
             world.publish_chase_cameras(
                 &mut draw,
                 runtime.draw_frame.chase_camera_samples(),
@@ -3072,6 +3089,14 @@ impl Engine {
             }
             runtime.binding_command = Some(command);
         }
+        runtime
+            .component_world
+            .as_mut()
+            .expect("component reload")
+            .publish_object_layers(
+                &mut runtime.draw_frame,
+                runtime.scene_flow.physics_settings(),
+            );
         runtime
             .component_world
             .as_mut()
@@ -3854,7 +3879,7 @@ impl Engine {
         let camera_switch = reset_writes
             .as_ref()
             .and_then(|writes| writes.cameras.switch.as_ref());
-        let camera_presentation = CameraPresentation::stage(&draw_frame, camera_switch);
+        let camera_presentation = CameraPresentation::stage(&draw_frame, camera_switch, false);
         let staged_globals = globals
             .stage()
             .map_err(|error| self.error(error, Phase::Commit, DiagnosticCode::InvalidOutput))?;
@@ -3942,6 +3967,8 @@ impl Engine {
                 spare_world: ScratchPool::default(),
                 spare_rotations: ScratchPool::default(),
                 shakes: Default::default(),
+                culling: Default::default(),
+                camera_area: Default::default(),
             }),
         };
         {
@@ -4067,6 +4094,11 @@ impl Engine {
                 frame: None,
                 writes: reset_writes.as_ref().map(|writes| &writes.cameras.looks),
             };
+            // The first test after a load or Reset shows the area's camera
+            // at once.
+            world
+                .update_camera_area(&mut runtime.draw_frame, true)
+                .map_err(invalid_commit)?;
             world.publish_chase_cameras(&mut runtime.draw_frame, None, 0.0, Some(look));
             if let Some(presentation) = camera_presentation {
                 presentation.commit(&mut runtime.draw_frame, world, camera_switch);
@@ -4076,6 +4108,10 @@ impl Engine {
                 runtime.scene_flow.physics_settings().sorting_layers(),
                 &layered_scene,
                 &world.hierarchy,
+            );
+            world.publish_object_layers(
+                &mut runtime.draw_frame,
+                runtime.scene_flow.physics_settings(),
             );
             world.publish_particles(
                 &mut runtime.draw_frame,
@@ -4222,9 +4258,13 @@ impl Engine {
                 .component_world
                 .as_mut()
                 .expect("component world checked above");
-            let presentation = previous_chase
-                .as_ref()
-                .and_then(|_| CameraPresentation::stage(&runtime.draw_frame, None));
+            let areas = world_mut.draw_plan.has_camera_areas();
+            let presentation = (previous_chase.is_some() || areas)
+                .then(|| CameraPresentation::stage(&runtime.draw_frame, None, areas))
+                .flatten();
+            let area_switch = world_mut
+                .update_camera_area(&mut runtime.draw_frame, true)
+                .map_err(invalid_commit)?;
             world_mut.publish_chase_cameras(
                 &mut runtime.draw_frame,
                 previous_chase.as_ref(),
@@ -4235,11 +4275,15 @@ impl Engine {
                 }),
             );
             if let Some(presentation) = presentation {
-                presentation.commit(&mut runtime.draw_frame, world_mut, None);
+                presentation.commit(&mut runtime.draw_frame, world_mut, area_switch.as_ref());
             }
             // Cleared first, so a particle warning from this tick reaches
             // the Console.
             runtime.script_logs.clear();
+            world_mut.publish_object_layers(
+                &mut runtime.draw_frame,
+                runtime.scene_flow.physics_settings(),
+            );
             let span = self.system_span(System::Particles);
             world_mut.publish_particles(
                 &mut runtime.draw_frame,
@@ -4297,9 +4341,10 @@ impl Engine {
                 .component_world
                 .as_mut()
                 .expect("component world checked above");
-            let presentation = previous_chase
-                .as_ref()
-                .and_then(|_| CameraPresentation::stage(&runtime.draw_frame, None));
+            let areas = world_mut.draw_plan.has_camera_areas();
+            let presentation = (previous_chase.is_some() || areas)
+                .then(|| CameraPresentation::stage(&runtime.draw_frame, None, areas))
+                .flatten();
             let span = self.system_span(System::Physics);
             let (moved, staged_local) = {
                 let mut physics = world_mut
@@ -4359,6 +4404,9 @@ impl Engine {
                 }
             }
             drop(span);
+            let area_switch = world_mut
+                .update_camera_area(&mut runtime.draw_frame, true)
+                .map_err(invalid_commit)?;
             world_mut.publish_chase_cameras(
                 &mut runtime.draw_frame,
                 previous_chase.as_ref(),
@@ -4369,8 +4417,12 @@ impl Engine {
                 }),
             );
             if let Some(presentation) = presentation {
-                presentation.commit(&mut runtime.draw_frame, world_mut, None);
+                presentation.commit(&mut runtime.draw_frame, world_mut, area_switch.as_ref());
             }
+            world_mut.publish_object_layers(
+                &mut runtime.draw_frame,
+                runtime.scene_flow.physics_settings(),
+            );
             let span = self.system_span(System::Particles);
             world_mut.publish_particles(
                 &mut runtime.draw_frame,
@@ -5592,7 +5644,11 @@ impl Engine {
         let camera_switch = writes
             .as_ref()
             .and_then(|writes| writes.cameras.switch.as_ref());
-        let camera_presentation = CameraPresentation::stage(&runtime.draw_frame, camera_switch);
+        let camera_presentation = CameraPresentation::stage(
+            &runtime.draw_frame,
+            camera_switch,
+            world.draw_plan.has_camera_areas(),
+        );
         let (mut trial_overrides_owned, visual_changed) = if let Some(writes) = writes.as_ref() {
             // Without scripts only a Timeline's keyed values write here.
             let lookup = modules.as_ref().map(|modules| &*modules.lookup);
@@ -6021,6 +6077,11 @@ impl Engine {
         if let Some(draw) = staged_draw {
             runtime.draw_frame = draw;
         }
+        // Areas test the positions this tick committed; their switch wins
+        // over a script's, which applies beneath a holding area.
+        let area_switch = world_mut
+            .update_camera_area(&mut runtime.draw_frame, advance)
+            .map_err(invalid_commit)?;
         world_mut.publish_chase_cameras(
             &mut runtime.draw_frame,
             previous_chase.as_ref(),
@@ -6031,8 +6092,16 @@ impl Engine {
             }),
         );
         if let Some(presentation) = camera_presentation {
-            presentation.commit(&mut runtime.draw_frame, world_mut, camera_switch);
+            presentation.commit(
+                &mut runtime.draw_frame,
+                world_mut,
+                area_switch.as_ref().or(camera_switch),
+            );
         }
+        world_mut.publish_object_layers(
+            &mut runtime.draw_frame,
+            runtime.scene_flow.physics_settings(),
+        );
         let span = self.system_span(System::Particles);
         world_mut.publish_particles(
             &mut runtime.draw_frame,
@@ -7049,6 +7118,7 @@ mod tests {
                     output: None,
                     view: CameraView::transform_perspective(60.0),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             }],
         );
@@ -7629,6 +7699,7 @@ mod tests {
                     output: None,
                     view: CameraView::transform_perspective(50.0),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             }],
         );
@@ -8280,6 +8351,7 @@ mod tests {
                         output: None,
                         view: CameraView::transform_perspective(45.0),
                         post_processing: Default::default(),
+                        hidden_layers: 0,
                     },
                 },
             ],

@@ -20,7 +20,7 @@ Phase 5B. [Active packages](BACKLOG.md#next). [Private Linux and Windows kits](g
 
 ## What a creator can do today
 
-Bake reflections and static scenery light. Edit prefabs in isolation, make variants and update all instances with one Undo. Cut, copy and paste hierarchies across scenes. On Linux and Windows, drop or import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Create, preview and edit PBR, emissive and Unlit materials and instances, lights, HDRI, fog and post-processing with motion blur, volumes by area and a camera's own look.
+Bake reflections and static scenery light. Edit prefabs in isolation and make variants. Copy and paste hierarchies across scenes. On Linux and Windows, drop or import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Create, preview and edit PBR, emissive and Unlit materials and instances, lights, HDRI, fog and post-processing with motion blur, volumes by area and a camera's own look.
 Use Lua 5.5.1 modules, coroutines, events, script calls, late updates and seeded randomness. Add rigid bodies, joints, capsule and mesh colliders, collision layers and a character controller.
 Layer gestures over movement. Create a [Walk Controller](guide/walk-controller.md) on Linux, Windows or via MCP. Tune input, speed and framing.
 Find asset uses. Move files with path checks. Build for Windows and Linux.
@@ -42,8 +42,8 @@ Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream 
 Wire colors, textures, noise and normals in Material Graph with node previews and shared functions, or write WGSL. Game and builds take TAA and object motion blur.
 Preview assets. Profile GPU passes, systems and Lua; open build captures.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces and vertices, pick component icons and orbit in Orthographic. Play from the Scene view.
-Mesh Renderers have LODs, generated for models, and occlusion by cube walls.
-Dock Scene, Game and Camera Preview; maximize or pop out panes and save layouts. Split, mute or fix the size of Game, show camera feeds on materials, follow targets around walls.
+Mesh Renderers have generated LODs and occlusion by cube walls.
+Dock Scene, Game and Camera Preview; maximize or pop out panes and save layouts. Split, mute or fix the size of Game, show camera feeds on materials, follow targets around walls or in 2D, switch cameras by area, hide layers.
 Project actions take Hold, Tap, Double Tap, Invert, Scale and a Dead Zone; scripts read four gamepads. Set export name, version, icon, window and anti-aliasing.
 [Canopy Crossing](../examples/rot-platformer/README.md) has three courses, 30 coins and rebindable controls.
 

@@ -1,0 +1,52 @@
+{
+  "startup_scene": {
+    "file": "split.scene.json",
+    "scene_id": "camera-looks"
+  },
+  "scenes_in_build": [
+    {
+      "file": "split.scene.json",
+      "scene_id": "camera-looks"
+    }
+  ],
+  "player": {
+    "title": "Camera Looks",
+    "product_version": "1.0.0"
+  },
+  "physics": {
+    "layer_names": [
+      "Default",
+      "Marker",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  }
+}

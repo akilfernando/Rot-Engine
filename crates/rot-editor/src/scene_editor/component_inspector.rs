@@ -68,6 +68,7 @@ pub(super) enum AddComponent {
     Script { source: String, owner: String },
     AudioReverbZone,
     PostProcessVolume,
+    CameraArea,
     AnimationPlayer,
 }
 
@@ -79,6 +80,7 @@ impl AddComponent {
             Self::KeepAcrossScenes => Text::KeepAcrossScenes,
             Self::AudioReverbZone => Text::AudioReverbZone,
             Self::PostProcessVolume => Text::PostVolume,
+            Self::CameraArea => Text::CameraArea,
             Self::AnimationPlayer => Text::AnimationPlayer,
             Self::ParticleSystem => Text::ParticleSystem,
             Self::SpriteRenderer => Text::SpriteRenderer,
@@ -133,6 +135,7 @@ impl AddComponent {
                 Self::KeepAcrossScenes => Component::KeepAcrossScenes,
                 Self::AudioReverbZone => Component::AudioReverbZone(Default::default()),
                 Self::PostProcessVolume => Component::PostProcessVolume(Default::default()),
+                Self::CameraArea => Component::CameraArea(Default::default()),
                 Self::AnimationPlayer => Component::AnimationPlayer(Default::default()),
                 Self::ParticleSystem => Component::ParticleSystem(Default::default()),
                 Self::SpriteRenderer => Component::SpriteRenderer(Default::default()),
@@ -223,6 +226,7 @@ impl AddComponent {
                     output: None,
                     view: CameraView::transform_perspective(45.0),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
                 Self::Script { source, owner } => Component::Script {
                     binding: BehaviorBinding {
@@ -423,6 +427,7 @@ pub(super) fn component_label(component: &Component) -> Text {
         Component::KeepAcrossScenes => Text::KeepAcrossScenes,
         Component::AudioReverbZone(_) => Text::AudioReverbZone,
         Component::PostProcessVolume(_) => Text::PostVolume,
+        Component::CameraArea(_) => Text::CameraArea,
         Component::AnimationPlayer(_) => Text::AnimationPlayer,
         Component::ParticleSystem(_) => Text::ParticleSystem,
         Component::SpriteRenderer(_) => Text::SpriteRenderer,
@@ -518,6 +523,8 @@ pub(super) struct ComponentControls<'a> {
     pub(super) collider_edit: &'a super::component_workspace::component_collider::InspectorState,
     pub(super) legacy_display: bool,
     pub(super) sorting_layers: &'a rot_scene::sorting_layers::SortingLayers,
+    /// Project collision layers, which Culling Layers lists.
+    pub(super) collision_layers: &'a rot_scene::physics_settings::PhysicsSettings,
     pub(super) probe: component_reflection_probe::Controls,
     pub(super) editor_script_buttons: EditorScriptButtons<'a>,
     /// Animation Clip files in Assets by asset ID.
@@ -588,6 +595,7 @@ pub(super) fn components(
         clipboard,
         legacy_display,
         sorting_layers,
+        collision_layers,
         probe,
         editor_script_buttons: script_buttons,
         animation_clips,
@@ -659,6 +667,7 @@ pub(super) fn components(
                 | Component::KeepAcrossScenes
                 | Component::AudioReverbZone(_)
                 | Component::PostProcessVolume(_)
+                | Component::CameraArea(_)
                 | Component::AnimationPlayer(_)
                 | Component::ParticleSystem(_)
                 | Component::SpriteRenderer(_)
@@ -1025,6 +1034,7 @@ pub(super) fn components(
                 priority,
                 output,
                 post_processing,
+                hidden_layers,
             } => {
                 submit |= camera_priority_field(ui, priority);
                 let (changed, reveal) = super::component_workspace::component_camera::output_fields(
@@ -1042,6 +1052,11 @@ pub(super) fn components(
                     ui,
                     post_processing,
                     output.as_ref(),
+                );
+                submit |= super::component_workspace::component_camera::culling_fields(
+                    ui,
+                    hidden_layers,
+                    collision_layers,
                 );
             }
             Component::ReflectionProbe(value) => {
@@ -1399,6 +1414,13 @@ pub(super) fn components(
             Component::PostProcessVolume(volume) => {
                 super::component_workspace::component_post_volume::fields(ui, volume);
             }
+            Component::CameraArea(area) => super::component_camera_area::fields(
+                ui,
+                area,
+                &draft_id,
+                &component.id,
+                scene_objects,
+            ),
             Component::AnimationPlayer(player) => {
                 use super::component_workspace::component_animation_player as card;
                 card::settings(ui, &component.id, player, animation_clips);

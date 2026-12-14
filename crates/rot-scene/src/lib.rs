@@ -51,8 +51,8 @@ mod draw_frame;
 pub use draw_frame::{
     chase_sample, draw_matrix, raise_camera_priorities, ActiveCamera, CameraBlend,
     ChaseCameraSample, ComponentDrawPlan, HierarchyDraw, LightRuntimeOverride, MeshLodRows,
-    MeshRuntimeOverride, PlannedChaseCamera, PlannedLookAt, RuntimeVisualOverrides, SceneDrawFrame,
-    MAX_SCRIPT_MATERIAL_COPIES,
+    MeshRuntimeOverride, PlannedChaseCamera, PlannedFollow2d, PlannedLookAt,
+    RuntimeVisualOverrides, SceneDrawFrame, MAX_SCRIPT_MATERIAL_COPIES,
 };
 mod hierarchy;
 pub use hierarchy::{Group, Hierarchy, ParentPath, ResolvedPoses, TransformRequest};
@@ -60,6 +60,9 @@ mod animation;
 pub mod audio_mixer;
 mod authoring;
 pub mod blend_space;
+pub mod camera_area;
+pub mod camera_culling;
+pub mod camera_follow_2d;
 pub mod camera_look_at;
 pub mod camera_output;
 pub mod camera_post;

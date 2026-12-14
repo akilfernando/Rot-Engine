@@ -438,6 +438,7 @@ pub(crate) mod tests {
                 priority: 0,
                 output: Some(output),
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         )
     }

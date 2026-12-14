@@ -886,6 +886,45 @@ impl ComponentSession {
         Ok(next)
     }
 
+    /// Write a project file that deletes collision layer `layer`, and clear
+    /// that layer from every Camera's Culling Layers in this scene, in one
+    /// Undo step. Without such a camera it is a project-only step.
+    pub fn remove_layer_with_project_file(
+        &mut self,
+        expected: u64,
+        layer: u8,
+        label: &str,
+        edit: ProjectFileEdit,
+        publish: impl FnOnce() -> Result<(), SceneError>,
+    ) -> Result<u64, SceneError> {
+        self.check_revision(expected)?;
+        let changes: Vec<_> = self
+            .scene
+            .objects
+            .iter()
+            .enumerate()
+            .filter_map(|(index, object)| {
+                let mut object = object.clone();
+                let mut cleared = false;
+                for component in &mut object.components {
+                    if let Component::Camera { hidden_layers, .. } = &mut component.kind {
+                        if let Some(kept) =
+                            crate::camera_culling::without_layer(*hidden_layers, layer)
+                        {
+                            *hidden_layers = kept;
+                            cleared = true;
+                        }
+                    }
+                }
+                cleared.then_some(SceneChange::Replace { index, object })
+            })
+            .collect();
+        let next =
+            self.commit_with_project(changes, None, no_prefab_publisher, Some(edit), publish)?;
+        self.label_edit(expected, label);
+        Ok(next)
+    }
+
     pub fn put_objects(
         &mut self,
         expected: u64,
@@ -1522,6 +1561,9 @@ impl ComponentSession {
                             if let Some(target) = view.look_at_target_mut() {
                                 remap(target);
                             }
+                            if let Some(target) = view.follow_2d_target_mut() {
+                                remap(target);
+                            }
                         }
                         Component::Script { binding, .. } => {
                             if let BindingTarget::Object(id) | BindingTarget::Group(id) =
@@ -1557,6 +1599,18 @@ impl ComponentSession {
                             .iter_mut()
                             .chain(ik.pole.iter_mut())
                             .for_each(remap),
+                        // A copied area shows the copied camera when both
+                        // were copied together.
+                        Component::CameraArea(area) => {
+                            area.target.iter_mut().for_each(remap);
+                            if let Some(copy) = area
+                                .camera
+                                .as_ref()
+                                .and_then(|id| result.component_ids.get(id))
+                            {
+                                area.camera = Some(copy.clone());
+                            }
+                        }
                         Component::Vehicle(vehicle) => {
                             crate::vehicle::wheel_objects_mut(vehicle).for_each(remap)
                         }
@@ -3203,6 +3257,7 @@ mod tests {
                         vertical_fov_degrees: 45.,
                     }),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             ),
             component(
@@ -3351,6 +3406,7 @@ mod tests {
                     priority: 0,
                     output: None,
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             }],
         };
@@ -4102,6 +4158,7 @@ mod tests {
                 priority: 0,
                 output: None,
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         });
         let target = |session: &ComponentSession, id: &str| {

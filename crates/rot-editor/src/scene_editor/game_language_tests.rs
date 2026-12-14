@@ -60,10 +60,10 @@ fn texts(ui: &UiFrame, ids: &[&str]) -> Vec<String> {
 
 /// The stopped Game view's Canvas as a capture takes it.
 fn stopped_canvas(editor: &mut ComponentWorkspace) -> UiFrame {
-    let layers = editor.physics_settings.sorting_layers().clone();
+    let settings = editor.physics_settings.clone();
     editor
         .game_view
-        .prepare_preview(&editor.session, &layers, true);
+        .prepare_preview(&editor.session, &settings, true);
     let frame = editor
         .game_capture_frame(&egui::Context::default(), [512, 512])
         .unwrap();

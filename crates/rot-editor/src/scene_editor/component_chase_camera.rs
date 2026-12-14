@@ -95,7 +95,9 @@ pub(super) fn view_fields(
     let fields_changed = match view {
         CameraView::Transform(_) => {
             let lens = component_inspector::transform_camera_fields(ui, view);
-            look_at_fields(ui, view, references) || lens
+            let look = look_at_fields(ui, view, references);
+            let follow = super::component_follow_2d::fields(ui, view, references);
+            look || follow || lens
         }
         CameraView::ThirdPersonFollow(view) => {
             let follow = follow_fields(ui, view);
@@ -187,24 +189,24 @@ struct TargetSearch {
     rows: Vec<usize>,
 }
 
-struct TargetPick {
-    chosen: Option<String>,
+pub(super) struct TargetPick {
+    pub(super) chosen: Option<String>,
     escaped: bool,
     /// The None row was picked.
-    cleared: bool,
+    pub(super) cleared: bool,
 }
 
 /// An object picker row: its id salt, label, hover text and whether it
 /// offers None.
 #[derive(Clone, Copy)]
-struct TargetRow {
-    salt: &'static str,
-    label: Text,
-    hint: Option<Text>,
-    none: bool,
+pub(super) struct TargetRow {
+    pub(super) salt: &'static str,
+    pub(super) label: Text,
+    pub(super) hint: Option<Text>,
+    pub(super) none: bool,
 }
 
-fn target_field(
+pub(super) fn target_field(
     ui: &mut egui::Ui,
     row: TargetRow,
     current: Option<&str>,
@@ -369,6 +371,12 @@ fn look_at_fields(ui: &mut egui::Ui, view: &mut CameraView, references: &Referen
         references,
         false,
     );
+    // Look At and Follow do not go together: choosing one drops the other.
+    if picked.chosen.is_some() {
+        if let rot_scene::component_scene::TransformLens::Orthographic(lens) = lens {
+            lens.follow = None;
+        }
+    }
     let slot = lens.look_at_mut();
     let mut changed = false;
     if picked.cleared && slot.is_some() {

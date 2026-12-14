@@ -2,8 +2,9 @@
 mod camera;
 use crate::camera_output::{ordered_outputs, CameraOutput, CameraOutputView};
 use crate::component_scene::{
-    CameraView, ChaseLook, Component, ComponentScene, Geometry, MeshLodLevel, ObjectHierarchy,
-    ThirdPersonFollowView, TransformCameraPose, TransformLens, TransformProjection,
+    CameraSelectionReason, CameraView, ChaseLook, Component, ComponentScene, Geometry,
+    MeshLodLevel, ObjectHierarchy, ThirdPersonFollowView, TransformCameraPose, TransformLens,
+    TransformProjection,
 };
 use crate::foliage::FoliageRows;
 use crate::{
@@ -99,6 +100,9 @@ pub struct SceneDrawFrame {
     camera_shakes: Option<Arc<[crate::camera_shake::CameraShakeSample]>>,
     /// Shapes scripts drew with `host.debug`, shown while the game runs.
     debug_shapes: Option<Arc<crate::debug_draw::DebugShapes>>,
+    /// Objects' layers, resolved with project settings and run-time
+    /// `set_layer`, while a camera hides a layer.
+    object_layers: Option<Arc<crate::camera_culling::ObjectLayers>>,
 }
 
 impl SceneDrawFrame {
@@ -127,6 +131,7 @@ impl SceneDrawFrame {
             wind_override: None,
             camera_shakes: None,
             debug_shapes: None,
+            object_layers: None,
         }
     }
 
@@ -156,7 +161,18 @@ impl SceneDrawFrame {
             wind_override: None,
             camera_shakes: None,
             debug_shapes: None,
+            object_layers: None,
         }
+    }
+
+    /// Every object's layer for cameras' Culling Layers; none while no
+    /// camera hides a layer.
+    pub fn object_layers(&self) -> Option<&Arc<crate::camera_culling::ObjectLayers>> {
+        self.object_layers.as_ref()
+    }
+
+    pub fn set_object_layers(&mut self, layers: Option<Arc<crate::camera_culling::ObjectLayers>>) {
+        self.object_layers = layers;
     }
 
     pub fn particles(&self) -> Option<&Arc<crate::particles::ParticleFrame>> {
@@ -635,6 +651,8 @@ pub struct HierarchyDraw {
     post_volumes: Vec<crate::post_volume::VolumeFrame>,
     /// Cameras whose Post-processing is not Scene, sorted by ID.
     camera_looks: Option<Arc<[crate::camera_post::CameraLook]>>,
+    /// Cameras that hide a layer, sorted by ID.
+    camera_culling: Option<Arc<[crate::camera_culling::CameraCulling]>>,
     matrices: Arc<Vec<Mat4>>,
     lighting: Arc<Lighting>,
     player_view: Option<ResolvedPlayerView>,
@@ -699,6 +717,7 @@ impl HierarchyDraw {
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
             camera_looks: None,
+            camera_culling: None,
             light_probes: Vec::new(),
             has_attached_lights: false,
             skin_matrices: Arc::new(Vec::new()),
@@ -726,6 +745,12 @@ impl HierarchyDraw {
     /// [`crate::camera_post::look_of`].
     pub fn camera_looks(&self) -> &[crate::camera_post::CameraLook] {
         self.camera_looks.as_deref().unwrap_or_default()
+    }
+
+    /// Cameras that hide a layer, sorted by ID for
+    /// [`crate::camera_culling::hidden_of`].
+    pub fn camera_culling(&self) -> &[crate::camera_culling::CameraCulling] {
+        self.camera_culling.as_deref().unwrap_or_default()
     }
 
     pub fn attached_lighting(&self) -> Option<&Lighting> {
@@ -785,6 +810,7 @@ impl HierarchyDraw {
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
             camera_looks: None,
+            camera_culling: None,
             light_probes: Vec::new(),
             has_attached_lights: true,
             skin_matrices: Arc::new(Vec::new()),
@@ -813,6 +839,7 @@ impl HierarchyDraw {
             reflection_probes: Vec::new(),
             post_volumes: Vec::new(),
             camera_looks: None,
+            camera_culling: None,
             light_probes: Vec::new(),
             has_attached_lights: true,
             skin_matrices: Arc::new(skin_matrices),
@@ -891,6 +918,8 @@ enum RuntimeCamera {
         lens: TransformLens,
         /// The object Look At aims at, when it has one in the scene.
         look_target: Option<usize>,
+        /// The object a 2D follow keeps in view.
+        follow_target: Option<usize>,
     },
     Orbit {
         view: PlayerView,
@@ -920,8 +949,23 @@ pub struct PlannedLookAt {
     pub look: crate::component_scene::CameraLookAt,
 }
 
-/// The pose a follow camera, or a Transform camera with Look At, drew with
-/// at the committed tick. A Look At sample has distance 0 and no look.
+/// An orthographic Transform camera with a 2D follow and a target in the
+/// scene.
+#[derive(Clone, Debug)]
+pub struct PlannedFollow2d {
+    pub id: Arc<str>,
+    pub owner_index: usize,
+    pub target_id: Arc<str>,
+    pub target_index: usize,
+    pub enabled: bool,
+    pub follow: crate::camera_follow_2d::CameraFollow2d,
+    /// Half the view, for bounds; none under Viewport Adaptive.
+    pub half_view: Option<glam::DVec2>,
+}
+
+/// The pose a follow camera, or a Transform camera with Look At or a 2D
+/// follow, drew with at the committed tick. A Look At or 2D follow sample
+/// has distance 0 and no look.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChaseCameraSample {
     pub id: Arc<str>,
@@ -930,6 +974,8 @@ pub struct ChaseCameraSample {
     pub pose: TransformCameraPose,
     /// The player's look when the camera names look actions or a script aimed it.
     pub look: ChaseLook,
+    /// Where a 2D follow's view and target were, for the next tick.
+    pub follow: Option<crate::camera_follow_2d::FollowTrack>,
 }
 
 /// Samples are sorted by camera ID before being attached to a frame.
@@ -984,12 +1030,16 @@ pub struct ComponentDrawPlan {
     light_owners: Vec<LightOwner>,
     probe_owners: Vec<(usize, usize, bool)>,
     camera_looks: Option<Arc<[crate::camera_post::CameraLook]>>,
+    camera_culling: Option<Arc<[crate::camera_culling::CameraCulling]>>,
     cameras: BTreeMap<String, RuntimeCamera>,
     chase_cameras: Vec<PlannedChaseCamera>,
     look_at_cameras: Vec<PlannedLookAt>,
+    follow_cameras: Vec<PlannedFollow2d>,
     active_camera: ActiveSelection,
     primary_viewport: Option<([f32; 4], i32)>,
     camera_outputs: Vec<PlannedCameraOutput>,
+    /// Whether the scene has a Camera Area, so Play tests its target.
+    camera_areas: bool,
     light_budget_exceeded: bool,
     ui: Option<Arc<crate::game_ui::UiDrawPlan>>,
     audio: Option<crate::component_audio::AudioPlan>,
@@ -1086,6 +1136,7 @@ impl ComponentDrawPlan {
         enabled: Option<&[bool]>,
     ) -> HierarchyDraw {
         draw.camera_looks.clone_from(&self.camera_looks);
+        draw.camera_culling.clone_from(&self.camera_culling);
         for &(owner, slot, initially_enabled) in &self.probe_owners {
             let part = &scene.objects[owner].components[slot];
             if !enabled.map_or(initially_enabled, |flags| flags[owner]) {
@@ -1131,6 +1182,7 @@ impl ComponentDrawPlan {
         let mut cameras = BTreeMap::new();
         let mut chase_cameras = Vec::new();
         let mut look_at_cameras = Vec::new();
+        let mut follow_cameras = Vec::new();
         let mut has_camera_outputs = false;
         let mut draw_owners = Vec::new();
         let mut draw_locals = Vec::new();
@@ -1181,10 +1233,29 @@ impl ComponentDrawPlan {
                                     look: look.clone(),
                                 });
                             }
+                            let follow_target = lens
+                                .follow()
+                                .and_then(|follow| indices.get(follow.target.as_str()).copied());
+                            if let (TransformLens::Orthographic(ortho), Some(target)) =
+                                (lens, follow_target)
+                            {
+                                if let Some(follow) = &ortho.follow {
+                                    follow_cameras.push(PlannedFollow2d {
+                                        id: Arc::from(component.id.as_str()),
+                                        owner_index: index,
+                                        target_id: Arc::from(follow.target.as_str()),
+                                        target_index: target,
+                                        enabled: component.enabled,
+                                        follow: follow.clone(),
+                                        half_view: crate::camera_follow_2d::half_view(ortho),
+                                    });
+                                }
+                            }
                             RuntimeCamera::Transform {
                                 owner_index: index,
                                 lens: lens.clone(),
                                 look_target,
+                                follow_target,
                             }
                         }
                         CameraView::Orbit(view) => RuntimeCamera::Orbit {
@@ -1441,6 +1512,7 @@ impl ComponentDrawPlan {
                     | Component::UiImage(_)
                     | Component::AudioReverbZone(_)
                     | Component::PostProcessVolume(_)
+                    | Component::CameraArea(_)
                     | Component::Script { .. } => {}
                 }
             }
@@ -1518,12 +1590,19 @@ impl ComponentDrawPlan {
             light_owners,
             probe_owners,
             camera_looks: crate::camera_post::camera_looks(scene),
+            camera_culling: crate::camera_culling::camera_culling(scene),
             cameras,
             chase_cameras,
             look_at_cameras,
+            follow_cameras,
             active_camera,
             primary_viewport,
             camera_outputs,
+            camera_areas: scene
+                .objects
+                .iter()
+                .flat_map(|object| &object.components)
+                .any(|component| matches!(component.kind, Component::CameraArea(_))),
             light_budget_exceeded,
             ui: crate::game_ui::UiDrawPlan::new(scene, hierarchy),
             audio: crate::component_audio::AudioPlan::new(scene, hierarchy),
@@ -1547,6 +1626,91 @@ impl ComponentDrawPlan {
         self.sprites.as_ref()
     }
 
+    /// Whether a camera hides a layer, so frames need objects' layers.
+    pub fn hides_layers(&self) -> bool {
+        self.camera_culling.is_some()
+    }
+
+    /// Whether the scene has a Camera Area, enabled or not.
+    pub fn has_camera_areas(&self) -> bool {
+        self.camera_areas
+    }
+
+    /// The camera a Camera Area shows over every priority, if one does.
+    pub fn raised_camera(&self) -> Option<&str> {
+        self.active_camera
+            .as_deref()
+            .filter(|camera| camera.reason == CameraSelectionReason::CameraArea)
+            .map(|camera| camera.component_id.as_str())
+    }
+
+    /// This plan with `camera` shown over every Camera priority, as a Camera
+    /// Area does while its target is inside. `None`, or a camera that cannot
+    /// be the gameplay camera, restores the choice by priority, which keeps
+    /// following the scene's priorities and `set_active_camera` beneath.
+    /// Only the active camera, its split region and the orbit view change.
+    pub fn with_raised_camera(
+        &self,
+        scene: &ComponentScene,
+        hierarchy: &ObjectHierarchy,
+        camera: Option<&str>,
+    ) -> Self {
+        let mut plan = self.clone();
+        let selection = (!plan.cameras.is_empty())
+            .then(|| scene.camera_selection_raised(hierarchy, camera))
+            .flatten();
+        let player_view = selection.and_then(|camera| match camera.view {
+            CameraView::Orbit(view) => Some(view.clone()),
+            _ => None,
+        });
+        Arc::make_mut(&mut plan.base_scene).player_view = player_view;
+        plan.primary_viewport = selection.and_then(|camera| match &camera.component.kind {
+            Component::Camera {
+                output:
+                    Some(CameraOutput::Viewport {
+                        rect,
+                        primary: true,
+                        order,
+                    }),
+                ..
+            } => Some((*rect, *order)),
+            _ => None,
+        });
+        plan.active_camera =
+            selection.map(|camera| Arc::new(ActiveCamera::from_selection(scene, camera)));
+        plan
+    }
+
+    /// Puts this plan's active camera into `frame`, built from an earlier
+    /// plan of the same scene and transforms, without rebuilding the rest.
+    pub fn refresh_frame_camera(
+        &self,
+        frame: &mut SceneDrawFrame,
+        world: &[DMat4],
+        rotations: &[DQuat],
+        overrides: &RuntimeVisualOverrides,
+    ) -> Result<(), SceneError> {
+        let (player_view, transform_camera) = match &self.active_camera {
+            Some(camera) => self.resolve_camera(
+                &camera.component_id,
+                world,
+                rotations,
+                overrides.camera_fovs.get(&camera.component_id).copied(),
+            )?,
+            None => (None, None),
+        };
+        frame.active_camera = self.active_camera.clone();
+        frame.primary_viewport = self.primary_viewport;
+        frame.transform_camera = transform_camera;
+        if let Some(hierarchy) = &mut frame.hierarchy {
+            Arc::make_mut(hierarchy).player_view = player_view;
+        }
+        if frame.scene.player_view != self.base_scene.player_view {
+            Arc::make_mut(&mut frame.scene).player_view = self.base_scene.player_view.clone();
+        }
+        Ok(())
+    }
+
     pub fn has_transform_camera(&self) -> bool {
         self.active_camera.as_ref().is_some_and(|camera| {
             matches!(
@@ -1562,6 +1726,10 @@ impl ComponentDrawPlan {
 
     pub fn look_at_cameras(&self) -> &[PlannedLookAt] {
         &self.look_at_cameras
+    }
+
+    pub fn follow_cameras(&self) -> &[PlannedFollow2d] {
+        &self.follow_cameras
     }
 
     /// The owner and lens of a Transform camera, for a Look At camera whose
@@ -1593,6 +1761,7 @@ impl ComponentDrawPlan {
                 owner_index,
                 lens,
                 look_target,
+                follow_target,
             }) => {
                 let rotation = lens
                     .look_at()
@@ -1605,7 +1774,20 @@ impl ComponentDrawPlan {
                         )
                     })
                     .unwrap_or(rotations[*owner_index]);
-                let mut pose = lens.resolve_pose(world[*owner_index], rotation)?;
+                // Outside Play a 2D follow is centred on its target at once.
+                let placed = match (lens, lens.follow().zip(*follow_target)) {
+                    (TransformLens::Orthographic(ortho), Some((follow, target))) => {
+                        crate::camera_follow_2d::stopped_placement(
+                            ortho,
+                            follow,
+                            world[*owner_index],
+                            rotation,
+                            world[target].w_axis.truncate(),
+                        )
+                    }
+                    _ => world[*owner_index],
+                };
+                let mut pose = lens.resolve_pose(placed, rotation)?;
                 if let Some(fov) = fov {
                     if !matches!(lens, TransformLens::Perspective(_))
                         || !fov.is_finite()

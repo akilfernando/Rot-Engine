@@ -57,6 +57,10 @@ pub struct ComponentPreview {
     /// Cameras whose Post-processing is not Scene, for the camera feeds the
     /// Scene view shows; the Scene view's own camera never takes one.
     camera_looks: Option<Arc<[rot_scene::camera_post::CameraLook]>>,
+    /// Cameras that hide a layer, for the camera feeds the Scene view shows.
+    camera_culling: Option<Arc<[rot_scene::camera_culling::CameraCulling]>>,
+    /// Objects' layers with the project's settings, while a camera hides one.
+    object_layers: Option<Arc<rot_scene::camera_culling::ObjectLayers>>,
     unpickable: BTreeSet<String>,
     light_budget_exceeded: bool,
     /// Sorting Orders other than 0, as in the Play draw plan.
@@ -406,7 +410,23 @@ impl ComponentPreview {
         )
     }
 
-    fn draw_scene(&self) -> DrawScene<'_> {
+    /// Resolve objects' layers with the project's settings so the camera
+    /// feeds this view shows leave out the layers their cameras hide. The
+    /// Scene view's own camera draws every layer.
+    pub fn with_object_layers(
+        mut self,
+        component_scene: &ComponentScene,
+        settings: &rot_scene::physics_settings::PhysicsSettings,
+    ) -> Self {
+        self.object_layers = self
+            .camera_culling
+            .is_some()
+            .then(|| rot_scene::camera_culling::object_layers(component_scene, settings, None))
+            .flatten();
+        self
+    }
+
+    pub(crate) fn draw_scene(&self) -> DrawScene<'_> {
         DrawScene {
             scene: &self.scene,
             reflection_probes: &self.scene.reflection_probes,
@@ -443,6 +463,9 @@ impl ComponentPreview {
             camera_key: 0,
             debug_shapes: None,
             motion_vectors: false,
+            camera_culling: self.camera_culling.as_deref().unwrap_or_default(),
+            object_layers: self.object_layers.as_deref(),
+            hidden_layers: 0,
         }
     }
 
@@ -1127,6 +1150,7 @@ pub fn project_editor_keeping_lights(
                 | Component::AudioListener
                 | Component::KeepAcrossScenes
                 | Component::AudioReverbZone(_)
+                | Component::CameraArea(_)
                 | Component::ParticleSystem(_)
                 | Component::LineRenderer(_)
                 | Component::TrailRenderer(_)
@@ -1221,6 +1245,8 @@ pub fn project_editor_keeping_lights(
                 })
             }),
             camera_looks: rot_scene::camera_post::camera_looks(component_scene),
+            camera_culling: rot_scene::camera_culling::camera_culling(component_scene),
+            object_layers: None,
             unpickable,
             light_budget_exceeded,
             sprites: rot_scene::sprite::SpriteFrame::with_material_orders(
@@ -1359,6 +1385,7 @@ mod tests {
                     output: None,
                     view: CameraView::transform_perspective(45.),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             }],
         });
@@ -1636,6 +1663,9 @@ mod tests {
             camera_key: 0,
             debug_shapes: None,
             motion_vectors: false,
+            camera_culling: &[],
+            object_layers: None,
+            hidden_layers: 0,
         };
         let meshes = BTreeMap::new();
         let camera = super::super::Camera::fit_objects(draw.objects(), &meshes, 1.0).unwrap();

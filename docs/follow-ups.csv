@@ -733,3 +733,10 @@ Profiling and debugging,not verified,"The GPU cost of the timestamp writes thems
 Profiling and debugging,left out,"The editor's Systems tab shows the Play tick drawn in the frame; ticks the worker ran between editor frames are not shown, as in Scripts",P5B-207,small,open
 Profiling and debugging,flaw,"While following the newest frame, GPU Passes shows Pending, and after Pause the newest frames show Unresolved at Pause; select an earlier frame to read passes",P5B-207,small,open
 Profiling and debugging,not verified,"The built game's GPU Passes and Systems sections and Save Capture were checked in an egui test only, not in a running Development Build",P5B-207,small,open
+Cameras,flaw,"Deleting a layer clears its Culling Layers tick only from cameras in the open scene; cameras in other scenes keep it and hide a new layer that reuses the slot",P5B-206,small,open
+Cameras,flaw,"host.active_camera() reports the camera beneath a Camera Area that holds its target, not the one shown; Lua cannot read which area holds (the helper's choice)",P5B-206,small,open
+Cameras,left out,"Spawn templates holding a Camera Area are refused, as Cameras are; areas placed in the editor, prefab instances included, work",P5B-206,small,open
+Cameras,flaw,"A Camera Area tests only its target's origin, not its collider or bounds; a large object counts as inside when its origin is (the helper's choice)",P5B-206,small,open
+Cameras,left out,"2D follow bounds are typed in the Inspector and not drawn in the Scene view; there are no handles for them or for the Camera Area box",P5B-206,small,open
+Cameras,flaw,"2D follow damps on the unscaled tick, as Third Person Follow and Look At do, so a slower time scale does not slow the camera (the helper's choice)",P5B-206,small,open
+Cameras,not verified,"Camera Area blends and 2D follow have not been watched by a person in a running game; tests checked poses, active cameras and blend lengths tick by tick",P5B-206,user,open

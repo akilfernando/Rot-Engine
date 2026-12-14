@@ -10,3 +10,8 @@ while the left half keeps the scene's own settings from
 **Edit → Scene Display → Post-Processing**. Set it to **Scene** and both
 halves match; set it to **Off** and the right half is drawn without the
 scene's grading and vignette.
+
+The green block is on the **Marker** layer, and **Right Camera** has
+Marker unticked under **Culling Layers**, so only the left half draws the
+green block and its shadow. Tick Marker again and both halves show it. The
+**Scene** view always shows every layer.

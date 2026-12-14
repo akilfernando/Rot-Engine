@@ -72,7 +72,10 @@ mod debug_draw;
 mod scene_flow;
 pub use scene_flow::{saved_window, SceneLoad, SceneRequest, SceneSession, SCENE_LOAD_STAGES};
 mod runtime_camera;
+mod runtime_camera_area;
 mod runtime_chase_camera;
+mod runtime_culling;
+mod runtime_follow_2d;
 mod runtime_look_at;
 mod runtime_shake;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene};
@@ -2781,6 +2784,7 @@ mod input_tests {
                 output: None,
                 view: CameraView::transform_perspective(45.),
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         });
         authored.gameplay_camera = Some("lens".into());
@@ -2888,6 +2892,7 @@ mod input_tests {
                 vertical_fov_degrees: 45.,
             }),
             post_processing: Default::default(),
+            hidden_layers: 0,
         };
         let mut runtime = engine.reset_component(&authored, 0).unwrap();
         engine.step_with_input(&mut runtime, &frame(false)).unwrap();

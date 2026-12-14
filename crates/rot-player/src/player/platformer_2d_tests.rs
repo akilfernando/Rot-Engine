@@ -31,8 +31,27 @@ fn input(move_x: f64, jump: bool, drop: bool) -> ActionFrame {
 }
 
 fn sample() -> rot_app::Runtime<PlayerApp> {
-    let example =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/platformer-2d");
+    let (scene, assets, _temp) = baked();
+    let dt = rot_behavior::DEFAULT_FIXED_TICK;
+    let app = PlayerApp::from_component_scene(
+        "Platformer 2D".into(),
+        Box::new(scene),
+        assets.mesh_snapshots(),
+        assets.texture_snapshots(),
+        dt,
+    )
+    .unwrap();
+    let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
+    runtime.reset().unwrap();
+    runtime
+}
+
+/// The sample scene with its scripts, as a build holds it, and its assets.
+fn baked() -> (ComponentScene, rot_assets::AssetStore, tempfile::TempDir) {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/platformer-2d")
+        .canonicalize()
+        .unwrap();
     let temp = tempfile::tempdir().unwrap();
     fs::create_dir(temp.path().join("Assets")).unwrap();
     for entry in fs::read_dir(example.join("Assets")).unwrap() {
@@ -61,18 +80,7 @@ fn sample() -> rot_app::Runtime<PlayerApp> {
         })
         .collect();
     scene.bake_script_assets(sources).unwrap();
-    let dt = rot_behavior::DEFAULT_FIXED_TICK;
-    let app = PlayerApp::from_component_scene(
-        "Platformer 2D".into(),
-        Box::new(scene),
-        assets.mesh_snapshots(),
-        assets.texture_snapshots(),
-        dt,
-    )
-    .unwrap();
-    let mut runtime = rot_app::Runtime::new(app, dt).unwrap();
-    runtime.reset().unwrap();
-    runtime
+    (scene, assets, temp)
 }
 
 fn at(runtime: &rot_app::Runtime<PlayerApp>) -> [f32; 3] {
@@ -204,4 +212,161 @@ fn platformer_2d_sample_lands_runs_jumps_onto_a_platform_and_takes_a_coin() {
         "standing on Platform 1: {up:?}"
     );
     assert_eq!(coins(&runtime), 2, "the coin on Platform 1 was taken");
+}
+
+/// One tick of the camera run: the active camera, its reason and blend
+/// seconds, its pose's eye, the 2D Camera's own eye and the runner.
+type CameraTick = (String, String, Option<f64>, [f32; 3], [f32; 3], [f32; 3]);
+
+fn camera_tick(game: &rot_behavior::Runtime) -> CameraTick {
+    let frame = game.draw_frame();
+    let active = frame.active_camera().expect("an active camera");
+    let follow = game
+        .camera_pose_by_id("camera-camera")
+        .unwrap()
+        .expect("the 2D Camera");
+    (
+        active.component_id.clone(),
+        format!("{:?}", active.reason),
+        frame.camera_blend().map(|blend| blend.seconds),
+        frame.camera_pose().expect("a camera pose").eye,
+        follow.eye,
+        game.object_translation("runner").unwrap(),
+    )
+}
+
+fn game(runtime: &rot_app::Runtime<PlayerApp>) -> &rot_behavior::Runtime {
+    runtime.app().runtime.as_ref().unwrap()
+}
+
+/// Wait on the ledge, then push right to the Back Room, jumping whenever
+/// the runner is stopped. Where it stops past a platform's edge, so the
+/// runner's ground check misses and it cannot jump, back up and jump on
+/// the way. Wait inside, then walk back out to the left. Returns each
+/// tick's cameras and the input given.
+fn camera_run() -> (Vec<CameraTick>, Vec<ActionFrame>) {
+    let mut runtime = sample();
+    let mut ticks = vec![camera_tick(game(&runtime))];
+    let mut inputs = Vec::new();
+    let mut give = |runtime: &mut rot_app::Runtime<PlayerApp>, input: ActionFrame| {
+        inputs.push(input.clone());
+        step(runtime, input);
+        ticks.push(camera_tick(game(runtime)));
+    };
+    for _ in 0..90 {
+        give(&mut runtime, frame(0.0, false));
+    }
+    let (mut last, mut stopped, mut back) = (f32::MIN, 0, 0);
+    for _ in 0..1200 {
+        let now = at(&runtime);
+        stopped = if now[0] - last < 0.01 { stopped + 1 } else { 0 };
+        last = now[0];
+        let input = if back > 0 {
+            back -= 1;
+            frame(if back > 0 { -1.0 } else { 1.0 }, back == 0)
+        } else if stopped >= 12 {
+            (back, stopped) = (24, 0);
+            frame(-1.0, false)
+        } else {
+            frame(1.0, stopped >= 5)
+        };
+        give(&mut runtime, input);
+        if at(&runtime)[0] > 23.0 {
+            break;
+        }
+    }
+    for _ in 0..30 {
+        give(&mut runtime, frame(0.0, false));
+    }
+    for _ in 0..90 {
+        give(&mut runtime, frame(-1.0, false));
+    }
+    (ticks, inputs)
+}
+
+#[test]
+fn platformer_2d_camera_follows_inside_the_level_bounds_and_the_back_room_shows_its_camera() {
+    let (ticks, inputs) = camera_run();
+    // 8 high at 16:9: half the view is 7.11 by 4. Bounds x -9..27, y -3.5..6.5.
+    let half = [4.0 * 1.777_777_8_f32, 4.0];
+    let inside = |eye: [f32; 3]| {
+        eye[0] - half[0] >= -9.0 - 1e-3
+            && eye[0] + half[0] <= 27.0 + 1e-3
+            && eye[1] - half[1] >= -3.5 - 1e-3
+            && eye[1] + half[1] <= 6.5 + 1e-3
+    };
+    for (tick, (_, _, _, _, follow, _)) in ticks.iter().enumerate() {
+        assert!(inside(*follow), "tick {tick}: {follow:?}");
+        assert_eq!(follow[2], 10.0, "tick {tick}: the camera kept its depth");
+    }
+    // At the start the runner is near the left end: the view rests on it.
+    let (camera, _, blend, eye, _, runner) = &ticks[0];
+    assert_eq!(camera, "camera-camera");
+    assert_eq!(*blend, None);
+    assert!(
+        (eye[0] - (-9.0 + half[0])).abs() < 1e-4,
+        "{eye:?} {runner:?}"
+    );
+    assert!(
+        (eye[1] - (runner[1] + 1.0)).abs() < 1e-4,
+        "{eye:?} {runner:?}"
+    );
+    // Across the middle of the level the view keeps up with the runner.
+    let middle: Vec<_> = ticks
+        .iter()
+        .filter(|tick| (6.0..16.0).contains(&tick.5[0]))
+        .collect();
+    assert!(middle.len() > 30);
+    for (_, _, _, _, follow, runner) in &middle {
+        assert!((follow[0] - runner[0]).abs() < 2.5, "{follow:?} {runner:?}");
+    }
+    // Entering the Back Room shows Room Camera with its 0.5 s Blend In.
+    let entered = ticks
+        .iter()
+        .position(|tick| tick.0 == "room-camera-camera")
+        .expect("the runner reached the Back Room");
+    let (_, reason, blend, eye, _, runner) = &ticks[entered];
+    assert_eq!(reason, "CameraArea");
+    assert_eq!(*blend, Some(0.5));
+    assert_eq!(*eye, [23.0, -1.0, 10.0]);
+    assert!(
+        (21.0..26.0).contains(&runner[0]) && (-2.5..-0.5).contains(&runner[1]),
+        "inside the box: {runner:?}"
+    );
+    assert!(ticks[..entered]
+        .iter()
+        .all(|tick| tick.0 == "camera-camera"));
+    // Leaving gives the 2D Camera back with the area's Blend Out.
+    let left = entered
+        + ticks[entered..]
+            .iter()
+            .position(|tick| tick.0 == "camera-camera")
+            .expect("the runner left the Back Room");
+    let (_, reason, blend, eye, follow, runner) = &ticks[left];
+    assert_eq!(reason, "PreferredTie");
+    assert_eq!(*blend, Some(0.5));
+    assert_eq!(eye, follow);
+    assert!(runner[0] < 21.0 + 0.3, "{runner:?}");
+    // The same input gives the same cameras every run.
+    assert_eq!(camera_run().0, ticks);
+    // Editor Play steps the same scene in the behaviour engine directly, at
+    // the same tick (behavior_worker.rs): the same input gives the same
+    // cameras there too.
+    let (scene, _assets, _temp) = baked();
+    let mut engine = rot_behavior::Engine::new(rot_behavior::Limits {
+        fixed_dt: rot_behavior::DEFAULT_FIXED_TICK.as_secs_f64(),
+        ..Default::default()
+    })
+    .unwrap();
+    let mut editor = engine.reset_component(&scene, 0).unwrap();
+    assert_eq!(camera_tick(&editor), ticks[0], "editor Play at the start");
+    for (tick, input) in inputs.iter().enumerate() {
+        engine.step_with_input(&mut editor, input).unwrap();
+        assert_eq!(
+            camera_tick(&editor),
+            ticks[tick + 1],
+            "editor Play at tick {}",
+            tick + 1
+        );
+    }
 }

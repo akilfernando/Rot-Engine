@@ -997,7 +997,10 @@ impl ComponentWorkspace {
             physics_settings.sorting_layers(),
         );
         let (preview, preview_world) = match projection {
-            Ok((preview, world)) => (Ok(preview), world),
+            Ok((preview, world)) => (
+                Ok(preview.with_object_layers(session.scene(), &physics_settings)),
+                world,
+            ),
             Err(error) => (Err(error), Vec::new()),
         };
         let (
@@ -2731,7 +2734,7 @@ impl ComponentWorkspace {
             layers,
         ) {
             Ok((preview, world)) => {
-                self.preview = Ok(preview);
+                self.preview = Ok(preview.with_object_layers(scene, &self.physics_settings));
                 self.preview_world = world;
             }
             Err(error) => {
