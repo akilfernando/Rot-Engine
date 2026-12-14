@@ -544,6 +544,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if name == project_start::NAME {
         return project_start::valid(arguments);
     }
+    if name == rot_support::agent_brief::PROGRESS {
+        return rot_support::agent_brief::Progress::parse(arguments).is_some();
+    }
     if name == rot_support::agent_brief::REQUEST {
         return rot_support::agent_brief::Proposal::parse(arguments).is_some();
     }
@@ -1689,6 +1692,7 @@ fn tools() -> Value {
     tools.extend(hierarchy_tools::list());
     tools.push(asset_reveal_tools::object_definition());
     tools.push(agent_brief::definition());
+    tools.push(agent_brief::progress());
     tools.extend(material_tools::list());
     tools.extend(lighting_tools::list());
     tools.extend(view_tools::list());
@@ -3860,6 +3864,7 @@ mod tests {
                 "scene_reparent",
                 "scene_object_reveal_request",
                 "agent_brief_request",
+                "agent_goal_progress",
                 "material_inspect",
                 "scene_material_set",
                 "scene_material_assign",
@@ -3891,6 +3896,7 @@ mod tests {
                 "behavior_action_set",
                 "behavior_action_remove",
                 "behavior_runtime_state",
+                "behavior_runtime_variables",
                 "behavior_runtime_inspect",
                 "behavior_runtime_audio_inspect",
                 "behavior_runtime_reset",

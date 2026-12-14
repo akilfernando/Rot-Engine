@@ -89,6 +89,7 @@ pub(super) struct Frame {
     /// records it for the Game view and never changes a window.
     pub window_request: Option<rot_scene::window_settings::WindowRequest>,
     pub resolved_transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
+    pub variables: Arc<rot_behavior::GameVars>,
     pub state: Arc<rot_behavior::RuntimeState>,
     pub input: Option<Arc<LastConsumedInput>>,
     pub recording: Option<RecordingProgress>,
@@ -1865,6 +1866,7 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
         shared,
         Frame {
             scene_visit: execution.scene_visit.clone(),
+            variables: runtime.variable_snapshot(),
             state: Arc::clone(
                 execution
                     .runtime

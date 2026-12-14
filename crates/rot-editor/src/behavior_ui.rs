@@ -5221,6 +5221,7 @@ mod tests {
         let old_scene = Arc::new(rot_scene::Scene::empty("old-assets"));
         let mut runtime = RuntimeUi {
             frame: Some(Frame {
+                variables: Default::default(),
                 scene_visit: None,
                 commit_revision: 0,
                 last_step_commit_revision: None,
@@ -5279,6 +5280,7 @@ mod tests {
         runtime.begin_reset(second);
         runtime.acknowledge_reset(first, 0);
         runtime.accept_frame(Frame {
+            variables: Default::default(),
             scene_visit: None,
             commit_revision: 0,
             last_step_commit_revision: None,
@@ -5327,6 +5329,7 @@ mod tests {
         #[cfg(any(unix, windows))]
         assert!(runtime.play_transition_pending());
         runtime.accept_frame(Frame {
+            variables: Default::default(),
             scene_visit: None,
             commit_revision: 0,
             last_step_commit_revision: None,

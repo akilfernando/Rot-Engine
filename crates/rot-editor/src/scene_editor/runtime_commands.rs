@@ -33,6 +33,15 @@ pub(super) fn validate_runtime_args(op: &str, args: &Value) -> Result<()> {
             &["expected_source_hash", "enabled"],
         ),
         "script_debugger_resume" => (&["mode", "expected_run_id", "expected_stop_id"], &[]),
+        "behavior_runtime_variables" => (
+            &[
+                "expected_run_id",
+                "expected_tick",
+                "expected_commit_revision",
+                "variable",
+            ],
+            &[],
+        ),
         "behavior_runtime_state" => (
             &[
                 "expected_run_id",

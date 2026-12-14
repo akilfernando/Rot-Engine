@@ -7,6 +7,7 @@ pub(super) struct NativeUi {
     open: bool,
     activity: bool,
     return_focus: Option<egui::Id>,
+    panel_focus: Option<egui::Id>,
     preview: Option<Preview>,
     focus_cancel: bool,
     notice: String,
@@ -141,6 +142,19 @@ impl Host {
                 .resizable(false)
                 .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::same(14)))
                 .show(ui, |ui| {
+                    // Escape clears focus before the UI pass. Only consume it
+                    // for a control inside this panel, behind no other popup.
+                    if state.preview.is_none()
+                        && !egui::Popup::is_any_open(&ctx)
+                        && state
+                            .panel_focus
+                            .is_some_and(|id| ui.memory(|m| m.had_focus_last_frame(id)))
+                        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                    {
+                        state.open = false;
+                        ctx.request_repaint();
+                        return;
+                    }
                     ui.horizontal(|ui| {
                         ui.heading(if state.activity {
                             Text::AiActivity.plain()
@@ -187,6 +201,7 @@ impl Host {
                             .show(ui, |ui| {
                                 #[cfg(any(target_os = "linux", windows))]
                                 if let Some(component) = &mut self.editor.component {
+                                    component.agent_panel.show_goal(ui);
                                     component.show_script_review_entry(ui);
                                     component.show_build_review_entry(ui);
                                     component.show_play_check_refresh_request(ui);
@@ -204,9 +219,14 @@ impl Host {
                                 self.binding_controls_ui(ui, &mut state);
                             });
                     }
+                    state.panel_focus = ui.memory(|m| m.focused()).filter(|id| {
+                        ctx.read_response(*id)
+                            .is_some_and(|response| ui.max_rect().contains(response.rect.center()))
+                    });
                 });
         }
         if !state.open {
+            state.panel_focus = None;
             state.activity = false;
             state.preview = None;
             if let Some(return_focus) = state.return_focus.take() {

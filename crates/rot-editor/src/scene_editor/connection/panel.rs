@@ -9,8 +9,19 @@ impl Host {
         let Some(component) = &mut self.editor.component else {
             return;
         };
+        component.sync_goal();
         let request = component.agent_panel.take_request();
+        if component.agent_panel.running_goal_pass()
+            && (!component.agent_panel.goal.working() || self.editor.ai_status.paused)
+        {
+            self.stop_panel_turn();
+            return;
+        }
         if matches!(request, Some(Request::Stop)) {
+            component
+                .agent_panel
+                .goal
+                .interrupt(Text::GoalStopped.plain());
             self.stop_panel_turn();
             return;
         }
@@ -23,6 +34,7 @@ impl Host {
             });
             component.agent_panel.admit_asset(allowed);
         }
+        let executing = component.agent_panel.running_goal_pass();
         if let Some((finished, completed)) = component.agent_panel.poll() {
             if !completed {
                 component.clear_handoff(Some(&finished));
@@ -31,11 +43,40 @@ impl Host {
             if let Some(bridge) = &self.bridge {
                 bridge.end_panel_turn(&finished);
             }
+            if executing {
+                component.agent_panel.finish_goal_pass(completed);
+                component.sync_goal();
+                ctx.request_repaint();
+                return;
+            }
         }
 
         let Some(component) = &mut self.editor.component else {
             return;
         };
+        if request.is_none()
+            && !self.input.human_pending
+            && component.agent_panel.goal.awaiting_dispatch()
+        {
+            let result = if self.editor.ai_status.paused
+                || self.input.close_requested
+                || self.editor.recovery.open
+            {
+                Err(Text::GoalInterrupted.plain().to_owned())
+            } else if let Err(e) = component.verify_goal_dispatch() {
+                Err(e)
+            } else if let Some((provider, prompt, model)) = component.agent_panel.continuation() {
+                self.start_panel_turn(ctx, provider, prompt, None, None, model)
+            } else {
+                return;
+            };
+            if let Err(error) = result {
+                let component = self.editor.component.as_mut().unwrap();
+                component.agent_panel.goal.interrupt(&error);
+                component.sync_goal();
+            }
+            return;
+        }
         match request {
             #[cfg(any(target_os = "linux", windows))]
             Some(Request::Conversation(action)) if component.agent_panel_visible() => {
@@ -108,6 +149,18 @@ impl Host {
         component
             .agent_panel
             .check_brief_document(component.document_epoch, component.ai_document().2)?;
+        if component.agent_panel.goal.awaiting_dispatch()
+            && (self
+                .bridge
+                .as_ref()
+                .is_none_or(|bridge| !bridge.authority().live())
+                || self.editor.agent_panel_document.is_some())
+        {
+            return Err(Text::GoalInterrupted.plain().into());
+        }
+        if component.agent_panel.brief_pending() {
+            component.verify_goal_dispatch()?;
+        }
         if !component.ai_listening_allowed() {
             return Err(Text::AiAccessDisabled.plain().into());
         }
@@ -117,7 +170,8 @@ impl Host {
         if self.editor.recovery_transition.is_some() || self.editor.close_in_progress() {
             return Err("Wait for the editor to finish changing documents.".into());
         }
-        if component.agent_panel.attached_asset_key() != asset.map(|asset| &asset.key)
+        if (!component.agent_panel.goal.awaiting_dispatch()
+            && component.agent_panel.attached_asset_key() != asset.map(|asset| &asset.key))
             || asset.is_some_and(|asset| {
                 component
                     .agent_attachment_reference(&asset.key)
@@ -134,7 +188,8 @@ impl Host {
                     .ok_or_else(|| Text::AgentAssetChanged.plain().to_owned())
             })
             .transpose()?;
-        if component.agent_panel.attached_script_fault() != fault
+        if (!component.agent_panel.goal.awaiting_dispatch()
+            && component.agent_panel.attached_script_fault() != fault)
             || fault.is_some_and(|fault| !component.verify_agent_script_fault(fault))
         {
             return Err(Text::AgentFaultChanged.plain().into());
@@ -203,6 +258,7 @@ impl Host {
             bridge.end_panel_turn(&app);
             return Err(error);
         }
+        component.sync_goal();
         self.editor.agent_panel_document = Some(AgentPanelTurn {
             app,
             generation: self.editor.generation,

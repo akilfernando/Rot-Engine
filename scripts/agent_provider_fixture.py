@@ -17,6 +17,8 @@ import tomllib
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mcp_smoke import Adapter
 
+GOAL_PROMPT = "Make a counting game."
+GOAL_DONE = "Verified a committed press."
 BRIEF_PROMPT = "Make an original poker-inspired card game."
 BRIEF_RULES = "Deal five cards, discard twice, score pairs with one bonus."
 BRIEF_LOOK = "Paper cards, pointer and keyboard controls, sliding deals."
@@ -246,22 +248,55 @@ def panel_call(client, name, arguments=None):
     return reply["result"]
 
 
+def verify_goal(client, guards):
+    def operate(action, **args):
+        queued = panel_call(client, f"behavior_runtime_{action}", {**guards, **args})
+        deadline = time.monotonic() + 16
+        while time.monotonic() < deadline:
+            state = panel_call(client, "behavior_runtime_inspect", {"operation_id": queued["operation_id"]})
+            op = state["operation"]
+            if op and op["state"] not in {"pending", "unverified"} and not state["busy"]:
+                assert op["state"] == "completed" and state["diagnostic"] is None, op
+                return state
+            time.sleep(.08)
+        raise AssertionError("Counter step did not settle")
+
+    def read(state):
+        return panel_call(client, "rot_tools", {"action": "call", "name": "behavior_runtime_variables",
+            "arguments": {**guards, "expected_run_id": state["frame_run_id"], "expected_tick": state["tick"],
+                          "expected_commit_revision": state["commit_revision"], "variable": "presses"}})
+
+    state = operate("reset")
+    before = read(state)
+    assert before["value"] == 0 and not before["goal_verified"], before
+    inputs = state["input"]
+    state = operate("step", expected_run_id=state["run_id"], expected_tick=state["tick"],
+                    expected_map_identity=inputs["map_identity"], expected_input_epoch=inputs["epoch"],
+                    input_frame={"press": {"type": "button", "held": True, "pressed": True, "released": False}})
+    after = read(state)
+    assert after["value"] == 1 and after["goal_verified"] and after["end_turn"], after
+
+
 def inspect_and_move(rot, delta, image_path=None):
     with panel_client(rot) as client:
-        state = panel_call(client, "scene_inspect")
-        assert state["scene_id"] == "button-counter"
-        marker = next(item for item in state["objects"] if item["id"] == "marker")
-        transform = marker["transform"]
-        transform["translation"][0] += delta
-        result = panel_call(client, "scene_transform", {
-            "object_id": "marker", "transform": transform,
-            "expected_session_token": state["session_token"], "expected_revision": state["revision"],
-        })
-        assert result["transform"] == transform
-        if image_path is not None:
-            emit("item.started", item={"type": "mcp_tool_call", "server": "rot",
-                                       "tool": "viewport_screenshot"})
-            image_path.write_bytes(capture_game(client))
+        move_marker(client, delta, image_path)
+
+
+def move_marker(client, delta, image_path=None):
+    state = panel_call(client, "scene_inspect")
+    assert state["scene_id"] == "button-counter"
+    marker = next(item for item in state["objects"] if item["id"] == "marker")
+    transform = marker["transform"]
+    transform["translation"][0] += delta
+    result = panel_call(client, "scene_transform", {
+        "object_id": "marker", "transform": transform,
+        "expected_session_token": state["session_token"], "expected_revision": state["revision"],
+    })
+    assert result["transform"] == transform
+    if image_path is not None:
+        emit("item.started", item={"type": "mcp_tool_call", "server": "rot",
+                                   "tool": "viewport_screenshot"})
+        image_path.write_bytes(capture_game(client))
 
 
 def request_reveal(rot, request):
@@ -719,6 +754,29 @@ def main():
         instructions, context = sys.stdin.buffer.read().decode("utf-8").split("\n", 1)
         context = json.loads(context)
         request = context["request"]
+        if request == GOAL_PROMPT:
+            stage = "checking the counter goal"
+            with panel_client(rot) as client:
+                scene = panel_call(client, "scene_inspect")
+                guards = {"expected_session_token": scene["session_token"],
+                          "expected_revision": scene["revision"]}
+                if "brief" not in context:
+                    panel_call(client, "rot_tools", {"action": "call", "name": "agent_brief_request",
+                        "arguments": {**guards, "mechanics": ["Count presses", "Race the clock"],
+                            "presentation": ["Space and click", "Gamepad"],
+                            "milestones": ["Count one press", "Finish a race"],
+                            "checks": [{"milestone": 1, "variable": "presses", "button": "press",
+                                        "before": 0, "after": 1}]}})
+                    reply = "Choose a counting game."
+                elif context.get("recovery"):
+                    assert context["milestone"] == 1 and not context["verified"]
+                    verify_goal(client, guards)
+                    reply = GOAL_DONE
+                else:
+                    reply = "I’ll build that."
+            emit("item.completed", item={"type": "agent_message", "text": reply})
+            emit("turn.completed")
+            return 0
         if request == BRIEF_PROMPT:
             stage = "requesting the game brief"
             assert context["authoring_guides"] and ("agent_brief_request" in instructions or "brief" in context)
@@ -727,9 +785,16 @@ def main():
                 assert context["brief"] == {
                     "scope": "full_game", "scope_notes": "No campaign",
                     "mechanics": BRIEF_RULES, "presentation": BRIEF_LOOK,
+                    "checks": [], "creator_review": False,
                     "milestones": [BRIEF_ROUND, "Try three opponents.", "Win the tournament."],
                 }
-                inspect_and_move(rot, .25)
+                with panel_client(rot) as client:
+                    move_marker(client, .25)
+                    scene = panel_call(client, "scene_inspect")
+                    panel_call(client, "rot_tools", {"action": "call", "name": "agent_goal_progress",
+                        "arguments": {"expected_session_token": scene["session_token"],
+                                      "expected_revision": scene["revision"], "action": "review",
+                                      "step": "Check the movement", "next": "Try the controls."}})
                 reply = BRIEF_DONE
             else:
                 with panel_client(rot) as client:

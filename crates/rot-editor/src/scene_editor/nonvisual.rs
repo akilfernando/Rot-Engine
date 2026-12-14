@@ -4,7 +4,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct InputGate {
     pub human_pending: bool,
-    close_requested: bool,
+    pub(super) close_requested: bool,
     pub(super) close_handled: bool,
     bridge_serviced: bool,
 }
@@ -298,6 +298,21 @@ impl Host {
                 lease.track_work(ai_indicator::reports_edit(op));
                 let authority = lease.authority();
                 #[cfg(any(target_os = "linux", windows))]
+                if op == rot_support::agent_brief::PROGRESS {
+                    let owner=authority.as_ref().and_then(|a|a.client_name());
+                    lease.run_immediate(||{
+                        let result=component.agent_panel.goal_progress(owner.as_deref(),&token,component.ai_document().2,&args);
+                        component.ai_response(&token,result)
+                    });
+                    return;
+                }
+                #[cfg(any(target_os = "linux", windows))]
+                if component.agent_panel.goal_pass_ended() && !ai_indicator::read_only(op)
+                    && authority.as_ref().and_then(|a|a.client_name()).as_deref()==component.agent_panel.active_app() {
+                    lease.respond(component.ai_response(&token,Err(("pass_ended".into(),"End this turn. The editor has the result.".into()))));
+                    return;
+                }
+                #[cfg(any(target_os = "linux", windows))]
                 if op == rot_support::agent_brief::REQUEST || (component.agent_panel.brief_pending() && !ai_indicator::read_only(op)) {
                     let owner = authority.as_ref().and_then(|a| a.client_name());
                     if op == rot_support::agent_brief::REQUEST {
@@ -511,6 +526,12 @@ impl Host {
                     } else {
                         let epoch = component.document_epoch;
                         let mut response = component.ai_command_from_app(&token, op, &args, app);
+                        #[cfg(any(target_os = "linux", windows))]
+                        if component.agent_panel.running_goal_pass() && response["ok"]==true
+                            && component.agent_panel.goal_owner(authority.as_ref().and_then(|a|a.client_name()).as_deref()) {
+                            component.track_goal_revision(true);
+                            component.agent_panel.observe_goal_operation(op,&mut response["result"]);
+                        }
                         if component.document_epoch != epoch {
                             response["result"]["session_token"] = json!(SceneEditor::document_guard_token(nonce, generation, component.document_epoch));
                         }
