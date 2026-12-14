@@ -7997,8 +7997,8 @@ mod tests {
                 result.unwrap()
             };
             frame(Vec::new());
-            // Quarter-pixel steps across the bar, about four pixels wide
-            // here, and past both its edges.
+            // Steps of 3/8 of a pixel across the bar, about four pixels
+            // wide here, and past both its edges.
             (0..32)
                 .map(|step| {
                     let pos = egui::pos2(394.0 + step as f32 * 0.375, 300.0);

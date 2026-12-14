@@ -649,3 +649,4 @@ Post-processing,flaw,"A held TAA frame still draws the whole scene, then copies 
 Post-processing,flaw,"A frame that samples a render texture never holds under TAA: it blends at the moving weight, so its redraws are not byte-identical",P5B-201,small,open
 Post-processing,not verified,TAA in split-screen views (each keeps its own history) has no GPU probe; only the single Game view is probed,P5B-201,small,open
 Post-processing,not verified,"TAA judged by eye in a running game: ghosting on fast turns, sub-pixel detail fading while panning, and the softness of moving edges",P5B-201,user,open
+Post-processing,flaw,"TAA copies its result back into the scene colour, 0.73 ms of its 3.1 ms at 1920x1080 on Intel Iris Xe; later passes could read the history instead",P5B-201,small,open
