@@ -744,10 +744,11 @@ impl View {
         let record_bytes = size_of::<Previous>() as u64;
         let wanted = scene.instance_capacity as u64 * record_bytes;
         if targets.previous.size() < wanted {
+            // Doubling, so a slowly growing scene does not remake it each frame.
             targets.previous = buffer(
                 device,
                 "velocity previous",
-                wanted,
+                wanted.next_power_of_two(),
                 wgpu::BufferUsages::STORAGE,
             );
         }
