@@ -267,13 +267,8 @@ impl Draft {
                             }
                             for (name, kind) in shown {
                                 let mut button = ui_kit::button(ui, &name);
-                                if matches!(kind, MaterialNodeKind::Sine { .. }) {
-                                    button =
-                                        button.on_hover_text(Text::MaterialGraphSineTip.plain());
-                                }
-                                if matches!(kind, MaterialNodeKind::Fresnel { .. }) {
-                                    button =
-                                        button.on_hover_text(Text::MaterialGraphFresnelTip.plain());
+                                if let Some(tip) = kind_tip(&kind) {
+                                    button = button.on_hover_text(tip.plain());
                                 }
                                 if button.clicked() {
                                     ui.close();
@@ -376,6 +371,13 @@ impl Draft {
                 MaterialNodeKind::Fresnel { default_power, .. } => {
                     number_row(ui, Text::MaterialGraphDefaultPower, default_power)
                 }
+                MaterialNodeKind::GradientNoise { scale, .. }
+                | MaterialNodeKind::Voronoi { scale, .. } => {
+                    number_row(ui, Text::MaterialGraphScale, scale)
+                }
+                MaterialNodeKind::NormalFromHeight {
+                    default_strength, ..
+                } => number_row(ui, Text::MaterialGraphDefaultStrength, default_strength),
                 MaterialNodeKind::Clamp { min, max, .. } => {
                     number_row(ui, Text::MaterialGraphMin, min)
                         | number_row(ui, Text::MaterialGraphMax, max)
@@ -446,6 +448,7 @@ impl Draft {
             _ if !kind.input_is_optional(port) => Text::MaterialGraphNoSource,
             MaterialNodeKind::Output { .. } => Text::MaterialGraphMaterialValue,
             MaterialNodeKind::Fresnel { .. } => Text::MaterialGraphDefaultPower,
+            MaterialNodeKind::NormalFromHeight { .. } => Text::MaterialGraphDefaultStrength,
             _ => Text::MaterialGraphMeshUv,
         }
         .plain();
@@ -892,7 +895,7 @@ fn sample_fields(
 
 /// The Add Node menu: each group's heading and new nodes, Output last
 /// under a separator.
-fn kind_groups() -> [(Option<Text>, Vec<MaterialNodeKind>); 4] {
+fn kind_groups() -> [(Option<Text>, Vec<MaterialNodeKind>); 6] {
     use MaterialNodeKind::*;
     [
         (
@@ -952,6 +955,29 @@ fn kind_groups() -> [(Option<Text>, Vec<MaterialNodeKind>); 4] {
             ],
         ),
         (
+            Some(Text::MaterialGraphNoise),
+            vec![
+                GradientNoise {
+                    u: None,
+                    v: None,
+                    scale: rot_scene::DEFAULT_NOISE_SCALE,
+                },
+                Voronoi {
+                    u: None,
+                    v: None,
+                    scale: rot_scene::DEFAULT_NOISE_SCALE,
+                },
+            ],
+        ),
+        (
+            Some(Text::MaterialGraphNormals),
+            vec![NormalFromHeight {
+                height: None,
+                strength: None,
+                default_strength: rot_scene::DEFAULT_NORMAL_STRENGTH,
+            }],
+        ),
+        (
             Some(Text::MaterialGraphTexture),
             vec![SampleTexture {
                 slot: MaterialTextureSlot::A,
@@ -969,9 +995,22 @@ fn kind_groups() -> [(Option<Text>, Vec<MaterialNodeKind>); 4] {
                 metallic: None,
                 opacity: None,
                 vertex_offset: None,
+                normal: None,
             }],
         ),
     ]
+}
+
+/// The Add Node menu's hover text for a node whose name needs one.
+fn kind_tip(kind: &MaterialNodeKind) -> Option<Text> {
+    Some(match kind {
+        MaterialNodeKind::Sine { .. } => Text::MaterialGraphSineTip,
+        MaterialNodeKind::Fresnel { .. } => Text::MaterialGraphFresnelTip,
+        MaterialNodeKind::GradientNoise { .. } => Text::MaterialGraphGradientNoiseTip,
+        MaterialNodeKind::Voronoi { .. } => Text::MaterialGraphVoronoiTip,
+        MaterialNodeKind::NormalFromHeight { .. } => Text::MaterialGraphNormalFromHeightTip,
+        _ => return None,
+    })
 }
 
 fn kind_name(kind: &MaterialNodeKind) -> &'static str {
@@ -1000,6 +1039,9 @@ fn kind_name(kind: &MaterialNodeKind) -> &'static str {
         WorldY => Text::MaterialGraphWorldY,
         WorldZ => Text::MaterialGraphWorldZ,
         Fresnel { .. } => Text::MaterialGraphFresnel,
+        GradientNoise { .. } => Text::MaterialGraphGradientNoise,
+        Voronoi { .. } => Text::MaterialGraphVoronoi,
+        NormalFromHeight { .. } => Text::MaterialGraphNormalFromHeight,
         Output { .. } => Text::MaterialGraphOutput,
         FunctionInput { .. } => Text::MaterialGraphFunctionInput,
         Function { .. } => Text::MaterialGraphFunction,
@@ -1031,6 +1073,9 @@ fn port_name(port: MaterialPort) -> &'static str {
         MaterialPort::Opacity => Text::MaterialGraphPortOpacity,
         MaterialPort::Power => Text::MaterialGraphPortPower,
         MaterialPort::VertexOffset => Text::MaterialGraphPortVertexOffset,
+        MaterialPort::Normal => Text::MaterialGraphPortNormal,
+        MaterialPort::Height => Text::MaterialGraphPortHeight,
+        MaterialPort::Strength => Text::MaterialGraphPortStrength,
         MaterialPort::Input(_) => Text::MaterialGraphFunctionInput,
     }
     .plain()

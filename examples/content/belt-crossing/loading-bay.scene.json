@@ -395,6 +395,48 @@
         ]
       },
       {
+        "id": "puddle",
+        "name": "Puddle",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            1.9,
+            0.001,
+            3.55
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.6,
+            0.003,
+            1.0
+          ]
+        },
+        "components": [
+          {
+            "id": "puddle-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "cylinder"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "puddle",
+            "cast_shadows": "off"
+          }
+        ]
+      },
+      {
         "id": "island",
         "name": "Island Deck",
         "enabled": true,
@@ -644,6 +686,47 @@
               0.22,
               1
             ]
+          }
+        ]
+      },
+      {
+        "id": "cobbles",
+        "name": "Cobbled Patch",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            2.35,
+            0.0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1.9,
+            0.004,
+            1.3
+          ]
+        },
+        "components": [
+          {
+            "id": "cobbles-mesh_renderer",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "material": "cobbles",
+            "cast_shadows": "off"
           }
         ]
       },
@@ -2816,6 +2899,278 @@
             0,
             0,
             0
+          ]
+        }
+      },
+      "puddle": {
+        "name": "Rippled Puddle",
+        "tint": [
+          0.24,
+          0.29,
+          0.33
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.2
+        },
+        "material_graph": {
+          "nodes": [
+            {
+              "id": "base",
+              "position": [
+                0,
+                0
+              ],
+              "kind": {
+                "type": "base_color"
+              }
+            },
+            {
+              "id": "x",
+              "position": [
+                0,
+                120
+              ],
+              "kind": {
+                "type": "world_x"
+              }
+            },
+            {
+              "id": "time",
+              "position": [
+                0,
+                240
+              ],
+              "kind": {
+                "type": "time"
+              }
+            },
+            {
+              "id": "speed",
+              "position": [
+                0,
+                340
+              ],
+              "kind": {
+                "type": "float",
+                "value": 0.35
+              }
+            },
+            {
+              "id": "z",
+              "position": [
+                0,
+                460
+              ],
+              "kind": {
+                "type": "world_z"
+              }
+            },
+            {
+              "id": "drift",
+              "position": [
+                210,
+                290
+              ],
+              "kind": {
+                "type": "multiply",
+                "a": "time",
+                "b": "speed"
+              }
+            },
+            {
+              "id": "scroll",
+              "position": [
+                420,
+                200
+              ],
+              "kind": {
+                "type": "add",
+                "a": "x",
+                "b": "drift"
+              }
+            },
+            {
+              "id": "ripple",
+              "position": [
+                630,
+                280
+              ],
+              "kind": {
+                "type": "gradient_noise",
+                "u": "scroll",
+                "v": "z",
+                "scale": 7.0
+              }
+            },
+            {
+              "id": "bump",
+              "position": [
+                840,
+                280
+              ],
+              "kind": {
+                "type": "normal_from_height",
+                "height": "ripple",
+                "default_strength": 0.08
+              }
+            },
+            {
+              "id": "output",
+              "position": [
+                1050,
+                0
+              ],
+              "kind": {
+                "type": "output",
+                "color": "base",
+                "normal": "bump"
+              }
+            }
+          ]
+        }
+      },
+      "cobbles": {
+        "name": "Cobbles",
+        "tint": [
+          1,
+          1,
+          1
+        ],
+        "filter": "linear",
+        "address": "repeat",
+        "response": {
+          "type": "dielectric",
+          "roughness": 0.85
+        },
+        "material_graph": {
+          "nodes": [
+            {
+              "id": "x",
+              "position": [
+                0,
+                0
+              ],
+              "kind": {
+                "type": "world_x"
+              }
+            },
+            {
+              "id": "z",
+              "position": [
+                0,
+                120
+              ],
+              "kind": {
+                "type": "world_z"
+              }
+            },
+            {
+              "id": "stone",
+              "position": [
+                0,
+                260
+              ],
+              "kind": {
+                "type": "color",
+                "value": [
+                  0.42,
+                  0.4,
+                  0.36
+                ]
+              }
+            },
+            {
+              "id": "mortar",
+              "position": [
+                0,
+                380
+              ],
+              "kind": {
+                "type": "color",
+                "value": [
+                  0.12,
+                  0.12,
+                  0.11
+                ]
+              }
+            },
+            {
+              "id": "cells",
+              "position": [
+                210,
+                60
+              ],
+              "kind": {
+                "type": "voronoi",
+                "u": "x",
+                "v": "z",
+                "scale": 3.5
+              }
+            },
+            {
+              "id": "edges",
+              "position": [
+                420,
+                60
+              ],
+              "kind": {
+                "type": "smoothstep",
+                "value": "cells",
+                "edge0": 0.25,
+                "edge1": 0.75
+              }
+            },
+            {
+              "id": "raised",
+              "position": [
+                630,
+                160
+              ],
+              "kind": {
+                "type": "one_minus",
+                "value": "edges"
+              }
+            },
+            {
+              "id": "surface",
+              "position": [
+                630,
+                300
+              ],
+              "kind": {
+                "type": "mix",
+                "a": "stone",
+                "b": "mortar",
+                "weight": "edges"
+              }
+            },
+            {
+              "id": "bump",
+              "position": [
+                840,
+                160
+              ],
+              "kind": {
+                "type": "normal_from_height",
+                "height": "raised",
+                "default_strength": 0.05
+              }
+            },
+            {
+              "id": "output",
+              "position": [
+                1050,
+                220
+              ],
+              "kind": {
+                "type": "output",
+                "color": "surface",
+                "normal": "bump"
+              }
+            }
           ]
         }
       }

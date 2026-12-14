@@ -441,7 +441,8 @@ parameter values. Graphs render in Surface HDR.
 
 ### Pulse and fade
 
-**Add Node…** groups nodes under **Sources**, **Maths** and **Texture**.
+**Add Node…** groups nodes under **Sources**, **Maths**, **Noise**,
+**Normals** and **Texture**.
 For a glow that pulses once a second, connect **Time** to **Sine**. Sine
 counts in turns, so 1 is a full cycle, and it runs from −1 to 1. Multiply
 the result by a **Float** of 0.5 and add 0.5 to get 0 to 1, then use it
@@ -465,6 +466,16 @@ to **Output** **Emission**. For a dissolve, set **Alpha Mode** to
 **Opacity**. The **Add Node…** list scrolls when it is taller than the
 window.
 
+For a pattern without a texture, add **Gradient Noise** or **Voronoi**
+from **Noise**. Gradient Noise is smooth hills and hollows from 0 to 1.
+Voronoi is the distance to the nearest of points scattered one to each
+cell, 0 at a point and at most 1, so it draws rounded cells. Their **U**
+and **V** inputs read **Mesh UV** until connected, and **Scale** sets how
+many features fit across one unit of U or V: 8 fits about eight across the
+mesh. To scroll the pattern, **Add** **Time** to **UV U** and connect the
+sum to **U**. Both run in **Vertex Offset**, and Node Preview shows the
+values the shader draws.
+
 To scroll a texture, add **Sample Texture**. In its settings, **Slot**
 chooses the material's **Texture A** or **Texture B**. **Channel**
 chooses **RGB** for a Color, or **R**, **G**, **B** or **A** for one Float.
@@ -477,9 +488,15 @@ parameters shows a picker and a **Linear data** tick for each slot the
 graph samples. An empty slot reads white. A material with terrain layers
 cannot sample a texture, because the layers use the same slots.
 
-**Output** has six inputs. **Color** is the base colour and must be
+**Output** has seven inputs. **Color** is the base colour and must be
 connected. **Emission** takes a Color of light added on top of the lit
-surface; **Roughness**, **Metallic** and **Opacity** take Floats. An input
+surface; **Roughness**, **Metallic** and **Opacity** take Floats. **Normal**
+takes a Color read as a normal map texel is: red tilts toward +U, green
+toward the top of a texture on the surface (where V is 0) and blue is
+straight out, each 0 to 1 with 0.5 for no tilt, so (0.5, 0.5, 1) leaves
+the surface as it is. It tilts the normal on top of
+the material's **Normal** map, using the mesh's tangents; on a mesh without
+them it has no effect. **Base Color** cannot feed it. An input
 left on **Material value** keeps what the material's own settings give.
 Opacity fades the surface when **Alpha Mode** is **Blend** and cuts holes
 below **Alpha Cutoff** when it is **Mask**, in the surface and its shadow;
@@ -491,7 +508,36 @@ glow over the lit belt. Emission, Roughness and Metallic have no effect on
 an **Unlit** material. **Vertex Offset** takes a Color read as X, Y and Z:
 the metres each vertex moves in world space, each held within 1 m, with
 its shadow. Its nodes run for each vertex, so **Base Color**, **Sample
-Texture** and **Fresnel** cannot feed it; **Apply Graph** names the node.
+Texture**, **Fresnel** and **Normal From Height** cannot feed it; **Apply
+Graph** names the node.
+
+### Ripples and bumps
+
+**Normal From Height**, under **Normals**, lights a flat surface as if it
+had ripples, dents or bumps, without changing its shape, outline or
+shadow. Connect a Float to its **Height** and the node to **Output**
+**Normal**. It reads Height again a small step along +U and along +V and
+tilts the normal by how quickly Height rises, away from the rise.
+**Strength** scales the tilt; while it is unconnected the node uses
+**Default Strength**, 1. A negative Strength turns bumps into dents. A
+Height that reads **UV U**, **UV V** or a node on **Mesh UV** rises per
+unit of UV, and one that reads **World X**, **Y** or **Z** rises per
+metre along the surface. **Time**, **Fresnel** and fixed values are read
+once, so they move the height without tilting it.
+
+For ripples on water, **Multiply** **Time** by a slow speed, **Add**
+**World X**, and connect the sum to the **U** of a **Gradient Noise** with
+**World Z** on its **V**. Use the noise as the Height with **Scale** 7
+and a Strength of about 0.08. For cobbles, pass a **Voronoi** through
+**Smoothstep** and **One Minus** so that each cell is a raised stone, and
+use the same Smoothstep as the **Weight** of a **Mix** from a stone colour
+to a mortar colour. A high Strength on a steep slope tilts the normal away
+from the light and shows dark spots; lower the Strength or the Scale. The
+puddle and the cobbled patch in Belt Crossing are built this way.
+
+Normal From Height cannot be used in **Vertex Offset**, and its Height
+cannot use another Normal From Height; **Apply Graph** names the node.
+The mesh needs tangents, as for **Output** **Normal**.
 
 ### See a node's output
 
@@ -597,7 +643,15 @@ stripes, checks, gradients or a grid in world space.
    `normal` with the arguments of `surface`. Its `base` is the shading
    normal in world space, after the normal map; return the normal to light
    with, of any length. It makes ripples, grooves and bumps without a
-   texture, and Unlit materials ignore it. The
+   texture, and Unlit materials ignore it. `tangent_to_world(base, v)`
+   turns `v`, a tangent-space vector such as a decoded normal map texel
+   (x toward +U, y toward the top of the texture, z out), into world
+   space around `base` with the
+   mesh's tangent, as the Normal map is applied; on a mesh without
+   tangents it returns `base`. `surface_point(world, offset)` returns the
+   point `offset` metres along the surface from `world`, x toward +U and
+   y toward +V, to read a height there and compare; without tangents, and
+   in shadows, it returns `world`. The
    [ripples sample](../../examples/content/material-shader/ripples.wgsl)
    is ready to paste.
 7. To move or bend the material's picture, call `base_texture(uv)` with
@@ -678,12 +732,22 @@ stripes, checks, gradients or a grid in world space.
     vertex in the mesh's own space and `world` is its place in the scene
     before it moves; it returns how far to move it, in metres in world
     space. Each axis is held within 1 m either way. It may read `time` and
-    the shader's parameters but call no engine function, because it runs
-    for each vertex rather than each pixel. The moved shape casts the moved
-    shadow. The selection outline, click picking and colliders keep the
+    the shader's parameters and call the noise below but no other engine
+    function, because it runs for each vertex rather than each pixel. The
+    moved shape casts the moved shadow. The selection outline, click picking and colliders keep the
     rest shape, and lighting uses the rest normal. The
     [sway sample](../../examples/content/material-shader/sway.wgsl) is
     ready to paste.
+17. For noise without a texture, call `gradient_noise(p)` or
+    `cell_noise(p)` with a `vec2<f32>` point, such as `uv * 8.0` or
+    `world.xz`. Each returns an `f32` from 0 to 1 with features about one
+    unit across, so multiply the point to make them smaller.
+    `gradient_noise` is smooth hills and hollows, 0.5 at every whole-number
+    point. `cell_noise` is the distance to the nearest of points scattered
+    one to each unit square, at most 1: dark spots in rounded cells, like
+    cobbles or cells. Both give the same value for the same point every
+    frame, and hold a point more than a million units out at that
+    distance. Every function may call them, `vertex_offset` too.
 
 In a shadow the light takes the camera's place: `view_direction` points
 to the light and `fresnel` uses the mesh's normal. A Mask `alpha` that
@@ -694,7 +758,7 @@ differ from the ones the camera sees.
 The rules are those of the screen color shader: one straight-line
 `surface` function of `let` statements and a `return`, at most 8 KiB.
 It may call the functions above and nothing else; `vertex_offset`
-calls none. It shows with the **Surface HDR** display; Legacy SDR draws
+calls only the noise. It shows with the **Surface HDR** display; Legacy SDR draws
 the plain material. A new function compiles in the background: for a
 moment the material shows without it, then switches.
 

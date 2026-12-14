@@ -93,6 +93,7 @@ pub mod localization;
 mod material_asset;
 mod material_graph;
 mod material_instance;
+pub mod material_noise;
 pub mod material_script;
 pub mod navigation;
 pub mod net_sync;
@@ -137,9 +138,9 @@ pub use material_graph::{
     MaterialFunctionInput, MaterialFunctionLibrary, MaterialFunctionOutput, MaterialGraph,
     MaterialGraphError, MaterialInputs, MaterialNode, MaterialNodeKind, MaterialPoint,
     MaterialPort, MaterialTextureChannel, MaterialTextureSlot, MaterialValue, MaterialValueType,
-    NodeEvaluator, NodeSwatch, PublishedMaterialGraph, DEFAULT_FRESNEL_POWER,
-    MATERIAL_FUNCTION_EXTENSION, MATERIAL_FUNCTION_FORMAT, MATERIAL_FUNCTION_VERSION,
-    MAX_MATERIAL_FUNCTION_BYTES, MAX_MATERIAL_FUNCTION_INPUTS,
+    NodeEvaluator, NodeSwatch, PublishedMaterialGraph, DEFAULT_FRESNEL_POWER, DEFAULT_NOISE_SCALE,
+    DEFAULT_NORMAL_STRENGTH, MATERIAL_FUNCTION_EXTENSION, MATERIAL_FUNCTION_FORMAT,
+    MATERIAL_FUNCTION_VERSION, MAX_MATERIAL_FUNCTION_BYTES, MAX_MATERIAL_FUNCTION_INPUTS,
     MAX_MATERIAL_FUNCTION_INPUT_NAME_BYTES, MAX_MATERIAL_GRAPH_NODES,
     MAX_MATERIAL_GRAPH_PARAMETERS,
 };
