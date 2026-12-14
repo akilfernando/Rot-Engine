@@ -814,6 +814,8 @@ pub(super) struct ComponentWorkspace {
     dock_requests: Vec<component_dock::DockRequest>,
     /// The maximized pane and the saved named layouts.
     dock_layouts: component_dock::DockLayouts,
+    /// Panes in their own windows; their tiles stay in `dock`, hidden.
+    popped: component_dock::PoppedPanes,
     dock_dragging: bool,
     closing_tabs: Vec<egui_tiles::TileId>,
     pane_focus: Option<(Pane, Option<u64>)>,
@@ -1274,6 +1276,7 @@ impl ComponentWorkspace {
             dock_borrowed: false,
             dock_requests: Vec::new(),
             dock_layouts: Default::default(),
+            popped: Default::default(),
             dock_dragging: false,
             closing_tabs: Vec::new(),
             pane_focus: None,
@@ -2203,7 +2206,11 @@ impl ComponentWorkspace {
     }
 
     fn select_from_panel(&mut self, ctx: &egui::Context, selection: DeferredSelection) {
-        if component_field::owns_input(ctx) {
+        // A field in a popped-out window commits in that window's pass,
+        // which follows the main window's.
+        let popped_field =
+            ctx.viewport_id() == egui::ViewportId::ROOT && self.popped.input.owns_input;
+        if component_field::owns_input(ctx) || popped_field {
             self.selection_after_property = Some(selection);
         } else {
             self.apply_panel_selection(ctx, selection);
@@ -2917,7 +2924,17 @@ impl ComponentWorkspace {
         ))
     }
 
+    /// The Inspector field being edited: in `ctx`'s window, or from the
+    /// main window, in a popped-out Inspector as of its last pass.
     fn unfinished_field(&self, ctx: &egui::Context) -> Option<crate::recovery::FieldDraft> {
+        self.unfinished_field_in(ctx).or_else(|| {
+            (ctx.viewport_id() == egui::ViewportId::ROOT)
+                .then(|| self.popped.input.field.clone())
+                .flatten()
+        })
+    }
+
+    fn unfinished_field_in(&self, ctx: &egui::Context) -> Option<crate::recovery::FieldDraft> {
         let field = component_field::unfinished(ctx, self.inspector_owner())?;
         let target = self.draft.as_ref()?;
         if target.id != field.target_id
@@ -3789,6 +3806,10 @@ impl ComponentWorkspace {
             self.toggle_maximize(Some(ctx));
             return;
         }
+        if action == Action::PopOutPanel {
+            self.pop_out_in_use(Some(ctx));
+            return;
+        }
         #[cfg(any(target_os = "linux", windows))]
         if action == Action::FindUses {
             if !self.asset_browser.file_dialog_open() && self.scene_picker.is_none() {
@@ -4109,6 +4130,10 @@ impl ComponentWorkspace {
             }
             Action::MaximizePanel => {
                 self.toggle_maximize(None);
+                return Handled::Done;
+            }
+            Action::PopOutPanel => {
+                self.pop_out_in_use(None);
                 return Handled::Done;
             }
             Action::FindContent => {
@@ -5843,8 +5868,13 @@ impl ComponentWorkspace {
         #[cfg(any(target_os = "linux", windows))]
         self.asset_import_frame(&ctx, blocked);
         let asset_dialog = self.asset_browser.file_dialog_open();
-        let interrupted =
-            blocked || asset_dialog || native_close_requested || ctx.input(|input| !input.focused);
+        let unfocused = ctx.input(|input| !input.focused);
+        let interrupted = blocked || asset_dialog || native_close_requested || unfocused;
+        // A scrub in a popped-out Inspector goes on while its window has focus.
+        let scrub_interrupted = blocked
+            || asset_dialog
+            || native_close_requested
+            || unfocused && !self.popped.input.focused;
         let escape_pressed = ctx.input(|input| input.key_pressed(egui::Key::Escape));
         if interrupted || self.runtime.in_play_mode() || escape_pressed {
             self.transform_tool.cancel();
@@ -5852,7 +5882,7 @@ impl ComponentWorkspace {
         if blocked || asset_dialog || self.runtime.in_play_mode() || escape_pressed {
             self.transform_tool.cancel_surface();
         }
-        if interrupted || (self.runtime.in_play_mode() && !self.edit_scene_during_play) {
+        if scrub_interrupted || (self.runtime.in_play_mode() && !self.edit_scene_during_play) {
             if let Some(scrub) = self.inspector_scrub.take() {
                 self.rebuild_draft();
                 self.inspector_scrub_release = viewport_transform::PointerRelease::Pending;
@@ -6001,6 +6031,7 @@ impl ComponentWorkspace {
                             | Action::ToggleGame
                             | Action::SplitSceneAndGame
                             | Action::MaximizePanel
+                            | Action::PopOutPanel
                             | Action::SaveLayoutAs
                             | Action::ToggleAssets
                             | Action::ToggleConsole
@@ -6137,6 +6168,7 @@ impl ComponentWorkspace {
             ctx.memory_mut(|memory| memory.request_focus(trigger));
         }
         let viewport = self.dock_ui(ui, env, draw_viewport, ai);
+        self.popped_panes_ui(&ctx, env);
         if let Some(selection) = self.selection_after_property.take() {
             self.apply_panel_selection(&ctx, selection);
         }

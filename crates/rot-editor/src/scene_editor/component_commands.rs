@@ -282,6 +282,7 @@ impl ComponentWorkspace {
     pub(in crate::scene_editor) fn resolve_native_close_without_ui(&mut self, ctx: &egui::Context) {
         if self.native_close_can_resolve()
             && !component_field::needs_resolution_before_close(ctx)
+            && !self.popped.input.field_pending
             && !self.authored_edit_pending()
             && self.hierarchy_rename.is_none()
             && !self.inspector_changed()
@@ -315,6 +316,7 @@ impl ComponentWorkspace {
         } else if self.surface_edit_pending()
             || self.inspector_changed()
             || component_field::needs_resolution_before_close(ctx)
+            || self.popped.input.field_pending
         {
             self.error = Some(Text::FinishPendingEditBeforeClose.plain().into());
         } else {

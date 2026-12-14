@@ -163,6 +163,7 @@ pub(super) enum Action {
     ResetLayout,
     SaveLayoutAs,
     MaximizePanel,
+    PopOutPanel,
     Documentation,
     AuthoringGuides,
     KeyboardShortcuts,
@@ -201,7 +202,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 141 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 142 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -326,6 +327,7 @@ impl Action {
         Self::ResetLayout,
         Self::SaveLayoutAs,
         Self::MaximizePanel,
+        Self::PopOutPanel,
         Self::Documentation,
         Self::AuthoringGuides,
         Self::KeyboardShortcuts,
@@ -477,6 +479,7 @@ impl Action {
             Self::ResetLayout => Text::LabelResetLayout.plain(),
             Self::SaveLayoutAs => Text::SaveLayoutAs.plain(),
             Self::MaximizePanel => Text::MaximizePanel.plain(),
+            Self::PopOutPanel => Text::PopOutPanel.plain(),
             Self::Documentation => Text::LabelDocumentation.plain(),
             Self::AuthoringGuides => Text::AuthoringGuidesCommand.plain(),
             Self::KeyboardShortcuts => Text::LabelKeyboardShortcuts.plain(),
@@ -628,6 +631,7 @@ impl Action {
             Self::ResetLayout => "Reset layout",
             Self::SaveLayoutAs => "Save layout as",
             Self::MaximizePanel => "Maximize panel",
+            Self::PopOutPanel => "Pop out panel",
             Self::Documentation => "Documentation",
             Self::AuthoringGuides => "Authoring guides",
             Self::KeyboardShortcuts => "Keyboard shortcuts",
@@ -1077,6 +1081,7 @@ impl Default for Preferences {
                         Action::LayoutSideBySide,
                         Action::ResetLayout,
                         Action::SaveLayoutAs,
+                        Action::PopOutPanel,
                         Action::Documentation,
                         Action::AuthoringGuides,
                         Action::KeyboardShortcuts,

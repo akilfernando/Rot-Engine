@@ -1,0 +1,952 @@
+//! Pop Out (P5B-200), on the dock test rig. No test opens a real window:
+//! popped-out panes are drawn by a test viewport renderer that runs each
+//! window's pass in-process.
+use super::dock_popout::{viewport_id, PoppedPane};
+use super::tests::{button, pane_rect, parent_of, Rig};
+use super::*;
+use rot_scene::component_scene::ComponentScene;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+fn settle(rig: &mut Rig, editor: &mut ComponentWorkspace) {
+    for _ in 0..3 {
+        rig.frame(editor, vec![]);
+    }
+}
+
+/// An accessible node: label, bounds and whether it is disabled.
+type Node = (String, egui::Rect, bool);
+
+fn nodes(output: &egui::FullOutput) -> Vec<Node> {
+    output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .map(|update| {
+            update
+                .nodes
+                .iter()
+                .filter_map(|(_, node)| {
+                    let bounds = node.bounds().unwrap_or_default();
+                    // egui gives plain text labels as values.
+                    let text = node.label().or_else(|| node.value())?;
+                    Some((
+                        text.to_owned(),
+                        egui::Rect::from_min_max(
+                            egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                            egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                        ),
+                        node.is_disabled(),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// What the test renderer saw and will send for popped-out windows.
+#[derive(Default)]
+struct Windows {
+    /// Each window drawn since `pass` last cleared it: id and title.
+    shown: Vec<(egui::ViewportId, String)>,
+    /// Events for a window's next pass.
+    events: HashMap<egui::ViewportId, Vec<egui::Event>>,
+    /// Windows asked to close in their next pass.
+    close: HashSet<egui::ViewportId>,
+    /// A widget a window focuses at the start of its next pass.
+    focus: HashMap<egui::ViewportId, egui::Id>,
+    /// Accessible nodes from each window's last pass.
+    nodes: HashMap<egui::ViewportId, Vec<Node>>,
+    /// Windows that report keyboard focus.
+    focused: HashSet<egui::ViewportId>,
+    /// Where a window reports it is; none reports a place by default, as
+    /// on Wayland.
+    places: HashMap<egui::ViewportId, egui::Pos2>,
+    /// The builder each window was last shown with.
+    builders: HashMap<egui::ViewportId, egui::ViewportBuilder>,
+}
+
+/// Size of every popped-out window in the tests.
+const WINDOW: egui::Vec2 = egui::vec2(420.0, 600.0);
+
+/// Draw popped-out windows in-process: native viewports on, with a
+/// renderer that runs each window's pass at once, as eframe would, but
+/// never opens a window.
+fn install(ctx: &egui::Context) -> Rc<RefCell<Windows>> {
+    ctx.set_embed_viewports(false);
+    ctx.enable_accesskit();
+    let windows = Rc::new(RefCell::new(Windows::default()));
+    let shared = Rc::clone(&windows);
+    egui::Context::set_immediate_viewport_renderer(move |ctx, viewport| {
+        let id = viewport.ids.this;
+        let (events, close, focus, focused, place) = {
+            let mut windows = shared.borrow_mut();
+            let title = viewport.builder.title.clone().unwrap_or_default();
+            windows.shown.push((id, title));
+            windows.builders.insert(id, viewport.builder.clone());
+            (
+                windows.events.remove(&id).unwrap_or_default(),
+                windows.close.remove(&id),
+                windows.focus.remove(&id),
+                windows.focused.contains(&id),
+                windows.places.get(&id).copied(),
+            )
+        };
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, WINDOW);
+        let mut info = egui::ViewportInfo {
+            focused: Some(focused),
+            inner_rect: place.map(|place| egui::Rect::from_min_size(place, WINDOW)),
+            outer_rect: place.map(|place| egui::Rect::from_min_size(place, WINDOW)),
+            ..Default::default()
+        };
+        if close {
+            info.events.push(egui::ViewportEvent::Close);
+        }
+        let mut viewports = egui::ViewportIdMap::default();
+        viewports.insert(id, info);
+        let time = ctx.input(|input| input.time);
+        let mut draw = viewport.viewport_ui_cb;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                viewport_id: id,
+                viewports,
+                focused,
+                screen_rect: Some(rect),
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                if let Some(widget) = focus {
+                    ui.memory_mut(|memory| memory.request_focus(widget));
+                }
+                draw(ui);
+            },
+        );
+        output.textures_delta.clear();
+        shared.borrow_mut().nodes.insert(id, nodes(&output));
+    });
+    windows
+}
+
+/// One main-window pass, with or without keyboard focus. Returns its
+/// accessible nodes.
+fn pass(
+    rig: &mut Rig,
+    editor: &mut ComponentWorkspace,
+    windows: &Rc<RefCell<Windows>>,
+    focused: bool,
+    events: Vec<egui::Event>,
+) -> Vec<Node> {
+    windows.borrow_mut().shown.clear();
+    rig.time += 1.0 / 60.0;
+    let mut output = rig.ctx.run_ui(
+        egui::RawInput {
+            focused,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            time: Some(rig.time),
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            editor.show_workspace(ui, true);
+        },
+    );
+    output.textures_delta.clear();
+    nodes(&output)
+}
+
+fn secondary(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+/// Right-click `pane`'s tab and find the menu item labelled `item`.
+fn tab_menu_item(
+    rig: &mut Rig,
+    editor: &mut ComponentWorkspace,
+    windows: &Rc<RefCell<Windows>>,
+    pane: Pane,
+    item: &str,
+) -> Node {
+    let tree = editor.drawn_tree().unwrap();
+    let tile = tile_of(tree, pane).unwrap();
+    let tab = rig
+        .ctx
+        .read_response(tile.egui_id(tree.id()))
+        .unwrap_or_else(|| panic!("{pane:?} tab"))
+        .rect
+        .center();
+    pass(
+        rig,
+        editor,
+        windows,
+        true,
+        vec![egui::Event::PointerMoved(tab), secondary(tab, true)],
+    );
+    pass(rig, editor, windows, true, vec![secondary(tab, false)]);
+    for _ in 0..3 {
+        if let Some(node) = pass(rig, editor, windows, true, vec![])
+            .into_iter()
+            .find(|(label, _, _)| label.starts_with(item))
+        {
+            return node;
+        }
+    }
+    panic!("{pane:?}'s tab menu offers {item}");
+}
+
+fn click(
+    rig: &mut Rig,
+    editor: &mut ComponentWorkspace,
+    windows: &Rc<RefCell<Windows>>,
+    at: egui::Pos2,
+) {
+    pass(
+        rig,
+        editor,
+        windows,
+        true,
+        vec![egui::Event::PointerMoved(at), button(at, true)],
+    );
+    pass(rig, editor, windows, true, vec![button(at, false)]);
+}
+
+fn settle_windows(rig: &mut Rig, editor: &mut ComponentWorkspace, windows: &Rc<RefCell<Windows>>) {
+    for _ in 0..3 {
+        pass(rig, editor, windows, true, vec![]);
+    }
+}
+
+fn tile_visible(editor: &ComponentWorkspace, pane: Pane) -> bool {
+    let tree = editor.dock.as_ref().unwrap();
+    tree.is_visible(tile_of(tree, pane).unwrap())
+}
+
+#[test]
+fn pop_out_from_the_tab_menu_hides_the_tile_and_opens_a_titled_window() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    let windows = install(&rig.ctx);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(windows.borrow().shown.is_empty(), "no window until chosen");
+    let parent = parent_of(&editor, Pane::Inspector);
+
+    let (label, rect, disabled) =
+        tab_menu_item(&mut rig, &mut editor, &windows, Pane::Inspector, "Pop Out");
+    assert_eq!(label, Text::PopOutPanelItem.plain(), "no default shortcut");
+    assert!(!disabled);
+    click(&mut rig, &mut editor, &windows, rect.center());
+    settle_windows(&mut rig, &mut editor, &windows);
+
+    assert!(editor.popped.contains(Pane::Inspector));
+    assert!(
+        !tile_visible(&editor, Pane::Inspector),
+        "hidden in the dock"
+    );
+    assert_eq!(parent_of(&editor, Pane::Inspector), parent, "kept in place");
+    let project = rig.dir.path().file_name().unwrap().to_str().unwrap();
+    assert_eq!(
+        windows.borrow().shown,
+        vec![(
+            viewport_id(Pane::Inspector),
+            format!("Inspector — {project}")
+        )]
+    );
+    // The window draws the Inspector.
+    let inside = windows.borrow().nodes[&viewport_id(Pane::Inspector)].clone();
+    assert!(
+        inside
+            .iter()
+            .any(|(label, _, _)| label == Text::InspectorLock.plain()),
+        "{inside:?}"
+    );
+}
+
+#[test]
+fn closing_the_window_returns_the_pane_to_the_same_parent() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    let windows = install(&rig.ctx);
+    settle_windows(&mut rig, &mut editor, &windows);
+    // Hierarchy shares no dock in Default, so its dock folds away while it
+    // is out and comes back with it.
+    let tree = editor.dock.as_ref().unwrap();
+    let parent = parent_of(&editor, Pane::Hierarchy);
+    let rect = tree
+        .tiles
+        .rect(tile_of(tree, Pane::Hierarchy).unwrap())
+        .unwrap();
+    editor.pop_out(Pane::Hierarchy);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert_eq!(windows.borrow().shown.len(), 1);
+    assert!(!tile_visible(&editor, Pane::Hierarchy));
+
+    windows
+        .borrow_mut()
+        .close
+        .insert(viewport_id(Pane::Hierarchy));
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(windows.borrow().shown.is_empty(), "the window closed");
+    assert!(!editor.popped.contains(Pane::Hierarchy));
+    assert!(tile_visible(&editor, Pane::Hierarchy));
+    assert_eq!(parent_of(&editor, Pane::Hierarchy), parent);
+    assert_eq!(pane_rect(&editor, Pane::Hierarchy), rect, "same place");
+    assert!(editor.pane_drawn(Pane::Hierarchy));
+}
+
+#[test]
+fn pop_out_is_off_for_scene_game_and_agent() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    let windows = install(&rig.ctx);
+    settle_windows(&mut rig, &mut editor, &windows);
+    #[cfg(any(target_os = "linux", windows))]
+    {
+        editor.command(Action::ToggleAgent);
+        settle_windows(&mut rig, &mut editor, &windows);
+    }
+    let mut kept = vec![Pane::Scene, Pane::Game];
+    #[cfg(any(target_os = "linux", windows))]
+    kept.push(Pane::Agent);
+    for pane in kept {
+        let (_, rect, disabled) = tab_menu_item(&mut rig, &mut editor, &windows, pane, "Pop Out");
+        assert!(disabled, "{pane:?}");
+        // The disabled item says why.
+        let mut hint = None;
+        for frame in 0..90 {
+            let shown = pass(
+                &mut rig,
+                &mut editor,
+                &windows,
+                true,
+                if frame == 0 {
+                    vec![egui::Event::PointerMoved(rect.center())]
+                } else {
+                    vec![]
+                },
+            );
+            hint = shown
+                .into_iter()
+                .find(|(label, _, _)| label.ends_with("stays in the main window."));
+            if hint.is_some() {
+                break;
+            }
+        }
+        let (hint, _, _) = hint.unwrap_or_else(|| panic!("{pane:?} explains"));
+        assert_eq!(hint, format!("{} stays in the main window.", pane.title()));
+        click(&mut rig, &mut editor, &windows, rect.center());
+        // Dismiss the menu, then the command itself refuses too.
+        pass(
+            &mut rig,
+            &mut editor,
+            &windows,
+            true,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        editor.pop_out(pane);
+        settle_windows(&mut rig, &mut editor, &windows);
+        assert!(editor.popped.panes.is_empty(), "{pane:?}");
+        assert!(windows.borrow().shown.is_empty(), "{pane:?}");
+        assert!(tile_visible(&editor, pane), "{pane:?}");
+    }
+}
+
+#[test]
+fn window_pop_out_acts_on_the_pane_last_used_and_is_a_registered_command() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    let windows = install(&rig.ctx);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert_eq!(editor.workspace.shortcut_hint(Action::PopOutPanel), "");
+    assert_eq!(Action::PopOutPanel.label(), "Pop Out Panel");
+    // The pointer was last over Assets.
+    let assets = pane_rect(&editor, Pane::Assets);
+    pass(
+        &mut rig,
+        &mut editor,
+        &windows,
+        true,
+        vec![egui::Event::PointerMoved(assets.center())],
+    );
+    pass(
+        &mut rig,
+        &mut editor,
+        &windows,
+        true,
+        vec![egui::Event::PointerGone],
+    );
+    editor.command(Action::PopOutPanel);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert_eq!(
+        editor
+            .popped
+            .panes
+            .iter()
+            .map(|popped| popped.pane)
+            .collect::<Vec<_>>(),
+        vec![Pane::Assets]
+    );
+    // Showing a popped-out pane keeps it in its window.
+    editor.show_pane(Pane::Assets, true);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(editor.popped.contains(Pane::Assets));
+    assert!(!tile_visible(&editor, Pane::Assets));
+    // Window's check mark closes the window; the pane is hidden.
+    editor.command(Action::ToggleAssets);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(editor.popped.panes.is_empty());
+    assert!(windows.borrow().shown.is_empty());
+    assert!(!tile_visible(&editor, Pane::Assets));
+    // Showing it again docks it where it was.
+    editor.command(Action::ToggleAssets);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(tile_visible(&editor, Pane::Assets));
+}
+
+/// Accessible labels drawn by `draw` in a plain context, outside any dock.
+fn labels_outside_the_dock(editor: &mut ComponentWorkspace, pane: Pane) -> Vec<String> {
+    let ctx = egui::Context::default();
+    crate::editor_theme::configure(&ctx);
+    ctx.enable_accesskit();
+    let mut labels = Vec::new();
+    for frame in 0..2 {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(480.0, 640.0),
+                )),
+                time: Some(f64::from(frame) / 60.0),
+                ..Default::default()
+            },
+            |ui| {
+                let env = PaneEnv {
+                    blocked: false,
+                    transform_active: false,
+                    popup_was_open: false,
+                    build_open: false,
+                    asset_dialog: false,
+                    escape_pressed: false,
+                };
+                let palette = editor_theme::colors(ui);
+                editor.draw_pane(
+                    ui,
+                    pane,
+                    PaneDraw {
+                        palette,
+                        env,
+                        draw_viewport: false,
+                        #[cfg(any(target_os = "linux", windows))]
+                        agent_listening: false,
+                        viewport_ai: None,
+                    },
+                );
+            },
+        );
+        output.textures_delta.clear();
+        labels = output
+            .platform_output
+            .accesskit_update
+            .map(|update| {
+                update
+                    .nodes
+                    .iter()
+                    .filter_map(|(_, node)| node.label().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+    labels
+}
+
+#[test]
+fn the_shared_pane_body_draws_a_pane_outside_the_dock() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    settle(&mut rig, &mut editor);
+    let first = editor.session.scene().objects[0].clone();
+    editor.select(Some(first.id.clone()));
+    let inspector = labels_outside_the_dock(&mut editor, Pane::Inspector);
+    assert!(
+        inspector
+            .iter()
+            .any(|label| label == Text::InspectorLock.plain()),
+        "the Inspector body: {inspector:?}"
+    );
+    let console = labels_outside_the_dock(&mut editor, Pane::Console);
+    assert!(
+        console.iter().any(|label| label == Text::Clear.plain()),
+        "the Console body: {console:?}"
+    );
+}
+
+#[test]
+fn pane_active_and_pane_drawn_count_a_popped_out_pane() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    settle(&mut rig, &mut editor);
+    // Assets shares its dock with Console; Console is in front only after
+    // it is chosen, so Assets is drawn and Console is not.
+    assert!(!editor.pane_drawn(Pane::Console));
+    assert!(!editor.pane_active(Pane::Console));
+    editor.popped.panes.push(PoppedPane::new(
+        Pane::Console,
+        egui::vec2(400.0, 300.0),
+        None,
+    ));
+    assert!(editor.pane_drawn(Pane::Console), "drawn in its own window");
+    assert!(editor.pane_active(Pane::Console));
+    assert!(editor.pane_visible(Pane::Console), "checked in Window");
+    assert!(
+        !editor.active_console(),
+        "the main window's Ctrl+F is not the popped-out Console's"
+    );
+}
+
+fn key(key: egui::Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {
+    [true, false]
+        .into_iter()
+        .map(|pressed| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        })
+        .collect()
+}
+
+fn ctrl() -> egui::Modifiers {
+    egui::Modifiers::CTRL | egui::Modifiers::COMMAND
+}
+
+/// The Inspector in its own window, which has keyboard focus; the main
+/// window does not. The first object is selected.
+fn popped_inspector() -> (
+    Rig,
+    ComponentWorkspace,
+    Rc<RefCell<Windows>>,
+    ComponentScene,
+) {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    let windows = install(&rig.ctx);
+    settle_windows(&mut rig, &mut editor, &windows);
+    let first = editor.session.scene().objects[0].id.clone();
+    editor.select(Some(first));
+    editor.pop_out(Pane::Inspector);
+    windows
+        .borrow_mut()
+        .focused
+        .insert(viewport_id(Pane::Inspector));
+    unfocused(&mut rig, &mut editor, &windows, 3);
+    let before = editor.session.scene().clone();
+    (rig, editor, windows, before)
+}
+
+/// Main-window passes while the popped-out window has keyboard focus.
+fn unfocused(
+    rig: &mut Rig,
+    editor: &mut ComponentWorkspace,
+    windows: &Rc<RefCell<Windows>>,
+    passes: usize,
+) {
+    for _ in 0..passes {
+        pass(rig, editor, windows, false, vec![]);
+    }
+}
+
+/// Focus `field` in the Inspector's window, then send it `events`.
+fn type_in_window(
+    rig: &mut Rig,
+    editor: &mut ComponentWorkspace,
+    windows: &Rc<RefCell<Windows>>,
+    field: Text,
+    events: Vec<egui::Event>,
+) {
+    let id = component_field::test_field(&rig.ctx, field)
+        .unwrap_or_else(|| panic!("{} in the window", field.plain()));
+    let window = viewport_id(Pane::Inspector);
+    windows.borrow_mut().focus.insert(window, id);
+    unfocused(rig, editor, windows, 1);
+    windows.borrow_mut().events.insert(window, events);
+    unfocused(rig, editor, windows, 2);
+}
+
+#[test]
+fn ctrl_z_sent_to_the_popped_out_window_undoes_an_inspector_edit() {
+    let (mut rig, mut editor, windows, before) = popped_inspector();
+    let window = viewport_id(Pane::Inspector);
+    type_in_window(
+        &mut rig,
+        &mut editor,
+        &windows,
+        Text::ComponentEnabled,
+        key(egui::Key::Enter, egui::Modifiers::NONE),
+    );
+    let after = editor.session.scene().clone();
+    assert_ne!(after, before, "Enter on the checkbox edits the scene");
+    assert!(after.objects[0]
+        .components
+        .iter()
+        .any(|component| !component.enabled));
+
+    // Ctrl+Z goes to the popped-out window only.
+    windows
+        .borrow_mut()
+        .events
+        .insert(window, key(egui::Key::Z, ctrl()));
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert_eq!(editor.session.scene(), &before, "undone");
+    assert!(editor.popped.input.focused);
+
+    // Ctrl+Shift+Z redoes it there too.
+    windows
+        .borrow_mut()
+        .events
+        .insert(window, key(egui::Key::Z, ctrl() | egui::Modifiers::SHIFT));
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert_eq!(editor.session.scene(), &after, "redone");
+}
+
+#[test]
+fn an_unfinished_field_in_the_window_holds_its_close_and_the_main_close_and_is_recovered() {
+    let (mut rig, mut editor, windows, before) = popped_inspector();
+    let window = viewport_id(Pane::Inspector);
+    let mut typing = key(egui::Key::A, egui::Modifiers::COMMAND);
+    typing.push(egui::Event::Text("Renamed".into()));
+    type_in_window(&mut rig, &mut editor, &windows, Text::ComponentName, typing);
+    assert_eq!(editor.session.scene(), &before, "still in the field");
+    assert!(editor.popped.input.field_pending);
+    // Recovery, polled from the main window, sees the text.
+    let (_, _, _, drafts) = editor.recovery_status(&rig.ctx);
+    assert_ne!(drafts, 0, "the typed name is kept for recovery");
+    assert_eq!(
+        editor.unfinished_field(&rig.ctx).map(|field| field.text),
+        Some("Renamed".to_owned())
+    );
+
+    // Closing the window keeps it open.
+    windows.borrow_mut().close.insert(window);
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert!(editor.popped.contains(Pane::Inspector));
+    assert_eq!(windows.borrow().shown.len(), 1, "still open");
+    assert_eq!(
+        editor.error.as_deref(),
+        Some(Text::FinishPendingEditBeforeClose.plain())
+    );
+    // So does closing the main window.
+    editor.error = None;
+    assert!(editor.queue_native_close());
+    pass(&mut rig, &mut editor, &windows, true, vec![]);
+    assert_eq!(
+        editor.error.as_deref(),
+        Some(Text::FinishPendingEditBeforeClose.plain())
+    );
+    assert!(!editor.close_approved && !editor.close_pending);
+
+    // Enter applies the name; then the window closes and the pane docks.
+    windows
+        .borrow_mut()
+        .events
+        .insert(window, key(egui::Key::Enter, egui::Modifiers::NONE));
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert_eq!(editor.session.scene().objects[0].name, "Renamed");
+    assert!(!editor.popped.input.field_pending);
+    windows.borrow_mut().close.insert(window);
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert!(!editor.popped.contains(Pane::Inspector));
+    assert!(windows.borrow().shown.is_empty());
+    assert!(tile_visible(&editor, Pane::Inspector));
+}
+
+#[test]
+fn a_dialog_in_the_main_window_disables_the_popped_out_pane() {
+    let (mut rig, mut editor, windows, before) = popped_inspector();
+    let window = viewport_id(Pane::Inspector);
+    let lock = |windows: &Rc<RefCell<Windows>>| {
+        windows.borrow().nodes[&window]
+            .iter()
+            .find(|(label, _, _)| label == Text::InspectorLock.plain())
+            .cloned()
+            .expect("Lock Inspector")
+    };
+    assert!(!lock(&windows).2, "enabled");
+    editor.begin_save_layout();
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert!(lock(&windows).2, "disabled while Save Layout is open");
+    // Its shortcuts wait too.
+    let id = component_field::test_field(&rig.ctx, Text::ComponentEnabled).unwrap();
+    windows.borrow_mut().focus.insert(window, id);
+    windows
+        .borrow_mut()
+        .events
+        .insert(window, key(egui::Key::Enter, egui::Modifiers::NONE));
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert_eq!(editor.session.scene(), &before);
+
+    editor.dock_layouts.dialog = None;
+    unfocused(&mut rig, &mut editor, &windows, 2);
+    assert!(!lock(&windows).2, "enabled again");
+}
+
+#[test]
+fn leaving_the_window_applies_its_edit_and_open_project_closes_it_until_cancelled() {
+    let (mut rig, mut editor, windows, _) = popped_inspector();
+    let window = viewport_id(Pane::Inspector);
+    let mut typing = key(egui::Key::A, egui::Modifiers::COMMAND);
+    typing.push(egui::Event::Text("Renamed".into()));
+    type_in_window(&mut rig, &mut editor, &windows, Text::ComponentName, typing);
+    assert!(editor.popped.input.field_pending);
+    // The creator clicks into the main window: the popped-out window
+    // loses focus and its field applies, as a field in the dock does.
+    {
+        let mut windows = windows.borrow_mut();
+        windows.focused.remove(&window);
+        windows
+            .events
+            .insert(window, vec![egui::Event::WindowFocused(false)]);
+    }
+    for _ in 0..2 {
+        pass(&mut rig, &mut editor, &windows, true, vec![]);
+    }
+    assert_eq!(editor.session.scene().objects[0].name, "Renamed");
+    assert!(!editor.popped.input.field_pending && !editor.popped.input.focused);
+
+    // Open Project's chooser replaces the workspace view: no windows.
+    editor.command(Action::OpenProject);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(windows.borrow().shown.is_empty());
+    assert!(editor.popped.contains(Pane::Inspector), "remembered");
+    // Back from the chooser, the window opens again with the edit kept.
+    editor.project_switch = None;
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert_eq!(windows.borrow().shown.len(), 1);
+    assert_eq!(editor.session.scene().objects[0].name, "Renamed");
+}
+
+fn read_layout(rig: &Rig) -> serde_json::Value {
+    let layout = layout_path(Some(&rig.state())).unwrap();
+    serde_json::from_slice(&std::fs::read(layout).expect("layout.json written")).unwrap()
+}
+
+#[test]
+fn popped_out_panes_and_their_windows_round_trip_through_layout_json() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    let windows = install(&rig.ctx);
+    settle_windows(&mut rig, &mut editor, &windows);
+    // The Inspector's window reports where it is; the Console's does not,
+    // as on Wayland.
+    windows
+        .borrow_mut()
+        .places
+        .insert(viewport_id(Pane::Inspector), egui::pos2(100.0, 50.0));
+    editor.pop_out(Pane::Inspector);
+    editor.pop_out(Pane::Console);
+    // Saved once the windows have kept their size and place a moment.
+    for _ in 0..45 {
+        pass(&mut rig, &mut editor, &windows, true, vec![]);
+    }
+    let value = read_layout(&rig);
+    assert_eq!(
+        value["popped"],
+        serde_json::json!([
+            {"pane": "Inspector", "size": [420.0, 600.0], "position": [100.0, 50.0]},
+            {"pane": "Console", "size": [420.0, 600.0]},
+        ])
+    );
+    // The trees keep them docked, for an editor that ignores `popped`.
+    let tree = repair_tree(&value["layouts"]["default"]).unwrap();
+    for pane in [Pane::Inspector, Pane::Console] {
+        assert!(tree.is_visible(tile_of(&tree, pane).unwrap()), "{pane:?}");
+    }
+    drop(editor);
+
+    let mut reopened = rig.editor();
+    settle_windows(&mut rig, &mut reopened, &windows);
+    let shown: Vec<_> = windows.borrow().shown.iter().map(|(id, _)| *id).collect();
+    assert_eq!(
+        shown,
+        [viewport_id(Pane::Inspector), viewport_id(Pane::Console)]
+    );
+    let windows = windows.borrow();
+    let inspector = &windows.builders[&viewport_id(Pane::Inspector)];
+    assert_eq!(inspector.inner_size, Some(WINDOW));
+    assert_eq!(inspector.position, Some(egui::pos2(100.0, 50.0)));
+    let console = &windows.builders[&viewport_id(Pane::Console)];
+    assert_eq!((console.inner_size, console.position), (Some(WINDOW), None));
+    assert!(!tile_visible(&reopened, Pane::Inspector));
+    assert!(!tile_visible(&reopened, Pane::Console));
+    assert_eq!(reopened.console.count(crate::console::Level::Warning), 0);
+}
+
+#[test]
+fn damaged_popped_entries_give_one_warning_and_their_panes_dock() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    let windows = install(&rig.ctx);
+    settle_windows(&mut rig, &mut editor, &windows);
+    editor.pop_out(Pane::Inspector);
+    settle_windows(&mut rig, &mut editor, &windows);
+    drop(editor);
+    let mut value = read_layout(&rig);
+    value["popped"] = serde_json::json!([
+        {"pane": "Inspector", "size": [400.0, 300.0]},
+        {"pane": "Scene", "size": [400.0, 300.0]},
+        {"pane": "Console", "size": "large"},
+        {"pane": "Hierarchy", "size": [400.0, 300.0], "position": [1.0]},
+        {"pane": "Inspector", "size": [400.0, 300.0]},
+        "Assets",
+    ]);
+    std::fs::write(layout_path(Some(&rig.state())).unwrap(), value.to_string()).unwrap();
+
+    let mut reopened = rig.editor();
+    settle_windows(&mut rig, &mut reopened, &windows);
+    assert_eq!(reopened.console.count(crate::console::Level::Warning), 1);
+    let warning = reopened
+        .console
+        .entries()
+        .find(|entry| entry.level == crate::console::Level::Warning)
+        .unwrap()
+        .text
+        .clone();
+    assert!(
+        warning.contains("Couldn't reopen 5 popped-out panel(s); they were docked."),
+        "{warning}"
+    );
+    assert_eq!(
+        reopened
+            .popped
+            .panes
+            .iter()
+            .map(|popped| popped.pane)
+            .collect::<Vec<_>>(),
+        [Pane::Inspector]
+    );
+    assert_eq!(windows.borrow().shown.len(), 1);
+    for pane in [Pane::Scene, Pane::Console, Pane::Hierarchy, Pane::Assets] {
+        assert!(tile_visible(&reopened, pane), "{pane:?} docked");
+    }
+    assert!(reopened.pane_drawn(Pane::Hierarchy));
+}
+
+#[test]
+fn reset_maximize_layouts_and_saved_layouts_with_a_popped_out_pane() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    let windows = install(&rig.ctx);
+    settle_windows(&mut rig, &mut editor, &windows);
+    let window = viewport_id(Pane::Inspector);
+    editor.pop_out(Pane::Inspector);
+    settle_windows(&mut rig, &mut editor, &windows);
+
+    // Maximize works on the main window's dock. The popped-out pane has
+    // no tile there to fill, and keeps its window while another pane fills
+    // the dock.
+    editor.maximize_pane(Pane::Inspector);
+    assert_eq!(editor.dock_layouts.maximized_pane(), None);
+    editor.maximize_pane(Pane::Hierarchy);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert_eq!(editor.dock_layouts.maximized_pane(), Some(Pane::Hierarchy));
+    assert!(editor.pane_drawn(Pane::Inspector) && !editor.pane_drawn(Pane::Scene));
+    assert_eq!(windows.borrow().shown.len(), 1);
+    // Shift+Space in the popped-out window neither restores nor maximizes.
+    windows
+        .borrow_mut()
+        .events
+        .insert(window, key(egui::Key::Space, egui::Modifiers::SHIFT));
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert_eq!(editor.dock_layouts.maximized_pane(), Some(Pane::Hierarchy));
+    editor.restore_pane();
+    settle_windows(&mut rig, &mut editor, &windows);
+
+    // Save Layout As saves the pane where it docks.
+    editor.save_named_layout("Popped").unwrap();
+    let saved = &editor.dock_layouts.saved[0].tree;
+    assert!(saved.is_visible(tile_of(saved, Pane::Inspector).unwrap()));
+
+    // Switching layouts keeps the window open; the other layout keeps the
+    // pane docked.
+    editor.command(Action::LayoutSideBySide);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(editor.popped.contains(Pane::Inspector));
+    assert!(!tile_visible(&editor, Pane::Inspector));
+    let other = editor.other_dock.as_ref().unwrap();
+    assert!(other.is_visible(tile_of(other, Pane::Inspector).unwrap()));
+    assert_eq!(windows.borrow().shown.len(), 1);
+    editor.command(Action::LayoutDefault);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(editor.popped.contains(Pane::Inspector));
+    assert!(!tile_visible(&editor, Pane::Inspector));
+
+    // Applying a saved layout keeps it too.
+    editor.apply_saved_layout(0);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(editor.popped.contains(Pane::Inspector));
+    assert!(!tile_visible(&editor, Pane::Inspector));
+    assert_eq!(windows.borrow().shown.len(), 1);
+
+    // Reset Layout closes the window and docks the pane.
+    editor.command(Action::ResetLayout);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(editor.popped.panes.is_empty());
+    assert!(windows.borrow().shown.is_empty());
+    assert!(tile_visible(&editor, Pane::Inspector));
+    assert!(read_layout(&rig).get("popped").is_none());
+}
+
+#[test]
+fn switching_layouts_leaves_a_pane_hidden_in_the_other_layout_hidden() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    let windows = install(&rig.ctx);
+    settle_windows(&mut rig, &mut editor, &windows);
+    // Timeline is shown in Default and hidden in Side by Side.
+    editor.show_pane(Pane::Timeline, false);
+    editor.pop_out(Pane::Timeline);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert_eq!(windows.borrow().shown.len(), 1);
+    for action in [Action::LayoutSideBySide, Action::LayoutDefault] {
+        editor.command(action);
+        settle_windows(&mut rig, &mut editor, &windows);
+        assert!(editor.popped.contains(Pane::Timeline), "{action:?}");
+        assert!(!tile_visible(&editor, Pane::Timeline), "{action:?}");
+        if action == Action::LayoutSideBySide {
+            // Saved as this layout has it: hidden, not docked.
+            let file = read_layout(&rig);
+            let saved = repair_tree(&file["layouts"]["side_by_side"]).unwrap();
+            assert!(!saved.is_visible(tile_of(&saved, Pane::Timeline).unwrap()));
+            editor.save_named_layout("Side").unwrap();
+            let named = &editor.dock_layouts.saved[0].tree;
+            assert!(!named.is_visible(tile_of(named, Pane::Timeline).unwrap()));
+        }
+    }
+    let other = editor.other_dock.as_ref().unwrap();
+    assert!(
+        !other.is_visible(tile_of(other, Pane::Timeline).unwrap()),
+        "still hidden in Side by Side"
+    );
+    // Closing the window docks it in Default, where it came from.
+    windows
+        .borrow_mut()
+        .close
+        .insert(viewport_id(Pane::Timeline));
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(tile_visible(&editor, Pane::Timeline));
+}

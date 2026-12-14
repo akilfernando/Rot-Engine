@@ -45,7 +45,7 @@ Wire animated colors and textures in Material Graph with node previews and share
 Preview assets. Profile frames and Lua.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces and vertices, pick component icons and orbit in Orthographic. Play from the Scene view.
 Mesh Renderers have LODs, generated for models, and occlusion by cube walls.
-Dock Scene, Game and Camera Preview; maximize any pane and save layouts. Split, mute or fix the size of Game, show camera feeds on materials, follow targets around walls.
+Dock Scene, Game and Camera Preview; maximize or pop out panes and save layouts. Split, mute or fix the size of Game, show camera feeds on materials, follow targets around walls.
 Project actions take Hold, Tap, Double Tap, Invert, Scale and a Dead Zone; scripts read four gamepads. Set export name, version, icon, window and anti-aliasing.
 [Canopy Crossing](../examples/rot-platformer/README.md) has three courses, 30 coins and rebindable controls.
 
