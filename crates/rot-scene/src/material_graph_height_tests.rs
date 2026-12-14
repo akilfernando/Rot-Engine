@@ -303,6 +303,61 @@ fn normal_from_height_is_refused_in_vertex_offset_and_inside_another() {
 }
 
 #[test]
+fn normal_from_height_in_a_function_steps_the_nodes_feeding_its_input() {
+    let body: crate::MaterialFunction = serde_json::from_value(json!({
+        "inputs": [{"name": "Height", "type": "float"}],
+        "nodes": [
+            {"id":"h","position":[0,0],"kind":{"type":"function_input","name":"Height","value_type":"float"}},
+            {"id":"bump","position":[200,0],"kind":{"type":"normal_from_height","height":"h","default_strength":2.0}}
+        ],
+        "output": {"type":"color","source":"bump"}
+    }))
+    .unwrap();
+    let file = crate::LoadedMaterialFunction::read(body.to_json().as_bytes()).unwrap();
+    let mut graph = bumps(json!({"type":"multiply","a":"u","b":"half"}), bump());
+    let index = graph.nodes.len() - 2;
+    graph.nodes[index] = MaterialNode {
+        id: "bump".into(),
+        position: [400.0, 0.0],
+        kind: MaterialNodeKind::Function {
+            function: "matfn-bump".into(),
+            inputs: [("Height".to_owned(), "h".to_owned())].into(),
+            digest: file.digest,
+            body: file.body,
+        },
+    };
+    let source = graph.emit_wgsl().unwrap();
+    assert!(source.contains("_u_uv: vec2<f32> = uv + "), "{source}");
+    let at = MaterialPoint {
+        uv: [0.3, 0.6],
+        world: [0.0; 3],
+        time: 0.0,
+        facing: 1.0,
+    };
+    // Node Preview of the Function node reads the expanded graph.
+    let parameters = BTreeMap::new();
+    let sample = |_: MaterialTextureSlot, _: [f32; 2]| [1.0; 4];
+    let inputs = MaterialInputs {
+        base: [0.5; 3],
+        parameters: &parameters,
+        sample: &sample,
+    };
+    let expanded = graph.expanded().unwrap();
+    let evaluator = expanded.node_evaluator(index).unwrap();
+    let MaterialValue::Color(actual) = evaluator.evaluate(&at, &inputs, &mut Vec::new()) else {
+        panic!("the function gives a Color");
+    };
+    let expected = stored([-1.0, 0.0, 1.0]);
+    assert!(
+        actual
+            .iter()
+            .zip(expected)
+            .all(|(a, e)| (a - e).abs() <= 1e-4),
+        "{actual:?} {expected:?}"
+    );
+}
+
+#[test]
 fn normal_from_height_round_trips() {
     let kind =
         json!({"type":"normal_from_height","height":"h","strength":"s","default_strength":1.5});

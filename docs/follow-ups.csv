@@ -687,3 +687,11 @@ Post-processing,flaw,"A frame that samples a render texture never holds under TA
 Post-processing,not verified,TAA in split-screen views (each keeps its own history) has no GPU probe; only the single Game view is probed,P5B-201,small,open
 Post-processing,not verified,"TAA judged by eye in a running game: ghosting on fast turns, sub-pixel detail fading while panning, and the softness of moving edges",P5B-201,user,open
 Post-processing,flaw,"TAA copies its result back into the scene colour, 0.73 ms of its 3.1 ms at 1920x1080 on Intel Iris Xe; later passes could read the history instead",P5B-201,small,open
+Shaders,flaw,"Node Preview steps a World-driven Height as on its square (+U is World +X, +V is World -Y); on a mesh with other tangents the shader steps along them, so the two can differ",P5B-204,small,open
+Shaders,flaw,"Normal From Height emits the position-dependent part of its Height chain twice more, so such a graph reaches the 8 KiB WGSL limit sooner; that refusal does not name the node",P5B-204,small,open
+Shaders,flaw,"Normal From Height steps a UV-driven Height per unit of UV and a World-driven one per metre, so one Strength tilts differently on a mesh whose UV does not span 1 m",P5B-204,small,open
+Shaders,flaw,"surface_point, normalize, gradient_noise, cell_noise and tangent_to_world are now reserved Float parameter names; a saved graph that used one is refused until renamed",P5B-204,small,open
+Shaders,not verified,Dark spots where Normal From Height tilts steeply (Strength 0.15 on Scale 7 noise in Belt Crossing) were not traced in the lighting or shadow code,P5B-204,small,open
+Shaders,not verified,"No human walkthrough of the Normals group, the puddle or the cobbles; only injected ui_drive input on the Intel adapter and in-process tests",P5B-204,user,open
+Shaders,not verified,"GPU checks for the noise, Normal From Height and the Normal output ran on the Intel adapter only; the NVIDIA driver here reports a library version mismatch",P5B-204,small,open
+Shaders,not verified,The puddle's drifting ripples were not watched moving; the screenshots are stills with Animate Materials off,P5B-204,small,open
