@@ -644,6 +644,8 @@ pub struct HierarchyDraw {
     lod_rows: MeshLodRows,
     foliage_rows: FoliageRows,
     shadow_rows: crate::ShadowCastRows,
+    /// Static Mesh Renderer rows and their baked light; empty without one.
+    static_rows: crate::StaticRows,
 }
 
 /// Immutable LODs aligned with projected renderer rows. No vector is allocated
@@ -704,6 +706,7 @@ impl HierarchyDraw {
             lod_rows: MeshLodRows::default(),
             foliage_rows: FoliageRows::default(),
             shadow_rows: Default::default(),
+            static_rows: Default::default(),
         }
     }
 
@@ -765,6 +768,10 @@ impl HierarchyDraw {
         &self.shadow_rows
     }
 
+    pub fn static_rows(&self) -> &crate::StaticRows {
+        &self.static_rows
+    }
+
     /// Construct prepared draw rows, lighting and resolved player view directly for a component frame.
     pub fn from_component_frame(
         matrices: Vec<Mat4>,
@@ -785,6 +792,7 @@ impl HierarchyDraw {
             lod_rows: MeshLodRows::default(),
             foliage_rows: FoliageRows::default(),
             shadow_rows: Default::default(),
+            static_rows: Default::default(),
         }
     }
 
@@ -812,12 +820,19 @@ impl HierarchyDraw {
             lod_rows,
             foliage_rows,
             shadow_rows: Default::default(),
+            static_rows: Default::default(),
         }
     }
 
     /// Rows that do not cast, or cast without being drawn.
     pub fn with_shadow_rows(mut self, rows: crate::ShadowCastRows) -> Self {
         self.shadow_rows = rows;
+        self
+    }
+
+    /// Static renderer rows, with where the scene's bake holds their light.
+    pub fn with_static_rows(mut self, rows: crate::StaticRows) -> Self {
+        self.static_rows = rows;
         self
     }
 
@@ -963,6 +978,8 @@ pub struct ComponentDrawPlan {
     foliage_rows: FoliageRows,
     /// Renderer rows that do not cast or are not drawn; empty at defaults.
     shadow_rows: crate::ShadowCastRows,
+    /// Static renderer rows; empty in a scene without one.
+    static_rows: crate::StaticRows,
     skin_bindings: Vec<SkinBinding>,
     light_owners: Vec<LightOwner>,
     probe_owners: Vec<(usize, usize, bool)>,
@@ -1121,6 +1138,7 @@ impl ComponentDrawPlan {
         let mut draw_skins = Vec::new();
         let mut lod_rows = Vec::new();
         let mut shadow_rows = Vec::new();
+        let mut static_rows = crate::StaticRowsBuilder::new(scene.baked_lighting.as_ref());
         let mut skin_bindings = Vec::new();
         let mut light_owners = Vec::new();
         let mut probe_owners = Vec::new();
@@ -1243,9 +1261,12 @@ impl ComponentDrawPlan {
                         material,
                         lod_levels,
                         cast_shadows,
-                        // Static does not change how a renderer draws.
-                        is_static: _,
+                        is_static,
                     } => {
+                        // A static renderer draws with the scene's baked light.
+                        if *is_static {
+                            static_rows.set(base.objects.len(), &component.id);
+                        }
                         let mut draw = Object::cube(object.id.clone(), Some(object.name.clone()));
                         draw.transform = object.transform.clone();
                         draw.color = *tint;
@@ -1492,6 +1513,7 @@ impl ComponentDrawPlan {
             lod_rows: MeshLodRows::new(lod_rows),
             foliage_rows: FoliageRows::new(foliage_rows),
             shadow_rows: crate::ShadowCastRows::new(shadow_rows),
+            static_rows: static_rows.finish(),
             skin_bindings,
             light_owners,
             probe_owners,
@@ -1741,118 +1763,123 @@ impl ComponentDrawPlan {
         } else {
             Vec::new()
         };
-        let (draw_scene, matrices, lod_rows, foliage_rows, shadow_rows) = if needs_mesh_scene {
-            let mut custom_scene = (*self.base_scene).clone();
-            let mut kept_objects = Vec::with_capacity(self.draw_owners.len());
-            let mut matrices = Vec::with_capacity(self.draw_owners.len());
-            let mut lod_rows = Vec::new();
-            let mut shadow_rows = Vec::new();
-            let mut foliage_rows = Vec::new();
-            let base_foliage = self.foliage_rows.as_slice();
-            let first_foliage = self.draw_owners.len() - base_foliage.len();
-            for (slot, (&owner, comp_id)) in self
-                .draw_owners
-                .iter()
-                .zip(self.draw_component_ids.iter())
-                .enumerate()
-            {
-                let mesh_ov = overrides.meshes.get(comp_id);
-                let mesh_enabled =
-                    effective[owner] && mesh_ov.and_then(|ov| ov.enabled).unwrap_or(true);
-                if !mesh_enabled {
-                    continue;
-                }
-                let mut obj = custom_scene.objects[slot].clone();
-                if let Some(tint) = mesh_ov.and_then(|ov| ov.tint) {
-                    if !tint
-                        .iter()
-                        .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
-                    {
-                        return Err(SceneError::Invalid(format!(
-                            "invalid runtime tint on component {comp_id}"
-                        )));
+        let (draw_scene, matrices, lod_rows, foliage_rows, shadow_rows, static_rows) =
+            if needs_mesh_scene {
+                let mut custom_scene = (*self.base_scene).clone();
+                let mut kept_objects = Vec::with_capacity(self.draw_owners.len());
+                let mut matrices = Vec::with_capacity(self.draw_owners.len());
+                let mut lod_rows = Vec::new();
+                let mut shadow_rows = Vec::new();
+                let mut foliage_rows = Vec::new();
+                let mut kept_slots = Vec::with_capacity(self.draw_owners.len());
+                let base_foliage = self.foliage_rows.as_slice();
+                let first_foliage = self.draw_owners.len() - base_foliage.len();
+                for (slot, (&owner, comp_id)) in self
+                    .draw_owners
+                    .iter()
+                    .zip(self.draw_component_ids.iter())
+                    .enumerate()
+                {
+                    let mesh_ov = overrides.meshes.get(comp_id);
+                    let mesh_enabled =
+                        effective[owner] && mesh_ov.and_then(|ov| ov.enabled).unwrap_or(true);
+                    if !mesh_enabled {
+                        continue;
                     }
-                    obj.color = tint;
-                }
-                if let Some(material) = mesh_ov.and_then(|ov| ov.material.as_ref()) {
-                    obj.material = Some(material.clone());
-                }
-                if let Some(values) = mesh_ov.and_then(|ov| ov.material_values.as_deref()) {
-                    let shared = obj
-                        .material
-                        .as_ref()
-                        .and_then(|id| custom_scene.materials.get(id));
-                    if let Some(shared) = shared {
-                        let mut copy = shared.clone();
-                        values.apply(&mut copy);
-                        let id = MeshRuntimeOverride::values_material_id(comp_id);
-                        custom_scene.materials.insert(id.clone(), copy);
-                        obj.material = Some(id);
+                    let mut obj = custom_scene.objects[slot].clone();
+                    if let Some(tint) = mesh_ov.and_then(|ov| ov.tint) {
+                        if !tint
+                            .iter()
+                            .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+                        {
+                            return Err(SceneError::Invalid(format!(
+                                "invalid runtime tint on component {comp_id}"
+                            )));
+                        }
+                        obj.color = tint;
+                    }
+                    if let Some(material) = mesh_ov.and_then(|ov| ov.material.as_ref()) {
+                        obj.material = Some(material.clone());
+                    }
+                    if let Some(values) = mesh_ov.and_then(|ov| ov.material_values.as_deref()) {
+                        let shared = obj
+                            .material
+                            .as_ref()
+                            .and_then(|id| custom_scene.materials.get(id));
+                        if let Some(shared) = shared {
+                            let mut copy = shared.clone();
+                            values.apply(&mut copy);
+                            let id = MeshRuntimeOverride::values_material_id(comp_id);
+                            custom_scene.materials.insert(id.clone(), copy);
+                            obj.material = Some(id);
+                        }
+                    }
+                    if let Some(levels) = self.lod_rows.row(slot) {
+                        MeshLodRows::set_row(&mut lod_rows, kept_objects.len(), Arc::clone(levels));
+                    }
+                    crate::ShadowCastRows::set_row(
+                        &mut shadow_rows,
+                        kept_objects.len(),
+                        mesh_ov
+                            .and_then(|ov| ov.cast_shadows)
+                            .unwrap_or_else(|| self.shadow_rows.row(slot)),
+                    );
+                    if slot >= first_foliage {
+                        foliage_rows.push(base_foliage[slot - first_foliage].clone());
+                    }
+                    kept_slots.push(slot);
+                    kept_objects.push(obj);
+                    matrices.push(component_draw_matrix(
+                        self.draw_world(slot, world[owner]),
+                        &scene.objects[owner].id,
+                    )?);
+                    if has_skins {
+                        push_draw_skin(
+                            self.draw_skins[slot],
+                            &self.skin_bindings,
+                            world,
+                            &scene.objects[owner].id,
+                            &mut skin_matrices,
+                            &mut skin_ranges,
+                        )?;
                     }
                 }
-                if let Some(levels) = self.lod_rows.row(slot) {
-                    MeshLodRows::set_row(&mut lod_rows, kept_objects.len(), Arc::clone(levels));
-                }
-                crate::ShadowCastRows::set_row(
-                    &mut shadow_rows,
-                    kept_objects.len(),
-                    mesh_ov
-                        .and_then(|ov| ov.cast_shadows)
-                        .unwrap_or_else(|| self.shadow_rows.row(slot)),
-                );
-                if slot >= first_foliage {
-                    foliage_rows.push(base_foliage[slot - first_foliage].clone());
-                }
-                kept_objects.push(obj);
-                matrices.push(component_draw_matrix(
-                    self.draw_world(slot, world[owner]),
-                    &scene.objects[owner].id,
-                )?);
-                if has_skins {
-                    push_draw_skin(
-                        self.draw_skins[slot],
-                        &self.skin_bindings,
-                        world,
+                custom_scene.objects = kept_objects;
+                (
+                    Arc::new(custom_scene),
+                    matrices,
+                    MeshLodRows::new(lod_rows),
+                    FoliageRows::new(foliage_rows),
+                    crate::ShadowCastRows::new(shadow_rows),
+                    self.static_rows.kept(&kept_slots),
+                )
+            } else {
+                let mut matrices = Vec::with_capacity(self.draw_owners.len());
+                for (slot, &owner) in self.draw_owners.iter().enumerate() {
+                    matrices.push(component_draw_matrix(
+                        self.draw_world(slot, world[owner]),
                         &scene.objects[owner].id,
-                        &mut skin_matrices,
-                        &mut skin_ranges,
-                    )?;
+                    )?);
+                    if has_skins {
+                        push_draw_skin(
+                            self.draw_skins[slot],
+                            &self.skin_bindings,
+                            world,
+                            &scene.objects[owner].id,
+                            &mut skin_matrices,
+                            &mut skin_ranges,
+                        )?;
+                    }
                 }
-            }
-            custom_scene.objects = kept_objects;
-            (
-                Arc::new(custom_scene),
-                matrices,
-                MeshLodRows::new(lod_rows),
-                FoliageRows::new(foliage_rows),
-                crate::ShadowCastRows::new(shadow_rows),
-            )
-        } else {
-            let mut matrices = Vec::with_capacity(self.draw_owners.len());
-            for (slot, &owner) in self.draw_owners.iter().enumerate() {
-                matrices.push(component_draw_matrix(
-                    self.draw_world(slot, world[owner]),
-                    &scene.objects[owner].id,
-                )?);
-                if has_skins {
-                    push_draw_skin(
-                        self.draw_skins[slot],
-                        &self.skin_bindings,
-                        world,
-                        &scene.objects[owner].id,
-                        &mut skin_matrices,
-                        &mut skin_ranges,
-                    )?;
-                }
-            }
-            (
-                Arc::clone(&self.base_scene),
-                matrices,
-                self.lod_rows.clone(),
-                self.foliage_rows.clone(),
-                self.shadow_rows.clone(),
-            )
-        };
+                (
+                    Arc::clone(&self.base_scene),
+                    matrices,
+                    self.lod_rows.clone(),
+                    self.foliage_rows.clone(),
+                    self.shadow_rows.clone(),
+                    self.static_rows.clone(),
+                )
+            };
 
         let mut lighting = self.base_scene.lighting.clone();
         if !self.light_owners.is_empty() {
@@ -1920,7 +1947,8 @@ impl ComponentDrawPlan {
                             lod_rows,
                             foliage_rows,
                         )
-                        .with_shadow_rows(shadow_rows),
+                        .with_shadow_rows(shadow_rows)
+                        .with_static_rows(static_rows),
                         scene,
                         world,
                         Some(effective),
@@ -2015,7 +2043,8 @@ impl ComponentDrawPlan {
                             self.lod_rows.clone(),
                             self.foliage_rows.clone(),
                         )
-                        .with_shadow_rows(self.shadow_rows.clone()),
+                        .with_shadow_rows(self.shadow_rows.clone())
+                        .with_static_rows(self.static_rows.clone()),
                         scene,
                         world,
                         None,

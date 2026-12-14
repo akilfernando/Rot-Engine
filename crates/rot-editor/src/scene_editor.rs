@@ -108,6 +108,8 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "scene_reflection_probe_bake",
     #[cfg(any(target_os = "linux", windows))]
     "scene_light_probe_bake",
+    #[cfg(any(target_os = "linux", windows))]
+    "scene_lighting_bake",
     "viewport_capture_start",
     "viewport_capture_inspect",
     "viewport_capture_pick",

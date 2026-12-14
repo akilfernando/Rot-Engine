@@ -6,7 +6,9 @@ and more. Sixteen different meshes in `Assets/Kit` share one palette
 texture and one material, **Kit Palette**, the way a modular kit is used.
 
 Every piece's **Mesh Renderer** has **Static** ticked. Static marks
-scenery that does not move; it does not change how a piece draws.
+scenery that does not move. **Tools → Bake Lighting** stores the sun's
+bounce at every vertex of the pieces. The square has no sky, so its even
+ambient light stays as it is.
 
 Turn on **Stats** in the Scene view to see the draw calls. Each mesh is
 one draw however many pieces use it, so the square draws in 16 scene

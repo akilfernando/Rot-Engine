@@ -128,6 +128,7 @@ impl ComponentWorkspace {
                     | Action::PlayChecks
                     | Action::RunAllPlayChecks
                     | Action::BakeLightProbes
+                    | Action::BakeLighting
                     | Action::MusicComposer
                     | Action::ProjectSettings
                     | Action::InputActions

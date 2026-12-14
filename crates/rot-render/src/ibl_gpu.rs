@@ -247,7 +247,34 @@ fn integrate_sky_sh(key: &IblKey) -> [[f32; 4]; 9] {
     integrate_sh(|dir| eval_sky_diffuse(dir, key))
 }
 
+/// The sky's radiance projected on the nine L2 basis functions, before
+/// the cosine convolution: the same projection `prepare` turns into the
+/// shader's diffuse sky. Evaluating it with `sh_basis_constants` and
+/// averaging over a cosine-weighted hemisphere gives that diffuse term.
+pub(crate) fn sky_radiance_sh(
+    sky: rot_scene::Sky,
+    lighting: &LightingPacket,
+    image: Option<&SkyPanorama>,
+) -> [Vec3; 9] {
+    let lookup = image.and_then(|image| PanoramaLookup::new(&image.0, image.1, sky.intensity));
+    match (&lookup, image) {
+        (Some(lookup), _) => project_sh(|dir| lookup.radiance(dir)),
+        (None, Some(image)) => {
+            let key = IblKey::with_image(sky, image);
+            project_sh(|dir| eval_sky_diffuse(dir, &key))
+        }
+        (None, None) => {
+            let key = IblKey::from_inputs(sky, lighting);
+            project_sh(|dir| eval_sky_diffuse(dir, &key))
+        }
+    }
+}
+
 fn integrate_sh(radiance: impl Fn(Vec3) -> Vec3) -> [[f32; 4]; 9] {
+    convolve_sh(project_sh(radiance))
+}
+
+fn project_sh(radiance: impl Fn(Vec3) -> Vec3) -> [Vec3; 9] {
     const N_THETA: usize = 16;
     const N_PHI: usize = 32;
     let d_theta = PI / N_THETA as f32;
@@ -268,7 +295,7 @@ fn integrate_sh(radiance: impl Fn(Vec3) -> Vec3) -> [[f32; 4]; 9] {
             }
         }
     }
-    convolve_sh(accum)
+    accum
 }
 
 /// Turn radiance projected on the SH basis (each sample weighted by its
@@ -450,6 +477,8 @@ pub(super) struct IblGpu {
     brdf_view: Option<wgpu::TextureView>,
     pub(super) local: super::local_reflections::View,
     pub(super) light: super::light_probes::View,
+    /// Static scenery's baked lighting.
+    pub(super) static_light: super::static_light::View,
     baked: Option<BakedResources>,
     sky_render: Option<SkyRenderResources>,
     last_key: Option<IblKey>,
@@ -604,6 +633,7 @@ impl IblGpu {
                 shared.dummy_local_packets.clone(),
             ),
             light: super::light_probes::View::new(shared.dummy_local_packets.clone()),
+            static_light: super::static_light::View::new(shared.dummy_local_packets.clone()),
             baked: None,
             sky_render: None,
             last_key: None,
@@ -1439,6 +1469,7 @@ mod tests {
                 sky_image: None,
                 reflection_probes: Default::default(),
                 light_probes: Default::default(),
+                baked_lighting: Default::default(),
                 fog,
                 post_process: None,
                 post_extras: Default::default(),
@@ -1896,6 +1927,7 @@ mod tests {
                 sky_image: image,
                 reflection_probes: Default::default(),
                 light_probes: Default::default(),
+                baked_lighting: Default::default(),
                 fog: None,
                 post_process: Some(PostProcess {
                     grading: ColorGradingSettings {

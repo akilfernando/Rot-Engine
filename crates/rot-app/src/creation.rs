@@ -476,6 +476,12 @@ impl DrawDependencies {
                 _ => None,
             })
             .chain(scene.sky_image.iter().map(|image| (&image.texture, "Sky")))
+            .chain(
+                scene
+                    .baked_lighting
+                    .iter()
+                    .map(|baked| (&baked.texture, "Baked lighting")),
+            )
         {
             if dependencies.meshes.contains(id)
                 || dependencies.lod_meshes.contains(id)

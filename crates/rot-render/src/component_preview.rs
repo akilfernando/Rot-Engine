@@ -44,6 +44,8 @@ pub struct ComponentPreview {
     foliage_rows: rot_scene::foliage::FoliageRows,
     /// Cast Shadows other than On, as in the Play draw plan.
     shadow_rows: rot_scene::ShadowCastRows,
+    /// Static Mesh Renderers and their baked lighting, as in the Play draw plan.
+    static_rows: rot_scene::StaticRows,
     skin: Option<Box<PreviewSkin>>,
     /// Sorted owner indices parallel to the enabled, bound probe descriptors.
     probe_owners: Vec<usize>,
@@ -415,6 +417,7 @@ impl ComponentPreview {
             matrices: Some(&self.matrices),
             lod_rows: (!self.lod_rows.is_empty()).then_some(&self.lod_rows),
             shadow_rows: (!self.shadow_rows.is_empty()).then_some(&self.shadow_rows),
+            static_rows: Some(&self.static_rows).filter(|rows| rows.has_baked()),
             foliage: self.foliage_rows.as_slice(),
             generated: &self.generated,
             skin_matrices: self.skin.as_deref().map_or(&[][..], |s| &s.skin_matrices),
@@ -867,6 +870,8 @@ pub fn project_editor_keeping_lights(
     let mut vertex_rows = Vec::new();
     let mut lod_rows = Vec::new();
     let mut shadow_rows = Vec::new();
+    let mut static_rows =
+        rot_scene::StaticRowsBuilder::new(component_scene.baked_lighting.as_ref());
     let mut draw_skins = Vec::new();
     let mut skin_bindings = Vec::new();
     let mut probe_owners = Vec::new();
@@ -947,8 +952,7 @@ pub fn project_editor_keeping_lights(
                     material,
                     lod_levels,
                     cast_shadows,
-                    // Static does not change how a renderer draws.
-                    is_static: _,
+                    is_static,
                 } => {
                     let mut draw = Object::cube(object.id.clone(), Some(object.name.clone()));
                     draw.transform = object.transform.clone();
@@ -957,6 +961,10 @@ pub fn project_editor_keeping_lights(
                         scene.objects.len(),
                         *cast_shadows,
                     );
+                    // Static scenery draws with the scene's baked lighting.
+                    if *is_static {
+                        static_rows.set(scene.objects.len(), &component.id);
+                    }
                     matrices.push(draw_matrix(world[index], &object.id)?);
                     locals.push(None);
                     vertex_rows.push(true);
@@ -1201,6 +1209,7 @@ pub fn project_editor_keeping_lights(
             lod_rows: rot_scene::MeshLodRows::new(lod_rows),
             foliage_rows: rot_scene::foliage::FoliageRows::new(foliage_rows),
             shadow_rows: rot_scene::ShadowCastRows::new(shadow_rows),
+            static_rows: static_rows.finish(),
             skin,
             probe_owners,
             light_probe_owners,
@@ -1609,6 +1618,7 @@ mod tests {
             skin_ranges: &[],
             lod_rows: None,
             shadow_rows: None,
+            static_rows: None,
             foliage: &[],
             generated: &rot_scene::tilemap::GeneratedMeshes::NONE,
             unpickable: None,

@@ -705,3 +705,10 @@ Shaders,not verified,Dark spots where Normal From Height tilts steeply (Strength
 Shaders,not verified,"No human walkthrough of the Normals group, the puddle or the cobbles; only injected ui_drive input on the Intel adapter and in-process tests",P5B-204,user,open
 Shaders,not verified,"GPU checks for the noise, Normal From Height and the Normal output ran on the Intel adapter only; the NVIDIA driver here reports a library version mismatch",P5B-204,small,open
 Shaders,not verified,The puddle's drifting ripples were not watched moving; the screenshots are stills with Animate Materials off,P5B-204,small,open
+Lighting and shadows,not verified,"Nobody has judged baked lighting by eye; Beacon Workshop has two driven Scene view screenshots and the GPU probe compares pixels only",P5B-202,user,open
+Lighting and shadows,left out,"A lighting bake reads each material texture as one mean colour and ignores metallic and occlusion textures, so a patterned wall bounces its average",P5B-202,small,open
+Lighting and shadows,left out,MCP scene inspection does not say whether baked lighting is out of date; only the Scene view shows it,P5B-202,small,open
+Lighting and shadows,not verified,"The out-of-date check rebuilds the scene's frame on a worker after each change while a bake exists; it was never timed on a large scene",P5B-202,small,open
+Lighting and shadows,flaw,"Bake Lighting shows progress and Cancel Bake only over the Scene view; with the Scene view closed there is no progress or way to cancel",P5B-202,small,open
+Lighting and shadows,left out,"Lighting bakes only the open scene: additive scene parts and prefab stages cannot bake, and a part's scenery does not block or bounce light",P5B-202,small,open
+Lighting and shadows,left out,"Beacon Workshop's kiln Light Probe predates the room's lighting bake; rebaking it after lowers its values 2-8%, but its export test helper ignores baked lighting",P5B-202,small,open

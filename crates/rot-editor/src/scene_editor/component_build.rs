@@ -3075,6 +3075,84 @@ f 1 2 3
     }
 
     #[test]
+    fn builds_ship_the_baked_lighting_texture() {
+        use rot_scene::{BakedLighting, BakedRenderer};
+
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("source");
+        fs::create_dir(&root).unwrap();
+        let player = root.join("player");
+        fs::write(&player, b"test player").unwrap();
+        executable_fixture(&player, 0o755);
+        let mut assets = AssetStore::open(&root).unwrap();
+        let values: Vec<[f32; 3]> = (0..24).map(|i| [0.5, 0.25, i as f32 / 24.0]).collect();
+        let hdr = rot_render::bake_inputs::encode_hdr(&values);
+        let published = assets.publish_baked_lighting(&hdr, || true).unwrap();
+        let changed = std::collections::BTreeSet::from([PathBuf::from(&published.source)]);
+        assert!(assets.reconcile_project_files(&changed, || true).is_empty());
+        let texture = assets
+            .infos()
+            .find(|info| info.source == published.source)
+            .unwrap()
+            .id
+            .clone();
+
+        let mut scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        let renderer = scene
+            .objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .find(|component| {
+                matches!(
+                    component.kind,
+                    rot_scene::component_scene::Component::MeshRenderer { .. }
+                )
+            })
+            .unwrap()
+            .id
+            .clone();
+        scene.baked_lighting = Some(BakedLighting {
+            texture: texture.clone(),
+            inputs: "a".repeat(64),
+            renderers: vec![BakedRenderer {
+                component: renderer,
+                mesh: "0123456789abcdef".into(),
+                vertices: 24,
+                offset: 0,
+            }],
+        });
+        let path = root.join("scene.json");
+        scene.save_new(&path).unwrap();
+        let session = ComponentSession::open(&path).unwrap();
+        let destination = folder.path().join("build");
+        BuildRequest::capture(&session, Some(&assets))
+            .unwrap()
+            .publish(&destination, &player, &AtomicBool::new(false))
+            .unwrap();
+
+        fs::rename(root, folder.path().join("offline-source")).unwrap();
+        let resources = rot_app::ResourceRoot::new(&destination).unwrap();
+        let manifest = CreationManifest::load(&resources).unwrap();
+        let packaged = manifest.load_runtime_scene(&resources).unwrap();
+        assert_eq!(packaged.scene().baked_lighting, scene.baked_lighting);
+        let textures = manifest.load_textures(&resources).unwrap();
+        let shipped = &textures[&texture];
+        assert_eq!(shipped.format, rot_assets::TextureFormat::Rgba16Float);
+        assert_eq!((shipped.mips[0].width, shipped.mips[0].height), (24, 1));
+        let first = &shipped.mips[0].bytes[..2];
+        assert_eq!(half_float(first), 0.5);
+    }
+
+    fn half_float(bytes: &[u8]) -> f32 {
+        // Little-endian IEEE half: sign, five exponent bits, ten mantissa.
+        let bits = u16::from_le_bytes([bytes[0], bytes[1]]);
+        let exponent = i32::from((bits >> 10) & 0x1f);
+        let mantissa = f32::from(bits & 0x3ff);
+        assert!(exponent > 0 && exponent < 31 && bits & 0x8000 == 0);
+        (1.0 + mantissa / 1024.0) * 2.0_f32.powi(exponent - 15)
+    }
+
+    #[test]
     fn builds_static_point_lights_with_the_editor_projection() {
         use rot_scene::component_scene::{Component, ComponentInstance};
         use rot_scene::LightKind;

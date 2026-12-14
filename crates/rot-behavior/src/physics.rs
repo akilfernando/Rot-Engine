@@ -2423,6 +2423,7 @@ pub(crate) mod tests {
             gravity: None,
             shadow_distance: None,
             wind: None,
+            baked_lighting: None,
         }
     }
 

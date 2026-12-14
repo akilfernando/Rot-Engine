@@ -361,6 +361,7 @@ enum SceneChange {
     },
     ShadowDistance(Option<f32>),
     Wind(Option<crate::wind::Wind>),
+    BakedLighting(Option<crate::baked_lighting::BakedLighting>),
 }
 
 impl SceneChange {
@@ -456,6 +457,9 @@ impl SceneChange {
                 Self::ShadowDistance(std::mem::replace(&mut scene.shadow_distance, value))
             }
             Self::Wind(value) => Self::Wind(std::mem::replace(&mut scene.wind, value)),
+            Self::BakedLighting(value) => {
+                Self::BakedLighting(std::mem::replace(&mut scene.baked_lighting, value))
+            }
             Self::Material { id, value } => {
                 let previous = match value {
                     Some(material) => scene.materials.insert(id.clone(), material),
@@ -1082,6 +1086,23 @@ impl ComponentSession {
             return Ok(self.revision);
         }
         self.commit([SceneChange::Wind(wind)])
+    }
+
+    /// Set the scene's baked lighting, or None to draw without it, as one
+    /// reversible authoring edit. The texture it names is not touched.
+    pub fn set_baked_lighting(
+        &mut self,
+        expected: u64,
+        baked: Option<crate::baked_lighting::BakedLighting>,
+    ) -> Result<u64, SceneError> {
+        self.check_revision(expected)?;
+        if let Some(baked) = &baked {
+            baked.validate()?;
+        }
+        if baked == self.scene.baked_lighting {
+            return Ok(self.revision);
+        }
+        self.commit([SceneChange::BakedLighting(baked)])
     }
 
     /// Sync one already-referenced material in the scene with an updated asset
