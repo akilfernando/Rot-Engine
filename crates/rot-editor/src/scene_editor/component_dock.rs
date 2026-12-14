@@ -14,6 +14,7 @@ use dock_layouts::{shown_pane, NamedLayout};
 #[path = "dock_popout.rs"]
 mod dock_popout;
 pub(super) use dock_popout::PoppedPanes;
+use dock_popout::{popped_json, read_popped, PoppedPane};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(super) enum Pane {
@@ -217,6 +218,8 @@ pub(super) struct SavedLayouts {
     pub(super) side_by_side: Tree<Pane>,
     /// Named layouts saved with Save Layout As.
     pub(super) custom: Vec<NamedLayout>,
+    /// Panes to reopen in their own windows.
+    pub(super) popped: Vec<PoppedPane>,
     /// The file existed and was read.
     pub(super) loaded: bool,
 }
@@ -245,6 +248,7 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
         default: default_tree(),
         side_by_side: side_by_side_tree(),
         custom: Vec::new(),
+        popped: Vec::new(),
         loaded,
     };
     let Some(path) = path else {
@@ -274,16 +278,32 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
         .as_ref()
         .map(|value| dock_layouts::read_saved(&value["custom"]))
         .unwrap_or_default();
-    let custom_warning = (damaged > 0).then(|| {
-        Text::LayoutSavedDamaged
-            .plain()
-            .replace("{count}", &damaged.to_string())
-    });
+    let (popped, popped_damaged) = value
+        .as_ref()
+        .map(|value| read_popped(&value["popped"]))
+        .unwrap_or_default();
+    // One warning for the whole file.
+    let custom_warning = [
+        (damaged > 0).then(|| {
+            Text::LayoutSavedDamaged
+                .plain()
+                .replace("{count}", &damaged.to_string())
+        }),
+        (popped_damaged > 0).then(|| {
+            Text::PopOutDamaged
+                .plain()
+                .replace("{count}", &popped_damaged.to_string())
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    .reduce(|first, second| format!("{first} {second}"));
     let Some(default) = tree(LayoutKind::Default) else {
         let warning = "The saved panel layout is damaged; using the default layout.";
         return (
             SavedLayouts {
                 custom,
+                popped,
                 ..fresh(false)
             },
             Some(match custom_warning {
@@ -302,6 +322,7 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
             default,
             side_by_side: tree(LayoutKind::SideBySide).unwrap_or_else(side_by_side_tree),
             custom,
+            popped,
             loaded: true,
         },
         custom_warning,
@@ -334,13 +355,15 @@ fn repair_tree(value: &serde_json::Value) -> Option<Tree<Pane>> {
         .filter(complete)
 }
 
-/// Write both layouts by temporary file and rename.
+/// Write both layouts by temporary file and rename. Popped-out panes are
+/// docked in the trees, so an editor that ignores `popped` docks them.
 fn save_layouts(
     path: &Path,
     active: LayoutKind,
     default: &Tree<Pane>,
     side_by_side: &Tree<Pane>,
     custom: &[NamedLayout],
+    popped: &[PoppedPane],
 ) -> std::io::Result<()> {
     let mut value = serde_json::json!({
         "format": "rot-editor-layout",
@@ -348,12 +371,15 @@ fn save_layouts(
         "active": active.key(),
         "layouts": { "default": default, "side_by_side": side_by_side },
     });
-    // Older editors read by key and ignore this one.
+    // Older editors read by key and ignore these.
     if !custom.is_empty() {
         value["custom"] = custom
             .iter()
             .map(|layout| serde_json::json!({ "name": layout.name, "tree": layout.tree }))
             .collect();
+    }
+    if !popped.is_empty() {
+        value["popped"] = popped_json(popped);
     }
     let bytes = serde_json::to_vec_pretty(&value)?;
     if let Some(parent) = path.parent() {
@@ -1067,10 +1093,13 @@ impl ComponentWorkspace {
         self.layout_loaded = saved.loaded;
         self.active_layout = saved.active;
         self.dock_layouts.loaded(saved.custom);
-        let (active, other) = match saved.active {
+        let (mut active, other) = match saved.active {
             LayoutKind::Default => (saved.default, saved.side_by_side),
             LayoutKind::SideBySide => (saved.side_by_side, saved.default),
         };
+        // Panes saved in their own windows reopen there.
+        self.popped.panes = saved.popped;
+        self.popped.hide_in(&mut active);
         self.dock = Some(active);
         self.other_dock = Some(other);
     }
@@ -1091,10 +1120,13 @@ impl ComponentWorkspace {
             .then(|| focused_view(self.dock.as_ref().unwrap(), self.focused_view));
         let keep_debugger =
             self.runtime.debug_snapshot().is_some() && self.pane_active(Pane::ScriptDebugger);
-        std::mem::swap(&mut self.dock, &mut self.other_dock);
-        if self.dock.is_none() {
-            self.dock = Some(kind.tree());
+        // Popped-out panes stay in their windows, out of both layouts.
+        if let Some(tree) = self.dock.as_mut() {
+            self.popped.restore_in(tree);
         }
+        std::mem::swap(&mut self.dock, &mut self.other_dock);
+        let tree = self.dock.get_or_insert_with(|| kind.tree());
+        self.popped.hide_in(tree);
         if let Some(pane) = play_view {
             activate_view(self.dock.as_mut().unwrap(), pane);
         }
@@ -1275,7 +1307,7 @@ impl ComponentWorkspace {
         self.ensure_dock();
         self.dock_layouts.clear_maximized();
         // Popped-out windows close: each pane goes where the layout puts it.
-        self.popped.panes.clear();
+        self.popped.clear();
         self.dock = Some(self.active_layout.tree());
         self.dock_dirty = true;
     }
@@ -1301,17 +1333,15 @@ impl ComponentWorkspace {
             .unwrap_or_else(|| self.active_layout.other().tree());
         // Play tab changes are transient. Persist the pre-Play choice if
         // another dock is edited before Stop.
-        let mut saved_active;
-        let active = if let Some(pane) = self.game_view.before_play {
-            saved_active = active.clone();
-            activate_view(&mut saved_active, pane);
-            &saved_active
-        } else {
-            active
-        };
+        let mut active = active.clone();
+        if let Some(pane) = self.game_view.before_play {
+            activate_view(&mut active, pane);
+        }
+        // Popped-out panes are saved docked, with the `popped` list.
+        self.popped.show_in(&mut active);
         let (default, side_by_side) = match self.active_layout {
-            LayoutKind::Default => (active, &other),
-            LayoutKind::SideBySide => (&other, active),
+            LayoutKind::Default => (&active, &other),
+            LayoutKind::SideBySide => (&other, &active),
         };
         if let Err(error) = save_layouts(
             &path,
@@ -1319,6 +1349,7 @@ impl ComponentWorkspace {
             default,
             side_by_side,
             &self.dock_layouts.saved,
+            &self.popped.panes,
         ) {
             self.console.push(
                 crate::console::Level::Warning,

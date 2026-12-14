@@ -60,6 +60,11 @@ struct Windows {
     nodes: HashMap<egui::ViewportId, Vec<Node>>,
     /// Windows that report keyboard focus.
     focused: HashSet<egui::ViewportId>,
+    /// Where a window reports it is; none reports a place by default, as
+    /// on Wayland.
+    places: HashMap<egui::ViewportId, egui::Pos2>,
+    /// The builder each window was last shown with.
+    builders: HashMap<egui::ViewportId, egui::ViewportBuilder>,
 }
 
 /// Size of every popped-out window in the tests.
@@ -75,21 +80,24 @@ fn install(ctx: &egui::Context) -> Rc<RefCell<Windows>> {
     let shared = Rc::clone(&windows);
     egui::Context::set_immediate_viewport_renderer(move |ctx, viewport| {
         let id = viewport.ids.this;
-        let (events, close, focus, focused) = {
+        let (events, close, focus, focused, place) = {
             let mut windows = shared.borrow_mut();
             let title = viewport.builder.title.clone().unwrap_or_default();
             windows.shown.push((id, title));
+            windows.builders.insert(id, viewport.builder.clone());
             (
                 windows.events.remove(&id).unwrap_or_default(),
                 windows.close.remove(&id),
                 windows.focus.remove(&id),
                 windows.focused.contains(&id),
+                windows.places.get(&id).copied(),
             )
         };
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, WINDOW);
         let mut info = egui::ViewportInfo {
             focused: Some(focused),
-            inner_rect: Some(rect),
+            inner_rect: place.map(|place| egui::Rect::from_min_size(place, WINDOW)),
+            outer_rect: place.map(|place| egui::Rect::from_min_size(place, WINDOW)),
             ..Default::default()
         };
         if close {
@@ -730,4 +738,206 @@ fn leaving_the_window_applies_its_edit_and_open_project_closes_it_until_cancelle
     settle_windows(&mut rig, &mut editor, &windows);
     assert_eq!(windows.borrow().shown.len(), 1);
     assert_eq!(editor.session.scene().objects[0].name, "Renamed");
+}
+
+fn read_layout(rig: &Rig) -> serde_json::Value {
+    let layout = layout_path(Some(&rig.state())).unwrap();
+    serde_json::from_slice(&std::fs::read(layout).expect("layout.json written")).unwrap()
+}
+
+#[test]
+fn popped_out_panes_and_their_windows_round_trip_through_layout_json() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    let windows = install(&rig.ctx);
+    settle_windows(&mut rig, &mut editor, &windows);
+    // The Inspector's window reports where it is; the Console's does not,
+    // as on Wayland.
+    windows
+        .borrow_mut()
+        .places
+        .insert(viewport_id(Pane::Inspector), egui::pos2(100.0, 50.0));
+    editor.pop_out(Pane::Inspector);
+    editor.pop_out(Pane::Console);
+    // Saved once the windows have kept their size and place a moment.
+    for _ in 0..45 {
+        pass(&mut rig, &mut editor, &windows, true, vec![]);
+    }
+    let value = read_layout(&rig);
+    assert_eq!(
+        value["popped"],
+        serde_json::json!([
+            {"pane": "Inspector", "size": [420.0, 600.0], "position": [100.0, 50.0]},
+            {"pane": "Console", "size": [420.0, 600.0]},
+        ])
+    );
+    // The trees keep them docked, for an editor that ignores `popped`.
+    let tree = repair_tree(&value["layouts"]["default"]).unwrap();
+    for pane in [Pane::Inspector, Pane::Console] {
+        assert!(tree.is_visible(tile_of(&tree, pane).unwrap()), "{pane:?}");
+    }
+    drop(editor);
+
+    let mut reopened = rig.editor();
+    settle_windows(&mut rig, &mut reopened, &windows);
+    let shown: Vec<_> = windows.borrow().shown.iter().map(|(id, _)| *id).collect();
+    assert_eq!(
+        shown,
+        [viewport_id(Pane::Inspector), viewport_id(Pane::Console)]
+    );
+    let windows = windows.borrow();
+    let inspector = &windows.builders[&viewport_id(Pane::Inspector)];
+    assert_eq!(inspector.inner_size, Some(WINDOW));
+    assert_eq!(inspector.position, Some(egui::pos2(100.0, 50.0)));
+    let console = &windows.builders[&viewport_id(Pane::Console)];
+    assert_eq!((console.inner_size, console.position), (Some(WINDOW), None));
+    assert!(!tile_visible(&reopened, Pane::Inspector));
+    assert!(!tile_visible(&reopened, Pane::Console));
+    assert_eq!(reopened.console.count(crate::console::Level::Warning), 0);
+}
+
+#[test]
+fn damaged_popped_entries_give_one_warning_and_their_panes_dock() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    let windows = install(&rig.ctx);
+    settle_windows(&mut rig, &mut editor, &windows);
+    editor.pop_out(Pane::Inspector);
+    settle_windows(&mut rig, &mut editor, &windows);
+    drop(editor);
+    let mut value = read_layout(&rig);
+    value["popped"] = serde_json::json!([
+        {"pane": "Inspector", "size": [400.0, 300.0]},
+        {"pane": "Scene", "size": [400.0, 300.0]},
+        {"pane": "Console", "size": "large"},
+        {"pane": "Hierarchy", "size": [400.0, 300.0], "position": [1.0]},
+        {"pane": "Inspector", "size": [400.0, 300.0]},
+        "Assets",
+    ]);
+    std::fs::write(layout_path(Some(&rig.state())).unwrap(), value.to_string()).unwrap();
+
+    let mut reopened = rig.editor();
+    settle_windows(&mut rig, &mut reopened, &windows);
+    assert_eq!(reopened.console.count(crate::console::Level::Warning), 1);
+    let warning = reopened
+        .console
+        .entries()
+        .find(|entry| entry.level == crate::console::Level::Warning)
+        .unwrap()
+        .text
+        .clone();
+    assert!(
+        warning.contains("Couldn't reopen 5 popped-out panel(s); they were docked."),
+        "{warning}"
+    );
+    assert_eq!(
+        reopened
+            .popped
+            .panes
+            .iter()
+            .map(|popped| popped.pane)
+            .collect::<Vec<_>>(),
+        [Pane::Inspector]
+    );
+    assert_eq!(windows.borrow().shown.len(), 1);
+    for pane in [Pane::Scene, Pane::Console, Pane::Hierarchy, Pane::Assets] {
+        assert!(tile_visible(&reopened, pane), "{pane:?} docked");
+    }
+    assert!(reopened.pane_drawn(Pane::Hierarchy));
+}
+
+#[test]
+fn reset_maximize_layouts_and_saved_layouts_with_a_popped_out_pane() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    let windows = install(&rig.ctx);
+    settle_windows(&mut rig, &mut editor, &windows);
+    let window = viewport_id(Pane::Inspector);
+    editor.pop_out(Pane::Inspector);
+    settle_windows(&mut rig, &mut editor, &windows);
+
+    // Maximize works on the main window's dock. The popped-out pane has
+    // no tile there to fill, and keeps its window while another pane fills
+    // the dock.
+    editor.maximize_pane(Pane::Inspector);
+    assert_eq!(editor.dock_layouts.maximized_pane(), None);
+    editor.maximize_pane(Pane::Hierarchy);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert_eq!(editor.dock_layouts.maximized_pane(), Some(Pane::Hierarchy));
+    assert!(editor.pane_drawn(Pane::Inspector) && !editor.pane_drawn(Pane::Scene));
+    assert_eq!(windows.borrow().shown.len(), 1);
+    // Shift+Space in the popped-out window neither restores nor maximizes.
+    windows
+        .borrow_mut()
+        .events
+        .insert(window, key(egui::Key::Space, egui::Modifiers::SHIFT));
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert_eq!(editor.dock_layouts.maximized_pane(), Some(Pane::Hierarchy));
+    editor.restore_pane();
+    settle_windows(&mut rig, &mut editor, &windows);
+
+    // Save Layout As saves the pane where it docks.
+    editor.save_named_layout("Popped").unwrap();
+    let saved = &editor.dock_layouts.saved[0].tree;
+    assert!(saved.is_visible(tile_of(saved, Pane::Inspector).unwrap()));
+
+    // Switching layouts keeps the window open; the other layout keeps the
+    // pane docked.
+    editor.command(Action::LayoutSideBySide);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(editor.popped.contains(Pane::Inspector));
+    assert!(!tile_visible(&editor, Pane::Inspector));
+    let other = editor.other_dock.as_ref().unwrap();
+    assert!(other.is_visible(tile_of(other, Pane::Inspector).unwrap()));
+    assert_eq!(windows.borrow().shown.len(), 1);
+    editor.command(Action::LayoutDefault);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(editor.popped.contains(Pane::Inspector));
+    assert!(!tile_visible(&editor, Pane::Inspector));
+
+    // Applying a saved layout keeps it too.
+    editor.apply_saved_layout(0);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(editor.popped.contains(Pane::Inspector));
+    assert!(!tile_visible(&editor, Pane::Inspector));
+    assert_eq!(windows.borrow().shown.len(), 1);
+
+    // Reset Layout closes the window and docks the pane.
+    editor.command(Action::ResetLayout);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(editor.popped.panes.is_empty());
+    assert!(windows.borrow().shown.is_empty());
+    assert!(tile_visible(&editor, Pane::Inspector));
+    assert!(read_layout(&rig).get("popped").is_none());
+}
+
+#[test]
+fn switching_layouts_leaves_a_pane_hidden_in_the_other_layout_hidden() {
+    let mut rig = Rig::new();
+    let mut editor = rig.editor();
+    let windows = install(&rig.ctx);
+    settle_windows(&mut rig, &mut editor, &windows);
+    // Timeline is shown in Default and hidden in Side by Side.
+    editor.show_pane(Pane::Timeline, false);
+    editor.pop_out(Pane::Timeline);
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert_eq!(windows.borrow().shown.len(), 1);
+    for action in [Action::LayoutSideBySide, Action::LayoutDefault] {
+        editor.command(action);
+        settle_windows(&mut rig, &mut editor, &windows);
+        assert!(editor.popped.contains(Pane::Timeline), "{action:?}");
+        assert!(!tile_visible(&editor, Pane::Timeline), "{action:?}");
+    }
+    let other = editor.other_dock.as_ref().unwrap();
+    assert!(
+        !other.is_visible(tile_of(other, Pane::Timeline).unwrap()),
+        "still hidden in Side by Side"
+    );
+    // Closing the window docks it in Default, where it came from.
+    windows
+        .borrow_mut()
+        .close
+        .insert(viewport_id(Pane::Timeline));
+    settle_windows(&mut rig, &mut editor, &windows);
+    assert!(tile_visible(&editor, Pane::Timeline));
 }

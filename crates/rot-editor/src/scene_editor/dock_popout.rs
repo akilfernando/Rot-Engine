@@ -46,6 +46,9 @@ impl PoppedPane {
 pub(in crate::scene_editor) struct PoppedPanes {
     /// In the order they were popped out.
     pub(super) panes: Vec<PoppedPane>,
+    /// The panes whose tiles popping out hid in the dock now drawn; the
+    /// others were already hidden in that layout.
+    hid: Vec<Pane>,
     /// When a window last changed size or place: `layout.json` is written
     /// once it settles, not on every frame of a drag.
     moved_at: Option<f64>,
@@ -76,12 +79,111 @@ impl PoppedPanes {
     pub(super) fn remove(&mut self, pane: Pane) -> bool {
         let before = self.panes.len();
         self.panes.retain(|popped| popped.pane != pane);
+        self.hid.retain(|hid| *hid != pane);
         self.panes.len() != before
     }
 
     fn get_mut(&mut self, pane: Pane) -> Option<&mut PoppedPane> {
         self.panes.iter_mut().find(|popped| popped.pane == pane)
     }
+
+    /// Hide each popped-out pane's tile in `tree`, the dock now drawn, and
+    /// remember which were shown there.
+    pub(super) fn hide_in(&mut self, tree: &mut Tree<Pane>) {
+        self.hid.clear();
+        for popped in &self.panes {
+            if let Some(tile) = tile_of(tree, popped.pane) {
+                if tree.is_visible(tile) {
+                    self.hid.push(popped.pane);
+                }
+                tree.set_visible(tile, false);
+            }
+        }
+    }
+
+    /// `tree` is no longer drawn: show the tiles `hide_in` hid, so the
+    /// layout keeps the panes docked where they were.
+    pub(super) fn restore_in(&mut self, tree: &mut Tree<Pane>) {
+        for pane in std::mem::take(&mut self.hid) {
+            if let Some(tile) = tile_of(tree, pane) {
+                tree.set_visible(tile, true);
+            }
+        }
+    }
+
+    /// Show each popped-out pane's tile in a copy of the dock, as if
+    /// docked: how a layout is saved.
+    pub(super) fn show_in(&self, tree: &mut Tree<Pane>) {
+        for popped in &self.panes {
+            if let Some(tile) = tile_of(tree, popped.pane) {
+                tree.set_visible(tile, true);
+            }
+        }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.panes.clear();
+        self.hid.clear();
+    }
+}
+
+/// The largest window size or coordinate `layout.json` may hold.
+const MAX_EXTENT: f32 = 16384.0;
+
+/// `layout.json`'s `popped` list: each pane with its window size, and its
+/// position only where the platform reported one.
+pub(super) fn popped_json(panes: &[PoppedPane]) -> serde_json::Value {
+    panes
+        .iter()
+        .map(|popped| {
+            let mut entry = serde_json::json!({
+                "pane": popped.pane,
+                "size": [popped.size.x, popped.size.y],
+            });
+            if let Some(position) = popped.position {
+                entry["position"] = serde_json::json!([position.x, position.y]);
+            }
+            entry
+        })
+        .collect()
+}
+
+/// The panes to reopen from `popped`, and how many entries were damaged:
+/// unreadable, a pane that cannot pop out, repeated, or a bad size or
+/// position. A damaged entry's pane stays docked.
+pub(super) fn read_popped(value: &serde_json::Value) -> (Vec<PoppedPane>, usize) {
+    let Some(entries) = value.as_array() else {
+        return (Vec::new(), usize::from(!value.is_null()));
+    };
+    let pair = |value: &serde_json::Value| -> Option<[f32; 2]> {
+        let [x, y] = value.as_array()?.as_slice() else {
+            return None;
+        };
+        let [x, y] = [x.as_f64()? as f32, y.as_f64()? as f32];
+        (x.is_finite() && y.is_finite() && x.abs() <= MAX_EXTENT && y.abs() <= MAX_EXTENT)
+            .then_some([x, y])
+    };
+    let mut panes: Vec<PoppedPane> = Vec::new();
+    let mut damaged = 0;
+    for entry in entries {
+        let pane = serde_json::from_value::<Pane>(entry["pane"].clone())
+            .ok()
+            .filter(|pane| can_pop_out(*pane) && !panes.iter().any(|popped| popped.pane == *pane));
+        let size = pair(&entry["size"])
+            .filter(|[width, height]| *width > 0.0 && *height > 0.0)
+            .map(|[width, height]| egui::vec2(width, height));
+        let position = match &entry["position"] {
+            serde_json::Value::Null => Some(None),
+            value => pair(value).map(|[x, y]| Some(egui::pos2(x, y))),
+        };
+        match (pane, size, position) {
+            (Some(pane), Some(size), Some(position)) => {
+                panes.push(PoppedPane::new(pane, size, position))
+            }
+            _ => damaged += 1,
+        }
+    }
+    (panes, damaged)
 }
 
 /// Scene, Game and Agent stay in the main window for now.
@@ -120,6 +222,9 @@ impl ComponentWorkspace {
             .map(|rect| rect.size())
             .filter(|size| size.x >= MIN_SIZE.x && size.y >= MIN_SIZE.y)
             .unwrap_or(DEFAULT_SIZE);
+        if tree.is_visible(tile) {
+            self.popped.hid.push(pane);
+        }
         tree.set_visible(tile, false);
         self.dock_layouts.clear_maximized();
         if self.dock_layouts.recent == Some(pane) {

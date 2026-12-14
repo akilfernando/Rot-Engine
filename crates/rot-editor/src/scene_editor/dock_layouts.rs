@@ -313,6 +313,8 @@ impl ComponentWorkspace {
                 activate_view(&mut tree, focused_view(current, self.focused_view));
             }
         }
+        // Popped-out panes stay in their windows.
+        self.popped.hide_in(&mut tree);
         self.dock = Some(tree);
         self.dock_dirty = true;
     }
@@ -330,6 +332,8 @@ impl ComponentWorkspace {
         if let Some(pane) = self.game_view.before_play {
             activate_view(&mut tree, pane);
         }
+        // A popped-out pane is saved where it docks.
+        self.popped.show_in(&mut tree);
         let layout = NamedLayout {
             name: name.to_owned(),
             tree,
