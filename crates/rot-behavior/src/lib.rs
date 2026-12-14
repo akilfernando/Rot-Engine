@@ -2643,6 +2643,8 @@ mod lua_material_tests;
 #[cfg(test)]
 mod lua_net_tests;
 #[cfg(test)]
+mod lua_script_calls_tests;
+#[cfg(test)]
 mod navigation_tests;
 #[cfg(test)]
 mod net_anim_tests;

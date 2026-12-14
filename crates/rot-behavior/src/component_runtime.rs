@@ -33,7 +33,7 @@ use super::animator::{
 use super::component_topology::{ObjectSession, Population, TopologyEdits};
 use super::lua_component::{
     self, CallbackContext, CallbackWrites, CoroutineScheduler, CurrentCallback, EventBus,
-    Lifecycle, Module, ModuleProbe, Modules, ObjectLookup, SlotMeta,
+    Lifecycle, Module, ModuleProbe, Modules, ObjectLookup, ScriptCalls, SlotMeta,
 };
 use super::navigation::{NavAgentSlot, NavRuntime, NavTick};
 use super::net_sync::{NetSyncRuntime, NetSyncTick};
@@ -220,6 +220,7 @@ impl RebuiltPopulation {
                 let modules = modules.as_deref_mut().expect("script slots have modules");
                 modules.instances[index] = None;
                 Rc::make_mut(&mut modules.host_per_slot)[index] = None;
+                modules.calls.clear(index);
                 modules.events.borrow_mut().prune_module(index);
                 modules.coroutines.borrow_mut().prune_module(index);
             }
@@ -785,6 +786,8 @@ impl ComponentWorld {
 mod component_population;
 use component_population::{sample_initial_animations, start_spawned_modules, SpawnedScripts};
 
+#[path = "component_late_update.rs"]
+mod component_late_update;
 #[path = "component_lifecycle.rs"]
 mod component_lifecycle;
 #[path = "component_ui.rs"]
@@ -1118,6 +1121,60 @@ fn stage_transform_write(
     let current = staged.as_deref().unwrap_or(committed);
     if !same_transform(&current[owner_idx], &pose) {
         staged.get_or_insert_with(|| committed.to_vec())[owner_idx] = pose;
+    }
+}
+
+#[cfg(test)]
+impl Runtime {
+    /// Whether this session's `on_update` callbacks run in one Lua batch.
+    pub(crate) fn runs_script_batch(&self) -> bool {
+        self.component_world
+            .as_ref()
+            .and_then(|world| world.modules.as_ref())
+            .is_some_and(|modules| modules.borrow().batch.is_some())
+    }
+
+    /// The properties table of a running script, for tests that carry a
+    /// Lua value from one Play session into the next.
+    pub(crate) fn script_properties(&self, component_id: &str) -> Option<mlua::Table> {
+        let world = self.component_world.as_ref()?;
+        let index = world
+            .scripts
+            .iter()
+            .position(|slot| slot.component_id == component_id)?;
+        let modules = world.modules.as_ref()?.borrow();
+        Some(modules.instances[index].as_ref()?.props.clone())
+    }
+}
+
+/// The call targets of the running scripts, taken before a pass that may
+/// run Lua outside each script's own callback.
+fn script_calls(runtime: &Runtime) -> Option<Rc<ScriptCalls>> {
+    let modules = runtime.component_world.as_ref()?.modules.as_ref()?;
+    Some(Rc::clone(&modules.borrow().calls))
+}
+
+/// After such a pass, a failure marks every event listener and callee that
+/// ran, as their Lua state moved on while the world rolled back. The next
+/// step is then refused until they are replaced or Play restarts.
+fn settle_calls(runtime: &Runtime, calls: Option<Rc<ScriptCalls>>, failed: bool) {
+    let Some(calls) = calls else {
+        return;
+    };
+    let ran = calls.take_ran();
+    if !failed || ran.is_empty() {
+        return;
+    }
+    let Some(modules) = runtime
+        .component_world
+        .as_ref()
+        .and_then(|world| world.modules.as_ref())
+    else {
+        return;
+    };
+    let mut modules = modules.borrow_mut();
+    if Rc::ptr_eq(&modules.calls, &calls) {
+        modules.mark_ran(&ran, runtime.tick.saturating_add(1));
     }
 }
 
@@ -2402,7 +2459,7 @@ impl Engine {
             for update in &script_prop_updates {
                 if let (Some(slot_idx), Some(table)) = (update.slot_index, &update.table) {
                     if let Some(module) = mods.instances[slot_idx].as_mut() {
-                        module.props = table.clone();
+                        module.set_props(table.clone());
                     }
                     if let Some(batch) = &mods.batch {
                         batch.update_slot_props(slot_idx, table).map_err(|error| {
@@ -2635,6 +2692,17 @@ impl Engine {
         runtime: &mut Runtime,
         sources: &BTreeMap<String, (BehaviorSource, Option<String>)>,
     ) -> Result<bool, Diagnostic> {
+        let calls = script_calls(runtime);
+        let result = self.replace_live_sources(runtime, sources);
+        settle_calls(runtime, calls, result.is_err());
+        result
+    }
+
+    fn replace_live_sources(
+        &mut self,
+        runtime: &mut Runtime,
+        sources: &BTreeMap<String, (BehaviorSource, Option<String>)>,
+    ) -> Result<bool, Diagnostic> {
         let Some(world) = &runtime.component_world else {
             return Ok(false);
         };
@@ -2734,6 +2802,7 @@ impl Engine {
                 events: Some(Rc::clone(&trial_events)),
                 coroutines: Some(Rc::clone(&trial_coroutines)),
                 host_per_slot: Some(Rc::clone(&modules.host_per_slot)),
+                calls: Some(Rc::clone(&modules.calls)),
                 batch_state: None,
                 batch_slots: None,
                 chase_cameras: runtime.draw_frame.chase_camera_samples().cloned(),
@@ -2928,6 +2997,7 @@ impl Engine {
             .retain(|index| !affected_indices.contains(index));
         for (index, module) in replacements {
             hosts[index] = Some(module.host.clone());
+            modules_ref.calls.publish(index, Some(&module));
             modules_ref.instances[index] = Some(module);
         }
         modules_ref.max_attempt = modules_ref
@@ -3361,6 +3431,7 @@ impl Engine {
         let mut events_bus = None;
         let mut coroutines_sched = None;
         let mut host_per_slot = None;
+        let script_calls = ScriptCalls::new(scripts.len());
         let mut reset_writes = None;
         let mut startup_transforms_changed = false;
         let mut reset_cues = Vec::new();
@@ -3543,6 +3614,7 @@ impl Engine {
                         events: events_bus.as_ref().map(Rc::clone),
                         coroutines: coroutines_sched.as_ref().map(Rc::clone),
                         host_per_slot: host_per_slot.as_ref().map(Rc::clone),
+                        calls: Some(Rc::clone(&script_calls)),
                         batch_state: None,
                         batch_slots: None,
                         chase_cameras: None,
@@ -3567,6 +3639,7 @@ impl Engine {
                     &state,
                     Some((&mut module, lookup.as_ref().map(|lookup| &lookup.session))),
                 )?;
+                script_calls.publish(index, module.as_ref());
                 if let Some(module) = module {
                     callback
                         .as_ref()
@@ -3756,6 +3829,8 @@ impl Engine {
         let redraw =
             startup_transforms_changed || visual_overrides != RuntimeVisualOverrides::default();
         let visual_overrides = Arc::new(visual_overrides);
+        // Startup either commits as a whole or ends Play.
+        script_calls.take_ran();
         let built_modules = lookup.and_then(|lookup| {
             Modules::new(
                 self,
@@ -3765,6 +3840,7 @@ impl Engine {
                 lookup,
                 events_bus.unwrap_or_default(),
                 coroutines_sched.unwrap_or_default(),
+                script_calls,
             )
         });
         let nav_agents = built_modules.as_ref().map_or_else(
@@ -4048,6 +4124,20 @@ impl Engine {
     }
 
     pub(super) fn step_component_with_input(
+        &mut self,
+        runtime: &mut Runtime,
+        input: &ActionFrame,
+        mouse_position: Option<MousePosition>,
+        devices: &InputDevices,
+        ui_event: Option<&rot_scene::game_ui::UiInput>,
+    ) -> Result<(), Diagnostic> {
+        let calls = script_calls(runtime);
+        let result = self.step_component_pass(runtime, input, mouse_position, devices, ui_event);
+        settle_calls(runtime, calls, result.is_err());
+        result
+    }
+
+    fn step_component_pass(
         &mut self,
         runtime: &mut Runtime,
         input: &ActionFrame,
@@ -4643,6 +4733,7 @@ impl Engine {
                     events: Some(Rc::clone(&modules.events)),
                     coroutines: Some(Rc::clone(&modules.coroutines)),
                     host_per_slot: Some(Rc::clone(&modules.host_per_slot)),
+                    calls: Some(Rc::clone(&modules.calls)),
                     batch_state: use_batch
                         .then(|| modules.batch.as_ref().expect("checked batch").state.clone()),
                     batch_slots: use_batch.then(|| {
@@ -5147,6 +5238,29 @@ impl Engine {
                     mark_batch_slots_attempted(&mut modules, batch_ran_upto, None, next);
                 }
                 return Err(err);
+            }
+        }
+        if let (Some(modules_ref), Some(cb)) = (
+            modules.as_deref_mut().filter(|_| simulate),
+            callback.as_ref(),
+        ) {
+            let pass = component_late_update::LatePass {
+                world,
+                authoring: &runtime.authoring,
+                queries: queries.as_deref(),
+                dt,
+                next,
+                debugger_armed,
+            };
+            match self.run_late_updates(cb, modules_ref, &mut staged_transforms, pass) {
+                Ok(moved) => force_resync |= moved,
+                Err(err) => {
+                    drop(callback.take());
+                    if use_batch {
+                        mark_batch_slots_attempted(&mut modules, batch_ran_upto, None, next);
+                    }
+                    return Err(err);
+                }
             }
         }
         if let (Some(modules), Some(cb)) = (modules.as_deref_mut(), callback.as_ref()) {

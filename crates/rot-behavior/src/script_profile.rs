@@ -49,6 +49,8 @@ pub enum Callback {
     Initialize,
     LegacyUpdate,
     Command,
+    LateUpdate,
+    Call,
 }
 
 impl Callback {
@@ -73,6 +75,8 @@ impl Callback {
             Self::Initialize => "initialize",
             Self::LegacyUpdate => "update",
             Self::Command => "command",
+            Self::LateUpdate => "on_late_update",
+            Self::Call => "Script:call",
         }
     }
 }
