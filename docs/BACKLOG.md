@@ -83,6 +83,7 @@ All former Codex lanes are open to Claude.
 
 | Package | Outcome | Status |
 | --- | --- | --- |
+| [P5B-AI-CONSENT](briefs/P5B-AI-CONSENT.md) | Session access and automatic validated Lua edits | in progress — Sol, 2026-12-14 |
 
 ### Authoring guidance rollout
 
