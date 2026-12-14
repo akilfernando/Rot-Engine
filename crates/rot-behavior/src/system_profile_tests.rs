@@ -196,3 +196,68 @@ fn no_capture_records_no_spans_and_profiling_changes_no_result() {
     assert!(off[2].translation[1] < 2.9, "{:?}", off[2]);
     assert!(off[0].translation[0] > 0.0, "{:?}", off[0]);
 }
+
+/// The graded-look sample's Turn scene with its camera script attached.
+fn turn_scene() -> ComponentScene {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/graded-look")
+        .canonicalize()
+        .expect("the graded-look sample");
+    let mut scene = ComponentScene::open(folder.join("turn.scene.json")).unwrap();
+    scene.script_files.insert(
+        "turn-source".into(),
+        ScriptFile {
+            asset_id: "turn-source".into(),
+            path: "Assets/turn.lua".into(),
+            text: std::fs::read_to_string(folder.join("Assets/turn.lua")).unwrap(),
+        },
+    );
+    for component in scene.objects.iter_mut().flat_map(|o| &mut o.components) {
+        if let Component::Script { source_kind, .. } = &mut component.kind {
+            *source_kind = None;
+        }
+    }
+    scene
+}
+
+#[test]
+#[ignore = "prints the tick cost with and without a capture on the graded-look sample"]
+fn system_spans_cost_on_the_graded_look_sample() {
+    let scene = turn_scene();
+    let mut results: [Vec<f64>; 2] = Default::default();
+    // Alternate the modes so drift in machine load falls on both.
+    for round in 0..6 {
+        let profiled = round % 2 == 1;
+        let mut engine = engine();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        for tick in 0..660 {
+            let start = std::time::Instant::now();
+            if profiled {
+                engine.begin_script_profile();
+            }
+            engine.step(&mut runtime).unwrap();
+            if profiled {
+                let report = engine.finish_script_profile();
+                assert_eq!(report.ticks.len(), 1);
+                assert_eq!(report.totals.calls, 1, "the camera's on_update");
+            }
+            if tick >= 60 {
+                results[usize::from(profiled)].push(start.elapsed().as_secs_f64() * 1.0e6);
+            }
+        }
+    }
+    let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+    for (profiled, samples) in results.iter_mut().enumerate() {
+        samples.sort_by(f64::total_cmp);
+        let mean = samples.iter().sum::<f64>() / samples.len() as f64;
+        eprintln!(
+            "graded-look Turn tick, capture {}: median {:.1} us, mean {:.1} us, p95 {:.1} us, n={} (load average {})",
+            if profiled == 1 { "on" } else { "off" },
+            samples[samples.len() / 2],
+            mean,
+            samples[samples.len() * 95 / 100],
+            samples.len(),
+            load.split_whitespace().take(3).collect::<Vec<_>>().join(" ")
+        );
+    }
+}
