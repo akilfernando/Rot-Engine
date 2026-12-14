@@ -187,7 +187,7 @@ Lighting and shadows,Light the scene from an HDRI image,Panoramic Skybox,HDRI Ba
 Lighting and shadows,Set ambient light from the sky,Environment Lighting,Sky Light,common,done,Sky & IBL in Scene Display
 Lighting and shadows,Bake local reflections for a room,Reflection Probe,Sphere Reflection Capture,common,done,guide/look.md; Beacon Workshop
 Lighting and shadows,Give moving objects the light of the room around them,Light Probe Group,Volumetric Lightmap,common,partial,Single baked probes; no grid or volume and one bounce (P5B-113)
-Lighting and shadows,Bake lighting into static scenery,Progressive Lightmapper,Lightmass,common,none,Follow-up P5B-113
+Lighting and shadows,Bake lighting into static scenery,Progressive Lightmapper,Lightmass,common,partial,"Per-vertex sky and one bounce on Static meshes; no lightmap textures or area lights (P5B-202)"
 Lighting and shadows,Get real-time bounced light,Realtime Global Illumination,Lumen,advanced,none,
 Lighting and shadows,Light from a rectangle or disc,Area Light,Rect Light,advanced,none,
 Lighting and shadows,Project a pattern through a light,Light Cookie,Light Function,advanced,none,
@@ -202,9 +202,9 @@ Post-processing,Grade with a lookup table,Color Lookup,Color Grading LUT,common,
 Post-processing,Darken the screen edges,Vignette,Vignette,common,done,
 Post-processing,Add ambient occlusion,Screen Space Ambient Occlusion,Ambient Occlusion,common,done,SSAO in Post-Processing
 Post-processing,Smooth jagged edges with MSAA or FXAA,MSAA and FXAA,MSAA and FXAA,common,done,
-Post-processing,Use temporal anti-aliasing,TAA,TAA and TSR,common,partial,"Game view and builds; no motion vectors, so objects moving past a still camera trail (P5B-201)"
+Post-processing,Use temporal anti-aliasing,TAA,TAA and TSR,common,done,"Game view and builds with object motion vectors; transparent objects and particles have none (P5B-203)"
 Post-processing,Blur what is out of focus,Depth of Field,Depth of Field,common,done,No bokeh shapes or physical aperture (P5B-107)
-Post-processing,Blur fast motion,Motion Blur,Motion Blur,common,partial,Camera motion only: objects moving past a still camera stay sharp (P5B-197)
+Post-processing,Blur fast motion,Motion Blur,Motion Blur,common,done,"Camera and object motion, skinned too; transparent objects, particles and sprites stay sharp (P5B-203)"
 Post-processing,Add distance and height fog,Fog,Exponential Height Fog,common,done,Linear and exponential with height; guide/look.md
 Post-processing,Change post-processing by area of the level,Volume,Post Process Volume,common,done,"A box or Global volume with Blend Distance, Weight and Priority; not anti-aliasing or the lookup (P5B-165)"
 Post-processing,Give one camera its own post-processing,Camera Volume Mask,Camera Post Process Settings,common,done,"Camera Post-Processing: Scene, Off or Own values; no own anti-aliasing or lookup table (P5B-188)"

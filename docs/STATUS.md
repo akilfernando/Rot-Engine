@@ -20,7 +20,7 @@ Phase 5B. [Active packages](BACKLOG.md#next). [Private Linux and Windows kits](g
 
 ## What a creator can do today
 
-Bake local reflections. Edit prefabs in isolation, make variants and update all instances with one Undo. Cut, copy and paste hierarchies across scenes. On Linux and Windows, drop or import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Create, preview and edit PBR, emissive and Unlit materials and instances, lights, HDRI, fog and post-processing with motion blur, volumes by area and a camera's own look.
+Bake reflections and static scenery light. Edit prefabs in isolation, make variants and update all instances with one Undo. Cut, copy and paste hierarchies across scenes. On Linux and Windows, drop or import OBJ, glTF/GLB with vertex paint and Unlit, PNG, JPEG, TGA, Radiance HDR, WAV, OGG, MP3 and FLAC. Create, preview and edit PBR, emissive and Unlit materials and instances, lights, HDRI, fog and post-processing with motion blur, volumes by area and a camera's own look.
 Use Lua 5.5.1 modules, coroutines, events, fixed steps and seeded randomness. Add rigid bodies, joints, capsule and mesh colliders, collision layers and a character controller.
 Layer gestures over movement. Create a [Walk Controller](guide/walk-controller.md) on Linux, Windows or via MCP. Tune input, speed and framing.
 Find asset uses. Move files with path checks. Build for Windows and Linux.
@@ -39,7 +39,7 @@ Visual Scripts have functions, Game Variables and component properties. Tab reve
 and order. Lua can load scenes behind a loading screen, keep chosen objects across them, set time scale and carry session globals.
 Play Checks explain stale results, record Play input, replay one room load and verify Development Builds. Development Builds show Stats and Profiler.
 Compose cues and export MIDI or WAV in [Music Composer](guide/music.md). Stream audio, mix buses and cook FLAC. Script particles with noise, sub emitters. Draw lines and trails.
-Wire colors, textures, noise and normals in Material Graph with node previews and shared functions, or write WGSL. Game and builds take TAA.
+Wire colors, textures, noise and normals in Material Graph with node previews and shared functions, or write WGSL. Game and builds take TAA and object motion blur.
 Preview assets. Profile frames and Lua.
 Frame Debugger shows passes and draws. Scene shows contacts and joints in Play. Snap to surfaces and vertices, pick component icons and orbit in Orthographic. Play from the Scene view.
 Mesh Renderers have LODs, generated for models, and occlusion by cube walls.
