@@ -113,6 +113,10 @@ fn unsupported(
                     view.look_at_target()
                         .and_then(|id| outside(id, Text::CameraLookAt))
                 })
+                .or_else(|| {
+                    view.follow_2d_target()
+                        .and_then(|id| outside(id, Text::CameraFollowTarget))
+                })
         }
         Component::Animator { .. } => Some(remove(Text::ComponentAnimator)),
         Component::Script { .. } => Some(remove(Text::ComponentScript)),

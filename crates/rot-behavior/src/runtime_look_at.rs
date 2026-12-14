@@ -110,6 +110,7 @@ impl ComponentWorld {
             distance: 0.0,
             pose,
             look: Default::default(),
+            follow: None,
         });
     }
 }

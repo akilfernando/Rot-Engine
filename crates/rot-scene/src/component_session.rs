@@ -1540,6 +1540,9 @@ impl ComponentSession {
                             if let Some(target) = view.look_at_target_mut() {
                                 remap(target);
                             }
+                            if let Some(target) = view.follow_2d_target_mut() {
+                                remap(target);
+                            }
                         }
                         Component::Script { binding, .. } => {
                             if let BindingTarget::Object(id) | BindingTarget::Group(id) =

@@ -3100,6 +3100,9 @@ mod camera_area;
 #[path = "camera_culling_tests.rs"]
 mod camera_culling;
 
+#[path = "camera_follow_2d_tests.rs"]
+mod camera_follow_2d;
+
 #[path = "mesh_static_tests.rs"]
 mod mesh_static;
 

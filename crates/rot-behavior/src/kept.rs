@@ -311,6 +311,7 @@ fn references(component: &Component) -> Vec<&str> {
         Component::Camera { view, output, .. } => {
             ids.extend(view.followed_target());
             ids.extend(view.look_at_target());
+            ids.extend(view.follow_2d_target());
             if let Some(CameraOutput::Texture {
                 excluded_objects, ..
             }) = output

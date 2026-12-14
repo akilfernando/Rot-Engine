@@ -890,6 +890,9 @@ impl PrefabSource {
                         if let Some(target) = view.look_at_target_mut() {
                             *target = scene_id(target)?;
                         }
+                        if let Some(target) = view.follow_2d_target_mut() {
+                            *target = scene_id(target)?;
+                        }
                         if let Some(CameraOutput::Texture {
                             name,
                             excluded_objects,
@@ -1341,6 +1344,16 @@ impl PrefabSource {
                 {
                     return Err(SceneError::Invalid(format!(
                         "Camera {} looks at an object outside the prefab.",
+                        component.id
+                    )));
+                }
+                Component::Camera { view, .. }
+                    if view
+                        .follow_2d_target()
+                        .is_some_and(|target| !ids.contains(target)) =>
+                {
+                    return Err(SceneError::Invalid(format!(
+                        "Camera {} follows an object outside the prefab.",
                         component.id
                     )));
                 }

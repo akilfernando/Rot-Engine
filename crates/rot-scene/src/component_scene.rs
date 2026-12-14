@@ -231,6 +231,9 @@ pub struct TransformOrthographic {
     /// Turn toward an object every tick.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look_at: Option<CameraLookAt>,
+    /// Slide across and up to keep an object in view, for 2D games.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow: Option<crate::camera_follow_2d::CameraFollow2d>,
 }
 
 impl TransformOrthographic {
@@ -241,6 +244,7 @@ impl TransformOrthographic {
             aspect_ratio,
             clip,
             look_at: None,
+            follow: None,
         }
     }
 }
@@ -350,6 +354,14 @@ impl TransformLens {
         }
     }
 
+    /// The 2D follow setting; orthographic views only.
+    pub fn follow(&self) -> Option<&crate::camera_follow_2d::CameraFollow2d> {
+        match self {
+            Self::Perspective(_) => None,
+            Self::Orthographic(lens) => lens.follow.as_ref(),
+        }
+    }
+
     pub fn projection(&self) -> TransformProjection {
         match self {
             Self::Perspective(lens) => TransformProjection::Perspective {
@@ -454,6 +466,30 @@ impl CameraView {
         match self {
             Self::Transform(lens) => lens.look_at_mut().as_mut().map(|look| &mut look.target),
             Self::Orbit(_) | Self::ThirdPersonFollow(_) => None,
+        }
+    }
+
+    /// The object an orthographic Transform camera's 2D follow keeps in view.
+    pub fn follow_2d_target(&self) -> Option<&str> {
+        match self {
+            Self::Transform(lens) => lens.follow().map(|follow| follow.target.as_str()),
+            Self::Orbit(_) | Self::ThirdPersonFollow(_) => None,
+        }
+    }
+
+    pub fn follow_2d_target_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::Transform(TransformLens::Orthographic(lens)) => {
+                lens.follow.as_mut().map(|follow| &mut follow.target)
+            }
+            _ => None,
+        }
+    }
+
+    /// Clears a 2D follow; the camera stays where it was authored.
+    pub fn clear_follow_2d(&mut self) {
+        if let Self::Transform(TransformLens::Orthographic(lens)) = self {
+            lens.follow = None;
         }
     }
 
@@ -959,6 +995,21 @@ impl ComponentScene {
                                     return Err(SceneError::Invalid(format!(
                                         "Camera {} Look At target {} is missing.",
                                         component.id, look.target
+                                    )));
+                                }
+                            }
+                            if let Some(follow) = lens.follow() {
+                                follow.validate(&component.id)?;
+                                if lens.look_at().is_some() {
+                                    return Err(SceneError::Invalid(format!(
+                                        "Camera {} has Look At and Follow; choose one.",
+                                        component.id
+                                    )));
+                                }
+                                if !object_indices.contains_key(follow.target.as_str()) {
+                                    return Err(SceneError::Invalid(format!(
+                                        "Camera {} Follow target {} is missing.",
+                                        component.id, follow.target
                                     )));
                                 }
                             }
@@ -1906,7 +1957,29 @@ impl ComponentScene {
             );
             crate::camera_look_at::aim(world[index].w_axis.truncate(), point, rotation)
         });
-        lens.resolve_pose(world[index], aimed.unwrap_or(rotation))
+        // A 2D follow is centred on its target at once here; Play adds the
+        // dead zone, damping and look-ahead.
+        let placed = match lens {
+            TransformLens::Orthographic(ortho) => ortho
+                .follow
+                .as_ref()
+                .and_then(|follow| {
+                    let target = self
+                        .objects
+                        .iter()
+                        .position(|object| object.id == follow.target)?;
+                    Some(crate::camera_follow_2d::stopped_placement(
+                        ortho,
+                        follow,
+                        world[index],
+                        rotation,
+                        world[target].w_axis.truncate(),
+                    ))
+                })
+                .unwrap_or(world[index]),
+            TransformLens::Perspective(_) => world[index],
+        };
+        lens.resolve_pose(placed, aimed.unwrap_or(rotation))
     }
 
     /// Resolve a camera without a running physics world, including stopped Game

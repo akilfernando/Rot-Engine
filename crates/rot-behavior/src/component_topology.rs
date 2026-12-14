@@ -543,6 +543,11 @@ fn sever_destroyed_references(scene: &mut ComponentScene) {
                             *lens.look_at_mut() = None;
                         }
                     }
+                    // A destroyed follow target leaves the view where it
+                    // last was (see runtime_follow_2d.rs).
+                    if view.follow_2d_target().is_some_and(|id| !live.contains(id)) {
+                        view.clear_follow_2d();
+                    }
                     gameplay_camera_present |= scene.gameplay_camera.as_deref() == Some(component.id.as_str());
                 }
                 Component::Joint { connected_body, .. } => {

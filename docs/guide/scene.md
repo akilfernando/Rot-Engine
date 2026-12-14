@@ -315,9 +315,10 @@ sample its own image, directly or through another camera.
 
 A camera can leave out whole layers, for example a minimap that skips the
 player's weapon. Name a layer under **Edit → Project Settings → Physics**
-and choose it in each object's **Layer** row. Then select the camera and untick the layer under **Culling Layers**. The
-camera, its **Viewport** region, its **Render Texture** and **Camera
-Preview** stop drawing those objects, their shadows and their particles.
+and choose it in each object's **Layer** row. Then select the camera and
+untick the layer under **Culling Layers**. The camera, its **Viewport**
+region, its **Render Texture** and **Camera Preview** stop drawing those
+objects, their shadows and their particles.
 Other cameras and the **Scene** view still draw them. Lights, the Canvas
 and debug shapes are never hidden.
 

@@ -903,6 +903,8 @@ enum RuntimeCamera {
         lens: TransformLens,
         /// The object Look At aims at, when it has one in the scene.
         look_target: Option<usize>,
+        /// The object a 2D follow keeps in view.
+        follow_target: Option<usize>,
     },
     Orbit {
         view: PlayerView,
@@ -932,8 +934,23 @@ pub struct PlannedLookAt {
     pub look: crate::component_scene::CameraLookAt,
 }
 
-/// The pose a follow camera, or a Transform camera with Look At, drew with
-/// at the committed tick. A Look At sample has distance 0 and no look.
+/// An orthographic Transform camera with a 2D follow and a target in the
+/// scene.
+#[derive(Clone, Debug)]
+pub struct PlannedFollow2d {
+    pub id: Arc<str>,
+    pub owner_index: usize,
+    pub target_id: Arc<str>,
+    pub target_index: usize,
+    pub enabled: bool,
+    pub follow: crate::camera_follow_2d::CameraFollow2d,
+    /// Half the view, for bounds; none under Viewport Adaptive.
+    pub half_view: Option<glam::DVec2>,
+}
+
+/// The pose a follow camera, or a Transform camera with Look At or a 2D
+/// follow, drew with at the committed tick. A Look At or 2D follow sample
+/// has distance 0 and no look.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChaseCameraSample {
     pub id: Arc<str>,
@@ -942,6 +959,8 @@ pub struct ChaseCameraSample {
     pub pose: TransformCameraPose,
     /// The player's look when the camera names look actions or a script aimed it.
     pub look: ChaseLook,
+    /// Where a 2D follow's view and target were, for the next tick.
+    pub follow: Option<crate::camera_follow_2d::FollowTrack>,
 }
 
 /// Samples are sorted by camera ID before being attached to a frame.
@@ -998,6 +1017,7 @@ pub struct ComponentDrawPlan {
     cameras: BTreeMap<String, RuntimeCamera>,
     chase_cameras: Vec<PlannedChaseCamera>,
     look_at_cameras: Vec<PlannedLookAt>,
+    follow_cameras: Vec<PlannedFollow2d>,
     active_camera: ActiveSelection,
     primary_viewport: Option<([f32; 4], i32)>,
     camera_outputs: Vec<PlannedCameraOutput>,
@@ -1145,6 +1165,7 @@ impl ComponentDrawPlan {
         let mut cameras = BTreeMap::new();
         let mut chase_cameras = Vec::new();
         let mut look_at_cameras = Vec::new();
+        let mut follow_cameras = Vec::new();
         let mut has_camera_outputs = false;
         let mut draw_owners = Vec::new();
         let mut draw_locals = Vec::new();
@@ -1194,10 +1215,29 @@ impl ComponentDrawPlan {
                                     look: look.clone(),
                                 });
                             }
+                            let follow_target = lens
+                                .follow()
+                                .and_then(|follow| indices.get(follow.target.as_str()).copied());
+                            if let (TransformLens::Orthographic(ortho), Some(target)) =
+                                (lens, follow_target)
+                            {
+                                if let Some(follow) = &ortho.follow {
+                                    follow_cameras.push(PlannedFollow2d {
+                                        id: Arc::from(component.id.as_str()),
+                                        owner_index: index,
+                                        target_id: Arc::from(follow.target.as_str()),
+                                        target_index: target,
+                                        enabled: component.enabled,
+                                        follow: follow.clone(),
+                                        half_view: crate::camera_follow_2d::half_view(ortho),
+                                    });
+                                }
+                            }
                             RuntimeCamera::Transform {
                                 owner_index: index,
                                 lens: lens.clone(),
                                 look_target,
+                                follow_target,
                             }
                         }
                         CameraView::Orbit(view) => RuntimeCamera::Orbit {
@@ -1532,6 +1572,7 @@ impl ComponentDrawPlan {
             cameras,
             chase_cameras,
             look_at_cameras,
+            follow_cameras,
             active_camera,
             primary_viewport,
             camera_outputs,
@@ -1665,6 +1706,10 @@ impl ComponentDrawPlan {
         &self.look_at_cameras
     }
 
+    pub fn follow_cameras(&self) -> &[PlannedFollow2d] {
+        &self.follow_cameras
+    }
+
     /// The owner and lens of a Transform camera, for a Look At camera whose
     /// target was destroyed and which keeps its last direction.
     /// Whether the plan has a camera with this component ID.
@@ -1694,6 +1739,7 @@ impl ComponentDrawPlan {
                 owner_index,
                 lens,
                 look_target,
+                follow_target,
             }) => {
                 let rotation = lens
                     .look_at()
@@ -1706,7 +1752,20 @@ impl ComponentDrawPlan {
                         )
                     })
                     .unwrap_or(rotations[*owner_index]);
-                let mut pose = lens.resolve_pose(world[*owner_index], rotation)?;
+                // Outside Play a 2D follow is centred on its target at once.
+                let placed = match (lens, lens.follow().zip(*follow_target)) {
+                    (TransformLens::Orthographic(ortho), Some((follow, target))) => {
+                        crate::camera_follow_2d::stopped_placement(
+                            ortho,
+                            follow,
+                            world[*owner_index],
+                            rotation,
+                            world[target].w_axis.truncate(),
+                        )
+                    }
+                    _ => world[*owner_index],
+                };
+                let mut pose = lens.resolve_pose(placed, rotation)?;
                 if let Some(fov) = fov {
                     if !matches!(lens, TransformLens::Perspective(_))
                         || !fov.is_finite()
