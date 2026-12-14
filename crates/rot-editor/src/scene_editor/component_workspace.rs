@@ -3772,6 +3772,10 @@ impl ComponentWorkspace {
             self.toggle_maximize(Some(ctx));
             return;
         }
+        if action == Action::PopOutPanel {
+            self.pop_out_in_use(Some(ctx));
+            return;
+        }
         #[cfg(any(target_os = "linux", windows))]
         if action == Action::FindUses {
             if !self.asset_browser.file_dialog_open() && self.scene_picker.is_none() {
@@ -4092,6 +4096,10 @@ impl ComponentWorkspace {
             }
             Action::MaximizePanel => {
                 self.toggle_maximize(None);
+                return Handled::Done;
+            }
+            Action::PopOutPanel => {
+                self.pop_out_in_use(None);
                 return Handled::Done;
             }
             Action::FindContent => {
@@ -5984,6 +5992,7 @@ impl ComponentWorkspace {
                             | Action::ToggleGame
                             | Action::SplitSceneAndGame
                             | Action::MaximizePanel
+                            | Action::PopOutPanel
                             | Action::SaveLayoutAs
                             | Action::ToggleAssets
                             | Action::ToggleConsole
@@ -6120,6 +6129,7 @@ impl ComponentWorkspace {
             ctx.memory_mut(|memory| memory.request_focus(trigger));
         }
         let viewport = self.dock_ui(ui, env, draw_viewport, ai);
+        self.popped_panes_ui(&ctx, env);
         if let Some(selection) = self.selection_after_property.take() {
             self.apply_panel_selection(&ctx, selection);
         }

@@ -15,7 +15,7 @@ use dock_layouts::{shown_pane, NamedLayout};
 mod dock_popout;
 pub(super) use dock_popout::PoppedPanes;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(super) enum Pane {
     Hierarchy,
     Scene,
@@ -144,6 +144,8 @@ pub(super) enum DockRequest {
     Maximize(Pane),
     Restore,
     ApplySaved(usize),
+    PopOut(Pane),
+    DockIn(Pane),
 }
 
 /// The two layouts. Each keeps its own arrangement.
@@ -838,6 +840,7 @@ impl ComponentWorkspace {
             tree.set_visible(tile, false);
         }
         if self.frame_debugger.active()
+            && !self.popped.contains(Pane::FrameDebugger)
             && tile_of(&tree, Pane::FrameDebugger).is_none_or(|tile| !tree.is_visible(tile))
         {
             self.frame_debugger.release();
@@ -1040,6 +1043,8 @@ impl ComponentWorkspace {
                 DockRequest::Maximize(pane) => self.maximize_pane(pane),
                 DockRequest::Restore => self.restore_pane(),
                 DockRequest::ApplySaved(index) => self.apply_saved_layout(index),
+                DockRequest::PopOut(pane) => self.pop_out(pane),
+                DockRequest::DockIn(pane) => self.dock_in(pane),
             }
         }
     }
@@ -1202,6 +1207,13 @@ impl ComponentWorkspace {
             return;
         }
         self.ensure_dock();
+        // A pane in its own window is already shown there.
+        if self.popped.contains(pane) {
+            if focus {
+                self.pane_focus = Some((pane, None));
+            }
+            return;
+        }
         if self.dock_layouts.maximized_pane() != Some(pane) {
             self.dock_layouts.clear_maximized();
         }
@@ -1227,6 +1239,11 @@ impl ComponentWorkspace {
             self.frame_debugger.release();
         }
         self.ensure_dock();
+        // Its window closes; the tile stays hidden in its dock.
+        if self.popped.remove(pane) {
+            self.dock_dirty = true;
+            return;
+        }
         self.dock_layouts.clear_maximized();
         let tree = self.dock.as_mut().unwrap();
         if let Some(tile) = tile_of(tree, pane) {
@@ -1254,6 +1271,8 @@ impl ComponentWorkspace {
         }
         self.ensure_dock();
         self.dock_layouts.clear_maximized();
+        // Popped-out windows close: each pane goes where the layout puts it.
+        self.popped.panes.clear();
         self.dock = Some(self.active_layout.tree());
         self.dock_dirty = true;
     }

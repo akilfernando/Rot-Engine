@@ -1102,34 +1102,33 @@ pub fn run(path: PathBuf) -> Result<(), String> {
     }
 }
 
+/// The editor windows' application id; popped-out panes share it.
+fn editor_app_id() -> String {
+    // Inspection-only isolation for an adapter-launched native child:
+    // compositor exec rules do not follow an adapter's descendants.
+    #[cfg(feature = "inspection")]
+    if std::env::var_os("EGUI_INSPECTION").is_some() {
+        if let Some(id) = std::env::var("EGUI_INSPECTION_APP_ID").ok().filter(|id| {
+            id.starts_with("org.rot.editor.test-")
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        }) {
+            return id;
+        }
+    }
+    "org.rot.editor".into()
+}
+
 fn scene_native_options() -> eframe::NativeOptions {
     let mut setup = WgpuSetupCreateNew::without_display_handle();
     setup.instance_descriptor.backends = wgpu::Backends::VULKAN;
     rot_render::configure_setup(&mut setup);
     eframe::NativeOptions {
-        viewport: {
-            let viewport = egui::ViewportBuilder::default()
-                .with_inner_size([1280., 800.])
-                .with_app_id("org.rot.editor")
-                .with_icon(rot_render::window_icon());
-            // Inspection-only isolation for an adapter-launched native child:
-            // compositor exec rules do not follow an adapter's descendants.
-            #[cfg(feature = "inspection")]
-            let viewport = if std::env::var_os("EGUI_INSPECTION").is_some() {
-                std::env::var("EGUI_INSPECTION_APP_ID")
-                    .ok()
-                    .filter(|id| {
-                        id.starts_with("org.rot.editor.test-")
-                            && id
-                                .bytes()
-                                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
-                    })
-                    .map_or(viewport.clone(), |id| viewport.with_app_id(id))
-            } else {
-                viewport
-            };
-            viewport
-        },
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1280., 800.])
+            .with_app_id(editor_app_id())
+            .with_icon(rot_render::window_icon()),
         renderer: eframe::Renderer::Wgpu,
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
             wgpu_setup: WgpuSetup::CreateNew(setup),

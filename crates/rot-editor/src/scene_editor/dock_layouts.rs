@@ -230,7 +230,7 @@ impl ComponentWorkspace {
     /// keyboard focus. Popups, menus and dialogs are not part of any pane.
     /// Reading the focused widget's response registers it with egui, so
     /// only a command does that, never the per-frame pass.
-    fn pane_in_use(&self, ctx: &egui::Context, focus: bool) -> Option<Pane> {
+    pub(super) fn pane_in_use(&self, ctx: &egui::Context, focus: bool) -> Option<Pane> {
         let tree = self.drawn_tree()?;
         let on_dock = |layer: Option<egui::LayerId>| {
             layer.is_none_or(|layer| layer.order == egui::Order::Background)
@@ -287,6 +287,9 @@ impl ComponentWorkspace {
             } else {
                 self.maximize_pane(pane);
             }
+        }
+        if self.pop_out_menu_item(ui, Some(pane)) {
+            self.pop_out(pane);
         }
     }
 
