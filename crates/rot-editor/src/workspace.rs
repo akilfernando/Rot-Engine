@@ -879,6 +879,7 @@ pub(super) struct Preferences {
     pub animate_rot_logo: bool,
     /// Let AI apps find this editor and ask to connect. Approval still applies.
     pub allow_ai_connections: bool,
+    pub review_each_lua_edit: bool,
     pub switch_to_game_on_play: bool,
     pub game_size: GameViewSize,
     pub maximize_on_play: bool,
@@ -957,6 +958,7 @@ impl Default for Preferences {
             style: None,
             animate_rot_logo: true,
             allow_ai_connections: true,
+            review_each_lua_edit: false,
             switch_to_game_on_play: true,
             game_size: GameViewSize::default(),
             maximize_on_play: false,
@@ -1138,7 +1140,7 @@ impl Preferences {
         value
     }
     fn json_without_icon_kinds(&self) -> Value {
-        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"animate_rot_logo":self.animate_rot_logo,"allow_ai_connections":self.allow_ai_connections,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_size.aspect,"maximize_on_play":self.maximize_on_play,"mute_game_audio":self.mute_game_audio,"show_scene_icons":self.scene_icons.any(),"show_version_control":self.show_version_control,"reload_editor_scripts_on_save":self.reload_editor_scripts_on_save,"scene_2d":self.scene_2d,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
+        json!({"format":"rot-editor-preferences","version":1,"hierarchy_width":self.hierarchy_width,"inspector_width":self.inspector_width,"hierarchy_side":if self.hierarchy_side==Side::Left {"left"} else {"right"},"inspector_side":if self.inspector_side==Side::Left {"left"} else {"right"},"hierarchy_visible":self.hierarchy_visible,"inspector_visible":self.inspector_visible,"content_visible":self.content_visible,"theme":self.theme.name(),"style":self.style.map(|style|style.name()),"animate_rot_logo":self.animate_rot_logo,"allow_ai_connections":self.allow_ai_connections,"review_each_lua_edit":self.review_each_lua_edit,"switch_to_game_on_play":self.switch_to_game_on_play,"game_aspect":self.game_size.aspect,"maximize_on_play":self.maximize_on_play,"mute_game_audio":self.mute_game_audio,"show_scene_icons":self.scene_icons.any(),"show_version_control":self.show_version_control,"reload_editor_scripts_on_save":self.reload_editor_scripts_on_save,"scene_2d":self.scene_2d,"external_editor":self.external_editor,"ui_scale":self.scale,"movement_speed":self.movement_speed,"recent":self.recent,"projects":self.projects,"cameras":self.cameras.iter().map(|(path,camera)|json!({"path":path,"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"orthographic":camera.orthographic})).collect::<Vec<_>>(),"bindings":self.bindings.iter().map(|b|json!({"action":b.action.name(),"key":b.key.map(|key|key.name()),"ctrl":b.ctrl,"shift":b.shift,"alt":b.alt})).collect::<Vec<_>>()})
     }
     pub(super) fn parse(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > MAX_WORKSPACE_BYTES {
@@ -1179,6 +1181,7 @@ impl Preferences {
             "external_editor",
             "theme",
             "allow_ai_connections",
+            "review_each_lua_edit",
             "style",
             "themed_wording",
             "animate_rot_logo",
@@ -1440,6 +1443,9 @@ impl Preferences {
                 None => true,
                 Some(value) => value.as_bool().ok_or("Invalid AI connection preference.")?,
             },
+            review_each_lua_edit: v.get("review_each_lua_edit").map_or(Ok(false), |v| {
+                v.as_bool().ok_or("Invalid Lua review preference.")
+            })?,
             switch_to_game_on_play: v.get("switch_to_game_on_play").map_or(Ok(true), |value| {
                 value.as_bool().ok_or("Invalid Game switch preference.")
             })?,
@@ -2359,7 +2365,10 @@ impl Workspace {
                 self.prefs.external_editor = defaults.external_editor;
                 self.reset_editor_draft();
             }
-            SettingsPage::Ai => self.prefs.allow_ai_connections = defaults.allow_ai_connections,
+            SettingsPage::Ai => {
+                self.prefs.allow_ai_connections = defaults.allow_ai_connections;
+                self.prefs.review_each_lua_edit = defaults.review_each_lua_edit;
+            }
         }
     }
     fn general_page(&mut self, ui: &mut egui::Ui) {
@@ -2488,6 +2497,21 @@ impl Workspace {
             ui.label(Text::NativeWhenOffThisEditor.plain());
             ui.label(Text::WorkspaceTrustedAppsAndDiagnostics.plain());
         });
+        self.lua_review_preference(ui);
+    }
+
+    pub(crate) fn lua_review_preference(&mut self, ui: &mut egui::Ui) {
+        if ui
+            .checkbox(
+                &mut self.prefs.review_each_lua_edit,
+                Text::ReviewEachLuaEdit.plain(),
+            )
+            .on_hover_text(Text::ReviewEachLuaEditHint.plain())
+            .changed()
+        {
+            self.changed();
+            self.flush();
+        }
     }
     /// Show the full Preferences window (all six pages).
     pub fn settings_ui(&mut self, ctx: &egui::Context) {
@@ -3582,11 +3606,14 @@ mod tests {
         let path = dir.path().join("editor.json");
         let mut w = Workspace::at(Some(path.clone()));
         w.open_settings(SettingsPage::Ai);
+        assert!(!w.prefs.review_each_lua_edit);
+        w.prefs.review_each_lua_edit = true;
         w.prefs.allow_ai_connections = false;
         w.dirty = true;
         w.close_settings();
         assert!(!w.settings_open);
         assert!(!Workspace::at(Some(path.clone())).prefs.allow_ai_connections);
+        assert!(Workspace::at(Some(path.clone())).prefs.review_each_lua_edit);
 
         let ctx = egui::Context::default();
         w.open_settings(SettingsPage::Shortcuts);

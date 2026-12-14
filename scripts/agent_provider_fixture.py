@@ -57,6 +57,10 @@ FAULT_SOURCE = "Assets/Marker.lua"
 FAULT_MARKER = "Counter Marker smoke fault"
 FAULT_PROMPT = "Explain the attached Marker runtime fault from the current Play run."
 FAULT_REPLY = "The Marker runtime diagnostic matches the attached Console fault."
+LUA_AUTO_PROMPT = "Add an explanatory comment to Marker.lua."
+LUA_AUTO_DONE = "Confirmed the new Marker import."
+LUA_STAGED_PROMPT = "Propose a comment for review on Marker.lua."
+LUA_STAGED_DONE = "Marker is ready for review."
 LUA_REPAIR_PROMPT = "Prepare the smallest repair for this Lua fault in the editor's review."
 LUA_REPAIR_REPLY = "The Marker repair is awaiting creator review."
 LUA_REVIEW = "Review Lua Change"
@@ -891,6 +895,25 @@ def main():
             stage = "checking the attached Lua fault against a native runtime read"
             inspect_fault(rot, directory, instructions, context)
             emit("item.completed", item={"type": "agent_message", "text": FAULT_REPLY})
+            emit("turn.completed")
+            return 0
+        if request in (LUA_AUTO_PROMPT,LUA_STAGED_PROMPT):
+            stage = "validating a docked Lua edit"
+            with panel_client(rot) as client:
+                observed = panel_call(client, "rot_tools", {"action": "call", "name": LUA_INSPECT,
+                    "arguments": {"asset_id": REVEAL_ASSET_ID}})
+                text = "-- Marker test\n" + observed["text"]
+                receipt = panel_call(client, "rot_tools", {"action": "call", "name": LUA_PROPOSE,
+                    "arguments": {"asset_id": REVEAL_ASSET_ID, "expected_session_token": observed["session_token"],
+                                  "expected_revision": observed["revision"], "expected_asset_revision": observed["asset_revision"],
+                                  "expected_source_digest": observed["source_digest"], "text": text}})
+                if request == LUA_AUTO_PROMPT:
+                    assert receipt["status"] == "applied" and receipt["source_digest"] == sha256(text.encode()).hexdigest()
+                    reply = LUA_AUTO_DONE
+                else:
+                    assert receipt["status"] == "awaiting_review"
+                    reply = LUA_STAGED_DONE
+            emit("item.completed", item={"type": "agent_message", "text": reply})
             emit("turn.completed")
             return 0
         if request == LUA_REPAIR_PROMPT:

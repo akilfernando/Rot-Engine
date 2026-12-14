@@ -1,5 +1,7 @@
 # Architecture and project decisions
 
+- [Session access and Lua publication](2026-12-14-agent-consent.md) records the optional docked grant and global Lua review preference.
+
 - [Project-wide Input Actions](2026-12-10-project-wide-input-actions.md) records the approved map ownership and pre-release compatibility scope.
 
 - [Own FBX reader](2026-12-04-own-fbx-reader.md): the user chose a reader written here over a third-party FBX library.

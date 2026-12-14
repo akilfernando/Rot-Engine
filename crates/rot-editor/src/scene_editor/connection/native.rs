@@ -375,6 +375,8 @@ impl Host {
         {
             self.editor.ai_apps.show();
         }
+        #[cfg(any(target_os = "linux", windows))]
+        self.session_grants_ui(ui);
         self.trusted_apps_ui(ui);
         ui.add_space(8.0);
         ui.separator();
@@ -383,6 +385,7 @@ impl Host {
         } else {
             &mut self.editor.workspace
         };
+        preferences.lua_review_preference(ui);
         let mut allow = preferences.prefs.allow_ai_connections;
         if ui
             .checkbox(&mut allow, Text::AllowAiAppsToConnect.plain())

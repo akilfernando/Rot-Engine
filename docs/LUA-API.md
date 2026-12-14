@@ -26,6 +26,8 @@ return {
 
 The Script Inspector shows `distance` with a default of 20 world units.
 
+Approved AI apps can apply validated Lua changes while Play is stopped. To inspect a diff first, turn on [Review each Lua edit](guide/ai.md#review-a-lua-change) in AI Connection.
+
 ## Organizing a first playable
 
 Give each behavior a clear owner. For a third-person character, keep movement

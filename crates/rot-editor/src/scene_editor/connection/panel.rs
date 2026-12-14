@@ -216,10 +216,7 @@ impl Host {
         )?;
         let nonce = crate::connection::unpredictable().map_err(|error| error.to_string())?;
         let token = crate::connection::unpredictable().map_err(|error| error.to_string())?;
-        let provider_id = match provider {
-            Provider::Codex => "codex",
-            Provider::ClaudeCode => "claude-code",
-        };
+        let provider_id = provider.panel_id();
         let app = format!(
             "{}{provider_id}-{}",
             crate::trust::PANEL_PREFIX,

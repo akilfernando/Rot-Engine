@@ -27,7 +27,7 @@ Find asset uses. Move files with path checks. Build for Windows and Linux.
 [Agent](guide/ai.md#prompt-an-agent-inside-rot) runs Codex on Linux and Windows, plus Claude Code on Linux. Edit game briefs, track goals, choose models, save scene chats, share Undo and Game captures, attach selections, faults, imports, materials, prefabs and clips, and use Prefab Mode.
 Approved apps start Play, read Profiler frames and reverb, and capture
 stopped or paused Game and Canvas menus.
-Both create Lua and Visual Script starters. Review source, checks, builds, scene requests and object or asset offers in Agent or AI Connection.
+Both create Lua and Visual Script starters. Agent offers session access. Approved apps apply validated Lua edits by default. Review is optional.
 Apps list scenes, build order, asset, prefab and material IDs and request New Project.
 Use Help → Authoring Guides or `rot_tools` for movement, framing and
 [lighting](guide/harbor-bell-lighting.md). Find commands for your desktop in `rot_tools`. On Windows, save scenes by hand.

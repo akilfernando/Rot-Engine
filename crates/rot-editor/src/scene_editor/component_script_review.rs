@@ -1,4 +1,4 @@
-//! Approved project source can be proposed over MCP, then published by local review.
+//! Approved Lua and locally reviewed script changes share guarded publication.
 use super::visual_script_source::source_page;
 use super::visual_script_source::{byte_offset, required_string};
 use super::ComponentWorkspace;
@@ -40,13 +40,23 @@ impl ScriptReview {
 }
 
 struct Validation {
+    review_required: bool,
     draft: Draft,
     token: String,
     lease: RequestLease,
     reply: mpsc::Receiver<Result<(), String>>,
 }
 
+struct Automatic {
+    token: String,
+    asset_id: String,
+    source: String,
+    app: Option<String>,
+    commit: crate::bridge::CommitLease,
+}
+
 struct Publishing {
+    automatic: Option<Automatic>,
     kind: ReviewedScriptKind,
     surface: ReviewSurface,
     reply: mpsc::Receiver<ReviewedScriptWriteResult>,
@@ -476,6 +486,8 @@ impl ComponentWorkspace {
         self.script_review.next_id = draft.id;
         self.script_review.notice = None;
         self.script_review.validating = Some(Validation {
+            review_required: kind != ReviewedScriptKind::Lua
+                || self.workspace.prefs.review_each_lua_edit,
             draft,
             token: token.into(),
             lease,
@@ -633,6 +645,12 @@ impl ComponentWorkspace {
                             Err(failure("ai_paused", "The creator paused AI edits.")),
                         ));
                     }
+                    Ok(Ok(()))
+                        if !pending.review_required
+                            && !self.workspace.prefs.review_each_lua_edit =>
+                    {
+                        self.publish_validated_lua(pending);
+                    }
                     Ok(Ok(())) => match self.check_script_draft(&pending.draft) {
                         Ok(()) => {
                             let entry = if pending.draft.is_docked() {
@@ -697,23 +715,33 @@ impl ComponentWorkspace {
             return;
         };
         let name = publishing.kind.kind_name();
-        let message = match publishing.reply.try_recv() {
-            Ok(Ok(_)) => {
-                self.poll_assets(ctx);
-                format!("{name} change imported.")
-            }
-            Ok(Err((_, message))) => {
-                self.poll_assets(ctx);
-                message
-            }
-            Err(mpsc::TryRecvError::Empty) => {
-                self.script_review.publishing = Some(publishing);
+        let outcome=match publishing.reply.try_recv(){
+            Ok(outcome)=>outcome,
+            Err(mpsc::TryRecvError::Empty)=>{
+                self.script_review.publishing=Some(publishing);
                 return;
             }
-            Err(mpsc::TryRecvError::Disconnected) => {
-                format!("The result is unknown. Inspect the {name} source and import status before retrying.")
-            }
+            Err(mpsc::TryRecvError::Disconnected)=>Err(failure("outcome_unknown",
+                format!("The result is unknown. Inspect the {name} source and import status before retrying."))),
         };
+        self.poll_assets(ctx);
+        let message = match &outcome {
+            Ok(_) => format!("{name} change imported."),
+            Err((_, message)) => message.clone(),
+        };
+        if let Some(auto) = publishing.automatic {
+            if outcome.is_ok() && self.agent_panel.goal_owner(auto.app.as_deref()) {
+                self.track_goal_revision(true);
+            }
+            let result = outcome.map(|(revision, digest)| {
+                json!({
+                    "status":"applied","asset_id":auto.asset_id,"source":auto.source,
+                    "asset_revision":revision.to_string(),"source_digest":digest,
+                })
+            });
+            auto.commit
+                .complete_edit(self.ai_response(&auto.token, result));
+        }
         self.script_review.notice = Some(ReviewNotice {
             surface: publishing.surface,
             message,
@@ -724,6 +752,23 @@ impl ComponentWorkspace {
         self.script_review.validating = None;
         self.script_review.draft = None;
         self.script_review.open = None;
+    }
+
+    pub(in crate::scene_editor) fn clear_provider_script_review(
+        &mut self,
+        provider: crate::scene_editor::agent_panel::Provider,
+    ) {
+        let draft = self
+            .script_review
+            .draft
+            .as_ref()
+            .or_else(|| self.script_review.validating.as_ref().map(|p| &p.draft));
+        if draft
+            .and_then(|d| d.app.as_deref())
+            .is_some_and(|app| provider.owns_panel(app))
+        {
+            self.clear_script_review();
+        }
     }
 
     pub(in crate::scene_editor) fn clear_script_review_from_app(&mut self, app: &str) {
@@ -900,18 +945,7 @@ impl ComponentWorkspace {
         }
     }
 
-    fn apply_script_review(&mut self, id: u64, surface: &ReviewSurface) -> Result<(), ReviewError> {
-        let draft = self
-            .script_review
-            .draft
-            .as_ref()
-            .filter(|draft| draft.id == id)
-            .ok_or_else(|| {
-                failure(
-                    "proposal_cancelled",
-                    "This script proposal is no longer available.",
-                )
-            })?;
+    fn publication_job(&self, draft: &Draft) -> Result<ReviewedScriptWrite, ReviewError> {
         self.check_script_draft(draft)?;
         if !self.runtime.play_save_data_idle() {
             return Err(failure(
@@ -933,10 +967,6 @@ impl ComponentWorkspace {
                 "Finish the current editor change first.",
             ));
         }
-        let worker = self
-            .asset_watcher
-            .as_ref()
-            .ok_or_else(|| failure("assets_unavailable", "Wait for the project assets to load."))?;
         let kind = draft.kind;
         let job = ReviewedScriptWrite {
             kind,
@@ -946,6 +976,82 @@ impl ComponentWorkspace {
             text: draft.text.to_string(),
             catalog: draft.catalog.clone(),
         };
+        Ok(job)
+    }
+
+    fn publish_validated_lua(&mut self, pending: Validation) {
+        let Validation {
+            draft,
+            token,
+            lease,
+            ..
+        } = pending;
+        debug_assert!(matches!(draft.kind, ReviewedScriptKind::Lua));
+        let prepared = self.publication_job(&draft).and_then(|job| {
+            let worker = self.asset_watcher.as_ref().ok_or_else(|| {
+                failure("assets_unavailable", "Wait for the project assets to load.")
+            })?;
+            Ok((job, worker))
+        });
+        let (job, worker) = match prepared {
+            Ok(pair) => pair,
+            Err(error) => {
+                lease.respond(self.ai_response(&token, Err(error)));
+                return;
+            }
+        };
+        // Unlike a creator's Apply after EOF, an automatic write requires the
+        // original live request. Expiry or revocation before this wins.
+        let Ok(commit) = lease.try_commit() else {
+            return;
+        };
+        let reply = match worker.write_reviewed_script(job) {
+            Ok(reply) => reply,
+            Err(message) => {
+                commit.complete(self.ai_response(&token, Err(failure("asset_busy", message))));
+                return;
+            }
+        };
+        let surface = if draft.is_docked() {
+            ReviewSurface::Agent {
+                document_epoch: draft.document_epoch,
+                origin: draft.origin,
+            }
+        } else {
+            ReviewSurface::Connection
+        };
+        self.script_review.publishing = Some(Publishing {
+            automatic: Some(Automatic {
+                token,
+                asset_id: draft.asset_id,
+                source: draft.source,
+                app: draft.app,
+                commit,
+            }),
+            kind: draft.kind,
+            surface,
+            reply,
+        });
+    }
+
+    fn apply_script_review(&mut self, id: u64, surface: &ReviewSurface) -> Result<(), ReviewError> {
+        let draft = self
+            .script_review
+            .draft
+            .as_ref()
+            .filter(|draft| draft.id == id)
+            .ok_or_else(|| {
+                failure(
+                    "proposal_cancelled",
+                    "This script proposal is no longer available.",
+                )
+            })?;
+        let job = self.publication_job(draft)?;
+        let kind = draft.kind;
+        let worker = self
+            .asset_watcher
+            .as_ref()
+            .ok_or_else(|| failure("assets_unavailable", "Wait for the project assets to load."))?;
         let reply = draft
             .origin
             .admit_local_review(|| worker.write_reviewed_script(job))
@@ -959,6 +1065,7 @@ impl ComponentWorkspace {
         self.clear_script_review();
         self.script_review.notice = None;
         self.script_review.publishing = Some(Publishing {
+            automatic: None,
             kind,
             surface: surface.clone(),
             reply,
@@ -1181,6 +1288,7 @@ mod tests {
             );
         }
 
+        editor.workspace.prefs.review_each_lua_edit = true;
         let propose = |editor: &mut ComponentWorkspace, id: &str, text: &str| {
             let pinned = inspect(editor, id)["result"].clone();
             let (lease, mut reply, _origin) = crate::bridge::owned_test_lease_from_app(
@@ -1354,12 +1462,18 @@ mod publication_tests {
     use std::fs;
     use std::time::{Duration, Instant};
 
-    #[test]
-    fn agent_script_review_keeps_docked_proposals_after_eof_and_routes_publication() {
-        const DOCKED: &str = "rot-panel-codex-0123456789abcdef01234567";
-        const EXTERNAL: &str = "codex-mcp-client";
-        const BEFORE: &str = "return { value = 1 }\n";
-        const AFTER: &str = "return { value = 2 }\n";
+    const DOCKED: &str = "rot-panel-codex-0123456789abcdef01234567";
+    const EXTERNAL: &str = "codex-mcp-client";
+    const BEFORE: &str = "return { value = 1 }\n";
+    const AFTER: &str = "return { value = 2 }\n";
+
+    fn lua_project() -> (
+        tempfile::TempDir,
+        ComponentWorkspace,
+        egui::Context,
+        String,
+        std::path::PathBuf,
+    ) {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
         fs::create_dir(root.join("Assets")).unwrap();
@@ -1386,22 +1500,140 @@ mod publication_tests {
             },
             "Marker.lua did not import",
         );
-        let propose = |editor: &mut ComponentWorkspace, app, text| {
-            let kind = ReviewedScriptKind::Lua;
-            let (store, info, _) = editor.project_script(&id, kind).unwrap();
-            let args = json!({
-                "asset_id": id,
-                "expected_session_token": "test-token",
-                "expected_revision": editor.session.revision().to_string(),
-                "expected_asset_revision": store.revision().to_string(),
-                "expected_source_digest": info.hash,
-                "text": text,
-            });
-            let (lease, mut reply, origin) = crate::bridge::owned_test_lease_from_app(
-                Instant::now() + Duration::from_secs(10),
-                Some(app),
-            );
-            editor.dispatch_script_proposal(kind, &ctx, "test-token", &args, lease);
+        (project, editor, ctx, id, source)
+    }
+
+    fn dispatch(
+        editor: &mut ComponentWorkspace,
+        ctx: &egui::Context,
+        id: &str,
+        app: &str,
+        text: &str,
+    ) -> (impl FnMut() -> Option<Value> + use<>, Authority) {
+        let kind = ReviewedScriptKind::Lua;
+        let (store, info, _) = editor.project_script(id, kind).unwrap();
+        let args = json!({
+            "asset_id": id,
+            "expected_session_token": "test-token",
+            "expected_revision": editor.session.revision().to_string(),
+            "expected_asset_revision": store.revision().to_string(),
+            "expected_source_digest": info.hash,
+            "text": text,
+        });
+        let (lease, reply, origin) = crate::bridge::owned_test_lease_from_app(
+            Instant::now() + Duration::from_secs(10),
+            Some(app),
+        );
+        editor.dispatch_script_proposal(kind, ctx, "test-token", &args, lease);
+        (reply, origin)
+    }
+
+    #[test]
+    fn automatic_lua_keeps_the_live_request_through_validation_and_confirms_reimport() {
+        let (_project, mut editor, ctx, id, source) = lua_project();
+        assert!(!editor.workspace.prefs.review_each_lua_edit);
+        let (mut reply, _origin) = dispatch(&mut editor, &ctx, &id, EXTERNAL, AFTER);
+        editor.workspace.prefs.review_each_lua_edit = true;
+        let staged = wait_for(
+            || {
+                editor.poll_script_review(&ctx, false);
+                reply()
+            },
+            "review preference was ignored",
+        );
+        assert_eq!(staged["result"]["status"], "awaiting_review");
+        assert_eq!(fs::read_to_string(&source).unwrap(), BEFORE);
+        editor.clear_script_review();
+        editor.workspace.prefs.review_each_lua_edit = false;
+        let (mut reply, _origin) = dispatch(&mut editor, &ctx, &id, DOCKED, AFTER);
+        let paused = wait_for(
+            || {
+                editor.poll_script_review(&ctx, true);
+                reply()
+            },
+            "pause was ignored",
+        );
+        assert_eq!(paused["error"]["code"], "ai_paused");
+        assert_eq!(fs::read_to_string(&source).unwrap(), BEFORE);
+
+        // Revocation before admission loses the request and cannot publish.
+        let (_reply, origin) = dispatch(&mut editor, &ctx, &id, EXTERNAL, AFTER);
+        origin.revoke();
+        wait_for(
+            || {
+                editor.poll_script_review(&ctx, false);
+                editor.script_review.active_kind().is_none().then_some(())
+            },
+            "withdrawn proposal did not retire",
+        );
+        assert_eq!(fs::read_to_string(&source).unwrap(), BEFORE);
+
+        let (mut reply, _origin) = dispatch(&mut editor, &ctx, &id, EXTERNAL, AFTER);
+        let applied = wait_for(
+            || {
+                editor.poll_script_review(&ctx, false);
+                reply()
+            },
+            "automatic write did not finish",
+        );
+        assert_eq!(applied["result"]["status"], "applied", "{applied}");
+        assert_eq!(applied["result"]["source_digest"], source_digest(AFTER));
+        assert_eq!(applied["result"]["asset_id"], id);
+        assert_eq!(fs::read_to_string(&source).unwrap(), AFTER);
+        assert!(editor.script_review.active_kind().is_none());
+        let inspected = editor.inspect_lua_source("test-token", &json!({"asset_id":id}));
+        assert_eq!(inspected["result"]["text"], AFTER);
+    }
+
+    #[test]
+    fn revocation_after_commit_drains_the_write_and_reimport() {
+        let (_project, mut editor, ctx, id, source) = lua_project();
+        let (_reply, origin) = dispatch(&mut editor, &ctx, &id, DOCKED, AFTER);
+        let pending = editor.script_review.validating.take().unwrap();
+        pending
+            .reply
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
+        editor.publish_validated_lua(pending);
+        assert!(editor.script_review_publishing());
+        origin.revoke();
+        editor.clear_script_review();
+        wait_for(
+            || {
+                editor.poll_script_review(&ctx, false);
+                (!editor.script_review_publishing()).then_some(())
+            },
+            "committed write did not finish",
+        );
+        assert_eq!(fs::read_to_string(source).unwrap(), AFTER);
+        let inspected = editor.inspect_lua_source("test-token", &json!({"asset_id":id}));
+        assert_eq!(inspected["result"]["text"], AFTER);
+    }
+
+    #[test]
+    fn automatic_lua_rechecks_the_source_before_publication() {
+        let (_project, mut editor, ctx, id, source) = lua_project();
+        let (mut reply, _origin) = dispatch(&mut editor, &ctx, &id, DOCKED, AFTER);
+        let manual = "return { value = 3 }\n";
+        fs::write(&source, manual).unwrap();
+        let refusal = wait_for(
+            || {
+                editor.poll_script_review(&ctx, false);
+                reply()
+            },
+            "stale proposal did not return",
+        );
+        assert_eq!(refusal["ok"], false, "{refusal}");
+        assert_eq!(fs::read_to_string(&source).unwrap(), manual);
+    }
+
+    #[test]
+    fn agent_script_review_keeps_docked_proposals_after_eof_and_routes_publication() {
+        let (_project, mut editor, ctx, id, source) = lua_project();
+        editor.ai_workspace().prefs.review_each_lua_edit = true;
+        let propose = |editor: &mut ComponentWorkspace, app: &str, text: &str| {
+            let (mut reply, origin) = dispatch(editor, &ctx, &id, app, text);
             let result = wait_for(
                 || {
                     editor.poll_script_review(&ctx, false);
@@ -1464,7 +1696,9 @@ mod publication_tests {
         propose(&mut editor, DOCKED, BEFORE);
         assert!(editor.script_review.notice.is_none());
         assert!(editor.script_review_entry_draft(true).is_some());
-        editor.clear_script_review_from_app(DOCKED);
+        editor.clear_provider_script_review(crate::scene_editor::agent_panel::Provider::ClaudeCode);
+        assert!(editor.script_review_entry_draft(true).is_some());
+        editor.clear_provider_script_review(crate::scene_editor::agent_panel::Provider::Codex);
         assert!(editor.script_review_entry_draft(true).is_none());
         assert_eq!(fs::read_to_string(&source).unwrap(), AFTER);
     }
@@ -1495,6 +1729,7 @@ mod publication_tests {
             assert!(!component.asset_publish_pending());
             assert!(!component.play_check_blocked());
             component.script_review.publishing = Some(Publishing {
+                automatic: None,
                 kind: ReviewedScriptKind::VisualScript,
                 surface: ReviewSurface::Connection,
                 reply,
