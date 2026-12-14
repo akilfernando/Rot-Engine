@@ -147,20 +147,91 @@ pub struct TimelineActivation {
     pub end: f32,
 }
 
-/// An Audio Source played once at a moment.
+/// An Audio Source played at a moment: once in full, or, with a `length`,
+/// as a sound clip that follows the Timeline. The clip fields are not
+/// written when unset, so a one-shot saves as it did before they existed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TimelineAudio {
     pub time: f32,
     /// ID of an Audio Source component.
     pub source: String,
-    /// Volume of the one-shot, 0..1.
+    /// Volume of the one-shot or clip, 0..1, times the source's Volume.
     #[serde(default = "full_volume")]
     pub volume: f32,
+    /// Seconds the clip plays for. None plays the sound once in full.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<f32>,
+    /// Seconds into the sound the clip starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<f32>,
+    /// Seconds the clip takes to rise from silence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fade_in: Option<f32>,
+    /// Seconds before its end the clip starts falling to silence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fade_out: Option<f32>,
 }
 
 fn full_volume() -> f32 {
     1.0
+}
+
+/// A sound clip's place on the Timeline and in its sound.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SoundClip {
+    /// Timeline seconds the clip starts and ends at; it sounds in
+    /// `start..end`.
+    pub start: f32,
+    pub end: f32,
+    /// Seconds into the sound at `start`.
+    pub offset: f32,
+    pub fade_in: f32,
+    pub fade_out: f32,
+}
+
+impl SoundClip {
+    /// Whether the clip sounds at a Timeline time.
+    pub fn sounds_at(&self, time: f64) -> bool {
+        f64::from(self.start) <= time && time < f64::from(self.end)
+    }
+
+    /// Seconds into the sound at a Timeline time inside the clip.
+    pub fn position(&self, time: f64) -> f64 {
+        f64::from(self.offset) + (time - f64::from(self.start)).max(0.0)
+    }
+
+    /// The Timeline time its fade out starts.
+    pub fn fade_out_start(&self) -> f64 {
+        f64::from(self.end) - f64::from(self.fade_out)
+    }
+}
+
+impl TimelineAudio {
+    /// A sound played once in full at `time`.
+    pub fn one_shot(time: f32, source: impl Into<String>, volume: f32) -> Self {
+        Self {
+            time,
+            source: source.into(),
+            volume,
+            length: None,
+            offset: None,
+            fade_in: None,
+            fade_out: None,
+        }
+    }
+
+    /// The entry as a sound clip, when it has a length.
+    pub fn clip(&self) -> Option<SoundClip> {
+        let length = self.length?;
+        Some(SoundClip {
+            start: self.time,
+            end: self.time + length,
+            offset: self.offset.unwrap_or(0.0),
+            fade_in: self.fade_in.unwrap_or(0.0),
+            fade_out: self.fade_out.unwrap_or(0.0),
+        })
+    }
 }
 
 /// A moment the view cuts or blends to a camera.
@@ -613,6 +684,35 @@ impl Timeline {
             }
             if !(0.0..=1.0).contains(&cue.volume) {
                 return Err(invalid(format!("audio {number} volume must be in 0..=1")));
+            }
+            let Some(length) = cue.length else {
+                if cue.offset.is_some() || cue.fade_in.is_some() || cue.fade_out.is_some() {
+                    return Err(invalid(format!(
+                        "audio {number} needs a length for its clip in and fades"
+                    )));
+                }
+                continue;
+            };
+            if !(length >= 0.01 && within(cue.time + length)) {
+                return Err(invalid(format!(
+                    "audio {number} length must be at least 0.01 and end within duration"
+                )));
+            }
+            for (name, value) in [
+                ("clip in", cue.offset),
+                ("fade in", cue.fade_in),
+                ("fade out", cue.fade_out),
+            ] {
+                if !value.is_none_or(|value| (0.0..=MAX_TIMELINE_DURATION).contains(&value)) {
+                    return Err(invalid(format!(
+                        "audio {number} {name} must be finite in 0..={MAX_TIMELINE_DURATION} seconds"
+                    )));
+                }
+            }
+            if cue.fade_in.unwrap_or(0.0) + cue.fade_out.unwrap_or(0.0) > length {
+                return Err(invalid(format!(
+                    "audio {number} fades must fit within its length"
+                )));
             }
         }
         for (number, cut) in self.camera_cuts.iter().enumerate() {
@@ -1089,11 +1189,7 @@ pub(crate) mod tests {
                 start: 1.0,
                 end: 3.0,
             }],
-            audio: vec![TimelineAudio {
-                time: 2.0,
-                source: "bell-audio".into(),
-                volume: 0.5,
-            }],
+            audio: vec![TimelineAudio::one_shot(2.0, "bell-audio", 0.5)],
             camera_cuts: vec![TimelineCameraCut {
                 time: 4.0,
                 camera: "shot-camera".into(),
@@ -1211,6 +1307,56 @@ pub(crate) mod tests {
             end: 4.0,
         });
         stage(twice).validate().unwrap();
+    }
+
+    #[test]
+    fn a_sound_clip_writes_only_the_fields_it_sets_and_validates_its_trim() {
+        // A one-shot writes exactly what it wrote before clips existed.
+        let one_shot = TimelineAudio::one_shot(2.0, "bell-audio", 0.5);
+        assert_eq!(
+            serde_json::to_string(&one_shot).unwrap(),
+            r#"{"time":2.0,"source":"bell-audio","volume":0.5}"#
+        );
+        assert_eq!(one_shot.clip(), None);
+        let clip = TimelineAudio {
+            length: Some(1.5),
+            offset: Some(0.25),
+            fade_in: Some(0.5),
+            ..one_shot.clone()
+        };
+        let text = serde_json::to_string(&clip).unwrap();
+        assert_eq!(
+            text,
+            r#"{"time":2.0,"source":"bell-audio","volume":0.5,"length":1.5,"offset":0.25,"fade_in":0.5}"#
+        );
+        assert_eq!(serde_json::from_str::<TimelineAudio>(&text).unwrap(), clip);
+        let sound = clip.clip().unwrap();
+        assert_eq!((sound.start, sound.end, sound.fade_out), (2.0, 3.5, 0.0));
+        assert!(!sound.sounds_at(1.99) && sound.sounds_at(2.0) && !sound.sounds_at(3.5));
+        assert_eq!(sound.position(2.5), 0.75);
+
+        let with = |edit: &dyn Fn(&mut TimelineAudio)| {
+            let mut timeline = cues();
+            timeline.audio[0] = clip.clone();
+            edit(&mut timeline.audio[0]);
+            stage(timeline)
+                .validate()
+                .map_err(|error| error.to_string())
+        };
+        with(&|_| {}).unwrap();
+        with(&|cue| cue.length = Some(2.0)).unwrap();
+        let error = |edit: &dyn Fn(&mut TimelineAudio)| with(edit).unwrap_err();
+        assert!(error(&|cue| cue.length = Some(2.5)).contains("end within duration"));
+        assert!(error(&|cue| cue.length = Some(0.0)).contains("length"));
+        assert!(error(&|cue| cue.length = Some(f32::NAN)).contains("length"));
+        assert!(error(&|cue| cue.offset = Some(-1.0)).contains("clip in"));
+        assert!(error(&|cue| cue.fade_out = Some(f32::INFINITY)).contains("fade out"));
+        assert!(error(&|cue| cue.fade_out = Some(1.1)).contains("fit within its length"));
+        assert!(error(&|cue| cue.length = None).contains("needs a length"));
+        assert!(serde_json::from_str::<TimelineAudio>(
+            r#"{"time":1,"source":"a","length":1,"trim":1}"#
+        )
+        .is_err());
     }
 
     #[test]

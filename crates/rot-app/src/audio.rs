@@ -347,6 +347,7 @@ impl Output {
                     },
                     variation: Variation::NONE,
                     silent: false,
+                    start_position: 0.0,
                 },
             );
         }
@@ -364,7 +365,8 @@ impl Output {
             // Scripts' requests; rot-behavior lowers them to `Fade`.
             SourceAction::FadeIn { .. }
             | SourceAction::FadeOut { .. }
-            | SourceAction::FadeTo { .. } => {}
+            | SourceAction::FadeTo { .. }
+            | SourceAction::PlayAt { .. } => {}
             SourceAction::Stop => {
                 self.pending_plays.remove(id);
                 if let Some(device) = &mut self.device {
@@ -472,6 +474,7 @@ impl Output {
                 values,
                 variation,
                 silent: fade.is_some(),
+                start_position: fade.map_or(0.0, |fade| f64::from(fade.position)),
             },
         );
         if let (Some(fade), Some(device)) = (fade, &mut self.device) {
@@ -684,6 +687,7 @@ mod audition {
                 },
                 variation: rot_scene::component_audio::Variation::NONE,
                 silent: false,
+                start_position: 0.0,
             },
         ) != OutputStatus::Ready
         {

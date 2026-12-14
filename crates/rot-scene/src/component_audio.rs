@@ -449,6 +449,15 @@ pub enum SourceAction {
         volume: f32,
         seconds: f32,
     },
+    /// A Timeline sound clip starting or restarting: play the source `at`
+    /// seconds into its clip, rising from silence to `gain` times its
+    /// Volume over `fade_in` seconds. Lowered to `Stop` and a starting
+    /// `Fade` when the tick commits.
+    PlayAt {
+        at: f32,
+        fade_in: f32,
+        gain: f32,
+    },
 }
 
 /// A change of level the mixer makes sample by sample, from the level the
@@ -463,6 +472,10 @@ pub struct SourceFade {
     pub equal_power: bool,
     /// The source was stopped: start it at level 0 with this pick.
     pub start: Option<Variation>,
+    /// For a start, the seconds into the clip it plays from. Not written
+    /// when 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub position: f32,
 }
 
 /// The longest fade a script can ask for, in seconds.

@@ -10,7 +10,7 @@ use rot_scene::animation_clip::{apply_mask, ChannelMask};
 use rot_scene::camera_output::CameraOutput;
 use rot_scene::component_audio::{AudioCommand, SourceAction};
 use rot_scene::component_scene::{Component, ComponentScene};
-use rot_scene::timeline::{Timeline, TimelineAnimation, TimelineEventValue};
+use rot_scene::timeline::{Timeline, TimelineAnimation, TimelineAudio, TimelineEventValue};
 use rot_scene::Transform;
 
 use super::animator::{AnimatorWrite, ResolvedAnimatorMode, ResolvedComponentAnimation};
@@ -25,7 +25,8 @@ use super::timeline_property::{self, Present, PropertySlot, PropertyWrites};
 pub(crate) struct TimelineWrites {
     /// Objects to switch, by index, where that differs from the scene.
     pub(crate) object_enabled: BTreeMap<usize, bool>,
-    /// One-shots reached, in time order.
+    /// One-shots reached and sound clips started, faded, paused or
+    /// stopped, in time order.
     pub(crate) audio: Vec<AudioCommand>,
     /// The last camera cut reached: Camera component ID and blend seconds.
     pub(crate) camera: Option<(String, f64)>,
@@ -191,6 +192,68 @@ fn reached<T>(
         .collect();
     reached.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
     reached.into_iter().map(|(_, _, index)| index).collect()
+}
+
+/// The sound clips heard at the time last shown: started and not yet
+/// stopped.
+fn sounding(timeline: &Timeline, shown: Option<f64>) -> impl Iterator<Item = &TimelineAudio> {
+    timeline.audio.iter().filter(move |cue| {
+        shown.is_some_and(|shown| cue.clip().is_some_and(|clip| clip.sounds_at(shown)))
+    })
+}
+
+/// What a sound clip asks of its source as playback moves from `shown` to
+/// `now`: start where the Timeline is inside it, with what is left of its
+/// fade in; fade out from its fade-out time; stop at its end. A jump or a
+/// loop's wrap into a clip restarts it at the matching offset. Fade lengths
+/// are Timeline seconds played at `speed`.
+fn sound_clip(
+    cue: &TimelineAudio,
+    (shown, wrapped, now): (Option<f64>, bool, f64),
+    speed: f64,
+    audio: &mut Vec<AudioCommand>,
+) {
+    let Some(clip) = cue.clip() else {
+        return;
+    };
+    let was = shown.is_some_and(|shown| clip.sounds_at(shown));
+    let is = clip.sounds_at(now);
+    let continuing = was && is && !wrapped;
+    let real = |seconds: f64| {
+        (if speed > 0.0 {
+            seconds / speed
+        } else {
+            seconds
+        }) as f32
+    };
+    let mut push = |action| {
+        audio.push(AudioCommand {
+            source_id: cue.source.clone(),
+            action,
+        })
+    };
+    let fade_out = || SourceAction::FadeOut {
+        seconds: real(f64::from(clip.end) - now),
+        equal_power: false,
+    };
+    let fading = clip.fade_out > 0.0 && now >= clip.fade_out_start();
+    if is && !continuing {
+        let elapsed = now - f64::from(clip.start);
+        push(SourceAction::PlayAt {
+            at: clip.position(now) as f32,
+            fade_in: real((f64::from(clip.fade_in) - elapsed).max(0.0)),
+            gain: cue.volume,
+        });
+        if fading {
+            push(fade_out());
+        }
+    } else if continuing {
+        if fading && shown.is_some_and(|shown| shown < clip.fade_out_start()) {
+            push(fade_out());
+        }
+    } else if was {
+        push(SourceAction::Stop);
+    }
 }
 
 /// What a script asked of a timeline during a tick.
@@ -434,6 +497,27 @@ impl TimelineRuntime {
             let Some(state) = states.get_mut(id) else {
                 continue;
             };
+            // Sound clips heard follow the Timeline: a pause pauses them, a
+            // play resumes them, and a stop or a jump stops them.
+            let timeline = next
+                .slots
+                .iter()
+                .find(|slot| slot.id == *id)
+                .and_then(|slot| timeline_of(scene, slot));
+            let heard = match command {
+                TimelineCommand::Play if !state.playing => Some(SourceAction::Play),
+                TimelineCommand::Pause if state.playing => Some(SourceAction::Pause),
+                TimelineCommand::Stop | TimelineCommand::Time(_) => Some(SourceAction::Stop),
+                TimelineCommand::Play | TimelineCommand::Pause | TimelineCommand::Speed(_) => None,
+            };
+            if let (Some(action), Some(timeline)) = (heard, timeline) {
+                writes
+                    .audio
+                    .extend(sounding(timeline, state.shown).map(|cue| AudioCommand {
+                        source_id: cue.source.clone(),
+                        action,
+                    }));
+            }
             match *command {
                 TimelineCommand::Play => state.playing = true,
                 TimelineCommand::Pause => state.playing = false,
@@ -533,12 +617,18 @@ impl TimelineRuntime {
                             (slot.owner, event.name.clone(), event.value.clone())
                         }),
                 );
-                for index in reached(&timeline.audio, |cue| cue.time, pass) {
+                let speed = f64::from(state.speed.unwrap_or(timeline.speed));
+                let mut sounds = reached(&timeline.audio, |cue| cue.time, pass);
+                sounds.retain(|&index| timeline.audio[index].length.is_none());
+                for index in sounds {
                     let cue = &timeline.audio[index];
                     writes.audio.push(AudioCommand {
                         source_id: cue.source.clone(),
                         action: SourceAction::OneShot(cue.volume),
                     });
+                }
+                for cue in &timeline.audio {
+                    sound_clip(cue, pass, speed, &mut writes.audio);
                 }
                 if let Some(&index) = reached(&timeline.camera_cuts, |cut| cut.time, pass).last() {
                     let cut = &timeline.camera_cuts[index];

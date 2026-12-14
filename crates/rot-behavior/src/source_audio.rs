@@ -32,6 +32,9 @@ pub(super) struct SourcePlayback {
     /// A fade in progress. `volume` already holds where it ends, except
     /// for a fade out, which keeps the volume to play at next time.
     fade: Option<Fade>,
+    /// A Timeline sound clip's volume, times `volume` while it plays; 1
+    /// otherwise. The mixer is given `volume` back when the clip ends.
+    gain: f32,
 }
 
 /// A fade as the runtime counts it: the mixer makes the same ramp sample by
@@ -75,21 +78,23 @@ impl SourcePlayback {
             random: variation_seed(id),
             last_clip: None,
             fade: None,
+            gain: 1.0,
         }
     }
 
     /// The level now: the Volume, or how far a fade has brought it.
     pub(super) fn level(&self) -> f32 {
-        self.fade.map_or(self.volume, |fade| fade.level())
+        self.fade
+            .map_or(self.volume * self.gain, |fade| fade.level())
     }
 
-    /// End a fade early. A fade out gives the mixer back the Volume it had,
-    /// so the next play is heard at it.
+    /// End a fade early. A fade out, or a Timeline clip's volume, gives the
+    /// mixer back the Volume it had, so the next play is heard at it.
     fn end_fade(&mut self, id: &str, commands: &mut Vec<AudioCommand>) {
-        if let Some(fade) = self.fade.take() {
-            if fade.out {
-                commands.push(command(id, SourceAction::SetVolume(self.volume)));
-            }
+        let out = self.fade.take().is_some_and(|fade| fade.out);
+        if out || self.gain != 1.0 {
+            self.gain = 1.0;
+            commands.push(command(id, SourceAction::SetVolume(self.volume)));
         }
     }
 
@@ -143,6 +148,7 @@ impl SourcePlayback {
                         commands.push(command(id, SourceAction::Play));
                     }
                     self.start_fade(to, seconds, equal_power, false);
+                    self.gain = 1.0;
                     commands.push(fade(id, to, seconds, equal_power, None));
                 }
             }
@@ -167,6 +173,7 @@ impl SourcePlayback {
                 }
                 self.start_fade(volume, seconds, false, false);
                 self.volume = volume;
+                self.gain = 1.0;
                 commands.push(fade(id, volume, seconds, false, None));
             }
             SourceAction::Stop => {
@@ -174,8 +181,46 @@ impl SourcePlayback {
                 commands.push(command(id, SourceAction::Stop));
                 self.end_fade(id, commands);
             }
+            SourceAction::PlayAt { at, fade_in, gain } => {
+                if self.authored.clip.is_none() {
+                    return;
+                }
+                // A clip restarts: the mixer resumes a paused voice and
+                // would not move a playing one.
+                if self.transport != Transport::Stopped {
+                    self.stage(id, SourceAction::Stop, commands);
+                }
+                self.end_fade(id, commands);
+                let start = match self.pick(SourceAction::Play) {
+                    SourceAction::PlayVariation(variation) => variation,
+                    _ => Variation::NONE,
+                };
+                self.apply(SourceAction::PlayVariation(start));
+                self.seconds = f64::from(at);
+                self.gain = gain;
+                let to = self.volume * gain;
+                self.fade = (fade_in > 0.0).then_some(Fade {
+                    from: 0.0,
+                    to,
+                    seconds: f64::from(fade_in),
+                    elapsed: 0.0,
+                    equal_power: false,
+                    out: false,
+                });
+                commands.push(command(
+                    id,
+                    SourceAction::Fade(SourceFade {
+                        level: to,
+                        seconds: fade_in,
+                        equal_power: false,
+                        start: Some(start),
+                        position: at,
+                    }),
+                ));
+            }
             SourceAction::SetVolume(volume) => {
                 self.fade = None;
+                self.gain = 1.0;
                 self.apply(action);
                 commands.push(command(id, SourceAction::SetVolume(volume)));
             }
@@ -272,7 +317,8 @@ impl SourcePlayback {
             | SourceAction::Fade(_)
             | SourceAction::FadeIn { .. }
             | SourceAction::FadeOut { .. }
-            | SourceAction::FadeTo { .. } => {}
+            | SourceAction::FadeTo { .. }
+            | SourceAction::PlayAt { .. } => {}
             SourceAction::SetVolume(volume) => self.volume = volume,
             SourceAction::SetPitch(pitch) => self.pitch = pitch,
             SourceAction::SetLooping(looping) => self.looping = looping,
@@ -432,6 +478,7 @@ fn fade(
             seconds,
             equal_power,
             start,
+            position: 0.0,
         }),
     )
 }

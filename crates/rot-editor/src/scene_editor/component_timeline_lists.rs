@@ -220,11 +220,9 @@ pub(super) fn timeline_lists(
     );
 
     let sources = components_of(objects, |kind| matches!(kind, Component::AudioSource(_)));
-    let new_cue = sources.first().map(|(id, _)| TimelineAudio {
-        time: 0.0,
-        source: id.clone(),
-        volume: 1.0,
-    });
+    let new_cue = sources
+        .first()
+        .map(|(id, _)| TimelineAudio::one_shot(0.0, id.clone(), 1.0));
     list(
         ui,
         Text::TimelineAudio,
