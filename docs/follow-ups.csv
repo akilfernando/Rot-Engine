@@ -628,3 +628,8 @@ AI workflow,flaw,Hosted Loading Screen test once stepped while a runtime operati
 AI workflow,flaw,At 1280×800 the default Agent dock showed a single clipped reply line with selection and asset controls visible.,P5B-AGENT-PREFAB-ATTACHMENT,small,done
 AI workflow,not verified,Antigravity ACP signed-in session with the Rot-only adapter plus native approval and Stop,P5B-AGENT-ANTIGRAVITY-ACP,package,open
 AI workflow,flaw,An exact asset_inspect of the attached material returned asset_not_found before the paged catalog succeeded.,P5B-AGENT-MATERIAL-ATTACHMENT,small,done
+Animation,left out,"Take Clips From picks one model in the Inspector; taking clips from several models needs the sidecar or MCP retarget_from",P5B-198,small,open
+Animation,flaw,"Removing a model from Take Clips From is refused only while the open scene plays one of its copies; saved scenes and prefabs that play one lose the clip",P5B-198,small,open
+Animation,flaw,"Hips travel scales by the rest hips height above the model origin, so a model whose origin is not at its feet gets the wrong ratio",P5B-198,small,open
+Animation,not verified,"A retargeted copy in Preview, a Timeline track and an exported build; the player, editor Play's engine and the export snapshot were checked",P5B-198,small,open
+Animation,not verified,Project open time with many models that take clips; every copy is baked again on each open,P5B-198,small,open
