@@ -283,7 +283,7 @@ Animation,Call script code at a point in a clip,Animation Events,Anim Notifies,c
 Animation,Let the clip move the character,Apply Root Motion,Root Motion,common,partial,"P5B-106; no vertical travel, no root motion from layers"
 Animation,Attach a prop to a bone,Child of bone Transform,Sockets,common,done,Bones are Hierarchy objects under the placed model
 Animation,Edit the state machine as a node graph,Animator window,Animation Blueprint graph,common,partial,States and transitions are Inspector lists; no graph view
-Animation,Reuse clips on characters with a different skeleton,Humanoid Avatar retargeting,IK Retargeter,common,none,
+Animation,Reuse clips on characters with a different skeleton,Humanoid Avatar retargeting,IK Retargeter,common,partial,"22 humanoid bones, copies baked at import; no fingers, IK fix-ups or map editing (P5B-198)"
 Animation,Keyframe an object's properties into a reusable clip,Animation window,,common,done,"Animation Clip files and an Animation Player, relative to the saved pose (P5B-172); eases only, no curves"
 Animation,Bend an arm or leg to reach a target,Two Bone IK Constraint,Two Bone IK node,common,done,P5B-109
 Animation,Plant feet on uneven ground,Foot IK,Foot Placement node,advanced,none,Follow-ups row P5B-109

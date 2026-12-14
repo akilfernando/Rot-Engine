@@ -480,7 +480,7 @@ impl ComponentWorkspace {
                 .ok_or_else(|| failed("invalid_arguments", "Expected object arguments"))?;
             debug_assert_eq!(op, "asset_import_scale");
             let required = ["expected_session_token", "expected_revision", "asset_id"];
-            let optional = ["import_scale", "lods"];
+            let optional = ["import_scale", "lods", "retarget_from"];
             if map
                 .keys()
                 .any(|key| !required.contains(&key.as_str()) && !optional.contains(&key.as_str()))
@@ -512,6 +512,35 @@ impl ComponentWorkspace {
             let source = self
                 .asset_source(&id)
                 .ok_or_else(|| failed("unknown_asset", "No asset has this ID."))?;
+            if let Some(from) = map.get("retarget_from") {
+                if map.contains_key("import_scale") || map.contains_key("lods") {
+                    return Err(failed(
+                        "invalid_arguments",
+                        "Set retarget_from in its own call.",
+                    ));
+                }
+                let from = from
+                    .as_array()
+                    .and_then(|from| {
+                        from.iter()
+                            .map(|id| id.as_str().map(str::to_owned))
+                            .collect::<Option<Vec<_>>>()
+                    })
+                    .ok_or_else(|| {
+                        failed(
+                            "invalid_arguments",
+                            "retarget_from must be a list of model IDs",
+                        )
+                    })?;
+                self.set_model_retarget(&id, &from)
+                    .map_err(|message| failed("asset_error", &message))?;
+                return Ok(json!({
+                    "asset_id": id,
+                    "source": source,
+                    "retarget_from": from,
+                    "reimport": "The Assets watcher re-imports the model and bakes its copies.",
+                }));
+            }
             let lods = map
                 .get("lods")
                 .map(|lods| {

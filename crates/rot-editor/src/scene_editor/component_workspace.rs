@@ -186,6 +186,9 @@ pub(super) mod component_import_scale;
 #[path = "component_model_lods.rs"]
 pub(super) mod component_model_lods;
 #[cfg(any(target_os = "linux", windows))]
+#[path = "component_model_retarget.rs"]
+pub(super) mod component_model_retarget;
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_project_uses.rs"]
 pub(super) mod component_project_uses;
 #[path = "component_sound_audition.rs"]

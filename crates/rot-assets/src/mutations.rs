@@ -680,7 +680,7 @@ pub(super) fn encode_registry(mut registry: Registry) -> Result<PreparedRegistry
     registry.version = if registry
         .models
         .values()
-        .any(|model| !model.clips.is_empty())
+        .any(|model| model.own_clips().next().is_some())
     {
         7
     } else if registry

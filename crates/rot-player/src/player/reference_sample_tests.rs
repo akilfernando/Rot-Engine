@@ -539,6 +539,86 @@ fn runner_wave_sample_masks_the_wave_to_the_right_arm() {
 }
 
 #[test]
+fn retarget_sample_points_both_characters_limbs_the_same_way() {
+    // (Runner bone, its child, Mannequin bone, its child), by object name.
+    const LIMBS: [(&str, &str, &str, &str); 4] = [
+        ("LeftArm", "LeftForeArm", "upperarm_l", "lowerarm_l"),
+        ("RightArm", "RightForeArm", "upperarm_r", "lowerarm_r"),
+        ("LeftUpLeg", "LeftLeg", "thigh_l", "calf_l"),
+        ("RightUpLeg", "RightLeg", "thigh_r", "calf_r"),
+    ];
+    let direction = |game: &rot_behavior::Runtime, from: &str, to: &str| {
+        let scene = game.component_scene().unwrap();
+        let index = |name: &str| {
+            let found: Vec<_> = scene
+                .objects
+                .iter()
+                .enumerate()
+                .filter(|(_, object)| object.name == name)
+                .collect();
+            assert_eq!(found.len(), 1, "one {name}");
+            found[0].0
+        };
+        let world = game.world_matrices().unwrap();
+        (world[index(to)].w_axis.truncate() - world[index(from)].w_axis.truncate()).normalize()
+    };
+    // The Runner's limb directions, once each pair points the same way.
+    let check = |game: &rot_behavior::Runtime, route: &str| {
+        LIMBS.map(|(bone, child, other, other_child)| {
+            let runner = direction(game, bone, child);
+            let mannequin = direction(game, other, other_child);
+            let degrees = runner.angle_between(mannequin).to_degrees();
+            assert!(
+                degrees < 1.0,
+                "{route}: {bone} points {runner} and {other} {mannequin}, {degrees}° apart"
+            );
+            eprintln!("{route}: {bone} and {other} are {degrees:.4}° apart");
+            runner
+        })
+    };
+
+    // The built game's player, from the imported project.
+    let mut run = play("retarget", "retarget.scene.json");
+    while run.tick() < ticks(0.25) {
+        run.step().unwrap();
+    }
+    let earlier = check(game(&run), "player at 0.25 s");
+    while run.tick() < ticks(0.5) {
+        run.step().unwrap();
+    }
+    let later = check(game(&run), "player");
+    // The Run clip swings the limbs in between.
+    let moved = earlier
+        .iter()
+        .zip(&later)
+        .map(|(a, b)| a.angle_between(*b).to_degrees())
+        .fold(0.0, f64::max);
+    eprintln!("the limbs moved up to {moved:.1}° from 0.25 s to 0.5 s");
+    assert!(moved > 10.0, "the limbs moved {moved}°");
+
+    // Editor Play steps the same scene in the behaviour engine with the
+    // clips the editor's asset snapshot holds.
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/retarget");
+    let scene = ComponentScene::read_project_scene(&example.join("retarget.scene.json")).unwrap();
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&tmp).unwrap();
+    let temp = tempfile::Builder::new()
+        .prefix("reference-sample-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    copy_dir(&example.join("Assets"), &temp.path().join("Assets"));
+    let (assets, issues) = rot_assets::AssetStore::open_project(temp.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default()).unwrap();
+    engine.set_clips(rot_behavior::decode_clips(&assets.clip_snapshots()).unwrap());
+    let mut editor = engine.reset_component(&scene, 0).unwrap();
+    for _ in 0..ticks(0.5) {
+        engine.step(&mut editor).unwrap();
+    }
+    check(&editor, "editor Play");
+}
+
+#[test]
 fn root_motion_sample_walks_its_route_from_the_clip_and_stops_at_the_wall() {
     // The figure starts at (-1.8, 0, -5) facing +Z. Its Route clip walks
     // 4.8 m, turns left, walks 3.6 m, turns right and walks on 6 m, which
