@@ -543,6 +543,7 @@ mod tests {
                 .drop_without_applying_deltas();
             let cb = SceneCallback {
                 motion: None,
+                velocity: None,
                 particles: None,
                 background: Some(rot_scene::BackgroundColor::new([0., 0., 0.]).unwrap()),
                 skin_matrices: Vec::new(),

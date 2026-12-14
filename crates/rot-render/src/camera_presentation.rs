@@ -320,11 +320,18 @@ pub(super) fn scene_packet(
     let scene = draw.scene;
     let (mut lighting, shadow, _) = pack_view_lighting(draw);
     let camera = projection * view;
+    let view_post = crate::post_volumes::for_view(&draw, view);
+    let post = view_post.as_ref().or(draw.post_process);
+    let draw = DrawScene {
+        motion_vectors: crate::post_velocity::wanted(post, navigation),
+        ..draw
+    };
     let PreparedDraws {
         mut groups,
         particles,
         culled_objects,
         baked_starts,
+        velocity,
         ..
     } = build_draw_groups::<false>(
         &draw,
@@ -341,10 +348,9 @@ pub(super) fn scene_packet(
         group.qualify_assets();
     }
     material_shader::set_view_time(&mut lighting, &groups, navigation, &draw);
-    let view_post = crate::post_volumes::for_view(&draw, view);
-    let post = view_post.as_ref().or(draw.post_process);
     SceneCallback {
         motion: draw.motion_frame(navigation),
+        velocity,
         receipt: FrameReceipt(Arc::new(FrameEvidence {
             view_key: navigation.view_key,
             view_content_epoch: navigation.view_content_epoch,

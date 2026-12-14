@@ -114,6 +114,8 @@ pub(super) struct ViewResources {
     pub(super) lighting: LightingGpu,
     pub(super) shadows: shadow_gpu::ShadowGpu,
     pub(super) post: post_gpu::PostGpu,
+    /// Motion vectors while motion blur or TAA runs; empty otherwise.
+    pub(super) velocity: crate::post_velocity::View,
     pub(super) particles: Option<particles::ParticleGpu>,
     /// Made on the first frame with `host.debug` line pieces.
     pub(super) debug_lines: Option<crate::debug_lines::DebugLinesGpu>,
@@ -217,6 +219,7 @@ impl ViewResources {
             lighting,
             shadows,
             post,
+            velocity: Default::default(),
             particles: None,
             debug_lines: None,
             instances,
@@ -428,6 +431,7 @@ impl ViewResources {
             ..Default::default()
         });
         self.post.invalidate_views();
+        self.velocity.invalidate_views();
         let initial_post = self.post.initial_outputs();
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scene composite"),

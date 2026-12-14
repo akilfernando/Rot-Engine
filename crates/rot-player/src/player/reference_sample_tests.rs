@@ -1373,6 +1373,37 @@ fn graded_look_turn_sample_swings_its_camera_with_motion_blur() {
 }
 
 #[test]
+fn graded_look_moving_sample_slides_its_block_past_a_still_camera() {
+    let slide = || {
+        let mut run = play("graded-look", "moving.scene.json");
+        let blur = game(&run).draw_frame().post_process().unwrap().motion_blur;
+        assert_eq!(blur.strength, 1.0);
+        let mut cameras = Vec::new();
+        let mut xs = Vec::new();
+        for _ in 0..ticks(4.0) {
+            run.step().unwrap();
+            let camera = game(&run).draw_frame().transform_camera().unwrap();
+            cameras.push((camera.eye, camera.forward));
+            xs.push(at(&run, "block")[0]);
+        }
+        (cameras, xs)
+    };
+    let (cameras, xs) = slide();
+    // The camera holds still, so only the block's own motion blurs.
+    assert!(cameras.iter().all(|camera| *camera == cameras[0]));
+    // It slides 1.8 m each way, 5.4 m a second through the middle: 0.09 m
+    // a tick, a blur of about 23 pixels at 1080 lines 5 m away.
+    let widest = xs.iter().fold(0_f32, |most, x| most.max(x.abs()));
+    assert!((widest - 1.8).abs() < 0.01, "{widest}");
+    let fastest = xs
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]).abs())
+        .fold(0_f32, f32::max);
+    assert!((fastest - 0.09).abs() < 0.001, "{fastest}");
+    assert_eq!(slide(), (cameras, xs), "a second run is identical");
+}
+
+#[test]
 fn navigation_slow_ground_sample_walks_to_the_nearer_goal_round_the_mud() {
     let walk = || {
         let mut run = play("navigation", "slow-ground.scene.json");

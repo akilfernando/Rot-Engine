@@ -120,6 +120,7 @@ fn shading_debug_views_gpu_probe() {
             .drop_without_applying_deltas();
         let cb = SceneCallback {
             motion: None,
+            velocity: None,
             particles: None,
             background: Some(BackgroundColor::new([0.0, 0.0, 0.0]).unwrap()),
             skin_matrices: Vec::new(),
@@ -631,6 +632,7 @@ fn frame_debugger_gpu_probe() {
             let draws = particles::draws(Some(&emitter), &BTreeMap::new(), &[], |_| 0.0);
             let callback = SceneCallback {
                 motion: None,
+                velocity: None,
                 fixed_size: None,
                 receipt: FrameReceipt::scene_callback(
                     ViewKey::Scene,

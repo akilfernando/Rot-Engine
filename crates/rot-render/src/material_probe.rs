@@ -885,6 +885,7 @@ pub(super) fn verify_lighting(device: &wgpu::Device, queue: &wgpu::Queue, mut r:
         let normal = Mat3::from_mat4(matrix).inverse().transpose();
         let callback = SceneCallback {
             motion: None,
+            velocity: None,
             particles: None,
             background: None,
             skin_matrices: Vec::new(),
@@ -1370,6 +1371,7 @@ pub(super) fn verify_surface(device: &wgpu::Device, queue: &wgpu::Queue, samples
             let before = metrics.lock().unwrap().clone();
             let callback = SceneCallback {
                 motion: None,
+                velocity: None,
                 fixed_size: None,
                 particles: None,
                 background: None,
@@ -1886,6 +1888,7 @@ fn verify_pbr_maps(device: &wgpu::Device, queue: &wgpu::Queue) {
         };
         let callback = SceneCallback {
             motion: None,
+            velocity: None,
             particles: None,
             background: None,
             skin_matrices: Vec::new(),
@@ -2214,6 +2217,7 @@ fn verify_sky_and_ibl(device: &wgpu::Device, queue: &wgpu::Queue) {
             });
             let callback = SceneCallback {
                 motion: None,
+                velocity: None,
                 particles: None,
                 background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
                 skin_matrices: Vec::new(),
@@ -2620,6 +2624,7 @@ pub(super) fn verify_cube_material(device: &wgpu::Device, queue: &wgpu::Queue) {
         assert!(!binding.missing && !binding.missing_roughness);
         let callback = SceneCallback {
             motion: None,
+            velocity: None,
             particles: None,
             background: None,
             skin_matrices: Vec::new(),
@@ -2831,6 +2836,7 @@ fn verify_alpha_transparency(device: &wgpu::Device, queue: &wgpu::Queue) {
         complete_submitted_assets(device, queue, &context, &mut resources);
         let callback = SceneCallback {
             motion: None,
+            velocity: None,
             particles: None,
             background: None,
             skin_matrices: Vec::new(),
@@ -3241,6 +3247,7 @@ fn verify_frustum_and_dirty_instancing(device: &wgpu::Device, queue: &wgpu::Queu
         complete_submitted_assets(device, queue, &context, &mut resources);
         let callback = SceneCallback {
             motion: None,
+            velocity: None,
             particles: None,
             background: None,
             skin_matrices: Vec::new(),

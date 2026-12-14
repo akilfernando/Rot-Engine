@@ -51,6 +51,7 @@ fn tangent_to_world_keeps_the_vertex_tangent_before_any_function_runs() {
         crate::LocalVariant {
             reflections: true,
             light_probes: true,
+            baked_lighting: true,
         },
     ] {
         assert_valid_module(
@@ -197,6 +198,7 @@ fn belt_crossing_puddle_and_cobbles_compile_with_noise_and_normal_from_height() 
             crate::LocalVariant {
                 reflections: true,
                 light_probes: true,
+                baked_lighting: true,
             },
         ] {
             assert_valid_module(
@@ -335,6 +337,7 @@ fn a_normal_from_height_graph_compiles_without_derivatives_after_its_steps() {
         crate::LocalVariant {
             reflections: true,
             light_probes: true,
+            baked_lighting: true,
         },
     ] {
         assert_valid_module(

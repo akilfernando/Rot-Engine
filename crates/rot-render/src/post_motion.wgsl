@@ -1,19 +1,22 @@
-// Motion blur from the camera. Each pixel goes back through its depth and
-// the previous view-projection; the scene colour is averaged along the
-// line between where the pixel is and where it was, centred on the pixel.
-// Short lines copy the pixel unchanged, so a still camera draws the same
-// image as no blur at all.
+// Motion blur. Where a draw that moved wrote a motion vector, the pixel
+// moves by it; elsewhere it goes back through its depth and the previous
+// view-projection. The scene colour is averaged along the line between
+// where the pixel is and where it was, centred on the pixel. Short lines
+// copy the pixel unchanged, so a still image draws the same as no blur.
 struct Motion {
     // From this frame's clip space to the previous frame's.
     reproject: mat4x4<f32>,
     params: vec4<f32>, // x: scale, y: longest line (px), z: samples, w: sharp below (px)
     sizes: vec4<f32>,  // xy: size in pixels, zw: 1 / size
+    velocity: vec4<f32>, // x: 1 when the velocity image holds this frame's vectors
 };
 
 @group(0) @binding(0) var<uniform> motion: Motion;
 @group(0) @binding(1) var scene_color: texture_2d<f32>;
 @group(0) @binding(2) var linear_clamp: sampler;
 @group(0) @binding(3) var scene_depth: texture_depth_2d;
+// NDC offsets to where a pixel was; 32768 where no draw wrote one.
+@group(0) @binding(4) var velocity: texture_2d<f32>;
 
 struct Output {
     @builtin(position) position: vec4<f32>,
@@ -40,14 +43,20 @@ fn dither(pixel: vec2<f32>) -> f32 {
     if motion.params.x <= 0.0 {
         return centre;
     }
-    let depth = textureLoad(scene_depth, pixel, 0);
-    let here = (vec2<f32>(pixel) + 0.5) * motion.sizes.zw;
-    let ndc = vec2<f32>(here.x * 2.0 - 1.0, 1.0 - here.y * 2.0);
-    let previous = motion.reproject * vec4<f32>(ndc, depth, 1.0);
-    if previous.w <= 1.0e-6 {
-        return centre;
+    var moved = vec2<f32>(0.0);
+    let object = textureLoad(velocity, pixel, 0).xy;
+    if motion.velocity.x > 0.5 && object.x < 16384.0 {
+        moved = object;
+    } else {
+        let depth = textureLoad(scene_depth, pixel, 0);
+        let here = (vec2<f32>(pixel) + 0.5) * motion.sizes.zw;
+        let ndc = vec2<f32>(here.x * 2.0 - 1.0, 1.0 - here.y * 2.0);
+        let previous = motion.reproject * vec4<f32>(ndc, depth, 1.0);
+        if previous.w <= 1.0e-6 {
+            return centre;
+        }
+        moved = previous.xy / previous.w - ndc;
     }
-    let moved = previous.xy / previous.w - ndc;
     var line = vec2<f32>(moved.x, -moved.y) * 0.5 * motion.sizes.xy * motion.params.x;
     let span = length(line);
     if !(span >= motion.params.w) {
