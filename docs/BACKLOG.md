@@ -63,7 +63,6 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | Package | Outcome | Lane | Status |
 | --- | --- | --- | --- |
 | [P5A-GAME-ID](briefs/P5A-GAME-ID.md) | Separate player progress for unrelated games | Repair | in progress — Sol, 2026-12-13 |
-| [P5A-OPEN-PROJECT](briefs/P5A-OPEN-PROJECT.md) | Browse to a project folder and open its startup scene | UX | in progress — Sol, 2026-12-13 |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 | [P5B-199](briefs/P5B-199.md) | Shaders: reuse a group of nodes across materials | Look | in progress — Opus helper, 2026-12-11 |
@@ -104,7 +103,7 @@ results in the [handoff](GUIDANCE-ROLLOUT.md#decisions-after-the-first-two-packa
 - **Audit repairs.** R-REDO, R-RECORDS, R-LOCALE, R-DOCK, R-EXPORT, R-CAM-TIME, R-JOIN, R-BULK, R-SAMPLES ([inventory](REFERENCE-PROJECTS.md)), R-RECOVER, R-MEM, R-MESH, R-CLIPS. All thirteen approved repairs are done.
 - **GPU shutdown.** P5A-GPU-EXIT.
 - **Correctness repairs (2026-12-03).** Terrain picking (`Terrain::ray_hit`), HDR mip downsampling (`downsample_hdr`), MSAA selection (`HdrSampleCounts`), standalone collider offsets (`StaticColliderSlot`).
-- **Desktop usability.** P5A-UX-PICKER, P5A-UX-BUILD-RESULT.
+- **Desktop usability.** P5A-UX-PICKER, P5A-UX-BUILD-RESULT, P5A-OPEN-PROJECT.
 - **Standalone builds.** P5A-SOURCE-EXAMPLE.
 - **Desktop performance.** P5A-MEM-START.
 - **Windows builds.** P5A-WIN-BUILD, P5A-WIN-STARTER, P5A-WIN-MATERIAL, P5A-WIN-USES, P5A-WIN-MOVE.

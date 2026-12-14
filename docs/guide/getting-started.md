@@ -30,16 +30,24 @@ Keep all three programs together. You need a Vulkan driver. You can edit
 and build offline without Rust or an AI app.
 [Try Button Counter and move your game](../../packaging/EDITOR-WINDOWS-README.txt).
 
-From a source checkout with the repository's Rust toolchain and a Vulkan driver,
-run `cargo run --release --locked -p rot-editor`. In **Projects**, choose
-**Open Project…**, then **Browse…** or enter the project folder path. To try
-Canopy Crossing, open a copy of `examples/rot-platformer`, then use
-**File → Open Scene…** to select `level-1.scene.json`.
+## Choose a project or scene
 
-**File → Open Project…** lets you choose a destination while your current
-project is open. Use **Back to Editor** to return to it. If you select a
-destination while the current scene has edits, the editor asks whether to save
-before switching.
+From a source checkout with the repository's Rust toolchain and a Vulkan
+driver, run `cargo run --release --locked -p rot-editor`.
+
+In **Projects**, choose **Open Project…**, select the project folder with
+**Browse…**, then click **Open**. You can also enter the absolute path to
+the folder in **Location**. Opening a folder uses the project's **Startup
+Scene** when set, or `scene.json` otherwise. For Canopy Crossing, select a
+copy of the `examples/rot-platformer` folder to open `title.scene.json`.
+
+To open a specific scene directly, choose it with **File → Open Scene…**
+or enter its absolute file path in **Open Project…**. For example, select
+`level-1.scene.json` to edit Canopy Crossing's first course.
+
+Use **File → Open Project…** to choose another project while editing.
+If the current scene has unsaved edits, Rot asks whether to save before
+switching. **Back to Editor** returns to the current project.
 
 ## Create a project
 

@@ -344,20 +344,26 @@ the editor.
 ## Package the game on Linux or Windows
 
 1. Save each scene. Open **Edit → Project Settings… → Build** and add
-   scenes to **Scenes in Build**. Put the opening scene first. Without
-   this list a build holds only the **Startup Scene** and its **Start
-   Transition** target, and the finished build names the project scenes it
-   left out. A scene that a built scene loads with `host.load_additive`
-   ships inside it and is not named. Set the
-   **Display Name**, **Product Version**, **Icon**, initial window size and
-   mode, and **Quality** on the same page. These settings are also available
-   under **Player** and share **Edit → Undo**.
+   scenes to **Scenes in Build**. Put the opening scene first to set the
+   **Startup Scene**. To set it without a scene list, open the saved scene
+   and choose **Use Current Saved Scene** under
+   **Edit → Project Settings… → Project**. Without a scene list, a build
+   holds only the opening scene and its **Start Transition** target, and
+   the finished build names the project scenes it left out. A scene that a
+   built scene loads with `host.load_additive` ships inside it and is not
+   named. Set the **Display Name**, **Product Version**, **Icon**, initial
+   window size and mode, and **Quality** on the same page. These settings
+   are also available under **Player** and share **Edit → Undo**.
 2. Choose **File → Build…**. If the open scene has unsaved changes, choose
    **Save and Continue** or **Cancel**. **Build and Run** uses the same prompt.
-3. In **Build Application**, choose **Folder** if the **Output Format**
-   control is shown. The **Build Folder** starts as a new folder beside
-   the project, named after it with `-build`; nothing is made until you
-   click **Build**. Any new path you can write to works,
+3. In **Build Application**, check **Startup Scene** to see which scene
+   will open when the game starts. If the project has no startup scene
+   set, the editor build starts from the open scene.
+
+   Choose **Folder** if the **Output Format** control is shown. The
+   **Build Folder** starts as a new folder beside the project, named after
+   it with `-build`. Rot creates the folder when you build. Any new path
+   you can write to works,
    outside the project's `Assets` folder: Build refuses a path
    inside it, because the editor would import the build as assets. Tick **Development Build** to look into a problem that only
    shows in the built game (see below).
@@ -516,10 +522,11 @@ rot-editor --build ~/Games/Canopy --out ~/Releases/canopy-dev --development
 ```
 
 It builds the project's saved scenes with its saved **Scenes in Build**,
-**Startup Scene** and **Player** settings. The result is the same folder or
-archive that **File → Build…** makes. If the project has no **Startup
-Scene**, it builds `scene.json`, the scene **Open Project** opens. Save in
-the editor first: unsaved changes are not included.
+**Startup Scene** and **Player** settings. The result uses the same folder
+or archive format as **File → Build…**. If the project has no **Startup
+Scene**, a terminal build starts from `scene.json`. Set the project's
+**Startup Scene** to start both editor and terminal builds from the same
+scene. Save your changes in the editor before building.
 
 - `--format` is `folder` (the default) or `archive`, a `.tar.gz` on Linux.
   An archive path gets `.tar.gz` added when it lacks it.
