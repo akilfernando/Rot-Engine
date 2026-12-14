@@ -278,8 +278,8 @@ fn a_missing_function_file_keeps_the_stored_copy_and_warns_once() {
     assert_eq!(
         warnings,
         [
-            "Function file \"matfn-belt-crossing-belt-scroll\" is missing. These materials render \
-          their stored copy: \"Eastbound Arrows\", \"Westbound Hazard Stripes\""
+            "Function file \"matfn-belt-crossing-belt-scroll\" is missing. Stored copies render \
+          in: \"Eastbound Arrows\", \"Westbound Hazard Stripes\""
         ],
         "one warning, told once"
     );
