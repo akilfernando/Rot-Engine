@@ -866,12 +866,12 @@ return {
 | `Script.enabled` | Whether the Script component is enabled. |
 
 Arguments and results are copied under the event payload rules in
-[Coroutines, events and logs](#coroutines-events-and-logs): a function or
-a table with a metatable cannot be passed, and changing a returned table
-does not change the other script. Calls and `host.emit` share the limit of
-eight nested levels. A call uses the caller's instruction budget, and
-`Object.transform` in the called function reads the same tick-start poses as
-the caller.
+[Coroutines, events and logs](#coroutines-events-and-logs): an Object
+handle can be passed, but a function, a Script handle or a table with a
+metatable cannot, and changing a returned table does not change the other
+script. Calls and `host.emit` share the limit of eight nested levels. A
+call uses the caller's instruction budget, and Object reads in the called
+function see the same poses as the caller's.
 
 A handle finds its script by component ID each time it is used, so it keeps
 working after the script is reloaded. A call raises an error that names the
@@ -885,8 +885,9 @@ script and its object when:
 - its object was destroyed, or the handle is from a scene that is no longer
   loaded.
 
-Reading `properties` raises the same errors, except that an inactive
-object's properties can still be read. There is no `pcall`, so check
+Reading `properties` raises the error for a disabled, legacy or state
+script, a destroyed object or an old scene. It works on an inactive object
+and before the script's `on_start` has returned. There is no `pcall`, so check
 `Script.enabled` and `Script.object.enabled` first when the other script
 may be off. An error inside a called function fails the tick like any other
 script error. The world rolls back and the called script counts as having

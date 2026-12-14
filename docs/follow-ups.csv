@@ -697,3 +697,8 @@ Editor shell,left out,"On Wayland a popped-out window's position is not saved or
 Editor shell,flaw,A popped-out window's new size is saved after it holds still for half a second; quitting sooner keeps the size saved before,P5B-200,small,open
 Editor shell,not verified,"Script Panels, Profiler, Frame Debugger, Audio Mixer and Undo History popped out: tests drew Inspector, Hierarchy, Console, Assets and Timeline windows",P5B-200,small,open
 Editor shell,flaw,An editor built before P5B-200 that rewrites layout.json drops the popped list; those panes open docked next time,P5B-200,small,open
+Scripting,flaw,A breakpoint in a script's function does not stop while another script runs it through Script:call; the debugger keeps the caller's context,P5B-205,small,open
+Scripting,left out,"In on_late_update, Object reads see poses staged this tick but raycasts, overlaps and sweeps still read the tick-start world",P5B-205,small,open
+Scripting,flaw,"A Script:call error cannot be caught: the sandbox has no pcall, so a caller must check Script.enabled and the object first",P5B-205,small,open
+Scripting,not verified,"Event-listener set_transform order against another script's write to the same object was not compared between the batch and per-slot paths; Script:call writes were",P5B-205,small,open
+Scripting,not verified,Script calls and on_late_update were checked headlessly and in the player's play test only; not seen in an editor window or a built game window,P5B-205,small,open

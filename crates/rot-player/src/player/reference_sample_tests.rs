@@ -1765,6 +1765,135 @@ fn script_layout_sample_drones_walk_and_fly_and_replay_the_same() {
 }
 
 #[test]
+fn script_calls_sample_lever_opens_the_door_and_the_camera_keeps_up() {
+    // README: when the runner passes the lever at x -2, the lever calls the
+    // door's `open` and logs what `is_open` and the door's properties say.
+    // The door rises three metres in two seconds; the runner waits at x 1
+    // until it is up, then walks to x 6. The camera follows in
+    // `on_late_update` at {0, 3, 9} from the runner's pose of the same tick.
+    let walk = || {
+        let mut run = play("script-calls", "lever-door.scene.json");
+        let (mut path, mut said) = (Vec::new(), Vec::new());
+        for tick in 0..ticks(8.0) as usize {
+            run.step().unwrap();
+            let logs = game(&run).script_logs();
+            said.extend(logs.iter().map(|e| (tick, e.message.clone())));
+            let (runner, camera) = (at(&run, "runner"), at(&run, "camera"));
+            let expected = [runner[0], runner[1] + 3.0, runner[2] + 9.0];
+            assert!(
+                (0..3).all(|axis| (camera[axis] - expected[axis]).abs() < 1e-5),
+                "tick {tick}: camera {camera:?} for runner {runner:?}"
+            );
+            path.push((runner, at(&run, "door")));
+        }
+        (path, said)
+    };
+    let (path, said) = walk();
+    let pulled = said[0].0;
+    assert_eq!(
+        said,
+        [
+            (pulled, "Door opened by Lever".to_owned()),
+            (pulled, "Door open: true, rising 3 m".to_owned()),
+        ]
+    );
+    let two_seconds = ticks(2.0) as usize;
+    assert!(
+        (two_seconds - 1..=two_seconds + 1).contains(&pulled),
+        "pulled at tick {pulled}"
+    );
+    assert!(path[..=pulled].iter().all(|(_, door)| door[1] == 1.5));
+    let door_at = |tick: usize| path[tick].1[1];
+    let halfway = door_at(pulled + ticks(1.0) as usize);
+    assert!((halfway - 3.0).abs() < 0.03, "{halfway}");
+    // The runner never passes x 1 before the door is all the way up, and it
+    // does wait there.
+    for (runner, door) in &path {
+        assert!(
+            door[1] > 4.4999 || runner[0] <= 1.0 + 1e-5,
+            "{runner:?} {door:?}"
+        );
+    }
+    let waited = path.iter().filter(|(runner, _)| runner[0] == 1.0).count();
+    assert!(waited > ticks(0.4) as usize, "waited {waited} ticks");
+    let (runner, door) = *path.last().unwrap();
+    assert_eq!(runner, [6.0, 0.5, 0.0]);
+    assert!((door[1] - 4.5).abs() < 1e-4, "{door:?}");
+    assert_eq!(walk(), (path, said), "a second run is identical");
+
+    // A Play Check of the same eight seconds ends in the same place.
+    let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/script-calls")
+        .canonicalize()
+        .unwrap();
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    let project = tempfile::Builder::new()
+        .prefix("script-calls-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    copy_dir(&example.join("Assets"), &project.path().join("Assets"));
+    let (assets, issues) = rot_assets::AssetStore::open_project(project.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let mut scene =
+        ComponentScene::read_project_scene(&example.join("lever-door.scene.json")).unwrap();
+    let sources = scene
+        .script_asset_ids()
+        .into_iter()
+        .map(|id| {
+            let (info, text) = assets.verify_script(id).unwrap();
+            let file = ScriptFile {
+                asset_id: id.to_owned(),
+                path: info.source.clone(),
+                text: text.to_string(),
+            };
+            (id.to_owned(), file)
+        })
+        .collect();
+    scene.bake_script_assets(sources).unwrap();
+    use rot_behavior::play_check::{self, CheckIdentity, Comparison, Expectation, Selection};
+    let identity = CheckIdentity::for_saved_scene(
+        "a".repeat(64),
+        &scene.actions,
+        "b".repeat(64),
+        DT.as_nanos() as u64,
+    )
+    .unwrap();
+    let ends = [
+        ("door", [2.0, 4.5, 0.0]),
+        ("runner", [6.0, 0.5, 0.0]),
+        ("camera", [6.0, 3.5, 9.0]),
+    ];
+    let case = play_check::PlayCheck {
+        format: play_check::FORMAT.into(),
+        version: play_check::VERSION,
+        name: "Script calls".into(),
+        identity: identity.clone(),
+        frames: vec![Default::default(); ticks(8.0) as usize],
+        expectations: ends
+            .iter()
+            .map(|(object, expected)| Expectation {
+                select: Selection::Translation {
+                    object_id: (*object).into(),
+                },
+                comparison: Comparison::Equals {
+                    expected: rot_scene::StateValue::Vec3(*expected),
+                    tolerance: Some(1e-4),
+                },
+            })
+            .collect(),
+        scene_load: None,
+    };
+    let report = play_check::run_component(
+        &scene,
+        &case,
+        identity,
+        &Default::default(),
+        Default::default(),
+    );
+    assert_eq!(report.status, play_check::Status::Passed, "{report:?}");
+}
+
+#[test]
 fn stacked_floors_sample_walks_under_the_bridge_crosses_it_and_climbs_to_the_upper_floor() {
     let walk = || {
         let mut run = play("stacked-floors", "stacked-floors.scene.json");
