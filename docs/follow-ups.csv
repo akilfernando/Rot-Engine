@@ -666,3 +666,8 @@ Assets and import,flaw,"In Move to Folder show the current source. The selected 
 AI workflow,left out,"Support approved Windows imports, refreshes, texture settings, scale and LOD edits. Check file identities, case aliases, Undo and app permissions.",P5A-APP-TOOLS,package,open
 AI workflow,left out,"Give Windows apps an approved in-place scene save with a pinned document and a receipt. Keep permission to save distinct from the connection itself.",P5A-APP-TOOLS,package,open
 "Terrain, foliage, water",left out,"Bring terrain creation, sculpting and ground painting to Windows in both the editor and approved apps. Existing meshes can already be placed.",P5A-APP-TOOLS,package,open
+Animation,left out,"Take Clips From picks one model in the Inspector; taking clips from several models needs the sidecar or MCP retarget_from",P5B-198,small,open
+Animation,flaw,"Removing a model from Take Clips From is refused only while the open scene plays one of its copies; saved scenes and prefabs that play one lose the clip",P5B-198,small,open
+Animation,flaw,"Hips travel scales by the rest hips height above the model origin, so a model whose origin is not at its feet gets the wrong ratio",P5B-198,small,open
+Animation,not verified,"A retargeted copy in Preview, a Timeline track and an exported build; the player, editor Play's engine and the export snapshot were checked",P5B-198,small,open
+Animation,not verified,Project open time with many models that take clips; every copy is baked again on each open,P5B-198,small,open

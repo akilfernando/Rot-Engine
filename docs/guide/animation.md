@@ -181,6 +181,67 @@ three bones themselves. Open the
 [Two Bone IK sample](../../examples/content/two-bone-ik/README.md) for a
 runner who keeps a hand on a swinging lever.
 
+## Share clips between characters
+
+A character can play another character's clips, as Unity's Humanoid
+retargeting does. Rot bakes a copy of each clip onto the second skeleton
+when it imports the model: an arm raised 90° on the first character is
+raised 90° on the second, and the hips travel in proportion to its height.
+
+1. Select the model that needs clips in **Assets** and expand **Humanoid**.
+   It lists the node each standard bone maps to. A required bone that no
+   node matches shows **Missing**, and the model cannot give or take clips
+   until it has one.
+2. Under **Take Clips From**, choose the model whose clips you want. Its
+   bones must all map too, and it must have clips of its own.
+3. The import adds a copy of each clip, named after the clip and the model
+   it came from, such as "Run (Runner)". **Copies** lists them. They are
+   ordinary clips of this model: pick one in the **Animator**, a state
+   machine, **Preview**, a Timeline or a built game. A model with no clips
+   of its own gets an **Animator** when you place it.
+
+Set **Take Clips From** to **None** to remove the copies; Edit → Undo puts
+the setting back. When the source model is re-imported, its copies are
+baked again. If the source is missing or its bones do not map, the model
+imports without copies and the Console says why. An agent sets the same
+list with `retarget_from` in `asset_import_scale`.
+
+Rot matches these 22 bones by name. The 15 required ones are Hips, Spine,
+Head, and on each side the Upper Arm, Lower Arm, Hand, Upper Leg, Lower Leg
+and Foot. Chest, Upper Chest, Neck, and each side's Shoulder and Toes are
+optional. Names from Mixamo (`mixamorig:LeftUpLeg`), Unreal (`thigh_l`,
+`spine_01`, `clavicle_l`), Blender (`upper_arm.L`, `shin.L`), 3ds Max Biped
+(`Bip01 L Thigh`) and Unity (`LeftUpperArm`) all match. In a skinned model
+only the skin's joints count, and the first match in the hierarchy wins.
+Numbered spine bones fill Spine, Chest and Upper Chest in order. To pick a
+different node for a bone, add a `humanoid` entry to the model's
+`.rotmeta` sidecar, such as `"humanoid": {"left_hand": "Armature/hips/…/wrist_l"}`,
+with the node's full path.
+
+What the copy carries:
+
+- Each mapped bone turns in the world as the source bone turns from its
+  rest pose, so bones with different axes still move the same way.
+- The hips move as the source hips do, scaled by the ratio of the two rest
+  hips heights. Every other bone keeps its own rest length.
+- A bone that maps to nothing, such as an extra spine bone or a twist
+  bone, keeps its rest pose.
+
+Limits:
+
+- Both characters need the same rest pose. A T-pose model and an A-pose
+  model give arms that point differently.
+- Fingers, eyes, jaw and twist bones are not carried.
+- Feet can slide or sink when the legs differ in length; there is no foot
+  placement pass.
+- The copy is baked at import, not while the game runs, and is never
+  mirrored.
+- Only a model's own clips are copied; `.anim.json` clip files are not.
+
+Open the [Retarget sample](../../examples/content/retarget/README.md) for a
+Mannequin of boxes, with Unreal bone names and its own proportions, running
+beside the Runner on the Runner's clip.
+
 ## Add a footstep event
 
 Open **Events** on Locomotion and add a marker at the point where the foot

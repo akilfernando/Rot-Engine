@@ -113,45 +113,26 @@ impl Part {
     }
 }
 
-/// The part a bone name stands for, in the spellings common rigs use:
-/// Mixamo (`mixamorig:LeftUpLeg`), Unreal (`thigh_l`, `spine_01`), Blender
-/// (`upper_arm.L`), Unity Humanoid (`LeftUpperArm`) and plain names.
+/// The part a bone name stands for, read through the shared humanoid bone
+/// names (Mixamo, Unreal, Blender, Unity Humanoid and plain spellings).
+/// The spine, chest and upper chest are all one torso part.
 pub(super) fn part_of(name: &str) -> Option<Part> {
-    let lower = name.to_ascii_lowercase();
-    let lower = lower.rsplit(':').next().unwrap_or_default();
-    let mut side = None;
-    let mut core = String::new();
-    for token in lower
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|token| !token.is_empty())
-    {
-        match token {
-            "l" | "left" => side = Some(Side::Left),
-            "r" | "right" => side = Some(Side::Right),
-            "mixamorig" | "bip01" | "bip001" | "def" => {}
-            _ => core.push_str(token),
-        }
-    }
-    if side.is_none() {
-        for (prefix, which) in [("left", Side::Left), ("right", Side::Right)] {
-            if let Some(rest) = core.strip_prefix(prefix) {
-                side = Some(which);
-                core = rest.to_owned();
-            }
-        }
-    }
-    let core = core.trim_end_matches(|c: char| c.is_ascii_digit());
-    let part = match (side, core) {
-        (None, "hips" | "hip" | "pelvis") => Part::Hips,
-        (None, "spine" | "chest" | "upperchest" | "torso") => Part::Spine,
-        (None, "head") => Part::Head,
-        (Some(side), "arm" | "upperarm" | "uparm") => Part::UpperArm(side),
-        (Some(side), "forearm" | "lowerarm") => Part::LowerArm(side),
-        (Some(side), "upleg" | "upperleg" | "thigh") => Part::UpperLeg(side),
-        (Some(side), "leg" | "lowerleg" | "shin" | "calf") => Part::LowerLeg(side),
-        _ => return None,
+    use rot_scene::humanoid::{bone_of, HumanBone};
+    let side = |bone: HumanBone| match bone.side() {
+        Some(rot_scene::humanoid::Side::Left) => Side::Left,
+        _ => Side::Right,
     };
-    Some(part)
+    let bone = bone_of(name)?;
+    Some(match bone {
+        HumanBone::Hips => Part::Hips,
+        HumanBone::Spine | HumanBone::Chest | HumanBone::UpperChest => Part::Spine,
+        HumanBone::Head => Part::Head,
+        HumanBone::LeftUpperArm | HumanBone::RightUpperArm => Part::UpperArm(side(bone)),
+        HumanBone::LeftLowerArm | HumanBone::RightLowerArm => Part::LowerArm(side(bone)),
+        HumanBone::LeftUpperLeg | HumanBone::RightUpperLeg => Part::UpperLeg(side(bone)),
+        HumanBone::LeftLowerLeg | HumanBone::RightLowerLeg => Part::LowerLeg(side(bone)),
+        _ => return None,
+    })
 }
 
 /// What Create Ragdoll would change.

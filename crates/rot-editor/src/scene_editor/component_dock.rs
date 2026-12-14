@@ -2101,6 +2101,8 @@ impl ComponentWorkspace {
                     self.import_scale_controls(ui, blocked);
                     #[cfg(any(target_os = "linux", windows))]
                     self.model_lod_controls(ui, blocked);
+                    #[cfg(any(target_os = "linux", windows))]
+                    self.model_retarget_controls(ui, blocked);
                 });
             return;
         }
