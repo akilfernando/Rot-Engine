@@ -211,7 +211,11 @@ impl ComponentWorkspace {
         })
     }
 
+    /// Drawn this frame, in the dock or in its own window.
     pub(super) fn pane_drawn(&self, pane: Pane) -> bool {
+        if self.popped.contains(pane) {
+            return true;
+        }
         self.dock.as_ref().is_some_and(|tree| {
             shown_pane(
                 tree,
@@ -226,7 +230,7 @@ impl ComponentWorkspace {
     /// keyboard focus. Popups, menus and dialogs are not part of any pane.
     /// Reading the focused widget's response registers it with egui, so
     /// only a command does that, never the per-frame pass.
-    fn pane_in_use(&self, ctx: &egui::Context, focus: bool) -> Option<Pane> {
+    pub(super) fn pane_in_use(&self, ctx: &egui::Context, focus: bool) -> Option<Pane> {
         let tree = self.drawn_tree()?;
         let on_dock = |layer: Option<egui::LayerId>| {
             layer.is_none_or(|layer| layer.order == egui::Order::Background)
@@ -284,6 +288,9 @@ impl ComponentWorkspace {
                 self.maximize_pane(pane);
             }
         }
+        if self.pop_out_menu_item(ui, Some(pane)) {
+            self.pop_out(pane);
+        }
     }
 
     /// Apply a saved layout to the active layout, as if arranged by hand,
@@ -306,6 +313,8 @@ impl ComponentWorkspace {
                 activate_view(&mut tree, focused_view(current, self.focused_view));
             }
         }
+        // Popped-out panes stay in their windows.
+        self.popped.hide_in(&mut tree);
         self.dock = Some(tree);
         self.dock_dirty = true;
     }
@@ -323,6 +332,8 @@ impl ComponentWorkspace {
         if let Some(pane) = self.game_view.before_play {
             activate_view(&mut tree, pane);
         }
+        // A popped-out pane is saved where it docks.
+        self.popped.show_in(&mut tree);
         let layout = NamedLayout {
             name: name.to_owned(),
             tree,

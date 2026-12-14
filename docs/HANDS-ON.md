@@ -1,20 +1,23 @@
 # Hands-on checklist
 
-This covers all 67 open rows of size `user` in
-[follow-ups.csv](follow-ups.csv) on 2026-12-10. They are of two kinds:
+This covers all 76 open rows of size `user` in
+[follow-ups.csv](follow-ups.csv) on 2026-12-14. They are of three kinds:
 
-- **Hands-on checks** (56 rows): something you do at the keyboard, mouse,
-  controller or speakers and see a result. They are in sections A to S,
-  grouped so each project is opened once. About 168 minutes of checks plus
+- **Hands-on checks** (60 rows): something you do at the keyboard, mouse,
+  controller or speakers and see a result. They are in sections A to T,
+  grouped so each project is opened once. About 182 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
-- **Decisions and supplies** (11 rows): a question only you can answer, or
+- **Another machine or other people** (4 rows): checks this laptop cannot
+  give alone. They are listed in
+  [Rows the owner cannot fully finish alone](#rows-the-owner-cannot-fully-finish-alone-on-this-laptop).
+- **Decisions and supplies** (12 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
   section, [Decisions and things only you can supply](#decisions-and-things-only-you-can-supply).
 
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, and P2, R1, S1 and N2 on 2026-12-10) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, and J2, N3, Q2 and T1 on 2026-12-14) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -316,6 +319,12 @@ menu, Space closes it.
 - Fault: Typing triggers editor shortcuts, an in-range value is refused, Game does not change, the HUD text turns grey, or Undo leaves a changed value.
 - Not here: the row's third part, an older editor refusing a scene with these fields, needs an older editor build; leave it to an agent.
 
+### J2. Post-processing — Motion blur judged by eye in a running game: the fixed per-pixel sample offset at blur edges, and judder below 60 frames a second (3 min)
+- Open: the same copy, but `turn.scene.json`. Needs an editor installed from main after P5B-197.
+- Do: 1. **Play** and watch the camera swing across the hall for 20 s. 2. Choose **Edit → Scene Display → Post-Processing**, set **Motion Blur Quality** to Low, then High, and watch a swing with each. 3. Set **Motion Blur** to `0`, watch one swing, then **Stop** and **Edit → Undo** until the sample's values return.
+- Works: Pillars smear sideways as the camera passes the middle and are sharp at each end. High is smoother than Low with no visible bands or speckle at the edges of a smear, and Motion Blur `0` is sharp throughout. The swing does not judder.
+- Fault: Smears show steps, a speckled pattern or a fixed grain at their edges, a pillar stays blurred while the camera is still, or the motion stutters.
+
 ## K. Timeline copy (`~/rot-hands-on/timeline`, open `lift-and-door.scene.json`)
 
 ### K1. Timeline and cinematics — A property key's Value was set by an injected set-value event, not typed; the built-game captures are not tied to a known timeline time (5 min)
@@ -357,6 +366,12 @@ menu, Space closes it.
 - Works: The Sample Texture square shows the arrow the same way up as on the belt; Mix shows the dark belt with the arrow over it; UV U is a dark-to-light ramp from left to right with **Min** near 0 and **Max** near 1. With an input disconnected, Node Preview names **Mix** and that input, and reconnecting brings the image back. With Animate Materials on, the Time square and its **Min** and **Max** keep changing.
 - Fault: A square is blank, upside down or does not match what the belt shows in the Scene view, Min and Max do not match the image, the message names the wrong node, or the editor stalls while the preview updates.
 
+### N3. Shaders — No human walkthrough of the Function card or Edit Function; only injected ui_drive input and in-process tests (3 min)
+- Open: Belt Crossing, after N2. Needs an editor installed from main after P5B-199.
+- Do: 1. Select **Westbound Conveyor**, choose **Edit Material…**, expand **Surface Shader** and choose **Edit Graph…**. Click the **Belt Scroll** card. 2. Choose **Edit Function…**. In the function, click the **Float** that multiplies **UV U** and type `6` in its value. Choose **Apply Function**. 3. Look at both conveyors in the Scene view. 4. Choose **Edit → Undo** once.
+- Works: The card shows **File Belt Scroll** and a **Speed** input; Edit Function opens **Material Function · Belt Scroll** with its Inputs and Output beside the nodes. After Apply both belts show six stripes or arrows instead of four, and one Undo returns both belts and the file.
+- Fault: Only one belt changes, Apply is refused without a reason, Undo restores one belt but not the other, or the editor stalls.
+
 ---
 
 ## Rows the owner cannot fully finish alone on this laptop
@@ -383,6 +398,13 @@ None is strictly impossible here, with these limits:
   MCP app, as A7 does.
 - **J1, L1** each leave one part of their row to an agent: an older editor
   refusing the new fields (J1) and timing the trail cost on a quiet machine (L1).
+
+These four rows need another machine or other people, so they have no steps here:
+
+- **Editor shell — "Pop Out on Windows and on X11, where the saved window position should be restored"** (P5B-200). Needs a Windows PC or an X11 session: do T1 there and check the window reopens at the same place.
+- **Build and platforms — "Try the private editor on a second Ubuntu desktop with physical input and audio"** (P5A-LINUX-EDITOR). Needs a second Ubuntu machine.
+- **AI workflow — "Signed-in native Windows Codex turn in the Agent dock with one-time approval and Undo"** (P5B-AGENT-WINDOWS-DOCK). Needs a Windows PC with Codex signed in.
+- **AI workflow — "Have a creator take Basic 3D and Canopy through both workflows"** (P5B-AI-EXIT). Needs creators other than you; see the [creator trials](DIRECTION.md#what-to-try-with-creators).
 
 ## O. Camera Tools copy (`~/rot-hands-on/camera-tools`, open `click-and-track.scene.json`)
 
@@ -421,6 +443,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/graphics-settings ~
 - Works: The window takes each size; Borderless fills the screen and the status line says Borderless; the second start comes up with the mode, size and vertical sync you left.
 - Fault: A size is not applied, the status line still says Windowed while the window fills the screen, the game state resets on a switch, or the second start ignores the choice.
 
+### Q2. Post-processing — TAA judged by eye in a running game: ghosting on fast turns, sub-pixel detail fading while panning, and the softness of moving edges (3 min)
+- Open: the copy above. Needs an editor installed from main after P5B-201.
+- Do: 1. **Play** and click **Anti-Aliasing** until its label reads TAA, then wait two seconds. 2. Click it to FXAA, then back to TAA, comparing the thin fence posts each time. 3. **Stop**. In the Chase Camera copy (`chase-camera`), choose **Edit → Scene Display → Post-Processing**, set **Anti-Aliasing** to TAA, **Play** and drive with fast turns for 20 s, then **Stop** and **Edit → Undo**.
+- Works: Still, TAA's post edges are smoother than FXAA's and settle within a second. On fast turns the image stays clear: no double edges or smears trailing behind posts and walls, and thin details do not vanish while the view pans. An object moving past a still camera may leave a short trail; that is a known gap (P5B-203 works on it).
+- Fault: Edges shimmer or crawl after the image settles, turns leave ghost copies, the picture looks blurred overall, or thin details disappear while moving.
+
 ## R. Button Counter copy (`~/rot-hands-on/button-counter`, open `counter.scene.json`)
 
 Copy it first: `cp -r ~/Projects/rot_engine/examples/content/button-counter ~/rot-hands-on/`. Needs an editor installed from main after P5B-189.
@@ -442,6 +470,14 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/script-layout ~/rot
 - Fault: No tip shows, folding a heading marks the scene changed, **Flying** stays hidden or shows a frame late in a way you notice, or Undo takes more than one step.
 - Also covers (P5B-190): "Script layout tooltips shown only to a pointer hover in a unit rig; not seen in a window and not shown on keyboard focus". Step 1 is that check; a tip does not show on keyboard focus, which is recorded.
 
+## T. Pop Out (any copy, for example `~/rot-hands-on/belt-crossing`)
+
+### T1. Editor shell — A person must try Pop Out in a real window: move it to another monitor, edit, Ctrl+Z, close it to dock back, and restart to see it reopen (5 min)
+- Open: any copy. Needs an editor installed from main after P5B-200.
+- Do: **This opens a second editor window on your desktop.** 1. Right-click the **Inspector** tab and choose **Pop Out**. 2. Move the new window, to another monitor if you have one. 3. Select an object in **Hierarchy**, then in the popped-out Inspector change **Position X** and press Ctrl+Z with that window focused. 4. Close the popped-out window. 5. Pop the Inspector out again, quit the editor and start it again on the same project. 6. Right-click the **Scene** tab.
+- Works: The window is titled with Inspector and the project; edits there change the scene and Ctrl+Z undoes them; closing it puts the Inspector back where it was; after a restart it opens in its own window again. On Scene, Game and Agent, **Pop Out** is greyed out. On Wayland the window opens where the desktop places it.
+- Fault: The window is blank or does not respond, keys go to the main window, closing it loses the Inspector or an edit, or it does not come back after a restart.
+
 ## Decisions and things only you can supply
 
 These rows have no steps. Each needs an answer or a file from you. Until
@@ -459,3 +495,4 @@ decided by you.
 - **Assets and import — "FBX curved keys: tangent slopes are read as value per second"** (P5B-123). Supply: an FBX animation with curved (not linear) keys, and one at a frame rate other than 30 fps, from a tool other than Blender, which writes linear keys. Now: the reading has no real file behind it. Closes when such files import and play as in their source tool.
 - **Scripting — "Lua Completion Files were never loaded in a Lua language server"** (P5B-150). Supply: your go-ahead for an agent to install `lua-language-server` (a download) and check the files, or try it yourself: in any project choose **Assets → Create → Lua Completion Files**, open a script in an editor with a Lua language server, and see whether `host.` and `vec3.` complete. Now: the files are written and are valid Lua; nothing has read them.
 - **Navigation and AI — "Projects with a collider 2 or more units above ground now get walkable ground under it"** (P5B-193). Question: should a project be able to keep the ground under a high collider (an arch, a canopy, a high shelf) off, so agents do not walk beneath it? Now: a helper agent made navigation find ground on every surface with 2.0 of headroom above it, so walkable ground appears under such colliders in existing projects; single-level samples bake the same ground as before. Closes when you say existing behaviour is fine (the row is dropped) or ask for a setting to keep it off (a package).
+- **Rendering at scale — "The Static checkbox changes nothing until batching exists"** (P5B-196). Question: keep the Mesh Renderer's **Static** checkbox, hide it, or have an agent build static batching? Now: a helper agent measured batching on a 432-piece kit and found at most 0.06 ms of CPU to gain, so it was not built; the checkbox is saved and changes nothing. Baked lighting (P5B-202, in progress) bakes light only onto Static objects, which would give the checkbox a use. Closes when you choose.

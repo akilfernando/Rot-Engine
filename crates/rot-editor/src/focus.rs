@@ -2,45 +2,50 @@
 
 use eframe::egui;
 
-fn last_id() -> egui::Id {
-    egui::Id::unique("rot_last_focused_widget")
+// Keyboard focus is per window, and egui's data store is shared by all of
+// them, so each window keeps its own entries.
+fn last_id(ctx: &egui::Context) -> egui::Id {
+    egui::Id::unique("rot_last_focused_widget").with(ctx.viewport_id())
 }
 
-fn pending_id() -> egui::Id {
-    egui::Id::unique("rot_focus_scroll_pending")
+fn pending_id(ctx: &egui::Context) -> egui::Id {
+    egui::Id::unique("rot_focus_scroll_pending").with(ctx.viewport_id())
 }
 
-fn move_on_id() -> egui::Id {
-    egui::Id::unique("rot_focus_move_on")
+fn move_on_id(ctx: &egui::Context) -> egui::Id {
+    egui::Id::unique("rot_focus_move_on").with(ctx.viewport_id())
 }
 
 /// Move focus one stop forward at the start of the next frame. (egui clears
 /// a focus move made late in a frame, so it is replayed here.)
 pub fn move_on_next_frame(ctx: &egui::Context) {
-    ctx.data_mut(|data| data.insert_temp(move_on_id(), true));
+    let move_on = move_on_id(ctx);
+    ctx.data_mut(|data| data.insert_temp(move_on, true));
     ctx.request_repaint();
 }
 
 /// Notice when keyboard focus moved to another widget. Call once at the start
 /// of each frame; [`scroll_focus_into_view`] then scrolls it into view.
 pub fn track_focus(ctx: &egui::Context) {
+    // Ids first: reading the window while `data` is locked would deadlock.
+    let (move_on, last, pending) = (move_on_id(ctx), last_id(ctx), pending_id(ctx));
     if ctx
-        .data_mut(|data| data.remove_temp::<bool>(move_on_id()))
+        .data_mut(|data| data.remove_temp::<bool>(move_on))
         .is_some()
     {
         ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::Next));
     }
     let focused = ctx.memory(|memory| memory.focused());
-    let previous = ctx.data(|data| data.get_temp::<egui::Id>(last_id()));
+    let previous = ctx.data(|data| data.get_temp::<egui::Id>(last));
     if focused == previous {
         return;
     }
     ctx.data_mut(|data| {
-        data.remove::<egui::Id>(last_id());
-        data.remove::<egui::Id>(pending_id());
+        data.remove::<egui::Id>(last);
+        data.remove::<egui::Id>(pending);
         if let Some(id) = focused {
-            data.insert_temp(last_id(), id);
-            data.insert_temp(pending_id(), id);
+            data.insert_temp(last, id);
+            data.insert_temp(pending, id);
         }
     });
 }
@@ -50,7 +55,8 @@ pub fn track_focus(ctx: &egui::Context) {
 /// the creator cannot see. (egui only honours scroll requests made from
 /// inside the scroll area.)
 pub fn scroll_focus_into_view(ui: &mut egui::Ui) {
-    let Some(id) = ui.data(|data| data.get_temp::<egui::Id>(pending_id())) else {
+    let pending = pending_id(ui.ctx());
+    let Some(id) = ui.data(|data| data.get_temp::<egui::Id>(pending)) else {
         return;
     };
     let Some(response) = ui.ctx().read_response(id) else {
@@ -63,7 +69,7 @@ pub fn scroll_focus_into_view(ui: &mut egui::Ui) {
     {
         return;
     }
-    ui.data_mut(|data| data.remove::<egui::Id>(pending_id()));
+    ui.data_mut(|data| data.remove::<egui::Id>(pending));
     ui.scroll_to_rect(response.rect, None);
 }
 

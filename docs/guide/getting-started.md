@@ -75,6 +75,24 @@ before switching.
   **Restore**, to put the panels back. **Window → Maximize** does the same
   for the panel you used last. Opening or closing a panel from **Window**
   also restores.
+- Right-click a panel's tab and choose **Pop Out** to open it in its own
+  window, which you can move to another monitor. **Window → Pop Out** does
+  the same for the panel you used last. Edits, shortcuts and Undo work
+  there as they do in the main window. While a dialog is open in the main
+  window, a popped-out panel waits for it.
+- Closing that window puts the panel back in the dock it came from. If a
+  field in it holds an edit, apply or cancel the edit first. **Layout →
+  Reset Layout** also puts every popped-out panel back, and unchecking the
+  panel in **Window** closes its window and hides it. Switching layouts,
+  applying a saved layout or maximizing another panel leaves popped-out
+  windows open; **Save Layout As…** saves a popped-out panel where it
+  docks.
+- **Scene**, **Game** and **Agent** cannot pop out yet; they stay in the
+  main window.
+- The layout remembers which panels are popped out and their window
+  sizes, and opens them again next time. Where the system reports a
+  window's position it is kept too. On Wayland the editor cannot place
+  the window, so the desktop decides where it opens.
 - The project and scene names are at the top right. An asterisk marks
   unsaved scene changes.
 

@@ -11,8 +11,12 @@ use std::path::{Path, PathBuf};
 mod dock_layouts;
 pub(super) use dock_layouts::DockLayouts;
 use dock_layouts::{shown_pane, NamedLayout};
+#[path = "dock_popout.rs"]
+mod dock_popout;
+pub(super) use dock_popout::PoppedPanes;
+use dock_popout::{popped_json, read_popped, PoppedPane};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(super) enum Pane {
     Hierarchy,
     Scene,
@@ -141,6 +145,8 @@ pub(super) enum DockRequest {
     Maximize(Pane),
     Restore,
     ApplySaved(usize),
+    PopOut(Pane),
+    DockIn(Pane),
 }
 
 /// The two layouts. Each keeps its own arrangement.
@@ -212,6 +218,8 @@ pub(super) struct SavedLayouts {
     pub(super) side_by_side: Tree<Pane>,
     /// Named layouts saved with Save Layout As.
     pub(super) custom: Vec<NamedLayout>,
+    /// Panes to reopen in their own windows.
+    pub(super) popped: Vec<PoppedPane>,
     /// The file existed and was read.
     pub(super) loaded: bool,
 }
@@ -240,6 +248,7 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
         default: default_tree(),
         side_by_side: side_by_side_tree(),
         custom: Vec::new(),
+        popped: Vec::new(),
         loaded,
     };
     let Some(path) = path else {
@@ -269,16 +278,32 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
         .as_ref()
         .map(|value| dock_layouts::read_saved(&value["custom"]))
         .unwrap_or_default();
-    let custom_warning = (damaged > 0).then(|| {
-        Text::LayoutSavedDamaged
-            .plain()
-            .replace("{count}", &damaged.to_string())
-    });
+    let (popped, popped_damaged) = value
+        .as_ref()
+        .map(|value| read_popped(&value["popped"]))
+        .unwrap_or_default();
+    // One warning for the whole file.
+    let custom_warning = [
+        (damaged > 0).then(|| {
+            Text::LayoutSavedDamaged
+                .plain()
+                .replace("{count}", &damaged.to_string())
+        }),
+        (popped_damaged > 0).then(|| {
+            Text::PopOutDamaged
+                .plain()
+                .replace("{count}", &popped_damaged.to_string())
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    .reduce(|first, second| format!("{first} {second}"));
     let Some(default) = tree(LayoutKind::Default) else {
         let warning = "The saved panel layout is damaged; using the default layout.";
         return (
             SavedLayouts {
                 custom,
+                popped,
                 ..fresh(false)
             },
             Some(match custom_warning {
@@ -297,6 +322,7 @@ pub(super) fn load_layouts(path: Option<&Path>) -> (SavedLayouts, Option<String>
             default,
             side_by_side: tree(LayoutKind::SideBySide).unwrap_or_else(side_by_side_tree),
             custom,
+            popped,
             loaded: true,
         },
         custom_warning,
@@ -329,13 +355,15 @@ fn repair_tree(value: &serde_json::Value) -> Option<Tree<Pane>> {
         .filter(complete)
 }
 
-/// Write both layouts by temporary file and rename.
+/// Write both layouts by temporary file and rename. Popped-out panes are
+/// docked in the trees, so an editor that ignores `popped` docks them.
 fn save_layouts(
     path: &Path,
     active: LayoutKind,
     default: &Tree<Pane>,
     side_by_side: &Tree<Pane>,
     custom: &[NamedLayout],
+    popped: &[PoppedPane],
 ) -> std::io::Result<()> {
     let mut value = serde_json::json!({
         "format": "rot-editor-layout",
@@ -343,12 +371,15 @@ fn save_layouts(
         "active": active.key(),
         "layouts": { "default": default, "side_by_side": side_by_side },
     });
-    // Older editors read by key and ignore this one.
+    // Older editors read by key and ignore these.
     if !custom.is_empty() {
         value["custom"] = custom
             .iter()
             .map(|layout| serde_json::json!({ "name": layout.name, "tree": layout.tree }))
             .collect();
+    }
+    if !popped.is_empty() {
+        value["popped"] = popped_json(popped);
     }
     let bytes = serde_json::to_vec_pretty(&value)?;
     if let Some(parent) = path.parent() {
@@ -404,6 +435,22 @@ pub(super) struct PaneEnv {
     pub(super) escape_pressed: bool,
 }
 
+/// What drawing one pane needs besides the editor: the frame's panel state
+/// and, in the dock, the views and the AI indicator.
+#[derive(Clone, Copy)]
+pub(super) struct PaneDraw<'a> {
+    pub(super) palette: &'static editor_theme::Palette,
+    pub(super) env: PaneEnv,
+    /// Scene and Game paint their views; false in a popped-out window.
+    pub(super) draw_viewport: bool,
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) agent_listening: bool,
+    pub(super) viewport_ai: Option<(
+        &'a crate::scene_editor::ai_indicator::AiStatus,
+        rot_render::ViewKey,
+    )>,
+}
+
 struct Dock<'a> {
     editor: &'a mut ComponentWorkspace,
     palette: &'static editor_theme::Palette,
@@ -426,180 +473,18 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
         _tile_id: TileId,
         pane: &mut Pane,
     ) -> egui_tiles::UiResponse {
-        ui.painter()
-            .rect_filled(ui.max_rect(), 0.0, self.palette.surface);
-        let editor = &mut *self.editor;
-        let env = self.env;
-        let margin = crate::ui_kit::tokens::SPACE_S as i8;
-        // Window, Find and F6 focus a pane's first control: an anchor takes
-        // focus for one frame, then Tab order moves on to the next widget.
-        if let Some((target, armed)) = editor.pane_focus {
-            if target == *pane {
-                // Stages follow frames, not passes: egui may lay a frame out twice.
-                let frame = ui.ctx().cumulative_frame_nr();
-                // An explicit id: allocating would shift the pane's auto ids
-                // and the focused control would lose focus next frame.
-                let anchor = ui.interact(
-                    egui::Rect::from_min_size(ui.cursor().min, egui::Vec2::ZERO),
-                    ui.scope_id().with("rot_pane_focus_anchor"),
-                    egui::Sense::FOCUSABLE,
-                );
-                if *pane == Pane::Scene {
-                    editor.scene_clipboard_anchor = Some(anchor.id);
-                }
-                match armed {
-                    None => {
-                        match pane {
-                            Pane::Scene => {
-                                editor.focused_view = rot_render::ViewKey::Scene;
-                                editor.scene_clipboard_focus = true;
-                            }
-                            Pane::Game => {
-                                editor.focused_view = rot_render::ViewKey::Game;
-                                editor.scene_clipboard_focus = false;
-                            }
-                            _ => editor.scene_clipboard_focus = false,
-                        }
-                        anchor.request_focus();
-                        editor.pane_focus = Some((target, Some(frame)));
-                        crate::focus::move_on_next_frame(ui.ctx());
-                    }
-                    Some(armed_frame) if frame > armed_frame => editor.pane_focus = None,
-                    Some(_) => {}
-                }
-            }
-        }
-        match pane {
-            Pane::Scene | Pane::Game => {
-                if self.draw_viewport {
-                    let blocked = env.blocked
-                        || env.asset_dialog
-                        || editor.project_settings.is_some()
-                        || editor.dock_dragging;
-                    let (index, key) = if *pane == Pane::Game {
-                        (1, rot_render::ViewKey::Game)
-                    } else {
-                        (0, rot_render::ViewKey::Scene)
-                    };
-                    let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
-                    if !blocked
-                        && ui.input(|input| {
-                            input.pointer.any_pressed()
-                                && input
-                                    .pointer
-                                    .interact_pos()
-                                    .is_some_and(|pos| rect.contains(pos))
-                        })
-                    {
-                        editor.focused_view = key;
-                    }
-                    editor.live_views.push(key);
-                    editor.painted_viewports[index] = match pane {
-                        Pane::Game => editor.game_viewport(ui, blocked),
-                        _ => editor.viewport(ui, blocked),
-                    };
-                    if let Some((ai, _)) = self.viewport_ai.filter(|(_, target)| *target == key) {
-                        ai.paint_viewport_activity(ui, rect);
-                    }
-                }
-            }
-            Pane::Hierarchy => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    editor.hierarchy_panel(ui, env);
-                });
-            }
-            Pane::Inspector => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = crate::ui_kit::tokens::SPACE_XXS;
-                    editor.inspector_panel(ui, env);
-                });
-            }
-            Pane::Assets => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    editor.assets_panel(ui, env.blocked || env.transform_active);
-                });
-            }
-            Pane::ScriptDebugger => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    editor.debugger_ui(ui, env.blocked);
-                });
-            }
-            Pane::Timeline => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    editor.sequencer_pane(ui, env.blocked || env.transform_active);
-                });
-            }
-            Pane::ScriptPanels => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    editor.script_panels_pane(ui, env.blocked || env.transform_active);
-                });
-            }
-            Pane::AudioMixer => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    editor.audio_mixer_pane(ui, env.blocked || env.transform_active);
-                });
-            }
-            #[cfg(any(target_os = "linux", windows))]
-            Pane::Agent => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    editor.agent_pane(ui, env, self.agent_listening);
-                });
-            }
-            Pane::UndoHistory => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    let enabled = !env.blocked
-                        && !env.transform_active
-                        && !env.asset_dialog
-                        && editor.palette.is_none()
-                        && editor.project_settings.is_none()
-                        && !editor.runtime.input_owned()
-                        && !editor.authored_edit_pending();
-                    let target = ui
-                        .add_enabled_ui(enabled, |ui| editor.undo_history.show(ui, &editor.session))
-                        .inner;
-                    if let Some(target) = target {
-                        editor.navigate_history(target);
-                    }
-                });
-            }
-            Pane::FrameDebugger => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    ui.add_enabled_ui(!env.blocked, |ui| editor.frame_debugger_ui(ui));
-                });
-            }
-            Pane::Profiler => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    let action = ui
-                        .add_enabled_ui(!env.blocked, |ui| {
-                            editor
-                                .profiler
-                                .ui_for_scene(ui, Some(editor.session.scene()))
-                        })
-                        .inner;
-                    editor
-                        .runtime
-                        .configure_script_profile(editor.profiler.script_epoch());
-                    if let Some(action) = action {
-                        editor.profiled_script_action(ui.ctx(), action);
-                    }
-                });
-            }
-            Pane::Console => {
-                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-                    match editor.console.ui(ui) {
-                        Some(crate::console::Request::OpenSource(location)) => {
-                            editor.open_console_source(location);
-                        }
-                        #[cfg(any(target_os = "linux", windows))]
-                        Some(crate::console::Request::DraftInAgent(fault)) if !env.blocked => {
-                            editor.draft_from_console_fault(fault);
-                            ui.ctx().request_repaint();
-                        }
-                        _ => {}
-                    }
-                });
-            }
-        }
+        self.editor.draw_pane(
+            ui,
+            *pane,
+            PaneDraw {
+                palette: self.palette,
+                env: self.env,
+                draw_viewport: self.draw_viewport,
+                #[cfg(any(target_os = "linux", windows))]
+                agent_listening: self.agent_listening,
+                viewport_ai: self.viewport_ai,
+            },
+        );
         egui_tiles::UiResponse::None
     }
 
@@ -777,6 +662,181 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
 }
 
 impl ComponentWorkspace {
+    /// Draw one pane's contents into `ui`: a tab in the dock or the whole
+    /// of a popped-out window.
+    pub(super) fn draw_pane(&mut self, ui: &mut egui::Ui, pane: Pane, draw: PaneDraw<'_>) {
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, draw.palette.surface);
+        let env = draw.env;
+        let margin = crate::ui_kit::tokens::SPACE_S as i8;
+        // Window, Find and F6 focus a pane's first control: an anchor takes
+        // focus for one frame, then Tab order moves on to the next widget.
+        if let Some((target, armed)) = self.pane_focus {
+            if target == pane {
+                // Stages follow frames, not passes: egui may lay a frame out twice.
+                let frame = ui.ctx().cumulative_frame_nr();
+                // An explicit id: allocating would shift the pane's auto ids
+                // and the focused control would lose focus next frame.
+                let anchor = ui.interact(
+                    egui::Rect::from_min_size(ui.cursor().min, egui::Vec2::ZERO),
+                    ui.scope_id().with("rot_pane_focus_anchor"),
+                    egui::Sense::FOCUSABLE,
+                );
+                if pane == Pane::Scene {
+                    self.scene_clipboard_anchor = Some(anchor.id);
+                }
+                match armed {
+                    None => {
+                        match pane {
+                            Pane::Scene => {
+                                self.focused_view = rot_render::ViewKey::Scene;
+                                self.scene_clipboard_focus = true;
+                            }
+                            Pane::Game => {
+                                self.focused_view = rot_render::ViewKey::Game;
+                                self.scene_clipboard_focus = false;
+                            }
+                            _ => self.scene_clipboard_focus = false,
+                        }
+                        anchor.request_focus();
+                        self.pane_focus = Some((target, Some(frame)));
+                        crate::focus::move_on_next_frame(ui.ctx());
+                    }
+                    Some(armed_frame) if frame > armed_frame => self.pane_focus = None,
+                    Some(_) => {}
+                }
+            }
+        }
+        match pane {
+            Pane::Scene | Pane::Game => {
+                if draw.draw_viewport {
+                    let blocked = env.blocked
+                        || env.asset_dialog
+                        || self.project_settings.is_some()
+                        || self.dock_dragging;
+                    let (index, key) = if pane == Pane::Game {
+                        (1, rot_render::ViewKey::Game)
+                    } else {
+                        (0, rot_render::ViewKey::Scene)
+                    };
+                    let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+                    if !blocked
+                        && ui.input(|input| {
+                            input.pointer.any_pressed()
+                                && input
+                                    .pointer
+                                    .interact_pos()
+                                    .is_some_and(|pos| rect.contains(pos))
+                        })
+                    {
+                        self.focused_view = key;
+                    }
+                    self.live_views.push(key);
+                    self.painted_viewports[index] = match pane {
+                        Pane::Game => self.game_viewport(ui, blocked),
+                        _ => self.viewport(ui, blocked),
+                    };
+                    if let Some((ai, _)) = draw.viewport_ai.filter(|(_, target)| *target == key) {
+                        ai.paint_viewport_activity(ui, rect);
+                    }
+                }
+            }
+            Pane::Hierarchy => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.hierarchy_panel(ui, env);
+                });
+            }
+            Pane::Inspector => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = crate::ui_kit::tokens::SPACE_XXS;
+                    self.inspector_panel(ui, env);
+                });
+            }
+            Pane::Assets => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.assets_panel(ui, env.blocked || env.transform_active);
+                });
+            }
+            Pane::ScriptDebugger => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.debugger_ui(ui, env.blocked);
+                });
+            }
+            Pane::Timeline => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.sequencer_pane(ui, env.blocked || env.transform_active);
+                });
+            }
+            Pane::ScriptPanels => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.script_panels_pane(ui, env.blocked || env.transform_active);
+                });
+            }
+            Pane::AudioMixer => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.audio_mixer_pane(ui, env.blocked || env.transform_active);
+                });
+            }
+            #[cfg(any(target_os = "linux", windows))]
+            Pane::Agent => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    self.agent_pane(ui, env, draw.agent_listening);
+                });
+            }
+            Pane::UndoHistory => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    let enabled = !env.blocked
+                        && !env.transform_active
+                        && !env.asset_dialog
+                        && self.palette.is_none()
+                        && self.project_settings.is_none()
+                        && !self.runtime.input_owned()
+                        && !self.authored_edit_pending();
+                    let target = ui
+                        .add_enabled_ui(enabled, |ui| self.undo_history.show(ui, &self.session))
+                        .inner;
+                    if let Some(target) = target {
+                        self.navigate_history(target);
+                    }
+                });
+            }
+            Pane::FrameDebugger => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    ui.add_enabled_ui(!env.blocked, |ui| self.frame_debugger_ui(ui));
+                });
+            }
+            Pane::Profiler => {
+                egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                    let action = ui
+                        .add_enabled_ui(!env.blocked, |ui| {
+                            self.profiler.ui_for_scene(ui, Some(self.session.scene()))
+                        })
+                        .inner;
+                    self.runtime
+                        .configure_script_profile(self.profiler.script_epoch());
+                    if let Some(action) = action {
+                        self.profiled_script_action(ui.ctx(), action);
+                    }
+                });
+            }
+            Pane::Console => {
+                egui::Frame::new()
+                    .inner_margin(margin)
+                    .show(ui, |ui| match self.console.ui(ui) {
+                        Some(crate::console::Request::OpenSource(location)) => {
+                            self.open_console_source(location);
+                        }
+                        #[cfg(any(target_os = "linux", windows))]
+                        Some(crate::console::Request::DraftInAgent(fault)) if !env.blocked => {
+                            self.draft_from_console_fault(fault);
+                            ui.ctx().request_repaint();
+                        }
+                        _ => {}
+                    });
+            }
+        }
+    }
+
     /// The dock below the toolbar: every panel in a tab. Returns what the
     /// viewport painted this frame.
     pub(super) fn dock_ui(
@@ -806,6 +866,7 @@ impl ComponentWorkspace {
             tree.set_visible(tile, false);
         }
         if self.frame_debugger.active()
+            && !self.popped.contains(Pane::FrameDebugger)
             && tile_of(&tree, Pane::FrameDebugger).is_none_or(|tile| !tree.is_visible(tile))
         {
             self.frame_debugger.release();
@@ -813,7 +874,10 @@ impl ComponentWorkspace {
         self.dock_dragging = tree.dragged_id(ui.ctx()).is_some();
         self.painted_viewports = Default::default();
         self.live_views.clear();
-        self.hierarchy_clipboard_focus = None;
+        // A popped-out Hierarchy resets it in its own window's pass.
+        if !self.popped.contains(Pane::Hierarchy) {
+            self.hierarchy_clipboard_focus = None;
+        }
         self.scene_clipboard_anchor = None;
         self.draw_camera_preview = draw_viewport;
         // A pane maximized by hand wins over Maximize on Play.
@@ -918,7 +982,7 @@ impl ComponentWorkspace {
             ui.ctx().request_repaint();
         }
         if self.asset_browser.has_thumbnail_demand()
-            && (maximized || !self.pane_active(Pane::Assets))
+            && (maximized && !self.popped.contains(Pane::Assets) || !self.pane_active(Pane::Assets))
         {
             self.asset_browser.hide_thumbnails();
         }
@@ -1008,6 +1072,8 @@ impl ComponentWorkspace {
                 DockRequest::Maximize(pane) => self.maximize_pane(pane),
                 DockRequest::Restore => self.restore_pane(),
                 DockRequest::ApplySaved(index) => self.apply_saved_layout(index),
+                DockRequest::PopOut(pane) => self.pop_out(pane),
+                DockRequest::DockIn(pane) => self.dock_in(pane),
             }
         }
     }
@@ -1027,10 +1093,13 @@ impl ComponentWorkspace {
         self.layout_loaded = saved.loaded;
         self.active_layout = saved.active;
         self.dock_layouts.loaded(saved.custom);
-        let (active, other) = match saved.active {
+        let (mut active, other) = match saved.active {
             LayoutKind::Default => (saved.default, saved.side_by_side),
             LayoutKind::SideBySide => (saved.side_by_side, saved.default),
         };
+        // Panes saved in their own windows reopen there.
+        self.popped.panes = saved.popped;
+        self.popped.hide_in(&mut active);
         self.dock = Some(active);
         self.other_dock = Some(other);
     }
@@ -1051,10 +1120,13 @@ impl ComponentWorkspace {
             .then(|| focused_view(self.dock.as_ref().unwrap(), self.focused_view));
         let keep_debugger =
             self.runtime.debug_snapshot().is_some() && self.pane_active(Pane::ScriptDebugger);
-        std::mem::swap(&mut self.dock, &mut self.other_dock);
-        if self.dock.is_none() {
-            self.dock = Some(kind.tree());
+        // Popped-out panes stay in their windows, out of both layouts.
+        if let Some(tree) = self.dock.as_mut() {
+            self.popped.restore_in(tree);
         }
+        std::mem::swap(&mut self.dock, &mut self.other_dock);
+        let tree = self.dock.get_or_insert_with(|| kind.tree());
+        self.popped.hide_in(tree);
         if let Some(pane) = play_view {
             activate_view(self.dock.as_mut().unwrap(), pane);
         }
@@ -1092,8 +1164,10 @@ impl ComponentWorkspace {
             && focused_view(tree, self.focused_view) == Pane::Game
     }
 
+    /// Console is the front tab of a dock in the main window. A popped-out
+    /// Console takes its own window's keys.
     pub(super) fn active_console(&self) -> bool {
-        self.pane_active(Pane::Console)
+        !self.popped.contains(Pane::Console) && self.pane_active(Pane::Console)
     }
 
     pub(super) fn scene_view_active(&self) -> bool {
@@ -1101,7 +1175,11 @@ impl ComponentWorkspace {
         self.dock.is_none() || self.pane_active(Pane::Scene)
     }
 
+    /// Drawn this frame: in its own window, or the front tab of a shown dock.
     fn pane_active(&self, pane: Pane) -> bool {
+        if self.popped.contains(pane) {
+            return true;
+        }
         let Some(tree) = &self.dock else {
             return false;
         };
@@ -1145,11 +1223,14 @@ impl ComponentWorkspace {
             .is_some_and(|tree| self.game_should_maximize(tree))
     }
 
+    /// Shown, docked or in its own window: Window's check mark.
     pub(super) fn pane_visible(&mut self, pane: Pane) -> bool {
         self.ensure_dock();
-        self.dock
-            .as_ref()
-            .is_none_or(|tree| tile_of(tree, pane).is_some_and(|tile| tree.is_visible(tile)))
+        self.popped.contains(pane)
+            || self
+                .dock
+                .as_ref()
+                .is_none_or(|tree| tile_of(tree, pane).is_some_and(|tile| tree.is_visible(tile)))
     }
 
     /// Whether the Inspector is drawn this frame: shown, and the front tab
@@ -1161,6 +1242,13 @@ impl ComponentWorkspace {
             return;
         }
         self.ensure_dock();
+        // A pane in its own window is already shown there.
+        if self.popped.contains(pane) {
+            if focus {
+                self.pane_focus = Some((pane, None));
+            }
+            return;
+        }
         if self.dock_layouts.maximized_pane() != Some(pane) {
             self.dock_layouts.clear_maximized();
         }
@@ -1186,6 +1274,11 @@ impl ComponentWorkspace {
             self.frame_debugger.release();
         }
         self.ensure_dock();
+        // Its window closes; the tile stays hidden in its dock.
+        if self.popped.remove(pane) {
+            self.dock_dirty = true;
+            return;
+        }
         self.dock_layouts.clear_maximized();
         let tree = self.dock.as_mut().unwrap();
         if let Some(tile) = tile_of(tree, pane) {
@@ -1213,6 +1306,8 @@ impl ComponentWorkspace {
         }
         self.ensure_dock();
         self.dock_layouts.clear_maximized();
+        // Popped-out windows close: each pane goes where the layout puts it.
+        self.popped.clear();
         self.dock = Some(self.active_layout.tree());
         self.dock_dirty = true;
     }
@@ -1238,17 +1333,15 @@ impl ComponentWorkspace {
             .unwrap_or_else(|| self.active_layout.other().tree());
         // Play tab changes are transient. Persist the pre-Play choice if
         // another dock is edited before Stop.
-        let mut saved_active;
-        let active = if let Some(pane) = self.game_view.before_play {
-            saved_active = active.clone();
-            activate_view(&mut saved_active, pane);
-            &saved_active
-        } else {
-            active
-        };
+        let mut active = active.clone();
+        if let Some(pane) = self.game_view.before_play {
+            activate_view(&mut active, pane);
+        }
+        // Popped-out panes are saved docked, with the `popped` list.
+        self.popped.show_in(&mut active);
         let (default, side_by_side) = match self.active_layout {
-            LayoutKind::Default => (active, &other),
-            LayoutKind::SideBySide => (&other, active),
+            LayoutKind::Default => (&active, &other),
+            LayoutKind::SideBySide => (&other, &active),
         };
         if let Err(error) = save_layouts(
             &path,
@@ -1256,6 +1349,7 @@ impl ComponentWorkspace {
             default,
             side_by_side,
             &self.dock_layouts.saved,
+            &self.popped.panes,
         ) {
             self.console.push(
                 crate::console::Level::Warning,
@@ -2606,6 +2700,10 @@ fn release_modifiers(input: &egui::InputState) -> Option<egui::Modifiers> {
 #[path = "dock_layouts_tests.rs"]
 mod dock_layouts_tests;
 
+#[cfg(test)]
+#[path = "dock_popout_tests.rs"]
+mod dock_popout_tests;
+
 #[cfg(all(test, any(target_os = "linux", windows)))]
 #[path = "build_result_tests.rs"]
 mod build_result_tests;
@@ -2688,7 +2786,7 @@ mod tests {
         tree.tiles.rect(tile_of(tree, pane).unwrap()).unwrap()
     }
 
-    fn parent_of(editor: &ComponentWorkspace, pane: Pane) -> Option<TileId> {
+    pub(super) fn parent_of(editor: &ComponentWorkspace, pane: Pane) -> Option<TileId> {
         let tree = editor.dock.as_ref().unwrap();
         tree.tiles.parent_of(tile_of(tree, pane).unwrap())
     }

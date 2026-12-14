@@ -16,6 +16,7 @@ Pass --in-place to open the original instead.
 Steps (run in order):
     click:LABEL        click the control with this exact accessible label
     click:LABEL#2      second control with that label (1-based)
+    rclick:LABEL       right-click the middle of the control with this label (#N as for click)
     key:ctrl+shift+Z   press a key (egui key names: Tab, Enter, Escape, A, F2 ...)
     text:hello         type text into the focused field
     waitfor:LABEL      wait up to 10 s for a label to appear
@@ -354,6 +355,18 @@ class Editor:
                     "pos": pos, "button": "Primary", "pressed": pressed, "modifiers": MODS}}])
         self.actions.append(f"click:{label}")
 
+    def right_click(self, label, nth=1):
+        """Open a context menu with pointer events; AccessKit has no action for it."""
+        hits = [n for n in self.nodes() if n[2] == label]
+        if len(hits) < nth:
+            raise SystemExit(f"No control labelled {label!r} (#{nth}). Visible: {sorted(set(self.labels()))}")
+        bounds = hits[nth - 1][3]
+        pos = {"x": (bounds[0] + bounds[2]) / 2, "y": (bounds[1] + bounds[3]) / 2}
+        for pressed in (True, False):
+            self.events([{"PointerMoved": pos}, {"PointerButton": {
+                "pos": pos, "button": "Secondary", "pressed": pressed, "modifiers": MODS}}])
+        self.actions.append(f"rclick:{label}")
+
     def key(self, combo):
         *modifiers, key = combo.split("+")
         mods = dict(MODS)
@@ -414,6 +427,9 @@ class Editor:
         if kind == "click":
             label, _, nth = value.partition("#")
             self.click(label, int(nth or 1))
+        elif kind == "rclick":
+            label, _, nth = value.partition("#")
+            self.right_click(label, int(nth or 1))
         elif kind == "key":
             self.key(value)
         elif kind == "text":
