@@ -678,3 +678,12 @@ Shaders,flaw,"material_inspect returns each Function node's stored copy in full,
 Shaders,not verified,"Edit Function from an open prefab stage was not exercised; MCP refuses function create and edit while a stage is open",P5B-199,small,open
 Shaders,not verified,No human walkthrough of the Function card or Edit Function; only injected ui_drive input and in-process tests,P5B-199,user,open
 Shaders,not verified,"An injected ctrl+Z right after Done on the material editor did not undo Edit Function; Edit → Undo did. Keyboard focus after the dialog was not traced",P5B-199,small,open
+Post-processing,left out,"TAA knows only the camera's motion: no velocity vectors or reactive mask, so an object moving under a still camera can trail and particles and transparent surfaces blend like the rest",P5B-201,package,open
+Post-processing,left out,"TAA is one scene-wide choice: no quality-level or per-camera choice, no sharpening, texture mip bias or upscaling (TSR), and no MSAA with TAA",P5B-201,package,open
+Post-processing,flaw,A viewport_screenshot of the Game view on screen returns the TAA image it shows; only the offscreen_game capture draws FXAA in its place,P5B-201,small,open
+Post-processing,flaw,An offscreen Game view capture between two TAA draws makes the next visible draw blend as a moving frame and settle again over 8 draws,P5B-201,small,open
+Post-processing,flaw,"A held TAA frame still draws the whole scene, then copies the history over it; it could skip the scene pass",P5B-201,small,open
+Post-processing,flaw,"A frame that samples a render texture never holds under TAA: it blends at the moving weight, so its redraws are not byte-identical",P5B-201,small,open
+Post-processing,not verified,TAA in split-screen views (each keeps its own history) has no GPU probe; only the single Game view is probed,P5B-201,small,open
+Post-processing,not verified,"TAA judged by eye in a running game: ghosting on fast turns, sub-pixel detail fading while panning, and the softness of moving edges",P5B-201,user,open
+Post-processing,flaw,"TAA copies its result back into the scene colour, 0.73 ms of its 3.1 ms at 1920x1080 on Intel Iris Xe; later passes could read the history instead",P5B-201,small,open

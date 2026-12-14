@@ -108,6 +108,9 @@ impl Default for GameView {
                 wording: &crate::strings::VIEWPORT,
                 player_view: true,
                 show_controls: false,
+                // A scene that chooses TAA keeps its history here; the
+                // Scene view draws FXAA in its place.
+                temporal_aa: true,
                 ..Default::default()
             },
             show_stats: false,

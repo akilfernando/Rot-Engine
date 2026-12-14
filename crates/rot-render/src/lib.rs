@@ -59,6 +59,7 @@ mod post_extras_probe;
 mod post_gpu;
 mod post_lens;
 mod post_motion;
+mod post_taa;
 mod post_volumes;
 mod primitives;
 pub mod probe_capture;
@@ -70,6 +71,8 @@ mod render_scale_probe;
 mod render_views_probe;
 #[cfg(test)]
 mod sprite_probe;
+#[cfg(test)]
+mod taa_probe;
 #[cfg(test)]
 mod texture_settings_probe;
 #[cfg(test)]
@@ -1285,6 +1288,11 @@ pub struct NavigationOptions {
     /// only while Play runs and is not paused, so the Scene view, previews,
     /// render textures and a paused game stay sharp.
     pub motion_blur: bool,
+    /// Temporal anti-aliasing may keep a history in this view. A host
+    /// turns it on for the Game view it draws in its window; the Scene
+    /// view, previews, render textures and captures stay off and draw FXAA
+    /// in its place, so they stay repeatable.
+    pub temporal_aa: bool,
     /// Seconds for material shaders in this view, in place of the frame's
     /// Play clock. An editor sets it to animate materials while editing.
     pub shader_time: Option<f32>,
@@ -1338,6 +1346,7 @@ impl Default for NavigationOptions {
             screen_color: None,
             lens_effects: true,
             motion_blur: false,
+            temporal_aa: false,
             shader_time: None,
             show_stats: false,
             collider_overlay_available: false,
@@ -1754,11 +1763,13 @@ impl<'a> DrawScene<'a> {
         }
     }
 
-    /// Motion blur's place in game time for this view, while the host has
-    /// turned it on.
+    /// This view's place in game time, while the host draws motion blur or
+    /// keeps a temporal anti-aliasing history in it.
     fn motion_frame(&self, navigation: &NavigationOptions) -> Option<post_motion::Frame> {
-        navigation.motion_blur.then(|| {
-            post_motion::Frame::new(
+        (navigation.motion_blur || navigation.temporal_aa).then(|| post_motion::Frame {
+            blur: navigation.motion_blur,
+            temporal: navigation.temporal_aa,
+            ..post_motion::Frame::new(
                 material_shader::view_time(navigation.shader_time, self.shader_time),
                 (self.camera_key, self.scene.id.as_str()),
             )
@@ -4580,7 +4591,11 @@ impl HdrSampleCounts {
     fn for_anti_aliasing(self, anti_aliasing: Option<rot_scene::AntiAliasing>) -> u32 {
         match anti_aliasing {
             Some(rot_scene::AntiAliasing::Msaa2x) => self.choose(2),
-            Some(rot_scene::AntiAliasing::Fxaa | rot_scene::AntiAliasing::Off) => 1,
+            Some(
+                rot_scene::AntiAliasing::Fxaa
+                | rot_scene::AntiAliasing::Taa
+                | rot_scene::AntiAliasing::Off,
+            ) => 1,
             _ => self.max(),
         }
     }
@@ -4930,6 +4945,8 @@ struct SharedResources {
     composite: wgpu::RenderPipeline,
     /// Made the first time a view turns on a post effect after the tonemapper.
     post_extras: Option<post_extras::Shared>,
+    /// Made the first time a view runs temporal anti-aliasing.
+    taa: Option<post_taa::TaaShared>,
     output_format: wgpu::TextureFormat,
     builtins: BuiltinMeshes,
     zero_uv: wgpu::Buffer,
@@ -5181,6 +5198,7 @@ impl SharedResources {
             composite_layout,
             composite,
             post_extras: None,
+            taa: None,
             output_format: output,
             builtins,
             zero_uv,
@@ -5851,7 +5869,7 @@ struct SceneCallback {
     fog: Option<rot_scene::Fog>,
     post_process: Option<rot_scene::PostProcess>,
     /// Where this frame is in game time and which shot it is, while the
-    /// host draws motion blur in this view.
+    /// host draws motion blur or temporal anti-aliasing in this view.
     motion: Option<post_motion::Frame>,
     /// The lookup table and the rest of what the effects after the
     /// tonemapper need. Empty for render textures.
@@ -5907,6 +5925,25 @@ impl SceneCallback {
             }
         }
         self.receipt.0.view_content_epoch.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// What TAA's still test compares besides the camera and game time:
+    /// the drawn content, the particle snapshot, debug shapes, poses and
+    /// wind. Uploads and lighting changes are told apart by the view.
+    fn taa_content(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::hash::DefaultHasher::new();
+        self.drawn_content().hash(&mut hasher);
+        self.particles
+            .as_ref()
+            .map(|particles| Arc::as_ptr(&particles.snapshot))
+            .hash(&mut hasher);
+        self.debug_lines.as_ref().map(Arc::as_ptr).hash(&mut hasher);
+        for matrix in &self.skin_matrices {
+            matrix.to_cols_array().map(f32::to_bits).hash(&mut hasher);
+        }
+        self.wind.map(f32::to_bits).hash(&mut hasher);
         hasher.finish()
     }
 
@@ -6133,9 +6170,16 @@ impl SceneCallback {
             && post.depth_of_field.blur > 0.0
             && effective_mode == ShadingMode::Lit;
         let motion_active = applied_hdr
-            && self.motion.is_some()
+            && self.motion.is_some_and(|frame| frame.blur)
             && post.motion_blur.strength > 0.0
             && effective_mode == ShadingMode::Lit;
+        // TAA runs where the host keeps a history: the Game view, not the
+        // Scene view, previews, render textures or captures, which draw
+        // FXAA in its place.
+        let taa_chosen = applied_hdr && post.anti_aliasing == rot_scene::AntiAliasing::Taa;
+        let taa_frame = self
+            .motion
+            .filter(|frame| frame.temporal && taa_chosen && effective_mode == ShadingMode::Lit);
         let depth_read = ssao_active || dof_active || motion_active;
         let bloom_intensity =
             if applied_hdr && post.bloom.enabled && effective_mode == ShadingMode::Lit {
@@ -6144,7 +6188,8 @@ impl SceneCallback {
                 0.0
             };
         let fxaa_enabled = applied_hdr
-            && post.anti_aliasing == rot_scene::AntiAliasing::Fxaa
+            && (post.anti_aliasing == rot_scene::AntiAliasing::Fxaa
+                || taa_chosen && taa_frame.is_none())
             && effective_mode == ShadingMode::Lit;
         let debug_bypass = match effective_mode {
             ShadingMode::Lit => 0.0,
@@ -6272,13 +6317,6 @@ impl SceneCallback {
                 .sync(&upload_refs, total_instances, |offset, bytes| {
                     queue.write_buffer(&view.instances, offset, bytes);
                 });
-        queue.write_buffer(&view.camera, 0, bytemuck::cast_slice(&self.camera));
-        queue.write_buffer(
-            &view.camera,
-            64,
-            bytemuck::cast_slice(&self.camera_eye_mode),
-        );
-        queue.write_buffer(&view.camera, 80, bytemuck::cast_slice(&self.wind));
         let lighting_uploaded = view.lighting.prepare(queue, &self.lighting.uniform);
         let local_bind_changed = if local_probes {
             let slots = ibl_gpu::IblGpu::prepare_local_maps(
@@ -6347,6 +6385,55 @@ impl SceneCallback {
         if local_bind_changed || light_bind_changed || sky_bind_changed {
             view.lighting.rebuild_bind(device, &view.ibl, &view.cluster);
         }
+        // Only the GPU camera and the particle camera take TAA's offset.
+        // Culling, picking, occlusion, shadows, clusters, the sky, auto
+        // exposure, motion blur, ambient occlusion and depth of field keep
+        // the camera without it.
+        let taa_plan = taa_frame.map(|frame| {
+            view.post.taa.history.plan(
+                frame,
+                Mat4::from_cols_array(&self.camera),
+                Mat4::from_cols_array(&self.camera_projection),
+                size,
+                post_taa::Content {
+                    id: self.taa_content(),
+                    changed: instance_uploads > 0
+                        || lighting_uploaded
+                        || display_changed
+                        || local_bind_changed
+                        || light_bind_changed
+                        || sky_bind_changed,
+                    live: self
+                        .groups
+                        .iter()
+                        .any(|group| group.binding.render_texture.is_some()),
+                },
+            )
+        });
+        if taa_plan.is_none() {
+            if taa_chosen {
+                view.post.taa.interrupt();
+            } else {
+                view.post.taa.release();
+            }
+        }
+        let gpu_camera = taa_plan.map_or(self.camera, |plan| {
+            post_taa::jittered(Mat4::from_cols_array(&self.camera), plan.jitter, size)
+                .to_cols_array()
+        });
+        queue.write_buffer(&view.camera, 0, bytemuck::cast_slice(&gpu_camera));
+        queue.write_buffer(
+            &view.camera,
+            64,
+            bytemuck::cast_slice(&self.camera_eye_mode),
+        );
+        queue.write_buffer(&view.camera, 80, bytemuck::cast_slice(&self.wind));
+        // A moving frame puts its history back through this draw's depth.
+        let depth_read = depth_read
+            || taa_plan.is_some_and(|plan| matches!(plan.step, post_taa::Step::Moving { .. }));
+        if taa_plan.is_some() && r.taa.is_none() {
+            r.taa = Some(post_taa::TaaShared::new(device));
+        }
         view.lighting
             .ensure_samples(device, &view.ibl, &view.cluster, samples);
         let draw_sky = r.builtin_appearance
@@ -6379,7 +6466,7 @@ impl SceneCallback {
                 &particles.snapshot,
                 particles::Camera::from_view(
                     Mat4::from_cols_array(&self.camera_view),
-                    self.camera,
+                    gpu_camera,
                     self.camera_eye_mode,
                 ),
             );
@@ -6788,6 +6875,7 @@ impl SceneCallback {
                 &target.depth,
                 Mat4::from_cols_array(&self.camera_projection),
                 effective_post.as_ref(),
+                r.taa.as_ref().zip(taa_plan),
                 post_gpu::SceneChange {
                     signature: self.camera,
                     content: effective_post
@@ -6799,11 +6887,12 @@ impl SceneCallback {
                         || sky_bind_changed
                         || display_changed
                         || self.particles.is_some(),
-                    motion: self.motion,
+                    motion: self.motion.filter(|frame| frame.blur),
                 },
                 debugger.as_mut(),
             );
-            if post_out.repaint {
+            // Auto exposure still adapting, or TAA still settling.
+            if post_out.repaint || taa_plan.is_some_and(|plan| plan.repaint) {
                 self.context.request_repaint();
             }
             if post_out.view_generation != target.post_generation {
@@ -7892,6 +7981,88 @@ mod tests {
             assert_eq!(camera.pitch, old.pitch);
             assert_eq!(camera.orthographic, old.orthographic);
         }
+    }
+
+    /// TAA's offset reaches only the GPU camera: clicks near a thin bar's
+    /// edges pick the same object, and a host gets the same matrices, with
+    /// TAA chosen as with no anti-aliasing.
+    #[test]
+    fn taa_leaves_picking_on_the_camera_without_offset() {
+        let mut bar = Object::cube("bar", None);
+        bar.transform.scale = [0.05, 4.0, 0.05];
+        let meshes = BTreeMap::new();
+        let run = |anti_aliasing| {
+            let mut scene = Scene::empty("taa-pick");
+            scene.objects.push(bar.clone());
+            scene.post_process = Some(rot_scene::PostProcess {
+                anti_aliasing,
+                ..Default::default()
+            });
+            let ctx = egui::Context::default();
+            let mut navigation = NavigationOptions {
+                camera: Some(CameraState {
+                    target: [0.0; 3],
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    distance: 5.0,
+                    orthographic: false,
+                }),
+                temporal_aa: true,
+                ..Default::default()
+            };
+            let mut frame = |events: Vec<egui::Event>| {
+                let mut result = None;
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        focused: true,
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(800.0, 600.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let interaction =
+                            viewport_with_navigation(ui, &scene, &[], &meshes, &mut navigation);
+                        result =
+                            Some((interaction.picked, interaction.view, interaction.projection));
+                    },
+                );
+                output.textures_delta.clear();
+                result.unwrap()
+            };
+            frame(Vec::new());
+            // Steps of 3/8 of a pixel across the bar, about four pixels
+            // wide here, and past both its edges.
+            (0..32)
+                .map(|step| {
+                    let pos = egui::pos2(394.0 + step as f32 * 0.375, 300.0);
+                    let button = |pressed| egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    };
+                    frame(vec![egui::Event::PointerMoved(pos), button(true)]);
+                    let clicked = frame(vec![button(false)]);
+                    frame(vec![egui::Event::PointerGone]);
+                    clicked
+                })
+                .collect::<Vec<_>>()
+        };
+        let (off, taa) = (
+            run(rot_scene::AntiAliasing::Off),
+            run(rot_scene::AntiAliasing::Taa),
+        );
+        assert_eq!(off, taa);
+        let picked: Vec<bool> = off.iter().map(|(picked, ..)| picked.is_some()).collect();
+        assert!(
+            picked.contains(&true)
+                && picked.first() == Some(&false)
+                && picked.last() == Some(&false),
+            "the clicks should cross the bar: {picked:?}"
+        );
     }
 
     // S-11: Unity's Scene view mouse scheme, box select, the orientation gizmo
@@ -9270,6 +9441,10 @@ mod tests {
         );
         assert_eq!(
             counts_1_4.for_anti_aliasing(Some(rot_scene::AntiAliasing::Off)),
+            1
+        );
+        assert_eq!(
+            counts_1_4.for_anti_aliasing(Some(rot_scene::AntiAliasing::Taa)),
             1
         );
         assert_eq!(counts_1_4.for_anti_aliasing(None), 4);

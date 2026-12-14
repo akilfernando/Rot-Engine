@@ -168,6 +168,8 @@ fn prepare_world(
         selection_feedback: false,
         profiler: None,
         frame_debugger: None,
+        // A capture draws FXAA in place of TAA and leaves the history alone.
+        temporal_aa: false,
         ..world.navigation
     };
     let mut virtual_output = virtual_ui.run_ui(

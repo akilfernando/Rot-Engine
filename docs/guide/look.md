@@ -110,7 +110,8 @@ finished image. They apply to Surface HDR scenes in the Lit view.
 - **Chromatic Aberration** draws red and blue apart towards the edges of
   the view, from 0 to 1. The centre is unchanged.
 
-The image is finished in this order: depth of field, then
+The image is finished in this order: [TAA](#anti-aliasing) when it is
+chosen; depth of field, then
 [motion blur](#motion-blur); chromatic aberration as the scene
 image is read; ambient occlusion, bloom and exposure; **Temperature**,
 **Tint**, **Contrast** and **Saturation**; the tonemapper; **Vignette**;
@@ -190,6 +191,65 @@ Open [Turn](../../examples/content/graded-look/turn.scene.json) in the
 graded look sample and enter Play. The camera swings from side to side
 across the hall; the pillars blur as it passes the middle and are sharp
 again as it stops at each end.
+
+## Anti-aliasing
+
+**Anti-Aliasing** under **Post-Processing** smooths the stepped edges of
+slanted and thin shapes.
+
+- **MSAA 4×**, the default, and **MSAA 2×** take 4 or 2 samples of each
+  pixel's edges. A quality level's anti-aliasing samples limit them; see
+  [quality levels](play-and-build.md#package-the-game-on-linux-or-windows).
+- **FXAA** smooths edges in one pass over the finished image. It is the
+  cheapest, and it softens fine detail.
+- **TAA** takes one sample of each pixel, moves the camera by a different
+  fraction of a pixel each frame and blends each frame with the ones
+  before it.
+- **Off** takes one sample with no smoothing.
+
+When the camera and the scene hold still, as in Edit mode or a paused
+game, TAA averages 8 frames, each moved within the pixel, and then holds
+that image: the view stops redrawing, and a redraw shows the same pixels.
+Still edges then come close to MSAA 4×. While the camera moves or game
+time passes, each new frame makes up about a tenth of the blend. The frames before it are traced back
+through each pixel's depth to where the camera saw them, and kept within
+the colours around the pixel so they do not smear.
+
+TAA starts again, with one frame without anti-aliasing, when:
+
+- the view draws another camera;
+- another scene is loaded;
+- game time goes back, as on **Reset**;
+- more than 0.1 s of game time passes between two frames;
+- the camera's projection or the view's size changes;
+- the view is new.
+
+TAA draws in the Game view, in each split-screen view and in a built game,
+for Surface HDR scenes in the Lit view. The Scene view, Camera Preview, the
+material preview, render textures and a `viewport_screenshot` of the Game
+view drawn offscreen (`offscreen_game`) draw FXAA in its place, so they
+look the same every time. A screenshot of the Game view on screen shows
+the image it displays. The Frame Debugger names the pass **Temporal AA**;
+it runs before depth of field.
+
+What TAA does not do yet:
+
+- Only the camera's motion is known. An object that moves while the camera
+  holds still can leave a faint trail.
+- Particles and transparent surfaces are blended like everything else, so
+  fast particles can trail or soften.
+- Details thinner than half a pixel can fade or flicker while the camera
+  moves, and moving edges are a little softer than still ones.
+- It is one choice for the whole scene: quality levels and cameras cannot
+  choose it, and it cannot be combined with MSAA.
+
+Set it like the other choices: in **Edit → Scene Display**, from a script
+with `host.post.set({ anti_aliasing = "taa" })`, or from an AI app with
+`anti_aliasing` `taa` in `post_process` through `scene_display_set`. Post
+Process Volumes and a camera's **Own** rows do not change anti-aliasing.
+The [graphics settings sample](../../examples/content/graphics-settings/README.md)
+has an **Anti-Aliasing** button that steps through all five choices in
+Play.
 
 ## Post Process Volumes
 
