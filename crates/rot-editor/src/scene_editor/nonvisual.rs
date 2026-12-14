@@ -298,6 +298,22 @@ impl Host {
                 lease.track_work(ai_indicator::reports_edit(op));
                 let authority = lease.authority();
                 #[cfg(any(target_os = "linux", windows))]
+                if op == rot_support::agent_brief::REQUEST || (component.agent_panel.brief_pending() && !ai_indicator::read_only(op)) {
+                    let owner = authority.as_ref().and_then(|a| a.client_name());
+                    if op == rot_support::agent_brief::REQUEST {
+                        lease.run_immediate(|| {
+                            let result = component.agent_panel.propose_brief(owner.as_deref(), &token,
+                                component.document_epoch, component.ai_document().2, &args);
+                            component.ai_response(&token,result)
+                        });
+                        return;
+                    }
+                    if owner.is_some() && owner.as_deref() == component.agent_panel.active_app() {
+                        lease.respond(component.ai_response(&token,Err(("awaiting_answers".into(),"End the turn and wait for Start.".into()))));
+                        return;
+                    }
+                }
+                #[cfg(any(target_os = "linux", windows))]
                 if op == "asset_find_uses" {
                     component.dispatch_ai_uses(ctx,&token,&args,lease);
                     return;

@@ -255,6 +255,7 @@ pub(super) fn reports_edit(op: &str) -> bool {
         && !matches!(
             op,
             "creation_build_request"
+                | rot_support::agent_brief::REQUEST
                 | "asset_reveal_request"
                 | "play_check_refresh_request"
                 | "scene_object_reveal_request"

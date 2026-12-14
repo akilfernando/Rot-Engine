@@ -105,6 +105,9 @@ impl Host {
         model: Option<String>,
     ) -> Result<(), String> {
         let component = self.editor.component.as_ref().unwrap();
+        component
+            .agent_panel
+            .check_brief_document(component.document_epoch, component.ai_document().2)?;
         if !component.ai_listening_allowed() {
             return Err(Text::AiAccessDisabled.plain().into());
         }

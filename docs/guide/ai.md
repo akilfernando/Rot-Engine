@@ -27,6 +27,22 @@ enable access or confirm **Start Listening**.
 Open **Model…** in the provider menu to use a model supported by that
 provider for this conversation. For example, enter `sonnet` for Claude
 Code. Apply an empty Model field to use the provider default.
+
+For a new game, try “Make an original poker-inspired card game.” Agent
+can offer a **Game brief** before editing. Choose **Polished vertical
+slice** for a playable first round, **Wider prototype** to try more
+mechanics, or **Full game** for a sequence of milestones. Open **Mechanics**
+or **Presentation** for alternatives. Edit the suggested rules, controls,
+visual direction and finish line directly. For example, specify how many
+cards you can discard and what happens after scoring.
+
+Choose **Start** or press Enter in an answer to send the agreed brief.
+Shift+Enter adds a line. Rot asks for the next turn's project access as
+usual. **Cancel** restores the original request. If you changed the scene
+while answering, cancel and send the request again to get a current brief.
+You can also ask for a specific edit such as “Move Marker up one unit”
+and go directly to that edit.
+
 Select one or more objects in Hierarchy and enable **Attach selection**.
 Agent can include up to 16 visible, enabled objects from a group and
 shows when the selection exceeds that limit.

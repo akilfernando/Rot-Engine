@@ -199,7 +199,7 @@ impl ComponentWorkspace {
         }
     }
 
-    pub(super) fn ai_response(
+    pub(in crate::scene_editor) fn ai_response(
         &self,
         token: &str,
         result: Result<Value, (String, String)>,

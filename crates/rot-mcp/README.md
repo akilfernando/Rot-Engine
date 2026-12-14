@@ -5,6 +5,21 @@ Cursor and others) read and change the scene open in the Rot Engine editor.
 The creator sees every change as it happens, and AI changes share the
 editor's Undo history.
 
+## Agree on a game brief in the docked Agent
+
+For an underspecified creation request, inspect the scene and call
+`agent_brief_request` through `rot_tools` before editing. Pass
+`expected_session_token`, `expected_revision` and three arrays of two
+to four distinct, single-line strings. Put the recommended options first
+in `mechanics` and `presentation`. Order `milestones` from one playable
+deliverable to a broader prototype and the complete game.
+
+On `awaiting_answers`, end the turn. Rot blocks further writes from that
+turn. Choosing Start sends the original `request` and the creator's
+`brief` with scope, scope notes, chosen mechanics, presentation and
+milestones to the next docked turn. Begin with the first milestone.
+External clients use their own question UI. Clear, bounded edits skip the card.
+
 ## Connecting
 
 In the editor, Window → AI Connection… → Connect an AI App… registers
