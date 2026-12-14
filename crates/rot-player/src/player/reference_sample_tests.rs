@@ -422,6 +422,13 @@ fn beacon_workshop_sample_rolls_the_cart_into_the_kiln_room() {
         probes[0].weight_at(point)
     };
     let mut run = play("beacon-workshop", "workshop.scene.json");
+    // The room is Static and ships its baked lighting.
+    let frame = game(&run).draw_frame();
+    let rows = frame.hierarchy().unwrap().static_rows();
+    assert!(rows.has_baked(), "the workshop draws its baked lighting");
+    let texture = rows.texture().unwrap();
+    let baked = run.app().content.textures().get(texture).cloned().unwrap();
+    assert_eq!(baked.format, rot_assets::TextureFormat::Rgba16Float);
     let start = at(&run, "cart");
     assert_eq!(kiln_light(&run, start), 0.0, "the yard has the sky's light");
     // Hold D for three seconds at three metres a second.

@@ -2621,7 +2621,7 @@ editor_text! {
     BakeLightingCancel => "Cancel Bake",
     BakeLightingCancelled => "Lighting bake cancelled.",
     BakeLightingOutOfDate => "Baked lighting: Out of date",
-    BakeLightingOutOfDateTip => "The scene changed after the bake. Choose Tools > Bake Lighting again.",
+    BakeLightingOutOfDateTip => "The scene changed after the bake. Choose Tools → Bake Lighting again.",
     BakeLightingDone => "Baked lighting on {renderers} static renderer(s), {vertices} vertices.",
     BakeLightingNone => "Mark scenery Static to bake its lighting.",
     BakeLightingBusy => "Another lighting bake is still running.",

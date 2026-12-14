@@ -666,3 +666,10 @@ Assets and import,flaw,"In Move to Folder show the current source. The selected 
 AI workflow,left out,"Support approved Windows imports, refreshes, texture settings, scale and LOD edits. Check file identities, case aliases, Undo and app permissions.",P5A-APP-TOOLS,package,open
 AI workflow,left out,"Give Windows apps an approved in-place scene save with a pinned document and a receipt. Keep permission to save distinct from the connection itself.",P5A-APP-TOOLS,package,open
 "Terrain, foliage, water",left out,"Bring terrain creation, sculpting and ground painting to Windows in both the editor and approved apps. Existing meshes can already be placed.",P5A-APP-TOOLS,package,open
+Lighting and shadows,not verified,"Nobody has judged baked lighting by eye; Beacon Workshop has two driven Scene view screenshots and the GPU probe compares pixels only",P5B-202,user,open
+Lighting and shadows,left out,"A lighting bake reads each material texture as one mean colour and ignores metallic and occlusion textures, so a patterned wall bounces its average",P5B-202,small,open
+Lighting and shadows,left out,MCP scene inspection does not say whether baked lighting is out of date; only the Scene view shows it,P5B-202,small,open
+Lighting and shadows,not verified,"The out-of-date check rebuilds the scene's frame on a worker after each change while a bake exists; it was never timed on a large scene",P5B-202,small,open
+Lighting and shadows,flaw,"Bake Lighting shows progress and Cancel Bake only over the Scene view; with the Scene view closed there is no progress or way to cancel",P5B-202,small,open
+Lighting and shadows,left out,"Lighting bakes only the open scene: additive scene parts and prefab stages cannot bake, and a part's scenery does not block or bounce light",P5B-202,small,open
+Lighting and shadows,left out,"Beacon Workshop's kiln Light Probe predates the room's lighting bake; rebaking it after lowers its values 2-8%, but its export test helper ignores baked lighting",P5B-202,small,open
