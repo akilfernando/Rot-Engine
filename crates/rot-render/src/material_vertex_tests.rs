@@ -103,16 +103,11 @@ fn vertex_offset_moves_the_vertex_after_skinning_and_wind_held_within_a_metre() 
         );
         assert_valid_module(&shadow);
     }
-    // Every local variant carries the anchor.
-    for variant in [
-        crate::LocalVariant::default(),
-        crate::LocalVariant {
-            reflections: true,
-            light_probes: true,
-        },
-    ] {
+    // Every local variant carries the anchor and stays a valid module.
+    for variant in crate::LocalVariant::ALL {
         let shader = composed_with_surface(&still, crate::surface_shader_variant(variant)).unwrap();
         assert!(shader.contains("world_pos += clamp(rot_material_vertex_offset("));
+        assert_valid_module(&shader);
     }
 }
 

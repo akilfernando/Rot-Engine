@@ -72,6 +72,7 @@ mod render_scale_probe;
 mod render_views_probe;
 #[cfg(test)]
 mod sprite_probe;
+mod static_light;
 #[cfg(test)]
 mod texture_settings_probe;
 #[cfg(test)]
@@ -131,6 +132,8 @@ mod shadow_controls_probe;
 mod shadow_lifecycle_probe;
 #[cfg(test)]
 mod shadow_probe;
+#[cfg(test)]
+mod static_light_probe;
 #[cfg(test)]
 mod unlit_probe;
 use cluster_gpu::{ClusterCamera, ClusterGpu};
@@ -194,25 +197,34 @@ pub fn surface_shader() -> &'static str {
 pub(crate) struct LocalVariant {
     pub reflections: bool,
     pub light_probes: bool,
+    /// Static scenery's baked indirect light replaces the sky's.
+    pub baked_lighting: bool,
 }
 
 impl LocalVariant {
-    const ALL: [Self; 4] = [
-        Self::new(false, false),
-        Self::new(true, false),
-        Self::new(false, true),
-        Self::new(true, true),
+    const ALL: [Self; 8] = [
+        Self::new(false, false, false),
+        Self::new(true, false, false),
+        Self::new(false, true, false),
+        Self::new(true, true, false),
+        Self::new(false, false, true),
+        Self::new(true, false, true),
+        Self::new(false, true, true),
+        Self::new(true, true, true),
     ];
 
-    const fn new(reflections: bool, light_probes: bool) -> Self {
+    const fn new(reflections: bool, light_probes: bool, baked_lighting: bool) -> Self {
         Self {
             reflections,
             light_probes,
+            baked_lighting,
         }
     }
 
     fn index(self) -> usize {
-        usize::from(self.reflections) | usize::from(self.light_probes) << 1
+        usize::from(self.reflections)
+            | usize::from(self.light_probes) << 1
+            | usize::from(self.baked_lighting) << 2
     }
 
     pub(crate) fn is_plain(self) -> bool {
@@ -221,7 +233,7 @@ impl LocalVariant {
 }
 
 fn surface_shader_variant(variant: LocalVariant) -> &'static str {
-    static SOURCES: [std::sync::OnceLock<String>; 4] = [const { std::sync::OnceLock::new() }; 4];
+    static SOURCES: [std::sync::OnceLock<String>; 8] = [const { std::sync::OnceLock::new() }; 8];
     if variant.is_plain() {
         return surface_shader();
     }
@@ -240,8 +252,81 @@ fn surface_shader_variant(variant: LocalVariant) -> &'static str {
                 shader = shader.replacen(&disabled, &format!("const {name}: bool = true;"), 1);
             }
         }
+        if variant.baked_lighting {
+            shader = with_baked_lighting(shader);
+        }
         shader
     })
+}
+
+/// The surface shader with baked indirect light: the vertex stage reads each
+/// vertex's baked value, and it replaces the sky's and the Light Probes'
+/// diffuse light. The plain shader stays byte-identical to the trunk's.
+fn with_baked_lighting(mut shader: String) -> String {
+    for (anchor, replacement) in [
+        (
+            "@group(2) @binding(12) var<storage, read> light_probe_rows: array<vec4<f32>>;\n",
+            "@group(2) @binding(12) var<storage, read> light_probe_rows: array<vec4<f32>>;\n\
+             // Baked lighting: row 0 is 1 when the view draws a bake, then one row\n\
+             // per instance, the texel of its first vertex or 0xffffffff. The\n\
+             // values are RGBA16F texels, one per baked vertex.\n\
+             @group(2) @binding(13) var<storage, read> baked_rows: array<u32>;\n\
+             @group(2) @binding(14) var<storage, read> baked_values: array<vec2<u32>>;\n",
+        ),
+        (
+            "    @location(10) @interpolate(flat) instance: u32,\n};\n",
+            "    @location(10) @interpolate(flat) instance: u32,\n\
+             \x20   // Baked indirect light in rgb; w is 1 where it replaces the sky's.\n\
+             \x20   @location(11) baked: vec4<f32>,\n};\n",
+        ),
+        (
+            "@vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32) -> Output {\n\
+             \x20   return emit_vertex(v, instance_index, true);\n}\n",
+            "fn baked_vertex(instance_index: u32, vertex_index: u32) -> vec4<f32> {\n\
+             \x20   if baked_rows[0] == 0u {\n\
+             \x20       return vec4<f32>(0.0);\n\
+             \x20   }\n\
+             \x20   let start = baked_rows[instance_index + 1u];\n\
+             \x20   if start == 0xffffffffu {\n\
+             \x20       return vec4<f32>(0.0);\n\
+             \x20   }\n\
+             \x20   let texel = baked_values[start + vertex_index];\n\
+             \x20   return vec4<f32>(unpack2x16float(texel.x), unpack2x16float(texel.y).x, 1.0);\n\
+             }\n\
+             @vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32, @builtin(vertex_index) vertex_index: u32) -> Output {\n\
+             \x20   var o = emit_vertex(v, instance_index, true);\n\
+             \x20   o.baked = baked_vertex(instance_index, vertex_index);\n\
+             \x20   return o;\n}\n",
+        ),
+        (
+            "@vertex fn vs_white(v: VertexWhite, @builtin(instance_index) instance_index: u32) -> Output {\n\
+             \x20   return emit_vertex(Vertex(v.position, v.normal, v.uv, v.tangent, v.joints, v.weights, vec4<f32>(1.0)), instance_index, false);\n}\n",
+            "@vertex fn vs_white(v: VertexWhite, @builtin(instance_index) instance_index: u32, @builtin(vertex_index) vertex_index: u32) -> Output {\n\
+             \x20   var o = emit_vertex(Vertex(v.position, v.normal, v.uv, v.tangent, v.joints, v.weights, vec4<f32>(1.0)), instance_index, false);\n\
+             \x20   o.baked = baked_vertex(instance_index, vertex_index);\n\
+             \x20   return o;\n}\n",
+        ),
+        (
+            "    if (global_ibl || local.z > 0.0 || light_probe.z > 0.0) && response.x > 0.5 {\n",
+            "    if (global_ibl || local.z > 0.0 || light_probe.z > 0.0 || v.baked.w > 0.5) && response.x > 0.5 {\n",
+        ),
+        (
+            "        let spec_occ = clamp(",
+            "        if v.baked.w > 0.5 {\n\
+             \x20           // Static scenery's baked sky and bounce.\n\
+             \x20           irr = v.baked.rgb;\n\
+             \x20       }\n\
+             \x20       let spec_occ = clamp(",
+        ),
+    ] {
+        assert_eq!(
+            shader.matches(anchor).count(),
+            1,
+            "the surface shader has one {anchor:?}"
+        );
+        shader = shader.replacen(anchor, replacement, 1);
+    }
+    shader
 }
 
 /// Latest prepared display state; this is not GPU completion or HDR monitor output.
@@ -1621,6 +1706,8 @@ struct DrawScene<'a> {
     lod_rows: Option<&'a rot_scene::MeshLodRows>,
     /// Rows that do not cast a shadow or are not drawn; none at defaults.
     shadow_rows: Option<&'a rot_scene::ShadowCastRows>,
+    /// Static Mesh Renderers, when the scene has a bake to draw on them.
+    static_rows: Option<&'a rot_scene::StaticRows>,
     foliage: &'a [rot_scene::foliage::FoliageRow],
     /// Meshes built from components, read before `meshes` by mesh ID.
     generated: &'a rot_scene::tilemap::GeneratedMeshes,
@@ -1666,6 +1753,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             skin_ranges: &[],
             lod_rows: None,
             shadow_rows: None,
+            static_rows: None,
             foliage: &[],
             generated: &rot_scene::tilemap::GeneratedMeshes::NONE,
             particles: None,
@@ -1712,6 +1800,9 @@ impl<'a> DrawScene<'a> {
             shadow_rows: prepared
                 .map(rot_scene::HierarchyDraw::shadow_rows)
                 .filter(|rows| !rows.is_empty()),
+            static_rows: prepared
+                .map(rot_scene::HierarchyDraw::static_rows)
+                .filter(|rows| rows.has_baked()),
             generated: frame.generated_meshes(),
             particles: frame.particles(),
             sprites: frame.sprites().map(Arc::as_ref),
@@ -1771,6 +1862,20 @@ impl<'a> DrawScene<'a> {
     fn pickable_objects(self) -> impl Iterator<Item = (&'a Object, Mat4)> {
         self.objects()
             .filter(move |(object, _)| self.unpickable.is_none_or(|ids| !ids.contains(&object.id)))
+    }
+
+    /// The frame's baked lighting for instances with these first texels.
+    fn baked_lighting(
+        self,
+        textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+        starts: Vec<u32>,
+    ) -> static_light::Plan {
+        let texture = self
+            .static_rows
+            .and_then(rot_scene::StaticRows::texture)
+            .and_then(|id| textures.get(id))
+            .cloned();
+        static_light::Plan::new(texture, starts)
     }
 
     fn objects(self) -> impl Iterator<Item = (&'a Object, Mat4)> {
@@ -3386,6 +3491,7 @@ fn render_draw_scene_to(
         culled_objects,
         triangles,
         debug_sources,
+        baked_starts,
     } = if navigation.frame_debugger.is_some() {
         build_draw_groups_for_capture(
             &draw,
@@ -3499,6 +3605,7 @@ fn render_draw_scene_to(
             sky_image: resolve_sky_image(scene, textures),
             reflection_probes: local_reflections::Plan::new(draw.reflection_probes, textures),
             light_probes: light_probes::Plan::new(draw.light_probes),
+            baked_lighting: draw.baked_lighting(textures, baked_starts),
             fog: scene.fog,
             post_process: post.cloned().map(|mut post| {
                 if !navigation.lens_effects {
@@ -3636,6 +3743,9 @@ struct PreparedDraws {
     culled_objects: usize,
     triangles: u64,
     debug_sources: Option<Arc<[frame_debugger::InstanceSource]>>,
+    /// Each instance's first baked texel, in instance order; empty when the
+    /// frame draws no bake.
+    baked_starts: Vec<u32>,
 }
 
 struct ParticleDraws {
@@ -3797,6 +3907,14 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     let mut mesh_joint_bounds: JointBoundsCache<'_> = BTreeMap::new();
     let mut culled_objects = 0usize;
     let first_foliage = draw.first_foliage();
+    // Baked lighting draws only with its texture loaded.
+    let baked_texels = draw.static_rows.and_then(|rows| {
+        let texture = textures.get(rows.texture()?)?;
+        let mip = texture.mips.first()?;
+        (texture.format == rot_assets::TextureFormat::Rgba16Float)
+            .then(|| u64::from(mip.width) * u64::from(mip.height))
+    });
+    let mut baked_starts = Vec::new();
     let mut grouped = BTreeMap::new();
     // With no materials every binding is the same, single-sided and opaque.
     // Dropping those constant fields preserves the full key's sort order.
@@ -3991,7 +4109,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         if cast_only && !shadow_enabled {
             continue;
         }
-        let (mesh, key, primitive, imported, lod_bounds) = if HAS_LOD {
+        let (mesh, key, primitive, imported, lod_bounds, base_geometry) = if HAS_LOD {
             let (geometry, bounds) = draw.geometry_at(
                 order_idx,
                 object,
@@ -4000,18 +4118,20 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 view_projection,
                 &mut mesh_bounds,
             );
+            let base_primitive = object.mesh.is_none().then_some(object.primitive).flatten();
             (
                 geometry.mesh,
                 geometry.mesh.and(geometry.asset),
                 geometry.primitive,
                 geometry.asset.is_some(),
                 bounds,
+                geometry.asset == object.mesh.as_deref() && geometry.primitive == base_primitive,
             )
         } else {
             let mesh = draw.mesh(object, meshes);
             let key = mesh.and(object.mesh.as_deref());
             let primitive = object.mesh.is_none().then_some(object.primitive).flatten();
-            (mesh, key, primitive, object.mesh.is_some(), None)
+            (mesh, key, primitive, object.mesh.is_some(), None, true)
         };
         let raw_skin = draw.skin_ranges.get(order_idx).copied().unwrap_or((0, 0));
         let skin_range = if raw_skin.1 > 0
@@ -4115,6 +4235,17 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         if visible {
             triangles += mesh.map_or(12, |mesh| mesh.indices.len() as u64 / 3);
         }
+        let baked = match (baked_texels, draw.static_rows) {
+            (Some(texels), Some(rows)) if visible => baked_start(
+                rows.row(order_idx).and_then(|row| row.baked),
+                texels,
+                mesh,
+                imported,
+                base_geometry && skin_range.1 == 0,
+                material,
+            ),
+            _ => static_light::NONE,
+        };
         let binding = draw_material_binding(imported, mesh, material);
         let double_sided = material.is_some_and(|material| material.double_sided);
         let mut base_color = object.color;
@@ -4191,6 +4322,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                         cast.casts(),
                     ),
                     Vec::new(),
+                    Vec::new(),
                 )
             };
             let entry = if no_materials {
@@ -4216,20 +4348,28 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                         .consider(occluder_extent, entry.0.instances.len());
                 }
                 entry.0.instances.push(instance);
+                if baked_texels.is_some() {
+                    entry.2.push(baked);
+                }
             } else {
                 entry.1.push(instance);
             }
         }
     }
     let mut offset = 0;
-    let mut finish_group = |(mut group, shadow_only): (DrawGroup, Vec<Instance>)| {
-        let visible_len = group.instances.len() as u32;
-        group.instances.extend(shadow_only);
-        group.visible_range = offset..offset + visible_len;
-        group.range = offset..offset + group.instances.len() as u32;
-        offset = group.range.end;
-        group
-    };
+    let mut finish_group =
+        |(mut group, shadow_only, baked): (DrawGroup, Vec<Instance>, Vec<u32>)| {
+            let visible_len = group.instances.len() as u32;
+            if baked_texels.is_some() {
+                baked_starts.extend(baked);
+                baked_starts.resize(baked_starts.len() + shadow_only.len(), static_light::NONE);
+            }
+            group.instances.extend(shadow_only);
+            group.visible_range = offset..offset + visible_len;
+            group.range = offset..offset + group.instances.len() as u32;
+            offset = group.range.end;
+            group
+        };
     let mut groups: Vec<DrawGroup> = if CAPTURE {
         let sources = source_groups.as_mut().expect("armed draw sources");
         let order = source_order.as_mut().expect("armed draw order");
@@ -4298,6 +4438,9 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                         && last.double_sided == double_sided
                         && last.binding.as_borrowed() == binding
                 });
+            if baked_texels.is_some() {
+                baked_starts.push(static_light::NONE);
+            }
             if same_last {
                 let last = groups.last_mut().expect("checked");
                 last.instances.push(instance);
@@ -4372,7 +4515,45 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         culled_objects,
         triangles,
         debug_sources,
+        baked_starts,
     }
+}
+
+/// The first texel of a drawn instance's baked light, or none. Only LOD 0
+/// of a static, unskinned, opaque metallic-roughness renderer bakes, and
+/// only while its vertex count matches the bake's entry.
+fn baked_start(
+    span: Option<rot_scene::BakedSpan>,
+    texels: u64,
+    mesh: Option<&Arc<rot_assets::Mesh>>,
+    imported: bool,
+    base_geometry: bool,
+    material: Option<&rot_scene::OpaqueMaterial>,
+) -> u32 {
+    let Some(span) = span else {
+        return static_light::NONE;
+    };
+    let lit = material.is_some_and(|material| {
+        matches!(
+            material.response,
+            rot_scene::MaterialResponse::Dielectric { .. }
+        ) && material.alpha_mode != rot_scene::AlphaMode::Blend
+            && material.terrain_layers.is_empty()
+    });
+    // A missing imported mesh draws as the cube and was never baked.
+    let vertices = match mesh {
+        Some(mesh) => mesh.vertices.len(),
+        None if !imported => builtin_cube().vertices.len(),
+        None => return static_light::NONE,
+    };
+    if !lit
+        || !base_geometry
+        || vertices != span.vertices as usize
+        || u64::from(span.offset) + u64::from(span.vertices) > texels
+    {
+        return static_light::NONE;
+    }
+    span.offset
 }
 
 // Built-in primitives resolve to shared engine geometry. The cube stays None so
@@ -5850,6 +6031,8 @@ struct SceneCallback {
     sky_image: Option<ibl_gpu::SkyPanorama>,
     reflection_probes: local_reflections::Plan,
     light_probes: light_probes::Plan,
+    /// Static scenery's baked indirect light.
+    baked_lighting: static_light::Plan,
     fog: Option<rot_scene::Fog>,
     post_process: Option<rot_scene::PostProcess>,
     /// Where this frame is in game time and which shot it is, while the
@@ -6237,6 +6420,7 @@ impl SceneCallback {
         let local_lit = applied_hdr && effective_mode == ShadingMode::Lit;
         let local_probes = local_lit && !self.reflection_probes.is_empty();
         let light_probes = local_lit && !self.light_probes.is_empty();
+        let baked_lighting = local_lit && !self.baked_lighting.is_empty();
         let color_ranges = if r.occlusion_enabled
             && r.builtin_appearance
             && effective_mode == ShadingMode::Lit
@@ -6249,7 +6433,7 @@ impl SceneCallback {
                 instance_count,
                 visible_count,
                 &device.limits(),
-                local_probes || light_probes,
+                local_probes || light_probes || baked_lighting,
             )
         } else {
             occlusion::ColorRanges::default()
@@ -6319,9 +6503,21 @@ impl SceneCallback {
         } else {
             view.ibl.light.disable()
         };
+        let baked_bind_changed = if baked_lighting {
+            view.ibl.static_light.prepare(
+                device,
+                queue,
+                &self.baked_lighting,
+                &color_ranges,
+                total_instances,
+            )
+        } else {
+            view.ibl.static_light.disable()
+        };
         let local_variant = LocalVariant {
             reflections: view.ibl.local.enabled,
             light_probes: view.ibl.light.enabled,
+            baked_lighting: view.ibl.static_light.enabled,
         };
         if !local_variant.is_plain() {
             r.ensure_local_pipelines(device, samples, local_variant);
@@ -6346,7 +6542,7 @@ impl SceneCallback {
             &self.lighting.uniform,
             debugger.as_mut(),
         );
-        if local_bind_changed || light_bind_changed || sky_bind_changed {
+        if local_bind_changed || light_bind_changed || baked_bind_changed || sky_bind_changed {
             view.lighting.rebuild_bind(device, &view.ibl, &view.cluster);
         }
         view.lighting

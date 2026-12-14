@@ -168,21 +168,24 @@ fn baked_lighting_texture_round_trips_through_the_hdr_importer() {
     for (index, value) in values.iter().enumerate() {
         let at = index * 8;
         let peak = value.iter().copied().fold(0.0, f32::max);
-        for channel in 0..3 {
+        for (channel, &expected) in value.iter().enumerate() {
             let read = half::f16::from_le_bytes([
                 mip.bytes[at + 2 * channel],
                 mip.bytes[at + 2 * channel + 1],
             ])
             .to_f32();
             assert!(
-                (read - value[channel]).abs() <= peak * 0.01,
-                "texel {index} channel {channel}: {read} for {}",
-                value[channel]
+                (read - expected).abs() <= peak * 0.01,
+                "texel {index} channel {channel}: {read} for {expected}"
             );
         }
     }
     let unused = &mip.bytes[values.len() * 8..];
-    assert!(unused.chunks_exact(8).all(|texel| texel[..6] == [0; 6]));
+    assert!(unused
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .all(|texel| texel[..6] == [0; 6]));
     assert_eq!(texture_size(0), (1, 1));
     assert_eq!(texture_size(TEXTURE_WIDTH), (TEXTURE_WIDTH, 1));
 }

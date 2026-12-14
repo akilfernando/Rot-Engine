@@ -1016,6 +1016,7 @@ mod tests {
                 sky_image: None,
                 reflection_probes: Default::default(),
                 light_probes: Default::default(),
+                baked_lighting: Default::default(),
                 fog: None,
                 post_process: post,
                 post_extras: Default::default(),

@@ -392,25 +392,31 @@ fn texture_mean(texture: &Texture) -> Option<Vec3> {
     match texture.format {
         TextureFormat::Rgba8Srgb => mean(
             bytes
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|px| Vec3::new(srgb(unit(px[0])), srgb(unit(px[1])), srgb(unit(px[2]))))
                 .collect(),
         ),
         TextureFormat::Rgba8Unorm => mean(
             bytes
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|px| Vec3::new(unit(px[0]), unit(px[1]), unit(px[2])))
                 .collect(),
         ),
         TextureFormat::Rgba16Float => {
-            let channel = |px: &[u8], at: usize| {
+            let channel = |px: &[u8; 8], at: usize| {
                 half::f16::from_le_bytes([px[at], px[at + 1]])
                     .to_f32()
                     .clamp(0.0, 65_504.0)
             };
             mean(
                 bytes
-                    .chunks_exact(8)
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
                     .map(|px| Vec3::new(channel(px, 0), channel(px, 2), channel(px, 4)))
                     .collect(),
             )

@@ -53,7 +53,7 @@ fn panel(centre: Vec3, size: f32, cells: u32, normal: Vec3, color: Vec3) -> Surf
     // Counter-clockwise about `normal`.
     let geometric = (positions[1] - positions[0]).cross(positions[width as usize] - positions[0]);
     if geometric.dot(normal) < 0.0 {
-        for triangle in indices.chunks_exact_mut(3) {
+        for triangle in indices.as_chunks_mut::<3>().0 {
             triangle.swap(1, 2);
         }
     }

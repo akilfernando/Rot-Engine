@@ -302,7 +302,7 @@ impl Adjacency {
         }
         let mut cursor = starts.clone();
         let mut triangles = vec![0u32; starts[count] as usize];
-        for (triangle, corners) in surface.indices.chunks_exact(3).enumerate() {
+        for (triangle, corners) in surface.indices.as_chunks::<3>().0.iter().enumerate() {
             for index in corners.iter().filter(|index| valid(index)) {
                 let slot = &mut cursor[*index as usize];
                 triangles[*slot as usize] = triangle as u32;
@@ -599,7 +599,7 @@ impl Bvh {
     fn build(surfaces: &[Surface]) -> Self {
         let mut triangles = Vec::new();
         for (surface_index, surface) in surfaces.iter().enumerate() {
-            for (index, corners) in surface.indices.chunks_exact(3).enumerate() {
+            for (index, corners) in surface.indices.as_chunks::<3>().0.iter().enumerate() {
                 let Some(points) = corners
                     .iter()
                     .map(|&corner| surface.positions.get(corner as usize).copied())

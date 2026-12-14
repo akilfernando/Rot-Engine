@@ -324,6 +324,7 @@ pub(super) fn scene_packet(
         mut groups,
         particles,
         culled_objects,
+        baked_starts,
         ..
     } = build_draw_groups::<false>(
         &draw,
@@ -365,6 +366,7 @@ pub(super) fn scene_packet(
         sky_image: resolve_sky_image(scene, textures),
         reflection_probes: local_reflections::Plan::new(draw.reflection_probes, textures),
         light_probes: crate::light_probes::Plan::new(draw.light_probes),
+        baked_lighting: draw.baked_lighting(textures, baked_starts),
         fog: scene.fog,
         post_process: post.cloned(),
         post_extras: crate::post_extras::Input::new(

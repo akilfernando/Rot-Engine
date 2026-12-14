@@ -477,6 +477,8 @@ pub(super) struct IblGpu {
     brdf_view: Option<wgpu::TextureView>,
     pub(super) local: super::local_reflections::View,
     pub(super) light: super::light_probes::View,
+    /// Static scenery's baked lighting.
+    pub(super) static_light: super::static_light::View,
     baked: Option<BakedResources>,
     sky_render: Option<SkyRenderResources>,
     last_key: Option<IblKey>,
@@ -631,6 +633,7 @@ impl IblGpu {
                 shared.dummy_local_packets.clone(),
             ),
             light: super::light_probes::View::new(shared.dummy_local_packets.clone()),
+            static_light: super::static_light::View::new(shared.dummy_local_packets.clone()),
             baked: None,
             sky_render: None,
             last_key: None,
@@ -1466,6 +1469,7 @@ mod tests {
                 sky_image: None,
                 reflection_probes: Default::default(),
                 light_probes: Default::default(),
+                baked_lighting: Default::default(),
                 fog,
                 post_process: None,
                 post_extras: Default::default(),
@@ -1923,6 +1927,7 @@ mod tests {
                 sky_image: image,
                 reflection_probes: Default::default(),
                 light_probes: Default::default(),
+                baked_lighting: Default::default(),
                 fog: None,
                 post_process: Some(PostProcess {
                     grading: ColorGradingSettings {
