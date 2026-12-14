@@ -396,11 +396,8 @@ impl ViewResources {
         };
         let mut color_usage =
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        if format == HDR_COLOR && self.scene_readback {
-            color_usage |= wgpu::TextureUsages::COPY_SRC;
-        }
-        // Offscreen display studies also upload into the resolved HDR image.
-        #[cfg(test)]
+        // Temporal anti-aliasing copies the scene colour into its history
+        // and the result back; offscreen display studies upload into it.
         if format == HDR_COLOR {
             color_usage |= wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
         }

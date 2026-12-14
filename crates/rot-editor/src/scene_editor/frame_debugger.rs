@@ -430,6 +430,7 @@ fn pass_label(pass: Pass) -> String {
         Pass::OcclusionBlur => (Text::FrameDebugOcclusionBlur, None),
         Pass::BloomDown(index) => (Text::FrameDebugBloomDown, Some(index + 1)),
         Pass::BloomUp(index) => (Text::FrameDebugBloomUp, Some(index + 1)),
+        Pass::TemporalAa => (Text::FrameDebugTemporalAa, None),
         Pass::DofPrefilter => (Text::FrameDebugDofPrefilter, None),
         Pass::DofBlur => (Text::FrameDebugDofBlur, None),
         Pass::DofComposite => (Text::FrameDebugDofComposite, None),

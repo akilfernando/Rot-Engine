@@ -30,17 +30,22 @@ const STEP_SLACK_SECONDS: f32 = 1.0e-3;
 /// Below this many pixels a pixel is copied unchanged.
 const SHARP_PIXELS: f32 = 0.5;
 
-/// When a view draws and which shot it is.
+/// When a view draws and which shot it is, and which of the effects that
+/// follow game time the host draws in it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Frame {
     /// Seconds of Play, held while paused.
     pub time: f32,
     /// The camera and the scene drawn; any change is a cut.
     pub shot: u64,
+    /// Motion blur draws: Play runs and is not paused.
+    pub blur: bool,
+    /// Temporal anti-aliasing may keep a history in this view.
+    pub temporal: bool,
 }
 
 impl Frame {
-    /// `shot` names the camera and the scene.
+    /// `shot` names the camera and the scene. Neither effect is on.
     pub fn new(time: f32, shot: impl std::hash::Hash) -> Self {
         use std::hash::Hasher;
         let mut hasher = std::hash::DefaultHasher::new();
@@ -48,8 +53,33 @@ impl Frame {
         Self {
             time,
             shot: hasher.finish(),
+            blur: false,
+            temporal: false,
         }
     }
+}
+
+/// The shot, projection and size a history belongs to; any change is a cut.
+pub(super) type ShotKey = (u64, [u32; 16], [u32; 2]);
+
+pub(super) fn shot_key(frame: Frame, projection: Mat4, size: [u32; 2]) -> ShotKey {
+    (
+        frame.shot,
+        projection.to_cols_array().map(f32::to_bits),
+        size,
+    )
+}
+
+/// Whether a step of game time between two draws keeps a history: not
+/// backwards, not over [`MAX_STEP_SECONDS`], and a number.
+pub(super) fn continues(step: f32) -> bool {
+    (0.0..=MAX_STEP_SECONDS + STEP_SLACK_SECONDS).contains(&step)
+}
+
+/// From `current`'s clip space to `previous`'s, in double precision so a
+/// still camera gives the identity.
+pub(super) fn reprojection(previous: Mat4, current: Mat4) -> Mat4 {
+    (previous.as_dmat4() * current.as_dmat4().inverse()).as_mat4()
 }
 
 /// What one frame blurs against.
@@ -65,7 +95,7 @@ pub(super) struct Step {
 #[derive(Default)]
 pub(super) struct History {
     /// The shot, projection and size the history belongs to.
-    key: Option<(u64, [u32; 16], [u32; 2])>,
+    key: Option<ShotKey>,
     time: f32,
     current: Mat4,
     previous: Option<(f32, Mat4)>,
@@ -84,13 +114,8 @@ impl History {
         projection: Mat4,
         size: [u32; 2],
     ) -> Option<Step> {
-        let key = Some((
-            frame.shot,
-            projection.to_cols_array().map(f32::to_bits),
-            size,
-        ));
-        let step = frame.time - self.time;
-        if self.key != key || !(0.0..=MAX_STEP_SECONDS + STEP_SLACK_SECONDS).contains(&step) {
+        let key = Some(shot_key(frame, projection, size));
+        if self.key != key || !continues(frame.time - self.time) {
             *self = Self {
                 key,
                 time: frame.time,
@@ -99,7 +124,7 @@ impl History {
             };
             return None;
         }
-        if step > 0.0 {
+        if frame.time > self.time {
             self.previous = Some((self.time, self.current));
             self.time = frame.time;
         }
@@ -128,9 +153,7 @@ impl Blur {
     pub fn new(step: Option<Step>, view_projection: Mat4, strength: f32) -> Self {
         match step {
             Some(step) => Self {
-                // In double precision: a still camera gives the identity.
-                reproject: (step.previous.as_dmat4() * view_projection.as_dmat4().inverse())
-                    .as_mat4(),
+                reproject: reprojection(step.previous, view_projection),
                 scale: strength / step.ticks as f32,
             },
             None => Self {
