@@ -162,6 +162,7 @@ fn sprite_sheet_order_probe() {
             SpriteRenderer::material_id("sheet-sprite"),
             SpriteDraw {
                 uv_transform: Some(authored.uv_transform_flipped(cell, true, false)),
+                quad: None,
                 sorting_order: 0,
             },
         );

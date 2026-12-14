@@ -1259,7 +1259,7 @@ fn sprite_sheet_fields(
         grid.clone(),
     );
     number(ui, Text::SpriteRows, &mut value.rows, 0.05, grid);
-    let last_cell = value.cells() - 1;
+    let last_cell = value.frame_count() - 1;
     value.frame = value.frame.min(last_cell);
     number(ui, Text::SpriteFrame, &mut value.frame, 0.05, 0..=last_cell);
     crate::scene_editor::component_workspace::component_sorting_layers::sorting_layer_field(

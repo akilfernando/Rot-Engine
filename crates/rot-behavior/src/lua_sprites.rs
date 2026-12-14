@@ -30,7 +30,7 @@ impl SpriteHandle {
             .and_then(|states| states.get(&self.id).copied())
             .unwrap_or(SpriteState {
                 frame: authored.frame,
-                cells: authored.cells(),
+                cells: authored.frame_count(),
                 playing: false,
             }))
     }

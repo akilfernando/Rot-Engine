@@ -77,7 +77,7 @@ impl Sprite {
         let Some(animation) = &self.authored.animation else {
             return;
         };
-        let (first, last) = animation.range(self.authored.cells());
+        let (first, last) = animation.range(self.authored.frame_count());
         // Play starts over unless it is resuming inside its run.
         if !(first..=last).contains(&self.frame) || !animation.looping && self.frame == last {
             self.frame = first;
@@ -100,7 +100,7 @@ impl Sprite {
             return false;
         }
         self.time = (self.time - steps / fps).max(0.0);
-        let (first, last) = animation.range(self.authored.cells());
+        let (first, last) = animation.range(self.authored.frame_count());
         let before = self.frame;
         let frame = u64::from(self.frame.clamp(first, last));
         let steps = steps.min(u64::MAX as f64 / 2.0) as u64;
@@ -126,7 +126,7 @@ impl Sprite {
     fn state(&self) -> SpriteState {
         SpriteState {
             frame: self.frame,
-            cells: self.authored.cells(),
+            cells: self.authored.frame_count(),
             playing: self.playing,
         }
     }
@@ -218,7 +218,7 @@ impl SpriteRuntime {
                         let edited =
                             authored.animation.is_none() && kept.authored.frame != authored.frame;
                         let frame = if edited { authored.frame } else { kept.frame };
-                        kept.frame = frame.min(authored.cells() - 1);
+                        kept.frame = frame.min(authored.frame_count() - 1);
                         kept.authored = authored.clone();
                         kept
                     }
@@ -269,6 +269,7 @@ impl SpriteRuntime {
                 });
                 let draw = SpriteDraw {
                     uv_transform: uv,
+                    quad: None,
                     sorting_order: sprite.authored.sort_key(layers),
                 };
                 (SpriteRenderer::material_id(id), draw)
@@ -312,7 +313,7 @@ impl SpriteRuntime {
             };
             match command.action {
                 Action::SetFrame(frame) => {
-                    sprite.frame = frame.min(sprite.authored.cells() - 1);
+                    sprite.frame = frame.min(sprite.authored.frame_count() - 1);
                     sprite.time = 0.0;
                 }
                 Action::Play => sprite.play(),

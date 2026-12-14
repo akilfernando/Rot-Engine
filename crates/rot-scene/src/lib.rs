@@ -116,6 +116,7 @@ pub use baked_lighting::{
     BakedLighting, BakedRenderer, BakedSpan, StaticRow, StaticRows, StaticRowsBuilder,
 };
 pub mod sprite;
+pub mod sprite_clip;
 pub mod tilemap;
 pub mod timeline;
 pub mod timeline_preview;
