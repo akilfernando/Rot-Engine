@@ -124,6 +124,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "behavior_runtime_inspect",
     "editor_profiler_inspect",
     "behavior_runtime_state",
+    "behavior_runtime_variables",
     "behavior_runtime_reset",
     "behavior_runtime_play",
     "behavior_runtime_pause",

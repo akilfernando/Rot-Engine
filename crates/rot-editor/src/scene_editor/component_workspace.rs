@@ -1678,6 +1678,77 @@ impl ComponentWorkspace {
         self.game_view.navigation.frame_cpu_seconds = seconds;
     }
 
+    #[cfg(any(target_os = "linux", windows))]
+    pub(in crate::scene_editor) fn track_goal_revision(&mut self, owned: bool) {
+        let revision = super::agent_panel::goal::Revision {
+            epoch: self.document_epoch,
+            scene: self.session.revision(),
+            assets: self
+                .runtime_asset_revision
+                .or_else(|| self.assets.as_ref().map(rot_assets::AssetStore::revision)),
+        };
+        self.agent_panel.goal.update_revision(revision, owned);
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(in crate::scene_editor) fn sync_goal(&mut self) {
+        self.track_goal_revision(false);
+        let unsaved =
+            self.prefab_stage.is_some() || self.session.is_dirty() || self.session.path().is_none();
+        let tracker = &mut self.agent_panel.goal;
+        if tracker.unsaved && !unsaved && tracker.status().is_some() {
+            tracker.dirty = true;
+        }
+        tracker.unsaved = unsaved;
+        if unsaved
+            || tracker.storage_error
+            || (tracker.observed && !tracker.dirty)
+            || self.assets_loading()
+        {
+            return;
+        }
+        let Some(saved) = self.session.saved_pin() else {
+            return;
+        };
+        let Some(key) = super::agent_panel::SavedSceneKey::from_pin(&saved) else {
+            return;
+        };
+        let Ok(project) = &self.startup_project else {
+            self.agent_panel.goal.storage_error = true;
+            return;
+        };
+        let result = project
+            .verify_saved_scene_for_read(&saved, Text::GoalChanged.plain())
+            .and_then(|_pin| self.agent_panel.goal.sync_record(project, &key));
+        self.agent_panel.goal.storage_error = result.is_err();
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(in crate::scene_editor) fn verify_goal_dispatch(&self) -> Result<(), String> {
+        if self.ai_transition_pending()
+            || self.authored_edit_pending()
+            || self.assets_loading()
+            || !self.agent_panel_visible()
+        {
+            return Err(Text::GoalUnavailable.plain().into());
+        }
+        if let Some(saved) = self
+            .session
+            .saved_pin()
+            .filter(|_| self.prefab_stage.is_none())
+        {
+            self.startup_project
+                .as_ref()
+                .map_err(|_| Text::GoalChanged.plain())?
+                .verify_saved_scene_for_read(&saved, Text::GoalChanged.plain())?;
+        } else if self.prefab_stage.is_none() {
+            self.session
+                .verify_saved_base()
+                .map_err(|_| Text::GoalChanged.plain())?;
+        }
+        Ok(())
+    }
+
     fn observe_runtime(&mut self) {
         self.runtime.observe_component(
             RUNTIME_GENERATION,

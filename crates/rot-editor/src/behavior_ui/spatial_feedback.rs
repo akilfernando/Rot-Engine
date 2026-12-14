@@ -329,6 +329,7 @@ mod tests {
         let mut runtime = RuntimeUi {
             visible: true,
             frame: Some(Frame {
+                variables: Default::default(),
                 scene_visit: None,
                 commit_revision: 0,
                 last_step_commit_revision: None,

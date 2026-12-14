@@ -154,6 +154,7 @@ impl ComponentWorkspace {
                 | "behavior_runtime_audio_inspect"
                 | "hud_activate"
                 | "behavior_runtime_state"
+                | "behavior_runtime_variables"
                 | "behavior_runtime_reset"
                 | "behavior_runtime_play"
                 | "behavior_runtime_pause"

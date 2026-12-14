@@ -557,6 +557,13 @@ mistake names the variable.
 An unknown name errors with `Game Variable "score" does not exist`. A
 callback pass that fails commits none of its sets.
 
+To check a committed value from an AI app, call `behavior_runtime_variables`
+through `rot_tools` with `variable`, the current scene guards and
+`expected_run_id`, `expected_tick` and `expected_commit_revision` from
+`behavior_runtime_inspect`. Use its `frame_run_id` for the run. Read
+before and after a completed step while paused. A busy or historical
+frame cannot verify a change.
+
 ### Save data
 
 Use `host.save` inside callbacks for progress and preferences that should

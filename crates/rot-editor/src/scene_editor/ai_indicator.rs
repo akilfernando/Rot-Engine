@@ -48,6 +48,7 @@ impl AiStatus {
         ui: &mut egui::Ui,
         shortcut: &str,
         animate_logo: bool,
+        goal: Option<&str>,
     ) -> egui::Response {
         use crate::strings::Text;
 
@@ -91,7 +92,22 @@ impl AiStatus {
         } else {
             crate::branding::idle_tint(ui)
         };
-        crate::branding::connection_indicator(ui, tint, label, animate_logo).on_hover_text(tooltip)
+        if let Some(phase) = goal {
+            let button = ui.add(
+                egui::Button::new(Text::GoalPill.plain().replace("{status}", phase))
+                    .fill(crate::editor_theme::colors(ui).raised)
+                    .stroke(egui::Stroke::new(
+                        1.0,
+                        crate::editor_theme::colors(ui).divider,
+                    ))
+                    .corner_radius(crate::ui_kit::tokens::CONTROL_HEIGHT / 2.0),
+            );
+            crate::editor_theme::paint_focus_ring(ui, &button);
+            button.on_hover_text(tooltip)
+        } else {
+            crate::branding::connection_indicator(ui, tint, label, animate_logo)
+                .on_hover_text(tooltip)
+        }
     }
 
     pub(super) fn paint_viewport_activity(&self, ui: &egui::Ui, viewport: egui::Rect) {
@@ -240,6 +256,7 @@ pub(super) fn read_only(op: &str) -> bool {
         || matches!(
             op,
             "behavior_runtime_state"
+                | "behavior_runtime_variables"
                 | "behavior_action"
                 | "viewport_capture_start"
                 | "viewport_capture_pick"
@@ -256,6 +273,7 @@ pub(super) fn reports_edit(op: &str) -> bool {
             op,
             "creation_build_request"
                 | rot_support::agent_brief::REQUEST
+                | rot_support::agent_brief::PROGRESS
                 | "asset_reveal_request"
                 | "play_check_refresh_request"
                 | "scene_object_reveal_request"

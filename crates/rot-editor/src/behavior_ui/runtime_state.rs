@@ -3,6 +3,46 @@ use super::*;
 use serde_json::{json, Value};
 
 impl RuntimeUi {
+    pub(super) fn variable_page(&self, args: &Value) -> Result<Value, String> {
+        let frame = self.frame.as_ref().ok_or("state_unavailable")?;
+        if self.state_snapshot_status() != Some("current_committed")
+            || self.pending.is_some()
+            || self.awaiting.is_some()
+            || self.hud_activation_busy()
+            || self.diagnostic.is_some()
+        {
+            return Err("state_unavailable".into());
+        }
+        let run = self.reported_run_id(frame.key, Some(frame));
+        if args["expected_run_id"].as_str() != Some(&run) {
+            return Err("stale_run".into());
+        }
+        if args["expected_tick"].as_str() != Some(&frame.tick.to_string()) {
+            return Err("stale_tick".into());
+        }
+        if args["expected_commit_revision"].as_str() != Some(&frame.commit_revision.to_string()) {
+            return Err("stale_commit_revision".into());
+        }
+        let name = args["variable"].as_str().ok_or("invalid_arguments")?;
+        let value = frame.variables.value(name).ok_or("state_unavailable")?;
+        let step = self.completed_input_step(frame);
+        let pressed: Vec<_> = frame
+            .input
+            .as_ref()
+            .filter(|_| step.is_some())
+            .into_iter()
+            .flat_map(|input| &input.frame.0)
+            .filter_map(|(name, value)| {
+                matches!(value,rot_scene::input::ActionValue::Button(button) if button.pressed)
+                    .then_some(name)
+            })
+            .collect();
+        Ok(
+            json!({"run_id":run,"tick":frame.tick.to_string(),"commit_revision":frame.commit_revision.to_string(),
+            "snapshot_status":"current_committed","variable":name,"value":value,"committed_step_presses":pressed,"step_operation_id":step.map(|id|id.to_string())}),
+        )
+    }
+
     pub(super) fn state_page(&self, args: &Value) -> Result<Value, String> {
         let frame = self.frame.as_ref().ok_or("state_unavailable")?;
         let captured_run = self.reported_run_id(frame.key, Some(frame));
@@ -132,6 +172,15 @@ mod tests {
             "{}:{}:{}",
             frame.key.generation, frame.key.reset_epoch, frame.key.authored_revision
         );
+        let mut read = json!({"expected_run_id":run,"expected_tick":"0","expected_commit_revision":"42","variable":"presses"});
+        assert_eq!(
+            runtime.variable_page(&read).unwrap_err(),
+            "stale_commit_revision"
+        );
+        read["expected_tick"] = json!("1");
+        assert_eq!(runtime.variable_page(&read).unwrap_err(), "stale_tick");
+        read["expected_run_id"] = json!("old-run");
+        assert_eq!(runtime.variable_page(&read).unwrap_err(), "stale_run");
         let request = json!({"expected_run_id":run,"expected_tick":"0","binding_id":"application",
             "source_hash":frame.state.source_hash("application"),"schema_hash":frame.state.schema_hash("application")});
         let first = runtime.state_page(&request).unwrap();
@@ -204,6 +253,12 @@ mod tests {
             .unwrap();
         settle(&mut runtime);
         assert!(runtime.diagnostic.is_some());
+        let variable = json!({"expected_run_id":next["expected_run_id"],"expected_tick":next["expected_tick"],
+            "expected_commit_revision":runtime.frame.as_ref().unwrap().commit_revision.to_string(),"variable":"presses"});
+        assert_eq!(
+            runtime.variable_page(&variable).unwrap_err(),
+            "state_unavailable"
+        );
         let historical = runtime.state_page(&next).unwrap();
         assert_eq!(historical["snapshot_status"], "historical_committed");
         assert_eq!(

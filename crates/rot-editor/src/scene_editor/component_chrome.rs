@@ -560,7 +560,16 @@ impl ComponentWorkspace {
                 });
                 let layout_width = 140.0;
                 let right = rect.right() - SPACE_S;
-                let left = right - layout_width - CONTROL_HEIGHT - SPACE_XS;
+                #[cfg(any(target_os = "linux", windows))]
+                let goal = self.agent_panel.goal.status();
+                #[cfg(not(any(target_os = "linux", windows)))]
+                let goal: Option<&str> = None;
+                let indicator_width = if goal.is_some() {
+                    4.5 * CONTROL_HEIGHT
+                } else {
+                    CONTROL_HEIGHT
+                };
+                let left = right - layout_width - indicator_width - SPACE_XS;
                 ui.scope_builder(part(left, right, "workspace_controls"), |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_XS;
                     ui.allocate_ui_with_layout(
@@ -582,6 +591,7 @@ impl ComponentWorkspace {
                                 ui,
                                 &self.workspace.shortcut_hint(Action::AiConnection),
                                 self.workspace.prefs.animate_rot_logo,
+                                goal,
                             )
                             .clicked()
                         {

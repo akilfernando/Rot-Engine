@@ -91,6 +91,7 @@ pub use editor_script::{
     MAX_EDITOR_SCRIPT_ARGUMENTS, MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
 };
 mod game_vars;
+pub use game_vars::GameVars;
 mod kept;
 pub use kept::{KeptArrival, KeptObjects};
 #[cfg(test)]
@@ -499,6 +500,11 @@ impl Runtime {
     /// A Game Variable's committed value, by name.
     pub fn game_variable(&self, name: &str) -> Option<&rot_scene::game_variables::GameValue> {
         self.scene_flow.game_variable(name)
+    }
+
+    /// Share the immutable committed values with a worker frame. No VM access.
+    pub fn variable_snapshot(&self) -> std::sync::Arc<GameVars> {
+        self.scene_flow.variable_snapshot()
     }
 
     pub fn adopt_input_bindings(&mut self, keys: &rot_scene::input::KeyEventAccumulator) {

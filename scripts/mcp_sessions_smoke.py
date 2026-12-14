@@ -1028,6 +1028,51 @@ def open_compact_agent_review(editor, review, capture, *, focus_hint=None):
     editor.key("Enter")
 
 
+def exercise_agent_goal(editor, verifier, provider_directory):
+    def allow():
+        editor.wait_for("Allow Once", seconds=25)
+        time.sleep(.75)
+        editor.click("Allow Once")
+
+    approval(editor, verifier, "Allow Once")
+    before = snapshot(verifier)
+    open_agent(editor)
+    set_agent_draft(editor, agent_fixture.GOAL_PROMPT)
+    editor.key("Enter")
+    allow()
+    editor.wait_for("Game brief", seconds=25)
+    editor.wait_for("Start")
+    editor.click("Start")
+    allow()
+    allow()
+    editor.wait_for(agent_fixture.GOAL_DONE, seconds=35)
+    editor.wait_for("AI · Done")
+    assert guards(snapshot(verifier)) == guards(before)
+    assert (provider_directory / "launches.txt").read_text().splitlines() == ["started"] * 3
+    editor.click("AI · Done")
+    editor.wait_for("All agreed checks passed.")
+    editor.shot("goal-compact")
+    if os.name == "nt" or editor.foreground:
+        editor.call({"Resize": {"width": 1920, "height": 1080}})
+    else:
+        editor.resize(1920, 1080)
+    editor.wait_for("Agent goal")
+    editor.shot("goal-full")
+    editor.key("Escape")
+    editor.wait_for("AI · Done")
+    wait_until(lambda: "Agent goal" not in editor.labels())
+    state = success(call(verifier, "behavior_runtime_inspect"))
+    success(call(verifier, "behavior_runtime_stop", {**guards(before), "expected_run_id": state["run_id"]}))
+    wait_until(lambda: not success(call(verifier, "behavior_runtime_inspect"))["busy"])
+    success(call(verifier, "scene_rename", {**guards(before), "object_id": "marker", "name": "Changed"}))
+    editor.wait_for("AI · Paused")
+    editor.click("AI · Paused")
+    editor.wait_for("Previous evidence")
+    editor.wait_for("Resume")
+    assert "All agreed checks passed." not in editor.labels()
+    assert (provider_directory / "launches.txt").read_text().splitlines() == ["started"] * 3
+
+
 def exercise_agent_brief(editor, verifier, provider_directory):
     def allow():
         editor.wait_for("Allow Once", seconds=25)
@@ -3562,6 +3607,7 @@ def main():
                           help="exercise creator review and Play in Button Counter")
     scenario.add_argument("--scene-open", action="store_true",
                           help="open saved Button Counter scenes from AI Connection and Agent")
+    scenario.add_argument("--agent-goal", action="store_true", help="Verify a typed goal after a promise")
     scenario.add_argument("--agent-brief", action="store_true", help="Agree on a game brief and start work")
     scenario.add_argument("--agent-dock", action="store_true",
                           help="exercise the docked Agent with a private provider and stock MCP")
@@ -3618,7 +3664,7 @@ def main():
     asset_attachment = (args.agent_imported_asset or args.agent_material
                         or args.agent_prefab_asset or args.agent_animation_clip)
     attachment_scenario = args.agent_fault or asset_attachment
-    agent_scenario = (args.agent_brief or args.agent_dock or args.agent_build or args.scene_open or attachment_scenario or args.agent_prefab
+    agent_scenario = (args.agent_goal or args.agent_brief or args.agent_dock or args.agent_build or args.scene_open or attachment_scenario or args.agent_prefab
                       or args.agent_lua_review or starter is not None)
     if args.agent_animation_clip:
         sample = ROOT / "examples" / "content" / "animation-clips"
@@ -3644,7 +3690,7 @@ def main():
             names = (f"Agent {starter.kind.title()} Starter Verifier",)
         elif args.agent_build:
             names = ("Agent Build Verifier",)
-        elif args.agent_dock or args.agent_brief:
+        elif args.agent_dock or args.agent_brief or args.agent_goal:
             names = ("Agent Dock Verifier",)
         elif args.scene_open:
             names = (SCENE_OPEN_ASSISTANT,)
@@ -3704,6 +3750,8 @@ def main():
                 exercise_visual_script_review(editor, clients[0])
             elif args.scene_open:
                 exercise_scene_open(editor, clients[0], provider_directory, seeded)
+            elif args.agent_goal:
+                exercise_agent_goal(editor, clients[0], provider_directory)
             elif args.agent_brief:
                 exercise_agent_brief(editor, clients[0], provider_directory)
             elif args.agent_dock:

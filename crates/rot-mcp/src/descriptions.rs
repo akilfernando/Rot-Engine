@@ -2,6 +2,7 @@
 //! creator vocabulary. The per-module texts are the detailed contracts.
 pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("rot_tools", "List with arguments.query, describe, or call extras. See topic:authoring_guides. For Add, describe topic:components with arguments.type. Describe scene_components_edit with arguments.operation."),
+    ("agent_goal_progress","Docked goal only. Report the current step and suggested next step. End the pass on blocked, decision or creator review. Only committed before and after behavior_runtime_variables reads around an acknowledged Button step prove checks. No text marks work done."),
     ("agent_brief_request", "Docked Agent only. Before editing for a broad game request, offer choices and playable milestones using guards from scene_inspect. End the turn on awaiting_answers. Start supplies the agreed brief in the next turn."),
     ("project_list", "List open Rot editors with project folder and scene."),
     ("project_scene_list", "List saved project scenes with open, startup and start destination markers. build_position is the one-based position in Scenes in Build, null for an unlisted scene, or omitted when the catalog is unavailable. Continue with next_offset and listing. Start with empty arguments after listing_changed."),
@@ -97,6 +98,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("behavior_action", "Read one of the project's input actions and any Linux player F11 conflict."),
     ("behavior_action_set", "Create or replace a project input action, used by every scene. F11 is saved but toggles fullscreen in the Linux player."),
     ("behavior_action_remove", "Delete a project input action."),
+    ("behavior_runtime_variables","Read a Game Variable from a specific committed Play tick."),
     ("behavior_runtime_state", "Read a script attachment's live state values in the paused or playing game."),
     ("behavior_runtime_inspect", "Read Play state, transforms and receipts. For guarded Step use run_id, tick, input.map_identity and input.epoch. See behavior_runtime_audio_inspect in rot_tools for live bus reverb."),
     ("behavior_runtime_audio_inspect", "Read one bus's base and effective reverb target for the current committed Play tick. Find bus_id in scene_inspect project_audio and use the current run_id and optional tick from behavior_runtime_inspect. A paused Step can commit this target without playing sound."),

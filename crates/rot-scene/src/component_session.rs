@@ -801,6 +801,15 @@ impl ComponentSession {
         })
     }
 
+    /// Compare the file behind an in-memory draft with the bytes it was based on.
+    /// The draft remains unsaved. A new, untitled scene has no file to verify.
+    pub fn verify_saved_base(&self) -> Result<(), SceneError> {
+        if let Some(saved) = &self.saved {
+            saved.with_verified_saved(|| ())?;
+        }
+        Ok(())
+    }
+
     /// Keep the saved document's cooperative lock through an adjacent publish
     /// after comparing the exact bytes without allocating a second copy.
     pub fn with_verified_saved<T>(&self, publish: impl FnOnce() -> T) -> Result<T, SceneError> {

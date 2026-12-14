@@ -24,7 +24,7 @@ Bake local reflections. Edit prefabs in isolation, make variants and update all 
 Use Lua 5.5.1 modules, coroutines, events, fixed steps and seeded randomness. Add rigid bodies, joints, capsule and mesh colliders, collision layers and a character controller.
 Layer gestures over movement. Create a [Walk Controller](guide/walk-controller.md) on Linux, Windows or via MCP. Tune input, speed and framing.
 Find asset uses. Move files with path checks. Build for Windows and Linux.
-[Agent](guide/ai.md#prompt-an-agent-inside-rot) runs Codex on Linux and Windows, plus Claude Code on Linux. Edit game briefs, choose models, save scene chats, share Undo and Game captures, attach selections, faults, imports, materials, prefabs and clips, and use Prefab Mode.
+[Agent](guide/ai.md#prompt-an-agent-inside-rot) runs Codex on Linux and Windows, plus Claude Code on Linux. Edit game briefs, track goals, choose models, save scene chats, share Undo and Game captures, attach selections, faults, imports, materials, prefabs and clips, and use Prefab Mode.
 Approved apps start Play, read Profiler frames and reverb, and capture
 stopped or paused Game and Canvas menus.
 Both create Lua and Visual Script starters. Review source, checks, builds, scene requests and object or asset offers in Agent or AI Connection.

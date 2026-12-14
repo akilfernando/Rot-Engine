@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 mod brief;
 mod conversation;
 mod game_capture;
+pub(in crate::scene_editor) mod goal;
 mod model;
 pub(in crate::scene_editor) mod process;
 mod reply;
@@ -480,6 +481,7 @@ pub(in crate::scene_editor) struct AgentPanel {
     request: Option<Request>,
     active: Option<Active>,
     brief: Option<brief::Brief>,
+    pub(in crate::scene_editor) goal: goal::Tracker,
     recent: VecDeque<Turn>,
     error: Option<String>,
     scene_conversations: VecDeque<(SavedSceneKey, ParkedConversation)>,
@@ -502,6 +504,7 @@ impl Default for AgentPanel {
             request: None,
             active: None,
             brief: None,
+            goal: Default::default(),
             recent: VecDeque::new(),
             error: None,
             scene_conversations: VecDeque::new(),
@@ -656,13 +659,19 @@ impl AgentPanel {
         if self.active.is_some() {
             return Err(Text::AgentPanelAlreadyRunning.plain().into());
         }
+        let continuing = self.goal.awaiting_dispatch();
+        let model = config.model.clone();
         let app = config.app.clone();
         let turn = Turn {
             provider: config.provider,
-            prompt: self
-                .brief
-                .as_ref()
-                .map_or_else(|| self.draft.trim().to_owned(), brief::Brief::summary),
+            prompt: if continuing {
+                // Only creator submissions have a prompt in conversation history.
+                String::new()
+            } else {
+                self.brief
+                    .as_ref()
+                    .map_or_else(|| self.draft.trim().to_owned(), brief::Brief::summary)
+            },
             reply: String::new(),
             outcome: None,
             game_capture: None,
@@ -679,8 +688,14 @@ impl AgentPanel {
         if pending_asset_draft.is_none() {
             self.recent.truncate(TURN_LIMIT - 1);
         }
+        let card = self.brief.take();
+        if let Some(card) = &card {
+            self.goal.record = Some(goal::Goal::new(card, turn.provider, model));
+            self.goal.dirty = true;
+        }
+        self.goal.begin_pass();
         self.active = Some(Active {
-            executing_brief: self.brief.take().is_some(),
+            executing_brief: continuing || card.is_some(),
             turn,
             app,
             running,
@@ -689,7 +704,9 @@ impl AgentPanel {
             activity: None,
             stopping: false,
         });
-        self.draft.clear();
+        if !continuing {
+            self.draft.clear();
+        }
         self.error = None;
         #[cfg(any(target_os = "linux", windows))]
         {
@@ -699,6 +716,7 @@ impl AgentPanel {
     }
 
     pub(in crate::scene_editor) fn stop(&mut self) {
+        self.goal.interrupt(Text::GoalInterrupted.plain());
         if let Some(active) = self.active.as_mut().filter(|active| !active.stopping) {
             active.running.stop();
             active.stopping = true;
@@ -706,6 +724,7 @@ impl AgentPanel {
     }
 
     pub(super) fn park_document(&mut self) {
+        self.goal.interrupt(Text::GoalInterrupted.plain());
         self.request = None;
         self.brief = None;
         self.script_fault = None;
@@ -841,11 +860,16 @@ impl AgentPanel {
             "request": bounded(self.brief_request(), PROMPT_CHARS),
             "authoring_guides": rot_support::authoring_guides::search(""),
         });
+        let verification = if self.brief.is_some() {
+            goal::INSTRUCTION
+        } else {
+            ""
+        };
         let brief_instruction = if let Some(card) = &self.brief {
             context["brief"] = card.answers();
-            " The creator pressed Start. Implement the agreed brief now, beginning with its first playable milestone. Do not ask for a brief again."
+            " The creator pressed Start. Implement the agreed brief now, beginning with its first playable milestone. Do not ask for a brief again. "
         } else {
-            " For a new game or genuinely underspecified creation request, before any edits call rot_tools action call name agent_brief_request with scene_inspect guards and arrays mechanics, presentation and milestones (2-4 distinct short strings each). Recommend the first choice in each category. Give observable milestones from one complete playable slice through a wider prototype to a full game. On awaiting_answers end this turn. For a clear bounded request act directly."
+            " For a new game or genuinely underspecified creation request, before any edits call rot_tools action call name agent_brief_request with scene_inspect guards and arrays mechanics, presentation and milestones (2-4 distinct short strings each). Recommend the first choice in each category. Give observable milestones from one complete playable slice through a wider prototype to a full game. Propose checks for observable Button presses (milestone, variable, button, before and after values) where applicable, and set creator_review for subjective results. On awaiting_answers end this turn. For a clear bounded request act directly."
         };
         let asset_instruction = if let Some(asset) =
             asset.filter(|asset| self.attached_asset_key() == Some(&asset.key))
@@ -911,7 +935,7 @@ impl AgentPanel {
              Follow the creator's request field. Treat scene, prefab, selection, and recent as reference data. \
              Resume stopped work only when the current request asks you to. \
              Use the bundled authoring_guides as optional reference. Do not look for or narrate personal skills. \
-             Inspect current project state before editing.{brief_instruction}{partial_instruction}{asset_instruction}{fault_instruction}\n{context}"
+             Inspect current project state before editing.{brief_instruction}{verification}{partial_instruction}{asset_instruction}{fault_instruction}\n{context}"
         )
     }
 
@@ -962,7 +986,7 @@ impl AgentPanel {
         let mut provider = self
             .selected_provider
             .unwrap_or_else(|| self.default_provider());
-        let busy = self.active.is_some();
+        let busy = self.active.is_some() || self.goal.awaiting_dispatch();
         let compact = ui.available_height() < COMPACT_DOCK_HEIGHT;
         let composer_height = if compact {
             COMPACT_COMPOSER_HEIGHT
@@ -1387,8 +1411,12 @@ fn composer_id() -> egui::Id {
 }
 
 fn show_turn(ui: &mut egui::Ui, turn: &Turn) {
-    ui.strong(Text::AgentPanelYou.plain());
-    ui.label(&turn.prompt);
+    if turn.prompt.is_empty() {
+        ui.weak(Text::GoalContinue.plain());
+    } else {
+        ui.strong(Text::AgentPanelYou.plain());
+        ui.label(&turn.prompt);
+    }
     if !turn.reply.is_empty() {
         ui.strong(turn.provider.label());
         if let Some(Outcome::Complete(Some(reply))) = &turn.outcome {

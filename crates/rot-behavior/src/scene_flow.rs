@@ -511,6 +511,10 @@ impl SceneFlow {
     }
 
     /// A Game Variable's committed value, by name.
+    pub(super) fn variable_snapshot(&self) -> Arc<crate::GameVars> {
+        Arc::clone(&self.session.game_vars)
+    }
+
     pub(super) fn game_variable(
         &self,
         name: &str,

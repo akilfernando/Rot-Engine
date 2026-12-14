@@ -13,10 +13,10 @@ enum Scope {
 }
 
 pub(super) struct Brief {
-    proposal: Proposal,
+    pub(super) proposal: Proposal,
     provider: Provider,
-    request: String,
-    epoch: u64,
+    pub(super) request: String,
+    pub(super) epoch: u64,
     focused: Option<egui::Id>,
     scope: Scope,
     note: String,
@@ -26,7 +26,7 @@ pub(super) struct Brief {
 }
 
 impl Brief {
-    fn new(proposal: Proposal, provider: Provider, request: String, epoch: u64) -> Self {
+    pub(super) fn new(proposal: Proposal, provider: Provider, request: String, epoch: u64) -> Self {
         Self {
             provider,
             request,
@@ -41,7 +41,7 @@ impl Brief {
         }
     }
 
-    fn count(&self) -> usize {
+    pub(super) fn count(&self) -> usize {
         match self.scope {
             Scope::VerticalSlice => 1,
             Scope::Prototype => 2,
@@ -61,6 +61,8 @@ impl Brief {
             "scope": self.scope, "scope_notes": self.note.trim(),
             "mechanics": self.mechanics.trim(), "presentation": self.presentation.trim(),
             "milestones": &self.milestones[..self.count()],
+            "checks": self.proposal.checks.iter().filter(|c|c.milestone<=self.count()).collect::<Vec<_>>(),
+            "creator_review": self.proposal.creator_review,
         })
     }
 
@@ -227,6 +229,19 @@ impl AgentPanel {
                                 .replace("{number}", &(index + 1).to_string())
                         };
                         enter |= row(ui, milestone, &label, &[]);
+                        let mut manual = true;
+                        for check in card
+                            .proposal
+                            .checks
+                            .iter()
+                            .filter(|c| c.milestone == index + 1)
+                        {
+                            manual = false;
+                            ui.small(super::goal::check_label(check));
+                        }
+                        if manual || card.proposal.creator_review {
+                            ui.small(Text::GoalReviewRequired.plain());
+                        }
                     }
                     let error = match availability {
                         SendAvailability::Setup(route) => Some(route.hint().plain()),

@@ -43,6 +43,31 @@ while answering, cancel and send the request again to get a current brief.
 You can also ask for a specific edit such as “Move Marker up one unit”
 and go directly to that edit.
 
+### Follow an agreed goal
+
+Read the checks under each finish line before you choose **Start**.
+For example, a check can require one press of a Button action to change
+the Game Variable `presses` from 0 to 1. Agent can read the value with
+`behavior_runtime_variables` through `rot_tools`. Rot compares the two
+committed values and the acknowledged input from the same Play run.
+For appearance, feel or a milestone without runtime checks, try the result
+yourself and choose **Accept milestone** when you're satisfied.
+
+Choose the AI status in the toolbar or open **AI Connection** to see the
+brief, what passed, outstanding checks and a suggested next step.
+**Pause** and **Stop** end the current turn. Review any changes, add a
+decision if needed and choose **Resume** to continue. Leave Agent open.
+A promise can't complete a goal. Rot retries once without new evidence,
+then stops if the next attempt also makes no verified progress.
+A provider failure, a decision or an interruption also stops work.
+
+Rot keeps the goal privately on this computer, separately from saved
+conversations. Save the scene to keep changes to the goal. Reopening
+the scene never starts a provider. Verify earlier results again after
+reopening or changing the scene or assets.
+
+### Attach project context
+
 Select one or more objects in Hierarchy and enable **Attach selection**.
 Agent can include up to 16 visible, enabled objects from a group and
 shows when the selection exceeds that limit.

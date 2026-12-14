@@ -5,6 +5,7 @@ pub(super) const AUDIO_INSPECT: &str = "behavior_runtime_audio_inspect";
 
 const TOOLS: &[(&str, &str, &[&str])] = &[
     ("behavior_runtime_state", "Read at most16 captured committed state fields from one binding. Pin inspect.frame_run_id, committed tick, source hash (nullable) and default-schema hash. Supply expected_commit_revision for captured runs, including historical reads. Explicitly labelled historical frames remain readable after errors or Stop. Changed-frame continuation rejects. Read-only snapshot access.", &["expected_run_id","expected_tick","binding_id","source_hash","schema_hash"]),
+    ("behavior_runtime_variables", "Read one committed Game Variable by variable name. Pin the current frame_run_id, tick and commit_revision from behavior_runtime_inspect. Historical frames and pending operations reject.", &["expected_run_id","expected_tick","expected_commit_revision","variable"]),
     ("behavior_runtime_inspect", "Inspect cached runtime state, bounded object and group-local transform pages and scalar operation receipts. Input metadata describes the accepted map/ownership epoch; last_committed_input describes only a matching committed tick, never current physical keys. Historical input details are available only while the current retained frame matches that receipt. Never waits on scripts.", &[]),
     (AUDIO_INSPECT, "Read the base and effective reverb target for one mixer bus on the current committed Play tick.", &["bus_id","expected_run_id"]),
     ("behavior_runtime_reset", "Queue an authored snapshot Reset. Returns operation/run identity immediately; inspect completion. Unfinished source is preserved on failure.", &[]),
@@ -31,6 +32,7 @@ fn read_only(name: &str) -> bool {
         name,
         "behavior_runtime_inspect"
             | "behavior_runtime_state"
+            | "behavior_runtime_variables"
             | AUDIO_INSPECT
             | "script_debugger_inspect"
     )
