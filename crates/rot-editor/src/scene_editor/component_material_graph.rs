@@ -363,9 +363,13 @@ impl Draft {
             for (port, _) in self.graph.nodes[index].kind.ports().into_owned() {
                 changed |= self.input_picker(ui, index, port);
             }
+            // A function cannot expose a parameter, so its Floats have none.
+            let exposes = self.function.is_none();
             let node = &mut self.graph.nodes[index];
             changed |= match &mut node.kind {
-                MaterialNodeKind::Float { value, parameter } => float_fields(ui, value, parameter),
+                MaterialNodeKind::Float { value, parameter } => {
+                    float_fields(ui, value, exposes.then_some(parameter))
+                }
                 MaterialNodeKind::Power { exponent, .. } => {
                     number_row(ui, Text::MaterialGraphExponent, exponent)
                 }
@@ -810,13 +814,21 @@ fn option(ui: &mut egui::Ui, selected: bool, text: impl Into<egui::WidgetText>) 
     }
 }
 
-fn float_fields(ui: &mut egui::Ui, value: &mut f32, parameter: &mut Option<String>) -> bool {
+/// A Float's value and, where the graph can expose it, its parameter name.
+fn float_fields(
+    ui: &mut egui::Ui,
+    value: &mut f32,
+    parameter: Option<&mut Option<String>>,
+) -> bool {
     let text = Text::MaterialGraphFloatValue;
     let value_changed = ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
         component_field::number(ui, value, text, 0.05, -f32::MAX..=f32::MAX)
             .labelled_by(label)
             .changed()
     });
+    let Some(parameter) = parameter else {
+        return value_changed;
+    };
     let mut name = parameter.clone().unwrap_or_default();
     ui_kit::property_row_with_label(ui, Text::MaterialGraphParameter.plain(), |ui, label| {
         let width = ui.available_width();
