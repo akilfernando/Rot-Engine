@@ -2178,6 +2178,10 @@ pub(crate) mod tests {
             project_file_tools
         );
         assert_eq!(
+            operations.contains(&"scene_lighting_bake"),
+            project_file_tools
+        );
+        assert_eq!(
             operations.contains(&"visual_script_source_inspect"),
             project_file_tools
         );

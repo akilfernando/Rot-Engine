@@ -354,6 +354,43 @@ Workshop](../../examples/content/beacon-workshop/README.md) the cart loses
 the blue sky fill and picks up the kiln’s amber glow as it rolls through
 the doorway. AI apps bake with `scene_light_probe_bake`.
 
+## Bake lighting
+
+Static scenery can store its soft light: how much sky reaches each vertex
+and the light that bounces once off nearby surfaces. Corners and undersides
+darken, and a wall lit red tints the floor beside it.
+
+1. Tick **Static** on the Mesh Renderer of every wall, floor and fixture
+   that never moves.
+2. In Edit mode, choose **Tools → Bake Lighting**. The Scene view shows the
+   progress and **Cancel Bake**. The result is one Undo step; Undo keeps
+   the baked file, and built games ship it.
+
+**What is baked.** Sky light and one bounce of the scene's lights and
+glowing surfaces, per vertex, on Static Mesh Renderers with metallic and
+roughness materials. On those objects it replaces the sky's and the Light
+Probes' soft light. **What stays real-time.** Direct light, shadows and
+reflections on everything, and all of the light on moving objects, skinned
+meshes, foliage, terrain and the farther levels of a mesh with levels of
+detail. The scene's even **Ambient light** colour is not baked and still
+adds to everything; a scene without a sky bakes only the bounce.
+
+**Coarse geometry bakes coarsely.** The light is stored at the vertices and
+blends across each triangle, so a face with four vertices bakes as one
+gradient. Where you want darker corners or a sharper pool of colour, build
+the wall or floor from more pieces or from a mesh with more vertices.
+
+Screen-space ambient occlusion still darkens the image on top of the bake.
+
+When a Static object, its mesh or material, a light or the sky changes, the
+Scene view shows *Baked lighting: Out of date* and keeps drawing the old
+bake until you bake again. An object whose mesh now has a different number
+of vertices goes back to real-time light, and the Console says so.
+
+Bake Light Probes after lighting. A probe captures the room as it draws, so
+it sees the baked light on the scenery, and moving objects then match it.
+AI apps bake with `scene_lighting_bake`.
+
 ## Make a moving stripe with a material graph
 
 Open **Edit Material…**, expand **Surface Shader**, and choose **Edit Graph…**.

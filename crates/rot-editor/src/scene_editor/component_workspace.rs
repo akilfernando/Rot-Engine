@@ -295,6 +295,10 @@ mod material_create;
 #[path = "component_probe_bake.rs"]
 mod probe_bake;
 
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_lighting_bake.rs"]
+mod lighting_bake;
+
 #[path = "component_model_placement.rs"]
 mod model_placement;
 
@@ -627,6 +631,10 @@ pub(super) struct ComponentWorkspace {
     probe_bake: Option<probe_bake::ProbeBake>,
     #[cfg(any(target_os = "linux", windows))]
     probe_worker: Option<probe_bake::ProbeWorker>,
+    #[cfg(any(target_os = "linux", windows))]
+    lighting_bake: Option<lighting_bake::LightingBake>,
+    #[cfg(any(target_os = "linux", windows))]
+    lighting_freshness: lighting_bake::Freshness,
     #[cfg(any(target_os = "linux", windows))]
     ai_visual_script_write: Option<visual_script_source::PendingWrite>,
     #[cfg(any(target_os = "linux", windows))]
@@ -1155,6 +1163,10 @@ impl ComponentWorkspace {
             probe_bake: None,
             #[cfg(any(target_os = "linux", windows))]
             probe_worker: None,
+            #[cfg(any(target_os = "linux", windows))]
+            lighting_bake: None,
+            #[cfg(any(target_os = "linux", windows))]
+            lighting_freshness: Default::default(),
             #[cfg(any(target_os = "linux", windows))]
             ai_visual_script_write: None,
             #[cfg(any(target_os = "linux", windows))]
@@ -3800,6 +3812,11 @@ impl ComponentWorkspace {
             self.bake_all_light_probes(ctx);
             return;
         }
+        #[cfg(any(target_os = "linux", windows))]
+        if action == Action::BakeLighting {
+            self.bake_lighting(ctx);
+            return;
+        }
         self.command(action);
         if action == Action::OpenProject && self.project_switch.is_some() {
             self.runtime.release_input(ctx);
@@ -4346,9 +4363,11 @@ impl ComponentWorkspace {
             // Panel cycling and Import need the egui context: `command_from_ui`.
             Action::NextPanel | Action::PreviousPanel => return Handled::NeedsContext,
             #[cfg(any(target_os = "linux", windows))]
-            Action::BakeLightProbes => return Handled::NeedsContext,
+            Action::BakeLightProbes | Action::BakeLighting => return Handled::NeedsContext,
             #[cfg(not(any(target_os = "linux", windows)))]
-            Action::BakeLightProbes => return Handled::Package("not available on this platform"),
+            Action::BakeLightProbes | Action::BakeLighting => {
+                return Handled::Package("not available on this platform")
+            }
             #[cfg(any(target_os = "linux", windows))]
             Action::FindUses | Action::ImportAsset => return Handled::NeedsContext,
             #[cfg(not(any(target_os = "linux", windows)))]
@@ -4953,6 +4972,10 @@ impl ComponentWorkspace {
         }
         if editing {
             self.draw_selected_link_guides(ui, &interaction);
+        }
+        #[cfg(any(target_os = "linux", windows))]
+        if editing {
+            self.lighting_overlay(ui, interaction.rect, blocked);
         }
         #[cfg(unix)]
         let save_pending = self.pending_save.is_some();
@@ -6032,7 +6055,10 @@ impl ComponentWorkspace {
                         || cfg!(any(target_os = "linux", windows))
                             && matches!(
                                 action,
-                                Action::Export | Action::BuildAndRun | Action::BakeLightProbes
+                                Action::Export
+                                    | Action::BuildAndRun
+                                    | Action::BakeLightProbes
+                                    | Action::BakeLighting
                             )
                 },
                 |action| {

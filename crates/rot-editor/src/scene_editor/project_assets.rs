@@ -305,6 +305,8 @@ enum Job {
         bytes: Vec<u8>,
         catalog: rot_assets::AssetStateIdentity,
         reply: SyncSender<ReflectionResult>,
+        /// A lighting bake's texture rather than a probe panorama.
+        lighting: bool,
     },
 }
 
@@ -521,6 +523,24 @@ impl ProjectAssets {
             bytes,
             catalog,
             reply,
+            lighting: false,
+        })?;
+        Ok(receiver)
+    }
+
+    /// Publish a lighting bake's HDR to `Assets/BakedLighting` the way a
+    /// probe panorama publishes, and confirm its imported texture.
+    pub(super) fn publish_baked_lighting(
+        &self,
+        bytes: Vec<u8>,
+        catalog: rot_assets::AssetStateIdentity,
+    ) -> Result<Receiver<ReflectionResult>, String> {
+        let (reply, receiver) = mpsc::sync_channel(1);
+        self.submit(Job::PublishReflection {
+            bytes,
+            catalog,
+            reply,
+            lighting: true,
         })?;
         Ok(receiver)
     }
@@ -886,6 +906,7 @@ fn run(
                 bytes,
                 catalog,
                 reply,
+                lighting,
             }) => {
                 // A queued disk event may have arrived while the GPU was busy.
                 // Reconcile it before trusting the pinned accepted inputs.
@@ -893,9 +914,12 @@ fn run(
                     store.reconcile_project_files_with_reimport(&paths, None, active);
                 }
                 let outcome = if store.matches_identity(&catalog) {
-                    store
-                        .publish_probe_panorama(&bytes, active)
-                        .map_err(|error| ("asset_error", error.to_string()))
+                    if lighting {
+                        store.publish_baked_lighting(&bytes, active)
+                    } else {
+                        store.publish_probe_panorama(&bytes, active)
+                    }
+                    .map_err(|error| ("asset_error", error.to_string()))
                 } else {
                     Err((
                         "stale_asset_revision",

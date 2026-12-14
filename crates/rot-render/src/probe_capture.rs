@@ -241,21 +241,16 @@ impl CaptureGpu {
                     .map_err(|error| format!("{} assets could not upload: {error}", job.kind))?;
                 std::thread::sleep(POLL_INTERVAL);
             }
-            packet.prepare_surface_shaders(
-                device,
-                &mut self.shared,
-                (1, crate::LocalVariant::default()),
-            );
+            // Static scenery with a loaded bake draws with baked lighting:
+            // compile material shaders for that variant.
+            let variant = crate::LocalVariant::new(false, false, !packet.baked_lighting.is_empty());
+            packet.prepare_surface_shaders(device, &mut self.shared, (1, variant));
             while self.shared.surface_banks.pending() {
                 job.check()?;
                 std::thread::sleep(POLL_INTERVAL);
             }
             // A finished worker is promoted by the next prepare.
-            packet.prepare_surface_shaders(
-                device,
-                &mut self.shared,
-                (1, crate::LocalVariant::default()),
-            );
+            packet.prepare_surface_shaders(device, &mut self.shared, (1, variant));
             if packet.groups.iter().any(|group| {
                 group
                     .binding

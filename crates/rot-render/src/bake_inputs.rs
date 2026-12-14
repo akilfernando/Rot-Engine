@@ -466,6 +466,22 @@ impl Collected<'_> {
             .sum()
     }
 
+    /// Entries of `baked` whose renderer's mesh no longer has the vertex
+    /// count it was baked with. The renderer draws them without the bake.
+    pub fn mismatched<'b>(&self, baked: &'b rot_scene::BakedLighting) -> Vec<&'b str> {
+        baked
+            .renderers
+            .iter()
+            .filter(|entry| {
+                self.pieces.iter().any(|piece| {
+                    *piece.component == *entry.component
+                        && piece.mesh.as_ref().vertices.len() != entry.vertices as usize
+                })
+            })
+            .map(|entry| entry.component.as_str())
+            .collect()
+    }
+
     /// Bake the static renderers and encode the texture.
     pub fn bake(
         &self,

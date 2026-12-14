@@ -427,7 +427,7 @@ pub fn catalog() -> Value {
             "tint": required("RGBA", "Four numbers in 0..1"),
             "material": optional("ID or null", Value::Null, "Existing scene material"),
             "cast_shadows": optional("string", json!("on"), "on, off or shadows_only. off draws without a shadow; shadows_only casts a shadow without drawing, and the editor's Scene view draws it while selected."),
-            "static": optional("boolean", false, "Marks scenery that does not move. Saved only when true. It does not change how the renderer draws.")
+            "static": optional("boolean", false, "Marks scenery that does not move. Saved only when true. Bake Lighting bakes sky and bounce light into its vertices.")
         },
         "script": {
             "binding": required("object", "For a Lua asset use {object_id:owner ID, source_id:Lua asset ID, enabled:same as component, properties:{}}. Up to 64 saved overrides. For Lua modules with a properties table, values follow the declared type and defaults are omitted. Values use {type,value}, with types number, bool, text, vec3, object_ref, asset_ref, prefab_ref, scene_ref, sound_ref and sensor_ref. Reference values use stable object or asset IDs; a scene_ref uses a saved scene's file name, such as room.scene.json. Legacy bindings can use a tagged target in place of object_id, plus optional state_defaults and commands."),

@@ -319,7 +319,8 @@ impl ComponentWorkspace {
                     {
                         ui.separator();
                         ui.add_enabled_ui(!blocked, |ui| {
-                            self.menu_action(ui, Action::BakeLightProbes)
+                            self.menu_action(ui, Action::BakeLightProbes);
+                            self.menu_action(ui, Action::BakeLighting);
                         });
                     }
                 });

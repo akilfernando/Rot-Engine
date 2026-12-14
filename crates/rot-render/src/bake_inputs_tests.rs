@@ -138,6 +138,17 @@ fn baked_lighting_bake_lists_each_static_renderer_in_texture_order() {
         )
     };
     assert!((0..48).any(|texel| light(texel).max_element() > 0.05));
+
+    // An entry whose mesh changed its vertex count is reported.
+    let mut stored = rot_scene::BakedLighting {
+        texture: "light".into(),
+        inputs: baked.inputs.clone(),
+        renderers: baked.renderers.clone(),
+    };
+    assert!(collected.mismatched(&stored).is_empty());
+    stored.renderers[1].vertices = 8;
+    stored.renderers[0].component = "gone-mesh".into();
+    assert_eq!(collected.mismatched(&stored), ["wall-mesh"]);
 }
 
 #[test]
@@ -188,4 +199,68 @@ fn baked_lighting_texture_round_trips_through_the_hdr_importer() {
         .all(|texel| texel[..6] == [0; 6]));
     assert_eq!(texture_size(0), (1, 1));
     assert_eq!(texture_size(TEXTURE_WIDTH), (TEXTURE_WIDTH, 1));
+}
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// Release bake times of two samples, with every core but one as the
+/// editor uses: `cargo test --release -p rot-render --lib -- --ignored
+/// baked_lighting_sample_bake_times --nocapture`.
+#[test]
+#[ignore = "release timing of the Beacon Workshop and Modular Kit bakes"]
+fn baked_lighting_sample_bake_times() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |cores| cores.get().saturating_sub(1))
+        .try_into()
+        .unwrap_or(NonZeroUsize::MIN);
+    for (folder, file) in [
+        ("beacon-workshop", "workshop.scene.json"),
+        ("modular-kit", "kit.scene.json"),
+    ] {
+        let example = root.join("examples/content").join(folder);
+        let scratch = root.join("target/tmp");
+        std::fs::create_dir_all(&scratch).unwrap();
+        // Opening a project registers its assets, so read a copy.
+        let project = tempfile::Builder::new()
+            .prefix("bake-times-")
+            .tempdir_in(scratch)
+            .unwrap();
+        copy_dir(&example.join("Assets"), &project.path().join("Assets"));
+        let (assets, _) = rot_assets::AssetStore::open_project(project.path()).unwrap();
+        let (meshes, textures) = (assets.mesh_snapshots(), assets.texture_snapshots());
+        let scene = ComponentScene::read_project_scene(&example.join(file)).unwrap();
+        let start = std::time::Instant::now();
+        let frame = ComponentDrawPlan::build_initial_frame(&scene, 0, &Default::default()).unwrap();
+        let collected = collect(
+            &frame,
+            &meshes,
+            &textures,
+            &|_| false,
+            &mut MeshDigests::default(),
+        );
+        let baked = collected
+            .bake(threads, &AtomicBool::new(false), &AtomicUsize::new(0))
+            .unwrap();
+        eprintln!(
+            "{folder}: {} renderers, {} vertices ({} moved out, {} filled), {threads} threads, {:.3} s",
+            baked.renderers.len(),
+            baked.vertices,
+            baked.nudged,
+            baked.rejected,
+            start.elapsed().as_secs_f64()
+        );
+        assert!(baked.vertices > 0);
+    }
 }

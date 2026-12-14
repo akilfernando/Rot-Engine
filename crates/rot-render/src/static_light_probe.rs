@@ -284,6 +284,35 @@ fn baked_lighting_gpu_probe() {
         "drawn {baked_box}, baked {expected}"
     );
 
+    // A Light Probe baked after lighting sees the baked box: the light
+    // above it turns warmer than with the box lit by the sky.
+    let mut baker =
+        probe_capture::ProbeBaker::new(harness.render.device.clone(), harness.render.queue.clone());
+    let frame = ComponentDrawPlan::build_initial_frame(&scene, 0, &Default::default()).unwrap();
+    let mut probe = |textures: &BTreeMap<String, Arc<rot_assets::Texture>>| {
+        let sh = baker
+            .bake_irradiance(
+                probe_capture::ProbeCaptureInputs {
+                    frame: &frame,
+                    meshes: &meshes,
+                    textures,
+                    position: [-0.6, -0.6, 0.0],
+                },
+                &AtomicBool::new(false),
+                |_| {},
+            )
+            .unwrap();
+        // The band-0 coefficient: the probe's mean light.
+        Vec3::from_array(sh[0])
+    };
+    let before = probe(&BTreeMap::new());
+    let after = probe(&textures);
+    eprintln!("probe above the box: unbaked {before}, baked {after}");
+    assert!(
+        after.x / after.z > before.x / before.z * 1.01,
+        "the probe sees the baked box: {after}, before {before}"
+    );
+
     // Removing the bake restores the plain frame exactly.
     scene.baked_lighting = None;
     assert!(draw(&scene, &textures).0 == plain.0);
