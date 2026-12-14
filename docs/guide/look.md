@@ -678,12 +678,22 @@ stripes, checks, gradients or a grid in world space.
     vertex in the mesh's own space and `world` is its place in the scene
     before it moves; it returns how far to move it, in metres in world
     space. Each axis is held within 1 m either way. It may read `time` and
-    the shader's parameters but call no engine function, because it runs
-    for each vertex rather than each pixel. The moved shape casts the moved
-    shadow. The selection outline, click picking and colliders keep the
+    the shader's parameters and call the noise below but no other engine
+    function, because it runs for each vertex rather than each pixel. The
+    moved shape casts the moved shadow. The selection outline, click picking and colliders keep the
     rest shape, and lighting uses the rest normal. The
     [sway sample](../../examples/content/material-shader/sway.wgsl) is
     ready to paste.
+17. For noise without a texture, call `gradient_noise(p)` or
+    `cell_noise(p)` with a `vec2<f32>` point, such as `uv * 8.0` or
+    `world.xz`. Each returns an `f32` from 0 to 1 with features about one
+    unit across, so multiply the point to make them smaller.
+    `gradient_noise` is smooth hills and hollows, 0.5 at every whole-number
+    point. `cell_noise` is the distance to the nearest of points scattered
+    one to each unit square, at most 1: dark spots in rounded cells, like
+    cobbles or cells. Both give the same value for the same point every
+    frame, and hold a point more than a million units out at that
+    distance. Every function may call them, `vertex_offset` too.
 
 In a shadow the light takes the camera's place: `view_direction` points
 to the light and `fresnel` uses the mesh's normal. A Mask `alpha` that
@@ -694,7 +704,7 @@ differ from the ones the camera sees.
 The rules are those of the screen color shader: one straight-line
 `surface` function of `let` statements and a `return`, at most 8 KiB.
 It may call the functions above and nothing else; `vertex_offset`
-calls none. It shows with the **Surface HDR** display; Legacy SDR draws
+calls only the noise. It shows with the **Surface HDR** display; Legacy SDR draws
 the plain material. A new function compiles in the background: for a
 moment the material shows without it, then switches.
 

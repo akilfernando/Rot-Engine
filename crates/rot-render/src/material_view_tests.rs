@@ -18,13 +18,16 @@ fn assert_valid_module(shader: &str) {
     .unwrap_or_else(|error| panic!("{}", error.emit_to_string(shader)));
 }
 
-/// Text the view builtins and Mask alpha add to a module.
-const ADDED: [&str; 5] = [
+/// Text the view and noise builtins and Mask alpha add to a module.
+const ADDED: [&str; 8] = [
     "rot_view_direction",
     "rot_fresnel",
     "material_shading_normal",
     "rot_mapped_normal",
     "masked_alpha",
+    "rot_gradient_noise",
+    "rot_cell_noise",
+    "rot_noise_mix",
 ];
 
 #[test]
@@ -63,14 +66,16 @@ fn a_material_using_neither_feature_composes_the_surface_unchanged() {
                 );
             }
         }
-        // The checked functions are emitted as before the view builtins
-        // existed: with them, Naga writes each removed stub's blank lines.
+        // The checked functions are emitted as before the view and noise
+        // builtins existed: with them, Naga writes each removed stub's
+        // blank lines.
+        let every_builtin: Vec<_> = BUILTINS.iter().chain(&NOISE_BUILTINS).copied().collect();
         let with_view = validated_set_with(
             source,
             LABEL,
             &CONTRACTS,
             &Extras {
-                builtins: &BUILTINS,
+                builtins: &every_builtin,
                 max_parameters: MAX_SHADER_PARAMETERS,
             },
         )

@@ -93,6 +93,7 @@ pub mod localization;
 mod material_asset;
 mod material_graph;
 mod material_instance;
+pub mod material_noise;
 pub mod material_script;
 pub mod navigation;
 pub mod net_sync;

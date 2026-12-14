@@ -149,7 +149,7 @@ const CONTRACTS: [Contract; 8] = [
     // How far each vertex moves, in metres in world space, from its place
     // in the mesh's own space (`base`) and in the scene (`world`). It runs
     // per vertex in the main and shadow passes, so it calls no engine
-    // function; each axis is held within [`MAX_VERTEX_OFFSET`].
+    // function but the noise; each axis is held within [`MAX_VERTEX_OFFSET`].
     Contract {
         name: "vertex_offset",
         emitted: "rot_material_vertex_offset",
@@ -191,34 +191,40 @@ const BUILTINS: [Builtin; 14] = [
         name: "base_texture",
         emitted: "rot_base_texture",
         stub: "fn base_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+        pure: false,
     },
     Builtin {
         name: "roughness_texture",
         emitted: "rot_roughness_texture",
         stub:
             "fn roughness_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+        pure: false,
     },
     Builtin {
         name: "metallic_texture",
         emitted: "rot_metallic_texture",
         stub: "fn metallic_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+        pure: false,
     },
     // The tangent-space normal, decoded as the Normal map is.
     Builtin {
         name: "normal_texture",
         emitted: "rot_normal_texture",
         stub: "fn normal_texture(uv: vec2<f32>) -> vec3<f32> { return vec3<f32>(uv, 1.0); }",
+        pure: false,
     },
     Builtin {
         name: "emissive_texture",
         emitted: "rot_emissive_texture",
         stub: "fn emissive_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+        pure: false,
     },
     Builtin {
         name: "occlusion_texture",
         emitted: "rot_occlusion_texture",
         stub:
             "fn occlusion_texture(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+        pure: false,
     },
     // The material's `shader_textures`, in order. They share material
     // bindings 7 and 8 with terrain layers, which a material cannot also have.
@@ -226,11 +232,13 @@ const BUILTINS: [Builtin; 14] = [
         name: rot_scene::SHADER_TEXTURE_NAMES[0],
         emitted: "rot_texture_a",
         stub: "fn texture_a(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+        pure: false,
     },
     Builtin {
         name: rot_scene::SHADER_TEXTURE_NAMES[1],
         emitted: "rot_texture_b",
         stub: "fn texture_b(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+        pure: false,
     },
     // Metres from `world` to the opaque surface behind it along the view
     // ray: at least 0, and 1,000 when nothing is behind or the depth is
@@ -239,6 +247,7 @@ const BUILTINS: [Builtin; 14] = [
         name: SCENE_DEPTH,
         emitted: "rot_scene_depth",
         stub: "fn scene_depth(world: vec3<f32>) -> f32 { return world.x; }",
+        pure: false,
     },
     // The world position of the opaque surface seen through the pixel
     // `offset` whole pixels from where `world` falls on screen (+x right,
@@ -248,12 +257,14 @@ const BUILTINS: [Builtin; 14] = [
         name: SCENE_POSITION,
         emitted: "rot_scene_position",
         stub: "fn scene_position(world: vec3<f32>, offset: vec2<f32>) -> vec3<f32> { return world + vec3<f32>(offset, 0.0); }",
+        pure: false,
     },
     // `world` in the drawn mesh's own space, before its object's transform.
     Builtin {
         name: "object_position",
         emitted: "rot_object_position",
         stub: "fn object_position(world: vec3<f32>) -> vec3<f32> { return world; }",
+        pure: false,
     },
     // `texture_a` at a UV with its screen gradients given, for a UV the
     // mesh does not carry, so the texture keeps the right mip.
@@ -261,6 +272,7 @@ const BUILTINS: [Builtin; 14] = [
         name: TEXTURE_A_GRAD,
         emitted: "rot_texture_a_grad",
         stub: "fn texture_a_grad(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, dx.x, dy.y); }",
+        pure: false,
     },
     // The unit vector from `world` to the camera; for an orthographic view
     // its backward axis. In a shadow pass, toward the light.
@@ -268,38 +280,62 @@ const BUILTINS: [Builtin; 14] = [
         name: VIEW_DIRECTION,
         emitted: "rot_view_direction",
         stub: "fn view_direction(world: vec3<f32>) -> vec3<f32> { return world; }",
+        pure: false,
     },
     // 0 where the shading normal faces the camera, 1 edge-on, to `power`.
     Builtin {
         name: FRESNEL,
         emitted: "rot_fresnel",
         stub: "fn fresnel(world: vec3<f32>, power: f32) -> f32 { return world.x * power; }",
+        pure: false,
     },
 ];
+
+/// The noise builtins, which any function may call, `vertex_offset` too:
+/// arithmetic on the point alone. `material_noise.wgsl` defines them, and
+/// rot-scene's `material_noise` computes the same values on the CPU.
+pub const GRADIENT_NOISE: &str = "gradient_noise";
+pub const CELL_NOISE: &str = "cell_noise";
+const NOISE_BUILTINS: [Builtin; 2] = [
+    // Smooth noise from 0 to 1, features about one unit across.
+    Builtin {
+        name: GRADIENT_NOISE,
+        emitted: "rot_gradient_noise",
+        stub: "fn gradient_noise(p: vec2<f32>) -> f32 { return p.x; }",
+        pure: true,
+    },
+    // The distance to the nearest of points scattered one to a unit cell,
+    // at most 1.
+    Builtin {
+        name: CELL_NOISE,
+        emitted: "rot_cell_noise",
+        stub: "fn cell_noise(p: vec2<f32>) -> f32 { return p.y; }",
+        pure: true,
+    },
+];
+const NOISE_FUNCTIONS: &str = include_str!("material_noise.wgsl");
 
 /// Named parameters one material shader may declare: one uniform lane each.
 pub const MAX_SHADER_PARAMETERS: usize = 4;
 
-/// What a material source may use besides its contracts: the view
-/// builtins only when the source mentions one, so other sources check and
-/// emit exactly as they did before those builtins existed.
-fn extras(source: &str) -> Extras<'static> {
-    let mentions_view = [VIEW_DIRECTION, FRESNEL]
-        .iter()
-        .any(|name| source.contains(name));
-    Extras {
-        builtins: if mentions_view {
-            &BUILTINS
-        } else {
-            BUILTINS.split_at(PLAIN_BUILTINS).0
-        },
-        max_parameters: MAX_SHADER_PARAMETERS,
+/// The builtins a material source may call: the plain ones, then each
+/// later group only when the source mentions one of its names, so a source
+/// that mentions none checks and emits exactly as it did before that group
+/// existed (each stub adds blank lines where Naga writes it).
+fn builtins(source: &str) -> Vec<Builtin> {
+    let (plain, view) = BUILTINS.split_at(PLAIN_BUILTINS);
+    let mut builtins = plain.to_vec();
+    for group in [view, &NOISE_BUILTINS] {
+        if group.iter().any(|builtin| source.contains(builtin.name)) {
+            builtins.extend_from_slice(group);
+        }
     }
+    builtins
 }
 
-/// The signature and use of each view builtin, added to a refusal that
+/// The signature and use of each later builtin, added to a refusal that
 /// names it, so the message says how to call it.
-const VIEW_USAGE: [(&str, &str); 2] = [
+const USAGE: [(&str, &str); 4] = [
     (
         FRESNEL,
         "fresnel takes (world: vec3<f32>, power: f32) and returns f32: pass the point and a number, such as fresnel(world, 3.0)",
@@ -307,6 +343,14 @@ const VIEW_USAGE: [(&str, &str); 2] = [
     (
         VIEW_DIRECTION,
         "view_direction takes (world: vec3<f32>) and returns vec3<f32>: pass the point, such as view_direction(world)",
+    ),
+    (
+        GRADIENT_NOISE,
+        "gradient_noise takes (p: vec2<f32>) and returns f32 from 0 to 1, such as gradient_noise(uv * 8.0)",
+    ),
+    (
+        CELL_NOISE,
+        "cell_noise takes (p: vec2<f32>) and returns f32 from 0 to 1, such as cell_noise(uv * 8.0)",
     ),
 ];
 
@@ -431,9 +475,13 @@ fn parameters_of(checked: &Checked) -> Vec<ShaderParameter> {
 
 fn checked(source: &str) -> Result<Checked, String> {
     rot_scene::validate_surface_shader_size(source).map_err(|error| error.to_string())?;
-    on_compiler_stack(|| validated_set_with(source, LABEL, &CONTRACTS, &extras(source))).map_err(
+    let extras = Extras {
+        builtins: &builtins(source),
+        max_parameters: MAX_SHADER_PARAMETERS,
+    };
+    on_compiler_stack(|| validated_set_with(source, LABEL, &CONTRACTS, &extras)).map_err(
         |mut error| {
-            for (name, usage) in VIEW_USAGE {
+            for (name, usage) in USAGE {
                 if error.contains(name) {
                     error.push('\n');
                     error.push_str(usage);
@@ -442,6 +490,14 @@ fn checked(source: &str) -> Result<Checked, String> {
             error
         },
     )
+}
+
+/// Whether a checked source calls one of the noise builtins.
+fn calls_noise(checked: &Checked) -> bool {
+    checked
+        .called
+        .iter()
+        .any(|name| NOISE_BUILTINS.iter().any(|builtin| builtin.name == *name))
 }
 
 /// What happens to a function's result before the shader uses it.
@@ -588,6 +644,9 @@ fn composed_with_surface(source: &str, surface: &str) -> Result<String, String> 
         shader.push_str(FRESNEL_FUNCTIONS);
         shader.push_str(&mapped_normal);
     }
+    if calls_noise(&checked) {
+        shader.push_str(NOISE_FUNCTIONS);
+    }
     Ok(shader)
 }
 
@@ -723,6 +782,9 @@ pub(crate) fn shadow_mask_shader(source: &str) -> Option<String> {
         );
     shader.push('\n');
     shader.push_str(&checked.functions);
+    if calls_noise(&checked) {
+        shader.push_str(NOISE_FUNCTIONS);
+    }
     Some(shader)
 }
 
@@ -1025,6 +1087,10 @@ mod view_tests;
 #[cfg(test)]
 #[path = "material_vertex_tests.rs"]
 mod vertex_tests;
+
+#[cfg(test)]
+#[path = "material_noise_tests.rs"]
+mod noise_tests;
 
 #[cfg(test)]
 mod tests {

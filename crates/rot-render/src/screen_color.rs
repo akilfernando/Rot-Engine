@@ -350,11 +350,15 @@ pub(super) fn validated_set(
 /// A function the engine supplies that authored functions may call. Its
 /// stub stands in while the source is checked; the emitted text calls
 /// `emitted`, which the engine module defines.
+#[derive(Clone, Copy)]
 pub(super) struct Builtin {
     pub(super) name: &'static str,
     pub(super) emitted: &'static str,
     /// A whole WGSL function named `name` with the real signature.
     pub(super) stub: &'static str,
+    /// Arithmetic on its arguments alone, with no view, texture or other
+    /// state, so a contract without engine calls may still call it.
+    pub(super) pure: bool,
 }
 
 /// What a source may use beyond its contracts' own arguments.
@@ -432,6 +436,11 @@ pub(super) fn validated_set_with(
         builtin_handles
             .iter()
             .any(|&(supplied, _)| supplied == handle)
+    };
+    let is_pure = |handle: naga::Handle<naga::Function>| {
+        builtin_handles
+            .iter()
+            .any(|&(supplied, builtin)| supplied == handle && builtin.pure)
     };
     let supplied = builtin_handles.len();
     if module.functions.len() <= supplied
@@ -645,11 +654,15 @@ pub(super) fn validated_set_with(
             match statement {
                 Statement::Emit(_) if !has_return => {}
                 // Calls are recorded per function: one that may not call
-                // the engine is refused at the call, by both names.
+                // the engine is refused at the call, by both names, unless
+                // the call is pure arithmetic.
                 Statement::Call {
                     function: called_function,
                     ..
-                } if !contract.engine_calls && is_builtin(*called_function) => {
+                } if !contract.engine_calls
+                    && is_builtin(*called_function)
+                    && !is_pure(*called_function) =>
+                {
                     let name = builtin_handles
                         .iter()
                         .find(|&&(handle, _)| handle == *called_function)
