@@ -1238,6 +1238,7 @@ impl PrefabSource {
             gravity: None,
             shadow_distance: None,
             wind: None,
+            baked_lighting: None,
         })
     }
 

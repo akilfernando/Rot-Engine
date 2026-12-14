@@ -104,6 +104,10 @@ pub use shadows::{
     SHADOW_FADE_FRACTION,
 };
 pub mod audio_zone;
+pub mod baked_lighting;
+pub use baked_lighting::{
+    BakedLighting, BakedRenderer, BakedSpan, StaticRow, StaticRows, StaticRowsBuilder,
+};
 pub mod sprite;
 pub mod tilemap;
 pub mod timeline;

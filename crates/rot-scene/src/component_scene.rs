@@ -130,6 +130,9 @@ pub struct ComponentScene {
     /// The scene's Wind for Foliage with a Wind Response. None is calm.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wind: Option<crate::wind::Wind>,
+    /// Indirect light baked into the vertices of static Mesh Renderers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baked_lighting: Option<crate::baked_lighting::BakedLighting>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -679,6 +682,9 @@ impl ComponentScene {
         crate::shadows::validate_shadow_distance(self.shadow_distance)?;
         if let Some(wind) = &self.wind {
             wind.validate()?;
+        }
+        if let Some(baked) = &self.baked_lighting {
+            baked.validate()?;
         }
         if let Some(gravity) = self.gravity {
             if !gravity
@@ -1419,6 +1425,7 @@ impl ComponentScene {
             gravity: None,
             shadow_distance: None,
             wind: None,
+            baked_lighting: None,
         };
         converted.validate()?;
         Ok(converted)
@@ -4710,6 +4717,7 @@ mod tests {
             gravity: None,
             shadow_distance: None,
             wind: None,
+            baked_lighting: None,
         };
         let mut bytes = Vec::new();
         scene.write_json(&mut bytes).unwrap();
@@ -4786,6 +4794,7 @@ mod tests {
             gravity: None,
             shadow_distance: None,
             wind: None,
+            baked_lighting: None,
         };
         let mut bytes = Vec::new();
         scene.write_json(&mut bytes).unwrap();

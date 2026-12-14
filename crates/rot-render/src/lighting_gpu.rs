@@ -71,15 +71,15 @@ fn pack_spot_cone(rotation: [f32; 3], inner_degrees: f32, outer_degrees: f32) ->
     (axis, outer, inverse_width)
 }
 
-struct PackedLocalLight {
-    gpu: LocalLightGpu,
-    spot_cone: Option<[f32; 4]>,
-    inv_range_sq: f32,
-    inv_width: f32,
+pub(super) struct PackedLocalLight {
+    pub gpu: LocalLightGpu,
+    pub spot_cone: Option<[f32; 4]>,
+    pub inv_range_sq: f32,
+    pub inv_width: f32,
     shadow_caster: Option<(bool, f32, rot_scene::LocalShadow)>,
 }
 
-fn pack_local_light(light: &Light) -> PackedLocalLight {
+pub(super) fn pack_local_light(light: &Light) -> PackedLocalLight {
     let color = (Vec3::from(light.color) * light.intensity).to_array();
     let (range, spot, shadow) = match light.kind {
         LightKind::Point { range, shadow } => (range, None, shadow),

@@ -92,5 +92,6 @@ fn empty_prefab(id: &str) -> ComponentScene {
         gravity: None,
         shadow_distance: None,
         wind: None,
+        baked_lighting: None,
     }
 }

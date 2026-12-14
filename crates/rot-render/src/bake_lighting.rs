@@ -12,7 +12,7 @@
 //! for any number of threads.
 use glam::Vec3;
 use std::{
-    f32::consts::{PI, TAU},
+    f32::consts::TAU,
     num::NonZeroUsize,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };

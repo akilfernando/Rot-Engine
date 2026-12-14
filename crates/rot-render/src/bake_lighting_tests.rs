@@ -1,4 +1,5 @@
 use super::*;
+use std::f32::consts::PI;
 
 const LIT: Response = Response::Lit { diffuse: 0.96 / PI };
 

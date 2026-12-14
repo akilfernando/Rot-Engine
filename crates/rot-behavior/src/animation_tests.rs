@@ -901,6 +901,7 @@ pub(crate) fn build_sm_scene(
         gravity: None,
         shadow_distance: None,
         wind: None,
+        baked_lighting: None,
     };
 
     let mut engine = Engine::new(Limits {
