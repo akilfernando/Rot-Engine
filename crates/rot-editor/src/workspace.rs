@@ -141,10 +141,12 @@ pub(super) enum Action {
     ToggleTimeline,
     ToggleScriptPanels,
     ToggleAudioMixer,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     ToggleAgent,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     AttachAssetToAgent,
+    #[cfg(any(target_os = "linux", windows))]
+    FindUses,
     ToggleUndoHistory,
     AiConnection,
     PlayChecks,
@@ -199,7 +201,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 141 + 2 * cfg!(target_os = "linux") as usize] = [
+    pub const ALL: [Self; 141 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -302,10 +304,12 @@ impl Action {
         Self::ToggleTimeline,
         Self::ToggleScriptPanels,
         Self::ToggleAudioMixer,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         Self::ToggleAgent,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         Self::AttachAssetToAgent,
+        #[cfg(any(target_os = "linux", windows))]
+        Self::FindUses,
         Self::ToggleUndoHistory,
         Self::AiConnection,
         Self::PlayChecks,
@@ -451,10 +455,12 @@ impl Action {
             Self::ToggleTimeline => Text::SequencerTitle.plain(),
             Self::ToggleScriptPanels => Text::ScriptPanelsTitle.plain(),
             Self::ToggleAudioMixer => Text::AudioMixerTitle.plain(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Self::ToggleAgent => Text::AgentPanelTitle.plain(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Self::AttachAssetToAgent => Text::AgentAttachAsset.plain(),
+            #[cfg(any(target_os = "linux", windows))]
+            Self::FindUses => Text::ProjectUsesCommand.plain(),
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => Text::LabelAiConnection.plain(),
             Self::PlayChecks => Text::LabelPlayChecks.plain(),
@@ -600,10 +606,12 @@ impl Action {
             Self::ToggleTimeline => "Toggle Timeline",
             Self::ToggleScriptPanels => "Toggle Script Panels",
             Self::ToggleAudioMixer => "Toggle Audio Mixer",
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Self::ToggleAgent => "Toggle Agent",
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Self::AttachAssetToAgent => "Attach Asset to Agent",
+            #[cfg(any(target_os = "linux", windows))]
+            Self::FindUses => "Find Uses",
             Self::ToggleUndoHistory => Text::LabelToggleUndoHistory.plain(),
             Self::AiConnection => "AI connection",
             Self::PlayChecks => "Play checks",
@@ -1051,10 +1059,12 @@ impl Default for Preferences {
                         Action::ToggleTimeline,
                         Action::ToggleScriptPanels,
                         Action::ToggleAudioMixer,
-                        #[cfg(target_os = "linux")]
+                        #[cfg(any(target_os = "linux", windows))]
                         Action::ToggleAgent,
-                        #[cfg(target_os = "linux")]
+                        #[cfg(any(target_os = "linux", windows))]
                         Action::AttachAssetToAgent,
+                        #[cfg(any(target_os = "linux", windows))]
+                        Action::FindUses,
                         Action::ToggleUndoHistory,
                         Action::AiConnection,
                         Action::PlayChecks,
@@ -2204,12 +2214,15 @@ impl Workspace {
                 );
             let palette_from_row =
                 component_hierarchy && !text_focused && binding.action == Action::CommandPalette;
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             let attach_from_control = component_hierarchy
                 && !text_focused
-                && binding.action == Action::AttachAssetToAgent
+                && matches!(
+                    binding.action,
+                    Action::AttachAssetToAgent | Action::FindUses
+                )
                 && !egui::Popup::is_any_open(ctx);
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", windows)))]
             let attach_from_control = false;
             if widget_focused
                 && !focus_search

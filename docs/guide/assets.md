@@ -10,12 +10,34 @@ manager, move its `.rotmeta` file to match so scene references keep
 working. If an edit fails to import, check the asset's error details.
 The last successful import stays available while you fix the source.
 
+## Create a script
+
+On Linux or Windows, open a folder in **Assets** and choose **Assets →
+Create**. You can also right-click the destination folder. Choose a file
+to start with.
+
+- [Lua Script](scripting.md) gives you a file to edit in your code editor.
+- [Walk Controller](walk-controller.md) moves a character using input actions.
+- [Visual Script](visual-scripts.md) turns the object you attach it to when
+  you press Play.
+
+Type a name. Check the path shown below it. Press Enter to create the file
+or Escape to cancel. Rot adds the extension and selects the new file after
+import. If the name is taken, choose another one.
+
+Select an object in the Hierarchy, choose **Add Component**, type
+**Script** in the search field and pick the new file. Save the scene to
+keep the attachment. Undo can remove the attachment. The file stays in
+**Assets**.
+
 ## Bring in a model or texture
 
-1. Copy a supported file into `Assets/`. Try a self-contained GLB for
-   a model or a PNG, JPEG, TGA or Radiance HDR file for a texture. For glTF
-   with external files, keep its buffers and textures in their locations
-   relative to the model.
+1. On Linux or Windows, open the destination folder in **Assets**.
+   Choose **Assets → Import…** and select your files, or drop them onto the
+   editor window. Rot copies the files into the open Assets folder and
+   adds a number if a name is taken. Files already in this project's
+   `Assets/` folder keep their location. The status bar shows progress and
+   lets you cancel the remaining copies.
 2. Locate the imported file in the **Assets** panel. Select it to see
    its import status and settings in the **Inspector**.
 3. For a model, click **Place in Scene** in the Inspector. The model's
@@ -25,11 +47,23 @@ The last successful import stays available while you fix the source.
    keep highlights above display white for **Lit** shading with **Surface HDR**.
    To use TGA transparency in a material, export straight alpha and set the
    material's alpha mode to **Mask** or **Blend**. Gray images import as gray
-   color; **Asset Actions → Import as Roughness** reads an image as a
-   roughness map instead.
+   color. On Linux, **Asset Actions → Import as Roughness** reads an
+   image as a roughness map instead.
 5. If import fails, select the file and read **Error Details**. Repair or
-   replace the source at the same path, then use **Asset Actions →
-   Reimport** to retry.
+   replace the source at the same path. Choose **Assets → Refresh** to
+   pick up the change. On Linux, **Asset Actions → Reimport** also
+   retries a single file.
+
+Try a self-contained GLB for a model, or PNG, JPEG, TGA or Radiance HDR
+for a texture. For glTF and FBX files with external buffers or textures,
+copy the model and its dependencies into `Assets/` together with your file
+manager. Keep their paths relative to the model. The picker and drop
+copy the files you select.
+
+To hand off placement to a connected app, import the external files in
+the editor first. The app can find ready project assets with
+`asset_inspect` and place the model with `scene_model_place`. Save the
+scene after placement to keep the new objects when you reopen it.
 
 Tab to an asset tile to see its full filename, type and project path. For
 an imported model mesh, **Mesh Renderer → Geometry** shows the model file
@@ -137,6 +171,12 @@ compression looks in a built game. With **None**, the build copies the
 source file as it is. If **Max Size** is also set, the built game still
 ships the full-size file and drops the larger mip levels when it loads.
 
+If Rot cannot confirm a texture or sound setting, choose **Assets → Refresh**
+and check the file in the Inspector. A second edit may have arrived during
+import. Your first change may already be on disk. If the setting is right,
+keep it. Otherwise, fix any import error and apply the setting again. An
+unconfirmed change adds no Undo step.
+
 ## Scale a model at import
 
 A model made in centimetres comes in 100 times too large. Select the OBJ,
@@ -185,22 +225,80 @@ far away.
 
 ## Move an asset to another folder
 
-Right-click an asset and choose **Move to Folder…**, then pick a folder.
-Models, textures, meshes, sounds, scripts, materials and prefabs keep
-their identity, so scenes, prefabs and materials that use them still find
-them. If a script names the file in `require`, an editor script or the
-project settings name it by its path, the move is refused and those files
-are named; change them first. **Edit → Undo** does not reverse a move:
-move it back the same way. Scenes stay at the project root.
+On Linux or Windows, right-click the file in **Assets** or open **Asset Actions**
+in the Inspector. Choose **Move to Folder…** and pick an existing
+folder. Check **Destination**, then choose **Move**. With the folder list
+closed, press **Tab** to focus **Move** and **Enter** to confirm.
+**Escape** closes the list first and then cancels the dialog.
+Move the file back the same way to reverse the change.
+**Edit → Undo** still applies to scene edits. Scenes stay at the project root.
+
+Rot moves the source and its import settings together. References by ID keep
+working, including material variants, prefab instances and different imports
+of the same texture. For example, you can move a lantern prefab into
+`Assets/Lights` and keep all the lanterns in the market.
+
+Some links use a path instead. Save your work first. If Rot names a file,
+update the link before moving. For example, change an editor script’s
+`read_asset("Tools/map.lua")` to use the new path relative to **Assets**.
+A script named only by its filename in an Inspector or gizmo binding can
+still match in the new folder. The check reads saved files and literal
+paths. Check paths assembled by code yourself.
+
+Rot also checks the game icon and model resources. Embed external textures
+and buffers before moving a model. A move stops if it would break an image
+link or fill a missing one with the wrong image. Repair unreadable files or
+redirected folders, then try again. If an old asset still owns an empty
+destination, restore that asset or choose a different folder.
+
+Avoid editing either file in another program during a move. If another
+program takes both names, Rot may leave the original settings in a hidden
+`.rot-move-….recovery` file. Close the project and back up both folders.
+Match the recovery file to the original source before restoring its
+`.rotmeta` name. Keep any conflicting files until you have checked them.
 
 ## Find where an asset is used
 
-Right-click an asset and choose **Find Uses**. Rot reads the saved scenes,
-prefabs, materials and project settings, without opening them, and lists
-each file that uses the asset with a count, and the open scene, marked
-when it has unsaved changes. Click a scene to open it, or a prefab or
-material to select it. A file that could not be read is named. **Delete…**
-shows the same list before the asset goes to the project trash.
+On Linux or Windows, select an imported asset in **Assets** and choose
+**Assets → Find Uses**.
+You can also right-click the asset, or press **Ctrl+K** with the asset
+selected and run **Find Uses**. You can assign the command a shortcut.
+
+The **Open scene** row reflects unsaved changes. Rot skips its saved copy.
+A lantern that appears once on its own and inside three stalls has four
+instances and one direct reference. Scroll to see more results.
+Choose a scene to open it or an instance to select it. Rot asks
+about unsaved changes first. **Escape** cancels. Choose a material or
+prefab file to select it in Assets. In Prefab Mode, the list covers the
+host scene and saved files. Return to the scene to open a result.
+
+Rot looks for exact asset IDs and project paths, including paths stored as
+keys and paths with backslashes. It checks the project's settings and
+top-level scenes named `scene.json` or ending in `.scene.json`, regardless
+of capitalization. It also checks the startup scene and Start Transition
+destination even if they have custom filenames. Under `Assets`, it checks
+visible `.prefab` and `.material.json` files. It skips hidden folders,
+hidden files except `.rot-project.json`, and the asset's own definition.
+It cannot follow references constructed in scripts.
+
+If two files have the same asset ID, resolve the conflict before choosing
+a result. On Linux you can still move a failed import to the project trash.
+If Rot can’t check its references, review the file before confirming.
+
+**An incomplete search can miss uses.** Check the listed files, refresh
+Assets and search again before removing a file. Rot flags unreadable,
+invalid, linked or changed files. A search checks up to 16,384 directory
+entries, 16 folders deep, and reads up to 4,096 files including prefab
+sidecars. It reads up to 256 MiB overall, 32 MiB per file, 8 MiB of project
+settings and 4 KiB per prefab sidecar. It keeps up to 32 MiB of prefab
+data for nested instances and lists up to 512 matching files and 512
+instances.
+
+An approved app can use `asset_find_uses` while edits are paused. Check
+`partial` and `unreadable` before treating an empty list as a complete
+answer. The live scene appears once in `open_scene`. The other matches
+appear in `files`. You can keep editing while Rot searches. If your scene
+or asset changes, run the search again.
 
 ## Share assets between projects
 
@@ -235,16 +333,21 @@ asset's `.rotmeta` file. Each Inspector edit can be undone through **Edit →
 Undo**, and a failed Reimport keeps the last accepted clip. Repair the source
 before building again.
 
-Connected apps can read these settings with `asset_inspect` and change them
-together in one Undo entry with `asset_refresh` using the current scene and
-asset guards. Pass `sound_compression` as `preserve_source` or `flac`. Set
-`sound_quality` to `economy`, `balanced`, or `high` when FLAC is selected.
+Connected apps can read these settings with `asset_inspect`. On Windows,
+change them in the Inspector and ask the app to check again. On Linux,
+the app can call `asset_refresh` with current scene and asset guards. The
+settings change together in one Undo step. Pass `sound_compression` as
+`preserve_source` or `flac`. With FLAC, set `sound_quality` to `economy`,
+`balanced`, or `high`.
 Use `sound_load_type` to change how the clip is loaded.
 
 ## Make and assign a material
 
-1. Choose **Assets → Create → Material…**. Enter a name such as
-   **Paint** and click **Create**. Rot saves a `.material.json` file.
+1. On Linux or Windows, open the destination folder in **Assets**.
+   Choose **Assets → Create → Material…** or right-click the folder and
+   choose **Material…**. Type **Clay** and check the path. Enter creates
+   the file and Escape cancels. If the name is taken, choose another one.
+   Rot selects `Clay.material.json` in **Assets**.
 2. Select the new material file and click **Edit Material…** in its
    Inspector. In **PBR (Standard)**, use **Base Color Map** to pick
    your imported texture. **Metallic** and **Roughness** set the surface response.
@@ -255,6 +358,19 @@ Use `sound_load_type` to change how the clip is loaded.
    Edits to a shared material affect the renderers that use it.
 5. Select **File → Save** to save the scene's material assignment.
 
+For a green version of Clay, select the file and choose **Assets → Create →
+Material Instance…**. Type **Clay Moss** to replace the suggested name.
+Open **Edit Material…**, choose **Override** beside **Tint**, click the
+color swatch and choose a green. Assign **Clay Moss** to the cube and
+save. Other objects that use **Clay** keep their original color.
+[More about material instances](look.md#make-variants-of-a-material)
+
+To share a material that exists only in a scene, select an object using it
+and open **Mesh Renderer → Edit Material → Save as Asset…**. Rot saves
+the new file under `Assets/` and updates its scene users. It adds a number
+if the name is taken. Undo can restore scene assignments. The new file
+stays in **Assets**.
+
 A compatible GLB can bring in its own materials. Look in **Import Warnings**
 when a model's textures or finish differ from the source.
 
@@ -264,7 +380,7 @@ values. Vertex colors multiply the material tint and Base Color texture.
 Vertex alpha affects **Mask** and **Blend** materials. If your exporter
 uses sparse colors, export a dense color stream to retain the paint.
 
-If you imported the model before vertex color support, select it in **Assets**
+On Linux, select a model imported before vertex color support in **Assets**
 and choose **Reimport**. Existing placements pick up the paint and keep
 their scene edits and material assignments. To try it, import
 [`VertexPaint.gltf`](../../examples/vertex-colors/VertexPaint.gltf) and choose
@@ -279,11 +395,11 @@ the lights. Other materials on the same model stay lit. Try it with
 A glTF material with `KHR_materials_emissive_strength` sets
 [Emission Intensity](look.md#make-a-surface-glow) on the placed material.
 Try it with [`EmissiveSign.gltf`](../../examples/vertex-colors/EmissiveSign.gltf).
-Models imported before this support keep an intensity of 1 until you
-choose **Reimport** and place them again.
+Models imported before this support keep an intensity of 1. On Linux,
+choose **Reimport** and place them again to pick up the new value.
 
-If you imported the model before Unlit support, **Reimport** updates the
-model and its thumbnail. Copies already in the scene belong to the scene
+For a model imported before Unlit support, **Reimport** on Linux updates
+the model and its thumbnail. Copies already in the scene belong to the scene
 and stay lit, with any edits you made. Place the model again to get the
 Unlit material, or set **Shading** to **Unlit** on the existing copy.
 

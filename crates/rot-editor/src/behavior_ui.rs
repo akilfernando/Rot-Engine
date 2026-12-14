@@ -2248,7 +2248,7 @@ pub(super) struct RuntimeUi {
     playing: bool,
     pub status: String,
     pub diagnostic: Option<rot_behavior::Diagnostic>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     authored_fault_run: Option<RunKey>,
     pub captured: Option<Arc<rot_scene::Authoring>>,
     shutdown: bool,
@@ -2650,14 +2650,14 @@ impl RuntimeUi {
     pub(crate) fn displayed_frame(&self) -> Option<&Frame> {
         self.frame.as_ref().filter(|_| self.visible)
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn authored_fault_frame(&self) -> Option<&Frame> {
         self.frame.as_ref().filter(|frame| {
             self.authored_fault_run == Some(frame.key) && frame.scene_visit.is_none()
         })
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn invalidate_authored_fault_run(&mut self) {
         self.authored_fault_run = None;
     }
@@ -3087,7 +3087,7 @@ impl RuntimeUi {
             .unwrap()
             .advance(generation, revision)
             .map_err(|error| error.to_string())?;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.invalidate_authored_fault_run();
         Ok(key)
     }
@@ -3106,7 +3106,7 @@ impl RuntimeUi {
         self.after_reset = None;
     }
     fn begin_reset(&mut self, key: RunKey) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             self.authored_fault_run = Some(key);
         }
@@ -5264,7 +5264,7 @@ mod tests {
             ..Default::default()
         };
         runtime.begin_reset(first);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         assert!(runtime.authored_fault_frame().is_none());
         runtime.acknowledge_reset(first, 0);
         #[cfg(any(unix, windows))]
@@ -5370,7 +5370,7 @@ mod tests {
         assert_eq!(runtime.frame.as_ref().unwrap().scene.id, "new-assets");
         assert!(runtime.ready);
         assert!(!runtime.stale);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             let frame = runtime.authored_fault_frame().unwrap().clone();
             assert_eq!(frame.key, second);

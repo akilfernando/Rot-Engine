@@ -1,25 +1,59 @@
-//! Create a built-in script template through the Assets worker for an approved app.
-//!
-//! The request runs the same asset-worker job as the Assets pane and answers
-//! once the new file has imported. It never selects the asset in the Assets
-//! pane and is not a scene Undo step, exactly like the manual command.
+//! Create a built-in script template through the Assets worker.
 use super::ComponentWorkspace;
 use crate::bridge::{CommitLease, RequestLease};
-use crate::scene_editor::project_assets::{script_filename, FileAction, ScriptTemplate};
+#[cfg(windows)]
+use crate::scene_editor::project_assets::CreatedScriptStarter;
+#[cfg(target_os = "linux")]
+use crate::scene_editor::project_assets::FileAction;
+use crate::scene_editor::project_assets::{script_filename, ScriptTemplate};
+use crate::scene_editor::project_startup::ProjectDirectory;
+use crate::strings::Text;
 use eframe::egui;
+#[cfg(target_os = "linux")]
 use rot_assets::visual_script::source_digest;
-use rot_assets::{AssetKind, AssetStatus};
+use rot_assets::{AssetKind, AssetStateIdentity, AssetStatus};
 use serde_json::{json, Value};
 use std::path::{Component, Path, PathBuf};
 
 type CreateError = (String, String);
+const CREATE_UNCONFIRMED: &str =
+    "The script was written, but Assets could not confirm it. Inspect Assets before retrying.";
+
+pub(super) struct ManualScriptTarget {
+    pub(super) project: ProjectDirectory,
+    pub(super) parent: PathBuf,
+    pub(super) template: ScriptTemplate,
+}
+
+enum CreateCaller {
+    Manual(ProjectDirectory),
+    Approved { token: String, commit: CommitLease },
+}
 
 /// A creation the worker is writing and importing.
 pub(in crate::scene_editor) struct PendingCreate {
-    token: String,
-    commit: CommitLease,
+    caller: CreateCaller,
+    #[cfg(target_os = "linux")]
     source: PathBuf,
+    #[cfg(target_os = "linux")]
     template: ScriptTemplate,
+    #[cfg(windows)]
+    reply: std::sync::mpsc::Receiver<Result<CreatedScriptStarter, CreateError>>,
+}
+
+struct ConfirmedCreate {
+    id: String,
+    source: String,
+    asset_revision: u64,
+    digest: String,
+}
+
+struct PreparedCreate {
+    folder: PathBuf,
+    name: String,
+    template: ScriptTemplate,
+    #[cfg(target_os = "linux")]
+    catalog: AssetStateIdentity,
 }
 
 fn failure(code: &str, message: impl Into<String>) -> CreateError {
@@ -61,6 +95,126 @@ fn creation_folder(value: Option<&Value>) -> Result<PathBuf, CreateError> {
 }
 
 impl ComponentWorkspace {
+    pub(in crate::scene_editor) fn script_create_publishing(&self) -> bool {
+        self.script_create.is_some()
+    }
+
+    pub(in crate::scene_editor) fn manual_script_create_publishing(&self) -> bool {
+        self.script_create
+            .as_ref()
+            .is_some_and(|pending| matches!(pending.caller, CreateCaller::Manual(_)))
+    }
+
+    pub(super) fn stop_close_on_creation_failure(&mut self) {
+        self.native_close = None;
+        if self.close_pending {
+            self.close_pending = false;
+            self.close_prompt_focused = false;
+            self.close_to_hub = false;
+        }
+    }
+
+    pub(super) fn can_start_asset_creation(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self.terrain_reply.is_some() {
+            return false;
+        }
+        self.assets.is_some()
+            && self.asset_watcher.is_some()
+            && self.prefab_stage.is_none()
+            && self.asset_picker.is_none()
+            && self.project_settings.is_none()
+            && !self.asset_import_busy()
+            && !self.authored_edit_pending()
+            && !self.ai_transition_pending()
+    }
+
+    pub(super) fn validate_manual_script_target(
+        &self,
+        catalog: &AssetStateIdentity,
+        target: &ManualScriptTarget,
+    ) -> Result<(), String> {
+        target.project.verify()?;
+        let store = self
+            .assets
+            .as_ref()
+            .ok_or(Text::AssetProjectUnavailable.plain())?;
+        if store.root() != target.project.root() || !store.matches_identity(catalog) {
+            return Err(Text::AssetChanged.plain().into());
+        }
+        if !self.can_start_asset_creation() {
+            return Err(Text::AssetOperationBusy.plain().into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn submit_manual_script_create(
+        &mut self,
+        catalog: AssetStateIdentity,
+        target: ManualScriptTarget,
+        name: String,
+    ) {
+        if let Err(error) = self.queue_manual_script_create(catalog, target, name) {
+            self.asset_import_error = Some(error);
+        }
+    }
+
+    fn queue_manual_script_create(
+        &mut self,
+        catalog: AssetStateIdentity,
+        target: ManualScriptTarget,
+        name: String,
+    ) -> Result<(), String> {
+        self.validate_manual_script_target(&catalog, &target)?;
+        let ManualScriptTarget {
+            project,
+            parent,
+            template,
+        } = target;
+        let worker = self.asset_watcher.as_ref().expect("validated worker");
+        #[cfg(target_os = "linux")]
+        let source = {
+            if !project.root().join("Assets").is_dir() {
+                return Err(Text::AssetProjectUnavailable.plain().into());
+            }
+            parent.join(script_filename(&name, template)?)
+        };
+        #[cfg(target_os = "linux")]
+        {
+            self.asset_import = Some(worker.file_action(
+                FileAction::CreateScript {
+                    parent,
+                    name,
+                    template,
+                },
+                catalog,
+            )?);
+        }
+        #[cfg(windows)]
+        let reply = {
+            let prepared = worker
+                .prepare_script_starter(
+                    self.assets.as_ref().expect("validated catalog"),
+                    parent,
+                    name,
+                    template,
+                )
+                .map_err(|(_, message)| message)?;
+            worker.create_script_starter(prepared)?
+        };
+        self.asset_import_error = None;
+        self.script_create = Some(PendingCreate {
+            caller: CreateCaller::Manual(project),
+            #[cfg(target_os = "linux")]
+            source,
+            #[cfg(target_os = "linux")]
+            template,
+            #[cfg(windows)]
+            reply,
+        });
+        Ok(())
+    }
+
     pub(in crate::scene_editor) fn dispatch_script_create(
         &mut self,
         token: &str,
@@ -68,8 +222,21 @@ impl ComponentWorkspace {
         args: &Value,
         lease: RequestLease,
     ) {
-        let (action, catalog, source, template) = match self.prepare_script_create(token, op, args)
-        {
+        let prepared = match self.prepare_script_create(token, op, args) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                lease.respond(self.ai_response(token, Err(error)));
+                return;
+            }
+        };
+        let worker = self.asset_watcher.as_ref().expect("checked in preparation");
+        #[cfg(windows)]
+        let prepared = match worker.prepare_script_starter(
+            self.assets.as_ref().expect("checked in preparation"),
+            prepared.folder,
+            prepared.name,
+            prepared.template,
+        ) {
             Ok(prepared) => prepared,
             Err(error) => {
                 lease.respond(self.ai_response(token, Err(error)));
@@ -80,20 +247,37 @@ impl ComponentWorkspace {
         let Ok(commit) = lease.try_commit() else {
             return;
         };
-        let queued = self
-            .asset_watcher
-            .as_ref()
-            .expect("checked in preparation")
-            .file_action(action, catalog);
+        #[cfg(target_os = "linux")]
+        let source = prepared.folder.join(&prepared.name);
+        #[cfg(target_os = "linux")]
+        let queued = worker.file_action(
+            FileAction::CreateScript {
+                parent: prepared.folder,
+                name: prepared.name,
+                template: prepared.template,
+            },
+            prepared.catalog,
+        );
+        #[cfg(windows)]
+        let queued = worker.create_script_starter(prepared);
         match queued {
             Ok(reply) => {
-                self.asset_import = Some(reply);
+                #[cfg(target_os = "linux")]
+                {
+                    self.asset_import = Some(reply);
+                }
                 self.asset_import_error = None;
-                self.ai_script_create = Some(PendingCreate {
-                    token: token.into(),
-                    commit,
+                self.script_create = Some(PendingCreate {
+                    caller: CreateCaller::Approved {
+                        token: token.into(),
+                        commit,
+                    },
+                    #[cfg(target_os = "linux")]
                     source,
-                    template,
+                    #[cfg(target_os = "linux")]
+                    template: prepared.template,
+                    #[cfg(windows)]
+                    reply,
                 });
             }
             Err(error) => {
@@ -107,15 +291,7 @@ impl ComponentWorkspace {
         token: &str,
         op: &str,
         args: &Value,
-    ) -> Result<
-        (
-            FileAction,
-            rot_assets::AssetStateIdentity,
-            PathBuf,
-            ScriptTemplate,
-        ),
-        CreateError,
-    > {
+    ) -> Result<PreparedCreate, CreateError> {
         use crate::scene_editor::asset_commands::decimal;
 
         if args["expected_session_token"].as_str() != Some(token) {
@@ -133,13 +309,13 @@ impl ComponentWorkspace {
                 crate::strings::Text::PrefabFinishStage.plain(),
             ));
         }
-        if self.asset_import.is_some()
+        let busy = self.asset_import.is_some()
             || self.ai_asset_write.is_some()
             || self.ai_visual_script_write.is_some()
-            || self.ai_script_create.is_some()
-            || self.terrain_reply.is_some()
-            || self.asset_publish_pending()
-        {
+            || self.asset_publish_pending();
+        #[cfg(target_os = "linux")]
+        let busy = busy || self.terrain_reply.is_some();
+        if busy {
             return Err(failure("asset_busy", "An asset operation is running."));
         }
         if self.ai_transition_pending() || self.authored_edit_pending() {
@@ -182,16 +358,13 @@ impl ComponentWorkspace {
                 ),
             ));
         }
-        Ok((
-            FileAction::CreateScript {
-                parent: folder,
-                name: leaf,
-                template,
-            },
-            store.state_identity(),
-            source,
+        Ok(PreparedCreate {
+            folder,
+            name: leaf,
             template,
-        ))
+            #[cfg(target_os = "linux")]
+            catalog: store.state_identity(),
+        })
     }
 
     /// Whether Assets lists the file, or the file or its sidecar is on disk.
@@ -209,6 +382,7 @@ impl ComponentWorkspace {
     /// Answer a waiting script creation once the worker has replied.
     /// True when the finished job was that request, so the Assets pane leaves
     /// its own selection alone.
+    #[cfg(target_os = "linux")]
     pub(super) fn finish_script_create(
         &mut self,
         ctx: &egui::Context,
@@ -216,15 +390,15 @@ impl ComponentWorkspace {
         created: Option<&(String, PathBuf)>,
     ) -> bool {
         let Some(PendingCreate {
-            token,
-            commit,
+            caller,
             source,
             template,
-        }) = self.ai_script_create.take()
+        }) = self.script_create.take()
         else {
             return false;
         };
         self.poll_assets(ctx);
+        let digest = source_digest(template.source());
         let confirmed = created.filter(|(id, path)| {
             errors.is_empty()
                 && *path == source
@@ -233,27 +407,35 @@ impl ComponentWorkspace {
                         info.kind == AssetKind::Script
                             && info.status == AssetStatus::Ready
                             && Path::new(&info.source) == source
+                            && info.hash.as_deref() == Some(digest.as_str())
                     })
                 })
         });
         let reply = match confirmed {
-            Some((id, path)) => Ok(json!({
-                "asset_id": id,
-                "source": path.to_string_lossy(),
-                "asset_revision": self
-                    .assets
-                    .as_ref()
-                    .map(|store| store.revision().to_string()),
-                "source_digest": source_digest(template.source()),
-            })),
-            None if self.created_source_present(&source) => Err(failure(
-                "create_unconfirmed",
-                format!(
-                    "{} may have been written, but Assets could not confirm it. \
+            Some((id, path)) => Ok(ConfirmedCreate {
+                id: id.clone(),
+                source: path.to_string_lossy().into_owned(),
+                asset_revision: self.assets.as_ref().expect("confirmed catalog").revision(),
+                digest,
+            }),
+            None if matches!(caller, CreateCaller::Approved { .. })
+                && self.created_source_present(&source) =>
+            {
+                Err(failure(
+                    "create_unconfirmed",
+                    format!(
+                        "{} may have been written, but Assets could not confirm it. \
                      Call asset_inspect before retrying; a retry with this name is refused.",
-                    source.display()
-                ),
-            )),
+                        source.display()
+                    ),
+                ))
+            }
+            None if matches!(caller, CreateCaller::Manual(_))
+                && errors.is_empty()
+                && created.is_some() =>
+            {
+                Err(failure("create_unconfirmed", CREATE_UNCONFIRMED))
+            }
             None => Err(failure(
                 "asset_error",
                 errors
@@ -262,12 +444,112 @@ impl ComponentWorkspace {
                     .unwrap_or_else(|| "The script was not created.".into()),
             )),
         };
-        commit.complete(self.ai_response(&token, reply));
+        self.complete_script_create(caller, reply);
         true
+    }
+
+    /// Report a failed manual publication to a caller that may be retiring
+    /// the workspace. The Assets Console keeps its own copy for ordinary UI.
+    pub(in crate::scene_editor) fn poll_script_create(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> Option<String> {
+        let manual = self.manual_script_create_publishing();
+        if self.script_create_publishing() {
+            #[cfg(target_os = "linux")]
+            self.asset_import_frame(ctx, true);
+            #[cfg(windows)]
+            self.poll_windows_script_create(ctx);
+        }
+        if manual && !self.script_create_publishing() {
+            return self.asset_import_error.clone();
+        }
+        None
+    }
+
+    #[cfg(windows)]
+    fn poll_windows_script_create(&mut self, ctx: &egui::Context) {
+        use std::sync::mpsc::TryRecvError;
+
+        let Some(pending) = self.script_create.take() else {
+            return;
+        };
+        let outcome = match pending.reply.try_recv() {
+            Ok(outcome) => outcome,
+            Err(TryRecvError::Empty) => {
+                self.script_create = Some(pending);
+                return;
+            }
+            Err(TryRecvError::Disconnected) => {
+                Err(failure("asset_error", "The asset worker stopped."))
+            }
+        };
+        let response = outcome.and_then(|created| {
+            self.poll_assets(ctx);
+            let current = self.assets.as_ref().filter(|store| {
+                store.revision() >= created.asset_revision
+                    && store.asset_info(&created.id).is_some_and(|info| {
+                        info.kind == AssetKind::Script
+                            && info.status == AssetStatus::Ready
+                            && info.source == created.source
+                            && info.hash.as_deref() == Some(created.digest.as_str())
+                    })
+            });
+            let Some(current) = current else {
+                return Err(failure("create_unconfirmed", CREATE_UNCONFIRMED));
+            };
+            Ok(ConfirmedCreate {
+                id: created.id,
+                source: created.source,
+                asset_revision: current.revision(),
+                digest: created.digest,
+            })
+        });
+        self.complete_script_create(pending.caller, response);
+    }
+
+    fn complete_script_create(
+        &mut self,
+        caller: CreateCaller,
+        outcome: Result<ConfirmedCreate, CreateError>,
+    ) {
+        match caller {
+            CreateCaller::Manual(project) => {
+                self.asset_import_error = outcome
+                    .map_err(|(_, message)| message)
+                    .and_then(|created| {
+                        project.verify()?;
+                        if !self.asset_browser.reveal(&created.id) {
+                            return Err(Text::AssetChanged.plain().into());
+                        }
+                        self.show_pane(super::Pane::Assets, false);
+                        Ok(())
+                    })
+                    .err();
+                if self.asset_import_error.is_some() {
+                    self.stop_close_on_creation_failure();
+                }
+            }
+            CreateCaller::Approved { token, commit } => {
+                let reply = outcome.map(|created| {
+                    json!({
+                        "asset_id": created.id,
+                        "source": created.source,
+                        "asset_revision": created.asset_revision.to_string(),
+                        "source_digest": created.digest,
+                    })
+                });
+                commit.complete(self.ai_response(&token, reply));
+            }
+        }
     }
 }
 
 #[cfg(test)]
+#[path = "component_script_create/manual_tests.rs"]
+mod manual_tests;
+
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use rot_scene::{
@@ -383,6 +665,52 @@ mod tests {
             editor.asset_browser.selected = Some(id.to_owned());
         }
         assert_eq!(fs::read(path).unwrap(), saved_scene);
+    }
+
+    #[test]
+    fn admitted_lua_starter_drains_while_the_editor_is_closing() {
+        use crate::scene_editor::{Host, SceneEditor};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("closing")).unwrap())
+            .unwrap()
+            .save_new(&path)
+            .unwrap();
+        let mut host = Host {
+            editor: SceneEditor::with_component_for_test(
+                path.clone(),
+                ComponentSession::open(&path).unwrap(),
+            ),
+            input: Default::default(),
+            bridge: None,
+        };
+        let editor = host.editor.component.as_mut().unwrap();
+        let ctx = egui::Context::default();
+        let deadline = limit();
+        while editor.assets_loading() {
+            assert!(Instant::now() < deadline, "assets did not load");
+            editor.poll_assets(&ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut args = guards(editor, "CloseStarter");
+        args["template"] = json!("plain");
+        let (lease, mut response, _authority) =
+            crate::bridge::owned_test_lease_from_app(limit(), Some("claude-code"));
+        editor.dispatch_script_create("test-token", "lua_script_create", &args, lease);
+        assert!(editor.asset_publish_pending());
+        host.editor.component_recovery_close = Some(host.editor.recovery.retire());
+        let deadline = limit();
+        while !host.editor.close_ready_to_exit {
+            host.logic_tick(&ctx);
+            assert!(
+                Instant::now() < deadline,
+                "the closing editor did not drain creation"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let result = response().unwrap();
+        assert_eq!(result["result"]["source"], "Assets/CloseStarter.lua");
     }
 
     #[test]

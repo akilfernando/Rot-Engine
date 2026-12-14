@@ -185,10 +185,11 @@ impl Host {
                         egui::ScrollArea::vertical()
                             .id_salt("connection_settings")
                             .show(ui, |ui| {
-                                #[cfg(target_os = "linux")]
+                                #[cfg(any(target_os = "linux", windows))]
                                 if let Some(component) = &mut self.editor.component {
                                     component.show_script_review_entry(ui);
                                     component.show_build_review_entry(ui);
+                                    component.show_play_check_refresh_request(ui);
                                     if component.show_scene_request(ui) {
                                         state.open = false;
                                         ctx.request_repaint();
@@ -226,7 +227,7 @@ impl Host {
                 ctx.memory_mut(|memory| memory.request_focus(return_focus));
             }
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(component) = &mut self.editor.component {
             component.show_script_review(&ctx);
         }
@@ -641,7 +642,7 @@ mod tests {
                     dock_width = ui.available_width();
                     let editor = &mut host.editor;
                     let component = editor.component.as_mut().unwrap();
-                    component.show(ui, &editor.ai_status);
+                    component.show(ui, &editor.ai_status, false);
                     if std::mem::take(&mut component.request_connection) {
                         editor.ai_connection_requested = true;
                     }

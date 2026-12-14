@@ -1,9 +1,9 @@
 # Performance learning and improvement
 
-> **2026-12-04.** Current budgets and the latest measurement of each are rows in
-> [budgets.csv](budgets.csv); the rules are in the
-> [parity plan](PARITY-PLAN.md#5-performance-budgets). How memory is measured is
-> [below](#memory-figures). The rest of this page is history from the prototype.
+> For the targets see [budgets.csv](budgets.csv) and the
+> [parity plan](PARITY-PLAN.md#5-performance-budgets). The latest memory
+> measurements are [below](#memory-figures). The remaining sections
+> describe the prototype.
 
 ## Memory figures
 
@@ -13,14 +13,13 @@ alongside (decided 2026-12-03). Reproduce with
 `cargo build --release --locked -p rot-editor -p rot-player --features rot-editor/inspection`.
 The script's docstring has the full definition.
 
-- **Units.** MiB (2^20 bytes). The budgets say MB; 300 MB is 286.1 MiB and
-  150 MB is 143.1 MiB. Every exceedance marked `over` or `mixed` in budgets.csv holds under either
-  reading, and every figure not marked is under both.
-- **Scope.** The editor or game process and its descendants (none were seen).
+- **Units.** MiB (2^20 bytes). The budgets use decimal MB. That makes
+  300 MB equal to 286.1 MiB and 150 MB equal to 143.1 MiB.
+- **Scope.** The editor or game process and its descendants.
   The compositor, gamescope and the harness are excluded.
 - **Peak RSS.** The kernel high-water mark `VmHWM`, read at the end of the
   trial, or the highest whole-tree `VmRSS` sampled every 0.1 s if that is
-  larger (they differed by at most 0.3 MiB). **PSS** is `Pss` from
+  larger. **PSS** is `Pss` from
   `smaps_rollup` at the end of the trial; it shifts with whatever else maps
   the same libraries, so its range is wider.
 - **Trial.** Launch, wait for the hub's New Project… or the Basic 3D Cube
@@ -32,10 +31,42 @@ The script's docstring has the full definition.
   reuses one primed profile and shader cache. Cold and warm trials
   alternate. Content: the Basic 3D and Empty New Project templates, built
   with `rot-editor --build`.
-- **Machine.** 2026-12-03, `1547e40c` sources, release build with the
+- **Original baseline.** 2026-12-03, `1547e40c` sources, release build with the
   editor's inspection feature; i9-13900H, 31.0 GiB, RTX 4060 Laptop GPU
   with NVIDIA 620.73.04, kernel 7.3.6, gamescope 3.17.0. Other agents were
   compiling; no timing is reported.
+
+### Startup allocations on 2026-12-13
+
+Five trials per state with inspection enabled on the same i9-13900H and
+RTX 4060 laptop. We built the release binaries in one checkout, first at
+`5d108e54`, then at `4731846b`. Entries are medians in MiB. Parentheses
+give the range. Pairs show cold / warm.
+
+| Process | Earlier peak RSS | Cold peak RSS | Warm peak RSS | PSS after settling |
+| --- | ---: | ---: | ---: | ---: |
+| Hub | 307.0 / 260.9 | 196.4 (194.9–196.9) | 150.3 (150.0–150.5) | 175.6 / 129.6 |
+| Basic 3D editor | 324.9 / 282.7 | 217.5 (217.2–218.3) | 174.6 (174.0–174.7) | 192.5 / 149.6 |
+| Empty game | 165.6 / 127.7 | 165.5 (164.9–166.3) | 128.1 (128.0–128.2) | 109.8 / 89.3 |
+| Basic 3D game | 320.9 / 274.5 | 208.7 (207.7–209.1) | 162.5 (162.3–162.8) | 140.2 / 111.5 |
+
+A second check used the Ubuntu 24.04 binaries without inspection on
+this laptop. The ten-second wait started when the window appeared.
+Across five cold / warm pairs the hub went from 305.4 / 259.0
+to 193.1 / 146.5 MiB. Basic 3D went from 328.1 / 285.1 to 216.3 / 173.4
+MiB. Measurements include child processes. Four of the ten new Basic 3D
+runs saw one. The inspection runs saw none.
+
+The default Vulkan setup now starts with 16 MiB blocks and can grow to
+256 MiB. At 8 MiB the median GPU time for 50,000 mixed objects went from
+1.038 to 1.074 ms. At 16 MiB it returned to 1.038 ms. Across four paired
+runs per version the median frame time through GPU completion went from
+9.178 to 9.185 ms. Use `rot-render --benchmark --scene PATH --frames 240`
+at 1080p with 4× MSAA. These offscreen timings exclude the editor UI.
+
+Both editor cases fit 300 MB. The empty game still exceeds 150 MB cold.
+It already skips the 3D renderer. Driver and shader setup contribute to
+the cold peak. Keep validation enabled when testing alternatives.
 
 
 Updated2026-11-05. The user explicitly wants ongoing learning from established engines, documented findings and willingness to redesign early foundations. Competitive performance is an objective, not an established result.

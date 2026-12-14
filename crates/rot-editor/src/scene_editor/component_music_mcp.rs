@@ -624,7 +624,7 @@ impl ComponentWorkspace {
                 crate::strings::Text::PrefabFinishStage.plain(),
             ));
         }
-        if self.ai_transition_pending() || self.authored_edit_pending() {
+        if self.remote_publication_blocked() || self.authored_edit_pending() {
             return Err(failure(
                 "drafts_pending",
                 "Finish the pending editor change first.",
@@ -650,6 +650,11 @@ impl ComponentWorkspace {
                     Some(failure(
                         "stale_session",
                         "The open document changed during music preparation.",
+                    ))
+                } else if !pending.writing && self.waiting_to_close() {
+                    Some(failure(
+                        "drafts_pending",
+                        "Finish the pending editor change first.",
                     ))
                 } else if pending.writing {
                     if paused {
@@ -933,6 +938,37 @@ mod tests {
             rerender["result"]["output_digest"]
         );
         assert_eq!(receipt["result"]["output"]["current"], true);
+    }
+
+    #[test]
+    fn music_mcp_does_not_publish_a_prepared_score_before_close_input_paints() {
+        let (project, mut editor) = workspace();
+        let ctx = egui::Context::default();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let (lease, mut reply, _authority) = crate::bridge::owned_test_lease(deadline);
+        editor.dispatch_music_request(
+            &ctx,
+            "pinned",
+            CREATE,
+            &json!({
+                "expected_session_token":"pinned",
+                "expected_revision":editor.session.revision().to_string(),
+                "score_id":"Pending"
+            }),
+            lease,
+        );
+        let ready = &mut editor.ai_music.as_mut().unwrap().ready;
+        ready.recv_timeout(Duration::from_secs(5)).unwrap();
+        let (send, replay) = std::sync::mpsc::sync_channel(1);
+        send.send(()).unwrap();
+        *ready = replay;
+
+        assert!(editor.queue_native_close());
+        editor.defer_native_close_for_input();
+        editor.poll_music_request(&ctx, false);
+        assert_eq!(reply().unwrap()["error"]["code"], "drafts_pending");
+        assert!(editor.ai_music.is_none());
+        assert!(!project.path().join("Music/Pending.rotsong").exists());
     }
 
     #[test]

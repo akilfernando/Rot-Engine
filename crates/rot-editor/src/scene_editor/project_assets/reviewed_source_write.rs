@@ -1,10 +1,11 @@
 //! Publish an explicitly approved script replacement through the project asset worker.
 
-use super::{open_source_folder, read_source_input, same_source_input};
-use rot_assets::visual_script::{source_digest, EXTENSION as VISUAL_SCRIPT_EXTENSION};
-use rot_assets::{
-    AssetError, AssetStateIdentity, AssetStore, MAX_LUA_SOURCE_BYTES, MAX_PROJECT_SIDECAR_BYTES,
+use super::{
+    open_source_folder, read_source_input, same_source_input, ReviewedScriptKind,
+    ReviewedScriptWrite,
 };
+use rot_assets::visual_script::{source_digest, EXTENSION as VISUAL_SCRIPT_EXTENSION};
+use rot_assets::{AssetError, AssetStore, MAX_LUA_SOURCE_BYTES, MAX_PROJECT_SIDECAR_BYTES};
 use rustix::fs as at;
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -14,32 +15,7 @@ use std::path::Path;
 
 const CATALOG_CHANGED: &str = "asset catalog changed on disk; reopen before retrying";
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(in crate::scene_editor) enum ReviewedScriptKind {
-    Lua,
-    VisualScript,
-}
-
-impl ReviewedScriptKind {
-    pub(in crate::scene_editor) fn kind_name(self) -> &'static str {
-        match self {
-            Self::Lua => "Lua",
-            Self::VisualScript => "Visual Script",
-        }
-    }
-}
-
-pub(in crate::scene_editor) struct ReviewedScriptWrite {
-    pub(in crate::scene_editor) kind: ReviewedScriptKind,
-    pub(in crate::scene_editor) id: String,
-    pub(in crate::scene_editor) source: String,
-    pub(in crate::scene_editor) expected_digest: String,
-    pub(in crate::scene_editor) text: String,
-    pub(in crate::scene_editor) catalog: AssetStateIdentity,
-}
-
 type SourceError = (String, String);
-pub(in crate::scene_editor) type ReviewedScriptWriteResult = Result<(u64, String), SourceError>;
 
 fn failure(code: &str, message: impl ToString) -> SourceError {
     (code.to_owned(), message.to_string())
@@ -198,30 +174,12 @@ pub(super) fn publish(
         })
 }
 
-pub(super) fn confirm(
-    store: &AssetStore,
-    job: &ReviewedScriptWrite,
-    digest: String,
-) -> ReviewedScriptWriteResult {
-    if store.ready_script(&job.id).is_some_and(|(info, _)| {
-        info.source == job.source && info.hash.as_deref() == Some(digest.as_str())
-    }) {
-        Ok((store.revision(), digest))
-    } else {
-        Err(failure(
-            "source_import_failed",
-            format!(
-                "The {} file was replaced. Assets could not confirm the import. Check the file and its import status.",
-                job.kind.kind_name()
-            ),
-        ))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene_editor::project_assets::{ProjectAssets, VISUAL_SCRIPT_TEMPLATE};
+    use crate::scene_editor::project_assets::{
+        confirm_reviewed_source, ProjectAssets, VISUAL_SCRIPT_TEMPLATE,
+    };
     use std::cell::Cell;
     use std::collections::BTreeSet;
     use std::fs;
@@ -309,7 +267,7 @@ mod tests {
         );
         assert_eq!(fs::read_to_string(&source).unwrap(), ORIGINAL);
         assert_eq!(
-            confirm(&original, &job, source_digest(REVIEWED))
+            confirm_reviewed_source(&original, &job, source_digest(REVIEWED))
                 .unwrap_err()
                 .0,
             "source_import_failed"

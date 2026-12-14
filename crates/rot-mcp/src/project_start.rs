@@ -17,12 +17,16 @@ pub(super) fn valid(arguments: &Value) -> bool {
         && matches!(arguments["action"].as_str(), Some("open" | "status"))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod native {
     use super::*;
     use crate::{discovered, domain_error, read_frame, strict_json};
+    #[cfg(target_os = "linux")]
     use rot_support::{discovery, project_hub};
-    use std::io::{BufRead, BufReader, Write};
+    #[cfg(target_os = "linux")]
+    use std::io::Write;
+    use std::io::{BufRead, BufReader};
+    #[cfg(target_os = "linux")]
     use std::os::unix::net::UnixStream;
     use std::path::{Path, PathBuf};
     use std::process::Stdio;
@@ -171,12 +175,16 @@ mod native {
                     "The installed Rot Engine editor was not found next to rot-mcp.",
                 )
             })?;
-            Self::open_route(
+            #[cfg(target_os = "linux")]
+            return Self::open_route(
                 project_hub::connect(&discovery::directory(), &editor),
                 || Self::start_editor(editor),
-            )
+            );
+            #[cfg(windows)]
+            Self::start_editor(editor)
         }
 
+        #[cfg(target_os = "linux")]
         fn open_route(
             hub: Option<(u32, UnixStream)>,
             launch: impl FnOnce() -> Result<Self, Value>,
@@ -264,6 +272,7 @@ mod native {
     mod tests {
         use super::*;
 
+        #[cfg(target_os = "linux")]
         #[test]
         fn reuse_delivers_one_preface_and_uses_the_connected_pid_in_the_receipt() {
             use std::io::Read;
@@ -297,6 +306,7 @@ mod native {
             assert_eq!(result["result"]["scene"], "/selected/scene.json");
         }
 
+        #[cfg(target_os = "linux")]
         #[test]
         fn lost_hub_receipt_stays_with_the_request_and_never_launches() {
             use std::io::Read;
@@ -345,6 +355,9 @@ mod native {
             state.accept(State::Created(PathBuf::from("/unrelated/scene.json")));
             assert_eq!(state.result(144)["result"]["scene"], "/selected/scene.json");
             assert_eq!(state.result(144)["result"]["editor_id"], "144");
+            let scene = std::env::temp_dir().join("selected").join("scene.json");
+            let receipt = serde_json::to_vec(&json!({"state":"created","scene":scene})).unwrap();
+            assert_eq!(event(&receipt), Some(State::Created(scene)));
             assert!(event(br#"{"state":"created","scene":"relative/scene.json"}"#).is_none());
             assert!(event(
                 br#"{"state":"cancelled","state":"created","scene":"/unrelated/scene.json"}"#
@@ -468,5 +481,5 @@ mod native {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub(super) use native::ProjectStart;

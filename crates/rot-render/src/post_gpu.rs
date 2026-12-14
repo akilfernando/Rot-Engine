@@ -1590,6 +1590,74 @@ mod tests {
             "max stops clamps the adaptation: clamped={clamped} doubled={doubled} grey={grey}"
         );
 
+        // Match the meter's grid so every tap lands on a texel. The four
+        // quadrants have a geometric mean of 0.18 before the scene-wide shift.
+        let mixed_render = |resources: &mut egui_wgpu::CallbackResources, post, shift: f32| {
+            let quadrants = [
+                (-0.5, 0.5, -2.0),
+                (0.5, 0.5, -1.0),
+                (-0.5, -0.5, 1.0),
+                (0.5, -0.5, 2.0),
+            ];
+            let instances = quadrants
+                .into_iter()
+                .map(|(x, y, stops)| {
+                    let emission = 0.18 * f32::exp2(stops + shift);
+                    make_instance(
+                        Mat4::from_translation(Vec3::new(x, y, -10.0)),
+                        [0.0; 4],
+                        [emission, emission, emission, 0.0],
+                    )
+                })
+                .collect();
+            render_sized(
+                resources,
+                [64, 64],
+                [0.0; 3],
+                lens_view,
+                Mat4::orthographic_rh(-1.0, 1.0, -1.0, 1.0, 0.1, 20.0),
+                Vec3::ZERO,
+                Some(post),
+                vec![opaque_group(instances)],
+            )
+        };
+        let quadrant_pixels = |img: &[u8]| {
+            [(16, 16), (48, 16), (16, 48), (48, 48)].map(|(x, y)| i32::from(img[(y * 64 + x) * 4]))
+        };
+        let reference = quadrant_pixels(&mixed_render(
+            &mut resources,
+            PostProcess {
+                anti_aliasing: AntiAliasing::Off,
+                ..Default::default()
+            },
+            0.0,
+        ));
+        assert!(
+            reference.windows(2).all(|pair| pair[0] < pair[1]),
+            "the four reference plates must have distinct increasing values: {reference:?}"
+        );
+        set_step(&mut resources, 0.25);
+        // A 14-stop change makes even one stale lane visible. The fixed
+        // quarter-second step allows adaptation to finish in each frame.
+        for shift in [-7.0, 7.0, -7.0, 7.0] {
+            let pixels = quadrant_pixels(&mixed_render(
+                &mut resources,
+                PostProcess {
+                    anti_aliasing: AntiAliasing::Off,
+                    ..exposure(-8.0, 8.0, 64.0)
+                },
+                shift,
+            ));
+            assert!(
+                pixels
+                    .into_iter()
+                    .zip(reference)
+                    .all(|(pixel, expected)| (pixel - expected).abs() <= 1),
+                "mixed exposure at {shift:+} stops: expected {reference:?}, got {pixels:?}"
+            );
+        }
+        eprintln!("GPU probe: auto exposure matched quadrants {reference:?} across four frames");
+
         // --- E. 1280x720 60-frame timing pass with Cinematic (SSAO + Bloom + ACES + MSAA4x) ---
         let cine = PostProcess::cinematic();
         let size_720 = [1280_u32, 720_u32];

@@ -14,6 +14,15 @@ impl Host {
             self.stop_panel_turn();
             return;
         }
+        #[cfg(windows)]
+        if component.agent_panel.awaiting_asset_admission() {
+            let allowed = component.agent_panel.attached_asset().is_some_and(|asset| {
+                component
+                    .agent_attachment_reference(&asset.key)
+                    .is_some_and(|current| asset.matches(current))
+            });
+            component.agent_panel.admit_asset(allowed);
+        }
         if let Some((finished, completed)) = component.agent_panel.poll() {
             if !completed {
                 component.clear_handoff(Some(&finished));
@@ -28,6 +37,7 @@ impl Host {
             return;
         };
         match request {
+            #[cfg(any(target_os = "linux", windows))]
             Some(Request::Conversation(action)) if component.agent_panel_visible() => {
                 component.manage_saved_conversation(action);
             }
@@ -107,14 +117,22 @@ impl Host {
         if component.agent_panel.attached_asset_key() != asset.map(|asset| &asset.key)
             || asset.is_some_and(|asset| {
                 component
-                    .agent_asset_reference(&asset.key.id, asset.key.category)
+                    .agent_attachment_reference(&asset.key)
                     .is_none_or(|current| !asset.matches(current))
             })
         {
             return Err(Text::AgentAssetChanged.plain().into());
         }
+        #[cfg(windows)]
+        let source_verification = asset
+            .map(|asset| {
+                component
+                    .prepare_agent_asset_source(asset)
+                    .ok_or_else(|| Text::AgentAssetChanged.plain().to_owned())
+            })
+            .transpose()?;
         if component.agent_panel.attached_script_fault() != fault
-            || fault.is_some_and(|fault| !component.agent_script_fault_current(fault))
+            || fault.is_some_and(|fault| !component.verify_agent_script_fault(fault))
         {
             return Err(Text::AgentFaultChanged.plain().into());
         }
@@ -125,10 +143,19 @@ impl Host {
             .to_path_buf();
         let mcp = std::env::current_exe()
             .ok()
-            .map(|editor| editor.with_file_name("rot-mcp"))
+            .map(|editor| editor.with_file_name(format!("rot-mcp{}", std::env::consts::EXE_SUFFIX)))
             .filter(|adapter| adapter.is_file())
             .or_else(|| crate::scene_editor::agent_panel::find_executable("rot-mcp"))
             .ok_or_else(|| "Install the Rot MCP adapter with the editor.".to_owned())?;
+        // Keep provider project configuration and instructions out of the turn.
+        #[cfg(target_os = "linux")]
+        let cwd = PathBuf::from("/");
+        #[cfg(windows)]
+        let cwd = windows_provider_directory(
+            component.ai_document().0,
+            std::iter::once(std::env::temp_dir())
+                .chain(rot_support::platform::dirs::state_dir_raw()),
+        )?;
         let nonce = crate::connection::unpredictable().map_err(|error| error.to_string())?;
         let token = crate::connection::unpredictable().map_err(|error| error.to_string())?;
         let provider_id = match provider {
@@ -159,13 +186,14 @@ impl Host {
             model,
             executable,
             mcp,
-            // Keep provider project configuration and instructions out of the turn.
-            cwd: PathBuf::from("/"),
+            cwd,
             locator: bridge.locator_path(),
             binding,
             app: app.clone(),
             token,
             prompt,
+            #[cfg(windows)]
+            source_verification,
         };
         let component = self.editor.component.as_mut().unwrap();
         if let Err(error) = component.agent_panel.start(config, ctx.clone()) {
@@ -191,6 +219,7 @@ impl Host {
         if let Some(component) = &mut self.editor.component {
             component.clear_script_review_from_app(&app);
             component.clear_build_request(Some(&app));
+            component.clear_play_check_refresh_request(Some(&app));
             component.clear_scene_requests(Some(&app));
             component.clear_handoff(Some(&app));
             if component.agent_panel.active_app() == Some(app.as_str()) {
@@ -200,7 +229,50 @@ impl Host {
     }
 }
 
-#[cfg(test)]
+#[cfg(windows)]
+fn windows_provider_directory(
+    scene: &std::path::Path,
+    roots: impl IntoIterator<Item = PathBuf>,
+) -> Result<tempfile::TempDir, String> {
+    let error = "Rot could not prepare a private working folder for the Agent.";
+    let project = component_workspace::project_directory(scene)
+        .canonicalize()
+        .map_err(|_| error)?;
+    for root in roots {
+        let Ok(root) = root.canonicalize() else {
+            continue;
+        };
+        if root.starts_with(&project) {
+            continue;
+        }
+        if let Ok(directory) = tempfile::Builder::new()
+            .prefix("rot-agent-")
+            .tempdir_in(root)
+        {
+            return Ok(directory);
+        }
+    }
+    Err(error.into())
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn windows_provider_directory_skips_roots_inside_the_project() {
+    let project = tempfile::tempdir().unwrap();
+    let inside = project.path().join("temp");
+    std::fs::create_dir(&inside).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let scene = project.path().join("counter.scene.json");
+    assert!(windows_provider_directory(&scene, [inside.clone()]).is_err());
+    let cwd =
+        windows_provider_directory(&scene, [inside.clone(), outside.path().to_owned()]).unwrap();
+    assert!(cwd
+        .path()
+        .starts_with(outside.path().canonicalize().unwrap()));
+    assert_eq!(std::fs::read_dir(inside).unwrap().count(), 0);
+}
+
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use crate::scene_editor::agent_panel::{
@@ -219,8 +291,9 @@ mod tests {
         let (path, scene, _) = component.ai_document();
         let root = path.parent().unwrap();
         let source = "Assets/Walk.lua";
+        let source_path = root.join(source);
         std::fs::create_dir_all(root.join("Assets")).unwrap();
-        std::fs::write(root.join(source), "return {}\n").unwrap();
+        std::fs::write(&source_path, "return {}\n").unwrap();
         let mut store = AssetStore::open(root).unwrap();
         store.import("walk", source).unwrap();
         let fault = ScriptFault {
@@ -250,6 +323,15 @@ mod tests {
             send(&mut host, Some(&fault)),
             Err("Install Codex and sign in first.".into())
         );
+
+        std::fs::write(&source_path, "return { changed = true }\n").unwrap();
+        let component = host.editor.component.as_ref().unwrap();
+        assert!(component.agent_script_fault_current(&fault));
+        assert_eq!(
+            send(&mut host, Some(&fault)),
+            Err(Text::AgentFaultChanged.plain().into())
+        );
+        std::fs::write(&source_path, "return {}\n").unwrap();
 
         let component = host.editor.component.as_mut().unwrap();
         component.document_epoch += 1;
@@ -372,10 +454,12 @@ mod tests {
         );
 
         let component = host.editor.component.as_mut().unwrap();
-        assert!(component.agent_panel.attach_asset(AssetAttachmentKey {
-            id: id.into(),
-            category: AssetAttachmentCategory::Imported,
-        }));
+        assert!(component
+            .agent_panel
+            .attach_asset(AssetAttachmentKey::asset(
+                id.into(),
+                AssetAttachmentCategory::Imported,
+            )));
         let changed = || Err(Text::AgentAssetChanged.plain().into());
         assert_eq!(send(&mut host), changed());
 

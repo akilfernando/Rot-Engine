@@ -2,12 +2,17 @@
 use super::{egui, OpenedScene, ProjectForm, ProjectPicker, Workspace};
 use std::{io::Write, path::PathBuf};
 
+#[cfg(windows)]
+use super::request_lock::Claim as RequestLock;
+#[cfg(target_os = "linux")]
+use rustix::fd::OwnedFd as RequestLock;
+
 pub(super) struct NewProjectRequest {
     // Only this form can produce a creation event for the request.
     form: Option<ProjectForm>,
     output: Box<dyn Write>,
-    #[cfg(target_os = "linux")]
-    lock: Option<rustix::fd::OwnedFd>,
+    #[cfg(any(target_os = "linux", windows))]
+    lock: Option<RequestLock>,
 }
 
 #[derive(serde::Serialize)]
@@ -19,9 +24,9 @@ pub(super) enum Event {
     },
     Cancelled,
     ConnectionsDisabled,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     Busy,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     LockFailed,
     Unconfirmed,
 }
@@ -46,9 +51,9 @@ impl ProjectPicker {
             return Some(Self::default());
         }
         let output = Box::new(std::io::stdout());
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let request = NewProjectRequest::claim(output)?;
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let request = NewProjectRequest { form: None, output };
         Some(Self {
             request: Some(request),
@@ -157,22 +162,33 @@ impl ProjectPicker {
         if let Some(NewProjectRequest {
             form,
             mut output,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             lock,
         }) = self.request.take()
         {
             drop(form);
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             drop(lock);
             event.report(&mut output);
         }
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 impl NewProjectRequest {
-    fn claim(mut output: Box<dyn Write>) -> Option<Self> {
-        let lock = match super::request_lock::acquire(&rot_support::discovery::directory()) {
+    fn claim(output: Box<dyn Write>) -> Option<Self> {
+        #[cfg(target_os = "linux")]
+        let lock = super::request_lock::acquire(&rot_support::discovery::directory());
+        #[cfg(windows)]
+        let lock = super::request_lock::acquire();
+        Self::with_claim(output, lock)
+    }
+
+    fn with_claim(
+        mut output: Box<dyn Write>,
+        lock: std::io::Result<Option<RequestLock>>,
+    ) -> Option<Self> {
+        let lock = match lock {
             Ok(Some(lock)) => lock,
             Ok(None) => {
                 Event::Busy.report(&mut output);
@@ -206,7 +222,7 @@ mod tests {
                 request: Some(NewProjectRequest {
                     form: None,
                     output: Box::new(self.clone()),
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     lock: None,
                 }),
                 ..ProjectPicker::default()
@@ -350,9 +366,9 @@ mod tests {
         assert!(picker.request.is_none());
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
-    fn disabling_ai_while_the_form_is_open_prevents_creation() {
+    fn request_disabling_ai_while_the_form_is_open_prevents_creation() {
         use serde_json::json;
         let ctx = egui::Context::default();
         let temp = tempfile::tempdir().unwrap();
@@ -384,14 +400,25 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn request_lock_failure_reports_only_its_state() {
+        let reports = Reports::default();
+        let failure = Err(std::io::Error::other("invalid discovery directory"));
+        assert!(NewProjectRequest::with_claim(Box::new(reports.clone()), failure).is_none());
+        assert_eq!(
+            reports.observed(),
+            [serde_json::json!({"state":"lock_failed"})]
+        );
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn request_claim_survives_waits_and_releases_before_its_terminal_event() {
-        use super::super::request_lock::acquire;
         use std::io;
 
         struct ClosedAdapter {
-            directory: PathBuf,
+            acquire: Box<dyn Fn() -> io::Result<Option<RequestLock>>>,
             events: Rc<RefCell<Vec<(String, bool)>>>,
         }
 
@@ -399,7 +426,7 @@ mod tests {
             fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
                 let event: serde_json::Value = serde_json::from_slice(bytes).unwrap();
                 let state = event["state"].as_str().unwrap().to_owned();
-                let held = acquire(&self.directory).unwrap().is_none();
+                let held = (self.acquire)().unwrap().is_none();
                 self.events.borrow_mut().push((state, held));
                 Err(io::Error::from(io::ErrorKind::BrokenPipe))
             }
@@ -413,25 +440,50 @@ mod tests {
         crate::editor_theme::configure(&ctx);
         let mut workspace = Workspace::detached();
         workspace.first_launch = true;
+        #[cfg(target_os = "linux")]
         let parent = tempfile::tempdir().unwrap();
-        let directory = parent.path().join("rot");
+        #[cfg(target_os = "linux")]
+        let acquire = {
+            let directory = parent.path().join("rot");
+            move || super::super::request_lock::acquire(&directory)
+        };
+        #[cfg(windows)]
+        let directory = tempfile::Builder::new()
+            .prefix("rot-request-lock-test-")
+            .tempdir_in(std::env::var_os("LOCALAPPDATA").unwrap())
+            .unwrap();
+        #[cfg(windows)]
+        let acquire = {
+            let name = directory
+                .path()
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_owned();
+            std::fs::remove_dir(directory.path()).unwrap();
+            move || super::super::request_lock::acquire_in(&name)
+        };
         let events = Rc::new(RefCell::new(Vec::new()));
-        let mut picker = ProjectPicker {
-            request: Some(NewProjectRequest {
-                form: None,
-                output: Box::new(ClosedAdapter {
-                    directory: directory.clone(),
-                    events: events.clone(),
-                }),
-                lock: acquire(&directory).unwrap(),
+        let request = NewProjectRequest::with_claim(
+            Box::new(ClosedAdapter {
+                acquire: Box::new(acquire.clone()),
+                events: events.clone(),
             }),
+            acquire(),
+        );
+        assert!(request.is_some());
+        let mut picker = ProjectPicker {
+            request,
             ..ProjectPicker::default()
         };
         let _ = frame(&ctx, &mut picker, &workspace, false, None);
         workspace.prefs.style = Some(crate::editor_theme::Style::Rot);
         let _ = frame(&ctx, &mut picker, &workspace, true, None);
         assert!(events.borrow().is_empty());
-        assert!(acquire(&directory).unwrap().is_none());
+        let contender = Reports::default();
+        assert!(NewProjectRequest::with_claim(Box::new(contender.clone()), acquire()).is_none());
+        assert_eq!(contender.observed(), [serde_json::json!({"state":"busy"})]);
 
         let _ = frame(&ctx, &mut picker, &workspace, false, None);
         assert!(picker.request.is_some());
@@ -450,7 +502,7 @@ mod tests {
                 ("cancelled".to_owned(), false)
             ]
         );
-        assert!(acquire(&directory).unwrap().is_some());
+        assert!(acquire().unwrap().is_some());
     }
 
     #[test]

@@ -49,6 +49,7 @@ pub use glb::{
     ModelMaterial, ModelNode, ModelOrthographicCamera, ModelPerspectiveCamera, ModelSkin,
     MAX_CLIP_BYTES, MAX_GLB_SOURCE_BYTES, MAX_MODEL_CLIPS,
 };
+pub use glb_catalog::{model_resource_paths, self_contained_model_hash};
 pub use glb_lod::{validate_lods, LodRatio, DEFAULT_LOD_RATIOS, MAX_MODEL_LODS};
 pub use probe_panorama::ProbePanoramaSource;
 #[doc(hidden)]
@@ -65,14 +66,16 @@ pub use mutations::{
     PreparedAsset,
 };
 pub use project_files::{
-    publish_project_animation_clip, publish_project_timeline_file, AnimationClipFile, TimelineFile,
-    ANIMATION_CLIP_EXTENSION, MAX_ANIMATION_CLIP_BYTES, MAX_TIMELINE_FILE_BYTES,
-    TIMELINE_FILE_EXTENSION,
+    project_move_recovery_name, publish_project_material, publish_project_prefab,
+    verify_project_material, verify_project_material_sidecar, verify_project_prefab,
+    verify_project_prefab_read_only, verify_project_prefab_sidecar, watched_project_source,
+    MaterialFile, PrefabFile, ProjectFileIssue, MATERIAL_EXTENSION, MAX_PROJECT_SIDECAR_BYTES,
 };
 pub use project_files::{
-    publish_project_material, publish_project_prefab, verify_project_material,
-    verify_project_prefab, verify_project_prefab_read_only, watched_project_source, MaterialFile,
-    PrefabFile, ProjectFileIssue, MATERIAL_EXTENSION, MAX_PROJECT_SIDECAR_BYTES,
+    publish_project_animation_clip, publish_project_timeline_file,
+    verify_project_animation_clip_sidecar, AnimationClipFile, TimelineFile,
+    ANIMATION_CLIP_EXTENSION, MAX_ANIMATION_CLIP_BYTES, MAX_TIMELINE_FILE_BYTES,
+    TIMELINE_FILE_EXTENSION,
 };
 pub use terrain::{
     publish_project_terrain, read_project_terrain, Terrain, TerrainBrush, TerrainBrushMode,
@@ -409,6 +412,11 @@ pub struct AssetInfo {
     pub diagnostic: Option<String>,
 }
 impl AssetInfo {
+    /// Maximum source bytes allowed for this import's format.
+    pub fn source_byte_limit(&self) -> usize {
+        self.kind.source_limit(&self.source)
+    }
+
     pub fn sound_settings(&self) -> SoundImportSettings {
         SoundImportSettings {
             load_type: self.sound_load_type,
@@ -769,10 +777,16 @@ impl ExportPayload {
     }
 
     pub fn write_to(self, path: &Path) -> Result<(), AssetError> {
+        self.write_into(File::create(path)?)
+    }
+
+    /// Stream to a file the caller already holds, preserving the source
+    /// digest check without opening an output name a second time.
+    pub fn write_into(self, mut output: impl std::io::Write) -> Result<(), AssetError> {
         match self {
-            Self::Bytes(bytes) | Self::CookedSound { bytes, .. } => Ok(fs::write(path, bytes)?),
+            Self::Bytes(bytes) | Self::CookedSound { bytes, .. } => Ok(output.write_all(&bytes)?),
             Self::StreamedSound { mut file, pin } => {
-                let actual = audio::copy_sound_source(&mut file, File::create(path)?)?;
+                let actual = audio::copy_sound_source(&mut file, output)?;
                 if actual != pin.source_sha256 {
                     return Err(error("Streamed sound changed during export"));
                 }

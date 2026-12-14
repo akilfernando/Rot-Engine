@@ -27,12 +27,12 @@ pub(super) enum Pane {
     Timeline,
     ScriptPanels,
     AudioMixer,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     Agent,
 }
 
 impl Pane {
-    pub(super) const ALL: [Self; 13 + cfg!(target_os = "linux") as usize] = [
+    pub(super) const ALL: [Self; 13 + cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::Hierarchy,
         Self::Scene,
         Self::Game,
@@ -46,7 +46,7 @@ impl Pane {
         Self::Timeline,
         Self::ScriptPanels,
         Self::AudioMixer,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         Self::Agent,
     ];
 
@@ -64,7 +64,7 @@ impl Pane {
             Self::Timeline => Text::SequencerTitle.plain(),
             Self::ScriptPanels => Text::ScriptPanelsTitle.plain(),
             Self::AudioMixer => Text::AudioMixerTitle.plain(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Self::Agent => Text::AgentPanelTitle.plain(),
             Self::UndoHistory => Action::ToggleUndoHistory.label(),
         }
@@ -121,7 +121,7 @@ pub(super) fn default_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::Timeline);
     insert_hidden_pane(&mut tree, Pane::ScriptPanels);
     insert_hidden_pane(&mut tree, Pane::AudioMixer);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     insert_hidden_pane(&mut tree, Pane::Agent);
     tree
 }
@@ -200,7 +200,7 @@ pub(super) fn side_by_side_tree() -> Tree<Pane> {
     insert_hidden_pane(&mut tree, Pane::Timeline);
     insert_hidden_pane(&mut tree, Pane::ScriptPanels);
     insert_hidden_pane(&mut tree, Pane::AudioMixer);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     insert_hidden_pane(&mut tree, Pane::Agent);
     tree
 }
@@ -317,7 +317,7 @@ fn repair_tree(value: &serde_json::Value) -> Option<Tree<Pane>> {
                 Pane::Timeline,
                 Pane::ScriptPanels,
                 Pane::AudioMixer,
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 Pane::Agent,
             ] {
                 if tile_of(&tree, pane).is_none() {
@@ -411,7 +411,7 @@ struct Dock<'a> {
     env: PaneEnv,
     draw_viewport: bool,
     maximized: bool,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     agent_listening: bool,
     viewport_ai: Option<(
         &'a crate::scene_editor::ai_indicator::AiStatus,
@@ -539,7 +539,7 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
                     editor.audio_mixer_pane(ui, env.blocked || env.transform_active);
                 });
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Pane::Agent => {
                 egui::Frame::new().inner_margin(margin).show(ui, |ui| {
                     editor.agent_pane(ui, env, self.agent_listening);
@@ -590,7 +590,7 @@ impl egui_tiles::Behavior<Pane> for Dock<'_> {
                         Some(crate::console::Request::OpenSource(location)) => {
                             editor.open_console_source(location);
                         }
-                        #[cfg(target_os = "linux")]
+                        #[cfg(any(target_os = "linux", windows))]
                         Some(crate::console::Request::DraftInAgent(fault)) if !env.blocked => {
                             editor.draft_from_console_fault(fault);
                             ui.ctx().request_repaint();
@@ -875,14 +875,14 @@ impl ComponentWorkspace {
                         env,
                         draw_viewport,
                         maximized: maximized || manual.is_some(),
-                        #[cfg(target_os = "linux")]
+                        #[cfg(any(target_os = "linux", windows))]
                         agent_listening: ai.is_some_and(|status| status.listening),
                         viewport_ai,
                     },
                     ui,
                 );
             });
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.agent_panel.finish_dock_pass();
         if let Some(mut game_tree) = game_tree {
             if focused_view(&game_tree, self.focused_view) == Pane::Scene {
@@ -1113,7 +1113,7 @@ impl ComponentWorkspace {
             .is_some_and(|tile| tree.active_tiles().contains(&tile))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(in crate::scene_editor) fn agent_panel_visible(&self) -> bool {
         self.dock.as_ref().is_some_and(|tree| {
             tile_of(tree, Pane::Agent)
@@ -1121,7 +1121,7 @@ impl ComponentWorkspace {
         })
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn agent_dock_displayed(&self) -> bool {
         self.pane_drawn(Pane::Agent)
     }
@@ -1138,7 +1138,7 @@ impl ComponentWorkspace {
             })
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn assets_hidden_by_maximized_play(&self) -> bool {
         self.dock
             .as_ref()
@@ -1358,7 +1358,7 @@ impl ComponentWorkspace {
             (Action::ToggleTimeline, Pane::Timeline),
             (Action::ToggleScriptPanels, Pane::ScriptPanels),
             (Action::ToggleAudioMixer, Pane::AudioMixer),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             (Action::ToggleAgent, Pane::Agent),
         ] {
             let mut shown = self.pane_visible(pane);
@@ -1429,13 +1429,21 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn assets_panel(&mut self, ui: &mut egui::Ui, blocked: bool) {
-        let loading = self.assets_loading();
         let actions = self.asset_browser_actions(blocked);
+        #[cfg(any(target_os = "linux", windows))]
+        let actions = super::asset_panel::BrowserActions {
+            script_project: self
+                .startup_project
+                .as_ref()
+                .ok()
+                .filter(|_| !blocked && self.can_start_asset_creation()),
+            ..actions
+        };
         let (selected, place) = self.asset_browser.show(
             ui,
             &self.meshes,
             &self.textures,
-            loading,
+            self.assets.as_ref(),
             self.asset_error.is_some(),
             actions,
         );
@@ -2001,7 +2009,9 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn inspector_panel(&mut self, ui: &mut egui::Ui, env: PaneEnv) {
-        self.inspector_contents(ui, env);
+        let owner = self.inspector_owner();
+        let _document = component_field::draft_document(ui, owner);
+        ui.push_id(owner, |ui| self.inspector_contents(ui, env));
         if self.finish_inspector_lock_click() {
             ui.ctx().request_repaint();
         }
@@ -2076,7 +2086,13 @@ impl ComponentWorkspace {
                         }
                     }
                     self.update_sound_audition();
-                    if let Some(asset) = self.asset_browser.inspect(ui, &self.meshes, actions) {
+                    if let Some(asset) = self.asset_browser.inspect(
+                        ui,
+                        &self.meshes,
+                        #[cfg(target_os = "linux")]
+                        self.assets.as_ref(),
+                        actions,
+                    ) {
                         self.place_asset(&asset, None);
                     }
                     self.sound_audition_controls(ui, blocked);
@@ -2388,6 +2404,7 @@ impl ComponentWorkspace {
                                 &self.session.scene().materials,
                                 &self.material_files,
                                 component_inspector::ComponentControls {
+                                    card_generations: &self.card_generations,
                                     link_bindings,
                                     property_metadata: &property_metadata,
                                     references: &references,
@@ -2586,6 +2603,10 @@ fn release_modifiers(input: &egui::InputState) -> Option<egui::Modifiers> {
 #[cfg(test)]
 #[path = "dock_layouts_tests.rs"]
 mod dock_layouts_tests;
+
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[path = "build_result_tests.rs"]
+mod build_result_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3417,7 +3438,7 @@ mod tests {
             for pane in [
                 Pane::Profiler,
                 Pane::UndoHistory,
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 Pane::Agent,
             ] {
                 let tile = tile_of(tree, pane).unwrap();
@@ -3441,7 +3462,7 @@ mod tests {
             for pane in [
                 Pane::Profiler,
                 Pane::UndoHistory,
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 Pane::Agent,
             ] {
                 let tile = tile_of(&tree, pane).unwrap();
@@ -3451,7 +3472,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn agent_panel_visibility_follows_window_toggle_and_survives_tab_switch() {
         let rig = Rig::new();

@@ -18,6 +18,8 @@ use serde_json::{json, Value};
 const LIMIT: u64 = 65536;
 const MAX_PEERS: usize = 8;
 
+#[cfg(all(test, windows))]
+mod panel_windows_tests;
 mod peer;
 
 #[derive(Default)]
@@ -38,7 +40,7 @@ struct Generation {
 }
 
 impl Generation {
-    // Call while holding the consent policy lock, before taking a peer state.
+    // The consent policy lock orders this check against turn registration and retirement.
     fn panel_permits(&self, name: &str, token: &str) -> bool {
         !crate::trust::is_panel_name(name)
             || self
@@ -115,7 +117,7 @@ type EndpointRecord = (Locator, PathBuf, EndpointIdentity);
 
 struct AuthorityState {
     live: bool,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     explicitly_disconnected: bool,
     approved: bool,
     owner: Option<PeerKey>,
@@ -135,7 +137,7 @@ struct AuthorityState {
     generation: Option<Arc<Generation>>,
 }
 impl AuthorityState {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn review_origin_valid(&self) -> bool {
         !self.explicitly_disconnected
             && self
@@ -201,7 +203,7 @@ impl Authority {
                 client: None,
                 remembered: false,
                 activity: None,
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 explicitly_disconnected: false,
                 active_work: 0,
                 working_since: None,
@@ -257,7 +259,7 @@ impl Authority {
             }
         }
         state.live = false;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             state.explicitly_disconnected = true;
         }
@@ -302,12 +304,11 @@ impl Authority {
         })
     }
 
-    #[cfg(unix)]
     pub(crate) fn key(&self) -> Option<PeerKey> {
         self.state.lock().ok()?.owner.clone()
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(crate) fn client_name(&self) -> Option<String> {
         self.state
             .lock()
@@ -317,14 +318,14 @@ impl Authority {
             .map(|(name, _)| name.clone())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(crate) fn explicitly_disconnected(&self) -> bool {
         self.state
             .lock()
             .map_or(true, |state| state.explicitly_disconnected)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(crate) fn review_origin_valid(&self) -> bool {
         self.state
             .lock()
@@ -333,7 +334,7 @@ impl Authority {
 
     /// Order local review admission against explicit revocation of the origin.
     /// Normal peer EOF leaves an already admitted proposal available for review.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(crate) fn admit_local_review<T>(&self, admit: impl FnOnce() -> T) -> Option<T> {
         let _policy = self
             .generation
@@ -384,7 +385,7 @@ impl Authority {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", windows)))]
 #[test]
 fn local_source_review_distinguishes_eof_from_explicit_disconnect() {
     let ended = Authority::with_generation(Some(Arc::new(Generation::default())), false);
@@ -404,10 +405,49 @@ fn local_source_review_distinguishes_eof_from_explicit_disconnect() {
     );
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", windows)))]
 #[test]
 fn local_source_review_honors_revocation_in_the_shared_trust_store() {
+    // Windows pins the trust store to LOCALAPPDATA. Run the fixture in its
+    // own process with a disposable profile, isolated from parallel tests.
+    #[cfg(windows)]
+    {
+        const CHILD: &str = "ROT_REVIEW_TRUST_TEST_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let local = std::env::var_os("LOCALAPPDATA").unwrap();
+            let profile = tempfile::Builder::new()
+                .prefix("rot-review-trust-test-")
+                .tempdir_in(local)
+                .unwrap();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "bridge::local_source_review_honors_revocation_in_the_shared_trust_store",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .env("LOCALAPPDATA", profile.path())
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(profile
+                .path()
+                .join("Rot-Trust")
+                .join("ai-apps.json")
+                .is_file());
+            return;
+        }
+    }
+    #[cfg(windows)]
+    let path = crate::trust::path();
+    #[cfg(target_os = "linux")]
     let temp = tempfile::tempdir().unwrap();
+    #[cfg(target_os = "linux")]
     let path = temp.path().join("trust.json");
     let name = "code-review-client";
     let token = "b".repeat(64);
@@ -1110,20 +1150,22 @@ impl Bridge {
         #[cfg(windows)]
         self.locator_path.clone()
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(crate) fn begin_panel_turn(&self, name: String, token: String) -> Option<Value> {
         let generation = self.authority.generation.as_ref()?;
         let _policy = generation.consent.0.lock().ok()?;
+        let owner = self.authority.state.lock().ok()?;
         let mut panel = generation.panel.lock().ok()?;
-        if !self.authority.live() || panel.is_some() || !crate::trust::is_panel_name(&name) {
+        if !owner.open() || panel.is_some() || !crate::trust::is_panel_name(&name) {
             return None;
         }
-        let binding = self.locator.as_ref()?.binding();
+        let (locator, ..) = owner.endpoint.as_ref()?;
+        let binding = locator.binding();
         *panel = Some((name, token));
         Some(binding)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(crate) fn end_panel_turn(&self, name: &str) {
         let generation = self.authority.generation.as_ref().unwrap();
         let _policy = generation.consent.0.lock().unwrap();
@@ -1278,7 +1320,7 @@ impl Bridge {
             if let Ok(mut state) = peer.state.lock() {
                 if state.client.as_ref().is_some_and(|(app, _)| app == name) {
                     state.live = false;
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     {
                         state.explicitly_disconnected = true;
                     }
@@ -1633,7 +1675,7 @@ pub(crate) fn owned_test_lease(
     owned_test_lease_from_app(deadline, None)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 pub(crate) fn owned_test_lease_from_app(
     deadline: Instant,
     app: Option<&str>,
@@ -2147,11 +2189,11 @@ pub(crate) mod tests {
         assert!(operations.contains(&"project_localization_edit"));
         assert_eq!(
             operations.contains(&"visual_script_create"),
-            cfg!(target_os = "linux")
+            project_file_tools
         );
         assert_eq!(
             operations.contains(&"lua_script_create"),
-            cfg!(target_os = "linux")
+            project_file_tools
         );
         assert!(operations.contains(&"terrain_create"));
         assert!(operations.contains(&"project_audio_edit"));

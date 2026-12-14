@@ -1,5 +1,7 @@
 //! File-backed Assets panel for the component workspace.
-#[cfg(target_os = "linux")]
+#[cfg(windows)]
+use super::super::agent_panel::{AssetAttachment, SourceVerification};
+#[cfg(any(target_os = "linux", windows))]
 use super::super::agent_panel::{
     AssetAttachmentCategory, AssetAttachmentKey, AssetReference, MaterialAttachmentCatalog,
 };
@@ -12,94 +14,96 @@ use crate::ui_kit::tokens::{SPACE_L, SPACE_XS};
 use crate::{editor_theme, strings::Text};
 use eframe::egui;
 use rot_assets::{
-    AssetKind, AssetStateIdentity, AssetStatus, MaterialFile, MeshNormalPolicy, ModelInfo,
-    ModelNode, PrefabFile, ProjectFileIssue, TextureRole,
+    AnimationClipFile, AssetKind, AssetStateIdentity, AssetStatus, AssetStore, MaterialFile,
+    MeshNormalPolicy, ModelInfo, ModelNode, PrefabFile, ProjectFileIssue, TextureRole,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-#[cfg(target_os = "linux")]
-use super::super::project_assets::{
-    material_filename, script_filename, split_asset_filename, FileAction, ScriptLocation,
-    ScriptTemplate,
-};
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[path = "component_assets/manual_script_tests.rs"]
+mod manual_script_tests;
 
 #[cfg(target_os = "linux")]
-pub(super) const SCRIPT_CREATION_ENTRIES: [(Text, ScriptTemplate); 3] = [
+use super::super::project_assets::{split_asset_filename, FileAction, ScriptLocation};
+
+#[cfg(windows)]
+use super::super::project_assets::MoveRequest;
+#[cfg(any(target_os = "linux", windows))]
+use super::super::project_assets::ScriptTemplate;
+#[cfg(any(target_os = "linux", windows))]
+use super::super::project_startup::ProjectDirectory;
+#[cfg(windows)]
+use super::material_create::ManualMaterialTarget;
+#[cfg(any(target_os = "linux", windows))]
+use super::script_create::ManualScriptTarget;
+
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_assets/file_dialog.rs"]
+mod file_dialog;
+#[cfg(any(target_os = "linux", windows))]
+use file_dialog::{DialogAction, FileDialog};
+
+#[cfg(any(target_os = "linux", windows))]
+const SCRIPT_CREATION_ENTRIES: [(Text, ScriptTemplate); 3] = [
     (Text::AssetNewLuaScript, ScriptTemplate::Lua),
     (Text::AssetNewWalkController, ScriptTemplate::WalkController),
     (Text::AssetNewVisualScript, ScriptTemplate::Visual),
 ];
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
+pub(super) fn script_creation_items(ui: &mut egui::Ui, enabled: bool) -> Option<ScriptTemplate> {
+    let mut choice = None;
+    for (label, template) in SCRIPT_CREATION_ENTRIES {
+        if ui
+            .add_enabled(enabled, egui::Button::new(label.plain()))
+            .clicked()
+        {
+            choice = Some(template);
+            ui.close();
+        }
+    }
+    choice
+}
+
+#[cfg(any(target_os = "linux", windows))]
 enum ContextAction {
+    #[cfg(target_os = "linux")]
     File(FileAction),
+    #[cfg(target_os = "linux")]
     Reveal(PathBuf),
     AttachToAgent(AssetAttachmentKey),
+    #[cfg(target_os = "linux")]
     CreateFolder(PathBuf),
-    CreateScript(PathBuf, ScriptTemplate),
-    CreateMaterial(PathBuf),
+    #[cfg(target_os = "linux")]
     CreateAnimationClip(PathBuf),
+    #[cfg(target_os = "linux")]
     OpenScript {
         id: String,
         source: PathBuf,
     },
     /// Create Prefab Variant on a prefab: its asset ID and file.
+    #[cfg(target_os = "linux")]
     CreatePrefabVariant {
         id: String,
         source: String,
     },
+    #[cfg(target_os = "linux")]
     Rename(PathBuf),
+    #[cfg(any(target_os = "linux", windows))]
     Move {
         id: String,
         source: PathBuf,
     },
+    #[cfg(target_os = "linux")]
     Delete(PathBuf),
+    #[cfg(any(target_os = "linux", windows))]
     FindUses {
         id: String,
         source: String,
     },
-}
-
-#[cfg(target_os = "linux")]
-enum FileDialog {
-    Script {
-        parent: PathBuf,
-        name: String,
-        template: ScriptTemplate,
-    },
-    Material {
-        parent: PathBuf,
-        name: String,
-        /// The parent material's asset ID, for Create Material Instance.
-        instance_of: Option<String>,
-    },
-    AnimationClip {
-        parent: PathBuf,
-        name: String,
-    },
-    /// The name of a new Prefab Variant of `base`, whose file is `source`.
-    PrefabVariant {
-        base: String,
-        source: String,
-        name: String,
-    },
-    Folder {
-        parent: PathBuf,
-        name: String,
-    },
-    Rename {
-        source: PathBuf,
-        stem: String,
-    },
-    Move {
-        id: String,
-        source: PathBuf,
-        folder: Option<PathBuf>,
-    },
-    Delete(PathBuf),
 }
 
 const SEARCH: &str = "v23_asset_search";
@@ -152,7 +156,7 @@ struct AssetRow {
     /// opens, to choose another parent.
     broken_instance: bool,
     registered: bool,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     store_entry: bool,
     status: AssetStatus,
     diagnostic: Option<Arc<str>>,
@@ -186,7 +190,7 @@ impl AssetRow {
             model: false,
             broken_instance: false,
             registered: true,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             store_entry: false,
             status,
             diagnostic: None,
@@ -198,26 +202,50 @@ impl AssetRow {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn agent_attachment_category(&self) -> Option<AssetAttachmentCategory> {
-        if self.store_entry {
-            Some(AssetAttachmentCategory::Imported)
-        } else if self.registered && self.kind == "Prefab" {
-            Some(AssetAttachmentCategory::Prefab)
-        } else if self.registered
+        if self.registered
             && self.kind == "Material"
             && self.status == AssetStatus::Ready
             && !self.broken_instance
         {
-            Some(AssetAttachmentCategory::Material)
-        } else if self.registered
+            return Some(AssetAttachmentCategory::Material);
+        }
+        let prefab = self.registered && self.kind == "Prefab";
+        let animation_clip = self.registered
             && self.kind == ANIMATION_CLIP_KIND
             && self.status == AssetStatus::Ready
-        {
-            Some(AssetAttachmentCategory::AnimationClip)
-        } else {
+            && self.source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION);
+        #[cfg(windows)]
+        return if self.status != AssetStatus::Ready {
             None
+        } else if self.store_entry {
+            Some(AssetAttachmentCategory::Imported)
+        } else if prefab {
+            Some(AssetAttachmentCategory::Prefab)
+        } else {
+            animation_clip.then_some(AssetAttachmentCategory::AnimationClip)
+        };
+        #[cfg(target_os = "linux")]
+        if self.store_entry {
+            Some(AssetAttachmentCategory::Imported)
+        } else if self.model {
+            Some(AssetAttachmentCategory::Model)
+        } else if prefab {
+            Some(AssetAttachmentCategory::Prefab)
+        } else {
+            animation_clip.then_some(AssetAttachmentCategory::AnimationClip)
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn model_with_clips<'a>(&self, assets: Option<&'a AssetStore>) -> Option<&'a ModelInfo> {
+        if !self.model {
+            return None;
+        }
+        assets?
+            .model(&self.id)
+            .filter(|model| model.source == self.source && !model.clips.is_empty())
     }
 
     /// The tooltip: kind, import status, source and any Git status.
@@ -342,29 +370,30 @@ pub(in crate::scene_editor) struct Browser {
     type_filter: Option<Text>,
     pub(super) catalog: Option<AssetStateIdentity>,
     folders: Vec<PathBuf>,
+    #[cfg(windows)]
+    pub(super) folder_ids: Arc<BTreeMap<PathBuf, [u64; 3]>>,
     #[cfg(target_os = "linux")]
     move_folders: Vec<PathBuf>,
     rows: Vec<AssetRow>,
     by_id: HashMap<String, usize>,
     /// ID-only selection cannot distinguish shared IDs across attachment categories.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     ambiguous_agent_assets: BTreeSet<String>,
     model_mesh_labels: HashMap<String, String>,
     visible: Vec<usize>,
     thumbnails: Thumbnails,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     context_action: Option<ContextAction>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
+    creation_choice: Option<(AssetStateIdentity, FileDialog)>,
+    #[cfg(any(target_os = "linux", windows))]
     file_dialog: Option<(AssetStateIdentity, FileDialog)>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     focus_file_name: bool,
     version_control: Option<Arc<VersionControl>>,
     /// The Find Uses search, also shown by the Delete dialog.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) project_uses: Option<super::component_project_uses::Search>,
-    /// A Find Uses row asked to open this scene and select this object.
-    /// The next workspace for that scene takes it; cancelling drops it.
-    pub(super) uses_reveal: Option<(PathBuf, String)>,
     /// The selected texture's Build Format and Build Size.
     pub(super) texture_cost: Option<super::component_texture_settings::CostCache>,
     /// Animation Clip and Timeline files as (asset ID, file), listed as rows.
@@ -403,25 +432,28 @@ impl Default for Browser {
             type_filter: None,
             catalog: None,
             folders: vec![PathBuf::new(), "Assets".into()],
+            #[cfg(windows)]
+            folder_ids: Arc::default(),
             #[cfg(target_os = "linux")]
             move_folders: Vec::new(),
             rows: Vec::new(),
             by_id: HashMap::new(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             ambiguous_agent_assets: BTreeSet::new(),
             model_mesh_labels: HashMap::new(),
             visible: Vec::new(),
             thumbnails: Thumbnails::default(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             context_action: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
+            creation_choice: None,
+            #[cfg(any(target_os = "linux", windows))]
             file_dialog: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             focus_file_name: false,
             version_control: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             project_uses: None,
-            uses_reveal: None,
             texture_cost: None,
             clips: Vec::new(),
         }
@@ -430,11 +462,31 @@ impl Default for Browser {
 
 impl Browser {
     /// Take the clip files of the next refresh.
-    pub(super) fn set_clips(&mut self, clips: &[rot_assets::AnimationClipFile]) {
+    pub(super) fn set_clips(&mut self, clips: &[AnimationClipFile]) {
         self.clips = clips
             .iter()
             .map(|clip| (clip.id.clone(), clip.source.clone()))
             .collect();
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn ambiguous_search_id(&self, id: &str) -> bool {
+        self.ambiguous_agent_assets.contains(id)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn matches_search_row(&self, id: &str, source: &str) -> bool {
+        self.registered_status(id, source)
+            .is_some_and(|status| *status != AssetStatus::Missing)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn registered_status(&self, id: &str, source: &str) -> Option<&AssetStatus> {
+        self.by_id
+            .get(id)
+            .and_then(|index| self.rows.get(*index))
+            .filter(|row| row.registered && row.source == source && row.id == id)
+            .map(|row| &row.status)
     }
 
     /// The asset ID of the row for `source`, if one is listed.
@@ -465,7 +517,7 @@ impl Browser {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn import_folder(&self) -> PathBuf {
         if self.folder.starts_with("Assets") {
             self.folder.clone()
@@ -483,24 +535,26 @@ impl Browser {
         });
     }
 
-    #[cfg(target_os = "linux")]
-    pub(super) fn open_new_script(&mut self, parent: PathBuf, template: ScriptTemplate) {
-        self.open = true;
-        self.start_file_dialog(FileDialog::Script {
-            parent,
-            name: String::new(),
-            template,
-        });
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(super) fn open_new_material(&mut self, parent: PathBuf) {
-        self.open = true;
-        self.start_file_dialog(FileDialog::Material {
-            parent,
-            name: String::new(),
-            instance_of: None,
-        });
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn queue_new_script(
+        &mut self,
+        project: &ProjectDirectory,
+        parent: PathBuf,
+        template: ScriptTemplate,
+    ) {
+        if let Some(catalog) = self.catalog.clone() {
+            self.creation_choice = Some((
+                catalog,
+                FileDialog::Script {
+                    name: String::new(),
+                    target: ManualScriptTarget {
+                        project: project.clone(),
+                        parent,
+                        template,
+                    },
+                },
+            ));
+        }
     }
 
     /// Create → Animation Clip: a name dialog for an empty clip file.
@@ -510,23 +564,6 @@ impl Browser {
         self.start_file_dialog(FileDialog::AnimationClip {
             parent,
             name: String::new(),
-        });
-    }
-
-    /// Create → Material Instance on the selected material: a name dialog
-    /// for a new instance beside it.
-    #[cfg(target_os = "linux")]
-    pub(super) fn open_new_material_instance(&mut self, parent: &str, source: &str, name: &str) {
-        self.open = true;
-        let folder = Path::new(source)
-            .parent()
-            .map_or_else(|| PathBuf::from("Assets"), Path::to_path_buf);
-        self.start_file_dialog(FileDialog::Material {
-            parent: folder,
-            name: Text::AssetMaterialInstanceName
-                .plain()
-                .replace("{name}", name),
-            instance_of: Some(parent.to_owned()),
         });
     }
 
@@ -572,347 +609,26 @@ impl Browser {
         self.edit_visual_script.take()
     }
 
-    #[cfg(target_os = "linux")]
-    fn start_file_dialog(&mut self, dialog: FileDialog) {
-        self.file_dialog = self.catalog.clone().map(|catalog| (catalog, dialog));
-        self.focus_file_name = true;
-    }
-
     pub(super) fn file_dialog_open(&self) -> bool {
-        #[cfg(target_os = "linux")]
-        return self.file_dialog.is_some();
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(any(target_os = "linux", windows))]
+        return self.file_dialog.is_some()
+            || self.creation_choice.is_some()
+            || self
+                .project_uses
+                .as_ref()
+                .is_some_and(|search| search.window);
+        #[cfg(not(any(target_os = "linux", windows)))]
         false
     }
 
-    #[cfg(target_os = "linux")]
-    fn show_file_dialog(
-        &mut self,
-        ctx: &egui::Context,
-    ) -> Option<(AssetStateIdentity, FileAction)> {
-        let (catalog, mut dialog) = self.file_dialog.take()?;
-        let focus_name = std::mem::take(&mut self.focus_file_name);
-        let popup_owns_escape =
-            matches!(&dialog, FileDialog::Move { .. }) && egui::Popup::is_any_open(ctx);
-        let escaped = !popup_owns_escape
-            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        let mut cancel = escaped;
-        let mut submit = false;
-        if let FileDialog::Move { id, source, folder } = &mut dialog {
-            egui::Modal::new(egui::Id::unique("asset_move_folder"))
-                .frame(editor_theme::dialog_frame(ctx))
-                .show(ctx, |ui| {
-                    ui.set_width((ctx.content_rect().width() - 48.0).clamp(220.0, 430.0));
-                    ui.heading(Text::AssetMoveFolderTitle.plain());
-                    let label = ui.label(Text::AssetMoveFolderLabel.plain());
-                    let focus = super::super::combo_focus::ComboFocus::capture(
-                        ui,
-                        "asset_move_destination",
-                    );
-                    let response = egui::ComboBox::from_id_salt("asset_move_destination")
-                        .selected_text(folder.as_ref().map_or_else(
-                            || Text::AssetMoveChooseFolder.plain().to_owned(),
-                            |folder| folder.display().to_string(),
-                        ))
-                        .show_ui(ui, |ui| {
-                            let mut selected = false;
-                            egui::ScrollArea::vertical()
-                                .max_height(240.0)
-                                .show(ui, |ui| {
-                                    for candidate in &self.move_folders {
-                                        if candidate.starts_with("Assets")
-                                            && source.parent() != Some(candidate)
-                                            && ui
-                                                .selectable_label(
-                                                    folder.as_ref() == Some(candidate),
-                                                    candidate.display().to_string(),
-                                                )
-                                                .clicked()
-                                        {
-                                            *folder = Some(candidate.clone());
-                                            selected = true;
-                                            ui.close();
-                                        }
-                                    }
-                                });
-                            selected
-                        });
-                    focus.restore(ui, &response.response, response.inner.unwrap_or(false));
-                    let response = response.response.labelled_by(label.id);
-                    if focus_name {
-                        response.request_focus();
-                    }
-                    if !self
-                        .move_folders
-                        .iter()
-                        .any(|candidate| source.parent() != Some(candidate.as_path()))
-                    {
-                        ui.weak(Text::AssetMoveNoFolders.plain());
-                    }
-                    if let (Some(folder), Some(leaf)) = (folder.as_ref(), source.file_name()) {
-                        ui.label(Text::AssetMoveDestination.plain());
-                        ui.add(
-                            egui::Label::new(folder.join(leaf).display().to_string())
-                                .wrap()
-                                .selectable(true),
-                        );
-                    }
-                    ui.weak(Text::AssetMoveNoUndo.plain());
-                    ui.horizontal(|ui| {
-                        submit = ui
-                            .add_enabled_ui(folder.is_some(), |ui| {
-                                editor_theme::primary_button(ui, Text::AssetMoveSubmit.plain())
-                            })
-                            .inner
-                            .clicked();
-                        cancel |= ui.button(Text::ComponentCancel.plain()).clicked();
-                    });
-                });
-            if cancel {
-                return None;
-            }
-            if submit {
-                return Some((
-                    catalog,
-                    FileAction::Move {
-                        id: id.clone(),
-                        source: source.clone(),
-                        folder: folder.take()?,
-                    },
-                ));
-            }
-            self.file_dialog = Some((catalog, dialog));
-            return None;
+    pub(super) fn cancel_file_operations(&mut self) {
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            self.context_action = None;
+            self.creation_choice = None;
+            self.file_dialog = None;
+            self.project_uses = None;
         }
-        egui::Modal::new(egui::Id::unique("asset_file_dialog"))
-            .frame(editor_theme::dialog_frame(ctx))
-            .show(ctx, |ui| {
-                enum NameFormat {
-                    Script(PathBuf, ScriptTemplate),
-                    Material(PathBuf),
-                    AnimationClip(PathBuf),
-                    PrefabVariant(String),
-                }
-                let name_format = match &dialog {
-                    FileDialog::Script {
-                        parent, template, ..
-                    } => Some(NameFormat::Script(parent.clone(), *template)),
-                    FileDialog::Material { parent, .. } => {
-                        Some(NameFormat::Material(parent.clone()))
-                    }
-                    FileDialog::AnimationClip { parent, .. } => {
-                        Some(NameFormat::AnimationClip(parent.clone()))
-                    }
-                    FileDialog::PrefabVariant { source, .. } => {
-                        Some(NameFormat::PrefabVariant(source.clone()))
-                    }
-                    _ => None,
-                };
-                let (heading, action, name) = match &mut dialog {
-                    FileDialog::Script { name, template, .. } => (
-                        match template {
-                            ScriptTemplate::Lua => Text::AssetCreateLuaScript.plain(),
-                            ScriptTemplate::WalkController => {
-                                Text::AssetCreateWalkController.plain()
-                            }
-                            ScriptTemplate::Visual => Text::AssetCreateVisualScript.plain(),
-                        },
-                        Text::ComponentCreate.plain(),
-                        Some(name),
-                    ),
-                    FileDialog::Material {
-                        name, instance_of, ..
-                    } => (
-                        if instance_of.is_some() {
-                            Text::AssetCreateMaterialInstance.plain()
-                        } else {
-                            Text::AssetCreateMaterial.plain()
-                        },
-                        Text::ComponentCreate.plain(),
-                        Some(name),
-                    ),
-                    FileDialog::AnimationClip { name, .. } => (
-                        Text::AssetCreateAnimationClip.plain(),
-                        Text::ComponentCreate.plain(),
-                        Some(name),
-                    ),
-                    FileDialog::PrefabVariant { name, .. } => (
-                        Text::PrefabVariantHeading.plain(),
-                        Text::ComponentCreate.plain(),
-                        Some(name),
-                    ),
-                    FileDialog::Folder { name, .. } => (
-                        Text::AssetNewFolder.plain(),
-                        Text::AssetCreateFolder.plain(),
-                        Some(name),
-                    ),
-                    FileDialog::Rename { stem, .. } => (
-                        Text::AssetRenameHeading.plain(),
-                        Text::AssetRename.plain(),
-                        Some(stem),
-                    ),
-                    FileDialog::Move { .. } => unreachable!("separate folder picker"),
-                    FileDialog::Delete(_) => (
-                        Text::AssetDeleteHeading.plain(),
-                        Text::AssetMoveToTrash.plain(),
-                        None,
-                    ),
-                };
-                ui.heading(heading);
-                let valid = if let Some(name) = name {
-                    let label = ui.label(Text::ComponentName.plain());
-                    let text = ui
-                        .add(egui::TextEdit::singleline(name).id_salt("asset_file_name"))
-                        .labelled_by(label.id);
-                    if focus_name {
-                        text.request_focus();
-                        if let Some(mut state) = egui::TextEdit::load_state(ctx, text.id) {
-                            use egui::text::{CCursor, CCursorRange};
-                            state.cursor.set_char_range(Some(CCursorRange::two(
-                                CCursor::new(0),
-                                CCursor::new(name.chars().count()),
-                            )));
-                            state.store(ctx, text.id);
-                        }
-                    }
-                    let valid = match name_format {
-                        Some(NameFormat::Script(parent, template)) => {
-                            match script_filename(name, template) {
-                                Ok(filename) => {
-                                    ui.label(parent.join(filename).display().to_string());
-                                    true
-                                }
-                                Err(error) => {
-                                    if !name.trim().is_empty() {
-                                        ui.colored_label(ui.visuals().error_fg_color, error);
-                                    }
-                                    false
-                                }
-                            }
-                        }
-                        Some(NameFormat::AnimationClip(parent)) => {
-                            match crate::scene_editor::project_assets::animation_clip_filename(name)
-                            {
-                                Ok(filename) => {
-                                    ui.label(parent.join(filename).display().to_string());
-                                    true
-                                }
-                                Err(error) => {
-                                    if !name.trim().is_empty() {
-                                        ui.colored_label(ui.visuals().error_fg_color, error);
-                                    }
-                                    false
-                                }
-                            }
-                        }
-                        Some(NameFormat::PrefabVariant(source)) => {
-                            match super::prefab_variants::variant_source(&source, name) {
-                                Ok(path) => {
-                                    ui.label(path);
-                                    true
-                                }
-                                Err(error) => {
-                                    if !name.trim().is_empty() {
-                                        ui.colored_label(ui.visuals().error_fg_color, error);
-                                    }
-                                    false
-                                }
-                            }
-                        }
-                        Some(NameFormat::Material(parent)) => match material_filename(name) {
-                            Ok(filename) => {
-                                ui.label(parent.join(filename).display().to_string());
-                                true
-                            }
-                            Err(error) => {
-                                if !name.trim().is_empty() {
-                                    ui.colored_label(ui.visuals().error_fg_color, error);
-                                }
-                                false
-                            }
-                        },
-                        None => !name.trim().is_empty(),
-                    };
-                    submit = valid
-                        && text.lost_focus()
-                        && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                    valid
-                } else {
-                    if let FileDialog::Delete(source) = &dialog {
-                        ui.label(source.display().to_string());
-                        if let Some(search) = self
-                            .project_uses
-                            .as_ref()
-                            .filter(|search| Path::new(&search.source) == source)
-                        {
-                            ui.label(Text::ProjectUsesDeleteWarning.plain());
-                            let _ = search.list_ui(ui);
-                        }
-                    }
-                    ui.label(Text::AssetTrashQuestion.plain());
-                    true
-                };
-                ui.horizontal(|ui| {
-                    submit |= ui.add_enabled(valid, egui::Button::new(action)).clicked();
-                    cancel |= ui.button(Text::ComponentCancel.plain()).clicked();
-                });
-            });
-        if cancel {
-            return None;
-        }
-        if !submit {
-            self.file_dialog = Some((catalog, dialog));
-            return None;
-        }
-        let action = match dialog {
-            // A prefab file is written beside the prefab library, not by
-            // the import worker.
-            FileDialog::PrefabVariant { base, name, .. } => {
-                self.create_variant = Some((base, name.trim().to_owned()));
-                return None;
-            }
-            FileDialog::Script {
-                parent,
-                name,
-                template,
-            } => FileAction::CreateScript {
-                parent,
-                name: name.trim().to_owned(),
-                template,
-            },
-            FileDialog::Material {
-                parent,
-                name,
-                instance_of: Some(instance_of),
-            } => FileAction::CreateMaterialInstance {
-                parent,
-                name: name.trim().to_owned(),
-                instance_of,
-            },
-            FileDialog::Material {
-                parent,
-                name,
-                instance_of: None,
-            } => FileAction::CreateMaterial {
-                parent,
-                name: name.trim().to_owned(),
-            },
-            FileDialog::AnimationClip { parent, name } => FileAction::CreateAnimationClip {
-                parent,
-                name: name.trim().to_owned(),
-            },
-            FileDialog::Folder { parent, name } => FileAction::CreateFolder {
-                parent,
-                name: name.trim().to_owned(),
-            },
-            FileDialog::Rename { source, stem } => FileAction::Rename {
-                source,
-                stem: stem.trim().to_owned(),
-            },
-            FileDialog::Delete(source) => FileAction::Trash(source),
-            FileDialog::Move { .. } => unreachable!("separate folder picker"),
-        };
-        Some((catalog, action))
     }
 
     #[cfg(target_os = "linux")]
@@ -976,7 +692,7 @@ impl Browser {
                 AssetKind::Script => Text::ComponentScript.plain(),
             };
             let mut row = AssetRow::new(&info.id, &info.source, kind, info.status.clone());
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             {
                 row.store_entry = true;
             }
@@ -1055,17 +771,31 @@ impl Browser {
         }));
         drop(previous_rows);
         self.issues.clear();
+        // Keep a summary per file, but apply each failure to the affected
+        // import. One image or sound can have several independent rows.
+        let mut failures = HashMap::new();
         for issue in issues {
             let entry = self
                 .issues
                 .entry(issue.path.clone())
                 .or_insert(ImportIssue {
+                    reserved_sound_settings: Vec::new(),
                     status: issue.status.clone(),
                     asset_id: issue.asset_id.clone(),
                     last_good_available: false,
                     diagnostic: None,
                 });
+            if let Some(settings) = issue.sound_settings {
+                entry.reserved_sound_settings.push(settings);
+            }
             let detail = diagnostic(&issue.message);
+            let key = (issue.path.as_str(), issue.asset_id.as_deref());
+            let failure = failures
+                .entry(key)
+                .or_insert((&issue.status, detail.clone()));
+            if detail < failure.1 {
+                *failure = (&issue.status, detail.clone());
+            }
             if entry
                 .diagnostic
                 .as_ref()
@@ -1076,13 +806,20 @@ impl Browser {
                 entry.diagnostic = Some(detail);
             }
         }
-        for row in &mut self.rows {
-            if let Some(issue) = self.issues.get(&row.source).filter(|issue| {
-                row.status == AssetStatus::Ready
-                    && issue.asset_id.as_deref().is_none_or(|id| id == row.id)
-            }) {
-                row.status = issue.status.clone();
-                row.diagnostic.clone_from(&issue.diagnostic);
+        if !failures.is_empty() {
+            for row in self
+                .rows
+                .iter_mut()
+                .filter(|row| row.status == AssetStatus::Ready)
+            {
+                let source = row.source.as_str();
+                if let Some((status, detail)) = failures
+                    .get(&(source, Some(row.id.as_str())))
+                    .or_else(|| failures.get(&(source, None)))
+                {
+                    row.status = (*status).clone();
+                    row.diagnostic = Some(detail.clone());
+                }
             }
         }
         for row in &mut self.rows {
@@ -1117,6 +854,7 @@ impl Browser {
                     .issues
                     .entry(row.source.clone())
                     .or_insert(ImportIssue {
+                        reserved_sound_settings: Vec::new(),
                         status: row.status.clone(),
                         asset_id: None,
                         last_good_available: false,
@@ -1228,15 +966,16 @@ impl Browser {
             .map(|info| info.source.as_str())
             .collect();
         self.by_id.clear();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.ambiguous_agent_assets.clear();
         for (index, row) in self.rows.iter().enumerate() {
             let _previous = self.by_id.insert(row.id.clone(), index);
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             if _previous.is_some_and(|previous| {
                 [row, &self.rows[previous]].into_iter().any(|candidate| {
-                    candidate.registered
-                        && matches!(candidate.kind, "Prefab" | "Material" | ANIMATION_CLIP_KIND)
+                    candidate.model
+                        || candidate.registered
+                            && matches!(candidate.kind, "Prefab" | "Material" | ANIMATION_CLIP_KIND)
                 })
             }) {
                 self.ambiguous_agent_assets.insert(row.id.clone());
@@ -1361,10 +1100,12 @@ impl Browser {
         ui: &mut egui::Ui,
         meshes: &rot_app::MeshMap,
         textures: &rot_app::TextureMap,
-        loading: bool,
+        assets: Option<&AssetStore>,
         failed: bool,
-        actions: BrowserActions,
+        actions: BrowserActions<'_>,
     ) -> (Option<String>, Option<AssetDrag>) {
+        #[cfg(any(target_os = "linux", windows))]
+        let mut folder_script = None;
         let mut opened_folder = None;
         let mut filter_changed = false;
         let mut preserve_selection = false;
@@ -1498,8 +1239,9 @@ impl Browser {
                                 if row.clicked() {
                                     opened_folder = Some(folder.clone());
                                 }
-                                #[cfg(target_os = "linux")]
+                                #[cfg(any(target_os = "linux", windows))]
                                 row.context_menu(|ui| {
+                                    #[cfg(target_os = "linux")]
                                     if ui
                                         .add_enabled(
                                             folder.starts_with("Assets"),
@@ -1511,33 +1253,44 @@ impl Browser {
                                             Some(ContextAction::CreateFolder(folder.clone()));
                                         ui.close();
                                     }
-                                    for (label, template) in SCRIPT_CREATION_ENTRIES {
-                                        if ui
-                                            .add_enabled(
-                                                folder.starts_with("Assets"),
-                                                egui::Button::new(label.plain()),
-                                            )
-                                            .clicked()
-                                        {
-                                            self.context_action =
-                                                Some(ContextAction::CreateScript(
-                                                    folder.clone(),
-                                                    template,
-                                                ));
-                                            ui.close();
+                                    let script_project = actions
+                                        .script_project
+                                        .filter(|_| folder.starts_with("Assets"));
+                                    if let Some(template) =
+                                        script_creation_items(ui, script_project.is_some())
+                                    {
+                                        if let Some(project) = script_project {
+                                            folder_script =
+                                                Some((project, folder.clone(), template));
+                                            ui.request_repaint();
                                         }
                                     }
                                     if ui
                                         .add_enabled(
-                                            folder.starts_with("Assets"),
+                                            folder.starts_with("Assets")
+                                                && (!cfg!(windows) || script_project.is_some()),
                                             egui::Button::new(Text::AssetNewMaterial.plain()),
                                         )
                                         .clicked()
                                     {
-                                        self.context_action =
-                                            Some(ContextAction::CreateMaterial(folder.clone()));
+                                        if let Some(catalog) = self.catalog.clone() {
+                                            self.creation_choice = Some((
+                                                catalog,
+                                                FileDialog::Material {
+                                                    parent: folder.clone(),
+                                                    name: String::new(),
+                                                    instance_of: None,
+                                                    #[cfg(windows)]
+                                                    target: ManualMaterialTarget::base(
+                                                        script_project.expect("enabled project"),
+                                                        self.folder_ids.get(folder).copied(),
+                                                    ),
+                                                },
+                                            ));
+                                        }
                                         ui.close();
                                     }
+                                    #[cfg(target_os = "linux")]
                                     if ui
                                         .add_enabled(
                                             folder.starts_with("Assets"),
@@ -1550,6 +1303,7 @@ impl Browser {
                                         );
                                         ui.close();
                                     }
+                                    #[cfg(target_os = "linux")]
                                     if ui.button(Text::AssetShowInFileManager.plain()).clicked() {
                                         self.context_action =
                                             Some(ContextAction::Reveal(folder.clone()));
@@ -1561,6 +1315,10 @@ impl Browser {
                     },
                 );
             });
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some((project, folder, template)) = folder_script {
+            self.queue_new_script(project, folder, template);
+        }
         if let Some(folder) = opened_folder {
             self.folder = folder;
             self.query.clear();
@@ -1576,7 +1334,7 @@ impl Browser {
             .and_then(|id| self.by_id.get(&id).copied());
         if self.visible.is_empty() {
             self.hide_thumbnails();
-            let status = if loading {
+            let status = if assets.is_none() && !failed {
                 Text::ImportingAssets
             } else if failed && self.catalog.is_none() {
                 Text::AssetsUnavailable
@@ -1619,7 +1377,16 @@ impl Browser {
                     ui.horizontal(|ui| {
                         for &index in &self.visible[start..end] {
                             let row = &self.rows[index];
-                            ui.push_id(&row.id, |ui| {
+                            #[cfg(any(target_os = "linux", windows))]
+                            let tile_id = (
+                                &row.id,
+                                self.ambiguous_agent_assets
+                                    .contains(&row.id)
+                                    .then_some(&row.source),
+                            );
+                            #[cfg(not(any(target_os = "linux", windows)))]
+                            let tile_id = &row.id;
+                            ui.push_id(tile_id, |ui| {
                                 let response = asset_tile(
                                     ui,
                                     row,
@@ -1706,9 +1473,14 @@ impl Browser {
                                         self.edit_material = Some(row.id.clone());
                                         ui.close();
                                     }
-                                    #[cfg(target_os = "linux")]
+                                    #[cfg(any(target_os = "linux", windows))]
                                     {
-                                        let attach = row.agent_attachment_category().filter(|_| {
+                                        let category = row.agent_attachment_category();
+                                        #[cfg(windows)]
+                                        let category = category.filter(|_| {
+                                            !self.ambiguous_agent_assets.contains(&row.id)
+                                        });
+                                        let attach = category.filter(|_| {
                                             ui.add_enabled(
                                                 actions.attach_agent_shortcut.is_some(),
                                                 egui::Button::new(Text::AgentAttachAsset.plain())
@@ -1722,14 +1494,39 @@ impl Browser {
                                             .clicked()
                                         });
                                         if let Some(category) = attach {
-                                            self.context_action = Some(
-                                                ContextAction::AttachToAgent(AssetAttachmentKey {
-                                                    id: row.id.clone(),
-                                                    category,
-                                                }),
-                                            );
+                                            self.context_action =
+                                                Some(ContextAction::AttachToAgent(
+                                                    AssetAttachmentKey::asset(
+                                                        row.id.clone(),
+                                                        category,
+                                                    ),
+                                                ));
                                             ui.close();
-                                        } else if let Some(action) = file_actions(ui, row) {
+                                            return;
+                                        }
+                                        if let Some(action) = find_uses_action(
+                                            ui,
+                                            row,
+                                            actions.find_uses
+                                                && !self.ambiguous_agent_assets.contains(&row.id),
+                                        ) {
+                                            self.context_action = Some(action);
+                                            return;
+                                        }
+                                        #[cfg(windows)]
+                                        if let Some(action) = move_action(ui, row) {
+                                            ui.close();
+                                            self.context_action = Some(action);
+                                        }
+                                        #[cfg(target_os = "linux")]
+                                        if let Some(action) = model_clip_action(
+                                            ui,
+                                            row,
+                                            assets,
+                                            actions.attach_agent_shortcut.is_some(),
+                                        )
+                                        .or_else(|| file_actions(ui, row))
+                                        {
                                             self.context_action = Some(action);
                                         }
                                     }
@@ -1752,17 +1549,53 @@ impl Browser {
         self.thumbnails.has_demand
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn selected_agent_asset(&self) -> Option<(&str, AssetAttachmentCategory)> {
         let id = self.selected.as_ref()?;
+        let (row, category) = self.agent_asset_row(id)?;
+        Some((&row.id, category))
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    fn agent_asset_row(&self, id: &str) -> Option<(&AssetRow, AssetAttachmentCategory)> {
         if self.ambiguous_agent_assets.contains(id) {
             return None;
         }
         let row = self.rows.get(*self.by_id.get(id)?)?;
-        Some((&row.id, row.agent_attachment_category()?))
+        Some((row, row.agent_attachment_category()?))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(windows)]
+    pub(super) fn agent_asset_reference<'a>(
+        &self,
+        assets: Option<&'a AssetStore>,
+        prefabs: &'a BTreeMap<String, PrefabFile>,
+        materials: MaterialAttachmentCatalog<'a>,
+        clips: &'a BTreeMap<String, AnimationClipFile>,
+        id: &str,
+        category: AssetAttachmentCategory,
+    ) -> Option<AssetReference<'a>> {
+        let (row, row_category) = self.agent_asset_row(id)?;
+        if category != row_category {
+            return None;
+        }
+        match category {
+            AssetAttachmentCategory::Imported => {
+                AssetReference::find_imported(assets, id, &row.source)
+            }
+            AssetAttachmentCategory::Prefab => {
+                AssetReference::find_prefab(assets?, prefabs, id, &row.source)
+            }
+            AssetAttachmentCategory::Material => {
+                AssetReference::find_material(assets?, materials, id, &row.source)
+            }
+            AssetAttachmentCategory::AnimationClip => {
+                AssetReference::find_animation_clip(assets?, clips, id, &row.source)
+            }
+        }
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn clear_pending_agent_attachment(&mut self) {
         if matches!(self.context_action, Some(ContextAction::AttachToAgent(_))) {
             self.context_action = None;
@@ -1786,7 +1619,8 @@ impl Browser {
         &mut self,
         ui: &mut egui::Ui,
         meshes: &rot_app::MeshMap,
-        actions: BrowserActions,
+        #[cfg(target_os = "linux")] assets: Option<&AssetStore>,
+        actions: BrowserActions<'_>,
     ) -> Option<AssetDrag> {
         let row = &self.rows[*self.by_id.get(self.selected.as_ref()?)?];
         ui.strong(&row.label);
@@ -1869,9 +1703,28 @@ impl Browser {
                 }));
             }
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         ui.menu_button(Text::AssetActions.plain(), |ui| {
-            if let Some(action) = file_actions(ui, row) {
+            if let Some(action) = find_uses_action(
+                ui,
+                row,
+                actions.find_uses && !self.ambiguous_agent_assets.contains(&row.id),
+            ) {
+                self.context_action = Some(action);
+                return;
+            }
+            #[cfg(windows)]
+            if let Some(action) = move_action(ui, row) {
+                ui.close();
+                self.context_action = Some(action);
+            }
+            #[cfg(target_os = "linux")]
+            let attach = actions.attach_agent_shortcut.is_some()
+                && !self.ambiguous_agent_assets.contains(&row.id);
+            #[cfg(target_os = "linux")]
+            if let Some(action) =
+                model_clip_action(ui, row, assets, attach).or_else(|| file_actions(ui, row))
+            {
                 self.context_action = Some(action);
             }
         });
@@ -1934,21 +1787,68 @@ impl Browser {
     }
 }
 
-pub(super) struct BrowserActions {
+pub(super) struct BrowserActions<'a> {
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) script_project: Option<&'a ProjectDirectory>,
+    #[cfg(not(any(target_os = "linux", windows)))]
+    pub(super) script_project: std::marker::PhantomData<&'a ()>,
     pub(super) place: bool,
     pub(super) prefabs: bool,
     /// Placing a prefab, also inside an open prefab.
     pub(super) place_prefabs: bool,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) find_uses: bool,
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) attach_agent_shortcut: Option<String>,
 }
 
 #[cfg(target_os = "linux")]
-fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
+fn model_clip_action(
+    ui: &mut egui::Ui,
+    row: &AssetRow,
+    assets: Option<&AssetStore>,
+    enabled: bool,
+) -> Option<ContextAction> {
+    let model = row.model_with_clips(assets)?;
+    let config = egui::menu::MenuConfig::find(ui)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let (_, popup) = ui
+        .add_enabled_ui(enabled, |ui| {
+            egui::menu::SubMenuButton::new(Text::AgentAttachModelClip.plain())
+                .config(config)
+                .ui(ui, |ui| {
+                    ui.set_max_width(280.0);
+                    let height = (ui.ctx().content_rect().height() * 0.5).min(240.0);
+                    egui::ScrollArea::vertical()
+                        .max_height(height)
+                        .show(ui, |ui| {
+                            for (name, clip) in &model.clips {
+                                if ui
+                                    .add(egui::Button::new(name.as_str()).truncate())
+                                    .on_hover_text(name)
+                                    .clicked()
+                                {
+                                    return Some(AssetAttachmentKey::model_clip(
+                                        &clip.id, &model.id, name,
+                                    ));
+                                }
+                            }
+                            None
+                        })
+                        .inner
+                })
+        })
+        .inner;
+    let key = popup?.inner?;
+    ui.close();
+    Some(ContextAction::AttachToAgent(key))
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn move_action(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
     let source = Path::new(&row.source);
-    let supported = rot_assets::AssetStore::project_source_limit(&row.source).is_ok();
-    let duplicate = supported && row.status != AssetStatus::Missing;
-    let can_move = duplicate && source.starts_with("Assets");
+    let can_move = source.starts_with("Assets")
+        && rot_assets::AssetStore::project_source_limit(&row.source).is_ok();
     // Every kind in Assets moves: imported assets and models by their
     // sidecar ID, materials and prefabs by theirs. The move itself refuses
     // a file something still names by its path.
@@ -1960,6 +1860,29 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
             || row.source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
             || row.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
             || row.source.ends_with(".prefab"));
+    if ui
+        .add_enabled(
+            can_move_folder,
+            egui::Button::new(Text::AssetMoveFolderCommand.plain()),
+        )
+        .on_disabled_hover_text(Text::AssetMoveFolderUnsupported.plain())
+        .clicked()
+    {
+        Some(ContextAction::Move {
+            id: row.id.clone(),
+            source: source.to_owned(),
+        })
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
+    let source = Path::new(&row.source);
+    let supported = rot_assets::AssetStore::project_source_limit(&row.source).is_ok();
+    let duplicate = supported && row.status != AssetStatus::Missing;
+    let can_move = duplicate && source.starts_with("Assets");
     let action = if row.source_restore == Some(SourceRestore::Candidate)
         && ui.button(Text::AssetRestoreMissingSource.plain()).clicked()
     {
@@ -2013,18 +1936,8 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
         .clicked()
     {
         Some(ContextAction::Rename(source.to_owned()))
-    } else if ui
-        .add_enabled(
-            can_move_folder,
-            egui::Button::new(Text::AssetMoveFolderCommand.plain()),
-        )
-        .on_disabled_hover_text(Text::AssetMoveFolderUnsupported.plain())
-        .clicked()
-    {
-        Some(ContextAction::Move {
-            id: row.id.clone(),
-            source: source.to_owned(),
-        })
+    } else if let Some(action) = move_action(ui, row) {
+        Some(action)
     } else if ui
         .add_enabled(
             duplicate,
@@ -2050,17 +1963,6 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
         Some(ContextAction::Delete(source.to_owned()))
     } else if ui.button(Text::AssetShowInFileManager.plain()).clicked() {
         Some(ContextAction::Reveal(row.folder.clone()))
-    } else if ui
-        .add_enabled(
-            row.status != AssetStatus::Missing,
-            egui::Button::new(Text::ProjectUsesCommand.plain()),
-        )
-        .clicked()
-    {
-        Some(ContextAction::FindUses {
-            id: row.id.clone(),
-            source: row.source.clone(),
-        })
     } else {
         None
     };
@@ -2068,6 +1970,24 @@ fn file_actions(ui: &mut egui::Ui, row: &AssetRow) -> Option<ContextAction> {
         ui.close();
     }
     action
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn find_uses_action(ui: &mut egui::Ui, row: &AssetRow, unique: bool) -> Option<ContextAction> {
+    if ui
+        .add_enabled(
+            unique && row.registered && row.status != AssetStatus::Missing,
+            egui::Button::new(Text::ProjectUsesCommand.plain()),
+        )
+        .clicked()
+    {
+        ui.close();
+        return Some(ContextAction::FindUses {
+            id: row.id.clone(),
+            source: row.source.clone(),
+        });
+    }
+    None
 }
 
 /// Lua and Visual Script rows are both Script assets.
@@ -2282,12 +2202,25 @@ impl ComponentWorkspace {
         self.error = (!revealed).then(|| Text::AssetRevealMeshUnavailable.plain().into());
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(in crate::scene_editor) fn agent_asset_reference(
         &self,
         id: &str,
         category: AssetAttachmentCategory,
     ) -> Option<AssetReference<'_>> {
+        #[cfg(windows)]
+        return self.asset_browser.agent_asset_reference(
+            self.assets.as_ref(),
+            &self.prefab_files,
+            MaterialAttachmentCatalog {
+                files: &self.material_files,
+                resolved: &self.material_resolved,
+            },
+            &self.animation_clip_files,
+            id,
+            category,
+        );
+        #[cfg(target_os = "linux")]
         AssetReference::find(
             self.assets.as_ref(),
             &self.prefab_files,
@@ -2301,25 +2234,72 @@ impl ComponentWorkspace {
         )
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
+    pub(in crate::scene_editor) fn agent_attachment_reference(
+        &self,
+        key: &AssetAttachmentKey,
+    ) -> Option<AssetReference<'_>> {
+        #[cfg(windows)]
+        return self.agent_asset_reference(&key.id, key.category);
+        #[cfg(target_os = "linux")]
+        AssetReference::find_attachment(
+            self.assets.as_ref(),
+            &self.prefab_files,
+            Some(MaterialAttachmentCatalog {
+                files: &self.material_files,
+                resolved: &self.material_resolved,
+            }),
+            Some(&self.animation_clip_files),
+            key,
+        )
+    }
+
+    #[cfg(windows)]
+    pub(in crate::scene_editor) fn prepare_agent_asset_source(
+        &self,
+        asset: &AssetAttachment,
+    ) -> Option<SourceVerification> {
+        asset.prepare_source(self.assets.as_ref()?)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn can_attach_selected_asset_to_agent(&self) -> bool {
-        !self.authored_edit_pending()
-            && self.agent_panel.active_app().is_none()
+        self.can_attach_asset_to_agent()
             && self
                 .asset_browser
                 .selected_agent_asset()
                 .is_some_and(|(id, category)| self.agent_asset_reference(id, category).is_some())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn can_attach_asset_to_agent(&self) -> bool {
+        !self.authored_edit_pending()
+            && !self.ai_transition_pending()
+            && self.agent_panel.active_app().is_none()
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn attach_asset_to_agent(&mut self, key: Option<AssetAttachmentKey>) {
-        if self.authored_edit_pending() {
+        if !self.can_attach_asset_to_agent() {
             return;
         }
-        let Some(key) =
-            key.filter(|key| self.agent_asset_reference(&key.id, key.category).is_some())
-        else {
+        let Some(key) = key else {
             self.error = Some(Text::AgentChooseAsset.plain().into());
+            return;
+        };
+        let Some(reference) = self.agent_attachment_reference(&key) else {
+            self.error = Some(Text::AgentChooseAsset.plain().into());
+            return;
+        };
+        #[cfg(target_os = "linux")]
+        let _ = reference;
+        #[cfg(windows)]
+        let Some(key) = self
+            .assets
+            .as_ref()
+            .and_then(|assets| AssetAttachment::from_reference(reference, assets))
+        else {
+            self.error = Some(Text::AgentAssetChanged.plain().into());
             return;
         };
         if !self.agent_panel.attach_asset(key) {
@@ -2329,21 +2309,115 @@ impl ComponentWorkspace {
         self.show_pane(super::Pane::Agent, true);
     }
 
-    #[cfg(target_os = "linux")]
-    pub(super) fn asset_context_frame(&mut self, ctx: &egui::Context, blocked: bool) {
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn queue_material_dialog(
+        &mut self,
+        parent: PathBuf,
+        instance: Option<(String, String)>,
+    ) {
+        let Some(catalog) = self.asset_browser.catalog.clone() else {
+            return;
+        };
+        let (instance_of, name) = match instance {
+            Some((id, name)) => (
+                Some(id),
+                Text::AssetMaterialInstanceName
+                    .plain()
+                    .replace("{name}", &name),
+            ),
+            None => (None, String::new()),
+        };
+        #[cfg(windows)]
+        let target = match self.manual_material_target(&parent, instance_of.as_deref()) {
+            Ok(target) => target,
+            Err(error) => {
+                self.asset_import_error = Some(error);
+                return;
+            }
+        };
+        self.asset_browser.open = true;
+        self.asset_browser.creation_choice = Some((
+            catalog,
+            FileDialog::Material {
+                parent,
+                name,
+                instance_of,
+                #[cfg(windows)]
+                target,
+            },
+        ));
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn start_queued_creation_dialog(&mut self, blocked: bool) {
         if blocked {
-            self.asset_browser.context_action = None;
-            self.asset_browser.file_dialog = None;
             return;
         }
-        if let Some((catalog, action)) = self.asset_browser.show_file_dialog(ctx) {
-            self.submit_asset_action(catalog, action);
+        // Run before either menu. The release that closed the popup has
+        // already been handled when the name field first claims focus.
+        if let Some((catalog, dialog)) = self.asset_browser.creation_choice.take() {
+            if let FileDialog::Script { target, .. } = &dialog {
+                if let Err(error) = self.validate_manual_script_target(&catalog, target) {
+                    self.asset_import_error = Some(error);
+                    return;
+                }
+            }
+            self.asset_browser.file_dialog = Some((catalog, dialog));
+            self.asset_browser.focus_file_name = true;
+        }
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn asset_context_frame(&mut self, ctx: &egui::Context, blocked: bool) {
+        if blocked {
+            self.asset_browser.cancel_file_operations();
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        if self
+            .asset_browser
+            .project_uses
+            .as_ref()
+            .is_some_and(|search| !search.window && !search.current(self))
+        {
+            self.asset_browser.cancel_file_operations();
+            self.asset_import_error = Some(Text::ProjectUsesChanged.plain().into());
+            return;
+        }
+        let dialog_action = self.asset_browser.show_file_dialog(ctx);
+        #[cfg(target_os = "linux")]
+        if self.asset_browser.file_dialog.is_none()
+            && self
+                .asset_browser
+                .project_uses
+                .as_ref()
+                .is_some_and(|search| !search.window)
+        {
+            self.asset_browser.project_uses = None;
+        }
+        if let Some((catalog, action)) = dialog_action {
+            match action {
+                DialogAction::Script(target, name) => {
+                    self.submit_manual_script_create(catalog, target, name);
+                }
+                #[cfg(windows)]
+                DialogAction::Material(target, folder, name) => {
+                    if let Err(error) = self.submit_new_material(&catalog, target, folder, name) {
+                        self.asset_import_error = Some(error);
+                    }
+                }
+                #[cfg(windows)]
+                DialogAction::Move(request) => self.submit_move(*request),
+                #[cfg(target_os = "linux")]
+                DialogAction::File(action) => self.submit_asset_action(catalog, action),
+            }
         }
         match self.asset_browser.context_action.take() {
             Some(ContextAction::AttachToAgent(key)) => {
                 self.attach_asset_to_agent(Some(key));
                 ctx.request_repaint();
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::CreateFolder(parent)) => {
                 self.asset_browser.start_file_dialog(FileDialog::Folder {
                     parent,
@@ -2351,18 +2425,12 @@ impl ComponentWorkspace {
                 });
                 ctx.request_repaint();
             }
-            Some(ContextAction::CreateScript(parent, template)) => {
-                self.asset_browser.open_new_script(parent, template);
-                ctx.request_repaint();
-            }
-            Some(ContextAction::CreateMaterial(parent)) => {
-                self.asset_browser.open_new_material(parent);
-                ctx.request_repaint();
-            }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::CreateAnimationClip(parent)) => {
                 self.asset_browser.open_new_animation_clip(parent);
                 ctx.request_repaint();
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::CreatePrefabVariant { id, source }) => {
                 let name = super::prefab_variants::default_variant_name(&source);
                 self.asset_browser
@@ -2373,6 +2441,7 @@ impl ComponentWorkspace {
                     });
                 ctx.request_repaint();
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::OpenScript { id, source }) => {
                 if let Some(catalog) = self.asset_browser.catalog.clone() {
                     self.submit_asset_action(
@@ -2386,6 +2455,7 @@ impl ComponentWorkspace {
                     );
                 }
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::Rename(source)) => {
                 let stem = source
                     .file_name()
@@ -2403,29 +2473,40 @@ impl ComponentWorkspace {
                 ctx.request_repaint();
             }
             Some(ContextAction::Move { id, source }) => {
+                #[cfg(windows)]
+                let Some(hash) = self.move_hash(&id, &source) else {
+                    self.asset_import_error = Some(Text::AssetMoveCatalogChanged.plain().into());
+                    return;
+                };
                 self.asset_browser.start_file_dialog(FileDialog::Move {
                     id,
                     source,
                     folder: None,
+                    #[cfg(windows)]
+                    hash,
+                    #[cfg(windows)]
+                    folders: self.asset_browser.folder_ids.clone(),
                 });
                 ctx.request_repaint();
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::Delete(source)) => {
-                if let Some(id) = source
-                    .to_str()
-                    .and_then(|path| self.asset_browser.row_id_for(path))
-                {
-                    let path = source.to_string_lossy().into_owned();
+                // An unimportable file may still go to the project trash.
+                // Only show references for a unique, accepted asset.
+                self.asset_browser.project_uses = None;
+                if let Some((id, path)) = self.uses_asset_at(&source) {
                     self.begin_project_uses(ctx, id, path, false);
                 }
                 self.asset_browser
                     .start_file_dialog(FileDialog::Delete(source));
                 ctx.request_repaint();
             }
+            #[cfg(any(target_os = "linux", windows))]
             Some(ContextAction::FindUses { id, source }) => {
                 self.begin_project_uses(ctx, id, source, true);
                 ctx.request_repaint();
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::Reveal(folder)) => {
                 let result = (|| {
                     let root = self
@@ -2448,6 +2529,7 @@ impl ComponentWorkspace {
                     self.asset_import_error = Some(error.into());
                 }
             }
+            #[cfg(target_os = "linux")]
             Some(ContextAction::File(action)) => {
                 if let Some(catalog) = self.asset_browser.catalog.clone() {
                     self.submit_asset_action(catalog, action);
@@ -2485,9 +2567,62 @@ impl ComponentWorkspace {
         );
     }
 
+    #[cfg(windows)]
+    fn move_hash(&self, id: &str, source: &Path) -> Option<String> {
+        let browser = &self.asset_browser;
+        let store = self.assets.as_ref()?;
+        if !store.matches_identity(browser.catalog.as_ref()?)
+            || browser.ambiguous_agent_assets.contains(id)
+            || !browser.folder_ids.contains_key(source.parent()?)
+        {
+            return None;
+        }
+        let hash = |path: &str, hash: &String| (Path::new(path) == source).then(|| hash.clone());
+        if let Some(info) = store.asset_info(id) {
+            hash(&info.source, info.hash.as_ref()?)
+        } else if let Some(model) = store.model(id) {
+            hash(&model.source, &model.hash)
+        } else if let Some(prefab) = self.prefab_files.get(id) {
+            hash(&prefab.source, &prefab.hash)
+        } else if let Some(material) = self.material_files.get(id) {
+            hash(&material.source, &material.hash)
+        } else {
+            let clip = self
+                .animation_clip_files
+                .get(id)
+                .or_else(|| self.timeline_files.get(id))?;
+            hash(&clip.source, &clip.hash)
+        }
+    }
+
+    #[cfg(windows)]
+    fn submit_move(&mut self, request: MoveRequest) {
+        if self.asset_import_busy() {
+            self.asset_import_error = Some(Text::AssetOperationBusy.plain().into());
+            return;
+        }
+        let expected = request
+            .source
+            .file_name()
+            .map(|leaf| (request.id.clone(), request.folder.join(leaf)));
+        let result = self
+            .asset_watcher
+            .as_ref()
+            .ok_or_else(|| Text::AssetProjectUnavailable.plain().to_owned())
+            .and_then(|worker| worker.move_to_folder(request));
+        match result {
+            Ok(reply) => {
+                self.asset_import = Some(reply);
+                self.asset_move = expected;
+                self.asset_import_error = None;
+            }
+            Err(error) => self.asset_import_error = Some(error),
+        }
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) fn submit_asset_action(&mut self, catalog: AssetStateIdentity, action: FileAction) {
-        if self.asset_import.is_some() || self.ai_asset_write.is_some() {
+        if self.asset_import_busy() {
             self.asset_import_error = Some(Text::AssetOperationBusy.plain().into());
             return;
         }
@@ -2512,50 +2647,28 @@ impl ComponentWorkspace {
         }
     }
 
-    #[cfg(target_os = "linux")]
-    pub(super) fn select_published_asset(&mut self, id: String, destination: &Path, created: bool) {
-        if self
-            .assets
-            .as_ref()
-            .and_then(|assets| assets.asset_info(&id))
-            .is_some_and(|info| {
-                Path::new(&info.source) == destination && info.status == AssetStatus::Ready
-            })
-        {
-            if created {
-                self.asset_browser.query.clear();
-            }
-            if let Some(parent) = destination.parent() {
-                self.asset_browser.folder = parent.to_owned();
-            }
-            self.asset_browser.selected = Some(id);
-            self.asset_browser.filter();
-        } else {
-            self.asset_import_error = Some(
-                if created {
-                    Text::AssetLuaNotReady
-                } else {
-                    Text::AssetMoveCatalogChanged
-                }
-                .plain()
-                .into(),
-            );
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn select_moved_asset(&mut self, id: String, destination: &Path) {
+        // The catalog for imported textures, scripts and meshes is only
+        // part of Assets. Models and authored files have their own readers.
+        let browser = &mut self.asset_browser;
+        let current = browser.by_id.get(&id).is_some_and(|&index| {
+            let row = &browser.rows[index];
+            row.status == AssetStatus::Ready && Path::new(&row.source) == destination
+        });
+        if !current || browser.ambiguous_agent_assets.contains(&id) || !browser.reveal(&id) {
+            self.asset_import_error = Some(Text::AssetMoveCatalogChanged.plain().into());
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn select_created_material(&mut self, id: String, destination: &Path) {
         if self
             .material_files
             .get(&id)
             .is_some_and(|file| Path::new(&file.source) == destination)
         {
-            self.asset_browser.query.clear();
-            if let Some(parent) = destination.parent() {
-                self.asset_browser.folder = parent.to_owned();
-            }
-            self.asset_browser.selected = Some(id);
-            self.asset_browser.filter();
+            self.asset_browser.reveal(&id);
         }
     }
 
@@ -2639,6 +2752,78 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
+    fn project_uses_delete_keeps_unregistered_files_and_cancels_stale_confirmations() {
+        use crate::scene_editor::component_workspace::prefab_marks::tests::{
+            sample_editor, LANTERN,
+        };
+        use crate::scene_editor::project_scenes::tests::key;
+
+        let (dir, mut editor) = sample_editor();
+        let broken = "Assets/Broken.prefab";
+        fs::write(dir.path().join(broken), b"{").unwrap();
+        let store = rot_assets::AssetStore::open(dir.path()).unwrap();
+        let (mut files, mut issues) = store.read_project_prefabs();
+        editor.adopt_prefabs(&mut files, &mut issues);
+        editor
+            .asset_browser
+            .refresh(&store, vec![], &issues, &files, &[]);
+        editor.assets = Some(store);
+        assert!(editor
+            .asset_browser
+            .rows
+            .iter()
+            .any(|row| row.source == broken && !row.registered));
+        let ctx = egui::Context::default();
+        editor_theme::configure(&ctx);
+        let draw = |editor: &mut ComponentWorkspace, events| {
+            ctx.run_ui(
+                egui::RawInput {
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ui| editor.asset_context_frame(ui.ctx(), false),
+            )
+            .textures_delta
+            .clear();
+        };
+        let ask = |editor: &mut ComponentWorkspace, source: &str| {
+            editor.asset_browser.context_action = Some(ContextAction::Delete(source.into()));
+            draw(editor, vec![]);
+            draw(editor, vec![]);
+            assert!(
+                editor.asset_browser.file_dialog.is_some(),
+                "missing confirmation for {source}"
+            );
+        };
+
+        ask(&mut editor, broken);
+        assert!(editor.asset_browser.project_uses.is_none());
+        draw(&mut editor, key(egui::Key::Escape));
+        assert!(editor.asset_browser.file_dialog.is_none());
+        assert_eq!(fs::read(dir.path().join(broken)).unwrap(), b"{");
+
+        let accepted = editor.prefab_files[LANTERN].source.clone();
+        let bytes = fs::read(dir.path().join(&accepted)).unwrap();
+        ask(&mut editor, &accepted);
+        assert!(editor.asset_browser.project_uses.is_some());
+        draw(&mut editor, key(egui::Key::Escape));
+        assert!(editor.asset_browser.file_dialog.is_none());
+        assert!(editor.asset_browser.project_uses.is_none());
+        ask(&mut editor, &accepted);
+        editor.prefab_files.get_mut(LANTERN).unwrap().hash = "replacement".into();
+        draw(&mut editor, key(egui::Key::Enter));
+        assert!(editor.asset_browser.file_dialog.is_none());
+        assert!(editor.asset_browser.project_uses.is_none());
+        assert_eq!(
+            editor.asset_import_error.as_deref(),
+            Some(Text::ProjectUsesChanged.plain())
+        );
+        assert_eq!(fs::read(dir.path().join(accepted)).unwrap(), bytes);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
     fn asset_file_dialog_uses_enter_and_escape() {
         let project = tempfile::tempdir().unwrap();
         let store = rot_assets::AssetStore::open(project.path()).unwrap();
@@ -2674,10 +2859,20 @@ mod tests {
         frame(&mut browser, vec![egui::Event::Text("Props".into())]);
         let (_, action) = frame(&mut browser, vec![press(egui::Key::Enter)]).unwrap();
         assert!(matches!(
-            action, FileAction::CreateFolder { parent, name } if parent == Path::new("Assets") && name == "Props"
+            action, DialogAction::File(FileAction::CreateFolder { parent, name }) if parent == Path::new("Assets") && name == "Props"
         ));
 
-        browser.open_new_script("Assets/Props".into(), ScriptTemplate::WalkController);
+        let open_script = |browser: &mut Browser| {
+            browser.start_script_dialog(
+                store.state_identity(),
+                ManualScriptTarget {
+                    project: ProjectDirectory::capture(project.path()).unwrap(),
+                    parent: "Assets/Props".into(),
+                    template: ScriptTemplate::WalkController,
+                },
+            );
+        };
+        open_script(&mut browser);
         frame(&mut browser, Vec::new());
         frame(
             &mut browser,
@@ -2685,11 +2880,11 @@ mod tests {
         );
         let (_, action) = frame(&mut browser, vec![press(egui::Key::Enter)]).unwrap();
         assert!(
-            matches!(action, FileAction::CreateScript { parent, name, template: ScriptTemplate::WalkController }
+            matches!(action, DialogAction::Script(ManualScriptTarget { parent, template: ScriptTemplate::WalkController, .. }, name)
             if parent == Path::new("Assets/Props") && name == "Rail Signal.lua")
         );
 
-        browser.open_new_script("Assets/Props".into(), ScriptTemplate::WalkController);
+        open_script(&mut browser);
         frame(&mut browser, Vec::new());
         assert!(frame(&mut browser, vec![press(egui::Key::Escape)]).is_none());
         assert!(!browser.file_dialog_open());
@@ -2996,13 +3191,16 @@ mod tests {
                         ui,
                         &BTreeMap::new(),
                         &BTreeMap::new(),
-                        false,
+                        Some(&store),
                         false,
                         BrowserActions {
+                            script_project: Default::default(),
                             place: false,
                             prefabs: false,
                             place_prefabs: false,
-                            #[cfg(target_os = "linux")]
+                            #[cfg(any(target_os = "linux", windows))]
+                            find_uses: true,
+                            #[cfg(any(target_os = "linux", windows))]
                             attach_agent_shortcut: None,
                         },
                     );
@@ -3092,10 +3290,7 @@ mod tests {
         editor.prefab_files.insert(prefab_id.into(), prefab.clone());
 
         let attach = |id: &str, category| {
-            ContextAction::AttachToAgent(AssetAttachmentKey {
-                id: id.into(),
-                category,
-            })
+            ContextAction::AttachToAgent(AssetAttachmentKey::asset(id.into(), category))
         };
         let ctx = egui::Context::default();
         editor.asset_browser.selected = Some("rail-a".into());
@@ -3201,11 +3396,9 @@ mod tests {
         editor.assets = Some(store);
 
         editor.asset_browser.selected = Some("metal-a".into());
-        editor.asset_browser.context_action =
-            Some(ContextAction::AttachToAgent(AssetAttachmentKey {
-                id: "metal-b".into(),
-                category: AssetAttachmentCategory::Material,
-            }));
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent(
+            AssetAttachmentKey::asset("metal-b".into(), AssetAttachmentCategory::Material),
+        ));
         editor.asset_context_frame(&egui::Context::default(), false);
         assert_eq!(editor.agent_panel.attached_asset_id(), Some("metal-b"));
         assert_eq!(editor.asset_browser.selected.as_deref(), Some("metal-a"));
@@ -3216,6 +3409,147 @@ mod tests {
         assert!(editor.asset_browser.selected_agent_asset().is_none());
         assert!(!editor.can_attach_selected_asset_to_agent());
         assert_eq!(editor.session.scene(), &scene);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn agent_model_attachment_uses_the_accepted_model_and_keeps_selection() {
+        use crate::scene_editor::agent_panel::AssetAttachment;
+        use crate::workspace::Action;
+
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let model_bytes = include_bytes!("../../../../examples/content/auto-lod/Assets/Rock.glb");
+        for (folder, id) in [("A", "model-a"), ("B", "model-b")] {
+            let folder = root.join("Assets").join(folder);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("Rock.glb"), model_bytes).unwrap();
+            fs::write(
+                folder.join("Rock.glb.rotmeta"),
+                format!(r#"{{"id":"{id}"}}"#),
+            )
+            .unwrap();
+        }
+        let pending = "Assets/B/Pending.glb";
+        fs::write(root.join(pending), b"incomplete GLB").unwrap();
+        let mut store = rot_assets::AssetStore::open(root).unwrap();
+        let issues = store.reconcile_project_files(&BTreeSet::new(), || true);
+        let path = root.join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        let same_id_prefab = PrefabFile::from_bytes(
+            "model-b".into(),
+            "Assets/B/Coin.prefab".into(),
+            include_bytes!("../../../../examples/content/animation-clips/Assets/Coin.prefab")
+                .as_slice()
+                .into(),
+        );
+        editor
+            .asset_browser
+            .refresh(&store, Vec::new(), &issues, &[same_id_prefab], &[]);
+        editor.assets = Some(store);
+        let row = editor
+            .asset_browser
+            .rows
+            .iter()
+            .find(|row| row.source == pending)
+            .unwrap();
+        assert_eq!(row.kind, "Model");
+        assert!(row.agent_attachment_category().is_none());
+
+        let category = AssetAttachmentCategory::Model;
+        assert!(editor.agent_asset_reference(pending, category).is_none());
+        editor.asset_browser.selected = Some("model-a".into());
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent(
+            AssetAttachmentKey::asset("model-b".into(), category),
+        ));
+        editor.asset_context_frame(&egui::Context::default(), false);
+        let key = editor.agent_panel.attached_asset_key().unwrap();
+        assert_eq!(key.id, "model-b");
+        assert_eq!(key.category, category);
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some("model-a"));
+        let snapshot = AssetAttachment::from_reference(
+            editor.agent_asset_reference("model-b", category).unwrap(),
+        );
+
+        editor.command(Action::AttachAssetToAgent);
+        assert_eq!(editor.agent_panel.attached_asset_id(), Some("model-a"));
+        editor.asset_browser.selected = Some("model-b".into());
+        assert!(!editor.can_attach_selected_asset_to_agent());
+
+        let folder = root.join("Assets/B");
+        fs::rename(folder.join("Rock.glb"), folder.join("Moved Rock.glb")).unwrap();
+        fs::rename(
+            folder.join("Rock.glb.rotmeta"),
+            folder.join("Moved Rock.glb.rotmeta"),
+        )
+        .unwrap();
+        editor
+            .assets
+            .as_mut()
+            .unwrap()
+            .reconcile_project_files(&BTreeSet::new(), || true);
+        assert!(!snapshot.matches(editor.agent_asset_reference("model-b", category).unwrap()));
+        assert_eq!(editor.session.scene(), &scene);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn agent_model_clip_chooser_resolves_the_clicked_model_and_keeps_selection() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let bytes = include_bytes!("../../../../examples/content/root-motion/Assets/Walker.glb");
+        let mut store = AssetStore::open(root).unwrap();
+        for (source, id) in [
+            ("Assets/A/Walker.glb", "walker-a"),
+            ("Assets/B/Walker.glb", "walker-b"),
+        ] {
+            let path = root.join(source);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+            store.import_glb_at(store.revision(), id, source).unwrap();
+        }
+        let path = root.join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor
+            .asset_browser
+            .refresh(&store, Vec::new(), &[], &[], &[]);
+
+        let mut stale_row = AssetRow::new(
+            "walker-b",
+            "Assets/A/Walker.glb",
+            "Model",
+            AssetStatus::Ready,
+        );
+        stale_row.model = true;
+        assert!(stale_row.model_with_clips(Some(&store)).is_none());
+        let row = &editor.asset_browser.rows[editor.asset_browser.by_id["walker-b"]];
+        let model = row.model_with_clips(Some(&store)).unwrap();
+        let name = "WalkBack";
+        let id = &model.clips[name].id;
+        assert_ne!(id, &store.model("walker-a").unwrap().clips[name].id);
+        let key = AssetAttachmentKey::model_clip(id, &model.id, name);
+        let wrong_owner = AssetAttachmentKey::model_clip(id, "walker-a", name);
+        let clip_id = id.clone();
+        editor.assets = Some(store);
+        editor.asset_browser.selected = Some("walker-a".into());
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent(key));
+        let ctx = egui::Context::default();
+        editor.asset_context_frame(&ctx, false);
+
+        assert_eq!(
+            editor.agent_panel.attached_asset_id(),
+            Some(clip_id.as_str())
+        );
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some("walker-a"));
+        assert!(editor.agent_attachment_reference(&wrong_owner).is_none());
+        assert_eq!(editor.session.scene(), &scene);
+        assert!(editor.agent_panel.take_request().is_none());
     }
 
     #[test]
@@ -3285,11 +3619,9 @@ mod tests {
         let category = AssetAttachmentCategory::AnimationClip;
         assert!(editor.agent_asset_reference("timeline", category).is_none());
         editor.asset_browser.selected = Some("clip-a".into());
-        editor.asset_browser.context_action =
-            Some(ContextAction::AttachToAgent(AssetAttachmentKey {
-                id: "clip-b".into(),
-                category,
-            }));
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent(
+            AssetAttachmentKey::asset("clip-b".into(), category),
+        ));
         editor.asset_context_frame(&egui::Context::default(), false);
         assert_eq!(editor.agent_panel.attached_asset_id(), Some("clip-b"));
         assert_eq!(editor.asset_browser.selected.as_deref(), Some("clip-a"));
@@ -3406,13 +3738,16 @@ mod tests {
                             ui,
                             &editor.meshes,
                             &editor.textures,
-                            false,
+                            editor.assets.as_ref(),
                             false,
                             BrowserActions {
+                                script_project: Default::default(),
                                 place: false,
                                 prefabs: false,
                                 place_prefabs: false,
-                                #[cfg(target_os = "linux")]
+                                #[cfg(any(target_os = "linux", windows))]
+                                find_uses: true,
+                                #[cfg(any(target_os = "linux", windows))]
                                 attach_agent_shortcut: None,
                             },
                         )
@@ -3430,6 +3765,366 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         }]);
         assert_eq!(focused_selection.as_deref(), Some("rail-model"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn imported_attachment_refuses_a_duplicate_sidecar_for_a_last_good_asset() {
+        let project = tempfile::tempdir().unwrap();
+        let assets = project.path().join("Assets");
+        fs::create_dir(&assets).unwrap();
+        fs::write(assets.join("Marker.lua"), "return {}").unwrap();
+        let (mut store, issues) = AssetStore::open_project(project.path()).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        let id = store.infos().next().unwrap().id.clone();
+        let files = BTreeMap::new();
+        let resolved = BTreeMap::new();
+        let prefabs = BTreeMap::new();
+        let clips = BTreeMap::new();
+        let is_available = |browser: &Browser, store: &AssetStore| {
+            browser
+                .agent_asset_reference(
+                    Some(store),
+                    &prefabs,
+                    MaterialAttachmentCatalog {
+                        files: &files,
+                        resolved: &resolved,
+                    },
+                    &clips,
+                    &id,
+                    AssetAttachmentCategory::Imported,
+                )
+                .is_some()
+        };
+        let mut browser = Browser::default();
+        browser.refresh(&store, Vec::new(), &[], &[], &[]);
+        assert!(is_available(&browser, &store));
+
+        fs::write(assets.join("Duplicate.lua"), "return {}").unwrap();
+        fs::copy(
+            assets.join("Marker.lua.rotmeta"),
+            assets.join("Duplicate.lua.rotmeta"),
+        )
+        .unwrap();
+        let issues = store.reconcile_project_files(
+            &BTreeSet::from(["Assets/Marker.lua".into(), "Assets/Duplicate.lua".into()]),
+            || true,
+        );
+        assert_eq!(store.asset_info(&id).unwrap().status, AssetStatus::Ready);
+        assert!(issues.iter().any(|issue| issue.path == "Assets/Marker.lua"));
+        browser.refresh(&store, Vec::new(), &issues, &[], &[]);
+        assert!(!is_available(&browser, &store));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn material_attachment_uses_exact_ready_row_and_live_catalog() {
+        use crate::workspace::Action;
+
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let store = AssetStore::open(root).unwrap();
+        let solid = include_bytes!(
+            "../../../../examples/content/material-instances/Assets/Materials/Painted Metal.material.json"
+        );
+        let broken = include_bytes!(
+            "../../../../examples/content/material-instances/Assets/Materials/Worn Red.material.json"
+        );
+        let a = "Assets/A/Paint.material.json";
+        let b = "Assets/B/Paint.material.json";
+        let invalid = "Assets/Invalid.material.json";
+        for (id, source, bytes) in [
+            ("paint-a", a, solid.as_slice()),
+            ("paint-b", b, solid.as_slice()),
+            ("paint-invalid", invalid, b"invalid".as_slice()),
+            (
+                "paint-broken",
+                "Assets/Broken.material.json",
+                broken.as_slice(),
+            ),
+        ] {
+            fs::create_dir_all(root.join(source).parent().unwrap()).unwrap();
+            rot_assets::publish_project_material(root, source, id, None, Some(bytes)).unwrap();
+        }
+        let (mut materials, mut issues) = store.read_project_materials();
+        assert!(issues.is_empty(), "{issues:?}");
+        let path = root.join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.adopt_material_files(&mut materials, &mut issues);
+        editor
+            .asset_browser
+            .refresh(&store, Vec::new(), &issues, &[], &materials);
+        editor.assets = Some(store);
+
+        let category = AssetAttachmentCategory::Material;
+        editor.asset_browser.selected = Some("paint-a".into());
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent(
+            AssetAttachmentKey::asset("paint-b".into(), category),
+        ));
+        editor.asset_context_frame(&egui::Context::default(), false);
+        let attached = editor.agent_panel.attached_asset().unwrap().clone();
+        assert_eq!(attached.key.id, "paint-b");
+        assert_eq!(attached.key.category, category);
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some("paint-a"));
+        assert!(editor.agent_panel_visible());
+        assert!(attached.matches(editor.agent_attachment_reference(&attached.key).unwrap()));
+        assert!(editor.prepare_agent_asset_source(&attached).is_some());
+        assert!(editor
+            .agent_asset_reference("paint-b", AssetAttachmentCategory::Imported)
+            .is_none());
+
+        assert!(editor.can_attach_selected_asset_to_agent());
+        editor.command(Action::AttachAssetToAgent);
+        assert_eq!(
+            editor.agent_panel.attached_asset_key().unwrap().id,
+            "paint-a"
+        );
+        for id in ["paint-broken", invalid] {
+            editor.asset_browser.selected = Some(id.into());
+            assert!(!editor.can_attach_selected_asset_to_agent());
+            assert!(editor.agent_asset_reference(id, category).is_none());
+        }
+
+        let file = editor.material_files.remove("paint-b").unwrap();
+        assert!(editor.agent_attachment_reference(&attached.key).is_none());
+        editor.material_files.insert(
+            "paint-b".into(),
+            MaterialFile::from_bytes("paint-b".into(), a.into(), file.bytes.clone()),
+        );
+        assert!(editor.agent_attachment_reference(&attached.key).is_none());
+        editor.material_files.insert("paint-b".into(), file.clone());
+        editor.material_resolved.get_mut("paint-b").unwrap().hash = "changed".into();
+        assert!(!attached.matches(editor.agent_attachment_reference(&attached.key).unwrap()));
+
+        materials.push(MaterialFile::from_bytes(
+            "paint-b".into(),
+            "Assets/Duplicate/Paint.material.json".into(),
+            file.bytes,
+        ));
+        editor.asset_browser.refresh(
+            editor.assets.as_ref().unwrap(),
+            Vec::new(),
+            &issues,
+            &[],
+            &materials,
+        );
+        assert!(editor.agent_attachment_reference(&attached.key).is_none());
+        assert_eq!(editor.session.scene(), &scene);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn prefab_attachment_uses_exact_ready_row_and_live_catalog() {
+        use crate::workspace::Action;
+
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let store = AssetStore::open(root).unwrap();
+        let base_id = "prefab-nested-stall";
+        let variant_id = "prefab-nested-blue-stall";
+        let base_source = "Assets/Market Stall.prefab";
+        let variant_source = "Assets/Blue Stall.prefab";
+        let invalid_source = "Assets/Invalid.prefab";
+        let base_bytes = include_bytes!(
+            "../../../../examples/content/nested-prefabs/Assets/Market Stall.prefab"
+        );
+        let variant_bytes =
+            include_bytes!("../../../../examples/content/nested-prefabs/Assets/Blue Stall.prefab");
+        for (id, source, bytes) in [
+            (base_id, base_source, base_bytes.as_slice()),
+            (variant_id, variant_source, variant_bytes.as_slice()),
+            ("prefab-invalid", invalid_source, b"invalid".as_slice()),
+        ] {
+            rot_assets::publish_project_prefab(root, source, id, None, Some(bytes)).unwrap();
+        }
+        let (mut prefabs, mut issues) = store.read_project_prefabs();
+        let path = root.join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.adopt_prefabs(&mut prefabs, &mut issues);
+        editor
+            .asset_browser
+            .refresh(&store, Vec::new(), &issues, &prefabs, &[]);
+        editor.assets = Some(store);
+
+        let category = AssetAttachmentCategory::Prefab;
+        editor.asset_browser.selected = Some(base_id.into());
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent(
+            AssetAttachmentKey::asset(variant_id.into(), category),
+        ));
+        editor.asset_context_frame(&egui::Context::default(), false);
+        let attached = editor.agent_panel.attached_asset().unwrap().clone();
+        assert_eq!(attached.key.id, variant_id);
+        assert_eq!(attached.key.category, category);
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some(base_id));
+        assert!(editor.agent_panel_visible());
+        assert!(attached.matches(editor.agent_attachment_reference(&attached.key).unwrap()));
+        assert!(editor.prepare_agent_asset_source(&attached).is_some());
+        assert!(editor
+            .agent_asset_reference(variant_id, AssetAttachmentCategory::Imported)
+            .is_none());
+
+        assert!(editor.can_attach_selected_asset_to_agent());
+        editor.command(Action::AttachAssetToAgent);
+        assert_eq!(editor.agent_panel.attached_asset_key().unwrap().id, base_id);
+        editor.asset_browser.selected = Some(invalid_source.into());
+        assert!(!editor.can_attach_selected_asset_to_agent());
+
+        let file = editor.prefab_files.remove(variant_id).unwrap();
+        assert!(editor.agent_attachment_reference(&attached.key).is_none());
+        editor.prefab_files.insert(
+            variant_id.into(),
+            PrefabFile::from_bytes(variant_id.into(), base_source.into(), file.bytes.clone()),
+        );
+        assert!(editor.agent_attachment_reference(&attached.key).is_none());
+        editor.prefab_files.insert(
+            variant_id.into(),
+            PrefabFile::from_bytes(
+                variant_id.into(),
+                variant_source.into(),
+                base_bytes.as_slice().into(),
+            ),
+        );
+        assert!(!attached.matches(editor.agent_attachment_reference(&attached.key).unwrap()));
+        editor.prefab_files.insert(variant_id.into(), file);
+
+        let duplicate = MaterialFile::from_bytes(
+            variant_id.into(),
+            "Assets/Paint.material.json".into(),
+            include_bytes!("../../../../examples/content/material-instances/Assets/Materials/Painted Metal.material.json")
+                .as_slice()
+                .into(),
+        );
+        editor.asset_browser.refresh(
+            editor.assets.as_ref().unwrap(),
+            Vec::new(),
+            &issues,
+            &prefabs,
+            &[duplicate],
+        );
+        assert!(editor.agent_attachment_reference(&attached.key).is_none());
+        assert_eq!(editor.session.scene(), &scene);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn animation_clip_attachment_uses_exact_ready_row_and_live_catalog() {
+        use crate::workspace::Action;
+
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        fs::create_dir(root.join("Assets")).unwrap();
+        let store = AssetStore::open(root).unwrap();
+        let open = "clip-open";
+        let spin = "clip-spin";
+        let invalid = "Assets/Invalid.anim.json";
+        for (id, source, bytes) in [
+            (
+                open,
+                "Assets/Open.anim.json",
+                include_bytes!(
+                    "../../../../examples/content/animation-clips/Assets/Open.anim.json"
+                )
+                .as_slice(),
+            ),
+            (
+                spin,
+                "Assets/Spin.anim.json",
+                include_bytes!(
+                    "../../../../examples/content/animation-clips/Assets/Spin.anim.json"
+                )
+                .as_slice(),
+            ),
+            ("clip-invalid", invalid, b"invalid".as_slice()),
+        ] {
+            rot_assets::publish_project_animation_clip(root, source, id, None, Some(bytes))
+                .unwrap();
+        }
+        let timeline = "timeline-gate";
+        let timeline_source = "Assets/Gate.timeline.json";
+        rot_assets::publish_project_timeline_file(
+            root,
+            timeline_source,
+            timeline,
+            None,
+            Some(include_bytes!(
+                "../../../../examples/content/timeline-files/Assets/Gate.timeline.json"
+            )),
+        )
+        .unwrap();
+        let (mut clips, mut issues) = store.read_project_animation_clips();
+        let (timelines, timeline_issues) = store.read_project_timeline_files();
+        clips.extend(timelines);
+        issues.extend(timeline_issues);
+        let path = root.join("scene.json");
+        let scene = ComponentScene::from_legacy(&Session::new(Scene::demo()).unwrap()).unwrap();
+        scene.save_new(&path).unwrap();
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
+        editor.adopt_animation_clips(&mut clips, &mut issues);
+        editor.asset_browser.set_clips(&clips);
+        editor
+            .asset_browser
+            .refresh(&store, Vec::new(), &issues, &[], &[]);
+        editor.assets = Some(store);
+
+        let category = AssetAttachmentCategory::AnimationClip;
+        editor.asset_browser.selected = Some(spin.into());
+        editor.asset_browser.context_action = Some(ContextAction::AttachToAgent(
+            AssetAttachmentKey::asset(open.into(), category),
+        ));
+        editor.asset_context_frame(&egui::Context::default(), false);
+        let attachment = editor.agent_panel.attached_asset().unwrap().clone();
+        assert_eq!(attachment.key.id, open);
+        assert_eq!(editor.asset_browser.selected.as_deref(), Some(spin));
+        assert!(attachment.matches(editor.agent_attachment_reference(&attachment.key).unwrap()));
+        assert!(editor.prepare_agent_asset_source(&attachment).is_some());
+        assert!(editor
+            .agent_asset_reference(open, AssetAttachmentCategory::Imported)
+            .is_none());
+
+        assert!(editor.can_attach_selected_asset_to_agent());
+        editor.command(Action::AttachAssetToAgent);
+        assert_eq!(editor.agent_panel.attached_asset_key().unwrap().id, spin);
+        for id in [timeline, invalid] {
+            editor.asset_browser.selected = Some(id.into());
+            assert!(!editor.can_attach_selected_asset_to_agent());
+            assert!(editor.agent_asset_reference(id, category).is_none());
+        }
+
+        let accepted = editor.animation_clip_files.remove(open).unwrap();
+        assert!(editor.agent_attachment_reference(&attachment.key).is_none());
+        let mut changed = accepted.clone();
+        changed.source = "Assets/Moved/Open.anim.json".into();
+        editor.animation_clip_files.insert(open.into(), changed);
+        assert!(editor.agent_attachment_reference(&attachment.key).is_none());
+        let mut changed = accepted.clone();
+        changed.hash = "replacement".into();
+        editor.animation_clip_files.insert(open.into(), changed);
+        assert!(!attachment.matches(editor.agent_attachment_reference(&attachment.key).unwrap()));
+        editor.animation_clip_files.insert(open.into(), accepted);
+
+        clips
+            .iter_mut()
+            .find(|file| file.id == timeline)
+            .unwrap()
+            .id = open.into();
+        editor.asset_browser.set_clips(&clips);
+        editor.asset_browser.refresh(
+            editor.assets.as_ref().unwrap(),
+            Vec::new(),
+            &issues,
+            &[],
+            &[],
+        );
+        assert!(editor.asset_browser.ambiguous_agent_assets.contains(open));
+        assert!(editor.agent_attachment_reference(&attachment.key).is_none());
+        assert_eq!(editor.session.scene(), &scene);
     }
 
     #[test]
@@ -3466,6 +4161,11 @@ mod tests {
         let mut browser = Browser::default();
         browser.refresh(&store, Vec::new(), &issues, &[], &[]);
         let ready = &browser.rows[browser.by_id[&roughness]];
+        #[cfg(any(target_os = "linux", windows))]
+        assert_eq!(
+            browser.registered_status(&roughness, source),
+            Some(&AssetStatus::Ready)
+        );
         assert_eq!(ready.status, AssetStatus::Ready);
         assert_eq!(ready.settings, Some(Text::RoughnessMapLinear.plain()));
         assert_eq!(ready.label, "Roughness · Gray.png");
@@ -3481,6 +4181,7 @@ mod tests {
         let same_id_failure = rot_assets::ProjectFileIssue {
             asset_id: Some(roughness.clone()),
             texture_role: Some(TextureRole::Roughness),
+            sound_settings: None,
             path: source.into(),
             status: AssetStatus::Invalid,
             message: "Source refresh failed.".into(),

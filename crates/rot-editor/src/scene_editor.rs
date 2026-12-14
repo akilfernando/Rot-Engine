@@ -1,5 +1,5 @@
 //! v23 scene authoring shell and Project Hub host; Vulkan via eframe/wgpu.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod agent_panel;
 mod ai_indicator;
 mod asset_commands;
@@ -45,6 +45,8 @@ mod component_workspace;
 mod connection;
 mod display_ui;
 mod frame_debugger;
+#[cfg(test)]
+mod gpu_shutdown_tests;
 mod hud_commands;
 mod hud_interaction;
 mod lighting_viewport;
@@ -113,9 +115,9 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "play_check_start",
     "play_check_cancel",
     "creation_export_inspect",
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     "creation_build_request",
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     "creation_build_request_inspect",
     "scene_persistence_inspect",
     "scene_save",
@@ -190,9 +192,9 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "visual_script_source_inspect",
     #[cfg(any(target_os = "linux", windows))]
     "visual_script_source_replace",
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     "visual_script_create",
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     "lua_script_create",
     "lua_script_source_inspect",
     "lua_script_source_propose",
@@ -200,7 +202,7 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "project_scene_list",
     #[cfg(target_os = "linux")]
     "project_scene_open_request",
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     "project_scene_create_request",
     "asset_import",
     "asset_refresh",
@@ -243,6 +245,7 @@ enum RecoveryTransition {
 
 enum OpenedScene {
     Components(PathBuf, Box<ComponentSession>),
+    Published(project_startup::PublishedSibling),
     Picked(project_startup::ScenePin, Box<OpenedScene>),
 }
 
@@ -261,7 +264,7 @@ impl OpenedScene {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 struct AgentPanelTurn {
     app: String,
     generation: u64,
@@ -270,6 +273,8 @@ struct AgentPanelTurn {
 
 pub struct SceneEditor {
     component: Option<Box<component_workspace::ComponentWorkspace>>,
+    // Outlives every document, including a return to the project hub.
+    gpu_workers: rot_render::GpuWorkers,
     project_picker: Option<project_picker::ProjectPicker>,
     workspace: Workspace,
     theme_applied: Option<(crate::editor_theme::ThemeChoice, crate::editor_theme::Style)>,
@@ -287,7 +292,7 @@ pub struct SceneEditor {
     ai_listen: bool,
     ai_listen_retry: Option<Instant>,
     ai_listen_scene: Option<PathBuf>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     agent_panel_document: Option<AgentPanelTurn>,
     #[cfg(any(unix, windows))]
     ai_trust: connection::TrustUi,
@@ -302,6 +307,8 @@ pub struct SceneEditor {
     reopen_recovery: bool,
     component_recovery_worker: Option<std::sync::mpsc::Receiver<PreparedRecovery>>,
     component_recovery_close: Option<u64>,
+    /// An admitted manual script failed after closing or changing projects began.
+    retiring_asset_error: Option<String>,
     recovery_transition: Option<RecoveryTransition>,
     close_ready_to_exit: bool,
     error: String,
@@ -311,6 +318,7 @@ impl SceneEditor {
     fn shell(workspace: Workspace, recovery: crate::recovery_ui::RecoveryUi) -> Self {
         Self {
             component: None,
+            gpu_workers: Default::default(),
             project_picker: None,
             workspace,
             theme_applied: None,
@@ -329,7 +337,7 @@ impl SceneEditor {
             ai_listen: false,
             ai_listen_retry: None,
             ai_listen_scene: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             agent_panel_document: None,
             #[cfg(any(unix, windows))]
             ai_trust: Default::default(),
@@ -343,6 +351,7 @@ impl SceneEditor {
             reopen_recovery: false,
             component_recovery_worker: None,
             component_recovery_close: None,
+            retiring_asset_error: None,
             recovery_transition: None,
             close_ready_to_exit: false,
             error: String::new(),
@@ -394,10 +403,9 @@ impl SceneEditor {
     fn close_in_progress(&self) -> bool {
         self.close_ready_to_exit
             || self.component_recovery_close.is_some()
-            || self
-                .component
-                .as_ref()
-                .is_some_and(|component| component.ai_transition_pending())
+            || self.component.as_ref().is_some_and(|component| {
+                component.waiting_to_close() || component.ai_transition_pending()
+            })
     }
 
     /// Applies changed theme or UI scale preferences; the next frame paints it everywhere.
@@ -577,11 +585,11 @@ impl SceneEditor {
                 Ok(())
             }
             Recovered::Scene(journal, staged) => {
-                let (path, session) = staged.publish()?;
+                let sibling = staged.publish()?;
                 // The original slot stays until the creator accepts or
                 // discards it. Without the note it is offered again.
                 if let Err(error) =
-                    journal.mark_published(|published| published.scene = Some(path.clone()))
+                    journal.mark_published(|published| published.scene = Some(sibling.path.clone()))
                 {
                     self.recovery.set_warning(error);
                 }
@@ -593,7 +601,7 @@ impl SceneEditor {
                     picker.abandon_request();
                 }
                 self.queue_replacement(ReplacementTarget::Document(
-                    Box::new(OpenedScene::Components(path, Box::new(session))),
+                    Box::new(OpenedScene::Published(sibling)),
                     true,
                 ));
                 Ok(())
@@ -612,7 +620,13 @@ impl SceneEditor {
             if let Some((id, result)) = self.recovery.take_ack() {
                 debug_assert_eq!(id, request);
                 self.component_recovery_close = None;
+                let asset_failed = self.retiring_asset_error.take().is_some();
+                if asset_failed {
+                    self.recovery.reschedule();
+                    ctx.request_repaint();
+                }
                 match result {
+                    Ok(()) if asset_failed => {}
                     Ok(()) => {
                         self.close_ready_to_exit = true;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -704,9 +718,8 @@ impl SceneEditor {
     fn prepare_document(
         &mut self,
         document: OpenedScene,
-        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] picked_scene: Option<
-            &project_startup::ScenePin,
-        >,
+        #[cfg_attr(not(any(target_os = "linux", windows)), allow(unused_variables))]
+        picked_scene: Option<&project_startup::ScenePin>,
     ) -> Self {
         let render = self.render.clone();
         let metrics = self.metrics.clone();
@@ -724,25 +737,30 @@ impl SceneEditor {
                     *session,
                     previous.as_deref_mut(),
                 ));
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 let component = {
                     let mut component = component;
                     if let (Some(previous), Some(pin)) = (previous.as_deref_mut(), picked_scene) {
                         component.restore_scene_conversation(previous, pin);
+                        component.reveal_after_open(pin);
                     }
                     component
                 };
                 next.component = Some(component);
                 next
             }
-            OpenedScene::Picked(..) => unreachable!("picked scenes unwrap at handoff"),
+            OpenedScene::Picked(..) | OpenedScene::Published(..) => {
+                unreachable!("scene references unwrap at handoff")
+            }
         }
     }
 
     fn open_document(&mut self, document: OpenedScene) {
         let target = match document {
             OpenedScene::Picked(pin, document) => ReplacementTarget::Picked(pin, document),
-            OpenedScene::Components(..) => ReplacementTarget::Document(Box::new(document), false),
+            OpenedScene::Components(..) | OpenedScene::Published(..) => {
+                ReplacementTarget::Document(Box::new(document), false)
+            }
         };
         self.queue_replacement(target);
     }
@@ -765,7 +783,7 @@ impl SceneEditor {
     }
 
     fn queue_replacement(&mut self, target: ReplacementTarget) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(component) = &self.component {
             component.cancel_build_for_retirement();
         }
@@ -808,16 +826,38 @@ impl SceneEditor {
             });
             return;
         }
+        let asset_error = self.retiring_asset_error.take();
+        #[cfg(windows)]
+        let mut picked_scene_guard = None;
+        #[cfg(windows)]
+        let mut published_scene_guard = None;
         let mut next = match target {
             ReplacementTarget::Prepared(next) => next,
             ReplacementTarget::Document(document, recovered) => {
-                let mut next = self.prepare_document(*document, None);
+                let document = match *document {
+                    OpenedScene::Published(sibling) => {
+                        #[cfg(windows)]
+                        {
+                            published_scene_guard = Some(sibling.guard);
+                        }
+                        OpenedScene::Components(sibling.path, sibling.session)
+                    }
+                    document => document,
+                };
+                let mut next = self.prepare_document(document, None);
                 next.reopen_recovery = recovered;
                 Box::new(next)
             }
             ReplacementTarget::Picked(pin, document) => {
-                let result = pin
-                    .verify()
+                let current = pin.check_source(self.component.as_deref());
+                #[cfg(windows)]
+                let result = current.and_then(|()| pin.pin_for_adoption()).map(|guard| {
+                    picked_scene_guard = Some(guard);
+                    self.prepare_document(*document, Some(&pin))
+                });
+                #[cfg(not(windows))]
+                let result = current
+                    .and_then(|()| pin.verify())
                     .map(|_| self.prepare_document(*document, Some(&pin)));
                 match result {
                     Ok(next) => Box::new(next),
@@ -856,7 +896,9 @@ impl SceneEditor {
                 "Previous recovery cleanup failed: {error}. Preserved entry remains in Recovery."
             ));
         }
+        next.gpu_workers = self.gpu_workers.clone();
         if let Some(component) = &mut next.component {
+            component.attach_gpu_workers(&next.gpu_workers);
             component.adopt_workspace(std::mem::replace(
                 &mut next.workspace,
                 Workspace::detached(),
@@ -872,7 +914,17 @@ impl SceneEditor {
                     .and_then(|render| rot_render::view_metrics(render, rot_render::ViewKey::Game)),
             );
         }
+        if let Some(error) = asset_error {
+            if let Some(component) = &mut next.component {
+                component.report_scene_open_error(error);
+            } else if let Some(picker) = &mut next.project_picker {
+                picker.report_error(error);
+            }
+        }
         *self = *next;
+        // Workspace adoption resolves the scene and project paths.
+        #[cfg(windows)]
+        drop((picked_scene_guard, published_scene_guard));
         self.recovery.reset_document();
         if parked {
             self.recovery.retire();
@@ -891,6 +943,18 @@ struct Host {
 }
 
 impl Host {
+    fn begin_component_close(&mut self, ctx: &egui::Context) {
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some(component) = &self.editor.component {
+            component.cancel_build_for_retirement();
+        }
+        #[cfg(any(unix, windows))]
+        self.disconnect_adapter();
+        self.editor.recovery.open = false;
+        self.editor.component_recovery_close = Some(self.editor.recovery.retire());
+        self.editor.component_close_maintenance(ctx);
+    }
+
     fn component_replacement_pending(&self) -> bool {
         matches!(
             self.editor.recovery_transition,
@@ -903,10 +967,6 @@ impl eframe::App for Host {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         if let Some(component) = &mut self.editor.component {
             component.input_raw_focus(ctx, raw);
-            #[cfg(any(unix, windows))]
-            if raw.viewport().close_requested() && !component.surface_edit_pending() {
-                self.disconnect_adapter();
-            }
         }
         self.input.observe(raw, ctx);
     }
@@ -948,7 +1008,8 @@ impl eframe::App for Host {
             let cpu_usage = frame.info().cpu_usage;
             component.set_frame_cpu_seconds(cpu_usage);
             component.begin_profile_frame(frame_id, cpu_usage);
-            let document = component.show(ui, &self.editor.ai_status);
+            let document = component.show(ui, &self.editor.ai_status, self.input.close_handled);
+            component.advance_native_close_after_input(ui.ctx());
             #[cfg(any(unix, windows))]
             self.editor.ai_status.toast_ui(ui.ctx());
             let close = component.take_recovery_close();
@@ -974,15 +1035,7 @@ impl eframe::App for Host {
                 self.editor.return_to_hub();
                 ui.ctx().request_repaint();
             } else if close {
-                #[cfg(target_os = "linux")]
-                if let Some(component) = &self.editor.component {
-                    component.cancel_build_for_retirement();
-                }
-                #[cfg(any(unix, windows))]
-                self.disconnect_adapter();
-                self.editor.recovery.open = false;
-                self.editor.component_recovery_close = Some(self.editor.recovery.retire());
-                self.editor.component_close_maintenance(ui.ctx());
+                self.begin_component_close(ui.ctx());
             } else if let Some(document) = document {
                 self.input = Default::default();
                 self.editor.open_document(document);
@@ -1043,7 +1096,9 @@ pub fn run_empty(request_new_project: bool) -> Result<(), String> {
 pub fn run(path: PathBuf) -> Result<(), String> {
     match OpenedScene::open(&path).map_err(|error| error.to_string())? {
         OpenedScene::Components(path, session) => run_host(Startup::Scene(path, session)),
-        OpenedScene::Picked(..) => unreachable!("an explicit path does not use Project Scenes"),
+        OpenedScene::Picked(..) | OpenedScene::Published(..) => {
+            unreachable!("an explicit path does not use an editor handoff")
+        }
     }
 }
 
@@ -1127,6 +1182,7 @@ fn run_host(startup: Startup) -> Result<(), String> {
                 Startup::Scene(path, session) => {
                     let mut component =
                         Box::new(component_workspace::ComponentWorkspace::new(path, *session));
+                    component.attach_gpu_workers(&editor.gpu_workers);
                     component.set_metrics(metrics);
                     component.set_screen_color_renderer(editor.render.clone());
                     component.set_game_metrics(editor.render.as_ref().and_then(|render| {

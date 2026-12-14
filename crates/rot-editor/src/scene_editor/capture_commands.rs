@@ -100,20 +100,10 @@ pub(super) fn readback_size_ok(ctx: &egui::Context) -> bool {
         && size.x.ceil() * size.y.ceil() <= 8_388_608.
 }
 
-/// Whether a viewport capture may run now: no popup, menu or dialog is drawn
-/// over the workspace. The AI toast and the Build notice do not count. The
-/// toast appears when an app connects, which is exactly when that app asks
-/// for its first screenshot; the Build notice stays up until it is closed.
-/// Neither is part of the rendered image.
+/// Whether the workspace is clear of popups, menus and dialogs.
+/// The non-interactive connection toast can appear with the first request.
 pub(super) fn viewport_uncovered(ctx: &egui::Context) -> bool {
-    layers_allow_capture(
-        ctx,
-        &[
-            super::ai_indicator::toast_id(),
-            #[cfg(any(target_os = "linux", windows))]
-            super::component_build::notice_id(),
-        ],
-    )
+    layers_allow_capture(ctx, &[super::ai_indicator::toast_id()])
 }
 
 fn layers_allow_capture(ctx: &egui::Context, allowed: &[egui::Id]) -> bool {
@@ -260,15 +250,6 @@ mod layer_tests {
         frame(&ctx, super::super::ai_indicator::toast_id());
         assert!(!layers_allow_capture(&ctx, &[]), "the toast is a layer");
         assert!(viewport_uncovered(&ctx));
-
-        // The Build notice stays up after a build; screenshots still work.
-        #[cfg(any(target_os = "linux", windows))]
-        {
-            let ctx = egui::Context::default();
-            frame(&ctx, super::super::component_build::notice_id());
-            assert!(!layers_allow_capture(&ctx, &[]), "the notice is a layer");
-            assert!(viewport_uncovered(&ctx));
-        }
 
         let ctx = egui::Context::default();
         frame(&ctx, egui::Id::unique("some_popup"));

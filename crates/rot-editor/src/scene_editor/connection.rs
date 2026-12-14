@@ -1,7 +1,7 @@
 //! Exact-owner native binding UI; client registration remains separately fail-closed.
 #[cfg(any(unix, windows))]
 mod native;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod panel;
 #[cfg(any(unix, windows))]
 mod prompt;
@@ -48,13 +48,18 @@ impl SceneEditor {
         if let Some(component) = &mut self.component {
             component.clear_ai_capture();
             component.clear_ai_scene_list();
-            #[cfg(target_os = "linux")]
-            {
-                component.clear_script_review();
-                component.clear_build_request(None);
-                component.clear_scene_requests(None);
-                component.clear_handoff(None);
-            }
+            #[cfg(any(target_os = "linux", windows))]
+            component.clear_ai_uses();
+            #[cfg(any(target_os = "linux", windows))]
+            component.clear_script_review();
+            #[cfg(any(target_os = "linux", windows))]
+            component.clear_build_request(None);
+            #[cfg(any(target_os = "linux", windows))]
+            component.clear_play_check_refresh_request(None);
+            #[cfg(any(target_os = "linux", windows))]
+            component.clear_scene_requests(None);
+            #[cfg(any(target_os = "linux", windows))]
+            component.clear_handoff(None);
         }
         #[cfg(unix)]
         {
@@ -77,9 +82,19 @@ impl SceneEditor {
 
     /// Locally admitted work has its own lifetime, including after peer EOF.
     pub(super) fn publication_draining(&self) -> bool {
-        #[cfg(target_os = "linux")]
+        #[cfg(windows)]
+        if self
+            .component
+            .as_ref()
+            .is_some_and(|component| component.material_create_publishing())
+        {
+            return true;
+        }
+        #[cfg(any(target_os = "linux", windows))]
         if self.component.as_ref().is_some_and(|component| {
-            component.script_review_publishing() || component.requested_build_draining()
+            component.script_review_publishing()
+                || component.script_create_publishing()
+                || component.requested_build_draining()
         }) {
             return true;
         }
@@ -189,7 +204,7 @@ impl Host {
     }
 
     pub(super) fn disconnect_adapter(&mut self) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.stop_panel_turn();
         self.editor.revoke_connection();
         if let Some(bridge) = &mut self.bridge {

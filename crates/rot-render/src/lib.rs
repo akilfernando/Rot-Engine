@@ -18,6 +18,8 @@ mod decal_probe;
 mod decal_shader_tests;
 #[cfg(test)]
 mod display_probe;
+#[cfg(test)]
+mod draw_group_tests;
 mod editor_grid;
 #[cfg(test)]
 mod fixed_resolution_probe;
@@ -29,6 +31,8 @@ pub mod frame_debugger;
 mod frustum;
 #[cfg(test)]
 mod geometry_probe;
+mod gpu_workers;
+pub use gpu_workers::GpuWorkers;
 mod ibl_gpu;
 mod instancing;
 #[cfg(test)]
@@ -309,6 +313,14 @@ pub fn configure_setup(setup: &mut egui_wgpu::WgpuSetupCreateNew) {
     let enable_bc = std::env::var("ROT_DISABLE_BC").as_deref() != Ok("1");
     setup.device_descriptor = Arc::new(move |adapter| {
         let mut desc = previous(adapter);
+        // Start small for the hub. The 8 MiB preset slowed the mixed 50k
+        // scene, so start at 16 MiB and keep the default room to grow.
+        if matches!(desc.memory_hints, wgpu::MemoryHints::Performance) {
+            const MIB: u64 = 1024 * 1024;
+            desc.memory_hints = wgpu::MemoryHints::Manual {
+                suballocated_device_memory_block_size: 16 * MIB..256 * MIB,
+            };
+        }
         desc.required_features |= adapter.features()
             & (wgpu::Features::TIMESTAMP_QUERY
                 | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
@@ -676,7 +688,17 @@ pub fn install_with_sample_limit(
         sample_count,
         MAX_TARGET_BYTES
     );
-    render.renderer.write().callback_resources.insert(resources);
+    // Changing quality can replace the renderer during a frame. Leave
+    // running compilers with the new renderer, even if their slots go away.
+    let previous = {
+        let mut renderer = render.renderer.write();
+        if let Some(old) = renderer.callback_resources.get::<Resources>() {
+            resources.shared.surface_banks.workers = old.shared.surface_banks.workers.clone();
+            resources.shared.shadow_masks.workers = old.shared.shadow_masks.workers.clone();
+        }
+        renderer.callback_resources.insert(resources)
+    };
+    drop(previous);
     metrics
 }
 
@@ -3774,6 +3796,11 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     let mut culled_objects = 0usize;
     let first_foliage = draw.first_foliage();
     let mut grouped = BTreeMap::new();
+    // With no materials every binding is the same, single-sided and opaque.
+    // Dropping those constant fields preserves the full key's sort order.
+    // Capture still pairs the full keys with the recorded source indices.
+    let no_materials = !CAPTURE && scene.materials.is_empty();
+    let mut unbound_groups = BTreeMap::new();
     let mut source_groups = CAPTURE.then(BTreeMap::new);
     let mut source_order = CAPTURE.then(Vec::new);
     let mut blended = Vec::new();
@@ -4150,7 +4177,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                     hidden_sources.push(order_idx);
                 }
             }
-            let entry = grouped.entry(group_key).or_insert_with(|| {
+            let create = || {
                 (
                     make_group(
                         key,
@@ -4163,7 +4190,14 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                     ),
                     Vec::new(),
                 )
-            });
+            };
+            let entry = if no_materials {
+                unbound_groups
+                    .entry((key, primitive, cast.casts()))
+                    .or_insert_with(create)
+            } else {
+                grouped.entry(group_key).or_insert_with(create)
+            };
             if HAS_LOD {
                 if let Some([lo, hi]) = lod_bounds {
                     entry.0.lod_bounds =
@@ -4206,6 +4240,8 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 finish_group(group)
             })
             .collect()
+    } else if no_materials {
+        unbound_groups.into_values().map(finish_group).collect()
     } else {
         grouped.into_values().map(finish_group).collect()
     };

@@ -14,10 +14,14 @@ Rot project.
 
 ## Prompt an agent inside Rot
 
-On Linux, install and sign in to Codex or Claude Code in a terminal. Enable
-**Allow AI Apps to Connect** and start listening under **AI Connection**.
-Open **Window → Agent** and choose a provider. The panel names the open
-scene or prefab. If setup is still needed, use **AI Connection…** or
+On Windows, put the native `codex.exe` on PATH and sign in through its
+terminal. Keep `rot-mcp.exe` beside the editor or on PATH. On Linux,
+install and sign in to Codex or Claude Code in a terminal.
+
+Enable **Allow AI Apps to Connect** and start listening under
+**AI Connection**. Open **Window → Agent**. The pane names the open
+scene or prefab on Linux and Windows. Linux also supports provider choice.
+If setup is still needed, use **AI Connection…** or
 **Preferences…** beside the draft. The draft stays in the dock while you
 enable access or confirm **Start Listening**.
 Open **Model…** in the provider menu to use a model supported by that
@@ -27,22 +31,31 @@ Select one or more objects in Hierarchy and enable **Attach selection**.
 Agent can include up to 16 visible, enabled objects from a group and
 shows when the selection exceeds that limit.
 
-To give Agent an exact project asset, right-click a registered mesh,
-texture, sound, script, prefab, material, material instance or Animation
-Clip in Assets and choose **Attach to Agent**. Material instances must have a ready parent.
-You can also select it and use **Assets → Attach to Agent** or the
-command palette. To include a Hierarchy object as well, select it
-and enable **Attach selection**.
-The asset stays named in your conversation while the editor is open.
-Use **Remove Asset Attachment** to clear it or to send after the asset
-leaves the catalog.
+On Linux and Windows, right-click a ready registered mesh, texture,
+sound, script, project material, prefab or Animation Clip in Assets
+and choose **Attach to Agent**.
+You can also select it and use **Assets → Attach to Agent** or the command
+palette. A material instance needs a ready parent.
+The draft keeps its text. **Send** includes the asset's name, kind and
+ID, and Rot asks for project access as usual. To include a Hierarchy
+object as well, select it and enable **Attach selection**. The attachment
+stays with its scene conversation while Rot is open. Use **Remove Asset
+Attachment** to clear it. On Windows, attach the current asset again if
+its source or registration changed.
 
-When Play stops on a Lua error, select its row in **Console** and choose
+Linux also supports attaching a Model. To attach one animation from a
+Model, right-click its Assets tile or open
+**Asset Actions** and choose the clip under **Attach Clip to Agent**.
+Hover a Model or clip attachment to see its source path.
+
+On Linux and Windows, select a Lua error in **Console** and choose
 **Draft in Agent** beside **Open Source**. Agent shows the fault's source
 and line alongside your editable request. **Remove Lua Fault** clears the
 reference while keeping your draft. **Send** shares the selected fault
-with the provider and Rot asks for project access as usual. To stage a
-correction, ask Agent to queue it for Lua review in Rot.
+with the provider and the normal project approval still applies. If the
+source changes, Agent asks you to remove the attachment or attach a current
+fault. Ask Agent to stage the correction, then choose **Review Lua
+Change** in Agent to compare the source before applying it.
 
 Sending a prompt shares the asset's name, type and ID with the provider
 you chose. **Allow Once** gives the provider access to project reads and
@@ -52,13 +65,13 @@ Type a request and press Enter or choose **Send**. Shift+Enter adds a line.
 When Rot asks for project access, choose **Allow Once** or **Deny**. Each
 turn uses the selected provider's existing sign-in and talks to the scene
 through Rot MCP. The panel passes recent messages to follow-up turns.
-When you visit another saved scene through Project Scenes and return to
-the same saved revision, Agent restores that scene’s recent conversation
-and unsent prompt. Rot remembers up to 16 other scenes while the editor
-stays open. If you discard unsaved scene changes on leaving, the scene's
-current conversation and draft also go away.
+On Linux and Windows, when you return to the same saved revision through
+Project Scenes or AI Connection, Agent restores that scene’s recent
+conversation and unsent prompt. Rot remembers up to 16 other scenes while
+the editor stays open. If you discard unsaved scene changes on leaving,
+the scene's current conversation and draft also go away.
 
-To keep a copy after closing Rot, save the scene, then choose
+On Linux or Windows, save the scene, then choose
 **Conversation → Save Conversation** in Agent. Rot stores the recent
 messages and unsent prompt on this machine. Reopen the same saved scene
 to pick them up. A follow-up turn still asks for project access.
@@ -79,11 +92,12 @@ Ask for a paused Game capture to see the result. Game captures also show
 a menu built entirely with Canvas without adding a camera. To take over
 a running game, open Game and click inside the view.
 
-Agent shows the latest Game image returned to a completed docked turn
-with that turn's reply. The label shows the capture's tick or Timeline
-time when recorded. Select the thumbnail to see it larger, then press
-Escape to return to the editor. The image stays with the scene's recent
-conversation while the editor is open.
+On Linux and Windows, Agent shows the latest Game image returned to a
+completed docked turn with its reply. The label shows the capture's tick or
+Timeline time when recorded. Select the thumbnail to see it larger, then
+press Escape to return to the reply. The image stays with the scene's
+transcript during the editor session, including when you return to the
+same saved revision.
 
 **Stop**, closing the panel or switching documents ends the turn's access.
 Completed edits stay in the project's ordinary Undo history. Use
@@ -123,14 +137,15 @@ A successful request or edit leaves a brief completion message. The
 
 ## Start a project with an external app
 
-On Linux, ask a local app connected to `rot-mcp` to open **New Project**.
-Rot uses an idle Project Hub on the same desktop when available. With no
-matching idle Hub, Rot opens a fresh one. Choose the template, name and
-folder in Rot, then select **Create Project** or **Cancel**. If Rot asks
+On Linux or Windows, ask a local app connected to `rot-mcp` to open
+**New Project**. Windows opens a fresh Project Hub. Linux uses an idle Hub
+on the same desktop when available and opens a fresh one otherwise.
+Choose the template, name and folder in Rot, then select **Create Project**
+or **Cancel**. If Rot asks
 you to choose a style on first launch, finish that step to reach the form.
-If an existing Codex connection can inspect a scene but cannot open New
-Project, reconnect through **Connect an AI App…** to pass the desktop
-session to Rot.
+On Linux, if an existing Codex connection can inspect a scene but cannot
+open New Project, reconnect through **Connect an AI App…** to pass the
+desktop session to Rot.
 
 If another AI app already requested New Project, finish or cancel that
 form in Rot before asking again. The app that opened the form receives
@@ -142,34 +157,54 @@ new scene before reconnecting.
 
 ## Open a saved scene requested by an app
 
-On Linux, an approved app can list the project's saved scenes and ask
-you to open one. **AI Connection** shows the app and filename. Choose
-**Open Requested Scene** or **Dismiss Scene Request**. Rot asks what to
+On Linux and Windows, an approved app can list the project's saved scenes
+and ask you to open one. Choose the **Open Requested Scene** action with
+the filename in **Agent**, or find an external request in **AI Connection**.
+**AI Connection** also offers **Dismiss Scene Request**. Rot asks what to
 do with unsaved changes in the open scene before switching.
 
 The request opens current-format scenes from this project. An app that
 had **Allow Once** asks for approval again when it connects to the new
 scene. You can continue by hand while it reconnects.
 
-An app can also suggest a name for a new scene in the open project. In
-**AI Connection**, choose **Review New Scene Request**. Edit the name in
-New Scene if desired, then create the scene using the usual dialog.
+## Review a proposed new scene
+
+On Linux and Windows, an approved app can suggest a name for a new scene
+in the open project. Choose **Review New Scene Request** in **Agent**, or
+find an external request in **AI Connection**. Edit the name in New Scene
+and choose **Create** to save and open the scene. **Cancel** returns you to
+your current scene.
 
 ## Take over an asset edit
 
-On Linux, ask the approved app to show you the asset it worked on. Rot
-shows its project path in **Agent** and **AI Connection**. Click **Show
-in Assets** to select the exact asset in its folder, or choose **Dismiss**
-to keep your current selection. For a Visual Script, choose **Edit
-Visual Script…** in the Inspector to continue by hand.
+On Linux and Windows, ask the approved app to show you the asset it
+worked on. Review the project path in **Agent** for a docked request.
+Open **AI Connection** for an external app. Choose **Show in Assets** to select the
+exact asset in its folder, or **Dismiss** to keep your current selection.
+For a Visual Script, choose **Edit Visual Script…** in the Inspector to
+continue by hand.
+
+On Windows, choose **Assets → Import…** to bring in a file.
+Use **Assets → Refresh** to pick up changes. Select the asset in **Assets**.
+Use the Inspector to edit texture and sound settings, **Import Scale**
+or **LOD Count**. Ask the app to read `asset_inspect` again, then place
+the model with `scene_model_place`
+or assign a mesh with `scene_mesh`. Check the result in the scene. You can
+undo the placement with Ctrl+Z. Choose **File → Save** to keep the scene.
+
+On Linux, an app can import a project file with `asset_import` or refresh
+it with `asset_refresh`. For an in-place scene save, the app needs the
+guards from `scene_persistence_inspect` and permission to use `scene_save`.
+After switching desktops, list the commands again. An unavailable command
+returns `unsupported_platform` and tells the app how to continue.
 
 ## Take over a scene object edit
 
-On Linux, ask the approved app to show you the object it edited. Rot
-shows the object's Hierarchy path in **Agent** and **AI Connection**.
-Choose **Show in Hierarchy** to select the exact object and inspect it,
-or **Dismiss** to keep your current selection. Use **Edit → Undo** to
-reverse the scene edit.
+On Linux and Windows, ask the approved app to show you the object it
+edited. Review the object's path in **Agent** for a docked request.
+Open **AI Connection** for an external app. Choose **Show in Hierarchy**
+to select the exact object and inspect it, or **Dismiss** to keep your
+current selection. Use **Edit → Undo** to reverse the scene edit.
 
 ## Review recent AI edits
 
@@ -220,14 +255,16 @@ height and raise it a little. Try the jump yourself, then tune the same
 property in the Inspector. The next request should use that latest value.
 For the fields of one component, describe `topic:components` with
 `arguments.type` set to its wire type, such as `collider` or `light`.
-An unknown type returns the accepted wire names. For Lua, the first
-reference reply gives the offsets for its sections.
+An unknown type returns the accepted wire names. For Lua, describe
+`topic:lua_api` with `arguments.section` set to an exact heading such as
+**Scenes and time scale**. The first page lists the headings when you
+omit the section. Continue by passing `next_offset` as `arguments.offset`.
 [Canopy's player](../../examples/rot-platformer/Assets/player.lua)
 
 For new behavior, an MCP-only client can create a Visual Script, edit its
 graph and attach it, as in [Make a first mechanic](#make-a-first-mechanic).
 The [Walk Controller](walk-controller.md) is a Lua starter available in
-Assets and through MCP. In the Linux editor, you can review an app's
+Assets and through MCP. On Linux and Windows, you can review an app's
 [Lua change](#review-a-lua-change) or
 [Visual Script change](visual-scripts.md#use-it-with-an-ai-app) in **AI Connection**.
 The editor or `rot-editor --build` starts a component-project
@@ -238,15 +275,15 @@ For Mesh Renderer LODs, inspect the component and use
 `scene_components_edit` to replace its ordered `lod_levels` array. Each
 entry contains `geometry` and a descending `screen_height` fraction in
 `(0, 1]`. Include the inspected asset revision when adding a new
-imported mesh reference. To generate LOD meshes for a model, send
-`asset_import_scale` with `lods`, for example `[0.5, 0.25]` (`[]` removes
-them); `asset_inspect` then lists each mesh's `lod_mesh_ids` under
-`mesh_lods`, ready for `lod_levels`.
+imported mesh reference. On Linux, an app can call `asset_import_scale`
+with `lods` set to `[0.5, 0.25]` to generate two levels or `[]` to remove
+them. On either desktop, `asset_inspect` lists each mesh's `lod_mesh_ids`
+under `mesh_lods`, ready for `lod_levels`.
 
-To change a texture's import settings, discover `asset_texture_settings`
-through `rot_tools` and send the asset ID with any of `max_size`,
-`compression` (`automatic` or `none`), `filter` and `edges`; omitted keys
-keep their values and the change is one step in **Edit → Undo**. Each
+On Linux, discover `asset_texture_settings` through `rot_tools`. Send
+the asset ID with any of `max_size`, `compression` (`automatic` or `none`),
+`filter` and `edges`. Omitted keys keep their values. You can undo the
+change in one step with **Edit → Undo**. Each
 texture row of `asset_inspect` reports `build_format` (`bc1`, `bc3`,
 `bc4`, `bc5` or `uncompressed`) and `build_gpu_bytes`, the GPU memory a
 built game uses for it. [Texture settings](assets.md#set-a-textures-size-filter-and-edges)
@@ -259,25 +296,45 @@ The edit writes to the project settings file and shares **Edit → Undo**.
 
 ## Review a Lua change
 
-On Linux, ask your approved app to propose a change to a Ready Lua asset
-in the project's Assets folder. For example, ask it to make the Walk
+On Linux and Windows, ask your approved app to propose a change to a Ready
+Lua asset in the project's Assets folder. For example, ask it to make the Walk
 Controller sprint while a bound sprint button is held, or change a
 movement setting in the module shared by two rooms.
 
-For a new behavior, ask the app to create a plain Lua asset, attach it to
-the object that should run it, and propose the code for review.
+For a new behavior, ask the app to create a plain Lua asset in Assets or
+an existing subfolder, attach it to the object that should run it, and
+propose the code for review.
 
-Open **AI Connection → Review Lua Change**. Compare the removed and added
-lines and check the asset path. Choose **Discard**, or stop Play and choose
-**Apply Lua Change**. A proposal stays available when the app finishes its
-turn. If the source has changed, inspect it again before asking for a new
-proposal. Assets confirms the import before the editor reports success.
+For a docked turn, choose **Review Lua Change** in Agent. For an external
+app, open **AI Connection → Review Lua Change**. Compare the removed and
+added lines and check the asset path. Choose **Discard**, or stop Play and
+choose **Apply Lua Change**. A proposal stays available when the app
+finishes its turn. If the source has changed, inspect it again before
+asking for a new proposal. Assets confirms the import before the editor
+reports success.
 
 Connected apps can find the module’s asset ID with `asset_inspect` and
 read its accepted source with `lua_script_source_inspect` through `rot_tools`.
+For the next source page, Windows apps send `asset_revision` from the first
+page as `expected_asset_revision` alongside the offset and source digest.
 `lua_script_source_propose` stages the diff using that inspection’s guards.
 Use `lua_script_create` with `plain` for a new behavior and
 `walk_controller` for the movement starter.
+
+## Review a Visual Script change
+
+On Linux and Windows, ask an approved app to propose a change to a
+registered Visual Script. Choose **Review Visual Script Change** in Agent
+for a docked turn or in **AI Connection** for an external app. Check
+the asset path and the removed and added lines. Choose **Discard**, or
+stop Play and choose **Apply Visual Script Change**.
+Wait for the import confirmation before testing the change. If the graph
+changed while you were reviewing it, ask the app to read it again and
+make a fresh proposal.
+
+Use `visual_script_source_inspect` and `visual_script_source_propose`
+through `rot_tools` to stage a change using the exact asset ID, scene
+guards, asset revision and source digest.
 
 ## Continue with the same player in another scene
 
@@ -307,8 +364,17 @@ actual values for any failed assertion. It can call `play_check_start`
 with the current scene and asset guards, then use `play_check_inspect`
 with the returned operation ID and details enabled.
 
-After reviewing and applying a repair, open **Window → Play Checks… →
-Edit Check**. If the saved check is out of date, choose **Reopen Check**,
+On Linux and Windows, ask an approved app to refresh an out-of-date
+single-scene check with `play_check_refresh_request`. Choose **Review Play
+Check Refresh** in **Agent**, or find an external request in **AI Connection**.
+Check the name and what will change, then choose **Confirm Play Check Refresh**.
+Rot records the current saved identity and keeps the recorded inputs
+and expectations. The app can inspect the request by operation ID,
+then run the refreshed check. The request stays available when the app
+finishes its turn. Disconnecting the app withdraws the pending review.
+
+To refresh a check by hand after applying a repair, open
+**Window → Play Checks… → Edit Check**. If the saved check is out of date, choose **Reopen Check**,
 **Capture Saved Scene** and **Save Check**. This records the repaired
 scene or source identity. Keep the input frames and assertions when the
 same behavior is still required. Run the saved check again in the editor
@@ -316,14 +382,15 @@ or ask the app to rerun it. [Rot Yard example](../../examples/rot-yard/README.md
 
 ## Request a standalone build
 
-On Linux, ask an approved app to check whether Rot can accept a Build
-request. `creation_export_inspect` gives the current request prerequisite.
+On Linux and Windows, ask an approved app to check whether Rot can
+accept a Build request. `creation_export_inspect` gives the current request prerequisite.
 For example, it can ask you to save the open scene or wait for Assets.
 Once the request is available, ask the app to request a build and keep
 its request ID. The request stays available when the app finishes its turn.
 
-Open **AI Connection → Review Build Request**. Check the startup scene and
-build options, choose the destination, and press **Build**. Rot's ordinary
+Choose **Review Build Request** in **Agent**, or find an external request
+in **AI Connection**. Check the startup scene and build options, choose the
+destination, and press **Build**. Rot's ordinary
 Build controls show progress and let you cancel. Ask an approved app to
 read the exact request ID to see its outcome, the published folder or
 archive, and any warnings. [Build options](play-and-build.md#package-the-game-on-linux-or-windows)
@@ -345,15 +412,15 @@ in the Inspector. Choose **Light** to add a Point Light.
 
 ## Make a first mechanic
 
-Ask the app to make the Basic 3D cube turn while you hold a button. With
-only its Rot connection it can:
+On Linux and Windows, ask the app to make the Basic 3D cube turn while
+you hold a button. The app can make the change through its Rot connection.
 
 1. **Create.** Discover `visual_script_create` through `rot_tools`. It
    takes the session and revision from `scene_inspect`, the
    `asset_revision` from `asset_inspect` and a `name`, such as `Turn`.
    An optional `folder` is `Assets` or a folder inside it. It writes the
-   same template as **Assets → Create → Visual Script** and answers with
-   `asset_id`, `source`, `asset_revision` and `source_digest` once
+   built-in Visual Script starter and answers with `asset_id`, `source`,
+   `asset_revision` and the authored graph's `source_digest` once
    the file has imported. It never replaces a file: a taken name returns
    `asset_exists`. After `create_unconfirmed`, call `asset_inspect` to
    find the file before choosing a new name.
@@ -378,8 +445,6 @@ The file is an ordinary Visual Script. Select it in Assets and choose
 the app holds an older read, its next replacement is refused with
 `source_changed` and your value stays. The app reads the graph again
 with `visual_script_source_inspect` before changing it.
-`visual_script_create` is available in the Linux editor; other platforms
-refuse it with `unsupported_platform`.
 
 ## Build a third-person walk
 
@@ -436,7 +501,9 @@ shows the value as a `scene_ref`. No asset revision is needed.
 
 ## Sculpt a terrain
 
-Discover `terrain_create` and `terrain_sculpt` through `rot_tools`.
+On Linux, discover `terrain_create` and `terrain_sculpt` through `rot_tools`.
+On Windows, use an existing terrain mesh or create the terrain on Linux.
+
 `terrain_create` without an `image` writes a flat `Assets/Terrain.terrain`
 (then `Terrain 2`, and so on); with one, the heights come from the image.
 It places no object: give the mesh to an object with `scene_mesh`.
@@ -557,9 +624,9 @@ clears them. Changing a value never recompiles the shader.
 `texture_a` and `texture_b` read the material's `shader_textures`, for
 example `[{"texture": "asset-…", "linear": true}]`: the first entry is
 `texture_a`, the second `texture_b`, and a null texture reads white. Use
-`"linear": true` for data such as noise and masks, with a texture imported
-by `asset_import` with `texture_role` `data_linear`; leave it false for a
-colour image imported as `base_color_srgb`. `material_inspect` lists the
+`"linear": true` for data such as noise and masks. Pick a texture with
+the `data_linear` role. On Linux an app can set this `texture_role` with
+`asset_import`. Leave `linear` false for a `base_color_srgb` image. `material_inspect` lists the
 ones the shader calls in `shader_textures_used`. A material cannot have
 both `shader_textures` and `terrain_layers`.
 

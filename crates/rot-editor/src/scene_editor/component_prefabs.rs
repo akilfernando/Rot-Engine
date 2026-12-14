@@ -93,12 +93,29 @@ impl PrefabFeedback {
     }
 
     pub(super) fn show(&self, ui: &mut egui::Ui, details_open: &mut bool) -> bool {
-        let mut dismiss = false;
-        ui.horizontal_wrapped(|ui| {
-            ui.colored_label(editor_theme::colors(ui).error, self.action.plain());
-            *details_open |= ui.button(Text::ErrorDetails.plain()).clicked();
-            dismiss = ui.button(Text::DismissError.plain()).clicked();
-        });
+        use crate::ui_kit::{self, tokens::MIN_HIT};
+        let compact = ui.available_width() < 200.0;
+        let details_width = if compact { MIN_HIT } else { 108.0 };
+        let error = editor_theme::colors(ui).error;
+        ui_kit::status_bar_label(
+            ui,
+            self.action.plain(),
+            error,
+            details_width + MIN_HIT + 2.0 * ui.spacing().item_spacing.x,
+        )
+        .on_hover_text(self.action.plain());
+        let details = if compact {
+            ui_kit::status_bar_icon(ui, "⋯", Text::ErrorDetails.plain())
+        } else {
+            ui.add(
+                egui::Button::new(Text::ErrorDetails.plain())
+                    .min_size(egui::vec2(details_width, ui_kit::tokens::CONTROL_HEIGHT)),
+            )
+            .on_hover_text(Text::ErrorDetails.plain())
+        };
+        editor_theme::paint_focus_ring(ui, &details);
+        *details_open |= details.clicked();
+        let dismiss = ui_kit::status_bar_icon(ui, "×", Text::DismissError.plain()).clicked();
         if *details_open {
             let dialog = egui::Modal::new(egui::Id::unique("prefab_error_details"))
                 .frame(editor_theme::dialog_frame(ui.ctx()))
@@ -176,6 +193,7 @@ impl ComponentWorkspace {
                 issues.push(ProjectFileIssue {
                     asset_id: None,
                     texture_role: None,
+                    sound_settings: None,
                     path: file.source.clone(),
                     status: AssetStatus::Invalid,
                     message: error.to_string(),
@@ -184,11 +202,15 @@ impl ComponentWorkspace {
             }
             true
         });
-        self.prefab_files = files
+        let accepted = files
             .iter()
             .cloned()
             .map(|file| (file.id.clone(), file))
             .collect();
+        if self.prefab_files != accepted {
+            self.prefab_generation = self.prefab_generation.wrapping_add(1);
+            self.prefab_files = accepted;
+        }
         self.prefab_refresh_pending = true;
     }
 
@@ -288,6 +310,7 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn accept_prefab_edit(&mut self, edit: PrefabFileEdit) {
+        self.prefab_generation = self.prefab_generation.wrapping_add(1);
         if let Some(bytes) = edit.after {
             let file = PrefabFile::from_bytes(edit.asset.clone(), edit.path_hint, bytes);
             self.prefab_files.insert(edit.asset, file);

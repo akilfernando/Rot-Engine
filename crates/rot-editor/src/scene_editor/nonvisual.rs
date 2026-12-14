@@ -5,6 +5,7 @@ use super::*;
 pub(super) struct InputGate {
     pub human_pending: bool,
     close_requested: bool,
+    pub(super) close_handled: bool,
     bridge_serviced: bool,
 }
 
@@ -22,23 +23,71 @@ impl InputGate {
                 _ => true,
             });
         self.close_requested = raw.viewport().close_requested();
+        self.close_handled = false;
         self.bridge_serviced = false;
     }
 }
 
 impl Host {
+    fn collect_native_close(&mut self, ctx: &egui::Context) {
+        let retiring =
+            self.editor.component_recovery_close.is_some() || self.component_replacement_pending();
+        if self.input.close_requested
+            && !self.input.close_handled
+            && (retiring || self.editor.component.is_some())
+        {
+            // eframe can close a minimized window after logic alone.
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.input.close_handled = true;
+            if !retiring && self.editor.component_recovery_worker.is_none() {
+                if let Some(component) = &mut self.editor.component {
+                    if component.queue_native_close() {
+                        ctx.request_repaint();
+                    }
+                }
+            }
+        }
+        if retiring || self.editor.component_recovery_worker.is_some() {
+            return;
+        }
+        if let Some(component) = &mut self.editor.component {
+            if self.input.human_pending {
+                component.defer_native_close_for_input();
+            }
+            component.resolve_native_close_without_ui(ctx);
+            if component.take_recovery_close() {
+                self.begin_component_close(ctx);
+            }
+        }
+    }
+
     pub(super) fn logic_tick(&mut self, ctx: &egui::Context) {
         if self.editor.close_ready_to_exit {
             return;
         }
-        #[cfg(target_os = "linux")]
+        self.collect_native_close(ctx);
+        #[cfg(any(target_os = "linux", windows))]
         self.tick_agent_panel(ctx);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
+        let retiring =
+            self.editor.component_recovery_close.is_some() || self.component_replacement_pending();
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(component) = &mut self.editor.component {
+            let error = component.poll_script_create(ctx);
+            #[cfg(windows)]
+            let error = error.or_else(|| component.poll_material_create(ctx));
+            if let Some(error) = error {
+                if retiring {
+                    self.editor.retiring_asset_error = Some(error);
+                }
+            }
+            if retiring || component.waiting_to_close() {
+                component.asset_import_frame(ctx, true);
+            }
             component.poll_script_review(ctx, self.editor.ai_status.paused);
             component.poll_handoff(ctx);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if self.editor.component_recovery_close.is_some() || self.component_replacement_pending() {
             if let Some(component) = self
                 .editor
@@ -56,6 +105,11 @@ impl Host {
                 .bridge
                 .as_ref()
                 .is_some_and(|bridge| !bridge.authority().live())
+                || self
+                    .editor
+                    .component
+                    .as_ref()
+                    .is_some_and(|component| component.waiting_to_close())
             {
                 self.poll_ai_publications(ctx);
                 // A publication can release the last obligation this tick.
@@ -80,7 +134,10 @@ impl Host {
             self.editor.component_close_maintenance(ctx);
             return;
         }
-        if self.input.close_requested && self.editor.component.is_none() {
+        if self.input.close_requested
+            && !self.input.close_handled
+            && self.editor.component.is_none()
+        {
             self.editor.close_ready_to_exit = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -93,7 +150,9 @@ impl Host {
         if let Some(component) = &mut self.editor.component {
             #[cfg(any(unix, windows))]
             component.poll_ai_scene_list();
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
+            component.poll_ai_uses();
+            #[cfg(any(target_os = "linux", windows))]
             component.poll_scene_requests(ctx, self.editor.ai_status.paused);
             component.poll_runtime(ctx);
             #[cfg(any(target_os = "linux", windows))]
@@ -105,21 +164,31 @@ impl Host {
             }
             self.editor.recovery_maintenance(ctx);
         }
+        self.collect_native_close(ctx);
     }
 
     pub(super) fn service_bridge(&mut self, ctx: &egui::Context) {
         // Resolve the panel's Stop or close from this UI pass before dispatch.
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.tick_agent_panel(ctx);
         #[cfg(not(any(unix, windows)))]
         let _ = ctx;
         #[cfg(any(unix, windows))]
         self.poll_connection(ctx);
+        if self.input.close_requested
+            || self
+                .editor
+                .component
+                .as_ref()
+                .is_some_and(|component| component.waiting_to_close())
+        {
+            return;
+        }
         #[cfg(any(unix, windows))]
         self.keep_listening(ctx);
         #[cfg(unix)]
         self.grant_trusted_app();
-        if self.input.bridge_serviced || self.input.close_requested {
+        if self.input.bridge_serviced {
             return;
         }
         #[cfg(any(unix, windows))]
@@ -196,7 +265,7 @@ impl Host {
             self.editor.ai_wait = None;
             self.dispatch_one_ai_request(ctx);
             // An external peer can enter or leave Prefab Mode within this batch.
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             self.fence_panel_document();
             served += 1;
             if std::time::Instant::now() >= budget {
@@ -228,19 +297,24 @@ impl Host {
                 };
                 lease.track_work(ai_indicator::reports_edit(op));
                 let authority = lease.authority();
+                #[cfg(any(target_os = "linux", windows))]
+                if op == "asset_find_uses" {
+                    component.dispatch_ai_uses(ctx,&token,&args,lease);
+                    return;
+                }
                 if op == "project_scene_list" {
                     component.dispatch_ai_scene_list(ctx, &token, &args, lease);
                     return;
                 }
                 if matches!(op, "asset_reveal_request" | "scene_object_reveal_request") {
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     component.dispatch_handoff(ctx, &token, op, &args, lease);
-                    #[cfg(not(target_os = "linux"))]
+                    #[cfg(not(any(target_os = "linux", windows)))]
                     {
                         let message = if op == "scene_object_reveal_request" {
-                            "Object reveal requests are available in the Linux editor. Select the object in Hierarchy here."
+                            "Object reveal requests are available in the Linux and Windows editors. Select the object in Hierarchy here."
                         } else {
-                            "Asset reveal requests are available in the Linux editor. Select the asset in Assets here."
+                            "Asset reveal requests are available in the Linux and Windows editors. Select the asset in Assets here."
                         };
                         lease.respond(json!({"ok":false,"error":{
                             "code":"unsupported_platform", "message":message
@@ -249,65 +323,84 @@ impl Host {
                     return;
                 }
                 if op == "project_scene_create_request" {
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     component.dispatch_scene_create(ctx, &token, &args, lease);
-                    #[cfg(not(target_os = "linux"))]
+                    #[cfg(not(any(target_os = "linux", windows)))]
                     lease.respond(json!({"ok":false,"error":{
                         "code":"unsupported_platform",
-                        "message":"New scene requests are available in the Linux editor. Use File → New Scene here."
+                        "message":"New scene requests are available in the Linux and Windows editors. Use File → New Scene here."
                     }}));
                     return;
                 }
                 if op == "project_scene_open_request" {
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     component.dispatch_scene_open(ctx, &token, &args, lease);
-                    #[cfg(not(target_os = "linux"))]
+                    #[cfg(not(any(target_os = "linux", windows)))]
                     lease.respond(json!({"ok":false,"error":{
                         "code":"unsupported_platform",
-                        "message":"Scene open requests are available in the Linux editor. Use File → Project Scenes here."
+                        "message":"Scene open requests are available in the Linux and Windows editors. Use File → Project Scenes here."
                     }}));
                     return;
                 }
                 if matches!(op, "creation_build_request" | "creation_build_request_inspect") {
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     if op == "creation_build_request" {
                         component.dispatch_build_request(&token, &args, lease);
                     } else {
                         lease.respond(component.inspect_build_request(&token, &args));
                     }
-                    #[cfg(not(target_os = "linux"))]
+                    #[cfg(not(any(target_os = "linux", windows)))]
                     lease.respond(json!({"ok":false,"error":{
                         "code":"unsupported_platform",
-                        "message":"Build requests are available in the Linux editor. Use File → Build here."
+                        "message":"Build requests are available in the Linux and Windows editors. Use File → Build here."
                     }}));
                     return;
                 }
-                if matches!(
-                    op,
-                    "lua_script_source_inspect" | "lua_script_source_propose" | "visual_script_source_propose"
-                ) {
-                    #[cfg(target_os = "linux")]
+                if op == "play_check_refresh_request" {
+                    #[cfg(any(target_os = "linux", windows))]
+                    component.dispatch_play_check_refresh(ctx, &token, &args, lease);
+                    #[cfg(not(any(target_os = "linux", windows)))]
+                    lease.respond(json!({"ok":false,"error":{
+                        "code":"unsupported_platform",
+                        "message":"Reviewed refresh requests are available in the Linux and Windows editors. Use Window → Play Checks here."
+                    }}));
+                    return;
+                }
+                if op == "visual_script_source_propose" {
+                    #[cfg(any(target_os = "linux", windows))]
+                    component.dispatch_script_proposal(
+                        super::project_assets::ReviewedScriptKind::VisualScript,
+                        ctx,
+                        &token,
+                        &args,
+                        lease,
+                    );
+                    #[cfg(not(any(target_os = "linux", windows)))]
+                    lease.respond(json!({"ok":false,"error":{
+                        "code":"unsupported_platform",
+                        "message":"Reviewed Visual Script proposals are available in the Linux and Windows editors."
+                    }}));
+                    return;
+                }
+                if matches!(op, "lua_script_source_inspect" | "lua_script_source_propose") {
+                    #[cfg(any(target_os = "linux", windows))]
                     if op == "lua_script_source_inspect" {
                         if !lease.is_expired() {
                             lease.respond(component.inspect_lua_source(&token, &args));
                         }
                     } else {
-                        use super::project_assets::ReviewedScriptKind;
-                        let kind = if op == "visual_script_source_propose" {
-                            ReviewedScriptKind::VisualScript
-                        } else {
-                            ReviewedScriptKind::Lua
-                        };
-                        component.dispatch_script_proposal(kind, ctx, &token, &args, lease);
+                        component.dispatch_script_proposal(
+                            super::project_assets::ReviewedScriptKind::Lua,
+                            ctx,
+                            &token,
+                            &args,
+                            lease,
+                        );
                     }
-                    #[cfg(not(target_os = "linux"))]
+                    #[cfg(not(any(target_os = "linux", windows)))]
                     lease.respond(json!({"ok":false,"error":{
                         "code":"unsupported_platform",
-                        "message":if op == "visual_script_source_propose" {
-                            "Reviewed Visual Script proposals are available in the Linux editor."
-                        } else {
-                            "Reviewed Lua proposals are available in the Linux editor."
-                        }
+                        "message":"Reviewed Lua proposals are available in the Linux and Windows editors."
                     }}));
                     return;
                 }
@@ -341,22 +434,22 @@ impl Host {
                     component.dispatch_asset_write(&token, op, &args, lease);
                     return;
                 }
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 if matches!(op, "lua_script_create" | "visual_script_create") {
                     component.dispatch_script_create(&token, op, &args, lease);
                     return;
                 }
                 #[cfg(target_os = "linux")]
-                if matches!(op, "asset_find_uses" | "asset_import_scale") {
+                if op == "asset_import_scale" {
                     let response = component.dispatch_asset_project_op(&token, op, &args);
                     if !lease.is_expired() {
                         lease.respond(response);
                     }
                     return;
                 }
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(not(any(target_os = "linux", windows)))]
                 if matches!(op, "lua_script_create" | "visual_script_create") {
-                    lease.respond(json!({"ok":false,"error":{"code":"unsupported_platform","message":"Creating a script needs the Linux editor's asset worker."}}));
+                    lease.respond(json!({"ok":false,"error":{"code":"unsupported_platform","message":"Script starter creation is available in the Linux and Windows editors."}}));
                     return;
                 }
                 #[cfg(target_os = "linux")]
@@ -377,6 +470,11 @@ impl Host {
                 #[cfg(any(target_os = "linux", windows))]
                 if op == "scene_light_probe_bake" {
                     component.dispatch_light_probe_bake(ctx, &token, &args, lease);
+                    return;
+                }
+                #[cfg(windows)]
+                if op == "scene_material_set" && args.get("parent").is_some() {
+                    component.dispatch_material_create(&token, &args, lease);
                     return;
                 }
                 let app = lease.client_display_name();
@@ -436,7 +534,7 @@ mod tests {
     #[test]
     fn paused_ai_holds_writes_and_permits_read_only_inspections() {
         let ctx = egui::Context::default();
-        let (_dir, mut host) = v23_host("paused-ai");
+        let (dir, mut host) = v23_host("paused-ai");
         host.editor.ai_status.paused = true;
         let (bridge, mut inspect) = crate::bridge::queued_test_bridge(
             json!({"operation":"scene_inspect","arguments":{}}),
@@ -445,6 +543,40 @@ mod tests {
         host.bridge = Some(bridge);
         host.service_bridge(&ctx);
         assert_eq!(inspect().unwrap()["ok"], true);
+
+        #[cfg(target_os = "linux")]
+        {
+            std::fs::create_dir_all(dir.path().join("Assets")).unwrap();
+            std::fs::write(dir.path().join("Assets/Example.lua"), "return {}").unwrap();
+            let (store, _) = rot_assets::AssetStore::open_project(dir.path()).unwrap();
+            let id = store
+                .infos()
+                .find(|info| info.source == "Assets/Example.lua")
+                .unwrap()
+                .id
+                .clone();
+            *host.editor.component.as_mut().unwrap().test_parts().1 = Some(store);
+            assert!(!ai_indicator::reports_edit("asset_find_uses"));
+            assert!(ai_indicator::reports_edit("asset_import_scale"));
+            let deadline = Instant::now() + Duration::from_secs(8);
+            let (bridge, mut reply) = crate::bridge::queued_test_bridge(
+                json!({"operation":"asset_find_uses","arguments":{"asset_id":id}}),
+                deadline,
+            );
+            host.bridge = Some(bridge);
+            host.input.bridge_serviced = false;
+            host.service_bridge(&ctx);
+            let report = loop {
+                host.editor.component.as_mut().unwrap().poll_ai_uses();
+                if let Some(value) = reply() {
+                    break value;
+                }
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            assert_eq!(report["result"]["asset_id"], id, "{report}");
+            assert_eq!(report["result"]["partial"], false);
+        }
 
         let token = host
             .editor

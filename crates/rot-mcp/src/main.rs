@@ -38,19 +38,19 @@ use std::io::{self, BufRead, Write};
 
 const PROTOCOL: &str = "2025-06-18";
 const EDITOR_PROFILER_INSPECT: &str = "editor_profiler_inspect";
-/// The server instructions every client reads once. Keep them short.
-const INSTRUCTIONS: &str = concat!(
+/// The shared server instructions every client reads once. Keep them short.
+const SHARED_INSTRUCTIONS: &str = concat!(
     "Rot Engine edits the open scene. The creator sees scene changes and shares Undo. ",
     "Use scene_inspect to find object IDs. Pin edits with expected_session_token and expected_revision from the read. ",
     "After a stale edit, reread the affected state. viewport_screenshot shows the result. ",
-    "Use scene_persistence_inspect for scene_save guards. v23 saves the active scene in place. ",
-    "If the save outcome is unknown, inspect the receipt before taking further action. ",
     "Use rot_tools action list with arguments.query (for example prefab uses or game camera) to find commands. Describe any command with rot_tools. Call advertised matches directly and additional commands through rot_tools. List without arguments for all extras and reference topics. ",
     "Through rot_tools, use project_localization_inspect and project_localization_edit for translations, scene_animation_set for clips, and scene_timeline_shot_inspect for camera blends. ",
     "For Add, describe topic:components with arguments.type (e.g. collider) for fields and a direct Add template. For other edits, describe scene_components_edit with arguments.operation (e.g. paint_tiles). ",
-    "Describe topic:editor_context for shared state, topic:lua_api for the paged Lua guide with section offsets, or topic:visual_script for graphs. ",
-    "If several editors are open, call project_list and project_connect first."
+    "Describe topic:editor_context for shared state, topic:lua_api by arguments.section or arguments.offset, or topic:visual_script for graphs. "
 );
+const DISCOVERY_INSTRUCTIONS: &str =
+    "If several editors are open, call project_list and project_connect first.";
+const BOUND_INSTRUCTIONS: &str = "This session is already attached to the open editor document.";
 const MAX_FRAME: usize = 64 * 1024;
 const MAX_OUTPUT: usize = 256 * 1024;
 
@@ -65,6 +65,7 @@ enum Lifecycle {
 #[derive(Default)]
 struct Server {
     lifecycle: Lifecycle,
+    bound_to_editor: bool,
     /// clientInfo.name from initialize; names the AI app to the editor.
     client_name: Option<String>,
     /// Last known scene session token and revision, for edits that leave
@@ -977,7 +978,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if name == "asset_entry_inspect" {
         return exact_keys(args, &["asset_id"], &["kind"])
-            && args.get("kind").is_none_or(|kind| kind == "material")
+            && args.get("kind").is_none_or(|kind| {
+                matches!(kind.as_str(), Some("material" | "model" | "model_clip"))
+            })
             && args["asset_id"]
                 .as_str()
                 .is_some_and(|id| rot_scene::validate_id(id).is_ok());
@@ -1436,7 +1439,7 @@ fn tools() -> Value {
         ("terrain_sculpt", "Apply a round brush stamp, or a stroke of stamps, to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. center is [x, z] in the terrain's own space, with [0, 0] its middle; stamps instead lists 1 to 256 centres applied in order as one stroke. The .terrain file is rewritten and reimported, so every object showing the mesh follows. Each call is one step in the shared Undo history, named Sculpt Terrain or Paint Terrain; scene_undo puts the file back and refuses if it changed on disk since. Returns asset_id, source, asset_revision and the new revision."),
         ("asset_texture_settings", "Set a texture's own import settings, read back by asset_inspect: max_size (32 to 8192, a power of two; 8192 means no limit) drops whole mip levels until the longest edge fits; compression automatic (a build block-compresses by role) or none (a build ships the source; for pixel art and gradients); filter smooth or pixel; edges repeat or clamp. Omitted keys keep their values. Materials, sprites, UI images and particles that keep their default filter and edges follow the texture; a material's own Nearest or Clamp still wins. Only the texture is re-imported. One step in the shared Undo history. asset_inspect reports the result as build_format and build_gpu_bytes."),
         ("asset_import_scale", "Set an OBJ's or a GLB, glTF or FBX model's Import Scale, 0.0001 to 10000 (1 is the default). Positions, node offsets, bind poses and animated translations are multiplied by it, so a skinned clip keeps its shape. Refused while the open scene uses the model's meshes. The scale is written to the sidecar and the watcher re-imports the asset. One step in the shared Undo history. For a model, lods lists up to three descending triangle ratios (0.5 keeps half) for generated LOD meshes; [] removes them. asset_inspect lists each mesh's lod_mesh_ids; put them in a Mesh Renderer's lod_levels."),
-        ("asset_find_uses", "List the saved scenes, prefabs, materials and project settings that name an asset by ID or path, with a count for each, plus the open scene's count and whether it has unsaved changes. Reads files from disk without opening them in the editor; names any file it could not read; partial is true past 4096 files. For a prefab, each file and the open scene also list instances: object_id, name, parent path, and inside_prefab when another prefab brings it."),
+        ("asset_find_uses", "Find exact asset IDs and paths in the open scene, saved sibling scenes, prefabs, materials and project settings. The open_scene count includes unsaved edits and excludes its saved copy from files. For prefabs, instances list object_id, name, path and any inside_prefab. Check partial and unreadable before interpreting zero matches. Missing, changed or invalid files and bounded searches (4096 files, 256 MiB) can leave gaps."),
         ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb amount or echo amount (each 0 to 1), in shared Undo. Master takes no effect. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
         ("project_player_edit", "Replace the project Player profile in one shared Undo entry. Read project_player from the first scene_inspect page. Omit a field to use its default."),
         ("scene_inspect", "Page scene objects and edit guards. Set screen_color true for the source."),
@@ -1679,8 +1682,8 @@ fn tools() -> Value {
         "name":"asset_entry_inspect",
         "inputSchema":object_schema(json!({
             "asset_id":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$",
-                "description":"Exact registered ID from the assets, prefabs or materials page of asset_inspect."},
-            "kind":{"const":"material","description":"Select the material namespace when another asset kind may share this ID."}
+                "description":"Exact registered asset or generated clip ID from asset_inspect."},
+            "kind":{"type":"string","enum":["material","model","model_clip"],"description":"Select the namespace for a registered material, imported model or generated model clip."}
         }), vec!["asset_id"]),
         "annotations":{"readOnlyHint":true,"openWorldHint":false}
     }));
@@ -1725,7 +1728,7 @@ const SCENE_GUARDS: [(&str, &str); 2] = [
 /// What tools/list shows: the plain description, and only the schema a client
 /// needs to form a call. Bounds and exact shapes are still checked by
 /// valid_arguments and the editor.
-fn listed() -> Value {
+fn listed(bound_to_editor: bool) -> Value {
     fn compact(value: &mut Value) {
         match value {
             Value::Object(map) => {
@@ -1752,7 +1755,10 @@ fn listed() -> Value {
         }
     }
     let mut listed = json!({"tools": tool_definitions().iter()
-        .filter(|tool| tool_catalog::advertised(tool["name"].as_str().unwrap()))
+        .filter(|tool| {
+            let name = tool["name"].as_str().unwrap();
+            tool_catalog::advertised(name) && tool_catalog::available(name, bound_to_editor)
+        })
         .collect::<Vec<_>>()});
     for tool in listed["tools"].as_array_mut().unwrap() {
         let name = tool["name"].as_str().unwrap().to_owned();
@@ -1951,6 +1957,9 @@ impl Server {
         mut arguments: Value,
         bridge: &mut impl FnMut(&str, &Value) -> Value,
     ) -> Value {
+        if let Some(message) = tool_catalog::platform_handoff(name) {
+            return domain_error("unsupported_platform", message);
+        }
         let schema = tool_definition(name).map_or(&Value::Null, |tool| &tool["inputSchema"]);
         decimals_as_strings(schema, &mut arguments);
         if name == "scene_components_edit" {
@@ -2128,10 +2137,19 @@ impl Server {
                         .as_str()
                         .filter(|name| trust::valid_name(name))
                         .map(str::to_owned);
+                    let saving = tool_catalog::platform_handoff("scene_save").unwrap_or(concat!(
+                        "Use scene_persistence_inspect for scene_save guards. v23 saves the active scene in place. ",
+                        "If the save outcome is unknown, inspect the receipt before taking further action."
+                    ));
+                    let routing = if self.bound_to_editor {
+                        BOUND_INSTRUCTIONS
+                    } else {
+                        DISCOVERY_INSTRUCTIONS
+                    };
                     Ok(
                         json!({"protocolVersion":PROTOCOL,"capabilities":{"tools":{}},
                         "serverInfo":{"name":"rot-mcp","version":env!("CARGO_PKG_VERSION")},
-                        "instructions":INSTRUCTIONS}),
+                        "instructions":format!("{SHARED_INSTRUCTIONS}{saving} {routing}")}),
                     )
                 }
             }
@@ -2144,7 +2162,7 @@ impl Server {
                     .as_object()
                     .is_some_and(|params| exact_keys(params, &[], &["_meta"]))
                 {
-                    Ok(listed())
+                    Ok(listed(self.bound_to_editor))
                 } else {
                     Err((-32602, "No cursor or other parameters are supported"))
                 }
@@ -2206,7 +2224,7 @@ struct Adapter {
     /// The AI app's name, presented with its trust token.
     client_name: Option<String>,
     panel: Option<panel::Session>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     project_start: project_start::ProjectStart,
 }
 impl Adapter {
@@ -2219,25 +2237,28 @@ impl Adapter {
             ..Self::default()
         }
     }
+    fn bound_to_editor(&self) -> bool {
+        self.panel.is_some() || self.discovery.is_none()
+    }
     fn call(&mut self, name: &str, arguments: &Value) -> Value {
         if name == project_start::NAME {
-            if self.panel.is_some() || self.discovery.is_none() {
+            if self.bound_to_editor() {
                 return domain_error(
                     "locator_mode",
                     "Starting a project requires a local external AI connection.",
                 );
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             return self.project_start.call(arguments);
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", windows)))]
             return domain_error(
                 "unsupported_platform",
-                "This AI request is available in the Linux editor. Use New Project in Rot Engine.",
+                "This AI request is available on Linux and Windows. Use New Project in Rot Engine.",
             );
         }
         if (build_request_tools::supported(name) || project_scene_tools::is_review_request(name))
             && arguments.get("connection").is_some()
-            && (self.panel.is_some() || self.discovery.is_none())
+            && self.bound_to_editor()
         {
             return domain_error(
                 "connection_changed",
@@ -2274,7 +2295,10 @@ fn run(
     client: Option<String>,
     mut adapter: Adapter,
 ) -> io::Result<()> {
-    let mut server = Server::default();
+    let mut server = Server {
+        bound_to_editor: adapter.bound_to_editor(),
+        ..Server::default()
+    };
     while let Some(frame) = read_frame(reader, MAX_FRAME)? {
         adapter.client_name = client.clone().or_else(|| server.client_name.clone());
         if let Some(response) = server.handle(&frame, |op, args| adapter.call(op, args)) {
@@ -2332,6 +2356,11 @@ fn main() {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    mod desktop_commands;
+
+    const DIRECT_TOOL_COUNT: usize =
+        30 + 2 * cfg!(unix) as usize + 2 * cfg!(target_os = "linux") as usize;
 
     #[test]
     fn screenshot_waits_for_new_pixels_and_preserves_scene_guards() {
@@ -2586,6 +2615,14 @@ mod tests {
         let result = adapter.call(name, &json!({"action":"open"}));
         assert_eq!(result["error"]["code"], "locator_mode");
         assert!(!adapter.attempted);
+
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            adapter.discovery = Some(std::env::temp_dir());
+            let result = adapter.call(name, &json!({"action":"status"}));
+            assert_eq!(result["result"]["state"], "none");
+            assert!(!adapter.attempted);
+        }
     }
 
     #[test]
@@ -2665,7 +2702,7 @@ mod tests {
         let next = json!({"usage_asset_id":"panel","offset":"16",
             "expected_session_token":"s","expected_revision":"1","expected_asset_revision":"2"});
         assert!(valid_arguments("asset_inspect", &next));
-        let list = listed();
+        let list = listed(false);
         let tool = list["tools"]
             .as_array()
             .unwrap()
@@ -2694,7 +2731,7 @@ mod tests {
             .unwrap()
             .iter()
             .any(|entry| entry["name"] == tool));
-        let advertised = listed();
+        let advertised = listed(false);
         let advertised = advertised["tools"].as_array().unwrap();
         assert!(!advertised.iter().any(|entry| entry["name"] == tool));
         assert!(advertised
@@ -2711,7 +2748,12 @@ mod tests {
             description["result"]["inputSchema"]["required"],
             json!(["asset_id"])
         );
+        assert_eq!(
+            description["result"]["inputSchema"]["properties"]["kind"]["enum"],
+            json!(["material", "model", "model_clip"])
+        );
         let call = |arguments| json!({"action":"call","name":tool,"arguments":arguments});
+        let model_clip_id = format!("glb-clip-{}", "a".repeat(64));
         for arguments in [
             json!({}),
             json!({"asset_id":""}),
@@ -2720,6 +2762,8 @@ mod tests {
             json!({"asset_id":"hud-hearts","offset":"16"}),
             json!({"asset_id":"material-red","kind":"prefab"}),
             json!({"asset_id":"material-red","kind":null}),
+            json!({"asset_id":"Assets/Walker.glb","kind":"model_clip"}),
+            json!({"asset_id":model_clip_id,"kind":"model_clip","name":"WalkBack"}),
         ] {
             let reply = tool_catalog::handle(&mut server, &call(arguments), &mut bridge);
             assert_eq!(reply["error"]["code"], "invalid_arguments");
@@ -2730,9 +2774,20 @@ mod tests {
         let material = json!({"asset_id":"material-red","kind":"material"});
         let reply = tool_catalog::handle(&mut server, &call(material.clone()), &mut bridge);
         assert_eq!(reply["ok"], true);
+        let model = json!({"asset_id":"lod-rock","kind":"model"});
+        let reply = tool_catalog::handle(&mut server, &call(model.clone()), &mut bridge);
+        assert_eq!(reply["ok"], true);
+        let model_clip = json!({"asset_id":model_clip_id,"kind":"model_clip"});
+        let reply = tool_catalog::handle(&mut server, &call(model_clip.clone()), &mut bridge);
+        assert_eq!(reply["ok"], true);
         assert_eq!(
             calls,
-            vec![(tool.to_owned(), id), (tool.to_owned(), material)]
+            vec![
+                (tool.to_owned(), id),
+                (tool.to_owned(), material),
+                (tool.to_owned(), model),
+                (tool.to_owned(), model_clip)
+            ]
         );
     }
 
@@ -2762,7 +2817,7 @@ mod tests {
             definition["annotations"],
             json!({"readOnlyHint":true,"openWorldHint":false})
         );
-        assert!(!listed()["tools"]
+        assert!(!listed(false)["tools"]
             .as_array()
             .unwrap()
             .iter()
@@ -2827,7 +2882,7 @@ mod tests {
             "scene_inspect",
             &json!({"search":"Étage","offset":"16","expected_revision":"0","expected_session_token":"s"})
         ));
-        let list = listed();
+        let list = listed(false);
         let tool = list["tools"]
             .as_array()
             .unwrap()
@@ -3209,6 +3264,85 @@ mod tests {
     }
 
     #[test]
+    fn catalogs_offer_project_discovery_only_to_clients_that_can_choose_an_editor() {
+        let names_contain = |result: &Value, name: &str| {
+            result["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|tool| tool["name"] == name)
+        };
+        for bound_to_editor in [false, true] {
+            let mut server = Server {
+                bound_to_editor,
+                ..Server::default()
+            };
+            let init = request(
+                &mut server,
+                "initialize",
+                json!({"protocolVersion":PROTOCOL,"capabilities":{},"clientInfo":{"name":"test","version":"1"}}),
+            );
+            let instructions = init["result"]["instructions"].as_str().unwrap();
+            assert_eq!(instructions.contains(BOUND_INSTRUCTIONS), bound_to_editor);
+            assert_eq!(instructions.contains("scene_save"), cfg!(unix));
+            assert_eq!(
+                instructions.contains("scene_persistence_inspect"),
+                cfg!(unix)
+            );
+            if !cfg!(unix) {
+                assert!(instructions.contains("File → Save"));
+            }
+            assert_eq!(
+                instructions.contains(DISCOVERY_INSTRUCTIONS),
+                !bound_to_editor
+            );
+            assert!(server
+                .handle(
+                    br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+                    |_, _| unreachable!(),
+                )
+                .is_none());
+            let root = request(&mut server, "tools/list", json!({}));
+            assert!(root.to_string().len() < 15_000);
+            let root = &root["result"];
+            assert_eq!(
+                root["tools"].as_array().unwrap().len(),
+                DIRECT_TOOL_COUNT - if bound_to_editor { 3 } else { 0 }
+            );
+            assert!(names_contain(root, "scene_inspect"));
+            for name in ["project_list", "project_connect", "project_disconnect"] {
+                assert_eq!(names_contain(root, name), !bound_to_editor, "{name}");
+            }
+            let mut catalog = |arguments| {
+                request(
+                    &mut server,
+                    "tools/call",
+                    json!({"name":"rot_tools","arguments":arguments}),
+                )["result"]["structuredContent"]["result"]
+                    .clone()
+            };
+            let extras = catalog(json!({"action":"list"}));
+            let new_project = !bound_to_editor && cfg!(any(target_os = "linux", windows));
+            assert_eq!(names_contain(&extras, project_start::NAME), new_project);
+            assert!(names_contain(&extras, "play_check_refresh_request"));
+            assert!(extras["topics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| { item["name"] == "topic:authoring_guides" }));
+            for (name, expected) in [
+                ("project_list", !bound_to_editor),
+                ("project_connect", !bound_to_editor),
+                ("project_disconnect", !bound_to_editor),
+                (project_start::NAME, new_project),
+            ] {
+                let matches = catalog(json!({"action":"list","arguments":{"query":name}}));
+                assert_eq!(names_contain(&matches, name), expected, "{name}");
+            }
+        }
+    }
+
+    #[test]
     fn scene_wind_is_in_the_full_schema_and_not_the_tool_list() {
         let mut server = ready();
         let listed = request(&mut server, "tools/list", json!({}));
@@ -3237,7 +3371,7 @@ mod tests {
         eprintln!("tools/list bytes={bytes}");
         assert!(bytes < 15_000, "tools/list is {bytes} bytes");
         let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 34);
+        assert_eq!(tools.len(), DIRECT_TOOL_COUNT);
         let component_edit = tools
             .iter()
             .find(|tool| tool["name"] == "scene_components_edit")
@@ -3315,26 +3449,28 @@ mod tests {
             .unwrap()
             .contains(&json!("cylinder")));
 
-        let save = tools
-            .iter()
-            .find(|tool| tool["name"] == "scene_save")
-            .unwrap();
-        let schema = &save["inputSchema"];
-        assert_eq!(
-            schema["required"],
-            json!([
-                "expected_session_token",
-                "expected_revision",
-                "expected_persistence_token"
-            ])
-        );
-        for field in schema["required"].as_array().unwrap() {
+        if cfg!(unix) {
+            let save = tools
+                .iter()
+                .find(|tool| tool["name"] == "scene_save")
+                .unwrap();
+            let schema = &save["inputSchema"];
             assert_eq!(
-                schema["properties"][field.as_str().unwrap()]["type"],
-                "string"
+                schema["required"],
+                json!([
+                    "expected_session_token",
+                    "expected_revision",
+                    "expected_persistence_token"
+                ])
             );
+            for field in schema["required"].as_array().unwrap() {
+                assert_eq!(
+                    schema["properties"][field.as_str().unwrap()]["type"],
+                    "string"
+                );
+            }
+            assert!(schema["properties"].get("filename").is_none());
         }
-        assert!(schema["properties"].get("filename").is_none());
 
         let component_edit = tools
             .iter()
@@ -3482,6 +3618,7 @@ mod tests {
         assert_eq!(edits, 1);
     }
 
+    #[cfg(unix)]
     #[test]
     fn save_requires_explicit_guards_and_never_retargets() {
         let mut server = ready();
@@ -3712,6 +3849,7 @@ mod tests {
                 "project_new_request",
                 "play_check_inspect",
                 "play_check_start",
+                "play_check_refresh_request",
                 "play_check_cancel",
                 "scene_persistence_inspect",
                 "scene_save",
@@ -4061,7 +4199,12 @@ mod tests {
             }).unwrap();
             assert_eq!(
                 response["result"]["structuredContent"]["error"]["code"],
-                "owner_validation"
+                if !cfg!(unix) && matches!(name, "scene_persistence_inspect" | "scene_save") {
+                    "unsupported_platform"
+                } else {
+                    "owner_validation"
+                },
+                "{name}"
             );
         }
         // Do not silently clamp scale, numeric range or work limits in the adapter.
@@ -4162,7 +4305,12 @@ mod tests {
             ).unwrap();
             assert_eq!(
                 response["result"]["structuredContent"]["error"]["code"],
-                "asset_error"
+                if !cfg!(target_os = "linux") && matches!(name, "asset_import" | "asset_refresh") {
+                    "unsupported_platform"
+                } else {
+                    "asset_error"
+                },
+                "{name}"
             );
         }
         assert!(!valid_arguments("asset_rename", &import));
@@ -4301,7 +4449,11 @@ mod tests {
         ).unwrap();
         assert_eq!(
             response["result"]["structuredContent"]["error"]["code"],
-            "asset_error"
+            if cfg!(target_os = "linux") {
+                "asset_error"
+            } else {
+                "unsupported_platform"
+            }
         );
         let schemas = tools();
         let listed = schemas["tools"].as_array().unwrap();

@@ -4,7 +4,7 @@ use super::*;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const NOT_RUNNING: &str = if cfg!(target_os = "linux") {
+const NOT_RUNNING: &str = if cfg!(any(target_os = "linux", windows)) {
     "No Rot Engine project is available through MCP. Use project_connect to open an existing project, or call project_new_request through rot_tools to show New Project for the creator."
 } else {
     "No Rot Engine project is available through MCP. Open a project in Rot Engine, or call project_connect with its project folder or scene file."
@@ -36,7 +36,7 @@ impl Adapter {
                     })
                     .collect();
                 let mut result = json!({"ok":true,"result":{"projects":projects}});
-                if cfg!(target_os = "linux") && projects.is_empty() {
+                if cfg!(any(target_os = "linux", windows)) && projects.is_empty() {
                     result["result"]["new_project"] = json!({
                         "tool": "rot_tools", "arguments": {"action":"call", "name":project_start::NAME,
                             "arguments":{"action":"open"}}

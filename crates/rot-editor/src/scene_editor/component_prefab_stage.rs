@@ -6,7 +6,7 @@ use rot_scene::component_scene::PrefabSource;
 pub(super) struct PrefabStage {
     pub(super) file: PrefabFile,
     host: ComponentSession,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     scene_agent: crate::scene_editor::agent_panel::AgentPanel,
     selection: HashSet<String>,
     selection_anchor: Option<String>,
@@ -41,11 +41,17 @@ fn invalid(message: impl Into<String>) -> SceneError {
 }
 
 impl ComponentWorkspace {
-    pub(super) fn asset_browser_actions(&self, blocked: bool) -> asset_panel::BrowserActions {
+    pub(super) fn asset_browser_actions(
+        &self,
+        blocked: bool,
+    ) -> asset_panel::BrowserActions<'static> {
         let place = !blocked && !self.runtime.in_play_mode();
         asset_panel::BrowserActions {
+            script_project: Default::default(),
             place,
             prefabs: !blocked && self.can_open_prefab_stage(),
+            #[cfg(any(target_os = "linux", windows))]
+            find_uses: !blocked,
             // In Prefab Mode a prefab goes inside the open one.
             place_prefabs: place
                 && if self.prefab_stage.is_some() {
@@ -53,10 +59,10 @@ impl ComponentWorkspace {
                 } else {
                     self.can_open_prefab_stage()
                 },
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             attach_agent_shortcut: (!blocked
                 && self.assets.is_some()
-                && self.agent_panel.active_app().is_none())
+                && self.can_attach_asset_to_agent())
             .then(|| self.workspace.shortcut_hint(Action::AttachAssetToAgent)),
         }
     }
@@ -144,7 +150,7 @@ impl ComponentWorkspace {
             return false;
         }
         #[cfg(target_os = "linux")]
-        if self.terrain_reply.is_some() || self.ai_script_create.is_some() {
+        if self.terrain_reply.is_some() {
             return false;
         }
         self.prefab_stage.is_none()
@@ -198,12 +204,12 @@ impl ComponentWorkspace {
             draft.set_variant_base_name(name);
         }
         let host = std::mem::replace(&mut self.session, draft);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.agent_panel.park_document();
         self.prefab_stage = Some(PrefabStage {
             file,
             host,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             scene_agent: std::mem::take(&mut self.agent_panel),
             selection: std::mem::take(&mut self.selection),
             selection_anchor: self.selection_anchor.take(),
@@ -233,11 +239,10 @@ impl ComponentWorkspace {
 
     fn reset_prefab_document_views(&mut self) {
         self.document_epoch = self.document_epoch.wrapping_add(1);
-        #[cfg(target_os = "linux")]
-        {
-            self.asset_browser.clear_pending_agent_attachment();
-            self.runtime.invalidate_authored_fault_run();
-        }
+        #[cfg(any(target_os = "linux", windows))]
+        self.asset_browser.clear_pending_agent_attachment();
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        self.runtime.invalidate_authored_fault_run();
         self.hierarchy_search_index = Default::default();
         self.hierarchy_search_reveal = None;
         self.selection_after_property = None;
@@ -307,6 +312,7 @@ impl ComponentWorkspace {
                 .host
                 .label_edit(revision, Text::SavePrefabStage.plain());
             stage.file = file.clone();
+            self.prefab_generation = self.prefab_generation.wrapping_add(1);
             self.prefab_files.insert(file.id.clone(), file);
         }
         Ok(())
@@ -318,7 +324,7 @@ impl ComponentWorkspace {
             .take()
             .ok_or_else(|| invalid(Text::PrefabStageRequired.plain()))?;
         self.session = stage.host;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             self.agent_panel = stage.scene_agent;
         }
@@ -1100,10 +1106,10 @@ mod tests {
         assert_eq!(prefabs.len(), 3, "each recovered prefab has its own ID");
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn swapping_prefab_documents_retires_only_the_departing_panel_peer() {
-        use crate::bridge::{tests::approved, Bridge};
+        use crate::bridge::Bridge;
         use crate::connection::{unpredictable, Client};
         use crate::scene_editor::{AgentPanelTurn, Host, SceneEditor};
         use serde_json::json;
@@ -1135,9 +1141,22 @@ mod tests {
         let mut host = Host {
             editor,
             input: Default::default(),
-            bridge: Some(Bridge::start(ctx.clone()).unwrap()),
+            bridge: Some(
+                Bridge::start_for(
+                    ctx.clone(),
+                    unpredictable().unwrap(),
+                    unpredictable().unwrap(),
+                )
+                .unwrap(),
+            ),
         };
-        let (_external, _) = approved(host.bridge.as_ref().unwrap());
+        let bridge = host.bridge.as_ref().unwrap();
+        let mut external = Client::open(bridge.locator_path()).unwrap();
+        external.identify(json!({"name":"External test app","token":unpredictable().unwrap()}));
+        assert!(!external.poll_approval().unwrap());
+        let (owner, _) = bridge.pending_peer(true).unwrap();
+        bridge.approve_named(&owner.key, false).unwrap().unwrap();
+        assert!(external.poll_approval().unwrap());
 
         let mut scene = reserve_turn(&mut host, "rot-panel-codex-000000000000000000000001");
         let bridge = host.bridge.as_ref().unwrap();
@@ -1149,6 +1168,12 @@ mod tests {
             .open_prefab_stage(PREFAB)
             .unwrap();
         host.tick_agent_panel(&ctx);
+        assert!(host
+            .editor
+            .component
+            .as_ref()
+            .unwrap()
+            .agent_panel_visible());
         let bridge = host.bridge.as_ref().unwrap();
         assert!(bridge.approve_named(&scene_owner.key, false).is_none());
         assert!(scene.poll_approval().is_err());
@@ -1187,9 +1212,12 @@ mod tests {
         host.tick_agent_panel(&ctx);
         assert!(host.editor.agent_panel_document.is_none());
         let bridge = host.bridge.as_mut().unwrap();
-        bridge.dispatch_command(|_, _, _| panic!("departed prefab turn read the scene"));
+        bridge.dispatch_request(|_, _, _, lease| {
+            lease.run_immediate(|| panic!("departed prefab turn read the scene"));
+        });
         assert_eq!(queued.join().unwrap()["ok"], false);
         assert_eq!(bridge.approved_peers().len(), 1, "external app stays live");
+        assert!(external.poll_approval().unwrap());
     }
 
     #[test]

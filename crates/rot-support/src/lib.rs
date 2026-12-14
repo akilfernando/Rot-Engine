@@ -1,5 +1,7 @@
 //! Shared workspace utilities: strict JSON parsing and local editor IPC.
 
+#![cfg_attr(not(windows), forbid(unsafe_code))]
+
 pub mod authoring_guides;
 pub mod platform;
 pub mod save_data;

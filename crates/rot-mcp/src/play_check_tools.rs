@@ -1,16 +1,24 @@
 //! Saved repeatable play checks execute in an isolated editor-owned runtime.
 use serde_json::{json, Value};
 
+pub(super) const REFRESH_REQUEST: &str = "play_check_refresh_request";
+
 pub fn supported(name: &str) -> bool {
     matches!(
         name,
-        "play_check_inspect" | "play_check_start" | "play_check_cancel"
+        "play_check_inspect" | "play_check_start" | REFRESH_REQUEST | "play_check_cancel"
     )
 }
 
 pub fn list() -> Vec<Value> {
     let decimal = json!({"type":"string","pattern":"^(0|[1-9][0-9]*)$","maxLength":20});
     let token = json!({"type":"string","minLength":1,"maxLength":256});
+    let saved_scene = json!({
+        "type":"object",
+        "properties":{"expected_session_token":token,"expected_revision":decimal,"expected_asset_revision":decimal},
+        "required":["expected_session_token","expected_revision","expected_asset_revision"],
+        "additionalProperties":false
+    });
     vec![
         json!({"name":"play_check_inspect",
             "description":"Inspect bounded saved play-check metadata and active or retained operation receipts (up to eight). Optional operation_id selects a known receipt; details true includes bounded expected/actual assertion values. Inspect after an uncertain start response before retrying. Read-only; does not run or author a case.",
@@ -18,7 +26,11 @@ pub fn list() -> Vec<Value> {
             "annotations":{"readOnlyHint":true,"openWorldHint":false}}),
         json!({"name":"play_check_start",
             "description":"Start the current saved scene's sidecar Play Check in an isolated runtime, including its optional captured scene load. Returns operation_id and running state for inspection. Requires current session, saved scene revision and asset revision (0 for an absent catalog), with no save/open/publication in flight. Preserves human drafts, live preview/input and shared history. The creator authors and captures the case in Play Checks. A scene-load receipt reports expected and actual rooms and crossing frame. A passing check validates its declared assertions.",
-            "inputSchema":{"type":"object","properties":{"expected_session_token":token,"expected_revision":decimal,"expected_asset_revision":decimal},"required":["expected_session_token","expected_revision","expected_asset_revision"],"additionalProperties":false},
+            "inputSchema":saved_scene,
+            "annotations":{"readOnlyHint":false,"openWorldHint":false}}),
+        json!({"name":REFRESH_REQUEST,
+            "description":"Ask the creator to review refreshing the active saved single-scene Play Check. Requires current session, saved scene revision and asset revision (0 for an absent catalog). Publication requires native confirmation and preserves the check's name, recorded input frames and expectations. Returns operation_id. Poll play_check_inspect for the outcome.",
+            "inputSchema":saved_scene,
             "annotations":{"readOnlyHint":false,"openWorldHint":false}}),
         json!({"name":"play_check_cancel",
             "description":"Request cancellation of the exact play-check operation using its operation_id and current session. No scene revision is required, so authoring changes do not prevent cancellation. Inspect its retained outcome; does not stop the user's live preview or undo authored work.",
@@ -37,7 +49,7 @@ pub fn valid(name: &str, args: &Value) -> bool {
             && map.get("details").is_none_or(Value::is_boolean);
     }
     let fields: &[&str] = match name {
-        "play_check_start" => &[
+        "play_check_start" | REFRESH_REQUEST => &[
             "expected_session_token",
             "expected_revision",
             "expected_asset_revision",
@@ -58,6 +70,95 @@ pub fn valid(name: &str, args: &Value) -> bool {
 mod tests {
     use super::*;
     use crate::{domain_error, tests::ready, valid_arguments};
+
+    #[test]
+    fn play_check_refresh_request_is_discoverable_and_forwards_exact_guards() {
+        let mut server = ready();
+        let wire = |arguments| {
+            json!({
+                "jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"rot_tools","arguments":arguments}
+            })
+            .to_string()
+        };
+        let search = server
+            .handle(
+                wire(json!({"action":"list","arguments":{"query":"refresh stale play check"}}))
+                    .as_bytes(),
+                |_, _| panic!("discovery must be handled by the adapter"),
+            )
+            .unwrap();
+        let tools = &search["result"]["structuredContent"]["result"]["tools"];
+        assert_eq!(tools[0]["name"], REFRESH_REQUEST, "{search}");
+        assert_eq!(tools[0]["advertised"], false);
+
+        let describe = server
+            .handle(
+                wire(json!({"action":"describe","name":REFRESH_REQUEST})).as_bytes(),
+                |_, _| panic!("description must be handled by the adapter"),
+            )
+            .unwrap();
+        let definition = &describe["result"]["structuredContent"]["result"];
+        assert_eq!(
+            definition["inputSchema"]["required"],
+            json!([
+                "expected_session_token",
+                "expected_revision",
+                "expected_asset_revision"
+            ])
+        );
+        assert_eq!(definition["inputSchema"]["additionalProperties"], false);
+
+        let guards = json!({
+            "expected_session_token":"session",
+            "expected_revision":"9007199254740993",
+            "expected_asset_revision":"18446744073709551615",
+        });
+        let receipt = json!({"ok":true,"result":{"operation_id":"42"}});
+        let call =
+            |arguments| wire(json!({"action":"call","name":REFRESH_REQUEST,"arguments":arguments}));
+        let response = server
+            .handle(call(guards.clone()).as_bytes(), |name, arguments| {
+                assert_eq!(name, REFRESH_REQUEST);
+                assert_eq!(arguments, &guards);
+                receipt.clone()
+            })
+            .unwrap();
+        assert_eq!(response["result"]["structuredContent"], receipt);
+        for (field, value) in [
+            ("frames", json!([])),
+            ("expectations", json!([])),
+            ("path", json!("other.json")),
+            ("expected_session_token", json!("")),
+            ("expected_revision", json!("-1")),
+            ("expected_asset_revision", json!("01")),
+        ] {
+            let mut invalid = guards.clone();
+            invalid[field] = value;
+            let refused = server
+                .handle(call(invalid).as_bytes(), |_, _| {
+                    panic!("{field} must be rejected by the adapter")
+                })
+                .unwrap();
+            assert_eq!(
+                refused["result"]["structuredContent"]["error"]["code"], "invalid_arguments",
+                "{refused}"
+            );
+        }
+        for field in guards.as_object().unwrap().keys() {
+            let mut missing = guards.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            let refused = server
+                .handle(call(missing).as_bytes(), |_, _| {
+                    panic!("the adapter must not supply a missing {field}")
+                })
+                .unwrap();
+            assert_eq!(
+                refused["result"]["structuredContent"]["error"]["code"], "invalid_arguments",
+                "{refused}"
+            );
+        }
+    }
 
     // Unique wire risk: an isolated saved-case operation must not accept caller
     // code/paths or lose guard precision, and cancel must not acquire scene guards.

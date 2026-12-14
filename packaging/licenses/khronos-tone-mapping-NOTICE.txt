@@ -1,5 +1,5 @@
 Khronos PBR Neutral Tone Mapper
-Copyright 2024 The Khronos Group Inc.
+Copyright 2024 The Khronos Group, Inc.
 SPDX-License-Identifier: Apache-2.0
 
 Source: https://github.com/KhronosGroup/ToneMapping/blob/180b1a7bddec33f73fe41712a2963cc3ad8e5547/PBR_Neutral/pbrNeutral.glsl

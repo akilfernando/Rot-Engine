@@ -6,6 +6,7 @@ use crate::workspace::Action;
 use rot_scene::component_scene::ComponentSession;
 use rot_scene::{MaterialNodeKind, MaterialTextureChannel, MaterialTextureSlot, ShaderTexture};
 use serde_json::json;
+use std::path::Path;
 
 /// One editor with the Unlit comparison scene and a colour texture "arrow".
 fn editor(directory: &Path) -> ComponentWorkspace {

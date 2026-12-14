@@ -41,10 +41,15 @@ project folder contains its working directory, else the only one open.
   approval in the current editor. Other connected sessions keep working.
   If the editor cannot confirm the disconnect, the adapter closes its local
   connection and reports `disconnect_unconfirmed`.
-- An allowed app may save the open scene. For component projects,
-  `creation_export_inspect` reports the current or last build. Start a
-  build in the editor or with `rot-editor --build`. On Linux, an approved
-  app can also request the native Build with `creation_build_request`
+- On Windows, ask the creator to use **File → Save** for the open scene,
+  **Assets → Import…** or **Assets → Refresh** for files and the Inspector
+  for import settings. Read `asset_inspect` again before placing a model.
+  Use Linux for app-driven imports, import settings and terrain authoring.
+  List commands again after switching desktops. A cached command that the
+  current desktop lacks returns `unsupported_platform` with a handoff.
+- For component projects, `creation_export_inspect` reports the current or
+  last build. Start a build in the editor or with `rot-editor --build`. On Linux
+  and Windows, an approved app can request it with `creation_build_request`
   through `rot_tools`. Check `creation_export_inspect.request_readiness`
   before submitting. Supply the inspected session, scene and asset
   guards for a saved scene. The creator reviews the request in **AI
@@ -88,12 +93,12 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   default start scenes and additive references. When `next_offset` is
   non-null, pass it as `offset` and pass `listing` as `expected_listing`.
   Start again with empty arguments after `listing_changed`.
-- On Linux, call `project_scene_open_request` through `rot_tools` with the
-  exact listed `file`, `expected_listing`, and the current scene's
-  `expected_session_token` and `expected_revision`. The receipt identifies
+- On Linux and Windows, call `project_scene_open_request` through
+  `rot_tools` with the exact listed `file`, `expected_listing`, and the current
+  scene's `expected_session_token` and `expected_revision`. The receipt identifies
   a pending request in **AI Connection**. The creator opens the scene, and
   the app connects to the new document through the usual approval flow.
-- On Linux, `project_scene_create_request` accepts a suggested scene
+- On Linux and Windows, `project_scene_create_request` accepts a suggested scene
   `name` and the current scene guards. **AI Connection** offers it for
   review in New Scene. The creator chooses the final name and confirms
   creation in Rot.
@@ -128,7 +133,7 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   `scene_material_set`. Include `component_id` when the object has multiple
   Mesh Renderers. Preserve the existing texture, response and sampler fields
   when replacing a definition for an unrelated property.
-- For a v23 roughness PNG in the project, call `asset_import` with
+- On Linux, call `asset_import` for a roughness PNG. Pass
   `texture_role: "roughness_linear"` and current scene and asset guards
   from `asset_inspect`. Use a separate asset ID if the source is also used
   as Base Color. When the import is ready, set `roughness_texture` on the
@@ -144,13 +149,17 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   `source_hash`, and the direct `base_asset_id`. The base is null for a
   regular prefab. The catalog `asset_revision` is shared with the other
   asset reads. Use `source_hash` to compare the saved prefab file.
-- To hand a mesh, texture, sound or script to the creator in the Linux
-  editor, call `asset_reveal_request` through `rot_tools` with the exact
+- To hand a mesh, texture, sound or script to the creator on Linux
+  or Windows, call `asset_reveal_request` through `rot_tools` with the exact
   `asset_id`. Put `session_token`, `revision` and `asset_revision` from that inspection
   in the corresponding `expected_*` fields. The request returns
   `awaiting_creator`. The creator can choose **Show in Assets** or
-  **Dismiss** in the Agent pane or **AI Connection**. **Show in Assets**
-  selects the registered asset in its folder.
+  **Dismiss**. **Show in Assets** selects the registered asset in its folder.
+- To offer **Show in Hierarchy**, call `scene_object_reveal_request` through
+  `rot_tools` with the exact `object_id`, `expected_session_token` and
+  `expected_revision` from `scene_inspect`. Both reveal commands leave
+  selection unchanged until the creator acts. Follow the reply's `review`
+  field. Docked turns point to **Agent**, external apps to **AI Connection**.
 - To find uses of one exact v23 texture, call
   `asset_inspect {"usage_asset_id":"<texture-id>"}` with the ID from the
   catalog or a material slot. The reply lists material IDs and slots, exact
@@ -531,6 +540,8 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   when both views are open. By default these calls use the last focused
   visible view. Use the same view for inspection and capture when supplying
   a view revision. Polling uses the view pinned when the capture started.
+  If a changing view returns `stale_capture`, inspect it again and request
+  a new screenshot with the latest revision.
   An explicit Game request works while Game is inactive if Play is stopped
   or paused. Results with `capture_source: "offscreen_game"` show the game
   world, Canvas and HUD, and identify the run and tick when present.
@@ -555,9 +566,10 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
   The read leaves recording and frame selection as they are. These
   measurements are for the whole editor.
 - `scene_undo` and `scene_redo` use the shared Undo history.
-- Changes stay unsaved until `scene_save` (read its token with
-  `scene_persistence_inspect`). Asset imports are saved to the project at
-  once.
+- Scene edits stay unsaved until **File → Save**. On Linux, apps with
+  permission to save can read the guards with `scene_persistence_inspect`
+  and use `scene_save`. If the outcome is unclear, check the receipt before
+  trying again. Asset imports are saved to the project at once.
 - In v23, `scene_inspect {"search":"wheel"}` finds a case-insensitive
   name or stable ID substring in Hierarchy order, including disabled or
   hidden objects. As in the Hierarchy search box, `t:<type>` keeps objects
@@ -593,8 +605,9 @@ When `ROT_MCP_LOCATOR` is set to one editor's `.json` locator record,
 `tools/list` advertises the main project, object, component, asset, Play and
 screenshot controls in under 15 KB. To find earlier or less common commands,
 call `rot_tools` with `{"action":"list"}`. Use `action: "describe"` and a
-`name` for the command's arguments. Existing command names remain callable
-directly. Clients that only accept advertised tools can use `rot_tools` with
+`name` for the command's arguments. Commands supported on this desktop also
+work when called directly. Clients that only accept advertised tools can
+use `rot_tools` with
 `action: "call"`, `name`, and `arguments` to run the same command.
 
 Argument shapes and bounds are checked by `rot-mcp` before a call reaches

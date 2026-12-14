@@ -5,6 +5,15 @@ use std::io;
 use std::path::Path;
 
 #[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{PublishedFolder, Staging};
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub(crate) use windows::{PublishedFolder, Staging};
+
+#[cfg(target_os = "linux")]
 pub(crate) const PLAYER: &str = "rot-player";
 #[cfg(windows)]
 pub(crate) const PLAYER: &str = "rot-player.exe";
@@ -59,59 +68,15 @@ pub(crate) fn open_player(path: &Path) -> io::Result<File> {
     #[cfg(windows)]
     {
         file_identity::open_directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
-        file_identity::open_regular(path)
+        file_identity::pin_regular(path)
     }
 }
 
-pub(crate) fn copy_player(path: &Path, player: &mut File, stage: &Path) -> io::Result<()> {
-    let target = stage.join(APPLICATION);
-    #[cfg(target_os = "linux")]
-    {
-        let _ = player;
-        // Preserve the executable's Unix mode and existing filesystem copy path.
-        std::fs::copy(path, target)?;
-    }
-    #[cfg(windows)]
-    {
-        let _ = path;
-        io::copy(player, &mut File::create_new(target)?)?;
-    }
-    Ok(())
-}
-
-pub(crate) fn publish_folder(
-    parent_dir: &File,
-    stage: &Path,
-    destination: &Path,
-) -> io::Result<()> {
-    #[cfg(target_os = "linux")]
-    {
-        use rustix::fs::{renameat_with, RenameFlags};
-        renameat_with(
-            parent_dir,
-            stage.file_name().expect("staging directory name"),
-            parent_dir,
-            destination.file_name().expect("build directory name"),
-            RenameFlags::NOREPLACE,
-        )?;
-        Ok(())
-    }
-    #[cfg(windows)]
-    {
-        // Both paths are absolute siblings. The pins allow the staged directory
-        // to move, and the caller verifies both identities after the move.
-        let _ = parent_dir;
-        renamore::rename_exclusive(stage, destination)
-    }
-}
-
-pub(crate) fn launch(application: &Path) -> io::Result<()> {
+fn spawn(application: &Path) -> io::Result<()> {
     let folder = application
         .parent()
         .filter(|_| application.is_absolute())
         .ok_or(io::ErrorKind::InvalidInput)?;
-    #[cfg(windows)]
-    let _player = open_player(application)?;
     let mut child = std::process::Command::new(application)
         .current_dir(folder)
         .spawn()?;
@@ -170,34 +135,33 @@ mod tests {
     fn folder_publication_refuses_late_competitors() {
         let parent = tempfile::tempdir().unwrap();
         let parent = parent.path().canonicalize().unwrap();
-        let parent_dir = open_directory(&parent).unwrap();
-        let stage = parent.join(".rot-build-fixture");
+        let mut stage = Staging::new(&parent, &parent).unwrap();
         let target = parent.join("Game Folder");
-        fs::create_dir(&stage).unwrap();
-        let directory = open_directory(&stage).unwrap();
-        fs::write(stage.join("ready"), b"build").unwrap();
+        stage
+            .write(stage.path().join(APPLICATION), b"build")
+            .unwrap();
 
         // These appear after the exporter's destination preflight.
         fs::create_dir(&target).unwrap();
-        assert!(publish_folder(&parent_dir, &stage, &target).is_err());
+        assert!(stage.publish(&target).is_err());
         assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
         fs::write(target.join("sentinel"), b"previous").unwrap();
-        assert!(publish_folder(&parent_dir, &stage, &target).is_err());
+        assert!(stage.publish(&target).is_err());
         assert_eq!(fs::read(target.join("sentinel")).unwrap(), b"previous");
         fs::remove_dir_all(&target).unwrap();
         fs::write(&target, b"existing file").unwrap();
-        assert!(publish_folder(&parent_dir, &stage, &target).is_err());
+        assert!(stage.publish(&target).is_err());
         assert_eq!(fs::read(&target).unwrap(), b"existing file");
-        assert!(directory_matches(&stage, &directory));
+        assert!(stage.stage_matches());
 
         fs::remove_file(&target).unwrap();
-        publish_folder(&parent_dir, &stage, &target).unwrap();
-        assert!(directory_matches(&target, &directory));
+        let published = stage.publish(&target).unwrap();
+        assert!(published.matches(&target));
         #[cfg(windows)]
         assert_eq!(
             shell_folder(&target).unwrap().canonicalize().unwrap(),
             target
         );
-        assert_eq!(fs::read(target.join("ready")).unwrap(), b"build");
+        assert_eq!(fs::read(target.join(APPLICATION)).unwrap(), b"build");
     }
 }

@@ -17,17 +17,24 @@ enum ViewportActivity {
     },
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct ConnectedPeer {
+    key: (String, u32),
+    name: String,
+    external: bool,
+}
+
 /// What the AI status indicator shows, refreshed by the host every frame.
 #[derive(Default)]
 pub(super) struct AiStatus {
     /// Connected apps in display order, including separate streams of one app.
-    connected: Vec<((String, u32), String)>,
+    connected: Vec<ConnectedPeer>,
     /// An app is waiting for Allow or Deny.
     pub(super) asking: Option<String>,
     pub(super) last_edit: Option<Instant>,
     /// The creator paused AI edits; requests that change the scene wait.
     pub(super) paused: bool,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) listening: bool,
     toast: Option<(String, Instant)>,
     #[cfg(any(unix, windows))]
@@ -45,7 +52,11 @@ impl AiStatus {
         use crate::strings::Text;
 
         let status = if !self.connected.is_empty() {
-            let names: Vec<_> = self.connected.iter().map(|(_, app)| app.as_str()).collect();
+            let names: Vec<_> = self
+                .connected
+                .iter()
+                .map(|peer| peer.name.as_str())
+                .collect();
             Text::AiIndicatorConnected
                 .plain()
                 .replace("{app}", &names.join(", "))
@@ -92,26 +103,28 @@ impl AiStatus {
         }
     }
 
-    /// Report the stream that changed while keeping the others visible.
-    pub(super) fn set_connected(&mut self, connected: Vec<((String, u32), String)>) {
+    /// External streams announce changes. Docked turns show their status in Agent.
+    fn set_connected(&mut self, connected: Vec<ConnectedPeer>) {
         let added = connected
             .iter()
-            .find(|(key, _)| !self.connected.iter().any(|(old, _)| old == key));
+            .filter(|peer| peer.external)
+            .find(|peer| !self.connected.iter().any(|old| old.key == peer.key));
         let removed = self
             .connected
             .iter()
-            .find(|(key, _)| !connected.iter().any(|(new, _)| new == key));
-        let message = if let Some((_, app)) = added {
+            .filter(|peer| peer.external)
+            .find(|peer| !connected.iter().any(|new| new.key == peer.key));
+        let message = if let Some(peer) = added {
             Some(
                 crate::strings::Text::AiConnectedToast
                     .plain()
-                    .replace("{app}", app),
+                    .replace("{app}", &peer.name),
             )
         } else {
-            removed.map(|(_, app)| {
+            removed.map(|peer| {
                 crate::strings::Text::AiDisconnectedToast
                     .plain()
-                    .replace("{app}", app)
+                    .replace("{app}", &peer.name)
             })
         };
         if let Some(message) = message {
@@ -233,6 +246,7 @@ pub(super) fn read_only(op: &str) -> bool {
                 | "workspace_descriptor"
                 | "project_music_list"
                 | "project_scene_list"
+                | "asset_find_uses"
         )
 }
 
@@ -242,6 +256,7 @@ pub(super) fn reports_edit(op: &str) -> bool {
             op,
             "creation_build_request"
                 | "asset_reveal_request"
+                | "play_check_refresh_request"
                 | "scene_object_reveal_request"
                 | "lua_script_source_propose"
                 | "visual_script_source_propose"
@@ -274,13 +289,8 @@ impl AiStatus {
 #[cfg(any(unix, windows))]
 pub(super) fn paint_toast(ctx: &egui::Context, text: &str) -> egui::Rect {
     use crate::ui_kit::tokens::SPACE_L;
-    let inset = 40.0;
-    #[cfg(any(target_os = "linux", windows))]
-    let inset = super::component_build::notice_rect(ctx).map_or(inset, |card| {
-        ctx.content_rect().bottom() - card.top() + crate::ui_kit::tokens::SPACE_S
-    });
     egui::Area::new(toast_id())
-        .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-SPACE_L, -inset))
+        .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-SPACE_L, -40.0))
         .interactable(false)
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
@@ -294,7 +304,7 @@ pub(super) fn paint_toast(ctx: &egui::Context, text: &str) -> egui::Rect {
 #[cfg(any(unix, windows))]
 impl Host {
     pub(super) fn refresh_ai_status(&mut self) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             self.editor.ai_status.listening = self.editor.ai_listen;
         }
@@ -306,7 +316,11 @@ impl Host {
         self.editor.ai_status.set_connected(
             peers
                 .iter()
-                .map(|peer| (peer.key.clone(), display_peer(peer)))
+                .map(|peer| ConnectedPeer {
+                    key: peer.key.clone(),
+                    name: display_peer(peer),
+                    external: !peer.app.as_deref().is_some_and(crate::trust::is_panel_name),
+                })
                 .collect(),
         );
         self.editor.ai_status.last_edit = peers.iter().filter_map(|peer| peer.activity).max();
@@ -336,6 +350,7 @@ mod tests {
     fn review_requests_keep_pause_gating_and_use_request_feedback() {
         for operation in [
             "creation_build_request",
+            "play_check_refresh_request",
             "lua_script_source_propose",
             "visual_script_source_propose",
             "project_scene_create_request",
@@ -402,8 +417,13 @@ mod tests {
     #[test]
     fn connect_and_disconnect_each_show_a_toast() {
         let mut status = AiStatus::default();
-        let claude = (("one".into(), 1), "Claude Code".into());
-        let codex = (("two".into(), 2), "Codex".into());
+        let external = |key: &str, stream, name: &str| ConnectedPeer {
+            key: (key.into(), stream),
+            name: name.into(),
+            external: true,
+        };
+        let claude = external("one", 1, "Claude Code");
+        let codex = external("two", 2, "Codex");
         status.set_connected(vec![claude.clone()]);
         assert_eq!(status.toast.as_ref().unwrap().0, "Claude Code connected");
         status.toast = None;
@@ -414,5 +434,31 @@ mod tests {
         status.set_connected(vec![codex]);
         assert_eq!(status.toast.as_ref().unwrap().0, "Claude Code disconnected");
         assert!(read_only("scene_inspect") && !read_only("scene_transform"));
+    }
+
+    #[test]
+    fn docked_turns_keep_the_connection_indicator_and_external_toasts() {
+        let mut status = AiStatus::default();
+        let agent = ConnectedPeer {
+            key: ("one".into(), 1),
+            name: "Codex in Agent".into(),
+            external: false,
+        };
+        let external = ConnectedPeer {
+            key: ("two".into(), 2),
+            name: "Codex".into(),
+            external: true,
+        };
+        status.set_connected(vec![agent.clone()]);
+        assert_eq!(status.connected[0].name, "Codex in Agent");
+        assert!(status.toast.is_none());
+        status.set_connected(Vec::new());
+        assert!(status.connected.is_empty() && status.toast.is_none());
+
+        status.set_connected(vec![agent, external]);
+        assert_eq!(status.connected.len(), 2);
+        assert_eq!(status.toast.as_ref().unwrap().0, "Codex connected");
+        status.set_connected(Vec::new());
+        assert_eq!(status.toast.as_ref().unwrap().0, "Codex disconnected");
     }
 }

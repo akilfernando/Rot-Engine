@@ -185,7 +185,7 @@ pub(super) mod component_import_scale;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_model_lods.rs"]
 pub(super) mod component_model_lods;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_project_uses.rs"]
 pub(super) mod component_project_uses;
 #[path = "component_sound_audition.rs"]
@@ -259,19 +259,23 @@ pub(super) mod asset_writes;
 #[path = "component_visual_script_source.rs"]
 pub(super) mod visual_script_source;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_script_review.rs"]
 mod script_review;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_build_review.rs"]
 mod build_review;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
+#[path = "component_play_check_refresh.rs"]
+mod play_check_refresh;
+
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_scene_request.rs"]
 mod scene_request;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_handoff.rs"]
 mod handoff;
 
@@ -279,9 +283,13 @@ mod handoff;
 #[path = "component_scene_list.rs"]
 mod scene_list;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "component_script_create.rs"]
 mod script_create;
+
+#[cfg(windows)]
+#[path = "component_material_create.rs"]
+mod material_create;
 
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_probe_bake.rs"]
@@ -561,8 +569,7 @@ pub(super) struct ComponentWorkspace {
     pub(super) document_epoch: u64,
     ai_activity: component_ai_activity::RecentActivity,
     path: PathBuf,
-    #[cfg(unix)]
-    save_incarnation: u64,
+    workspace_incarnation: u64,
     #[cfg(unix)]
     save_sequence: u64,
     #[cfg(unix)]
@@ -576,6 +583,8 @@ pub(super) struct ComponentWorkspace {
     prefab_files: BTreeMap<String, rot_assets::PrefabFile>,
     scene_files: component_declared_properties::SceneFiles,
     prefab_refresh_pending: bool,
+    /// Prefab-only watcher updates need not publish a new asset catalog.
+    prefab_generation: u64,
     material_files: BTreeMap<String, rot_assets::MaterialFile>,
     /// Animation Clip files in Assets by sidecar ID.
     animation_clip_files: BTreeMap<String, rot_assets::AnimationClipFile>,
@@ -596,17 +605,17 @@ pub(super) struct ComponentWorkspace {
     unpack_prefab_draft: Option<prefabs::UnpackDraft>,
     #[cfg(any(target_os = "linux", windows))]
     asset_watcher: Option<super::project_assets::ProjectAssets>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     asset_picker: Option<(PathBuf, std::sync::mpsc::Receiver<Vec<PathBuf>>)>,
     /// A package being written or unpacked off the UI thread: what to tell
     /// the creator when it has finished. A cancelled dialog sends nothing.
     #[cfg(target_os = "linux")]
     package_job: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     asset_import: Option<std::sync::mpsc::Receiver<super::project_assets::ImportResult>>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     asset_import_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     asset_move: Option<(String, PathBuf)>,
     #[cfg(any(target_os = "linux", windows))]
     asset_import_error: Option<String>,
@@ -620,26 +629,32 @@ pub(super) struct ComponentWorkspace {
     probe_worker: Option<probe_bake::ProbeWorker>,
     #[cfg(any(target_os = "linux", windows))]
     ai_visual_script_write: Option<visual_script_source::PendingWrite>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     script_review: script_review::ScriptReview,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     build_review: build_review::BuildReview,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
+    play_check_refresh: Option<play_check_refresh::RefreshRequest>,
+    #[cfg(any(target_os = "linux", windows))]
     scene_request_review: scene_request::SceneRequestReview,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     handoff: handoff::Handoff,
     #[cfg(any(unix, windows))]
     ai_scene_list: Option<scene_list::PendingSceneList>,
+    #[cfg(any(target_os = "linux", windows))]
+    ai_asset_uses: Option<component_project_uses::PendingUses>,
     #[cfg(target_os = "linux")]
     terrain_reply: Option<asset_writes::TerrainReply>,
     /// A script creation waiting for the new file to import.
-    #[cfg(target_os = "linux")]
-    ai_script_create: Option<script_create::PendingCreate>,
+    #[cfg(any(target_os = "linux", windows))]
+    script_create: Option<script_create::PendingCreate>,
+    #[cfg(windows)]
+    material_create: Option<material_create::Pending>,
     /// Create > 3D Object > Terrain is writing its file: the parent the new
     /// object goes under once the mesh has imported.
     #[cfg(target_os = "linux")]
     terrain_placement: Option<Option<String>>,
-    #[cfg(all(target_os = "linux", feature = "inspection"))]
+    #[cfg(all(any(target_os = "linux", windows), feature = "inspection"))]
     inspection_asset_drop: bool,
     runtime: RuntimeUi,
     debugger: component_debugger::Debugger,
@@ -649,7 +664,7 @@ pub(super) struct ComponentWorkspace {
     workspace: Workspace,
     palette: Option<palette::Palette>,
     editor_scripts: editor_scripts::EditorScripts,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(in crate::scene_editor) agent_panel: super::agent_panel::AgentPanel,
     project_settings: Option<ProjectPage>,
     startup_settings: Option<Result<super::project_startup::Observation, String>>,
@@ -737,6 +752,9 @@ pub(super) struct ComponentWorkspace {
     // The selected object's working copy also drives an active Transform scrub.
     // Text still being edited lives with the individual control.
     draft: Option<ObjectNode>,
+    // Numeric input belongs to a particular version of a card. A replacement
+    // can reuse its component ID while exposing a different set of fields.
+    card_generations: Vec<u64>,
     animator_draft_revisions: BTreeMap<String, u64>,
     multi_draft: Option<MultiInspector>,
     material_draft: Option<component_material::Draft>,
@@ -754,6 +772,7 @@ pub(super) struct ComponentWorkspace {
     /// The unusable lookup table already reported, why, and the texture count.
     lookup_table_warned: Option<(String, String, usize)>,
     screen_color: rot_render::ScreenColorCache,
+    pub(super) gpu_workers: rot_render::GpuWorkers,
     screen_color_renderer: Option<eframe::egui_wgpu::RenderState>,
     screen_color_context: Option<egui::Context>,
     camera_authoring: component_camera::Authoring,
@@ -805,6 +824,7 @@ pub(super) struct ComponentWorkspace {
     build: super::component_build::BuildUi,
     #[cfg(any(target_os = "linux", windows))]
     build_after_save: Option<Action>,
+    native_close: Option<NativeClose>,
     close_pending: bool,
     close_prompt_focused: bool,
     clear_play_save_data_pending: bool,
@@ -838,6 +858,12 @@ pub(super) fn project_directory(scene_path: &std::path::Path) -> &std::path::Pat
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or_else(|| std::path::Path::new("."))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NativeClose {
+    Ready,
+    AfterInput,
 }
 
 pub(super) enum HistoryStepError {
@@ -968,7 +994,11 @@ impl ComponentWorkspace {
             Some(prior) => (
                 std::mem::take(&mut prior.meshes),
                 std::mem::take(&mut prior.textures),
-                std::mem::take(&mut prior.asset_browser),
+                {
+                    let mut browser = std::mem::take(&mut prior.asset_browser);
+                    browser.cancel_file_operations();
+                    browser
+                },
                 std::mem::take(&mut prior.prefab_files),
                 std::mem::take(&mut prior.material_files),
                 std::mem::take(&mut prior.material_resolved),
@@ -1076,8 +1106,8 @@ impl ComponentWorkspace {
             prefab_stage: None,
             document_epoch: 0,
             path,
-            #[cfg(unix)]
-            save_incarnation: super::GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            workspace_incarnation: super::GENERATION
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             #[cfg(unix)]
             save_sequence: 0,
             #[cfg(unix)]
@@ -1091,6 +1121,7 @@ impl ComponentWorkspace {
             prefab_files,
             scene_files: Default::default(),
             prefab_refresh_pending: false,
+            prefab_generation: 0,
             material_files,
             animation_clip_files,
             timeline_files,
@@ -1104,15 +1135,15 @@ impl ComponentWorkspace {
             unpack_prefab_draft: None,
             #[cfg(any(target_os = "linux", windows))]
             asset_watcher: prior.and_then(|prior| prior.asset_watcher.take()),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             asset_picker: None,
             #[cfg(target_os = "linux")]
             package_job: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             asset_import: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             asset_import_cancel: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             asset_move: None,
             #[cfg(any(target_os = "linux", windows))]
             asset_import_error: None,
@@ -1126,23 +1157,29 @@ impl ComponentWorkspace {
             probe_worker: None,
             #[cfg(any(target_os = "linux", windows))]
             ai_visual_script_write: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             script_review: Default::default(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             build_review: Default::default(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
+            play_check_refresh: None,
+            #[cfg(any(target_os = "linux", windows))]
             scene_request_review: Default::default(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             handoff: Default::default(),
             #[cfg(any(unix, windows))]
             ai_scene_list: None,
+            #[cfg(any(target_os = "linux", windows))]
+            ai_asset_uses: None,
             #[cfg(target_os = "linux")]
             terrain_reply: None,
-            #[cfg(target_os = "linux")]
-            ai_script_create: None,
+            #[cfg(any(target_os = "linux", windows))]
+            script_create: None,
+            #[cfg(windows)]
+            material_create: None,
             #[cfg(target_os = "linux")]
             terrain_placement: None,
-            #[cfg(all(target_os = "linux", feature = "inspection"))]
+            #[cfg(all(any(target_os = "linux", windows), feature = "inspection"))]
             inspection_asset_drop: false,
             runtime,
             debugger: component_debugger::Debugger::default(),
@@ -1169,6 +1206,7 @@ impl ComponentWorkspace {
             selection_anchor: None,
             selection_after_property: None,
             draft: None,
+            card_generations: Vec::new(),
             animator_draft_revisions: BTreeMap::new(),
             multi_draft: None,
             material_draft: None,
@@ -1184,6 +1222,7 @@ impl ComponentWorkspace {
             sky_panorama_warned: None,
             lookup_table_warned: None,
             screen_color: Default::default(),
+            gpu_workers: Default::default(),
             screen_color_renderer: None,
             screen_color_context: None,
             light_aim: None,
@@ -1204,7 +1243,7 @@ impl ComponentWorkspace {
             profiler: Default::default(),
             frame_debugger: Default::default(),
             undo_history: Default::default(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             agent_panel: super::agent_panel::AgentPanel::default(),
             dock: None,
             other_dock: None,
@@ -1234,6 +1273,7 @@ impl ComponentWorkspace {
             build: Default::default(),
             #[cfg(any(target_os = "linux", windows))]
             build_after_save: None,
+            native_close: None,
             close_pending: false,
             close_prompt_focused: false,
             clear_play_save_data_pending: false,
@@ -1288,17 +1328,15 @@ impl ComponentWorkspace {
                 .first()
                 .map(|object| object.id.clone()),
         );
-        editor.reveal_after_open();
         editor.load_editor_scripts();
         editor
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn agent_prefab_name(&self) -> Option<&str> {
         self.prefab_stage.as_ref().map(|stage| stage.name())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn agent_scene_key(&self) -> Option<super::agent_panel::SavedSceneKey> {
         if self.prefab_stage.is_some() {
             return None;
@@ -1306,7 +1344,7 @@ impl ComponentWorkspace {
         super::agent_panel::SavedSceneKey::from_pin(&self.session.saved_pin()?)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn restore_scene_conversation(
         &mut self,
         previous: &mut Self,
@@ -1333,7 +1371,7 @@ impl ComponentWorkspace {
         self.agent_panel = previous.agent_panel.for_sibling_scene(leaving, arriving);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn can_manage_saved_conversation(&self) -> bool {
         self.prefab_stage.is_none()
             && self.startup_project.is_ok()
@@ -1344,12 +1382,15 @@ impl ComponentWorkspace {
             && !self.ai_transition_pending()
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(in crate::scene_editor) fn manage_saved_conversation(
         &mut self,
         action: super::agent_panel::ConversationAction,
     ) {
-        let key = self.conversation_management_key(action);
+        let (key, _scene_pin) = match self.conversation_management_key(action) {
+            Ok((key, pin)) => (Ok(key), pin),
+            Err(error) => (Err(error), None),
+        };
         self.agent_panel.save_or_forget_conversation(
             action,
             self.startup_project.as_ref().ok(),
@@ -1357,25 +1398,38 @@ impl ComponentWorkspace {
         );
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn conversation_management_key(
         &self,
         action: super::agent_panel::ConversationAction,
-    ) -> Result<super::agent_panel::SavedSceneKey, String> {
+    ) -> Result<
+        (
+            super::agent_panel::SavedSceneKey,
+            Option<super::project_startup::SavedSceneReadPin>,
+        ),
+        String,
+    > {
         let save_scene = Text::AgentConversationSaveScene.plain();
         let saved = self
             .can_manage_saved_conversation()
             .then(|| self.session.saved_pin())
             .flatten()
             .ok_or(save_scene)?;
-        if matches!(action, super::agent_panel::ConversationAction::Save) {
-            let project = self.startup_project.as_ref().map_err(|_| save_scene)?;
-            project.verify_conversation_scene(&saved)?;
-        }
-        super::agent_panel::SavedSceneKey::from_pin(&saved).ok_or_else(|| save_scene.into())
+        let pin =
+            if matches!(action, super::agent_panel::ConversationAction::Save) {
+                let project = self.startup_project.as_ref().map_err(|_| save_scene)?;
+                Some(project.verify_saved_scene_for_read(
+                    &saved,
+                    Text::AgentConversationSceneChanged.plain(),
+                )?)
+            } else {
+                None
+            };
+        let key = super::agent_panel::SavedSceneKey::from_pin(&saved).ok_or(save_scene)?;
+        Ok((key, pin))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn observe_agent_conversation(&mut self) {
         if self.prefab_stage.is_none() && self.agent_panel.needs_conversation_observation() {
             let key = self.agent_scene_key();
@@ -1384,16 +1438,26 @@ impl ComponentWorkspace {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn agent_script_fault_current(&self, fault: &crate::console::ScriptFault) -> bool {
+        let source = fault.source.observe(self.assets.as_ref());
         self.prefab_stage.is_none()
             && self.document_epoch == fault.document_epoch
             && self.session.scene().id == fault.scene_id
-            && fault.source.observe(self.assets.as_ref()).status
-                == super::script_assets::SourceStatus::Ready
+            && source.status == super::script_assets::SourceStatus::Ready
+            && source.current_source == Some(fault.source.source.as_str())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn verify_agent_script_fault(&self, fault: &crate::console::ScriptFault) -> bool {
+        self.agent_script_fault_current(fault)
+            && self
+                .assets
+                .as_ref()
+                .is_some_and(|assets| assets.verify_script(&fault.source.asset_id).is_ok())
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn draft_from_console_fault(&mut self, fault: crate::console::ScriptFault) {
         if self.authored_edit_pending() {
             return;
@@ -1402,6 +1466,7 @@ impl ComponentWorkspace {
             self.error = Some(Text::AgentFaultChanged.plain().into());
             return;
         }
+        #[cfg(any(target_os = "linux", windows))]
         self.observe_agent_conversation();
         if !self.agent_panel.attach_script_fault(fault) {
             self.error = Some(Text::AgentPanelAlreadyRunning.plain().into());
@@ -1410,19 +1475,28 @@ impl ComponentWorkspace {
         self.show_pane(component_dock::Pane::Agent, true);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn agent_pane(&mut self, ui: &mut egui::Ui, env: component_dock::PaneEnv, listening: bool) {
         let enabled = !env.blocked && !env.asset_dialog && self.project_settings.is_none();
-        if ui.add_enabled_ui(enabled, |ui| self.show_handoff(ui)).inner {
+        if ui
+            .add_enabled_ui(enabled, |ui| {
+                self.show_agent_script_review_entry(ui);
+                self.show_agent_play_check_refresh_request(ui);
+                self.show_agent_build_review_entry(ui);
+                self.show_agent_scene_request(ui) || self.show_agent_handoff(ui)
+            })
+            .inner
+        {
             return;
         }
+        #[cfg(any(target_os = "linux", windows))]
         self.observe_agent_conversation();
+        #[cfg(target_os = "linux")]
+        use super::agent_panel::AssetReference;
         use super::agent_panel::{
-            AssetReference, Document, MaterialAttachmentCatalog, SendAvailability, SetupRoute,
+            Document, MaterialAttachmentCatalog, SendAvailability, SetupRoute,
         };
-        let document = if let Some(stage) = &self.prefab_stage {
-            Document::Prefab(stage.name())
-        } else {
+        let document = || {
             let scene = self
                 .path
                 .file_name()
@@ -1430,6 +1504,10 @@ impl ComponentWorkspace {
                 .unwrap_or(&self.session.scene().id);
             Document::Scene(scene)
         };
+        let document = self
+            .prefab_stage
+            .as_ref()
+            .map_or_else(document, |stage| Document::Prefab(stage.name()));
         use super::agent_panel::selection::{self, Selection};
         let objects = &self.session.scene().objects;
         let selected = &self.selection;
@@ -1463,9 +1541,11 @@ impl ComponentWorkspace {
         } else {
             SendAvailability::Ready
         };
+        #[cfg(any(target_os = "linux", windows))]
         let can_save_conversation = self.can_manage_saved_conversation();
+        #[cfg(target_os = "linux")]
         let asset = self.agent_panel.attached_asset_key().and_then(|key| {
-            AssetReference::find(
+            AssetReference::find_attachment(
                 self.assets.as_ref(),
                 &self.prefab_files,
                 Some(MaterialAttachmentCatalog {
@@ -1473,6 +1553,19 @@ impl ComponentWorkspace {
                     resolved: &self.material_resolved,
                 }),
                 Some(&self.animation_clip_files),
+                key,
+            )
+        });
+        #[cfg(windows)]
+        let asset = self.agent_panel.attached_asset_key().and_then(|key| {
+            self.asset_browser.agent_asset_reference(
+                self.assets.as_ref(),
+                &self.prefab_files,
+                MaterialAttachmentCatalog {
+                    files: &self.material_files,
+                    resolved: &self.material_resolved,
+                },
+                &self.animation_clip_files,
                 &key.id,
                 key.category,
             )
@@ -1485,6 +1578,7 @@ impl ComponentWorkspace {
                     selection,
                     asset,
                     availability,
+                    #[cfg(any(target_os = "linux", windows))]
                     can_save_conversation,
                 )
             })
@@ -1498,6 +1592,13 @@ impl ComponentWorkspace {
             }
             ui.ctx().request_repaint();
         }
+    }
+
+    // Called when a document connects to the editor, before it can start
+    // GPU work. A transferred cache already shares this same owner.
+    pub(super) fn attach_gpu_workers(&mut self, workers: &rot_render::GpuWorkers) {
+        self.gpu_workers = workers.clone();
+        self.screen_color = rot_render::ScreenColorCache::with_workers(workers.clone());
     }
 
     pub(super) fn adopt_screen_color_cache(&mut self, previous: &mut Self) {
@@ -1585,13 +1686,13 @@ impl ComponentWorkspace {
             || self.open_path.is_some()
             || self.scene_picker.is_some()
             || self.new_scene.is_some();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
+        let blocked = blocked || self.asset_import.is_some() || self.ai_asset_write.is_some();
+        #[cfg(any(target_os = "linux", windows))]
         let blocked = blocked
             || self.asset_publish_pending()
-            || self.asset_import.is_some()
-            || self.ai_asset_write.is_some();
-        #[cfg(any(target_os = "linux", windows))]
-        let blocked = blocked || self.build.is_open() || self.build_after_save.is_some();
+            || self.build.is_open()
+            || self.build_after_save.is_some();
         blocked
     }
 
@@ -1622,6 +1723,8 @@ impl ComponentWorkspace {
 
     pub(super) fn poll_runtime(&mut self, ctx: &egui::Context) {
         self.play_checks.poll();
+        #[cfg(any(target_os = "linux", windows))]
+        self.poll_play_check_refresh_request(ctx);
         for entry in self.play_checks.suite.take_console_entries() {
             self.console.push_entry(entry);
         }
@@ -1659,6 +1762,10 @@ impl ComponentWorkspace {
         {
             match update {
                 Ok(mut snapshot) => {
+                    #[cfg(windows)]
+                    {
+                        self.asset_browser.folder_ids = snapshot.folder_ids;
+                    }
                     self.adopt_prefabs(&mut snapshot.prefabs, &mut snapshot.issues);
                     self.adopt_material_files(&mut snapshot.materials, &mut snapshot.issues);
                     self.adopt_animation_clips(&mut snapshot.clips, &mut snapshot.issues);
@@ -1693,8 +1800,12 @@ impl ComponentWorkspace {
         self.reconcile_prefabs();
     }
 
-    #[cfg(target_os = "linux")]
-    fn asset_import_frame(&mut self, ctx: &egui::Context, blocked: bool) {
+    #[cfg(any(target_os = "linux", windows))]
+    pub(in crate::scene_editor) fn asset_import_frame(
+        &mut self,
+        ctx: &egui::Context,
+        blocked: bool,
+    ) {
         use std::sync::mpsc::TryRecvError;
 
         if let Some(import) = &self.asset_import {
@@ -1702,46 +1813,49 @@ impl ComponentWorkspace {
                 Ok(super::project_assets::ImportResult {
                     errors,
                     cancelled,
+                    #[cfg(target_os = "linux")]
                     created_script,
+                    #[cfg(target_os = "linux")]
                     created_material,
+                    #[cfg(target_os = "linux")]
                     created_terrain,
+                    #[cfg(target_os = "linux")]
                     terrain_stroke,
                 }) => {
                     self.asset_import = None;
-                    // An app's creation leaves the Assets pane selection alone.
-                    let created_script =
-                        if self.finish_script_create(ctx, &errors, created_script.as_ref()) {
-                            None
-                        } else {
-                            created_script
-                        };
-                    self.finish_native_visual_script_save(&errors);
-                    self.settle_terrain_stroke(&errors);
-                    if let Some(stroke) = terrain_stroke {
-                        self.record_terrain_stroke(stroke);
-                    }
-                    if self.terrain_reply.is_some() {
-                        if errors.is_empty() {
-                            self.poll_assets(ctx);
+                    #[cfg(target_os = "linux")]
+                    {
+                        self.finish_native_visual_script_save(&errors);
+                        self.settle_terrain_stroke(&errors);
+                        if let Some(stroke) = terrain_stroke {
+                            self.record_terrain_stroke(stroke);
                         }
-                        self.finish_terrain_create(&errors, created_terrain);
-                    } else if self.terrain_placement.is_some() {
-                        if errors.is_empty() {
-                            self.poll_assets(ctx);
-                        }
-                        self.place_created_terrain(created_terrain);
-                    }
-                    if self.asset_import_cancel.take().is_some() && errors.is_empty() {
-                        self.console.push(
-                            crate::console::Level::Info,
-                            "Assets",
-                            if cancelled {
-                                Text::StatusImportCancelled
-                            } else {
-                                Text::StatusImportFinished
+                        if self.terrain_reply.is_some() {
+                            if errors.is_empty() {
+                                self.poll_assets(ctx);
                             }
-                            .plain(),
-                        );
+                            self.finish_terrain_create(&errors, created_terrain);
+                        } else if self.terrain_placement.is_some() {
+                            if errors.is_empty() {
+                                self.poll_assets(ctx);
+                            }
+                            self.place_created_terrain(created_terrain);
+                        }
+                    }
+                    if self.asset_import_cancel.take().is_some() {
+                        self.poll_assets(ctx);
+                        if errors.is_empty() {
+                            self.console.push(
+                                crate::console::Level::Info,
+                                "Assets",
+                                if cancelled {
+                                    Text::StatusImportCancelled
+                                } else {
+                                    Text::StatusImportFinished
+                                }
+                                .plain(),
+                            );
+                        }
                     }
                     let moved = self.asset_move.take();
                     self.asset_import_error = match errors.as_slice() {
@@ -1751,35 +1865,48 @@ impl ComponentWorkspace {
                             Some(format!("{first} ({} more import errors)", rest.len()))
                         }
                     };
+                    #[cfg(windows)]
                     if errors.is_empty() {
-                        if let Some((id, destination)) = created_script {
+                        if let Some((id, destination)) = moved {
                             self.poll_assets(ctx);
-                            self.select_published_asset(id, &destination, true);
-                        } else if let Some((id, destination)) = created_material {
+                            self.select_moved_asset(id, &destination);
+                        }
+                    }
+                    #[cfg(target_os = "linux")]
+                    if !self.finish_script_create(ctx, &errors, created_script.as_ref())
+                        && errors.is_empty()
+                    {
+                        if let Some((id, destination)) = created_material {
                             self.poll_assets(ctx);
                             self.select_created_material(id, &destination);
                         } else if let Some((id, destination)) = moved {
                             self.poll_assets(ctx);
-                            self.select_published_asset(id, &destination, false);
+                            self.select_moved_asset(id, &destination);
                         }
                     }
                 }
                 Err(TryRecvError::Disconnected) => {
                     self.asset_import = None;
                     self.asset_import_cancel = None;
-                    self.asset_move = None;
                     self.asset_import_error = Some("The project asset worker stopped.".into());
-                    self.finish_native_visual_script_save(&[
-                        "The project asset worker stopped.".into()
-                    ]);
-                    self.finish_terrain_create(&["The project asset worker stopped.".into()], None);
-                    self.finish_script_create(
-                        ctx,
-                        &["The project asset worker stopped.".into()],
-                        None,
-                    );
-                    self.terrain_placement = None;
-                    self.settle_terrain_stroke(&["The project asset worker stopped.".into()]);
+                    self.asset_move = None;
+                    #[cfg(target_os = "linux")]
+                    {
+                        self.finish_native_visual_script_save(&[
+                            "The project asset worker stopped.".into(),
+                        ]);
+                        self.finish_terrain_create(
+                            &["The project asset worker stopped.".into()],
+                            None,
+                        );
+                        self.finish_script_create(
+                            ctx,
+                            &["The project asset worker stopped.".into()],
+                            None,
+                        );
+                        self.terrain_placement = None;
+                        self.settle_terrain_stroke(&["The project asset worker stopped.".into()]);
+                    }
                 }
                 Err(TryRecvError::Empty) => {}
             }
@@ -1798,6 +1925,9 @@ impl ComponentWorkspace {
                 Err(TryRecvError::Empty) => {}
             }
         }
+        if self.asset_import_controls_blocked() {
+            return;
+        }
         if let Some((folder, picked)) = &self.asset_picker {
             match picked.try_recv() {
                 Ok(files) => {
@@ -1810,6 +1940,9 @@ impl ComponentWorkspace {
             }
         }
 
+        if self.asset_picker.is_some() {
+            return;
+        }
         let dropped: Vec<_> = ctx.input(|input| {
             input
                 .raw
@@ -1835,10 +1968,7 @@ impl ComponentWorkspace {
     #[cfg(target_os = "linux")]
     fn start_package(&mut self, ctx: &egui::Context, export: bool) {
         use super::asset_packages;
-        if self.package_job.is_some()
-            || self.asset_import.is_some()
-            || self.ai_asset_write.is_some()
-        {
+        if self.asset_picker.is_some() || self.asset_import_busy() {
             self.asset_import_error = Some(Text::PackageBusy.plain().into());
             return;
         }
@@ -1914,14 +2044,38 @@ impl ComponentWorkspace {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
+    fn asset_import_controls_blocked(&self) -> bool {
+        self.asset_browser.file_dialog_open()
+            || self.authored_edit_pending()
+            || self.project_settings.is_some()
+            || !self.prefab_stage_allows(Action::ImportAsset)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    fn asset_import_busy(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self.package_job.is_some() {
+            return true;
+        }
+        self.asset_import.is_some() || self.ai_asset_write.is_some() || self.asset_publish_pending()
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    fn can_pick_asset_files(&self) -> bool {
+        !self.asset_import_controls_blocked()
+            && !self.asset_import_busy()
+            && self.asset_picker.is_none()
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
     fn queue_asset_import(&mut self, folder: PathBuf, files: Vec<PathBuf>) {
         if files.is_empty() {
             return;
         }
         self.asset_browser.open = true;
-        if self.asset_import.is_some() || self.ai_asset_write.is_some() {
-            self.asset_import_error = Some("Another import is running.".into());
+        if self.asset_import_busy() {
+            self.asset_import_error = Some(Text::AssetOperationBusy.plain().into());
             return;
         }
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1972,7 +2126,8 @@ impl ComponentWorkspace {
         if self.asset_publish_pending() {
             return true;
         }
-        self.close_pending
+        self.native_close == Some(NativeClose::Ready)
+            || self.close_pending
             || self.close_approved
             || self.project_switch.is_some()
             || self.open_path.is_some()
@@ -1980,6 +2135,12 @@ impl ComponentWorkspace {
             || self.new_scene.is_some()
             || self.prefab_stage_exit_pending()
             || self.asset_browser.file_dialog_open()
+    }
+
+    /// Local input may still paint before a native close decision. Remote
+    /// preparation must not take that opportunity to start publishing.
+    pub(super) fn remote_publication_blocked(&self) -> bool {
+        self.waiting_to_close() || self.ai_transition_pending()
     }
 
     pub(super) fn adopt_workspace(&mut self, mut workspace: Workspace) {
@@ -2082,7 +2243,20 @@ impl ComponentWorkspace {
         let inspected = self.inspector_lock.as_ref().unwrap_or(&self.selection);
         self.inspected_index = single(inspected);
         self.animator_draft_revisions.clear();
-        self.draft = self.inspected_index.map(|index| objects[index].clone());
+        let target = self.inspected_index.map(|index| &objects[index]);
+        let components = target.map_or(&[][..], |object| object.components.as_slice());
+        self.card_generations.resize(components.len(), 0);
+        for (index, component) in components.iter().enumerate() {
+            let prior = self
+                .draft
+                .as_ref()
+                .and_then(|old| old.components.get(index));
+            if prior != Some(component) || self.card_generations[index] == 0 {
+                self.card_generations[index] =
+                    super::GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        self.draft = target.cloned();
         self.multi_draft = if inspected.len() > 1 {
             MultiInspector::new(
                 objects
@@ -2712,8 +2886,27 @@ impl ComponentWorkspace {
         (self.prefab_stage.is_some() && self.session.is_dirty()).then(|| self.session.revision())
     }
 
+    // A scene and a prefab made from it can have identical object and
+    // component IDs. Keep buffered input local to this Inspector target.
+    fn inspector_owner(&self) -> egui::Id {
+        egui::Id::unique((
+            "inspector",
+            self.workspace_incarnation,
+            self.document_epoch,
+            self.draft.as_ref().map(|object| object.id.as_str()),
+        ))
+    }
+
     fn unfinished_field(&self, ctx: &egui::Context) -> Option<crate::recovery::FieldDraft> {
-        let field = component_field::unfinished(ctx)?;
+        let field = component_field::unfinished(ctx, self.inspector_owner())?;
+        let target = self.draft.as_ref()?;
+        if target.id != field.target_id
+            || field
+                .card_generation
+                .is_some_and(|generation| !self.card_generations.contains(&generation))
+        {
+            return None;
+        }
         let (document_id, prefab) = match &self.prefab_stage {
             Some(stage) => (stage.file.id.clone(), true),
             None => (self.session.scene().id.clone(), false),
@@ -3576,12 +3769,20 @@ impl ComponentWorkspace {
             self.toggle_maximize(Some(ctx));
             return;
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
+        if action == Action::FindUses {
+            if !self.asset_browser.file_dialog_open() && self.scene_picker.is_none() {
+                if let Some((id, source)) = self.selected_uses_asset() {
+                    self.begin_project_uses(ctx, id, source, true);
+                } else {
+                    self.error = Some(Text::ProjectUsesSelectAsset.plain().into());
+                }
+            }
+            return;
+        }
+        #[cfg(any(target_os = "linux", windows))]
         if action == Action::ImportAsset {
-            if self.asset_picker.is_none()
-                && self.asset_import.is_none()
-                && self.ai_asset_write.is_none()
-            {
+            if self.can_pick_asset_files() {
                 self.asset_picker = Some((
                     self.asset_browser.import_folder(),
                     super::assets_browser::pick_asset_files(ctx.clone()),
@@ -3626,7 +3827,7 @@ impl ComponentWorkspace {
 
     fn command(&mut self, action: Action) -> Handled {
         #[cfg(any(target_os = "linux", windows))]
-        if self.asset_publish_pending() {
+        if self.asset_browser.file_dialog_open() || self.asset_publish_pending() {
             return Handled::Done;
         }
         if self.authored_edit_pending() {
@@ -3834,19 +4035,18 @@ impl ComponentWorkspace {
                 self.toggle_pane(Pane::Timeline);
                 return Handled::Done;
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Action::ToggleAgent => {
                 self.toggle_pane(Pane::Agent);
                 return Handled::Done;
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             Action::AttachAssetToAgent => {
                 let key = self
                     .asset_browser
                     .selected_agent_asset()
-                    .map(|(id, category)| super::agent_panel::AssetAttachmentKey {
-                        id: id.to_owned(),
-                        category,
+                    .map(|(id, category)| {
+                        super::agent_panel::AssetAttachmentKey::asset(id.to_owned(), category)
                     });
                 self.attach_asset_to_agent(key);
                 return Handled::Done;
@@ -4149,12 +4349,14 @@ impl ComponentWorkspace {
             Action::BakeLightProbes => return Handled::NeedsContext,
             #[cfg(not(any(target_os = "linux", windows)))]
             Action::BakeLightProbes => return Handled::Package("not available on this platform"),
+            #[cfg(any(target_os = "linux", windows))]
+            Action::FindUses | Action::ImportAsset => return Handled::NeedsContext,
+            #[cfg(not(any(target_os = "linux", windows)))]
+            Action::ImportAsset => return Handled::Package("not available on this platform"),
             #[cfg(target_os = "linux")]
-            Action::ImportAsset | Action::ExportPackage | Action::ImportPackage => {
-                return Handled::NeedsContext
-            }
+            Action::ExportPackage | Action::ImportPackage => return Handled::NeedsContext,
             #[cfg(not(target_os = "linux"))]
-            Action::ImportAsset | Action::ExportPackage | Action::ImportPackage => {
+            Action::ExportPackage | Action::ImportPackage => {
                 return Handled::Package("not available on this platform")
             }
             #[cfg(not(any(target_os = "linux", windows)))]
@@ -5007,8 +5209,9 @@ impl ComponentWorkspace {
         &mut self,
         ui: &mut egui::Ui,
         ai: &super::ai_indicator::AiStatus,
+        close_already_handled: bool,
     ) -> Option<OpenedScene> {
-        self.show_workspace_with_ai(ui, true, Some(ai))
+        self.show_workspace_with_ai(ui, true, Some(ai), close_already_handled)
     }
 
     #[cfg(any(target_os = "linux", windows))]
@@ -5060,7 +5263,7 @@ impl ComponentWorkspace {
     #[cfg(any(target_os = "linux", windows))]
     pub(super) fn poll_build(&mut self) {
         self.build.poll();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.poll_build_review();
     }
 
@@ -5465,7 +5668,7 @@ impl ComponentWorkspace {
 
     #[cfg(test)]
     fn show_workspace(&mut self, ui: &mut egui::Ui, draw_viewport: bool) -> Option<OpenedScene> {
-        self.show_workspace_with_ai(ui, draw_viewport, None)
+        self.show_workspace_with_ai(ui, draw_viewport, None, false)
     }
 
     fn focused_panel_history(&self, ctx: &egui::Context, blocked: bool) -> Option<Action> {
@@ -5477,11 +5680,12 @@ impl ComponentWorkspace {
         }
     }
 
-    fn show_workspace_with_ai(
+    pub(super) fn show_workspace_with_ai(
         &mut self,
         ui: &mut egui::Ui,
         draw_viewport: bool,
         ai: Option<&super::ai_indicator::AiStatus>,
+        close_already_handled: bool,
     ) -> Option<OpenedScene> {
         let ctx = ui.ctx().clone();
         rot_app::rot_set_clipboard_key_routing(&ctx, false);
@@ -5496,22 +5700,30 @@ impl ComponentWorkspace {
         self.run_queued_editor_script();
         self.reload_saved_editor_scripts(&ctx);
         crate::focus::track_focus(&ctx);
+        let raw_close =
+            !close_already_handled && ctx.input(|input| input.viewport().close_requested());
+        if raw_close {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.queue_native_close();
+        }
+        let native_close_requested = self.native_close == Some(NativeClose::Ready);
         if self
             .project_switch
             .as_ref()
             .is_some_and(ProjectSwitch::choosing)
-            && !ctx.input(|input| input.viewport().close_requested())
+            && !native_close_requested
         {
             self.runtime.input_escape(&ctx);
-            #[cfg(target_os = "linux")]
-            {
-                self.agent_panel.show_model_dialog(&ctx, false);
-                self.agent_panel.finish_dock_pass();
-            }
+            #[cfg(any(target_os = "linux", windows))]
+            self.agent_panel.show_model_dialog(&ctx, false);
+            #[cfg(any(target_os = "linux", windows))]
+            self.show_agent_play_check_refresh_dialog(&ctx, false);
+            #[cfg(any(target_os = "linux", windows))]
+            self.agent_panel.finish_dock_pass();
             return self.show_project_switch(ui);
         }
         let guides_open = self.show_authoring_guides(&ctx);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let agent_modal_open = {
             let capture_requested = self.agent_panel.capture_dialog_open();
             let displayed = (capture_requested || self.agent_panel.model_dialog_open())
@@ -5520,13 +5732,22 @@ impl ComponentWorkspace {
             let capture_open = self
                 .agent_panel
                 .show_capture_dialog(&ctx, capture_available);
-            self.agent_panel
-                .show_model_dialog(&ctx, displayed && !guides_open && !capture_open)
-                || capture_open
+            let model_open = self
+                .agent_panel
+                .show_model_dialog(&ctx, displayed && !guides_open && !capture_open);
+            let refresh_open = self.show_agent_play_check_refresh_dialog(
+                &ctx,
+                !guides_open && !capture_open && !model_open,
+            );
+            capture_open || model_open || refresh_open
         };
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let agent_modal_open = false;
-        let workspace_modal_open = guides_open || agent_modal_open;
+        #[cfg(any(target_os = "linux", windows))]
+        let build_report_open = self.build.report_open();
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let build_report_open = false;
+        let workspace_modal_open = guides_open || agent_modal_open || build_report_open;
         if !workspace_modal_open {
             self.runtime.input_escape(&ctx);
         }
@@ -5557,29 +5778,10 @@ impl ComponentWorkspace {
         if publishing || self.project_settings.is_some() {
             ui.disable();
         }
-        let surface_close_pending = self.defer_music_composer_close(&ctx)
-            || self.defer_visual_script_close(&ctx)
-            || self.defer_material_close(&ctx)
-            || self.defer_display_close(&ctx)
-            || self.defer_game_hud_close(&ctx)
-            || self.defer_camera_close(&ctx)
-            || self.defer_script_property_close(&ctx)
-            || (self.input_actions.pending()
-                && ctx.input(|input| input.viewport().close_requested()));
-        if surface_close_pending && self.input_actions.pending() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.error = Some(Text::InputActionsCloseDraft.plain().into());
-        }
-        if (build_open || publishing) && ctx.input(|input| input.viewport().close_requested()) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-        }
-        if !build_open
-            && !publishing
-            && !surface_close_pending
-            && ctx.input(|input| input.viewport().close_requested())
-        {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.request_exit(false);
+        if self.native_close_can_resolve() {
+            #[cfg(any(target_os = "linux", windows))]
+            self.build.close_report_for_exit();
+            self.resolve_native_close_in_ui(&ctx);
         }
         self.poll_runtime(&ctx);
         self.update_sequencer(&ctx);
@@ -5618,12 +5820,11 @@ impl ComponentWorkspace {
             || self.asset_uses_dialog.is_some()
             || self.play_checks.open
             || crate::branding::is_about_open(&ctx);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.asset_import_frame(&ctx, blocked);
         let asset_dialog = self.asset_browser.file_dialog_open();
-        let interrupted = blocked
-            || asset_dialog
-            || ctx.input(|input| !input.focused || input.viewport().close_requested());
+        let interrupted =
+            blocked || asset_dialog || native_close_requested || ctx.input(|input| !input.focused);
         let escape_pressed = ctx.input(|input| input.key_pressed(egui::Key::Escape));
         if interrupted || self.runtime.in_play_mode() || escape_pressed {
             self.transform_tool.cancel();
@@ -5683,6 +5884,8 @@ impl ComponentWorkspace {
             self.command_from_ui(&ctx, action);
         }
         self.editor_script_shortcuts(&ctx, shortcuts_blocked);
+        #[cfg(any(target_os = "linux", windows))]
+        self.start_queued_creation_dialog(blocked || transform_active);
         self.menu_bar(ui, blocked, transform_active);
         self.main_toolbar(ui, blocked, transform_active, ai);
         #[cfg(target_os = "linux")]
@@ -5704,8 +5907,12 @@ impl ComponentWorkspace {
                 },
                 tools_enabled,
                 |action| {
-                    #[cfg(target_os = "linux")]
-                    if matches!(action, Action::ToggleAgent | Action::AttachAssetToAgent) {
+                    #[cfg(any(target_os = "linux", windows))]
+                    if action == Action::ToggleAgent {
+                        return true;
+                    }
+                    #[cfg(any(target_os = "linux", windows))]
+                    if matches!(action, Action::AttachAssetToAgent | Action::FindUses) {
                         return true;
                     }
                     matches!(
@@ -5813,12 +6020,12 @@ impl ComponentWorkspace {
                             | Action::ShadingClusters
                             | Action::ShadingCascades
                             | Action::ShadingCycle
-                    ) || cfg!(any(target_os = "linux", windows)) && action == Action::RefreshAssets
+                    ) || cfg!(any(target_os = "linux", windows))
+                        && matches!(action, Action::RefreshAssets | Action::ImportAsset)
                         || cfg!(target_os = "linux")
                             && matches!(
                                 action,
-                                Action::ImportAsset
-                                    | Action::ExportPackage
+                                Action::ExportPackage
                                     | Action::ImportPackage
                                     | Action::CreateTerrain
                             )
@@ -5829,7 +6036,19 @@ impl ComponentWorkspace {
                             )
                 },
                 |action| {
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
+                    if action == Action::ImportAsset {
+                        return !blocked && !transform_active && self.can_pick_asset_files();
+                    }
+                    #[cfg(any(target_os = "linux", windows))]
+                    if action == Action::FindUses {
+                        return !blocked
+                            && !asset_dialog
+                            && !transform_active
+                            && self.project_settings.is_none()
+                            && self.selected_uses_asset().is_some();
+                    }
+                    #[cfg(any(target_os = "linux", windows))]
                     if action == Action::AttachAssetToAgent {
                         return !blocked
                             && !asset_dialog
@@ -5882,11 +6101,11 @@ impl ComponentWorkspace {
             blocked,
             transform_active,
             popup_was_open,
-            build_open,
+            build_open: build_open || build_report_open,
             asset_dialog,
             escape_pressed,
         };
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.asset_context_frame(&ctx, blocked || transform_active);
         if let (None, None, Some(trigger), None) = (
             &self.sound_cue,
@@ -5912,8 +6131,10 @@ impl ComponentWorkspace {
                 draft_dirty,
                 self.assets_loading(),
             );
-            if let Some(error) = self.build.show_notice(&ctx) {
-                self.error = Some(error);
+            if !self.close_pending {
+                if let Some(error) = self.build.show_report(&ctx) {
+                    self.error = Some(error);
+                }
             }
             self.show_build_save_prompt(&ctx);
         }
@@ -5956,7 +6177,7 @@ impl ComponentWorkspace {
         self.show_prefab_stage_exit(&ctx);
         self.asset_use_reveal = None;
         self.show_asset_uses(&ctx);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.show_project_uses(&ctx);
         if let Some(document) = self.confirm_project_switch(&ctx) {
             return Some(document);
@@ -5965,6 +6186,15 @@ impl ComponentWorkspace {
             return Some(document);
         }
         self.show_save_layout(&ctx, escape_pressed);
+        #[cfg(any(target_os = "linux", windows))]
+        if self
+            .scene_picker
+            .as_ref()
+            .is_some_and(|picker| !picker.source_current(self))
+        {
+            self.scene_picker = None;
+            self.error = Some(Text::ProjectUsesChanged.plain().into());
+        }
         if let Some(mut picker) = self.scene_picker.take() {
             picker.version_control = self.version_control.status().cloned();
             let dirty = self.session.is_dirty();
@@ -5983,27 +6213,32 @@ impl ComponentWorkspace {
                     self.error = None;
                 }
                 Some(SceneChoice::Cancel) => {}
-                Some(SceneChoice::Open(pin, document, save)) => match pin.verify() {
-                    Ok(path) => {
-                        if !save || self.save() {
-                            if !save || path != self.path {
-                                #[cfg(any(unix, windows))]
-                                {
-                                    self.finish_capture_frame(&ctx, [None, None]);
-                                    self.revoke_ai_connection = true;
+                Some(SceneChoice::Open(mut pin, document, save)) => {
+                    match pin.check_source(Some(self)).and_then(|()| pin.verify()) {
+                        Ok(path) => {
+                            if !save || self.save() {
+                                if save {
+                                    pin.saved_source();
                                 }
-                                return Some(OpenedScene::Picked(pin, document));
+                                if !save || path != self.path {
+                                    #[cfg(any(unix, windows))]
+                                    {
+                                        self.finish_capture_frame(&ctx, [None, None]);
+                                        self.revoke_ai_connection = true;
+                                    }
+                                    return Some(OpenedScene::Picked(pin, document));
+                                }
+                            } else if let Some(error) = &self.error {
+                                picker.problem(error.clone());
+                                self.scene_picker = Some(picker);
                             }
-                        } else if let Some(error) = &self.error {
-                            picker.problem(error.clone());
+                        }
+                        Err(error) => {
+                            picker.problem(error);
                             self.scene_picker = Some(picker);
                         }
                     }
-                    Err(error) => {
-                        picker.problem(error);
-                        self.scene_picker = Some(picker);
-                    }
-                },
+                }
                 None => {
                     self.scene_picker = Some(picker);
                 }
@@ -6087,9 +6322,6 @@ impl ComponentWorkspace {
             if !cancel && opened.is_none() {
                 self.open_path = Some(path);
             } else {
-                if cancel {
-                    self.asset_browser.uses_reveal = None;
-                }
                 self.browser = Default::default();
                 self.error = None;
             }
@@ -6737,71 +6969,6 @@ mod tests {
         assert!(editor.save());
         assert_eq!(ComponentSession::open(&path).unwrap().scene(), &both);
         editor.place_model(model_id, None, None).unwrap();
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn dropped_file_event_imports_into_the_open_workspace() {
-        #[derive(Debug)]
-        struct DroppedPath(PathBuf);
-
-        impl egui::DroppedFile for DroppedPath {
-            fn path(&self) -> &std::path::Path {
-                &self.0
-            }
-
-            fn bytes(&self) -> Result<Vec<u8>, String> {
-                panic!("A file drop provides its path; the UI should not read its bytes");
-            }
-        }
-
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("scene.json");
-        ComponentScene::from_legacy(&Session::new(Scene::empty("drop")).unwrap())
-            .unwrap()
-            .save_new(&path)
-            .unwrap();
-        let outside = tempfile::tempdir().unwrap();
-        let source = outside.path().join("Triangle.obj");
-        std::fs::write(&source, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
-
-        let mut editor =
-            ComponentWorkspace::new(path.clone(), ComponentSession::open(&path).unwrap());
-        let context = egui::Context::default();
-        context
-            .run_ui(
-                egui::RawInput {
-                    dropped_files: vec![std::sync::Arc::new(DroppedPath(source))],
-                    ..Default::default()
-                },
-                |ui| {
-                    editor.show_workspace(ui, false);
-                },
-            )
-            .textures_delta
-            .clear();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while (editor.asset_import.is_some() || editor.meshes.is_empty())
-            && std::time::Instant::now() < deadline
-        {
-            context
-                .run_ui(egui::RawInput::default(), |ui| {
-                    editor.show_workspace(ui, false);
-                })
-                .textures_delta
-                .clear();
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        assert!(
-            editor.asset_import_error.is_none(),
-            "{:?}",
-            editor.asset_import_error
-        );
-        let asset = editor.assets.as_ref().unwrap().infos().next().unwrap();
-        assert_eq!(asset.source, "Assets/Triangle.obj");
-        assert!(editor.meshes.contains_key(&asset.id));
-        assert!(dir.path().join("Assets/Triangle.obj.rotmeta").is_file());
-        assert!(!editor.session.is_dirty());
     }
 
     #[test]
@@ -9588,3 +9755,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[path = "component_workspace_import_tests.rs"]
+mod asset_import_tests;

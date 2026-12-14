@@ -1077,6 +1077,44 @@ fn textures_beside_the_file_by_relative_name_or_file_name() {
 }
 
 #[test]
+fn move_reader_resolves_fbx_fallbacks_and_hashes_embedded_content() {
+    use crate::{model_resource_paths, self_contained_model_hash};
+
+    let source = "Assets/Props/test.fbx";
+    let names = vec![
+        text_child("FileName", "C:\\Users\\artist\\maps\\paint.png"),
+        text_child("RelativeFilename", "maps\\paint.png"),
+    ];
+    let external = textured(names.clone(), None, "DiffuseColor");
+    assert_eq!(
+        model_resource_paths(source, &external).unwrap(),
+        ["Assets/Props/maps/paint.png", "Assets/Props/paint.png"]
+    );
+    assert!(self_contained_model_hash(source, &external)
+        .unwrap_err()
+        .to_string()
+        .contains("Assets/Props/maps/paint.png"));
+    let ignored = textured(names.clone(), None, "SpecularColor");
+    assert!(model_resource_paths(source, &ignored).unwrap().is_empty());
+
+    let embedded = textured(
+        names,
+        Some(video(tiny_png(), "maps/paint.png")),
+        "DiffuseColor",
+    );
+    assert!(model_resource_paths(source, &embedded).unwrap().is_empty());
+    let hash = self_contained_model_hash(source, &embedded).unwrap();
+    assert_eq!(hash, decode(&embedded).info.hash);
+    assert_eq!(
+        hash,
+        self_contained_model_hash("Assets/Moved/test.fbx", &embedded).unwrap()
+    );
+    let truncated = &external[..external.len() / 2];
+    assert!(model_resource_paths(source, truncated).is_err());
+    assert!(self_contained_model_hash(source, truncated).is_err());
+}
+
+#[test]
 fn skins_blend_shapes_animation_lights_and_cameras_are_named_warnings() {
     let deformer = |id: i64, kind: &str| {
         n(

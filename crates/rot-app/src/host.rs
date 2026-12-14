@@ -50,12 +50,29 @@ impl log::Log for Diagnostics {
         metadata.level() <= log::Level::Warn
     }
     fn log(&self, record: &log::Record<'_>) {
-        if self.enabled(record.metadata()) {
-            eprintln!("{} {}: {}", record.level(), record.target(), record.args());
-        }
+        self.report(record, |line| eprintln!("{line}"));
     }
     fn flush(&self) {}
 }
+
+impl Diagnostics {
+    fn report(&self, record: &log::Record<'_>, output: impl FnOnce(std::fmt::Arguments<'_>)) {
+        if log::Log::enabled(self, record.metadata())
+            && !rot_support::platform::audio::duplicate_reactor_disconnect(
+                record.target(),
+                *record.args(),
+            )
+        {
+            output(format_args!(
+                "{} {}: {}",
+                record.level(),
+                record.target(),
+                record.args()
+            ));
+        }
+    }
+}
+
 static DIAGNOSTICS: Diagnostics = Diagnostics;
 
 /// Launch a single shared scene viewport. No editor, MCP listener, cache writes or new GPU path.
@@ -1233,6 +1250,52 @@ impl<A: Application> Drop for Host<A> {
 mod tests {
     use super::*;
     use crate::{Content, MeshMap, Step};
+
+    #[test]
+    fn diagnostics_skip_the_duplicate_reactor_disconnect_and_report_audio_failures() {
+        fn reported(level: log::Level, target: &str, message: &str) -> Vec<String> {
+            let mut lines = Vec::new();
+            DIAGNOSTICS.report(
+                &log::Record::builder()
+                    .level(level)
+                    .target(target)
+                    .args(format_args!("{message}"))
+                    .build(),
+                |line| lines.push(line.to_string()),
+            );
+            lines
+        }
+
+        use log::Level::{Error, Info, Warn};
+        let reactor = "pulseaudio::client::reactor";
+        let duplicate = "Reactor error: Client disconnected";
+        let lines = reported(Error, reactor, duplicate);
+        if cfg!(target_os = "linux") {
+            assert!(lines.is_empty(), "clean shutdown logged {lines:?}");
+        } else {
+            assert_eq!(lines, [format!("ERROR {reactor}: {duplicate}")]);
+        }
+        for (level, target, message) in [
+            (Warn, reactor, "Reactor error: Connection refused"),
+            (Warn, "unrelated", duplicate),
+            (
+                Warn,
+                "rot_audio",
+                "Audio output unavailable: No default output device",
+            ),
+            (
+                Error,
+                "rot_audio",
+                "Audio output disconnected: Client disconnected",
+            ),
+        ] {
+            assert_eq!(
+                reported(level, target, message),
+                [format!("{level} {target}: {message}")]
+            );
+        }
+        assert!(reported(Info, "unrelated", "informational message").is_empty());
+    }
 
     #[test]
     fn a_development_build_opens_with_controls_stats_and_a_marked_title() {

@@ -1,15 +1,17 @@
 # Make a third-person walk in Basic 3D
 
-Create a [Basic 3D project](getting-started.md#create-a-project) in the Linux
-editor. This exercise uses its Cube, Ground and Gameplay Camera. The
+Create a [Basic 3D project](getting-started.md#create-a-project) on Linux
+or Windows. This exercise uses its Cube, Ground and Gameplay Camera. The
 optional Walk Controller is an ordinary Lua file in your project's Assets.
 You can change its script or tune each attachment's speed in the Inspector.
 
 ## Set up the walker
 
 1. Choose **Assets → Create → Walk Controller…**, enter **Walk** and click
-   **Create**. Select **Cube**, add a **Script** component, and choose
-   **Walk.lua** as its **Source**. The `speed` property starts at 3 world
+   **Create**. Select **Cube** and click **Add Component** in the Inspector.
+   Scroll to **Script** and choose **Walk.lua**. With the keyboard, type
+   `Script`, press Enter, type `Walk` and press Enter again. Check that
+   **Source** shows **Walk.lua**. The `speed` property starts at 3 world
    units per second. Enter another nonnegative speed to tune this player.
 2. Add a **Character Controller** to Cube. Set Cube's **Position Y** to 0.55
    and **Scale** to (0.4, 1, 0.4). Set **Radius** to 0.30, **Height** to 1.0 and **Step Height**
@@ -87,4 +89,5 @@ commands with `rot_tools` and inspect `topic:components` for component shapes.
 5. Change only `speed` through `scene_components_edit` using
    `set_script_number`. After a stale-revision refusal, reread and keep
    any new camera framing. Reset and repeat the same input to compare
-   displacement. Read `scene_persistence_inspect` before `scene_save`.
+   displacement. On Windows, use **File → Save** in the editor. On Linux,
+   an app can read `scene_persistence_inspect` before `scene_save`.

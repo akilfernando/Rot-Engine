@@ -361,21 +361,42 @@ the editor.
    outside the project's `Assets` folder: Build refuses a path
    inside it, because the editor would import the build as assets. Tick **Development Build** to look into a problem that only
    shows in the built game (see below).
-4. Click **Build** to package the game. A card in the bottom-right corner
-   shows the current step and the seconds so far; **Cancel Build** stops
-   it. When it ends the card says **Build finished in N s**, shows where
-   the build went, how many files it has and their total size, lists the
-   five largest files and offers **Open Build Folder** (**Show Archive**
-   for an archive). Warnings follow in yellow: project scenes left out and
-   each missing prefab inside a placed prefab, named with its scene. The
-   build still uses the prefab's saved objects. A development build is marked **Development Build**
-   on the card. The Console keeps the same line with the path. Close the
-   card with its **×** button. Keep the whole folder together. Start it
-   with `application.exe` on Windows or `application` on Linux.
+4. Click **Build**. The status bar shows the current step, elapsed time
+   and **Cancel Build**. You can keep editing while Rot builds.
+   When the build finishes, choose **Build Details** in the status bar.
+   The report includes the destination, file count, total size and five
+   largest files. A **Development Build** is marked in the report.
+   Warnings name omitted scenes and missing prefabs inside placed prefabs.
+   The game still uses the prefab’s saved objects.
+   Use **Page Down** and **Page Up** to read a long report.
+   Choose **Open Build Folder** or **Show Archive** to find the output.
+   **Escape** or **Close** returns to the editor. Reopen the report from
+   the status bar until you choose **Dismiss Build Result** (×) or start
+   another build. The Console keeps the result and path.
+   If building or starting the game fails in the background, choose
+   **Error Details** in the status bar to see what went wrong.
+   Keep the whole game folder together. Run `application.exe` on Windows
+   or `application` on Linux.
 5. To package and immediately launch it, use **File → Build and Run** and
    a new output folder. It has no default shortcut; assign one under
    **Help → Keyboard Shortcuts**. Windows builds use the Windows editor
    and the matching `rot-player.exe` beside it.
+
+Leave the destination alone until the build finishes. If something else
+creates that folder first, choose a different name and build again. On
+Windows, Build and Run also checks the game files before launch. If Rot
+reports a change or a folder left behind, inspect that location before
+removing anything. You can move the complete folder after a successful
+build, even with the editor open.
+
+**Credits for a game you share**
+
+Keep `LICENSE-MIT`, `LICENSE-APACHE` and `THIRD_PARTY_NOTICES.txt` at
+the top of the game folder. Build includes the same texts in a Linux
+archive. They describe Rot and its player dependencies. Add the credits
+and license texts for your own game, including any artwork, music,
+fonts, scripts or libraries you added. Rot cannot determine those terms
+from an imported file.
 
 The icon is a project-relative PNG under `Assets/`, up to 512 × 512
 pixels. Build copies it into the game folder. Windows and X11 use it for
@@ -592,10 +613,9 @@ send it to you when something goes wrong:
 | Linux | `~/.local/share/<game>/logs/player.log`, or under `$XDG_DATA_HOME` when it is set |
 | Windows | `%APPDATA%\<game>\logs\player.log` |
 
-`<game>` is the game's save directory name, the project folder's name. The
-game prints the path once when it starts, the card that **File → Build…**
-shows when it finishes names it, and a script can read it with
-`host.log_path()`.
+`<game>` is the name of the project folder. After you build, choose
+**Build Details** in the status bar to see the log path. The game prints
+it once at startup. Scripts can read it with `host.log_path()`.
 
 The log starts with the game's name, its **Product Version**, when it was
 built, the engine version, the system, whether debug drawing is on and the

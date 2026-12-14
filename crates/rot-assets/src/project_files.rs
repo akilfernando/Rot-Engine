@@ -14,6 +14,23 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const METADATA_EXTENSION: &str = ".rotmeta";
+const MOVE_RECOVERY_PREFIX: &str = ".rot-move-";
+const MOVE_RECOVERY_SUFFIX: &str = ".recovery";
+
+/// A move may leave its original settings here when another program has
+/// taken one of the names. Keep those IDs reserved until recovery.
+pub fn project_move_recovery_name(nonce: u128) -> String {
+    format!("{MOVE_RECOVERY_PREFIX}{nonce:032x}{MOVE_RECOVERY_SUFFIX}")
+}
+
+fn move_recovery_name(name: &str) -> bool {
+    name.strip_prefix(MOVE_RECOVERY_PREFIX)
+        .and_then(|rest| rest.strip_suffix(MOVE_RECOVERY_SUFFIX))
+        .is_some_and(|nonce| {
+            nonce.len() == 32 && nonce.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+}
+
 pub const MAX_PROJECT_SIDECAR_BYTES: usize = 4096;
 
 #[path = "project_clips.rs"]
@@ -23,15 +40,18 @@ mod materials;
 #[path = "project_prefabs.rs"]
 mod prefabs;
 pub use clips::{
-    publish_project_animation_clip, publish_project_timeline_file, AnimationClipFile, TimelineFile,
+    publish_project_animation_clip, publish_project_timeline_file,
+    verify_project_animation_clip_sidecar, AnimationClipFile, TimelineFile,
     ANIMATION_CLIP_EXTENSION, MAX_ANIMATION_CLIP_BYTES, MAX_TIMELINE_FILE_BYTES,
     TIMELINE_FILE_EXTENSION,
 };
 pub use materials::{
-    publish_project_material, verify_project_material, MaterialFile, MATERIAL_EXTENSION,
+    publish_project_material, verify_project_material, verify_project_material_sidecar,
+    MaterialFile, MATERIAL_EXTENSION,
 };
 pub use prefabs::{
-    publish_project_prefab, verify_project_prefab, verify_project_prefab_read_only, PrefabFile,
+    publish_project_prefab, verify_project_prefab, verify_project_prefab_read_only,
+    verify_project_prefab_sidecar, PrefabFile,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,6 +59,8 @@ pub struct ProjectFileIssue {
     /// The failing interpretation, if other imports can still use this source.
     pub asset_id: Option<String>,
     pub texture_role: Option<TextureRole>,
+    /// Even a sound import that failed can reserve its settings in the sidecar.
+    pub sound_settings: Option<SoundImportSettings>,
     pub path: String,
     pub status: AssetStatus,
     pub message: String,
@@ -49,6 +71,7 @@ impl ProjectFileIssue {
         Self {
             asset_id: None,
             texture_role: None,
+            sound_settings: None,
             path: path.into(),
             status: AssetStatus::Invalid,
             message: error.to_string(),
@@ -480,15 +503,16 @@ impl AssetStore {
         expected: TextureImportSettings,
         replacement: TextureImportSettings,
     ) -> Result<(), AssetError> {
-        if self
+        let record = self
             .registry
             .assets
             .get(id)
-            .is_none_or(|record| record.kind != AssetKind::Texture || record.source != source)
-            || !source.starts_with("Assets/")
-        {
-            return Err(error("The texture asset moved or was removed."));
-        }
+            .filter(|record| {
+                record.kind == AssetKind::Texture
+                    && record.source == source
+                    && source.starts_with("Assets/")
+            })
+            .ok_or_else(|| error("The texture asset moved or was removed."))?;
         replacement.validate()?;
         let path = sidecar_path(&confined_path(&self.root, source, false)?);
         let previous = load_metadata(&path)?;
@@ -496,8 +520,12 @@ impl AssetStore {
         let entry = entries
             .iter_mut()
             .find(|entry| entry.id == id)
-            .ok_or_else(|| error("The texture sidecar no longer has the accepted ID."))?;
-        if entry.texture_settings() != expected.normalized() {
+            .ok_or_else(|| {
+                error("The texture sidecar no longer has the accepted ID. Refresh and retry.")
+            })?;
+        if settings(AssetKind::Texture, entry)?.1 != record.texture_role
+            || entry.texture_settings() != expected.normalized()
+        {
             return Err(error(
                 "The texture import settings changed on disk; refresh and retry.",
             ));
@@ -563,6 +591,7 @@ impl AssetStore {
         let mut diagnostics = Vec::new();
         let mut pending = vec![String::from("Assets")];
         let mut sources = Vec::new();
+        let mut sidecar_ids = BTreeMap::<String, usize>::new();
         let mut sidecars = Vec::new();
         while let Some(relative) = pending.pop() {
             if !active() {
@@ -575,7 +604,7 @@ impl AssetStore {
                     continue;
                 }
             };
-            let entries = match fs::read_dir(path) {
+            let entries = match fs::read_dir(&path) {
                 Ok(entries) => entries,
                 Err(err) if err.kind() == ErrorKind::NotFound => continue,
                 Err(err) => {
@@ -596,6 +625,26 @@ impl AssetStore {
                     continue;
                 };
                 if name.starts_with('.') {
+                    if kind.is_file() && move_recovery_name(name) {
+                        // A reserved name cannot be opened as a project source.
+                        // Read only this direct entry in the confined directory.
+                        // Keep its IDs out of automatic import even after restart.
+                        let recovery = format!("{relative}/{name}");
+                        match load_metadata(&path.join(name)) {
+                            Ok(entries) => {
+                                for entry in entries {
+                                    *sidecar_ids.entry(entry.id).or_default() += 1;
+                                }
+                                diagnostics.push(ProjectFileIssue::invalid(
+                                    recovery, error("An asset move needs recovery. Back up both folders before restoring the original settings."),
+                                ));
+                            }
+                            Err(error) => {
+                                diagnostics.push(ProjectFileIssue::invalid(recovery, error));
+                                return diagnostics;
+                            }
+                        }
+                    }
                     continue;
                 }
                 let source = format!("{relative}/{name}");
@@ -631,7 +680,6 @@ impl AssetStore {
         }
         sources.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         sources.dedup_by(|a, b| a.0 == b.0);
-        let mut sidecar_ids = BTreeMap::<String, usize>::new();
         // A sidecar can arrive before its source during a directory move.
         // Reserve its IDs so the old source does not regenerate the sidecar.
         for sidecar in sidecars {
@@ -714,6 +762,7 @@ impl AssetStore {
                 diagnostics.push(ProjectFileIssue {
                     asset_id: Some(model.id.clone()),
                     texture_role: None,
+                    sound_settings: None,
                     path: model.source.clone(),
                     status: AssetStatus::Missing,
                     message: "Source file is missing.".into(),
@@ -794,6 +843,8 @@ impl AssetStore {
                 break;
             }
             let id = interpretation.id.clone();
+            let sound_settings = matches!(importer, Importer::Asset(AssetKind::Sound))
+                .then(|| interpretation.sound_settings());
             let texture_role = match importer {
                 Importer::Asset(AssetKind::Texture) => Some(
                     interpretation
@@ -808,6 +859,7 @@ impl AssetStore {
                 let mut issue = ProjectFileIssue::invalid(source, error);
                 issue.asset_id = Some(id);
                 issue.texture_role = texture_role;
+                issue.sound_settings = sound_settings;
                 failures.push(issue);
             }
         }
@@ -909,6 +961,76 @@ impl AssetStore {
             ));
         }
         self.validate_sidecar_interpretations(source, &accepted, sidecar)
+    }
+
+    /// Check a held source's identity and all settings before its directory
+    /// changes. Import reconciliation normally accepts changed settings, but
+    /// moving a file must not silently reimport a different interpretation.
+    pub fn verify_move_sidecar(
+        &self,
+        id: &str,
+        source: &str,
+        sidecar: &[u8],
+    ) -> Result<(), AssetError> {
+        if source.ends_with(MATERIAL_EXTENSION) {
+            return verify_project_material_sidecar(id, sidecar);
+        }
+        if source.ends_with(".prefab") {
+            return verify_project_prefab_sidecar(id, sidecar);
+        }
+        if source.ends_with(ANIMATION_CLIP_EXTENSION) {
+            return verify_project_animation_clip_sidecar(id, sidecar);
+        }
+        if source.ends_with(TIMELINE_FILE_EXTENSION) {
+            return clips::verify_timeline_sidecar(id, sidecar);
+        }
+        let accepted = self.registered_interpretations(source);
+        if !accepted.iter().any(|entry| entry.id == id) {
+            return Err(error("The selected asset no longer belongs to this file."));
+        }
+        self.validate_sidecar_interpretations(source, &accepted, sidecar)?;
+        let entries = parse_metadata(sidecar)?;
+        if entries.len() != accepted.len()
+            || entries.iter().any(|entry| {
+                let Some(old) = accepted.iter().find(|item| item.id == entry.id) else {
+                    return true;
+                };
+                old.sound_settings() != entry.sound_settings()
+                    || old.texture_settings() != entry.texture_settings()
+                    || old.import_scale != entry.import_scale
+                    || old.lods != entry.lods
+            })
+        {
+            return Err(error(
+                "The import settings changed. Refresh Assets before moving the file.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Validate an attached import against its accepted settings and stable ID.
+    pub fn verify_ready_import_sidecar(&self, id: &str, sidecar: &[u8]) -> Result<(), AssetError> {
+        let info = self
+            .asset_info(id)
+            .filter(|info| info.status == AssetStatus::Ready)
+            .ok_or_else(|| error("The imported asset is unavailable."))?;
+        self.verify_registered_source_sidecar(&info.source, sidecar)?;
+        let entries = parse_metadata(sidecar)?;
+        let entry = entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| error("The sidecar is missing the attached asset ID."))?;
+        // The registration check verifies the mesh policy and texture role. It
+        // permits settings changes on the current path so Assets can adopt them.
+        if info.sound_settings() != entry.sound_settings()
+            || info.texture_settings != entry.texture_settings()
+            || info.import_scale != entry.import_scale
+        {
+            return Err(error(
+                "The import settings differ from the accepted catalog.",
+            ));
+        }
+        Ok(())
     }
 
     fn validate_sidecar_interpretations(

@@ -1,5 +1,8 @@
 # Preserve upstream license payloads verbatim, including their original line endings.
 THIRD_PARTY_NOTICES.txt -text -whitespace
+packaging/GAME-NOTICES.txt -text -whitespace
+/LICENSE-MIT -text
+/LICENSE-APACHE -text
 # One unmodified upstream source file uses CRLF; keep its bytes and other whitespace checks.
 third_party/wgpu-hal/src/vulkan/descriptor.rs -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 
@@ -8,6 +11,9 @@ packaging/licenses/*.txt -text
 
 # Raw AA captures retain the tool's terminating blank line verbatim.
 docs/evidence/m8-aa-*.txt whitespace=-blank-at-eof
+
+# rot-mcp publishes byte offsets into the embedded Lua reference.
+docs/LUA-API.md text eol=lf
 
 # Canopy's saved Play Check pins raw scene and resource bytes across checkouts.
 examples/rot-platformer/*.scene.json text eol=lf

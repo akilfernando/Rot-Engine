@@ -11,7 +11,6 @@ use rot_scene::component_scene::{Component, ComponentScene, Geometry, ObjectNode
 use rot_scene::{MaterialResponse, MaterialSource, OpaqueMaterial, SceneError, TextureAddress};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(all(unix, test))]
@@ -324,6 +323,7 @@ impl ComponentWorkspace {
                 issues.push(ProjectFileIssue {
                     asset_id: None,
                     texture_role: None,
+                    sound_settings: None,
                     path: file.source.clone(),
                     status: AssetStatus::Invalid,
                     message: error.to_string(),
@@ -630,11 +630,11 @@ impl ComponentWorkspace {
         });
     }
 
-    fn promote_material_to_asset(
+    pub(super) fn validate_material_promotion(
         &mut self,
         revision: u64,
         old_id: &str,
-        value: OpaqueMaterial,
+        value: &OpaqueMaterial,
     ) -> Result<(), SceneError> {
         if self.session.revision() != revision || self.assets.is_none() || self.assets_loading() {
             return Err(SceneError::Invalid(
@@ -651,7 +651,7 @@ impl ComponentWorkspace {
         value.validate()?;
         let scene = self.session.scene();
         let previous = scene.materials.get(old_id);
-        for ((texture, role), old) in textures(&value)
+        for ((texture, role), old) in textures(value)
             .into_iter()
             .zip(previous.map_or([None; TEXTURE_SLOTS], |m| textures(m).map(Some)))
         {
@@ -669,7 +669,38 @@ impl ComponentWorkspace {
                 }
             }
         }
-        let root = project_directory(&self.path);
+        Ok(())
+    }
+
+    pub(super) fn new_material_asset_id(&self, source: &str) -> String {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        (0..)
+            .map(|nonce| {
+                let digest = Sha256::digest(format!("{stamp}/{nonce}/{source}").as_bytes());
+                format!("material-{digest:x}")
+            })
+            .find(|candidate| {
+                !self.material_files.contains_key(candidate)
+                    && !self.broken_material_files.contains_key(candidate)
+                    && !self.session.scene().materials.contains_key(candidate)
+                    && self
+                        .assets
+                        .as_ref()
+                        .is_none_or(|store| store.asset_info(candidate).is_none())
+            })
+            .expect("finite material ids")
+    }
+
+    pub(super) fn promote_material_to_asset(
+        &mut self,
+        revision: u64,
+        old_id: &str,
+        value: OpaqueMaterial,
+    ) -> Result<(), SceneError> {
+        self.validate_material_promotion(revision, old_id, &value)?;
         let raw_name = value.name.as_deref().unwrap_or(old_id).trim();
         let sanitized: String = raw_name
             .chars()
@@ -687,51 +718,67 @@ impl ComponentWorkspace {
         } else {
             base_stem
         };
-        let source = (1..)
-            .map(|attempt| {
-                let name = if attempt == 1 {
-                    format!("{base_stem}{}", rot_assets::MATERIAL_EXTENSION)
-                } else {
-                    format!("{base_stem} {attempt}{}", rot_assets::MATERIAL_EXTENSION)
-                };
-                Path::new("Assets")
-                    .join(name)
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .find(|candidate| {
-                !root.join(candidate).exists()
-                    && !root.join(format!("{candidate}.rotmeta")).exists()
-                    && !self
-                        .material_files
-                        .values()
-                        .any(|file| &file.source == candidate)
-            })
-            .expect("finite project filenames");
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let asset_id = (0..)
-            .map(|nonce| {
-                let digest = Sha256::digest(format!("{stamp}/{nonce}/{source}").as_bytes());
-                format!("material-{digest:x}")
-            })
-            .find(|candidate| {
-                !self.material_files.contains_key(candidate)
-                    && !scene.materials.contains_key(candidate)
-                    && self
-                        .assets
-                        .as_ref()
-                        .is_none_or(|store| store.asset_info(candidate).is_none())
-            })
-            .expect("finite material ids");
+        let asset_id = self.new_material_asset_id(base_stem);
         let bytes = MaterialSource::new(value.clone())?.write_json()?;
-        std::fs::create_dir_all(root.join("Assets"))
-            .map_err(|error| SceneError::Invalid(error.to_string()))?;
-        rot_assets::publish_project_material(root, &source, &asset_id, None, Some(&bytes))
-            .map_err(|error| SceneError::Invalid(error.to_string()))?;
+        #[cfg(windows)]
+        {
+            self.queue_material_promotion(revision, old_id, asset_id, base_stem, bytes)
+        }
+        #[cfg(not(windows))]
+        {
+            let root = project_directory(&self.path).to_path_buf();
+            let source = (1..)
+                .map(|attempt| {
+                    let name = if attempt == 1 {
+                        format!("{base_stem}{}", rot_assets::MATERIAL_EXTENSION)
+                    } else {
+                        format!("{base_stem} {attempt}{}", rot_assets::MATERIAL_EXTENSION)
+                    };
+                    format!("Assets/{name}")
+                })
+                .find(|candidate| {
+                    !root.join(candidate).exists()
+                        && !root.join(format!("{candidate}.rotmeta")).exists()
+                        && !self
+                            .material_files
+                            .values()
+                            .any(|file| &file.source == candidate)
+                })
+                .expect("finite project filenames");
+            std::fs::create_dir_all(root.join("Assets"))
+                .map_err(|error| SceneError::Invalid(error.to_string()))?;
+            rot_assets::publish_project_material(&root, &source, &asset_id, None, Some(&bytes))
+                .map_err(|error| SceneError::Invalid(error.to_string()))?;
 
+            if let Err(error) =
+                self.bind_promoted_material(revision, old_id, asset_id.clone(), value)
+            {
+                let _ = rot_assets::publish_project_material(
+                    &root,
+                    &source,
+                    &asset_id,
+                    Some(&bytes),
+                    None,
+                );
+                return Err(error);
+            }
+            let file = MaterialFile::from_bytes(asset_id.clone(), source, bytes.into());
+            self.material_files.insert(asset_id.clone(), file);
+            self.rebuild_material_resolved();
+            self.mark_materials_applied([&asset_id]);
+            self.refresh();
+            Ok(())
+        }
+    }
+
+    pub(super) fn bind_promoted_material(
+        &mut self,
+        revision: u64,
+        old_id: &str,
+        asset_id: String,
+        value: OpaqueMaterial,
+    ) -> Result<(), SceneError> {
+        let scene = self.session.scene();
         let mut edited_objects = Vec::new();
         for &index in self.material_usage.users(old_id) {
             let mut object = scene.objects[index].clone();
@@ -754,21 +801,11 @@ impl ComponentWorkspace {
                 edited_objects.push(object);
             }
         }
-        let next = self.session.put_objects_with_materials(
+        self.session.put_objects_with_materials(
             revision,
             edited_objects,
             BTreeMap::from([(asset_id.clone(), value)]),
-        );
-        if let Err(error) = next {
-            let _ =
-                rot_assets::publish_project_material(root, &source, &asset_id, Some(&bytes), None);
-            return Err(error);
-        }
-        let file = MaterialFile::from_bytes(asset_id.clone(), source, bytes.into());
-        self.material_files.insert(asset_id.clone(), file);
-        self.rebuild_material_resolved();
-        self.mark_materials_applied([&asset_id]);
-        self.refresh();
+        )?;
         Ok(())
     }
 
@@ -932,9 +969,6 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn defer_material_close(&mut self, ctx: &egui::Context) -> bool {
-        if !ctx.input(|input| input.viewport().close_requested()) {
-            return false;
-        }
         let Some(draft) = &mut self.material_draft else {
             return false;
         };
@@ -1884,6 +1918,42 @@ fn copy_display_name(scene: &ComponentScene, source: &str, name: Option<&str>) -
 
 #[cfg(any(unix, windows))]
 impl ComponentWorkspace {
+    pub(super) fn guard_material_write(
+        &self,
+        token: &str,
+        args: &serde_json::Value,
+    ) -> Result<(u64, u64), (String, String)> {
+        use crate::scene_editor::material_commands::number;
+        let fail = |code: &str, message: &str| (code.to_owned(), message.to_owned());
+        if args["expected_session_token"].as_str() != Some(token) {
+            return Err(fail("stale_session", "Inspect the open scene again."));
+        }
+        let revision = number(&args["expected_revision"])?;
+        if revision != self.session.revision() {
+            return Err(fail("stale_revision", "Inspect the current state again."));
+        }
+        if self.ai_transition_pending() || self.authored_edit_pending() {
+            return Err(fail(
+                "drafts_pending",
+                "Finish the pending editor change first.",
+            ));
+        }
+        if self.assets_loading() {
+            return Err(fail(
+                "assets_loading",
+                "Wait for the project assets to load.",
+            ));
+        }
+        let asset_revision = self.material_asset_revision();
+        if number(&args["expected_asset_revision"])? != asset_revision {
+            return Err(fail(
+                "stale_asset_revision",
+                "Inspect the project assets again.",
+            ));
+        }
+        Ok((revision, asset_revision))
+    }
+
     pub(super) fn material_command(
         &mut self,
         token: &str,
@@ -1998,32 +2068,7 @@ impl ComponentWorkspace {
         if !exact_keys(map, &required, optional) {
             return Err(invalid());
         }
-        if args["expected_session_token"].as_str() != Some(token) {
-            return Err(fail("stale_session", "Inspect the open scene again."));
-        }
-        let revision = number(&args["expected_revision"])?;
-        if revision != self.session.revision() {
-            return Err(fail("stale_revision", "Inspect the current state again."));
-        }
-        if self.ai_transition_pending() || self.authored_edit_pending() {
-            return Err(fail(
-                "drafts_pending",
-                "Finish the pending editor change first.",
-            ));
-        }
-        if self.assets_loading() {
-            return Err(fail(
-                "assets_loading",
-                "Wait for the project assets to load.",
-            ));
-        }
-        let asset_revision = self.material_asset_revision();
-        if number(&args["expected_asset_revision"])? != asset_revision {
-            return Err(fail(
-                "stale_asset_revision",
-                "Inspect the project assets again.",
-            ));
-        }
+        let (revision, asset_revision) = self.guard_material_write(token, args)?;
         let component_id = args.get("component_id").map(id).transpose()?;
         let assignment = args
             .get(

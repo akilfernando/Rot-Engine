@@ -18,8 +18,14 @@ pub(super) struct PendingWrite {
     catalog: AssetStateIdentity,
     worker: AssetWrite,
     phase: Phase,
+    preference: Option<ImportPreference>,
     history: Option<ProjectPlayerEdit>,
     app: Option<String>,
+}
+
+enum ImportPreference {
+    Texture,
+    Sound { before: SoundImportSettings },
 }
 
 enum Phase {
@@ -507,11 +513,10 @@ impl ComponentWorkspace {
                 Text::PrefabFinishStage.plain(),
             ));
         }
-        #[cfg(target_os = "linux")]
-        let importing = self.asset_import.is_some();
-        #[cfg(windows)]
-        let importing = false;
-        if self.ai_asset_write.is_some() || self.ai_visual_script_write.is_some() || importing {
+        if self.ai_asset_write.is_some()
+            || self.ai_visual_script_write.is_some()
+            || self.asset_import.is_some()
+        {
             return Err(failed("asset_busy", "An asset operation is running."));
         }
         if self.ai_transition_pending() || self.authored_edit_pending() {
@@ -524,20 +529,28 @@ impl ComponentWorkspace {
             .assets
             .as_ref()
             .ok_or_else(|| failed("assets_unavailable", "Wait for the project assets to load."))?;
-        let history = if let AssetMutation::SetSoundSettings { id, settings } = &mutation {
+        // Unchanged preferences and catalog-only sources still need confirmation.
+        let (history, preference) = if let AssetMutation::SetSoundSettings { id, settings } =
+            &mutation
+        {
             if !self.input_action_editable() {
                 return Err(failed("play_active", Text::AudioStopPlay.plain()));
             }
             let before = store
                 .asset_info(id)
                 .ok_or_else(|| failed("asset_error", "Sound asset is unavailable."))?;
-            if before.source.starts_with("Assets/") {
+            let history = if before.source.starts_with("Assets/") {
                 SoundSettingsHistory::edit(before, *settings)
                     .map_err(|error| failed("asset_error", &error.to_string()))?
             } else {
-                // Catalog-only imports have no project sidecar history.
                 None
-            }
+            };
+            (
+                history,
+                Some(ImportPreference::Sound {
+                    before: before.sound_settings(),
+                }),
+            )
         } else if let AssetMutation::SetTextureSettings { id, settings } = &mutation {
             if !self.input_action_editable() {
                 return Err(failed("play_active", Text::TextureStopPlay.plain()));
@@ -545,14 +558,15 @@ impl ComponentWorkspace {
             let before = store
                 .asset_info(id)
                 .ok_or_else(|| failed("asset_error", "Texture asset is unavailable."))?;
-            if before.source.starts_with("Assets/") {
+            let history = if before.source.starts_with("Assets/") {
                 super::component_texture_settings::TextureSettingsHistory::edit(before, *settings)
                     .map_err(|error| failed("asset_error", &error.to_string()))?
             } else {
                 None
-            }
+            };
+            (history, Some(ImportPreference::Texture))
         } else {
-            None
+            (None, None)
         };
         let scene_revision = self.session.revision();
         if history.is_some() {
@@ -582,6 +596,7 @@ impl ComponentWorkspace {
             catalog: store.state_identity(),
             worker,
             phase: Phase::Preparing(None),
+            preference,
             history,
             app: None,
         })
@@ -599,6 +614,11 @@ impl ComponentWorkspace {
                 if lease.as_ref().is_some_and(RequestLease::is_expired) {
                     return;
                 }
+                let transition_pending = if lease.is_some() {
+                    self.remote_publication_blocked()
+                } else {
+                    self.ai_transition_pending()
+                };
                 let refusal = if paused && lease.is_some() {
                     Some(("ai_paused", "The creator paused AI edits."))
                 } else if self.session.revision() != pending.scene_revision {
@@ -606,7 +626,7 @@ impl ComponentWorkspace {
                         "stale_revision",
                         "The scene changed during asset preparation.",
                     ))
-                } else if self.ai_transition_pending()
+                } else if transition_pending
                     || self.authored_edit_pending()
                     || (pending.history.is_some() && self.runtime.in_play_mode())
                 {
@@ -672,6 +692,15 @@ impl ComponentWorkspace {
                     let reply = outcome
                         .map_err(|message| ("asset_error".into(), message))
                         .and_then(|published| {
+                            let outcome = if let Some(preference) = pending.preference {
+                                self.accepted_settings(
+                                    &published.outcome,
+                                    preference,
+                                    pending.history.is_some(),
+                                )?
+                            } else {
+                                published.outcome
+                            };
                             if let Some(history) = pending.history.take() {
                                 self.session
                                     .edit_project_player(
@@ -697,7 +726,7 @@ impl ComponentWorkspace {
                             if let Some(warning) = published.warning {
                                 info["warning"] = json!(warning);
                             }
-                            match published.outcome {
+                            match outcome {
                                 AssetOutcome::Asset(asset) => info["asset"] = json!(asset),
                                 AssetOutcome::Model(model) => {
                                     info["model"] = asset_inspection::model_summary(&model)
@@ -716,6 +745,57 @@ impl ComponentWorkspace {
                 }
             },
         }
+    }
+
+    // The watcher can deliver a newer snapshot before we receive the reply.
+    // New image or sound bytes can keep the same preference and its Undo.
+    fn accepted_settings(
+        &self,
+        outcome: &AssetOutcome,
+        preference: ImportPreference,
+        undo: bool,
+    ) -> Result<AssetOutcome, (String, String)> {
+        let conflict = |message: &str| ("stale_asset_revision".into(), message.to_owned());
+        let changed = || {
+            conflict("Could not confirm the import settings. Refresh Assets and check the current settings before retrying.")
+        };
+        let written = outcome.as_asset().ok_or_else(changed)?;
+        let store = self.assets.as_ref().ok_or_else(changed)?;
+        let current = store.asset_info(&written.id).ok_or_else(changed)?;
+        // Invalid metadata can leave the last good asset in the store. The
+        // browser also knows which interpretation has an import diagnostic.
+        if self
+            .asset_browser
+            .registered_status(&written.id, &written.source)
+            != Some(&rot_assets::AssetStatus::Ready)
+            || current.status != rot_assets::AssetStatus::Ready
+            || current.source != written.source
+            || current.kind != written.kind
+            || current.texture_role != written.texture_role
+            || current.texture_settings != written.texture_settings
+            || current.sound_settings() != written.sound_settings()
+        {
+            return Err(changed());
+        }
+        if let ImportPreference::Sound { before } = preference {
+            // Two imports of a sound cannot use the same delivery settings.
+            let reserved = self
+                .asset_browser
+                .issues
+                .get(&current.source)
+                .is_some_and(|issue| issue.reserved_sound_settings.contains(&before));
+            if undo
+                && (reserved
+                    || store.infos().any(|other| {
+                        other.id != current.id
+                            && other.source == current.source
+                            && other.sound_settings() == before
+                    }))
+            {
+                return Err(conflict("Another import uses the previous sound settings. Rot cannot add Undo for this change. Refresh Assets and check both imports."));
+            }
+        }
+        Ok(AssetOutcome::Asset(current.clone()))
     }
 
     fn asset_prepare_failure(
@@ -749,8 +829,17 @@ impl ComponentWorkspace {
     }
 
     pub(super) fn asset_publish_pending(&self) -> bool {
-        #[cfg(target_os = "linux")]
-        if self.script_review_publishing() {
+        // An editor script must not publish a new path reference while
+        // the asset worker is checking or moving a source.
+        #[cfg(any(target_os = "linux", windows))]
+        if self.asset_move.is_some() {
+            return true;
+        }
+        #[cfg(windows)]
+        if self.material_create_publishing() {
+            return true;
+        }
+        if self.script_review_publishing() || self.script_create_publishing() {
             return true;
         }
         self.ai_visual_script_write.is_some()
@@ -776,6 +865,10 @@ fn worker_stopped() -> (String, String) {
     )
 }
 
+#[cfg(test)]
+#[path = "asset_receipt_tests.rs"]
+mod receipt_tests;
+
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
@@ -788,6 +881,92 @@ mod tests {
         fs,
         time::{Duration, Instant},
     };
+
+    #[test]
+    fn native_close_with_queued_text_refuses_prepared_assets_but_delivers_committed_receipts() {
+        use crate::scene_editor::{Host, SceneEditor};
+
+        for committed in [false, true] {
+            let project = tempfile::tempdir().unwrap();
+            let path = project.path().join("scene.json");
+            ComponentScene::from_legacy(&Session::new(Scene::empty("asset-close")).unwrap())
+                .unwrap()
+                .save_new(&path)
+                .unwrap();
+            fs::write(
+                project.path().join("Triangle.obj"),
+                "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+            )
+            .unwrap();
+            let mut host = Host {
+                editor: SceneEditor::with_component_for_test(
+                    path.clone(),
+                    ComponentSession::open(&path).unwrap(),
+                ),
+                input: Default::default(),
+                bridge: None,
+            };
+            let ctx = egui::Context::default();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let component = host.editor.component.as_mut().unwrap();
+            while component.assets_loading() {
+                assert!(Instant::now() < deadline);
+                component.poll_assets(&ctx);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let args = json!({
+                "expected_session_token": "token",
+                "expected_revision": component.session.revision().to_string(),
+                "expected_asset_revision": component.assets.as_ref().unwrap().revision().to_string(),
+                "asset_id": "triangle",
+                "source": "Triangle.obj",
+            });
+            let (lease, mut reply, authority) = crate::bridge::owned_test_lease(deadline);
+            component.dispatch_asset_write("token", "asset_import", &args, lease);
+            let prepared = &mut component.ai_asset_write.as_mut().unwrap().worker.prepared;
+            prepared.recv_timeout(Duration::from_secs(5)).unwrap();
+            let (send, replay) = std::sync::mpsc::sync_channel(1);
+            send.send(()).unwrap();
+            *prepared = replay;
+            if committed {
+                component.poll_asset_write(&ctx, false);
+                assert!(component.asset_publish_pending());
+            }
+            let mut raw = egui::RawInput {
+                focused: false,
+                events: vec![egui::Event::Text("Queued local edit".into())],
+                ..Default::default()
+            };
+            let viewport = raw.viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
+            viewport.minimized = Some(true);
+            viewport.events.push(egui::ViewportEvent::Close);
+            eframe::App::raw_input_hook(&mut host, &ctx, &mut raw);
+            let output = ctx.run_logic(&raw, |ctx| host.logic_tick(ctx));
+            assert!(output.viewport_commands[&egui::ViewportId::ROOT]
+                .contains(&egui::ViewportCommand::CancelClose));
+            assert!(authority.live(), "the fence should not revoke the caller");
+            let terminal = loop {
+                if let Some(terminal) = reply() {
+                    break terminal;
+                }
+                assert!(Instant::now() < deadline, "the request never answered");
+                host.logic_tick(&ctx);
+                std::thread::sleep(Duration::from_millis(1));
+            };
+
+            assert_eq!(terminal["ok"], committed, "{terminal}");
+            assert_eq!(
+                project.path().join("Triangle.obj.rotmeta").exists(),
+                committed
+            );
+            assert!(!host.editor.close_ready_to_exit);
+            if committed {
+                assert_eq!(terminal["result"]["asset"]["id"], "triangle");
+            } else {
+                assert_eq!(terminal["error"]["code"], "drafts_pending");
+            }
+        }
+    }
 
     #[test]
     fn retiring_the_host_cancels_preparation_and_finishes_authorized_publication() {

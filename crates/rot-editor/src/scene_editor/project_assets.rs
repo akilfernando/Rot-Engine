@@ -3,7 +3,6 @@
 use crate::behavior_files::LaunchSpec;
 use crate::platform::watcher::{wake_channel, AssetWatcher, WakeReceiver, WakeSender};
 use eframe::egui::Context;
-#[cfg(target_os = "linux")]
 use rot_assets::MATERIAL_EXTENSION;
 use rot_assets::{AnimationClipFile, AssetStore, MaterialFile, PrefabFile, ProjectFileIssue};
 use rot_assets::{AssetKind, AssetStatus};
@@ -13,13 +12,15 @@ use rustix::fd::OwnedFd;
 use rustix::fs as at;
 #[cfg(target_os = "linux")]
 use rustix::io::Errno;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
+#[cfg(any(target_os = "linux", windows))]
+use std::io::Read;
 #[cfg(target_os = "linux")]
-use std::io::{Read, Write};
+use std::io::Write;
 #[cfg(target_os = "linux")]
 use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
 use std::path::{Path, PathBuf};
@@ -31,12 +32,24 @@ use std::sync::{
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
+mod material_create;
+#[cfg(windows)]
+pub(super) use material_create::{ConfirmedMaterial, MaterialRequest, MaterialSubmission};
+#[cfg(windows)]
+mod move_windows;
+#[cfg(windows)]
+mod script_starter;
+#[cfg(windows)]
+mod windows_files;
+#[cfg(windows)]
+pub(super) use move_windows::MoveRequest;
+#[cfg(windows)]
+mod windows_import;
+#[cfg(windows)]
+pub(super) use script_starter::{CreatedScriptStarter, PreparedScriptStarter};
 #[cfg(target_os = "linux")]
 mod reviewed_source_write;
-#[cfg(target_os = "linux")]
-pub(super) use reviewed_source_write::{
-    ReviewedScriptKind, ReviewedScriptWrite, ReviewedScriptWriteResult,
-};
 
 /// Animation Clip files, then Timeline files: both are keyed-motion JSON
 /// files with a sidecar ID, carried in one list and told apart by ending.
@@ -53,6 +66,8 @@ pub(super) struct Snapshot {
     pub(super) issues: Vec<ProjectFileIssue>,
     pub(super) warning: Option<String>,
     pub(super) folders: Vec<PathBuf>,
+    #[cfg(windows)]
+    pub(super) folder_ids: Arc<std::collections::BTreeMap<PathBuf, [u64; 3]>>,
     pub(super) prefabs: Vec<PrefabFile>,
     pub(super) materials: Vec<MaterialFile>,
     /// Animation Clip and Timeline files.
@@ -62,15 +77,19 @@ pub(super) struct Snapshot {
 type Update = Result<Snapshot, String>;
 type Mailbox = Arc<Mutex<Option<Update>>>;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[derive(Debug)]
 pub(super) struct ImportResult {
     pub(super) errors: Vec<String>,
     pub(super) cancelled: bool,
+    #[cfg(target_os = "linux")]
     pub(super) created_script: Option<(String, PathBuf)>,
+    #[cfg(target_os = "linux")]
     pub(super) created_material: Option<(String, PathBuf)>,
+    #[cfg(target_os = "linux")]
     /// The new terrain's mesh asset ID and file, once it has imported.
     pub(super) created_terrain: Option<(String, PathBuf)>,
+    #[cfg(target_os = "linux")]
     /// The stroke a `SculptTerrain` wrote, for the shared Undo history.
     pub(super) terrain_stroke: Option<TerrainStroke>,
 }
@@ -96,7 +115,7 @@ pub(super) struct TerrainSettings {
     pub(super) rows: Option<usize>,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 struct ImportBatch {
     cancel: Arc<AtomicBool>,
     folder: PathBuf,
@@ -224,6 +243,32 @@ pub(super) struct VisualScriptWrite {
 
 pub(super) type VisualScriptResult = Result<(u64, String), (String, String)>;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ReviewedScriptKind {
+    Lua,
+    VisualScript,
+}
+
+impl ReviewedScriptKind {
+    pub(super) fn kind_name(self) -> &'static str {
+        match self {
+            Self::Lua => "Lua",
+            Self::VisualScript => "Visual Script",
+        }
+    }
+}
+
+pub(super) struct ReviewedScriptWrite {
+    pub(super) kind: ReviewedScriptKind,
+    pub(super) id: String,
+    pub(super) source: String,
+    pub(super) expected_digest: String,
+    pub(super) text: String,
+    pub(super) catalog: rot_assets::AssetStateIdentity,
+}
+
+pub(super) type ReviewedScriptWriteResult = VisualScriptResult;
+
 pub(super) struct PublishedReflection {
     pub(super) id: String,
     pub(super) source: String,
@@ -233,16 +278,29 @@ pub(super) struct PublishedReflection {
 
 type ReflectionResult = Result<PublishedReflection, (&'static str, String)>;
 
+#[cfg(windows)]
+pub(super) struct MaterialRollback {
+    pub receipt: ConfirmedMaterial,
+    pub error: (String, String),
+}
+
 enum Job {
     Refresh,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     ImportFiles(ImportBatch),
     #[cfg(target_os = "linux")]
     FileAction(FileJob),
+    #[cfg(windows)]
+    MoveAsset(Box<MoveRequest>, SyncSender<ImportResult>),
     AssetWrite(Box<AssetJob>),
     VisualScriptWrite(VisualScriptWrite, SyncSender<VisualScriptResult>),
-    #[cfg(target_os = "linux")]
     ReviewedScriptWrite(ReviewedScriptWrite, SyncSender<ReviewedScriptWriteResult>),
+    #[cfg(windows)]
+    CreateScriptStarter(PreparedScriptStarter, SyncSender<script_starter::Result>),
+    #[cfg(windows)]
+    CreateMaterial(Box<MaterialSubmission>, SyncSender<material_create::Result>),
+    #[cfg(windows)]
+    DiscardMaterial(Box<MaterialRollback>, SyncSender<material_create::Result>),
     PublishReflection {
         bytes: Vec<u8>,
         catalog: rot_assets::AssetStateIdentity,
@@ -306,7 +364,7 @@ impl ProjectAssets {
         self.submit(Job::Refresh)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn import_files(
         &self,
         folder: PathBuf,
@@ -335,6 +393,16 @@ impl ProjectAssets {
             catalog,
             result,
         }))?;
+        Ok(reply)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn move_to_folder(
+        &self,
+        request: MoveRequest,
+    ) -> Result<Receiver<ImportResult>, String> {
+        let (result, reply) = mpsc::sync_channel(1);
+        self.submit(Job::MoveAsset(Box::new(request), result))?;
         Ok(reply)
     }
 
@@ -369,13 +437,77 @@ impl ProjectAssets {
         Ok(reply)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn write_reviewed_script(
         &self,
         request: ReviewedScriptWrite,
     ) -> Result<Receiver<ReviewedScriptWriteResult>, String> {
         let (result, reply) = mpsc::sync_channel(1);
         self.submit(Job::ReviewedScriptWrite(request, result))?;
+        Ok(reply)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn prepare_script_starter(
+        &self,
+        store: &AssetStore,
+        parent: PathBuf,
+        name: String,
+        template: ScriptTemplate,
+    ) -> Result<PreparedScriptStarter, (String, String)> {
+        if !self.active.load(Ordering::Acquire) {
+            return Err((
+                "assets_unavailable".into(),
+                "The project asset worker is unavailable.".into(),
+            ));
+        }
+        script_starter::prepare(store, &parent, &name, template)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn create_script_starter(
+        &self,
+        prepared: PreparedScriptStarter,
+    ) -> Result<Receiver<script_starter::Result>, String> {
+        let (result, reply) = mpsc::sync_channel(1);
+        self.submit(Job::CreateScriptStarter(prepared, result))?;
+        Ok(reply)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn create_material(
+        &self,
+        submission: MaterialSubmission,
+    ) -> Result<Receiver<material_create::Result>, String> {
+        let (result, reply) = mpsc::sync_channel(1);
+        self.submit(Job::CreateMaterial(Box::new(submission), result))?;
+        Ok(reply)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn discard_material(
+        &self,
+        rollback: Box<MaterialRollback>,
+    ) -> Result<Receiver<material_create::Result>, Box<MaterialRollback>> {
+        let (result, reply) = mpsc::sync_channel(1);
+        match self.jobs.try_send(Job::DiscardMaterial(rollback, result)) {
+            Ok(()) => {
+                let _ = self.signal.signal();
+            }
+            Err(mpsc::TrySendError::Full(Job::DiscardMaterial(rollback, _))) => {
+                return Err(rollback)
+            }
+            Err(mpsc::TrySendError::Disconnected(Job::DiscardMaterial(rollback, result))) => {
+                // Even in worker shutdown, keep filesystem cleanup off the editor thread.
+                let _ = std::thread::Builder::new()
+                    .name("rot-discard-material".into())
+                    .spawn(move || {
+                        let MaterialRollback { receipt, error } = *rollback;
+                        drop(receipt);
+                        let _ = result.try_send(Err(error));
+                    });
+            }
+            Err(_) => unreachable!("try_send returns the submitted discard job"),
+        }
         Ok(reply)
     }
 
@@ -471,6 +603,8 @@ fn run(
     let mut store = AssetStore::open(&root).map_err(|err| err.to_string())?;
     let mut paths = BTreeSet::new();
     let mut delivered = None;
+    #[cfg(windows)]
+    let mut delivered_folders = Arc::default();
     let mut watcher = match watcher {
         Ok(watcher) => watcher,
         Err(error) => {
@@ -487,6 +621,8 @@ fn run(
                 issues,
                 warning,
                 folders: Vec::new(),
+                #[cfg(windows)]
+                folder_ids: Arc::default(),
                 prefabs,
                 materials,
                 clips,
@@ -512,15 +648,20 @@ fn run(
                 }
             }
         }
-        #[cfg(target_os = "linux")]
         let mut import = None;
+        #[cfg(windows)]
+        let mut import_destination = None;
         let mut asset_write = None;
         let mut visual_script_write = None;
-        #[cfg(target_os = "linux")]
         let mut reviewed_source_write = None;
+        #[cfg(windows)]
+        let mut script_starter = None;
+        #[cfg(windows)]
+        let mut material_publication = None;
+        #[cfg(windows)]
+        let mut material_result = None;
         let mut reflection_write = None;
         let mut reimport = None;
-        #[cfg(target_os = "linux")]
         let mut moved = None;
         #[cfg(target_os = "linux")]
         let mut restored = None;
@@ -532,32 +673,62 @@ fn run(
         let mut created_terrain = None;
         #[cfg(target_os = "linux")]
         let mut terrain_stroke = None;
-        #[cfg(target_os = "linux")]
         let mut import_cancelled = false;
         match queued.try_recv() {
             Ok(Job::Refresh) => {
                 paths.insert(PathBuf::from("Assets"));
             }
-            #[cfg(target_os = "linux")]
             Ok(Job::ImportFiles(batch)) => {
-                let keep_copying = || active() && !batch.cancel.load(Ordering::Acquire);
-                let mut failures = Vec::new();
-                for file in &batch.files {
-                    if !keep_copying() {
-                        break;
-                    }
-                    match copy_source(&root, &held_root, &batch.folder, file, false, keep_copying) {
-                        Ok(path) => {
-                            paths.insert(path);
+                let copying = || attached() && !batch.cancel.load(Ordering::Acquire);
+                let keep_copying = || copying() && same_root();
+                #[cfg(target_os = "linux")]
+                let failures = import_files(&batch.files, &mut paths, keep_copying, |file| {
+                    copy_source(&root, &held_root, &batch.folder, file, false, keep_copying)
+                });
+                #[cfg(windows)]
+                let failures = if keep_copying() {
+                    match windows_import::ImportDestination::open(
+                        &root,
+                        &batch.folder,
+                        |held_root| {
+                            copying()
+                                && project.conversation_identity().is_ok_and(|project_id| {
+                                    crate::platform::file_identity::Identity::from_file(held_root)
+                                        .is_ok_and(|held_id| {
+                                            held_id.volume_and_file_id() == project_id
+                                        })
+                                })
+                        },
+                    ) {
+                        Ok(destination) => {
+                            let destination = import_destination.insert(destination);
+                            import_files(&batch.files, &mut paths, copying, |file| {
+                                destination.copy(&store, file, copying)
+                            })
                         }
-                        Err(error) if keep_copying() => {
-                            failures.push(format!("{}: {error}", file.display()))
-                        }
-                        Err(_) => break,
+                        Err(error) if copying() => vec![error],
+                        Err(_) => Vec::new(),
                     }
-                }
+                } else {
+                    Vec::new()
+                };
                 import_cancelled = batch.cancel.load(Ordering::Acquire);
                 import = Some((batch.result, failures));
+            }
+            #[cfg(windows)]
+            Ok(Job::MoveAsset(request, result)) => {
+                // Rescan both names even on failure. A second rename may have failed
+                // after settings were placed or another process changed a path.
+                paths.insert(request.source.clone());
+                if let Some(leaf) = request.source.file_name() {
+                    paths.insert(request.folder.join(leaf));
+                }
+                let mut failures = Vec::new();
+                match request.publish(&project, &store, active) {
+                    Ok(receipt) => moved = Some(receipt),
+                    Err(error) => failures.push(error),
+                }
+                import = Some((result, failures));
             }
             #[cfg(target_os = "linux")]
             Ok(Job::FileAction(job)) => {
@@ -644,15 +815,72 @@ fn run(
                 }
                 visual_script_write = Some((result, job, outcome));
             }
-            #[cfg(target_os = "linux")]
             Ok(Job::ReviewedScriptWrite(job, result)) => {
+                #[cfg(target_os = "linux")]
                 let outcome = reviewed_source_write::publish(&store, &held_root, &job, active);
+                #[cfg(windows)]
+                let outcome = publish_reviewed_source(&store, &job, active);
                 if outcome.is_ok() {
                     let path = PathBuf::from(&job.source);
                     paths.insert(path.clone());
                     reimport = Some(path);
                 }
                 reviewed_source_write = Some((result, job, outcome));
+            }
+            #[cfg(windows)]
+            Ok(Job::CreateScriptStarter(job, result)) => {
+                if !paths.is_empty() {
+                    store.reconcile_project_files(&paths, active);
+                }
+                let outcome = script_starter::publish(&store, job, active, |held_id| {
+                    project
+                        .conversation_identity()
+                        .is_ok_and(|project_id| held_id == project_id)
+                });
+                if let Ok(published) = &outcome {
+                    let path = PathBuf::from(&published.source);
+                    paths.insert(path.clone());
+                    reimport = Some(path);
+                }
+                script_starter = Some((result, outcome));
+            }
+            #[cfg(windows)]
+            Ok(Job::DiscardMaterial(rollback, result)) => {
+                let MaterialRollback { receipt, error } = *rollback;
+                drop(receipt);
+                paths.insert(PathBuf::from("Assets"));
+                if let Err(issue) = watcher.refresh_asset_folders() {
+                    warning = Some(issue.to_string());
+                }
+                material_result = Some((result, Err(error)));
+            }
+            #[cfg(windows)]
+            Ok(Job::CreateMaterial(job, result)) => {
+                if !paths.is_empty() {
+                    store.reconcile_project_files(&paths, active);
+                }
+                let new_root = job.request.create_assets && job.folder_id.is_none();
+                let outcome =
+                    material_create::publish_submission(&store, *job, active, |held_id| {
+                        project
+                            .conversation_identity()
+                            .is_ok_and(|id| held_id == id)
+                    })
+                    .and_then(|published| {
+                        if new_root {
+                            watcher.refresh_asset_folders().map_err(|error| {
+                                ("assets_unavailable".into(), error.to_string())
+                            })?;
+                        }
+                        Ok(published)
+                    });
+                match outcome {
+                    Ok(published) => {
+                        paths.insert(PathBuf::from(&published.file.source));
+                        material_publication = Some((result, published));
+                    }
+                    Err(error) => material_result = Some((result, Err(error))),
+                }
             }
             Ok(Job::PublishReflection {
                 bytes,
@@ -694,11 +922,14 @@ fn run(
             }
             Err(_) => {}
         }
+        let operation_pending = asset_write.is_some()
+            || visual_script_write.is_some()
+            || reviewed_source_write.is_some()
+            || reflection_write.is_some()
+            || import.is_some();
+        #[cfg(windows)]
         let operation_pending =
-            asset_write.is_some() || visual_script_write.is_some() || reflection_write.is_some();
-        #[cfg(target_os = "linux")]
-        let operation_pending =
-            operation_pending || import.is_some() || reviewed_source_write.is_some();
+            operation_pending || script_starter.is_some() || material_result.is_some();
         if paths.is_empty() && delivered.is_some() && warning.is_none() && !operation_pending {
             let Some(changed) = wait(&mut watcher, wake, editor_changes, _context)? else {
                 break;
@@ -719,10 +950,26 @@ fn run(
                 store.reconcile_project_files_with_reimport(&paths, reimport.as_deref(), active);
             let (prefabs, prefab_issues) = store.read_project_prefabs();
             issues.extend(prefab_issues);
-            let (materials, material_issues) = store.read_project_materials();
-            issues.extend(material_issues);
             let (clips, clip_issues) = read_motion_files(&store);
             issues.extend(clip_issues);
+            let (materials, material_issues) = store.read_project_materials();
+            #[cfg(windows)]
+            let (materials, material_issues) =
+                if let Some((reply, published)) = material_publication {
+                    let result = published.confirm(&store, &materials, active);
+                    let accepted = result.is_ok();
+                    material_result = Some((reply, result));
+                    if accepted {
+                        (materials, material_issues)
+                    } else {
+                        // Confirmation dropped the held publication. Read again
+                        // before exposing the catalog to the Assets browser.
+                        store.read_project_materials()
+                    }
+                } else {
+                    (materials, material_issues)
+                };
+            issues.extend(material_issues);
             (issues, prefabs, materials, clips)
         } else {
             delivered.as_ref().map_or_else(
@@ -757,6 +1004,23 @@ fn run(
         });
         let state = store.state_identity();
         let folders = watcher.folders();
+        #[cfg(windows)]
+        let folder_ids = watcher.folder_ids();
+        #[cfg(windows)]
+        let folders_replaced = folder_ids != delivered_folders;
+        #[cfg(not(windows))]
+        let folders_replaced = false;
+        #[cfg(windows)]
+        let move_failure =
+            moved.and_then(|receipt| receipt.confirm(&store, &prefabs, &materials, &clips).err());
+        #[cfg(target_os = "linux")]
+        let moved = moved.map(|(id, path, hash)| {
+            let matches = |key: &str, source: &str| key == id && Path::new(source) == path;
+            let authored = materials.iter().any(|item| matches(&item.id, &item.source))
+                || clips.iter().any(|item| matches(&item.id, &item.source))
+                || prefabs.iter().any(|item| matches(&item.id, &item.source));
+            (id, path, hash, authored)
+        });
         if delivered.as_ref().is_none_or(
             |(
                 previous,
@@ -770,6 +1034,7 @@ fn run(
                 previous != &state
                     || previous_issues != &issues
                     || previous_warning != &warning
+                    || folders_replaced
                     || previous_folders != &folders
                     || previous_prefabs != &prefabs
                     || previous_materials != &materials
@@ -781,10 +1046,16 @@ fn run(
                 issues: issues.clone(),
                 warning: warning.clone(),
                 folders: folders.clone(),
+                #[cfg(windows)]
+                folder_ids: folder_ids.clone(),
                 prefabs: prefabs.clone(),
                 materials: materials.clone(),
                 clips: clips.clone(),
             }));
+            #[cfg(windows)]
+            {
+                delivered_folders = folder_ids;
+            }
             delivered = Some((
                 state,
                 issues,
@@ -795,11 +1066,16 @@ fn run(
                 clips,
             ));
         }
-        #[cfg(target_os = "linux")]
-        if let Some((result, mut failures)) = import {
-            if let Some((id, path, hash)) = moved {
-                // A model is confirmed by its accepted source and hash; a
-                // material or prefab, read by sidecar ID, by its new file.
+        if let Some((result, failures)) = import {
+            #[cfg(windows)]
+            drop(import_destination);
+            let mut failures = failures;
+            #[cfg(windows)]
+            failures.extend(move_failure);
+            #[cfg(target_os = "linux")]
+            if let Some((id, path, hash, authored)) = moved {
+                // An authored file has to be visible under the selected ID,
+                // even when a file already exists at the expected path.
                 let confirmed = if store.asset_info(&id).is_some() {
                     store.asset_info(&id).is_some_and(|info| {
                         Path::new(&info.source) == path
@@ -809,7 +1085,7 @@ fn run(
                 } else if let Some(model) = store.model(&id) {
                     Path::new(&model.source) == path && Some(&model.hash) == hash.as_ref()
                 } else {
-                    store.root().join(&path).is_file()
+                    authored
                 };
                 if !confirmed {
                     failures.push(format!(
@@ -818,6 +1094,7 @@ fn run(
                     ));
                 }
             }
+            #[cfg(target_os = "linux")]
             if let Some((id, path, hash)) = restored {
                 if !store.asset_info(&id).is_some_and(|info| {
                     Path::new(&info.source) == path
@@ -830,6 +1107,7 @@ fn run(
                     ));
                 }
             }
+            #[cfg(target_os = "linux")]
             let created_script = created_script.and_then(|(path, template)| {
                 let expected = template.imported_text();
                 let ready = store.infos().find(|info| {
@@ -845,6 +1123,7 @@ fn run(
                     None
                 }
             });
+            #[cfg(target_os = "linux")]
             let created_material = created_material.and_then(|path| {
                 if let Some(file) = materials.iter().find(|file| Path::new(&file.source) == path) {
                     Some((file.id.clone(), path))
@@ -853,6 +1132,7 @@ fn run(
                     None
                 }
             });
+            #[cfg(target_os = "linux")]
             let created_terrain = created_terrain.and_then(|path: PathBuf| {
                 let ready = store.infos().find(|info| {
                     info.kind == AssetKind::Mesh
@@ -869,9 +1149,13 @@ fn run(
             let _ = result.try_send(ImportResult {
                 errors: failures,
                 cancelled: import_cancelled,
+                #[cfg(target_os = "linux")]
                 created_script,
+                #[cfg(target_os = "linux")]
                 created_material,
+                #[cfg(target_os = "linux")]
                 created_terrain,
+                #[cfg(target_os = "linux")]
                 terrain_stroke,
             });
             _context.request_repaint();
@@ -892,11 +1176,19 @@ fn run(
             let _ = result.try_send(outcome);
             _context.request_repaint();
         }
-        #[cfg(target_os = "linux")]
         if let Some((result, job, outcome)) = reviewed_source_write {
-            let outcome =
-                outcome.and_then(|digest| reviewed_source_write::confirm(&store, &job, digest));
+            let outcome = outcome.and_then(|digest| confirm_reviewed_source(&store, &job, digest));
             let _ = result.try_send(outcome);
+            _context.request_repaint();
+        }
+        #[cfg(windows)]
+        if let Some((result, outcome)) = script_starter {
+            let _ = result.try_send(outcome.and_then(|published| published.confirm(&store)));
+            _context.request_repaint();
+        }
+        #[cfg(windows)]
+        if let Some((reply, result)) = material_result {
+            let _ = reply.try_send(result);
             _context.request_repaint();
         }
         if let Some((reply, outcome)) = reflection_write {
@@ -950,7 +1242,6 @@ fn publish_visual_script(
     job: &VisualScriptWrite,
     active: impl Fn() -> bool,
 ) -> Result<String, (String, String)> {
-    use rot_assets::visual_script::{replace_catalog_visual_script, source_digest, SOURCE_CHANGED};
     if !store.matches_identity(&job.catalog)
         || store.asset_info(&job.id).is_none_or(|info| {
             info.kind != rot_assets::AssetKind::Script || info.source != job.source
@@ -961,16 +1252,91 @@ fn publish_visual_script(
             "Inspect the active Visual Script again.".into(),
         ));
     }
-    replace_catalog_visual_script(store, &job.source, &job.expected_digest, &job.text, active)
-        .map_err(|error| {
-            let code = match error.0.as_str() {
-                SOURCE_CHANGED => "source_changed",
-                "asset catalog changed on disk; reopen before retrying" => "stale_asset_revision",
-                _ => "source_write_failed",
-            };
-            (code.into(), error.0.chars().take(1024).collect())
+    #[cfg(windows)]
+    crate::platform::guarded_script_source::publish(
+        store,
+        crate::platform::guarded_script_source::SourceKind::VisualScript,
+        &job.source,
+        &job.expected_digest,
+        &job.text,
+        active,
+    )?;
+    #[cfg(not(windows))]
+    {
+        use rot_assets::visual_script::{replace_catalog_visual_script, SOURCE_CHANGED};
+
+        replace_catalog_visual_script(store, &job.source, &job.expected_digest, &job.text, active)
+            .map_err(|error| {
+                let code = match error.0.as_str() {
+                    SOURCE_CHANGED => "source_changed",
+                    "asset catalog changed on disk; reopen before retrying" => {
+                        "stale_asset_revision"
+                    }
+                    _ => "source_write_failed",
+                };
+                (code.into(), error.0.chars().take(1024).collect())
+            })?;
+    }
+    Ok(rot_assets::visual_script::source_digest(&job.text))
+}
+
+#[cfg(windows)]
+fn publish_reviewed_source(
+    store: &AssetStore,
+    job: &ReviewedScriptWrite,
+    active: impl Fn() -> bool,
+) -> Result<String, (String, String)> {
+    use crate::platform::guarded_script_source::{publish, SourceKind};
+
+    let language = job.kind.kind_name();
+    let (info, _) = store
+        .ready_script(&job.id)
+        .filter(|(info, _)| store.matches_identity(&job.catalog) && info.source == job.source)
+        .ok_or_else(|| {
+            (
+                "stale_asset_revision".into(),
+                format!("The accepted {language} asset changed. Review the latest source."),
+            )
         })?;
-    Ok(source_digest(&job.text))
+    if info.hash.as_deref() != Some(job.expected_digest.as_str()) {
+        return Err((
+            "source_changed".into(),
+            format!("The {language} source changed. Review the latest source."),
+        ));
+    }
+    let kind = match job.kind {
+        ReviewedScriptKind::Lua => SourceKind::Lua,
+        ReviewedScriptKind::VisualScript => SourceKind::VisualScript,
+    };
+    publish(
+        store,
+        kind,
+        &job.source,
+        &job.expected_digest,
+        &job.text,
+        active,
+    )?;
+    Ok(rot_assets::visual_script::source_digest(&job.text))
+}
+
+fn confirm_reviewed_source(
+    store: &AssetStore,
+    job: &ReviewedScriptWrite,
+    digest: String,
+) -> ReviewedScriptWriteResult {
+    if store.ready_script(&job.id).is_some_and(|(info, _)| {
+        info.source == job.source && info.hash.as_deref() == Some(digest.as_str())
+    }) {
+        Ok((store.revision(), digest))
+    } else {
+        Err((
+            "source_import_failed".into(),
+            format!(
+                "The {} file was replaced. Assets could not confirm the import. Check the file and its import status.",
+                job.kind.kind_name()
+            ),
+        ))
+    }
 }
 
 fn finish_asset_write(
@@ -1145,7 +1511,7 @@ fn file_action(
                 store
                     .with_current_catalog(|| {
                         store.validate_movable_sidecar(source.to_str().unwrap_or_default())?;
-                        move_asset_pair(&folder, leaf, &folder, &name, &active)
+                        move_linux::move_asset_pair(&folder, leaf, &folder, &name, None, &active)
                             .map_err(rot_assets::AssetError)
                     })
                     .map_err(|error| error.to_string())?;
@@ -1153,106 +1519,7 @@ fn file_action(
             Ok(destination)
         }
         FileAction::Move { id, source, folder } => {
-            let expected = movable_identity(store, &id, &source)?;
-            if !folder.starts_with("Assets") || source.parent() == Some(folder.as_path())
-                || folder.components().any(|part| !matches!(part, std::path::Component::Normal(name) if !name.to_string_lossy().starts_with('.')))
-            {
-                return Err("Choose a different existing folder inside Assets.".into());
-            }
-            let (origin, leaf) = open_source_folder(held_root, &source)?;
-            let destination = folder.join(leaf);
-            let limit = AssetStore::project_source_limit(destination.to_str().unwrap_or_default())
-                .map_err(|error| error.to_string())?;
-            let target = open_folder(held_root, &folder).map_err(|error| {
-                format!("Destination must be an existing folder without symlinks: {error}")
-            })?;
-            store
-                .with_current_catalog(|| {
-                    let failure = rot_assets::AssetError;
-                    let sidecar = format!("{leaf}.rotmeta");
-                    for name in [leaf, sidecar.as_str()] {
-                        match at::statat(&target, name, at::AtFlags::SYMLINK_NOFOLLOW) {
-                            Ok(_) => {
-                                return Err(failure(format!(
-                                    "Destination already contains {name}."
-                                )));
-                            }
-                            Err(Errno::NOENT) => {}
-                            Err(error) => return Err(failure(error.to_string())),
-                        }
-                    }
-                    let input = fs::File::from(
-                        at::openat(
-                            &origin,
-                            leaf,
-                            at::OFlags::RDONLY
-                                | at::OFlags::NOFOLLOW
-                                | at::OFlags::NONBLOCK
-                                | at::OFlags::CLOEXEC,
-                            at::Mode::empty(),
-                        )
-                        .map_err(|error| failure(error.to_string()))?,
-                    );
-                    let source_changed = || {
-                        failure(
-                            "Source changed since it was imported. Reimport and try again.".into(),
-                        )
-                    };
-                    let original = at::fstat(&input).map_err(|error| failure(error.to_string()))?;
-                    if at::FileType::from_raw_mode(original.st_mode) != at::FileType::RegularFile
-                        || original.st_size < 0
-                        || original.st_size as u64 > limit as u64
-                    {
-                        return Err(source_changed());
-                    }
-                    let mut hash = Sha256::new();
-                    let bytes = io::copy(&mut input.take(limit as u64 + 1), &mut hash)
-                        .map_err(|error| failure(error.to_string()))?;
-                    if bytes != original.st_size as u64
-                        || expected
-                            .as_deref()
-                            .is_some_and(|expected| expected != format!("{:x}", hash.finalize()))
-                    {
-                        return Err(source_changed());
-                    }
-                    let identity = |stat: at::Stat| {
-                        (
-                            stat.st_ino,
-                            stat.st_dev,
-                            stat.st_ctime,
-                            stat.st_ctime_nsec,
-                            stat.st_size,
-                        )
-                    };
-                    let stat = |name: &str| {
-                        at::statat(&origin, name, at::AtFlags::SYMLINK_NOFOLLOW)
-                            .map(identity)
-                            .map_err(|_| source_changed())
-                    };
-                    let original_sidecar = stat(&sidecar)?;
-                    let relative = source.to_str().unwrap_or_default();
-                    store.validate_movable_sidecar(relative)?;
-                    // Anything that names this file by its path would break.
-                    let named =
-                        super::component_workspace::component_project_uses::scan::path_references(
-                            root, relative,
-                        )
-                        .map_err(failure)?;
-                    if !named.is_empty() {
-                        return Err(failure(format!(
-                            "Not moved: {} name{} this file by its path. Change {} first.",
-                            named.join(", "),
-                            if named.len() == 1 { "s" } else { "" },
-                            if named.len() == 1 { "it" } else { "them" },
-                        )));
-                    }
-                    if stat(leaf)? != identity(original) || stat(&sidecar)? != original_sidecar {
-                        return Err(source_changed());
-                    }
-                    move_asset_pair(&origin, leaf, &target, leaf, &active).map_err(failure)
-                })
-                .map_err(|error| error.to_string())?;
-            Ok(destination)
+            move_linux::move_to_folder(store, held_root, &id, &source, &folder, active)
         }
         FileAction::Trash(source) => {
             let (folder, leaf) = open_source_folder(held_root, &source)?;
@@ -1283,7 +1550,7 @@ fn file_action(
             store
                 .with_current_catalog(|| {
                     store.validate_movable_sidecar(source.to_str().unwrap_or_default())?;
-                    move_asset_pair(&folder, leaf, &target, leaf, &active)
+                    move_linux::move_asset_pair(&folder, leaf, &target, leaf, None, &active)
                         .map_err(rot_assets::AssetError)
                 })
                 .map_err(|error| error.to_string())?;
@@ -1382,7 +1649,6 @@ fn file_action(
     }
 }
 
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ScriptTemplate {
     Lua,
@@ -1390,7 +1656,6 @@ pub(super) enum ScriptTemplate {
     Visual,
 }
 
-#[cfg(target_os = "linux")]
 impl ScriptTemplate {
     pub(super) fn extension(self) -> &'static str {
         match self {
@@ -1417,7 +1682,6 @@ impl ScriptTemplate {
     }
 }
 
-#[cfg(target_os = "linux")]
 const OBJECT_LUA_TEMPLATE: &str = r#"-- Attach this file to an object's Script component.
 return {
     on_start = function(transform, properties, host)
@@ -1429,7 +1693,6 @@ return {
 }
 "#;
 
-#[cfg(target_os = "linux")]
 pub(super) const VISUAL_SCRIPT_TEMPLATE: &str = r#"{
   "variables": [
     { "name": "speed", "value": 45 }
@@ -1441,7 +1704,6 @@ pub(super) const VISUAL_SCRIPT_TEMPLATE: &str = r#"{
 }
 "#;
 
-#[cfg(target_os = "linux")]
 pub(super) fn split_asset_filename(leaf: &str) -> Option<(&str, &str)> {
     for extension in [
         MATERIAL_EXTENSION,
@@ -1455,11 +1717,16 @@ pub(super) fn split_asset_filename(leaf: &str) -> Option<(&str, &str)> {
     leaf.rsplit_once('.')
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub(super) fn material_filename(input: &str) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
     let input = input.trim();
     let stem = input.strip_suffix(MATERIAL_EXTENSION).unwrap_or(input);
     validate_leaf(stem)?;
+    #[cfg(windows)]
+    if stem.trim() != stem || !windows_files::valid_component(stem) {
+        return Err("Enter a valid Windows material name.".into());
+    }
     if stem.chars().any(char::is_control) || stem.len() > 120 {
         return Err("Use a name up to 120 UTF-8 bytes without control characters.".into());
     }
@@ -1492,7 +1759,16 @@ fn create_material(
     let stem = file_name
         .strip_suffix(MATERIAL_EXTENSION)
         .expect("material extension");
-    let bytes = match instance_of {
+    let bytes = material_starter_bytes(stem, instance_of)?;
+    create_project_text_asset(store, root, folder, &file_name, &bytes, active)
+}
+
+#[cfg(any(target_os = "linux", windows))]
+pub(super) fn material_starter_bytes(
+    stem: &str,
+    instance_of: Option<String>,
+) -> Result<Vec<u8>, String> {
+    match instance_of {
         // A new instance overrides nothing yet.
         Some(parent) => rot_scene::MaterialInstance::new(
             Some(stem.to_owned()),
@@ -1507,8 +1783,7 @@ fn create_material(
         })
         .and_then(|source| source.write_json()),
     }
-    .map_err(|error| error.to_string())?;
-    create_project_text_asset(store, root, folder, &file_name, &bytes, active)
+    .map_err(|error| error.to_string())
 }
 
 /// Footprint and height a new terrain starts with. Edit the file, or scale
@@ -1700,7 +1975,6 @@ fn create_project_text_asset(
     Ok(source)
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn script_filename(input: &str, template: ScriptTemplate) -> Result<String, String> {
     let input = input.trim();
     let extension = template.extension();
@@ -1708,6 +1982,10 @@ pub(super) fn script_filename(input: &str, template: ScriptTemplate) -> Result<S
     validate_leaf(stem)?;
     if stem.chars().any(char::is_control) || stem.len() > 120 {
         return Err("Use a name up to 120 UTF-8 bytes without control characters.".into());
+    }
+    #[cfg(windows)]
+    if !windows_files::valid_component(stem) {
+        return Err("Enter a file name Windows supports.".into());
     }
     Ok(format!("{stem}{extension}"))
 }
@@ -1949,7 +2227,6 @@ fn project_script_command(
     Ok(command)
 }
 
-#[cfg(target_os = "linux")]
 fn validate_leaf(name: &str) -> Result<(), String> {
     if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\', '\0']) {
         return Err("Enter a valid name.".into());
@@ -1977,47 +2254,49 @@ fn open_source_folder<'a>(root: &fs::File, source: &'a Path) -> Result<(OwnedFd,
 }
 
 #[cfg(target_os = "linux")]
-fn move_asset_pair(
-    origin: &OwnedFd,
-    old: &str,
-    target: &OwnedFd,
-    new: &str,
-    active: impl Fn() -> bool,
+mod move_linux;
+
+/// A missing asset still owns its old path. A move must not reassign its
+/// identity or merge an unrelated import into the destination.
+#[cfg(any(target_os = "linux", windows))]
+fn check_move_destination(store: &AssetStore, destination: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    let same = |path: &str| rot_support::platform::windows_names_equal(path, destination);
+    #[cfg(not(windows))]
+    let same = |path: &str| path == destination;
+    if store.infos().any(|info| same(&info.source))
+        || store.models().any(|model| same(&model.source))
+    {
+        return Err(format!(
+            "{destination} still belongs to another asset. Restore it or choose another folder."
+        ));
+    }
+    Ok(())
+}
+
+/// Models use the digest of the generated GLB, not always the raw file.
+#[cfg(any(target_os = "linux", windows))]
+fn verify_move_contents(
+    input: impl Read,
+    source: &str,
+    len: u64,
+    expected: Option<&str>,
+    model: bool,
 ) -> Result<(), String> {
-    let original_sidecar = format!("{old}.rotmeta");
-    let new_sidecar = format!("{new}.rotmeta");
-    for name in [old, &original_sidecar] {
-        let file = at::statat(origin, name, at::AtFlags::SYMLINK_NOFOLLOW)
-            .map_err(|error| format!("{name}: {error}"))?;
-        if at::FileType::from_raw_mode(file.st_mode) != at::FileType::RegularFile {
-            return Err("Expected a regular source file and its import sidecar.".into());
-        }
-    }
-    if !active() {
-        return Err("Project closed before the asset was moved.".into());
-    }
-    let no_replace = at::RenameFlags::NOREPLACE;
-    at::renameat_with(
-        origin,
-        original_sidecar.as_str(),
-        target,
-        new_sidecar.as_str(),
-        no_replace,
-    )
-    .map_err(|error| error.to_string())?;
-    if let Err(error) = at::renameat_with(origin, old, target, new, no_replace) {
-        if let Err(rollback) = at::renameat_with(
-            target,
-            new_sidecar.as_str(),
-            origin,
-            original_sidecar.as_str(),
-            no_replace,
-        ) {
-            return Err(format!(
-                "Asset move failed ({error}). Couldn't restore its sidecar ({rollback})."
-            ));
-        }
-        return Err(error.to_string());
+    let mut input = input.take(len + 1);
+    let (bytes, actual) = if model {
+        let mut raw = Vec::new();
+        input.read_to_end(&mut raw).map_err(|e| e.to_string())?;
+        let hash = rot_assets::self_contained_model_hash(source, &raw)
+            .map_err(|e| format!("Check {source}. {e}"))?;
+        (raw.len() as u64, hash)
+    } else {
+        let mut hash = Sha256::new();
+        let size = io::copy(&mut input, &mut hash).map_err(|e| e.to_string())?;
+        (size, format!("{:x}", hash.finalize()))
+    };
+    if bytes != len || expected.is_some_and(|hash| actual != hash) {
+        return Err("Source changed since it was imported. Reimport and try again.".into());
     }
     Ok(())
 }
@@ -2026,7 +2305,7 @@ fn move_asset_pair(
 /// imported asset or model, or `None` for a material or prefab, which the
 /// project reads by its sidecar ID wherever it is. Scenes stay at the
 /// project root and are not offered.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn movable_identity(store: &AssetStore, id: &str, source: &Path) -> Result<Option<String>, String> {
     let changed = "The asset changed or is not ready. Refresh it and try again.";
     let relative = source.to_str().ok_or("Asset path must be Unicode.")?;
@@ -2050,6 +2329,33 @@ fn movable_identity(store: &AssetStore, id: &str, source: &Path) -> Result<Optio
         return Ok(None);
     }
     Err(changed.into())
+}
+
+fn numbered_import_names(leaf: &str) -> Option<impl Iterator<Item = String> + '_> {
+    let (stem, extension) = split_asset_filename(leaf)?;
+    Some(std::iter::once(leaf.into()).chain((2..).map(move |n| format!("{stem} {n}.{extension}"))))
+}
+
+fn import_files(
+    files: &[PathBuf],
+    paths: &mut BTreeSet<PathBuf>,
+    active: impl Fn() -> bool,
+    mut copy: impl FnMut(&Path) -> Result<PathBuf, String>,
+) -> Vec<String> {
+    let mut failures = Vec::new();
+    for file in files {
+        if !active() {
+            break;
+        }
+        match copy(file) {
+            Ok(path) => {
+                paths.insert(path);
+            }
+            Err(error) if active() => failures.push(format!("{}: {error}", file.display())),
+            Err(_) => break,
+        }
+    }
+    failures
 }
 
 #[cfg(target_os = "linux")]
@@ -2144,13 +2450,7 @@ fn copy_source(
         .as_file()
         .sync_all()
         .map_err(|error| error.to_string())?;
-    let (stem, extension) = split_asset_filename(leaf).ok_or_else(bad_file)?;
-    for attempt in 1.. {
-        let name = if attempt == 1 {
-            leaf.to_owned()
-        } else {
-            format!("{stem} {attempt}.{extension}")
-        };
+    for name in numbered_import_names(leaf).ok_or_else(bad_file)? {
         let source = folder.join(&name);
         AssetStore::project_source_limit(source.to_str().ok_or_else(bad_file)?)
             .map_err(|error| error.to_string())?;
@@ -2181,6 +2481,10 @@ fn copy_source(
 #[cfg(test)]
 #[path = "project_assets_watch_tests.rs"]
 mod watch_tests;
+
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[path = "project_move_tests.rs"]
+mod move_tests;
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
@@ -2716,6 +3020,13 @@ mod tests {
         );
         fs::remove_file(root.join(&dest_sidecar)).unwrap();
 
+        let gaps = run(destination.parent().unwrap());
+        assert!(
+            gaps.iter().any(|error| error.contains("Assets/Link")),
+            "{gaps:?}"
+        );
+        assert!(root.join(&source).is_file());
+        fs::remove_file(root.join("Assets/Link")).unwrap();
         let errors = run(destination.parent().unwrap());
         assert!(errors.is_empty(), "{errors:?}");
         let moved = worker.take_update().unwrap().unwrap();

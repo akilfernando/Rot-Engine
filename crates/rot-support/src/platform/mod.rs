@@ -1,6 +1,14 @@
 //! Platform-specific directories and optional local IPC primitives.
 
 pub mod dirs;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod open_files;
+#[cfg(windows)]
+pub use open_files::{
+    delete_open_file, file_change_time, valid_windows_leaf, windows_names_equal, MoveFile,
+    PublicationDirectory, PublicationFile, PublicationFolder,
+};
 #[cfg(feature = "ipc")]
 pub mod ipc;
 pub mod locale;

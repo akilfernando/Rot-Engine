@@ -156,8 +156,9 @@ over at any point in the conventional editor.
 ### AI authoring rollout
 
 On 2026-12-04 the creator asked Sol to orchestrate this work continuously.
-Order the next small package in the [live backlog](BACKLOG.md#ai-authoring)
-by the obstacle a creator or a real client actually encounters.
+On 2026-12-13 the creator set the stopping point at technical verification
+of the [two authoring journeys](#what-to-try-with-creators) in both workflows.
+Human walkthroughs and broader polish remain separate.
 
 | Stage | Creator outcome and exit check |
 | --- | --- |
@@ -219,12 +220,338 @@ Dodge assertions still passed at tick 13 after an identity refresh.
 File → Build reproduced the scene order and crossing with AI disabled.
 [Basalt Pass release trial](https://github.com/akilfernando/Rot-Engine/pull/164)
 
+In a read-only lookup for **Scenes and time scale**, stock Codex and
+Sonnet both gave the exact Glacier Terrace load call and correctly
+explained its deferred commit. Each went from two Lua reference calls
+and 40,314 reply bytes to one named call and 17,001 bytes. Codex
+repeated the result after the parity merge. Sonnet reached its account
+limit before the repeat lookup. The named reply matched its numeric
+page, and the updated base and candidate advertised identical tools
+at 14,932 bytes including the newline.
+[Named Lua reference pages](https://github.com/akilfernando/Rot-Engine/pull/187)
+
 In the Linux Two Rooms trial, docked Codex listed both rooms and
 requested Atrium. The creator chose **Open Requested Scene** in AI
 Connection. A new approved turn found the second room's player. A live
 external adapter lost its old document connection and required fresh
 approval. Cancel preserved unsaved work, and a target changed after
 review was refused. [Saved scene handoff](https://github.com/akilfernando/Rot-Engine/pull/106)
+
+
+In a disposable Button Counter project, a once-approved Windows adapter
+asked to open `tally.scene.json`. Dismiss, origin disconnect, dirty
+Cancel and replacement of the target with the same bytes kept Counter
+open. A new request opened Tally. The old binding lost access and the
+adapter read Tally after fresh Allow Once. Both scene files kept their
+original bytes. Hosted Windows used SwiftShader and app-scoped input.
+The Windows picker and file identity tests and two isolated Linux
+window sizes passed. [Windows saved-scene handoff](https://github.com/akilfernando/Rot-Engine/pull/193)
+
+
+The stock Windows adapter now has a hosted test for an editor-owned
+turn. The named-pipe fixture required one-time approval and refused a
+wrong token. Stop rejected a queued edit and a separately approved
+adapter still read Counter. The stock process refused discovery and
+rejected the retired binding before connecting to the replacement. It
+read Tally after fresh approval with the new binding. This exercises the
+connection layer. The native Windows pane and provider worker are still
+open. [Windows turn binding](https://github.com/akilfernando/Rot-Engine/pull/194)
+
+
+The hosted Windows worker sent the exact prompt and streamed replies
+through native pipes. It refused an oversized event, stopped with input
+blocked and retired a descendant holding stdout after clean leader
+exit in eight repetitions. Terminating the private supervisor after
+assignment retired both job members and left a separate process live.
+The test used a disposable fixture provider. Connection to the Windows
+Agent pane is the next step. [Windows provider worker](https://github.com/akilfernando/Rot-Engine/pull/195)
+
+
+Hosted Windows opened Agent from Window in Button Counter. Enter sent
+the prompt with Marker selected. The fixture provider used the stock
+adapter after Allow Once and moved Marker 0.25 units. Native Undo
+restored it. Stop withdrew an unapproved request and a new turn moved
+Marker 0.5 units after fresh approval. All authored files kept their
+original bytes. The compact and maximized captures show the reply and
+the stopped request. This was an app-scoped SwiftShader trial with a
+private provider fixture. A signed-in Windows Codex turn remains open.
+[Windows Agent pane](https://github.com/akilfernando/Rot-Engine/pull/196)
+
+In hosted Windows Button Counter, the Agent turn moved Marker and returned
+a Game PNG through the stock adapter. The compact and maximized previews
+matched that image. Escape returned focus to the thumbnail, and Enter
+reopened it. A separate approved app's capture stayed out of the reply.
+Undo and Stop passed, and the sample files matched the originals. Windows
+used SwiftShader and a private provider fixture. A signed-in Linux Codex
+CLI turn also returned Game after one approval and left Play stopped.
+Both hosted gates passed after the Windows retry. The first Windows
+attempt completed its tests and timed out while saving the build cache.
+[Windows Game reply](https://github.com/akilfernando/Rot-Engine/pull/197) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48757912461/artifacts/16514610142)
+
+The hosted Windows editor opened Counter using a filename case variant and
+returned through the on-disk entry. Counter got its draft, reply and Game
+image back. Tally kept its own draft. Leaving during a Tally turn retired
+its provider, and returning to Tally showed only the stopped request.
+A fresh Counter turn asked for approval. A changed saved revision opened
+with a fresh chat, and the sample files matched the originals at the end.
+Windows used SwiftShader and a private provider fixture. A signed-in Linux
+Codex turn correctly recalled Counter's label after the round trip and a
+fresh approval. Both hosted checks passed after the Windows time limit
+increased to accommodate cold builds and cache publication.
+[Windows scene conversations](https://github.com/akilfernando/Rot-Engine/pull/198) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48777406719/artifacts/16521527523)
+
+In hosted Windows Tally, a docked Agent turn received Allow Once and
+proposed a sibling scene. The editor refused a stale revision and kept
+the proposal pending until review. Cancel and an occupied filename left
+both originals intact. Choosing Landing and pressing Enter created the
+scene with its camera and sun. The old connection retired, and a fresh
+approved turn read Landing's saved scene ID. Windows used SwiftShader
+and a private provider fixture with the stock adapter. Signed-in Linux
+Codex found the proposal command from a plain request and the creator
+cancelled its review. Both hosted checks passed. The advertised MCP
+catalog stayed at 34 tools and 14,932 bytes including the newline.
+[Windows scene creation](https://github.com/akilfernando/Rot-Engine/pull/199) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48785202614/artifacts/16525781237)
+
+The hosted Windows editor blocked Build readiness while Counter had an
+unsaved edit. Undo restored readiness. An approved Agent request stayed
+passive until creator review, and Cancel published no output. A second
+request published the folder the creator chose. An independent approved
+app read its exact receipt. The relocated Windows executable opened
+Counter and ran two headless ticks. Both hosted checks passed with the
+stock adapter, a private provider fixture and SwiftShader in the editor.
+The first Windows check stopped at a string comparison between two
+spellings of the same path. The final check compared directory identity.
+Signed-in Linux Codex also presented a Build request for review.
+[Windows Build review](https://github.com/akilfernando/Rot-Engine/pull/200) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48799989855/artifacts/16533006956)
+
+The hosted Windows editor paused Button Counter on its Marker fault.
+**Draft in Agent** kept the draft editable and attached the exact source
+path, asset ID, accepted digest, line and bounded message. The creator
+could remove the attachment without losing the draft. Send started the
+provider, and the stock adapter read the diagnostic after Allow Once.
+An edited source blocked another send and showed the reason beside
+Remove Lua Fault. Opening Tally retired the attachment. The seeded
+files matched after shutdown. Windows used SwiftShader and a private
+provider fixture. Both hosted checks and 64 local Vulkan probes passed.
+
+In isolated Linux Button Counter, signed-in Codex inspected the exact
+source and staged a one-character repair when asked to use AI Connection
+review. Apply restored the original Lua bytes. On the first attempt,
+Codex reported a pending review after posting a diff in chat. AI Connection
+had received no proposal.
+[Windows Console handoff](https://github.com/akilfernando/Rot-Engine/pull/201) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48819885744/artifacts/16543344520)
+
+Hosted Windows took the Marker fault from Console into Agent and
+staged an exact Lua repair. The stock adapter refused a no-diff,
+invalid and stale proposal. Discard preserved the seeded source.
+Apply published the one-character correction, and an independent
+approved app read the matching imported digest. Play advanced without
+the fault and every other seeded file matched after shutdown. The
+Windows tests also checked source and registration changes, a
+replacement junction, and a paged read after a source move. Windows
+used SwiftShader and a private provider fixture. Both hosted checks
+passed. Signed-in Linux Codex staged the repair from the same plain
+request that had previously returned only a chat diff.
+[Windows Lua review](https://github.com/akilfernando/Rot-Engine/pull/202) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48828870040/artifacts/16550042520)
+
+Hosted Windows created a plain Lua starter in Button Counter after
+Allow Once. An approved app read the matching ID and digest and
+attached the starter to Ground. Play advanced from the edited scene.
+Native Undo removed the component and kept the starter. Every seeded
+file retained its bytes. Windows also exercised both templates, a
+pinned destination, late file and sidecar collisions, and rollback of
+the worker's own output. Publication uses a narrow Windows file-handle
+wrapper in rot-support. Both hosted checks passed with the stock
+adapter, a private provider fixture and SwiftShader. Signed-in Linux
+Codex created and attached the same kind of starter from a plain prompt.
+[Windows Lua starter](https://github.com/akilfernando/Rot-Engine/pull/203) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48839856478/artifacts/16555004302)
+
+Hosted Windows used Allow Once to create GroundSpin in Button Counter,
+read its exact authored graph and attach it to Ground. The worker
+confirmed the graph digest and accepted compiled Lua. The Play capture
+shows 41.25 degrees of Y rotation at tick 55. Native Undo removed the
+attachment and kept the new graph and its sidecar. All original bytes
+matched. Both hosted checks passed with SwiftShader, the stock adapter
+and a private provider fixture. Signed-in Linux Codex also created
+and attached a graph from a plain request.
+[Windows Visual Script starter](https://github.com/akilfernando/Rot-Engine/pull/204) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48848981541/artifacts/16560287387)
+
+Hosted Windows attached AgentProbe.lua from Assets while Inspector
+still showed AgentProbes.lua. Remove kept the draft. Send requested
+Allow Once, and the stock adapter read the exact registered ID, path,
+kind and accepted hash. A removed source refused Send before another
+provider launch. Tally started without Counter's draft or attachment,
+and all seeded files matched. The Windows tests also covered changes
+before Assets refreshed and a duplicate sidecar ID with last-good data.
+Both hosted checks passed with SwiftShader and a private provider
+fixture. Signed-in Linux Codex read the same exact attachment after one
+approval without editing.
+[Windows asset attachment](https://github.com/akilfernando/Rot-Engine/pull/205) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48860916472/artifacts/16564831904)
+
+Hosted Windows started a fresh Agent conversation in the Riverside
+prefab draft. The approval card named that draft. After Allow Once,
+the stock adapter read its exact registration and moved the roof 0.5
+units along X. Native Undo restored it. Back to Scene restored the
+Counter reply, unsent request and Marker.lua attachment. Entering
+Prefab Mode retired an outstanding Counter approval, and leaving
+retired a running prefab turn. The independent app stayed connected
+in the focused test. Every seeded authored file matched. Both hosted
+gates passed with SwiftShader and a private provider fixture.
+Signed-in Linux Codex also read the active prefab after Allow Once.
+[Windows Prefab Mode](https://github.com/akilfernando/Rot-Engine/pull/206) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48872851385/artifacts/16568669959)
+
+A stock Windows adapter opened the native New Project form. A second
+adapter received Busy. Cancel left the destination empty, and a new
+request created Windows Garden with Basic 3D in the creator's chosen
+folder. The receipt matched the saved scene and live editor PID. After
+fresh Allow Once, the requesting adapter read the four starter objects.
+The saved scene bytes matched after readback. Hosted Windows also
+checked disabled AI connections and an invalid sibling editor using
+the stock adapter and SwiftShader. In an isolated Linux editor, the
+same request reused one idle Hub and returned Cancel.
+[Windows New Project](https://github.com/akilfernando/Rot-Engine/pull/207) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48887937359/artifacts/16578716399)
+
+Hosted Windows saved an Agent conversation in Counter and reopened it
+in a new editor. The reply and unsent prompt returned, and the
+Marker.lua attachment stayed local to the first visit. Tally opened
+empty. Counter's follow-up read required fresh Allow Once. Forget
+kept the current text visible, and a third editor opened Counter
+without that text. Authored files matched. Focused tests refused stale Save
+and Forget after a scene switch and rejected storage inside the
+project. Windows used SwiftShader, the
+stock adapter and a private provider fixture. The same restart test
+passed on an isolated Linux display.
+[Windows conversation save](https://github.com/akilfernando/Rot-Engine/pull/208) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48902667091/artifacts/16586073129)
+
+A saved Inspector edit in Rot Yard made Sliding Gate Travel stale.
+On Linux and Windows, Dismiss and explicit disconnect preserved the
+saved case. A final proposal survived ordinary adapter closure and
+stayed available for creator confirmation. Only the saved identity
+changed. Replay passed all 120 frames and both original assertions.
+The authored scene bytes matched after the refresh and replay.
+Windows ran with SwiftShader and the stock adapter. Signed-in Codex
+in the Linux Agent dock also found the request from a plain prompt
+and left the review available after finishing its turn.
+[Reviewed Play Check refresh](https://github.com/akilfernando/Rot-Engine/pull/209) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48910241740/artifacts/16589254094)
+
+The adapter offers project discovery to external connections that can
+choose an editor. Both bound modes advertise 31 tools in 14,379 bytes.
+External discovery still measures 34 tools in 14,932 bytes including
+the newline. Signed-in docked Codex used the same Rot Yard prompt for
+both trials. It made one external project lookup in 12 calls on the
+earlier build and went to the bound document in 10 calls on the
+revised build. The creator confirmed the refresh after the turn, and
+Sliding Gate Travel passed. Both hosted checks passed.
+[Bound session discovery](https://github.com/akilfernando/Rot-Engine/pull/210) ·
+[Hosted CI](https://github.com/akilfernando/Rot-Engine/actions/runs/48922678441)
+
+In the hosted Windows Agent dock, the creator attached Agent Copper
+while Agent Copper Patina stayed selected in Inspector. The creator
+removed and reattached it without losing the draft. After Allow Once,
+the stock adapter read the exact registered source and roughness
+from the scratch project. Editing the source blocked a second launch
+and kept the draft. All authored files matched after the editor closed.
+Windows used SwiftShader and a private provider fixture. Signed-in
+Linux Codex read Worn Red and its parent in one typed MCP call after
+Allow Once. Both hosted checks passed. The attachment fixture's
+runner scratch state displayed the saved-conversation warning seen
+in the earlier import smoke. The dedicated Windows save and reopen
+check passed with private state.
+[Windows material attachment](https://github.com/akilfernando/Rot-Engine/pull/211) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48929843549/artifacts/16599282620)
+
+In the hosted Windows editor, the creator attached Blue Stall while
+Market Stall stayed selected in Inspector. After Allow Once, the stock
+adapter found the exact prefab ID, source and digest, and identified
+Market Stall as the direct base. Changing the attached source blocked
+a second provider launch and kept the draft. The authored files
+matched after shutdown. The conversation controls opened with the
+smoke's private editor state. Windows used SwiftShader and a private
+provider fixture. Signed-in Linux Codex read Blue Stall and its base
+by exact ID after Allow Once. Both hosted checks passed.
+[Windows prefab attachment](https://github.com/akilfernando/Rot-Engine/pull/212) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48935597084/artifacts/16602606310)
+
+A signed-in Linux Codex turn read Blue Stall and its direct base
+after Allow Once. The open pane showed the reply and returned to the
+composer. External app arrival and departure still displayed the
+editor toasts. The native Windows Agent checks exercised a streamed
+reply, Stop and a fresh approval. Docked attachment and turn status
+stayed in Agent. Both hosted checks passed.
+[Docked turn feedback](https://github.com/akilfernando/Rot-Engine/pull/213) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48941975368/artifacts/16603829134)
+
+In the hosted Windows editor, Spin stayed selected while Open was
+attached, removed and attached again in Agent. After Allow Once, the
+stock adapter read Open by exact clip ID and returned its source,
+digest, two keys and the opened event at one second. A source edit
+kept the draft and blocked a second provider launch. The authored
+files matched after shutdown. Windows used SwiftShader and a
+private provider fixture. Signed-in Linux Codex read the attached
+clip in one MCP call after Allow Once. Both hosted checks passed.
+[Windows Animation Clip attachment](https://github.com/akilfernando/Rot-Engine/pull/214) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48947235063/artifacts/16607228543)
+
+In Button Counter, Agent kept a Lua proposal available after the
+provider finished and opened its diff directly from the dock.
+Discard preserved the source. A fresh approved proposal applied
+the exact Marker correction, displayed the import result in Agent
+and passed repaired Play. External Visual Script proposals still
+opened through AI Connection. Both hosted checks passed. Signed-in
+Linux Codex staged the same correction and creator Apply restored
+the original script from the dock. A second signed-in turn staged
+and applied a one-line Visual Script change from Agent, moving the
+door threshold from three button presses to four.
+[Docked source review](https://github.com/akilfernando/Rot-Engine/pull/215) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48954590226/artifacts/16610272164)
+
+In Rot Yard, a saved camera rename made Sliding Gate Travel stale.
+Agent offered **Review Play Check Refresh** after the provider finished.
+The compact dock kept the composer available. Close and Escape kept the
+request pending. Dismiss preserved the saved case. Fresh confirmation
+changed only the identity, then both assertions passed at tick 120.
+The external request still used AI Connection. Isolated Linux and hosted
+Windows exercised both routes. Signed-in Linux Codex prepared the same
+review from a plain request and the creator confirmed through Agent.
+[Docked Play Check review](https://github.com/akilfernando/Rot-Engine/pull/216) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48961213347/artifacts/16614679718)
+
+In Button Counter, a completed Agent turn left **Review Build Request**
+available in the compact dock. Keyboard activation opened the ordinary
+Build dialog. Cancel left no output. A fresh request published to the
+creator's chosen folder and the relocated player ran two ticks. The
+authored files matched. External review and dismissal stayed in AI
+Connection. Signed-in Linux Codex also prepared a build and read its
+exact publication receipt. Linux used software Vulkan after the local
+NVIDIA driver and library versions diverged. Hosted Windows used
+SwiftShader and the stock adapter.
+[Docked Build review](https://github.com/akilfernando/Rot-Engine/pull/217) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48978142166/artifacts/16619108741)
+
+In Tally, Agent offered **Review New Scene Request** after its turn.
+Keyboard review opened the prefilled New Scene form from the compact
+dock. Cancel and an occupied filename preserved both originals.
+Entering Landing saved and opened that sibling, with fresh approval
+for an Agent turn in Landing. The external offer was dismissed in AI
+Connection. A stale docked proposal explains its withdrawal in the
+originating document. Signed-in Linux Codex prepared a proposal from
+a plain request and read Landing's exact saved scene ID after creation.
+Linux and hosted Windows passed native verification with software Vulkan.
+[Docked New Scene review](https://github.com/akilfernando/Rot-Engine/pull/218) ·
+[Windows screenshots](https://github.com/akilfernando/Rot-Engine/actions/runs/48982957859/artifacts/16621964131)
 
 A fresh docked turn proposed a third room in Two Rooms. The creator
 renamed it Landing in New Scene and confirmed creation. The editor kept
@@ -331,6 +658,26 @@ unchanged. In editor replay and the relocated Linux Development Build,
 the door stayed shut after three presses and rose 2.5 units after four.
 The app-scoped trial left the original sample unchanged.
 [Reviewed Visual Script edits](https://github.com/akilfernando/Rot-Engine/pull/127)
+
+In a disposable Button Counter project, an approved Windows adapter
+changed the graph threshold from three presses to four. The editor
+reimported the exact bytes under the original asset ID and opened the
+graph. Retrying with the old digest preserved the accepted change.
+The sidecar and scene files kept their original bytes. Focused Windows
+tests also covered an edit after staging, changed registration, a
+reparse parent and cancellation. The app-scoped smoke used SwiftShader
+on hosted Windows and ran separately on Linux.
+[Guarded Windows graph replacement](https://github.com/akilfernando/Rot-Engine/pull/189)
+
+In Windows AI Connection, a once-approved adapter offered Button
+Counter's exact three-to-four press diff. Discard and confirmed
+disconnect preserved the graph. A newer manual wording edit survived
+the stale Apply. With fresh approval, the creator applied the new
+threshold and Rot imported it under the same asset ID. In stepped
+Play the door stayed shut after three presses and rose 2.5 units
+after four. The scene and sidecar stayed byte-identical. The hosted
+SwiftShader smoke and separate Linux trial used app-scoped input.
+[Reviewed Windows Visual Script edits](https://github.com/akilfernando/Rot-Engine/pull/190)
 
 In a fresh Basic 3D project, docked Codex created and attached Space Step,
 bound Space to Step Right and saved the scene. Its attempt to test the key
@@ -604,6 +951,24 @@ authored byte. The app-scoped controls also covered the Assets menu,
 palette, remapped shortcut and removal.
 [Animation Clip handoff](https://github.com/akilfernando/Rot-Engine/pull/185)
 
+In Generated LODs, the creator attached `Assets/Rock.glb` while
+`Other.glb` stayed selected. A byte-identical Rock in another folder
+had a 75% LOD. Docked Codex used Allow Once, read `lod-rock` as a Model
+in one 988-byte reply, and reported the original path and its 50% and
+25% LODs. The nine fixture files kept their bytes. App-scoped Linux
+checks also covered the full path tooltip, Assets menu, palette and
+remapped shortcut. The advertised catalog stayed at 14,932 bytes.
+[Model handoff](https://github.com/akilfernando/Rot-Engine/pull/191)
+
+In Root Motion, both Assets chooser paths attached the exact generated
+WalkBack. The fixture included a byte-identical Walker in a second
+folder and a file-backed WalkBack that stayed selected in the Inspector.
+With Allow Once, docked Codex read one 920-byte reply and reported
+`Assets/Walker.glb` and 1.25 seconds. The Animator still showed Route
+at 14.00 seconds and all 12 fixture files kept their bytes. The Linux
+trial used app-scoped input.
+[Generated clip handoff](https://github.com/akilfernando/Rot-Engine/pull/192)
+
 Antigravity CLI 1.5.26 negotiated ACP v1 over stdio in two fresh Linux
 profiles with no credentials and no network access. Creating a session
 with one declared stdio MCP server and creating one with an empty list
@@ -700,6 +1065,15 @@ steps. The Linux trials used app-scoped input. An external offer also
 worked by keyboard and expired after target deletion or disconnection.
 [Take over an object edit](https://github.com/akilfernando/Rot-Engine/pull/133)
 
+In Canopy Crossing, two approved adapters offered the registered
+`Assets/Scripts/progress.lua` and an unselected coin in AI Connection.
+Selection held until the creator chose **Show in Assets** or
+**Show in Hierarchy**. An originating disconnect withdrew its offer. A sibling
+disconnect left the other app's offer available. The scene revision
+and saved files stayed intact. The smoke used app-scoped input on
+hosted Windows with SwiftShader and on an isolated Linux display.
+[Windows handoff](https://github.com/akilfernando/Rot-Engine/pull/188)
+
 In Lift and Door, docked Codex saved a Sun ramp from 0.2 to 1.0 over two
 seconds. The title fade and the Sun's saved 0.85 Inspector value remained
 intact. The Game frame at tick 61 matched the image in the reply and its
@@ -770,6 +1144,32 @@ controller and material outcomes before generalizing.
 [Authoring guidance and presets](AUTHORING-PRESETS.md)
 
 ### What to try with creators
+
+**The four Linux authoring trials passed independent technical review on
+2026-12-13.** They used app-scoped editor input and separate AI-off and
+shared projects. Each went through File → Build. All four moved games
+opened in their own windows with the optimized player. Headless runs
+checked the recorded gameplay. Human walkthroughs, physical controls and
+listening tests remain open.
+
+In two fresh Basic 3D games, D moved Cube in view of Gameplay Camera
+and Space tried the exit. Both room checks failed because a step of 0.5
+fell short. One repair edited the Lua file directly. The other used a stock MCP
+client and **Review Lua Change** in AI Connection. Changing the step to
+1 in the shared Lua file kept the two Inspector room values, 1 and 2.
+With the inputs and expectations intact, both checks entered Terrace
+at frame 88. Repeating the inputs in the second room raised Cube to
+Y 1.5 and finished the game. A fresh client read the saved override
+and repaired source and replayed the route.
+
+In Canopy Crossing, the Inspector and MCP produced identical saved Level 1
+scenes with jump height 1.35. Both moved games jumped higher than the
+original at the same tick. Start Game and the original 268 inputs reached
+the flag and unlocked Fern Ravine. In a separate Fern Ledge exercise,
+both an external client and docked Agent read the object before a manual
+Y edit. Rot refused each stale write. After a fresh read, changing X,
+undoing and redoing it preserved Y. Fresh sessions read the saved positions.
+The dock used a test provider with the stock adapter.
 
 **Follow one original project.** Basic 3D starts with ground, a cube, a sun
 and a game camera. Watch a creator turn that scene into a small game of

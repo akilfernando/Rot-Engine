@@ -9,6 +9,9 @@ mod request;
 pub(super) use request::refuse_new_project_startup;
 #[cfg(target_os = "linux")]
 mod request_lock;
+#[cfg(windows)]
+#[path = "project_picker/request_lock_windows.rs"]
+mod request_lock;
 mod templates;
 use templates::Template;
 pub(super) use templates::{add_game_camera, enable_sun_shadow};
@@ -38,6 +41,10 @@ const PROJECT_ROW: f32 = 44.0;
 const MODIFIED_COLUMN: f32 = 140.0;
 
 impl ProjectPicker {
+    pub(super) fn report_error(&mut self, error: String) {
+        self.error = error;
+    }
+
     pub(super) fn switching() -> Self {
         Self {
             switching: true,

@@ -8,7 +8,7 @@ use crate::{
     strings::Text,
     ui_kit::{
         self,
-        tokens::{MIN_HIT, SPACE_L},
+        tokens::{CONTROL_HEIGHT, MIN_HIT, SPACE_L, SPACE_S},
     },
 };
 use eframe::egui;
@@ -20,6 +20,7 @@ use rot_app::creation::{
 use rot_assets::{cook_cache::CookCache, AssetKind, AssetStore};
 use rot_scene::component_scene::{ComponentSession, SavedComponentPin};
 use std::collections::{BTreeMap, BTreeSet};
+#[cfg(test)]
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -33,13 +34,12 @@ mod cook;
 mod notice;
 mod play_check;
 mod project_request;
-#[cfg(target_os = "linux")]
+mod publish;
 mod requested;
 use cook::{SceneDependencies, COOKED_SCENE_NAME};
 use host_build::APPLICATION;
 pub(super) use host_build::PLAYER;
-use notice::BuildStage;
-pub(super) use notice::{notice_id, notice_rect};
+use notice::{BuildStage, ResultReport};
 #[cfg(test)]
 pub(crate) use project_request::build_project;
 #[cfg(test)]
@@ -47,7 +47,6 @@ pub(crate) use project_request::left_out_warning;
 #[cfg(test)]
 use project_request::ProjectBuildError;
 pub(crate) use project_request::{build_project_with, installed_player, ProjectBuild};
-#[cfg(target_os = "linux")]
 pub(super) use requested::RequestedBuild;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -84,6 +83,7 @@ impl OutputFormat {
         }
     }
     fn remembered(saved: super::project_startup::BuildFormat) -> Self {
+        #[cfg(target_os = "linux")]
         use super::project_startup::BuildFormat;
         match saved {
             #[cfg(target_os = "linux")]
@@ -134,13 +134,13 @@ impl BuildArtifact {
 
 struct FolderArtifact {
     path: PathBuf,
-    directory: fs::File,
+    directory: host_build::PublishedFolder,
     check_warning: Option<String>,
 }
 
 impl FolderArtifact {
     fn path_to_open(&self) -> Result<&Path, Text> {
-        if host_build::directory_matches(&self.path, &self.directory) {
+        if self.directory.matches(&self.path) {
             Ok(&self.path)
         } else {
             Err(Text::BuildFolderUnavailable)
@@ -433,528 +433,6 @@ impl BuildRequest {
             BuildArtifact::Archive(_) => unreachable!("folder request"),
         }
     }
-
-    fn publish_output(
-        mut self,
-        destination: &Path,
-        player: &Path,
-        cancel: &AtomicBool,
-        format: OutputFormat,
-        mut report: impl FnMut(BuildStage),
-    ) -> Result<BuildArtifact, PublishError> {
-        let cancelled = || {
-            if cancel.load(Ordering::Relaxed) {
-                Err(PublishError::Cancelled)
-            } else {
-                Ok(())
-            }
-        };
-        cancelled()?;
-        report(BuildStage::Preparing);
-        let name = destination
-            .file_name()
-            .filter(|_| destination.is_absolute())
-            .ok_or_else(|| {
-                BuildFailureKind::InvalidDestination
-                    .detail(format!("Invalid build path: {}", destination.display()))
-            })?;
-        #[cfg(windows)]
-        let _ = format;
-        #[cfg(target_os = "linux")]
-        let archive_root = if format.is_archive() {
-            Some(build_archive::game_name(name).ok_or_else(|| {
-                BuildFailureKind::InvalidDestination
-                    .detail("Choose an absolute path ending in .tar.gz.")
-            })?)
-        } else {
-            None
-        };
-        let parent = destination
-            .parent()
-            .expect("an absolute path with a filename has a parent");
-        let parent = parent.canonicalize().map_err(|error| {
-            BuildFailureKind::ParentUnavailable.detail(format!("{}: {error}", parent.display()))
-        })?;
-        let destination = parent.join(name);
-        project_request::refuse_destination_in_assets(&self.project_root, &destination)?;
-        match destination.symlink_metadata() {
-            Ok(_) => {
-                return Err(BuildFailureKind::DestinationOccupied
-                    .detail(format!("Existing path: {}", destination.display()))
-                    .into())
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(BuildFailureKind::ParentUnavailable
-                    .detail(format!("{}: {error}", destination.display()))
-                    .into())
-            }
-        }
-        let parent_dir = host_build::open_directory(&parent).map_err(|error| {
-            BuildFailureKind::ParentUnavailable.detail(format!("{}: {error}", parent.display()))
-        })?;
-        let mut player_file = host_build::open_player(player).map_err(|error| {
-            BuildFailureKind::PlayerUnavailable.detail(format!("{}: {error}", player.display()))
-        })?;
-        let staging = tempfile::Builder::new()
-            .prefix(".rot-build-")
-            .tempdir_in(&parent)
-            .map_err(|error| BuildFailureKind::ParentUnavailable.detail(error))?;
-        let stage = staging.path();
-        let directory = host_build::open_directory(stage).map_err(|error| {
-            BuildFailureKind::BuildFailed.detail(format!("Reading staged build folder: {error}"))
-        })?;
-        let icon = if self.player.icon.is_some() {
-            self.player.validate_project()?;
-            self.player
-                .read_icon(&rot_app::ResourceRoot::new(&self.project_root)?)?
-                .map(|(bytes, _)| bytes)
-        } else {
-            None
-        };
-        let icon = icon.as_deref();
-        let fonts = pack_fonts(&mut self.player, &self.project_root)?;
-        let profile = self.player.clone();
-        let prefab_pins = placed_prefabs::pins(&self)?;
-        let prefab_root = self.project_root.clone();
-        let prefab_owner = self.project_owner.clone();
-        let verify_prefabs = || -> Result<(), BuildFailure> {
-            if !prefab_pins.is_empty() {
-                prefab_owner
-                    .verify()
-                    .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
-                placed_prefabs::verify(&prefab_root, &prefab_pins)?;
-            }
-            Ok(())
-        };
-        let transition = self.transition.take();
-        let catalog = self.catalog.take();
-        let game_name = self.game_name.take();
-        let strings = self.strings.clone();
-        report(BuildStage::CookingScenes);
-        let check_warning =
-            self.stage_scene(stage, game_name.as_deref(), icon, cancel, cancelled)?;
-        if let Some((route, mut target)) = transition {
-            cancelled()?;
-            let child = stage.join(STARTUP_TARGET_DIRECTORY);
-            fs::create_dir(&child).map_err(|error| error.to_string())?;
-            target.player.clone_from(&profile);
-            let _ = target
-                .stage_scene(&child, game_name.as_deref(), icon, cancel, cancelled)
-                .map_err(|error| match error {
-                    PublishError::Failed(failure) => {
-                        failure.at_transition_target(&route.target_scene_id).into()
-                    }
-                    PublishError::Cancelled => PublishError::Cancelled,
-                })?;
-            let descriptor =
-                serde_json::to_vec_pretty(&route).map_err(|error| error.to_string())?;
-            fs::write(stage.join(STARTUP_TRANSITION_NAME), descriptor)
-                .map_err(|error| error.to_string())?;
-        }
-        if let Some((catalog, scenes)) = catalog {
-            for (directory, mut request) in scenes {
-                cancelled()?;
-                let child = stage.join(directory);
-                fs::create_dir_all(&child).map_err(|error| error.to_string())?;
-                request.player.clone_from(&profile);
-                let _ =
-                    request.stage_scene(&child, game_name.as_deref(), icon, cancel, cancelled)?;
-            }
-            fs::write(
-                stage.join(SCENE_CATALOG_NAME),
-                serde_json::to_vec_pretty(&catalog).map_err(|error| error.to_string())?,
-            )
-            .map_err(|error| error.to_string())?;
-        }
-        if let Some((bytes, _)) = &strings {
-            fs::write(stage.join(rot_scene::localization::STRINGS_FILE), bytes)
-                .map_err(|error| error.to_string())?;
-        }
-        if !fonts.is_empty() {
-            fs::create_dir(stage.join(PACKED_FONTS)).map_err(|error| error.to_string())?;
-            for (name, bytes) in &fonts {
-                fs::write(stage.join(name), bytes).map_err(|error| error.to_string())?;
-            }
-        }
-        cancelled()?;
-        report(BuildStage::CopyingPlayer);
-        host_build::copy_player(player, &mut player_file, stage)
-            .map_err(|error| error.to_string())?;
-        let publish_error = |error: io::Error| {
-            let kind = match error.kind() {
-                io::ErrorKind::AlreadyExists | io::ErrorKind::DirectoryNotEmpty => {
-                    BuildFailureKind::DestinationOccupied
-                }
-                // Windows can report access denied when a competing folder exists.
-                io::ErrorKind::PermissionDenied if destination.symlink_metadata().is_ok() => {
-                    BuildFailureKind::DestinationOccupied
-                }
-                io::ErrorKind::NotFound
-                | io::ErrorKind::NotADirectory
-                | io::ErrorKind::PermissionDenied
-                | io::ErrorKind::ReadOnlyFilesystem => BuildFailureKind::ParentUnavailable,
-                _ => BuildFailureKind::BuildFailed,
-            };
-            kind.detail(format!("Publishing {}: {error}", destination.display()))
-        };
-        let verify_identity = || {
-            if !host_build::directory_matches(&parent, &parent_dir) {
-                return Err(BuildFailureKind::ParentUnavailable
-                    .detail("The build destination parent changed while building."));
-            }
-            if !host_build::directory_matches(stage, &directory) {
-                return Err(BuildFailureKind::BuildFailed
-                    .detail("The staged build folder changed while building."));
-            }
-            Ok(())
-        };
-        cancelled()?;
-        verify_identity()?;
-        #[cfg(target_os = "linux")]
-        if let Some(top) = archive_root {
-            use rustix::fs::{linkat, AtFlags, CWD};
-            use std::os::fd::AsRawFd;
-            let mut archive = tempfile::Builder::new()
-                .prefix(".rot-archive-")
-                .tempfile_in(format!("/proc/self/fd/{}", parent_dir.as_raw_fd()))
-                .map_err(|error| BuildFailureKind::ParentUnavailable.detail(error))?;
-            report(BuildStage::CompressingArchive);
-            let bytes = build_archive::write(archive.as_file_mut(), stage, top, cancel);
-            cancelled()?;
-            let bytes = bytes.map_err(|error| BuildFailureKind::BuildFailed.detail(error))?;
-            verify_identity()?;
-            cancelled()?;
-            report(BuildStage::Finishing);
-            verify_prefabs()?;
-            cancelled()?;
-            // Publish the verified open file by its held descriptor, without
-            // replacing an output that appeared during compression.
-            linkat(
-                CWD,
-                format!("/proc/self/fd/{}", archive.as_file().as_raw_fd()),
-                &parent_dir,
-                name,
-                AtFlags::SYMLINK_FOLLOW,
-            )
-            .map_err(io::Error::from)
-            .map_err(publish_error)?;
-            return Ok(BuildArtifact::Archive(ArchiveArtifact {
-                path: destination,
-                bytes,
-                report: None,
-                check_warning,
-            }));
-        }
-        cancelled()?;
-        report(BuildStage::Finishing);
-        verify_prefabs()?;
-        cancelled()?;
-        host_build::publish_folder(&parent_dir, stage, &destination).map_err(publish_error)?;
-        let _ = staging.keep();
-        if !host_build::directory_matches(&parent, &parent_dir)
-            || !host_build::directory_matches(&destination, &directory)
-        {
-            return Err(BuildFailureKind::BuildFailed
-                .detail("The published build folder could not be verified.")
-                .into());
-        }
-        Ok(BuildArtifact::Folder(FolderArtifact {
-            path: destination,
-            directory,
-            check_warning,
-        }))
-    }
-    fn stage_scene(
-        self,
-        stage: &Path,
-        game_name: Option<&str>,
-        icon: Option<&[u8]>,
-        cancel: &AtomicBool,
-        cancelled: impl Fn() -> Result<(), PublishError>,
-    ) -> Result<Option<String>, PublishError> {
-        self.source
-            .with_verified_saved(|| ())
-            .map_err(|error| BuildFailureKind::SceneUnavailable.detail(error))?;
-        if let Some(source) = &self.scene.scene().screen_color {
-            rot_render::validate_screen_color(source).map_err(|error| {
-                BuildFailureKind::BuildFailed.detail(format!("{}: {error}", self.scene.scene().id))
-            })?;
-        }
-        for (id, material) in &self.scene.scene().materials {
-            if let Some(source) = &material.surface_shader {
-                rot_render::validate_surface_shader(source).map_err(|error| {
-                    BuildFailureKind::BuildFailed.detail(format!("material {id}: {error}"))
-                })?;
-            }
-        }
-        let cache = CookCache(&self.project_root);
-        let mut cook_dependencies = SceneDependencies::default();
-        let sound = self.scene.sound_asset_references();
-        let DrawDependencies {
-            meshes: mesh_ids,
-            texture_roles: roles,
-            ..
-        } = self.dependencies;
-        let animated = !self
-            .scene
-            .active_animation_clip_ids()
-            .map_err(|error| error.to_string())?
-            .is_empty();
-        let mut manifest = CreationManifest {
-            format: FORMAT.into(),
-            version: if animated {
-                VERSION
-            } else if sound.uses_sound {
-                NO_ANIMATION_VERSION
-            } else {
-                NO_AUDIO_VERSION
-            },
-            title: self.scene.scene().id.clone(),
-            game_name: game_name.map(str::to_owned),
-            player: self.player,
-            input: self.input,
-            audio: self.audio,
-            physics: self.physics,
-            game_variables: self.game_variables,
-            scene: COOKED_SCENE_NAME.into(),
-            meshes: BTreeMap::new(),
-            mesh_normal_policies: BTreeMap::new(),
-            textures: BTreeMap::new(),
-            texture_roles: Some(roles.clone()),
-            sounds: sound.uses_sound.then(BTreeMap::new),
-            streamed_sounds: BTreeSet::new(),
-            cooked_sounds: BTreeMap::new(),
-            animations: animated.then(BTreeMap::new),
-            tick_millis: None,
-            tick_nanos: Some(rot_behavior::DEFAULT_FIXED_TICK.as_nanos() as u64),
-            initial_camera: None,
-            development: self.development,
-            texture_settings: BTreeMap::new(),
-        };
-        if let Some(bytes) = icon {
-            let name = rot_app::creation::PACKAGED_PLAYER_ICON;
-            fs::write(stage.join(name), bytes).map_err(|error| error.to_string())?;
-            manifest.player.icon = Some(name.into());
-        }
-        let mut lua_sources = BTreeMap::new();
-        let resource_dir = stage.join("assets");
-        if let Some(assets) = self.assets {
-            fs::create_dir(&resource_dir).map_err(|error| error.to_string())?;
-            let copied = assets.read_verified_build_payloads(&cache, |id, payload| {
-                if cancel.load(Ordering::Relaxed) {
-                    return Err(rot_assets::AssetError("Cancelled".into()));
-                }
-                if let Some(path) = assets.script_path(id) {
-                    let rot_assets::ExportPayload::Bytes(bytes) = payload else {
-                        return Err(rot_assets::AssetError(format!(
-                            "Lua source {path} is a streamed sound."
-                        )));
-                    };
-                    cook_dependencies.source("lua", id, path, &bytes);
-                    let text = rot_assets::visual_script::script_text(path, &bytes).map_err(
-                        |failure| rot_assets::AssetError(format!("Script {path}: {failure}")),
-                    )?;
-                    lua_sources.insert(id.to_owned(), super::script_assets::source(id, path, text));
-                    return Ok(());
-                }
-                let (extension, map) = if mesh_ids.contains(id) {
-                    let policy = assets.mesh_normal_policy(id).ok_or_else(|| {
-                        rot_assets::AssetError(format!("Mesh {id} needs a valid import."))
-                    })?;
-                    manifest.mesh_normal_policies.insert(id.into(), policy);
-                    (rot_assets::PACKAGED_MESH_EXTENSION, &mut manifest.meshes)
-                } else if let Some(role) = roles.get(id) {
-                    if assets.texture_role(id) != Some(*role) {
-                        return Err(rot_assets::AssetError(format!(
-                            "Texture {id} has the wrong import role."
-                        )));
-                    }
-                    if let Some(settings) = assets
-                        .texture_settings(id)
-                        .map(rot_assets::TextureImportSettings::for_player)
-                        .filter(|settings| !settings.is_default())
-                    {
-                        manifest.texture_settings.insert(id.into(), settings);
-                    }
-                    let extension = if payload.is_cooked_texture() {
-                        rot_assets::cooked_texture::EXTENSION
-                    } else {
-                        assets.texture_package_extension(id).ok_or_else(|| {
-                            rot_assets::AssetError(format!(
-                                "Texture {id} needs a supported extension."
-                            ))
-                        })?
-                    };
-                    (extension, &mut manifest.textures)
-                } else if sound.assets.contains(id) && assets.kind(id) == Some(AssetKind::Sound) {
-                    (
-                        if matches!(payload, rot_assets::ExportPayload::CookedSound { .. }) {
-                            rot_assets::audio_cook::EXTENSION
-                        } else {
-                            assets.sound_package_extension(id).ok_or_else(|| {
-                                rot_assets::AssetError(format!(
-                                    "Sound {id} needs a supported extension."
-                                ))
-                            })?
-                        },
-                        manifest.sounds.as_mut().expect("sound map"),
-                    )
-                } else {
-                    return Err(rot_assets::AssetError(format!(
-                        "Resource {id} has the wrong type."
-                    )));
-                };
-                let path = format!("assets/{id}.{extension}");
-                match &payload {
-                    rot_assets::ExportPayload::Bytes(bytes) => {
-                        let interpretation = if let Some(role) = roles.get(id) {
-                            format!("{extension}:{role:?}")
-                        } else {
-                            extension.to_owned()
-                        };
-                        cook_dependencies.source("asset", id, &interpretation, bytes);
-                    }
-                    rot_assets::ExportPayload::CookedSound { pin, streaming, .. } => {
-                        if *streaming {
-                            manifest.streamed_sounds.insert(id.into());
-                        }
-                        manifest.cooked_sounds.insert(id.into(), *pin);
-                        let interpretation =
-                            format!("{:?}:{}:{:?}", pin.encoding, streaming, pin.source_sha256);
-                        cook_dependencies.pin(
-                            "cooked sound",
-                            id,
-                            &interpretation,
-                            pin.encoded_sha256,
-                        );
-                    }
-                    rot_assets::ExportPayload::StreamedSound { pin, .. } => {
-                        manifest.streamed_sounds.insert(id.into());
-                        cook_dependencies.pin("streamed sound", id, extension, pin.source_sha256());
-                    }
-                }
-                payload.write_to(&stage.join(&path))?;
-                map.insert(id.into(), path);
-                Ok(())
-            });
-            cancelled()?;
-            copied.map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
-            for (id, bytes) in assets.clips() {
-                cancelled()?;
-                let path = format!("assets/{id}.json");
-                cook_dependencies.source("animation", id, "", bytes);
-                fs::write(stage.join(&path), bytes.as_slice())
-                    .map_err(|error| error.to_string())?;
-                manifest
-                    .animations
-                    .as_mut()
-                    .ok_or_else(|| "Unexpected animation resource.".to_owned())?
-                    .insert(id.clone(), path);
-            }
-        }
-        self.script_prefabs
-            .verify()
-            .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
-        for (id, hash) in self.script_prefabs.identities() {
-            cook_dependencies.source("prefab", id, "", hash.as_bytes());
-        }
-        for (file, hash) in self.script_prefabs.scene_identities() {
-            cook_dependencies.source("scene part", file, "", hash.as_bytes());
-        }
-        for file in self.placed_prefabs.files() {
-            cook_dependencies.source("linked prefab", &file.id, "", file.hash.as_bytes());
-        }
-        cook_dependencies.source(
-            "input actions",
-            "project",
-            "",
-            &serde_json::to_vec(&rot_scene::input::action_map_identity_wire(&self.actions))
-                .map_err(|error| error.to_string())?,
-        );
-        let identity = cook_dependencies.identity(self.source.digest(), &manifest)?;
-        let bytes = cook::scene(&cache, identity, || {
-            if !self.bake_scripts {
-                return rot_scene::cooked_scene::encode(self.scene.scene(), identity)
-                    .map_err(PublishError::from);
-            }
-            let mut authored = self.placed_prefabs.materialize(&self.source)?;
-            authored.actions.clone_from(&self.actions);
-            let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default())
-                .map_err(|error| error.to_string())?;
-            for (id, source) in &lua_sources {
-                cancelled()?;
-                engine.check_script_file(id, source).map_err(|error| {
-                    BuildFailureKind::AssetUnavailable
-                        .detail(format!("Lua source {}: {error}", source.path))
-                })?;
-            }
-            self.script_prefabs
-                .bake(&mut authored, &lua_sources)
-                .map_err(|error| BuildFailureKind::AssetUnavailable.detail(error))?;
-            super::script_assets::bake_verified_files(&mut authored, lua_sources)
-                .map_err(|error| error.to_string())?;
-            rot_scene::cooked_scene::encode(&authored, identity).map_err(PublishError::from)
-        })?;
-        cancelled()?;
-        fs::write(stage.join(&manifest.scene), bytes).map_err(|error| error.to_string())?;
-        manifest.validate()?;
-        let resources = rot_app::ResourceRoot::new(stage)?;
-        let scene = manifest.load_runtime_scene(&resources)?;
-        let asset_error = |error| BuildFailureKind::AssetUnavailable.detail(error);
-        let meshes = manifest.load_meshes(&resources).map_err(asset_error)?;
-        let textures = manifest.load_textures(&resources).map_err(asset_error)?;
-        manifest.load_sounds(&resources).map_err(asset_error)?;
-        let clips = manifest
-            .load_clips(&resources, &Default::default())
-            .map_err(asset_error)?
-            .clips();
-        let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default())
-            .map_err(|error| asset_error(error.to_string()))?;
-        engine.set_clips(clips);
-        engine.set_collision_meshes(std::sync::Arc::new(meshes.clone()));
-        let frame = if self.run_lifecycle {
-            let mut session = rot_behavior::SceneSession::new(Vec::new(), scene.scene().id.clone())
-                .with_audio_settings(manifest.audio.clone())
-                .with_physics_settings(manifest.physics.clone());
-            if let Some((_, table)) = &self.strings {
-                session = session.with_string_table(table.clone()).with_localization(
-                    &manifest.player.localization,
-                    &table.languages,
-                    std::sync::Arc::default(),
-                );
-            }
-            engine
-                .reset_component_with_session(scene.scene(), 0, false, session)
-                .map_err(|diagnostic| asset_error(diagnostic.message))?
-                .draw_frame()
-                .clone()
-        } else {
-            for (id, source) in scene.scene().script_sources_snapshot() {
-                engine
-                    .check_source(&id, &source)
-                    .map_err(|diagnostic| asset_error(diagnostic.message))?;
-            }
-            rot_scene::ComponentDrawPlan::build_initial_frame(
-                scene.scene(),
-                0,
-                manifest.physics.sorting_layers(),
-            )
-            .map_err(|error| asset_error(error.to_string()))?
-        };
-        rot_app::Content::from_component_frame(frame, meshes, textures).map_err(asset_error)?;
-        let descriptor = serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?;
-        if descriptor.len() > rot_app::creation::MAX_DESCRIPTOR_BYTES {
-            return Err(BuildFailureKind::BuildFailed
-                .detail("Build asset mappings exceed the player descriptor size limit.")
-                .into());
-        }
-        fs::write(stage.join(DESCRIPTOR_NAME), descriptor).map_err(|error| error.to_string())?;
-        match self.play_check {
-            Some(check) => check.stage(stage, &self.source, &manifest, cancel),
-            None => Ok(None),
-        }
-    }
 }
 
 /// How long the last build ran, and when it ended.
@@ -992,7 +470,6 @@ pub(super) struct BuildUi {
     startup: Option<StartupSelection>,
     focus: bool,
     worker: Option<BuildWorker>,
-    #[cfg(target_os = "linux")]
     requested: requested::RequestedBuilds,
     prefer_run: bool,
     outcome: Option<BuildOutcome>,
@@ -1000,11 +477,38 @@ pub(super) struct BuildUi {
     finished_line: String,
     /// The last finished build's warnings: scenes left out, missing prefabs.
     warnings: Vec<String>,
-    notice_closed: bool,
+    result_dismissed: bool,
+    result_report: ResultReport,
     /// Where the last finished build writes its log on this computer.
     log_path: Option<PathBuf>,
     show_failure: bool,
+    failure_hidden: bool,
+    retained_failure: Option<FailedBuildDialog>,
     details_open: bool,
+}
+
+/// Retry settings kept while a new Build dialog edits a separate destination.
+struct FailedBuildDialog {
+    path: String,
+    default_path: PathBuf,
+    format: OutputFormat,
+    development: bool,
+    startup: Option<StartupSelection>,
+    player_window: Option<(PlayerWindow, String)>,
+    prefer_run: bool,
+    requested: bool,
+}
+
+// Reveal Tab targets from inside the form scroll area. Footer controls
+// share the modal layer but remain outside the scrolling form.
+fn reveal_focused_build_control(ui: &egui::Ui, control: &egui::Response) {
+    if control.gained_focus() && !ui.clip_rect().contains_rect(control.rect) {
+        control.scroll_to_me(None);
+    }
+}
+
+fn build_dialog_id() -> egui::Id {
+    egui::Id::unique("component_build")
 }
 
 struct BuildStartup {
@@ -1051,7 +555,6 @@ struct BuildWorker {
     stage: Arc<AtomicU8>,
     started: Instant,
     run: bool,
-    #[cfg(target_os = "linux")]
     request_id: Option<u64>,
     /// What this build will report beside its result.
     warnings: Vec<String>,
@@ -1089,12 +592,24 @@ impl BuildUi {
         if self.worker.is_some() {
             return;
         }
-        #[cfg(target_os = "linux")]
-        {
-            self.cancel_unstarted_requested_build(None);
-            self.requested.failed_card = false;
+        self.cancel_unstarted_requested_build(None);
+        if self.show_failure && self.ended.is_some() {
+            if let Some(path) = self.path.take() {
+                self.retained_failure = Some(FailedBuildDialog {
+                    path,
+                    default_path: std::mem::take(&mut self.default_path),
+                    format: self.format,
+                    development: self.development,
+                    startup: self.startup.take(),
+                    player_window: self.player_window.take(),
+                    prefer_run: self.prefer_run,
+                    requested: self.requested.failed_card,
+                });
+            }
         }
+        self.requested.failed_card = false;
         self.prefer_run = false;
+        self.result_report = ResultReport::Closed;
         let id = startup
             .as_ref()
             .ok()
@@ -1131,8 +646,8 @@ impl BuildUi {
         self.reset_browse();
         self.focus = true;
         self.show_failure = false;
+        self.failure_hidden = false;
         self.details_open = false;
-        self.folder_open_error = None;
     }
 
     pub(super) fn prefer_run(&mut self, run: bool) {
@@ -1234,7 +749,7 @@ impl BuildUi {
     }
 
     pub(super) fn is_open(&self) -> bool {
-        self.path.is_some() && self.worker.is_none()
+        self.path.is_some() && self.worker.is_none() && !self.failure_hidden
     }
 
     /// The Console line for the last build.
@@ -1333,7 +848,6 @@ impl BuildUi {
     }
 
     pub(super) fn poll(&mut self) {
-        #[cfg(target_os = "linux")]
         self.poll_requested_review();
         if let Some(StartupSelection::Preparing { result, .. }) = &self.startup {
             let completed = match result.try_recv() {
@@ -1356,7 +870,6 @@ impl BuildUi {
                 .into()),
         };
         let run = worker.run && !worker.cancel.load(Ordering::Relaxed);
-        #[cfg(target_os = "linux")]
         let request_id = worker.request_id;
         let mut warnings = worker.warnings.clone();
         if let Ok(artifact) = &mut result {
@@ -1376,13 +889,19 @@ impl BuildUi {
                 self.size_report = crate::build_size::SizeReport::read(&folder.path, false).ok();
                 let outcome = if run {
                     match folder.path_to_open() {
-                        Ok(path) => Self::launch(&path.join(APPLICATION)),
+                        Ok(path) => Self::launch(&folder.directory, &path.join(APPLICATION)),
                         Err(error) => BuildOutcome::LaunchFailed(
                             BuildFailureKind::LaunchFailed.detail(error.plain()),
                         ),
                     }
                 } else {
                     BuildOutcome::Built
+                };
+                #[cfg(windows)]
+                let folder = {
+                    let mut finished = folder;
+                    finished.directory.finish_run();
+                    finished
                 };
                 self.folder = Some(folder);
                 outcome
@@ -1396,17 +915,18 @@ impl BuildUi {
             Err(PublishError::Cancelled) => BuildOutcome::Cancelled,
             Err(PublishError::Failed(failure)) => BuildOutcome::Failed(failure),
         };
-        self.show_failure = matches!(
-            &outcome,
-            BuildOutcome::Failed(_) | BuildOutcome::LaunchFailed(_)
-        );
-        self.focus = self.show_failure;
+        self.show_failure = matches!(&outcome, BuildOutcome::Failed(_));
+        self.failure_hidden = self.show_failure;
+        self.focus = false;
         if !self.show_failure {
             self.path = None;
             self.startup = None;
         }
         self.finished_line.clear();
-        let delivered = matches!(outcome, BuildOutcome::Built | BuildOutcome::Launched);
+        let delivered = matches!(
+            outcome,
+            BuildOutcome::Built | BuildOutcome::Launched | BuildOutcome::LaunchFailed(_)
+        );
         self.log_path = log_path.filter(|_| delivered);
         self.warnings = if matches!(outcome, BuildOutcome::Cancelled | BuildOutcome::Failed(_)) {
             Vec::new()
@@ -1425,7 +945,6 @@ impl BuildUi {
                 .replace("{path}", &destination.display().to_string());
         }
         self.outcome = Some(outcome);
-        #[cfg(target_os = "linux")]
         if let Some(id) = request_id {
             self.record_requested_build(id);
         }
@@ -1439,14 +958,6 @@ impl BuildUi {
                     .color(editor_theme::colors(ui).warning),
             );
         }
-    }
-
-    fn show_folder(&self, ui: &mut egui::Ui) -> Option<Text> {
-        self.folder.as_ref()?;
-        if !ui_kit::button(ui, Text::BuildOpenFolder.plain()).clicked() {
-            return None;
-        }
-        self.open_destination().err()
     }
 
     /// Opens the published build folder, or the folder holding the archive.
@@ -1474,8 +985,8 @@ impl BuildUi {
         host_build::open_folder(path).map_err(|_| Text::AssetOpenFileManagerError)
     }
 
-    fn launch(application: &Path) -> BuildOutcome {
-        match host_build::launch(application) {
+    fn launch(folder: &host_build::PublishedFolder, application: &Path) -> BuildOutcome {
+        match folder.launch(application) {
             Ok(()) => BuildOutcome::Launched,
             Err(error) => BuildOutcome::LaunchFailed(
                 BuildFailureKind::LaunchFailed
@@ -1492,20 +1003,16 @@ impl BuildUi {
         draft_dirty: bool,
         assets_loading: bool,
     ) {
-        if self.worker.is_some() {
+        if !self.is_open() {
             return;
         }
         let Some(mut path) = self.path.take() else {
             return;
         };
-        #[cfg(target_os = "linux")]
         let requested_card = self.requested.review.is_some() || self.requested.failed_card;
-        #[cfg(windows)]
-        let requested_card = false;
-        #[cfg(target_os = "linux")]
-        let allow_submit = !(self.requested.failed_card || requested_card && self.focus);
-        #[cfg(windows)]
-        let allow_submit = true;
+        // A status button can open Build with the same Enter that the folder
+        // field would see after taking focus.
+        let allow_submit = !self.requested.failed_card && !self.focus;
         let chooser_owned = self.browse_result.is_some();
         if chooser_owned {
             ctx.input_mut(|input| {
@@ -1515,267 +1022,281 @@ impl BuildUi {
         }
         let mut close = false;
         let mut submit = None;
-        egui::Modal::new(egui::Id::unique("component_build"))
+        egui::Modal::new(build_dialog_id())
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
                 ui.set_width(ctx.content_rect().width().min(480.0) - 2.0 * SPACE_L);
                 ui_kit::dialog_heading(ui, Text::ComponentBuildApplication.plain());
-                #[cfg(target_os = "linux")]
-                if let Some(request) = &self.requested.review {
-                    ctx.request_repaint_after(requested::REVIEW_ORIGIN_INTERVAL);
-                    let app = request
-                        .app
-                        .as_deref()
-                        .map(crate::trust::display_name)
-                        .unwrap_or_else(|| "an AI app".into());
-                    let description = Text::BuildRequestedBy.plain().replace("{app}", &app);
-                    ui.add(egui::Label::new(&description).truncate())
-                        .on_hover_text(&description);
-                }
                 let escape = !egui::Popup::is_any_open(ctx)
                     && ui.input_mut(|input| {
                         input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
                     });
-                if let Some(BuildOutcome::LaunchFailed(failure)) =
-                    self.outcome.as_ref().filter(|_| self.show_failure)
-                {
-                    Self::show_failure(ui, failure, &mut self.details_open);
-                    self.show_warnings(ui);
-                    if let Some(error) = self.show_folder(ui) {
-                        self.folder_open_error = Some(error);
-                    }
-                    if let Some(error) = self.folder_open_error {
-                        ui.colored_label(editor_theme::colors(ui).error, error.plain());
-                    }
-                    let button =
-                        ui_kit::dialog_footer(ui, &[Text::CloseErrorDetails.plain()], |ui| {
-                            editor_theme::primary_button(ui, Text::CloseErrorDetails.plain())
-                                .on_hover_text(Text::BuildCloseShortcut.plain())
-                        });
-                    if std::mem::take(&mut self.focus) {
-                        button.request_focus();
-                    }
-                    close = escape || button.clicked();
-                    return;
-                }
-
-                let old_format = self.format;
-                ui_kit::property_row_with_label(
-                    ui,
-                    Text::BuildOutputFormat.plain(),
-                    |ui, label| {
-                        let focus =
-                            super::combo_focus::ComboFocus::capture(ui, "build_output_format");
-                        let mut selected = false;
-                        let response = egui::ComboBox::from_id_salt("build_output_format")
-                            .selected_text(self.format.label().plain())
-                            .show_ui(ui, |ui| {
-                                for &format in OutputFormat::AVAILABLE {
-                                    if ui
-                                        .selectable_value(
-                                            &mut self.format,
-                                            format,
-                                            format.label().plain(),
-                                        )
-                                        .clicked()
-                                    {
-                                        selected = true;
-                                        ui.close();
-                                    }
-                                }
-                            });
-                        focus.restore(ui, &response.response, selected);
-                        response.response.labelled_by(label);
-                    },
-                );
-                let chooser_returned = if self.format != old_format {
-                    self.change_destination_format(&mut path);
-                    false
-                } else {
-                    self.poll_destination(&mut path)
-                };
-                let archive = self.format.is_archive();
-                let label = ui.label(if archive {
-                    Text::BuildArchiveFile.plain()
-                } else {
-                    Text::ComponentBuildFolder.plain()
-                });
-                let browsing = self.browse_result.is_some();
-                let (edit, browse_clicked) = ui
-                    .horizontal(|ui| {
-                        let font = egui::TextStyle::Button.resolve(ui.style());
-                        let browse_width = (ui
-                            .painter()
-                            .layout_no_wrap(
-                                Text::Browse.plain().into(),
-                                font,
-                                egui::Color32::PLACEHOLDER,
-                            )
-                            .size()
-                            .x
-                            + 2.0 * ui.spacing().button_padding.x)
-                            .max(MIN_HIT);
-                        let width =
-                            (ui.available_width() - browse_width - ui.spacing().item_spacing.x)
-                                .max(40.0);
-                        let edit = ui
-                            .add_enabled(
-                                !browsing,
-                                egui::TextEdit::singleline(&mut path).desired_width(width),
-                            )
-                            .labelled_by(label.id);
-                        let browse = ui.add_enabled(
-                            !browsing && !chooser_owned,
-                            egui::Button::new(Text::Browse.plain()),
+                // Leave room for the dialog frame, footer and screen margins.
+                let body_height = (ctx.content_rect().height()
+                    - ui.min_rect().height()
+                    - 2.0 * SPACE_L
+                    - 2.0 * CONTROL_HEIGHT
+                    - 2.0 * SPACE_S)
+                    .max(CONTROL_HEIGHT);
+                let (archive, saved, enter) =
+                    ui_kit::dialog_body(ui, "build_setup_form", body_height, |ui| {
+                        if let Some(request) = &self.requested.review {
+                            ctx.request_repaint_after(requested::REVIEW_ORIGIN_INTERVAL);
+                            let app = request
+                                .app
+                                .as_deref()
+                                .map(crate::trust::display_name)
+                                .unwrap_or_else(|| "an AI app".into());
+                            let description = Text::BuildRequestedBy.plain().replace("{app}", &app);
+                            ui.add(egui::Label::new(&description).truncate())
+                                .on_hover_text(&description);
+                        }
+                        let old_format = self.format;
+                        ui_kit::property_row_with_label(
+                            ui,
+                            Text::BuildOutputFormat.plain(),
+                            |ui, label| {
+                                let focus = super::combo_focus::ComboFocus::capture(
+                                    ui,
+                                    "build_output_format",
+                                );
+                                let mut selected = false;
+                                let response = egui::ComboBox::from_id_salt("build_output_format")
+                                    .selected_text(self.format.label().plain())
+                                    .show_ui(ui, |ui| {
+                                        for &format in OutputFormat::AVAILABLE {
+                                            if ui
+                                                .selectable_value(
+                                                    &mut self.format,
+                                                    format,
+                                                    format.label().plain(),
+                                                )
+                                                .clicked()
+                                            {
+                                                selected = true;
+                                                ui.close();
+                                            }
+                                        }
+                                    });
+                                focus.restore(ui, &response.response, selected);
+                                reveal_focused_build_control(ui, &response.response);
+                                response.response.labelled_by(label);
+                            },
                         );
-                        let browse = if archive {
-                            browse
+                        if self.format != old_format {
+                            self.change_destination_format(&mut path);
+                        } else if self.poll_destination(&mut path) {
+                            // A chooser result can arrive during the modal's sizing pass.
+                            self.focus = true;
+                        }
+                        let archive = self.format.is_archive();
+                        let label = ui.label(if archive {
+                            Text::BuildArchiveFile.plain()
                         } else {
-                            browse.on_hover_text(Text::BuildBrowseParentHint.plain())
-                        };
-                        (edit, browse.clicked())
-                    })
-                    .inner;
-                let edit = edit.on_hover_text(path.as_str());
-                if std::mem::take(&mut self.focus) || chooser_returned {
-                    edit.request_focus();
-                }
-                if edit.changed() {
-                    self.browse_error = None;
-                }
-                if browse_clicked {
-                    self.browse_error = None;
-                    self.browse_result =
-                        Some(project_picker::browse(ctx.clone(), self.browse_kind(&path)));
-                }
-                if let Some(error) = self.browse_error {
-                    ui.colored_label(editor_theme::colors(ui).error, error.plain());
-                }
-                ui.checkbox(&mut self.development, Text::BuildDevelopment.plain())
-                    .on_hover_text(Text::BuildDevelopmentHint.plain());
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(Text::BuildDevelopmentHint.plain())
-                            .size(ui_kit::tokens::TEXT_SMALL)
-                            .color(editor_theme::colors(ui).secondary),
-                    )
-                    .wrap(),
-                );
-                if assets_loading {
-                    ui.weak(Text::ImportingAssets.plain());
-                }
-                let selection = match self.startup.as_ref().expect("opened Build") {
-                    StartupSelection::Preparing { file, .. } => {
-                        ui.label(format!("{}  {file}", Text::StartupScene.plain()));
-                        ui.weak(Text::StartupPreparing.plain());
-                        ctx.request_repaint_after(std::time::Duration::from_millis(16));
-                        None
-                    }
-                    StartupSelection::Ready(result) => {
-                        Some(result.as_ref().map_err(String::as_str).and_then(|startup| {
-                            startup
-                                .observed
-                                .choice()
-                                .map(|choice| (choice, startup.observed.project_root()))
-                        }))
-                    }
-                };
-                let saved = match selection {
-                    Some(Ok((Some((file, _)), _))) => {
-                        ui.label(format!("{}  {file}", Text::StartupScene.plain()));
-                        true
-                    }
-                    Some(Ok((None, project_root))) => {
-                        let saved = !draft_dirty && !session.is_dirty();
-                        if !saved {
-                            ui.label(Text::ComponentSaveBeforeBuild.plain());
+                            Text::ComponentBuildFolder.plain()
+                        });
+                        let browsing = self.browse_result.is_some();
+                        let (edit, browse_clicked) = ui
+                            .horizontal(|ui| {
+                                let font = egui::TextStyle::Button.resolve(ui.style());
+                                let browse_width = (ui
+                                    .painter()
+                                    .layout_no_wrap(
+                                        Text::Browse.plain().into(),
+                                        font,
+                                        egui::Color32::PLACEHOLDER,
+                                    )
+                                    .size()
+                                    .x
+                                    + 2.0 * ui.spacing().button_padding.x)
+                                    .max(MIN_HIT);
+                                let width = (ui.available_width()
+                                    - browse_width
+                                    - ui.spacing().item_spacing.x)
+                                    .max(40.0);
+                                let edit = ui
+                                    .add_enabled(
+                                        !browsing,
+                                        egui::TextEdit::singleline(&mut path).desired_width(width),
+                                    )
+                                    .labelled_by(label.id);
+                                let browse = ui.add_enabled(
+                                    !browsing && !chooser_owned,
+                                    egui::Button::new(Text::Browse.plain()),
+                                );
+                                let browse = if archive {
+                                    browse
+                                } else {
+                                    browse.on_hover_text(Text::BuildBrowseParentHint.plain())
+                                };
+                                reveal_focused_build_control(ui, &browse);
+                                (edit, browse.clicked())
+                            })
+                            .inner;
+                        let edit = edit.on_hover_text(path.as_str());
+                        if !ui.is_sizing_pass() && edit.enabled() && std::mem::take(&mut self.focus)
+                        {
+                            edit.request_focus();
                         }
-                        #[cfg(target_os = "linux")]
-                        if self.requested.review.is_some() {
-                            if let Some(file) = session.path() {
-                                let file = file.strip_prefix(project_root).unwrap_or(file);
-                                ui.label(format!(
-                                    "{}  {}",
-                                    Text::StartupScene.plain(),
-                                    file.display()
-                                ));
-                            }
+                        reveal_focused_build_control(ui, &edit);
+                        if edit.changed() {
+                            self.browse_error = None;
                         }
-                        #[cfg(windows)]
-                        let _ = project_root;
-                        saved
-                    }
-                    Some(Err(reason)) => {
-                        let reason: String = reason.chars().take(240).collect();
+                        if browse_clicked {
+                            self.browse_error = None;
+                            self.browse_result =
+                                Some(project_picker::browse(ctx.clone(), self.browse_kind(&path)));
+                        }
+                        if let Some(error) = self.browse_error {
+                            ui.colored_label(editor_theme::colors(ui).error, error.plain());
+                        }
+                        let development = ui
+                            .checkbox(&mut self.development, Text::BuildDevelopment.plain())
+                            .on_hover_text(Text::BuildDevelopmentHint.plain());
+                        reveal_focused_build_control(ui, &development);
                         ui.add(
                             egui::Label::new(
-                                egui::RichText::new(reason).color(editor_theme::colors(ui).error),
+                                egui::RichText::new(Text::BuildDevelopmentHint.plain())
+                                    .size(ui_kit::tokens::TEXT_SMALL)
+                                    .color(editor_theme::colors(ui).secondary),
                             )
                             .wrap(),
                         );
-                        false
-                    }
-                    None => false,
-                };
-                if let Some((player, scene_id)) = &self.player_window {
-                    let size = player.effective_size();
-                    let source = |configured| {
-                        if configured {
-                            Text::PlayerFromProject.plain()
-                        } else {
-                            Text::PlayerDefault.plain()
+                        if assets_loading {
+                            ui.weak(Text::ImportingAssets.plain());
                         }
-                    };
-                    let title = format!(
-                        "{} · {} ({})",
-                        Text::PlayerWindowTitle.plain(),
-                        player.effective_title(scene_id),
-                        source(player.title.is_some())
-                    );
-                    ui.add(egui::Label::new(&title).truncate())
-                        .on_hover_text(&title);
-                    ui.label(format!(
-                        "{} · {} ({})",
-                        Text::PlayerWindowMode.plain(),
-                        player.effective_mode().label(),
-                        source(player.mode.is_some())
-                    ));
-                    ui.label(format!(
-                        "{} · {} × {} ({})",
-                        Text::PlayerInitialSize.plain(),
-                        size.width,
-                        size.height,
-                        source(player.initial_size.is_some())
-                    ));
-                }
-                let enter = !chooser_owned
-                    && self.browse_result.is_none()
-                    && (edit.has_focus() || edit.lost_focus())
-                    && ui.input_mut(|input| {
-                        // Review can open the card with Enter. A repeated
-                        // key from that action is not a new Build decision.
-                        if requested_card
-                            && !input.events.iter().any(|event| {
-                                matches!(
-                                    event,
-                                    egui::Event::Key {
-                                        key: egui::Key::Enter,
-                                        pressed: true,
-                                        repeat: false,
-                                        ..
+                        let selection = match self.startup.as_ref().expect("opened Build") {
+                            StartupSelection::Preparing { file, .. } => {
+                                ui.label(format!("{}  {file}", Text::StartupScene.plain()));
+                                ui.weak(Text::StartupPreparing.plain());
+                                ctx.request_repaint_after(std::time::Duration::from_millis(16));
+                                None
+                            }
+                            StartupSelection::Ready(result) => {
+                                Some(result.as_ref().map_err(String::as_str).and_then(|startup| {
+                                    startup
+                                        .observed
+                                        .choice()
+                                        .map(|choice| (choice, startup.observed.project_root()))
+                                }))
+                            }
+                        };
+                        let saved = match selection {
+                            Some(Ok((Some((file, _)), _))) => {
+                                ui.label(format!("{}  {file}", Text::StartupScene.plain()));
+                                true
+                            }
+                            Some(Ok((None, project_root))) => {
+                                let saved = !draft_dirty && !session.is_dirty();
+                                if !saved {
+                                    ui.label(Text::ComponentSaveBeforeBuild.plain());
+                                }
+                                if self.requested.review.is_some() {
+                                    if let Some(file) = session.path() {
+                                        let file = file.strip_prefix(project_root).unwrap_or(file);
+                                        ui.label(format!(
+                                            "{}  {}",
+                                            Text::StartupScene.plain(),
+                                            file.display()
+                                        ));
                                     }
-                                )
-                            })
-                        {
-                            return false;
+                                }
+                                saved
+                            }
+                            Some(Err(reason)) => {
+                                let reason: String = reason.chars().take(240).collect();
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(reason)
+                                            .color(editor_theme::colors(ui).error),
+                                    )
+                                    .wrap(),
+                                );
+                                false
+                            }
+                            None => false,
+                        };
+                        if let Some((player, scene_id)) = &self.player_window {
+                            let size = player.effective_size();
+                            let source = |configured| {
+                                if configured {
+                                    Text::PlayerFromProject.plain()
+                                } else {
+                                    Text::PlayerDefault.plain()
+                                }
+                            };
+                            let title = format!(
+                                "{} · {} ({})",
+                                Text::PlayerWindowTitle.plain(),
+                                player.effective_title(scene_id),
+                                source(player.title.is_some())
+                            );
+                            ui.add(egui::Label::new(&title).truncate())
+                                .on_hover_text(&title);
+                            ui.label(format!(
+                                "{} · {} ({})",
+                                Text::PlayerWindowMode.plain(),
+                                player.effective_mode().label(),
+                                source(player.mode.is_some())
+                            ));
+                            ui.label(format!(
+                                "{} · {} × {} ({})",
+                                Text::PlayerInitialSize.plain(),
+                                size.width,
+                                size.height,
+                                source(player.initial_size.is_some())
+                            ));
                         }
-                        input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                        let enter = allow_submit
+                            && !chooser_owned
+                            && self.browse_result.is_none()
+                            && (edit.has_focus() || edit.lost_focus())
+                            && ui.input_mut(|input| {
+                                // A held opener key must not submit on a later frame.
+                                if !input.events.iter().any(|event| {
+                                    matches!(
+                                        event,
+                                        egui::Event::Key {
+                                            key: egui::Key::Enter,
+                                            pressed: true,
+                                            repeat: false,
+                                            ..
+                                        }
+                                    )
+                                }) {
+                                    return false;
+                                }
+                                input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                            });
+                        if let Some(BuildOutcome::Failed(failure)) =
+                            self.outcome.as_ref().filter(|_| self.show_failure)
+                        {
+                            Self::show_failure(ui, failure, &mut self.details_open);
+                        }
+                        if !chooser_owned
+                            && !egui::Popup::is_any_open(ctx)
+                            && ui.memory(|memory| memory.top_modal_layer() == Some(ui.layer_id()))
+                        {
+                            let delta = ui.input_mut(|input| {
+                                if input.consume_key(egui::Modifiers::NONE, egui::Key::PageDown) {
+                                    -body_height
+                                } else if input
+                                    .consume_key(egui::Modifiers::NONE, egui::Key::PageUp)
+                                {
+                                    body_height
+                                } else {
+                                    0.0
+                                }
+                            });
+                            if delta != 0.0 {
+                                ui.scroll_with_delta_animation(
+                                    egui::vec2(0.0, delta),
+                                    egui::style::ScrollAnimation::none(),
+                                );
+                            }
+                        }
+                        (archive, saved, enter)
                     });
-                if let Some(BuildOutcome::Failed(failure)) =
-                    self.outcome.as_ref().filter(|_| self.show_failure)
-                {
-                    Self::show_failure(ui, failure, &mut self.details_open);
-                }
                 let can_run = !archive && !requested_card;
                 let labels: &[&str] = if !can_run {
                     &[Text::ComponentCancel.plain(), Text::ComponentBuild.plain()]
@@ -1821,9 +1342,16 @@ impl BuildUi {
                 });
             });
         if close {
-            #[cfg(target_os = "linux")]
-            self.cancel_unstarted_requested_build(None);
-            self.close_card();
+            if self.show_failure && self.ended.is_some() {
+                self.path = Some(path);
+                self.failure_hidden = true;
+                self.result_report = ResultReport::RestoreFocus;
+                ctx.request_repaint();
+            } else if self.requested.review.is_some() {
+                self.cancel_unstarted_requested_build(None);
+            } else {
+                self.close_card();
+            }
             return;
         }
         self.path = Some(path);
@@ -1832,7 +1360,6 @@ impl BuildUi {
             let worker =
                 match self.start(ctx, session, assets, PathBuf::from(path), run, draft_dirty) {
                     Err(PublishError::Cancelled) => {
-                        #[cfg(target_os = "linux")]
                         self.cancel_unstarted_requested_build(None);
                         return;
                     }
@@ -1841,6 +1368,7 @@ impl BuildUi {
                 };
             self.details_open = false;
             self.show_failure = false;
+            self.retained_failure = None;
             self.outcome = None;
             #[cfg(target_os = "linux")]
             {
@@ -1849,13 +1377,11 @@ impl BuildUi {
             self.folder = None;
             self.folder_open_error = None;
             self.ended = None;
-            self.notice_closed = false;
+            self.result_dismissed = false;
+            self.result_report = ResultReport::Closed;
             match worker {
                 Ok(worker) => {
-                    #[cfg(target_os = "linux")]
-                    {
-                        self.requested.review = None;
-                    }
+                    self.requested.review = None;
                     self.worker = Some(worker);
                     self.focus = true;
                     self.built_development = self.development;
@@ -1866,7 +1392,6 @@ impl BuildUi {
                     self.outcome = Some(BuildOutcome::Failed(failure));
                     self.show_failure = true;
                     self.focus = true;
-                    #[cfg(target_os = "linux")]
                     if let Some(request) = self.requested.review.take() {
                         self.details_open = true;
                         self.record_requested_build(request.id);
@@ -1881,10 +1406,39 @@ impl BuildUi {
         self.reset_browse();
         self.startup = None;
         self.show_failure = false;
+        self.failure_hidden = false;
         self.details_open = false;
-        #[cfg(target_os = "linux")]
-        {
-            self.requested.failed_card = false;
+        self.requested.failed_card = false;
+        if let Some(failure) = self.retained_failure.take() {
+            self.path = Some(failure.path);
+            self.default_path = failure.default_path;
+            self.format = failure.format;
+            self.development = failure.development;
+            self.startup = failure.startup;
+            self.player_window = failure.player_window;
+            self.prefer_run = failure.prefer_run;
+            self.requested.failed_card = failure.requested;
+            self.show_failure = true;
+            self.failure_hidden = true;
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::scene_editor) fn set_test_build_diagnostic(
+        &mut self,
+        diagnostic: &str,
+        in_place: bool,
+    ) {
+        let Some(BuildOutcome::Failed(failure)) = &mut self.outcome else {
+            panic!("expected a failed build");
+        };
+        failure.diagnostic = diagnostic.to_owned();
+        self.player_window = Some((PlayerWindow::default(), "Private game".into()));
+        if in_place {
+            self.ended = None;
+            self.failure_hidden = false;
+            self.focus = true;
+            self.details_open = true;
         }
     }
 
@@ -1896,22 +1450,18 @@ impl BuildUi {
             ui.colored_label(error, message.plain());
         });
         ui.label(recovery.plain());
-        if ui_kit::button(ui, Text::ErrorDetails.plain())
-            .on_hover_text(Text::BuildDetailsTooltip.plain())
-            .clicked()
-        {
+        let details = ui_kit::button(ui, Text::ErrorDetails.plain())
+            .on_hover_text(Text::BuildDetailsTooltip.plain());
+        reveal_focused_build_control(ui, &details);
+        if details.clicked() {
             *details_open = !*details_open;
         }
         if *details_open {
-            egui::ScrollArea::vertical()
-                .max_height(144.0)
-                .show(ui, |ui| {
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(&failure.diagnostic).monospace())
-                            .wrap()
-                            .selectable(true),
-                    );
-                });
+            ui.add(
+                egui::Label::new(egui::RichText::new(&failure.diagnostic).monospace())
+                    .wrap()
+                    .selectable(true),
+            );
         }
     }
 
@@ -1972,7 +1522,7 @@ impl BuildUi {
         assets: Option<&AssetStore>,
         destination: PathBuf,
         run: bool,
-        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] draft_dirty: bool,
+        draft_dirty: bool,
     ) -> Result<BuildWorker, PublishError> {
         let mut request = self.capture_project_request(session, assets)?;
         request.prepare_development(self.development, assets);
@@ -1986,9 +1536,7 @@ impl BuildUi {
         let format = self.format;
         let ctx = ctx.clone();
         let (sender, result) = mpsc::sync_channel(1);
-        #[cfg(target_os = "linux")]
         let request_id = self.admit_requested_build(session, assets, draft_dirty)?;
-        #[cfg(target_os = "linux")]
         let run = run && request_id.is_none();
         std::thread::Builder::new()
             .name("rot-build".into())
@@ -2007,6 +1555,15 @@ impl BuildUi {
                     }
                     folder => folder,
                 });
+                #[cfg(windows)]
+                let outcome = outcome.map(|BuildArtifact::Folder(mut folder)| {
+                    if run && !worker_cancel.load(Ordering::Relaxed) {
+                        folder
+                            .directory
+                            .prepare_run(&folder.path.join(APPLICATION), &worker_cancel);
+                    }
+                    BuildArtifact::Folder(folder)
+                });
                 let _ = sender.send(outcome);
                 ctx.request_repaint();
             })
@@ -2017,7 +1574,6 @@ impl BuildUi {
             stage,
             started: Instant::now(),
             run,
-            #[cfg(target_os = "linux")]
             request_id,
             warnings,
             log_path,
@@ -2045,12 +1601,26 @@ fn game_log_path(data: PathBuf, game_name: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    mod windows_tests;
     use super::*;
     use rot_scene::{
         component_scene::{ComponentScene, ObjectNode},
         Scene, Session, Transform,
     };
     use serde_json::json;
+
+    pub(super) const EXPECTED_GAME_NOTICES: [(&str, &[u8]); 3] = [
+        ("LICENSE-MIT", include_bytes!("../../../../LICENSE-MIT")),
+        (
+            "LICENSE-APACHE",
+            include_bytes!("../../../../LICENSE-APACHE"),
+        ),
+        (
+            "THIRD_PARTY_NOTICES.txt",
+            include_bytes!("../../../../packaging/GAME-NOTICES.txt"),
+        ),
+    ];
 
     pub(super) fn built_scene(path: &Path) -> Box<ComponentScene> {
         let resources = rot_app::ResourceRoot::new(path).unwrap();
@@ -2146,6 +1716,9 @@ mod tests {
         fs::rename(&folder, &moved).unwrap();
         fs::create_dir(folder).unwrap();
         assert_eq!(artifact.path_to_open(), Err(Text::BuildFolderUnavailable));
+        for (name, bytes) in EXPECTED_GAME_NOTICES {
+            assert!(fs::read(moved.join(name)).unwrap() == bytes, "{name}");
+        }
         assert_eq!(
             fs::read(moved.join("sentinel")).unwrap(),
             b"previous release"
@@ -2341,6 +1914,7 @@ mod tests {
             ComponentScene::from_legacy(&Session::new(Scene::empty("second")).unwrap()).unwrap();
         let session = ComponentSession::new(scene).unwrap();
         let ctx = egui::Context::default();
+        ctx.enable_accesskit();
         build.focus = false;
         deliver(&mut build, Some(typed_parent.clone()));
         ctx.run_ui(
@@ -2371,7 +1945,23 @@ mod tests {
             typed_parent.join(&default_name)
         );
         assert!(build.browse_result.is_none());
-        assert!(ctx.memory(|memory| memory.focused().is_some()));
+        let mut returned = ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                ..Default::default()
+            },
+            |ui| build.show(ui.ctx(), &session, None, false, false),
+        );
+        returned.textures_delta.clear();
+        let tree = returned.platform_output.accesskit_update.unwrap();
+        assert!(
+            tree.nodes.iter().any(|(id, node)| {
+                *id == tree.focus
+                    && node.role() == egui::Role::TextInput
+                    && node.value() == build.path.as_deref()
+            }),
+            "the newly chosen destination regains keyboard focus on the first interactive pass"
+        );
         assert!(build.worker.is_none());
     }
 
@@ -2442,6 +2032,11 @@ mod tests {
             .collect::<Vec<_>>();
         expected.sort_unstable();
         assert_eq!(paths, expected);
+        let folder_size = crate::build_size::SizeReport::read(&folder, false).unwrap();
+        let archive_size = crate::build_size::SizeReport::read(&destination, true).unwrap();
+        assert_eq!(folder_size.files, paths.len());
+        assert_eq!(archive_size.files, folder_size.files);
+        assert_eq!(archive_size.bytes, folder_size.bytes);
 
         let raced = root.join("race.tar.gz");
         assert!(matches!(capture().publish_output(
@@ -3864,7 +3459,6 @@ f 1 2 3
                 stage: Arc::new(AtomicU8::new(BuildStage::Preparing as u8)),
                 started: Instant::now(),
                 run: true,
-                #[cfg(target_os = "linux")]
                 request_id: None,
                 warnings: Vec::new(),
                 log_path: None,
@@ -3903,12 +3497,12 @@ f 1 2 3
             &mut ui,
             Ok(BuildArtifact::Folder(FolderArtifact {
                 path: output.clone(),
-                directory: host_build::open_directory(&output).unwrap(),
+                directory: host_build::PublishedFolder::fixture(&output).unwrap(),
                 check_warning: Some("Play Check was left out.".into()),
             })),
             false,
         );
-        assert!(ui.is_open());
+        assert!(!ui.is_open(), "launch failure waits in the status bar");
         assert!(application.exists());
         assert!(matches!(
             ui.outcome.as_ref(),

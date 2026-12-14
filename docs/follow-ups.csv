@@ -213,7 +213,7 @@ Game view and Play,flaw,"A Play Check goes Out of date after any scene edit, eve
 Game view and Play,flaw,"A failed Play Check assertion gives no position or tick, so it cannot be used to tune a jump",dry run 2026-12-04,small,done
 Game view and Play,left out,Recording a Play Check's input from Play; frames are authored one by one or as JSON,dry run 2026-12-04,package,done
 Game view and Play,flaw,A Play Check's Object ID is free text with no picker,dry run 2026-12-04,small,open
-AI workflow,left out,"MCP cannot create or open a scene, re-pin a Play Check or switch the editor to the Scene tab for viewport_frame",dry run 2026-12-04,package,open
+AI workflow,left out,MCP cannot switch the editor to the Scene tab for viewport_frame,dry run 2026-12-04,package,open
 AI workflow,flaw,"Several MCP refusals do not name the missing argument (scene_prefab place and close, component replace and remove, scene_material_set)",dry run 2026-12-04,small,done
 AI workflow,flaw,tools/list advertises property_name for set_script_number but the editor takes name,dry run 2026-12-04,small,done
 AI workflow,not verified,Whether Redo of an AI's Player settings entry overwrites a later hand edit of the project file,dry run 2026-12-04,small,open
@@ -381,7 +381,7 @@ Prefabs,not verified,The override in the Overrides captures was made through MCP
 Navigation and AI,left out,"Every agent sees every Navigation Area: no per-agent area mask or per-agent costs; cost changes route choice only, never speed",P5B-146,small,open
 Navigation and AI,flaw,host.nav queries in on_start return nil because the ground exists only from the first tick; ground is kept for at most 16 agent sizes,P5B-146,small,open
 Navigation and AI,not verified,Navigation Paths and areas were not run in a built game (off by design; the optional built run was skipped); captures are injected events,P5B-146,small,open
-AI workflow,left out,Creator review of Visual Script proposals in the Windows editor,P5B-AI-VISUAL-SCRIPT-REVIEW,package,open
+AI workflow,left out,Creator review of Visual Script proposals in the Windows editor,P5B-AI-VISUAL-SCRIPT-REVIEW,package,done
 Animation,left out,"The stopped Edit preview shows the base blend only, not additive layers; layers hold one clip each, not Blend Trees; no nested trees",P5B-147,small,open
 Animation,not verified,"Two-parameter blending and additive layers were not run in a built game; pose differences in the captures are subtle, so the proof is numeric tests, not a person's look",P5B-147,small,open
 Animation,flaw,"The MCP schema check ignores 'minimum', so a negative reference_time is refused by scene validation, not by the schema",P5B-147,small,open
@@ -389,7 +389,7 @@ Build and platforms,not verified,"Borderless from host.window was never confirme
 Build and platforms,left out,"Exclusive fullscreen (winit ignores it on Wayland), choosing a monitor, and the refresh rate (host.window.get reports nil)",P5B-148,package,open
 Build and platforms,not verified,Vertical sync off asks for an unsynced present mode and falls back to synced where the compositor offers nothing else; whether frames stop waiting was not measured; only DPI scale 1 was run,P5B-148,small,open
 Build and platforms,flaw,Window mode warnings such as 'The desktop did not confirm fullscreen.' are set but shown nowhere; the Low button has a focus ring at a second start of the Graphics Settings sample,P5B-148,small,open
-AI workflow,left out,Creator-controlled asset handoff in the Windows editor,P5B-AI-ASSET-HANDOFF,package,open
+AI workflow,left out,Creator-controlled asset handoff in the Windows editor,P5B-AI-ASSET-HANDOFF,package,done
 Lighting and shadows,left out,Foliage ignores Cast Shadows; Cast Shadows and Softness are not in multi-select editing; Shadow Distance has no Lua call and quality levels do not scale it; Legacy SDR ignores both,P5B-149,small,open
 Lighting and shadows,flaw,In Scene Display a field cleared while typing resets the draft from the scene (Shadow Distance shares the dialog's pattern); an MCP call setting display fields and shadow_distance makes two Undo steps,P5B-149,small,open
 Lighting and shadows,not verified,Softness costs 64 shadow compares a pixel per soft light and was never timed on a quiet machine; no sample scene shows the three controls,P5B-149,small,open
@@ -584,7 +584,7 @@ Visual scripting,flaw,"Only in a file with functions does just the first loop to
 Visual scripting,flaw,"A drawn Run Function that lacks a value for an input gets the input default in the draft, so a hand-edited file shows as changed",P5B-189,small,open
 Post-processing,flaw,"Over MCP an unknown camera post_processing choice is refused with the general component message and not by name",P5B-188,small,open
 Visual scripting,not verified,"Tab reach was not walked on the Visual Script Functions section; the tab-reach test uses a file without functions",P5B-189,small,open
-AI workflow,flaw,Three Lua reference requests were refused before the Basalt crossing got a valid page. Compare a section selector.,P5B-AI-BASALT-RELEASE,small,open
+AI workflow,flaw,The section selector saved one fetch and 23313 Lua reply bytes in both first paired trials. The earlier refusals did not recur.,P5B-AI-BASALT-RELEASE,small,done
 AI workflow,not verified,The native Build trial used the Build Folder field. The Linux portal chooser is unverified.,P5B-AI-BASALT-RELEASE,small,open
 Inspector,not verified,Script layout tooltips shown only to a pointer hover in a unit rig; not seen in a window and not shown on keyboard focus,P5B-190,small,open
 Inspector,not verified,Script layout groups and conditions not tried by a human or with a real AI client; unit-rig events and one ui_drive run only,P5B-190,user,open
@@ -622,7 +622,7 @@ Navigation and AI,left out,"A Sequence re-checks only its direct condition child
 Navigation and AI,not verified,Behavior Tree authoring was not tried from a real AI client; only the editor's MCP command path ran in tests,P5B-195,small,open
 AI workflow,flaw,Agent pane test stale_save_cannot_replace_a_later_publication_or_recreate_a_forgotten_record failed once on hosted Linux (PR #166 run) and passed in four local gates,CI 2026-12-10,small,open
 AI workflow,flaw,Codex read the 46748-byte unfiltered component edit schema after its focused Collider lookup.,P5B-AI-COMPONENT-REFERENCE,small,done
-AI workflow,left out,Attach to Agent for imported models and their generated clips.,P5B-AGENT-ASSET-CONTEXT,small,open
+AI workflow,left out,Attach to Agent for generated clips inside imported models.,P5B-AGENT-ASSET-CONTEXT,small,done
 AI workflow,flaw,Exact asset_entry_inspect returns asset_not_found for a newly created prefab variant,P5B-AI-PREFAB-VARIANT-REFERENCE,small,done
 AI workflow,flaw,Hosted Loading Screen test once stepped while a runtime operation was pending. Check the prior receipt in the fixture.,P5B-185,small,open
 AI workflow,flaw,At 1280×800 the default Agent dock showed a single clipped reply line with selection and asset controls visible.,P5B-AGENT-PREFAB-ATTACHMENT,small,done
@@ -641,3 +641,28 @@ Post-processing,not verified,"During a camera blend the pose follows the wall cl
 Post-processing,not verified,Motion blur in split-screen views (each keeps its own history) has no GPU probe; only the single Game view is probed,P5B-197,small,open
 Post-processing,left out,No player comfort switch or graphics quality level turns motion blur off; the longest blur is fixed at 5% of the view height,P5B-197,package,open
 Post-processing,not verified,"Motion blur judged by eye in a running game: the fixed per-pixel sample offset at blur edges, and judder below 60 frames a second",P5B-197,user,open
+Visual scripting,flaw,Button Counter graph dialog clips the title and Save at 1280×800 on Linux.,P5B-AI-WINDOWS-SCRIPT-WRITE,small,open
+AI workflow,not verified,Signed-in native Windows Codex turn in the Agent dock with one-time approval and Undo,P5B-AGENT-WINDOWS-DOCK,user,open
+AI workflow,left out,Windows scene chat continuity from a DOS short filename or a Unicode case-only alias.,P5B-AGENT-WINDOWS-SCENE-CONTINUITY,small,open
+AI workflow,flaw,Codex reported a pending Lua review after posting a chat diff. An explicit editor review request staged it.,P5B-AGENT-WINDOWS-CONSOLE-FAULT,small,open
+AI workflow,flaw,An outside file replacement can race the final Windows source checks and rename during an approved review.,P5B-AI-WINDOWS-LUA-REVIEW,package,open
+Scenes and game flow,flaw,Windows New Scene and Save As publication can race a replacement of the project folder or staged file.,P5B-AI-WINDOWS-SCENE-CREATE,package,open
+Networking,flaw,Hosted player test lost its loopback port between allocation and host bind. Full local and focused repeats passed.,P5B-AGENT-NEW-SCENE,small,open
+AI workflow,flaw,Two signed-in trial turns stayed at Waiting for Codex after MCP tool discovery and before project approval. A live retry passed.,P5B-AGENT-NEW-SCENE,small,open
+AI workflow,not verified,Have a creator take Basic 3D and Canopy through both workflows. Technical trials used app-scoped events and recorded gameplay.,P5B-AI-EXIT,user,open
+Audio,flaw,Canopy Level 1 Player shows duplicate widget ID warnings over Audio Source fields in the debug Inspector. The release editor showed no overlay.,P5B-AI-EXIT,small,open
+Build and platforms,not verified,Try the private editor on a second Ubuntu desktop with physical input and audio. Ubuntu isolation and recorded input passed here.,P5A-LINUX-EDITOR,user,open
+Build and platforms,not verified,Try Explorer drops and the native file picker on a physical Windows desktop. Check both files after save and reopen.,P5A-WIN-IMPORT,hardware,open
+Assets and import,flaw,The thumbnail grid at 1280×800 truncates both colormap.png and textured_cube.glb even with empty space to the right.,P5A-WIN-IMPORT,small,open
+Scenes and game flow,not verified,"On a Windows desktop save Button Counter with a new name, recover an interrupted edit and reopen both files after moving the project.",P5A-WIN-SCENE,hardware,open
+Scenes and game flow,flaw,An outside edit can land between verification and replacing an existing Windows scene. Preserve both versions during an overlapping save.,P5A-WIN-SCENE,package,open
+Build and platforms,flaw,Cold Empty game peaks at 165.5 MiB on the RTX 4060 against 143.1 MiB. Check driver and shader setup without weakening validation.,P5A-MEM-START,package,open
+Rendering at scale,not verified,"Measure whole editor frames with 50,000 cubes and mixed objects on a focused native display after the Vulkan allocation change.",P5A-MEM-START,hardware,open
+Visual scripting,not verified,"Check physical Tab and Shift+Tab, focus rings and closing the window while typing in Button Counter. Try the dialog again with 5,000 objects.",P5A-UX-GRAPH,hardware,open
+Build and platforms,not verified,"Review compiled distribution terms for generated KDE blur bindings, the windows-permissions MIT reference text and linked toolchain libraries before the public binary release.",P5A-GAME-HANDOFF,package,open
+AI workflow,flaw,"With Agent at 1024 by 560 the Build finished card covers part of Send. Keep the action usable while the result is visible.",P5A-GAME-HANDOFF,small,open
+Assets and import,flaw,"In Find Uses, distinguish nested instances when parents have the same name. In nested-prefabs both Market Stall lanterns have the same label even though each opens its own instance.",P5A-WIN-USES,small,open
+Assets and import,flaw,"In Move to Folder show the current source. The selected stall behind the dialog can differ from the lantern being moved. The destination shows the right file.",P5A-WIN-MOVE,small,open
+AI workflow,left out,"Support approved Windows imports, refreshes, texture settings, scale and LOD edits. Check file identities, case aliases, Undo and app permissions.",P5A-APP-TOOLS,package,open
+AI workflow,left out,"Give Windows apps an approved in-place scene save with a pinned document and a receipt. Keep permission to save distinct from the connection itself.",P5A-APP-TOOLS,package,open
+"Terrain, foliage, water",left out,"Bring terrain creation, sculpting and ground painting to Windows in both the editor and approved apps. Existing meshes can already be placed.",P5A-APP-TOOLS,package,open

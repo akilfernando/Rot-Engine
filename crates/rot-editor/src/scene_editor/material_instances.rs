@@ -110,6 +110,7 @@ impl ComponentWorkspace {
             .map(|(id, (file, reason))| ProjectFileIssue {
                 asset_id: Some(id.clone()),
                 texture_role: None,
+                sound_settings: None,
                 path: file.source.clone(),
                 status: AssetStatus::Invalid,
                 message: reason.clone(),
@@ -818,6 +819,13 @@ fn wire_overrides(
 }
 
 #[cfg(any(unix, windows))]
+pub(in crate::scene_editor) struct InstanceSource {
+    pub(in crate::scene_editor) folder: std::path::PathBuf,
+    pub(in crate::scene_editor) stem: String,
+    pub(in crate::scene_editor) bytes: Vec<u8>,
+}
+
+#[cfg(any(unix, windows))]
 impl ComponentWorkspace {
     /// `scene_material_set` with `overrides`: edit an instance file, or with
     /// `parent` create one beside its parent.
@@ -851,6 +859,60 @@ impl ComponentWorkspace {
                 .map_err(unavailable)?;
             return Ok(self.instance_report(id, revision, next));
         };
+        #[cfg(windows)]
+        {
+            // The editor bridge commits its request lease before queuing file writes.
+            let _ = parent;
+            Err(command_error(
+                "material_unavailable",
+                "Create the instance through the open project request.".to_owned(),
+            ))
+        }
+        #[cfg(not(windows))]
+        {
+            let InstanceSource {
+                folder,
+                stem,
+                bytes,
+            } = self.new_instance_source(id, parent, wire)?;
+            let root = project_directory(&self.path).to_path_buf();
+            let source = (1..)
+                .map(|attempt| {
+                    let leaf = if attempt == 1 {
+                        format!("{stem}{}", rot_assets::MATERIAL_EXTENSION)
+                    } else {
+                        format!("{stem} {attempt}{}", rot_assets::MATERIAL_EXTENSION)
+                    };
+                    format!("{}/{}", folder.to_string_lossy(), leaf)
+                })
+                .find(|candidate| {
+                    !root.join(candidate).exists()
+                        && !root.join(format!("{candidate}.rotmeta")).exists()
+                        && !self
+                            .material_files
+                            .values()
+                            .any(|file| &file.source == candidate)
+                })
+                .expect("finite project filenames");
+            rot_assets::publish_project_material(&root, &source, id, None, Some(&bytes))
+                .map_err(|error| command_error("material_unavailable", error.to_string()))?;
+            self.material_files.insert(
+                id.to_owned(),
+                MaterialFile::from_bytes(id.to_owned(), source, bytes.into()),
+            );
+            self.rebuild_material_resolved();
+            Ok(self.instance_report(id, revision, revision))
+        }
+    }
+
+    pub(in crate::scene_editor) fn new_instance_source(
+        &self,
+        id: &str,
+        parent: &str,
+        wire: &serde_json::Value,
+    ) -> Result<InstanceSource, CommandError> {
+        let unavailable =
+            |error: SceneError| command_error("material_unavailable", error.to_string());
         if self.material_files.contains_key(id)
             || self.session.scene().materials.contains_key(id)
             || self
@@ -878,10 +940,13 @@ impl ComponentWorkspace {
         let instance =
             MaterialInstance::new(name.clone(), parent, overrides).map_err(unavailable)?;
         let bytes = instance.write_json().map_err(unavailable)?;
-        // The resolved values must be valid before the file exists.
-        let mut library = material_library(&self.material_files);
-        library.insert(id, id, &bytes, None);
-        library.resolve(id).map_err(unavailable)?;
+        // The Windows asset worker resolves the held ancestry before publication.
+        #[cfg(not(windows))]
+        {
+            let mut library = material_library(&self.material_files);
+            library.insert(id, id, &bytes, None);
+            library.resolve(id).map_err(unavailable)?;
+        }
         let folder = std::path::Path::new(&parent_file.source)
             .parent()
             .map_or_else(|| "Assets".into(), std::path::Path::to_path_buf);
@@ -898,36 +963,20 @@ impl ComponentWorkspace {
             })
             .collect();
         let stem = stem.trim_matches('.').trim();
-        let root = project_directory(&self.path).to_path_buf();
-        let source = (1..)
-            .map(|attempt| {
-                let leaf = if attempt == 1 {
-                    format!("{stem}{}", rot_assets::MATERIAL_EXTENSION)
-                } else {
-                    format!("{stem} {attempt}{}", rot_assets::MATERIAL_EXTENSION)
-                };
-                folder.join(leaf).to_string_lossy().into_owned()
-            })
-            .find(|candidate| {
-                !root.join(candidate).exists()
-                    && !root.join(format!("{candidate}.rotmeta")).exists()
-                    && !self
-                        .material_files
-                        .values()
-                        .any(|file| &file.source == candidate)
-            })
-            .expect("finite project filenames");
-        rot_assets::publish_project_material(&root, &source, id, None, Some(&bytes))
-            .map_err(|error| command_error("material_unavailable", error.to_string()))?;
-        self.material_files.insert(
-            id.to_owned(),
-            MaterialFile::from_bytes(id.to_owned(), source, bytes.into()),
-        );
-        self.rebuild_material_resolved();
-        Ok(self.instance_report(id, revision, revision))
+        let stem = if stem.is_empty() { "Material" } else { stem };
+        Ok(InstanceSource {
+            folder,
+            stem: stem.to_owned(),
+            bytes,
+        })
     }
 
-    fn instance_report(&self, id: &str, revision: u64, next: u64) -> serde_json::Value {
+    pub(in crate::scene_editor) fn instance_report(
+        &self,
+        id: &str,
+        revision: u64,
+        next: u64,
+    ) -> serde_json::Value {
         let resolved = self.material_resolved.get(id);
         let origin = resolved.and_then(|resolved| resolved.instance.as_ref());
         serde_json::json!({

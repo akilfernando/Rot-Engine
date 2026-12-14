@@ -2,15 +2,17 @@ use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::mem;
 
+#[cfg(any(target_os = "linux", windows))]
 use crate::scene_editor::project_startup::ProjectDirectory;
+#[cfg(any(target_os = "linux", windows))]
 use crate::strings::Text;
+#[cfg(any(target_os = "linux", windows))]
 use serde::{Deserialize, Serialize};
 
-use super::{
-    Active, AgentPanel, AssetAttachmentKey, FormattedReply, GameCapture, Outcome, Provider, Turn,
-    TURN_LIMIT,
-};
+use super::DraftAssetAttachment;
+use super::{Active, AgentPanel, FormattedReply, GameCapture, Outcome, Provider, Turn, TURN_LIMIT};
 
+#[cfg(any(target_os = "linux", windows))]
 mod persistence;
 
 const SCENE_LIMIT: usize = 16;
@@ -26,37 +28,61 @@ impl SavedSceneKey {
     pub(in crate::scene_editor) fn from_pin(
         saved: &rot_scene::component_scene::SavedComponentPin,
     ) -> Option<Self> {
+        let path = saved.path();
+        #[cfg(windows)]
+        let path = {
+            // A launch alias may differ from the picker spelling. Pin the direct
+            // entry while resolving that name so a reparse point cannot change it.
+            let _entry = crate::platform::file_identity::pin_regular(path).ok()?;
+            let canonical = path.canonicalize().ok()?;
+            // A DOS short name can be reassigned to a different entry after open.
+            // Accept only an exact name or a difference in ASCII case.
+            if !path
+                .file_name()?
+                .eq_ignore_ascii_case(canonical.file_name()?)
+            {
+                return None;
+            }
+            canonical
+        };
         Some(Self {
-            file: saved.path().file_name()?.to_owned(),
+            file: path.file_name()?.to_owned(),
             scene_id: saved.scene().id.clone(),
             saved_digest: saved.digest(),
         })
     }
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(
+    any(target_os = "linux", windows),
+    derive(Serialize, Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub(super) struct SavedConversation {
     provider: Option<Provider>,
     draft: String,
-    #[serde(skip)]
-    asset_attachment: Option<AssetAttachmentKey>,
-    #[serde(skip)]
+    #[cfg_attr(any(target_os = "linux", windows), serde(skip))]
+    asset_attachment: Option<DraftAssetAttachment>,
+    #[cfg_attr(any(target_os = "linux", windows), serde(skip))]
     model_overrides: [Option<String>; super::PROVIDERS.len()],
     recent: VecDeque<SavedTurn>,
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(
+    any(target_os = "linux", windows),
+    derive(Serialize, Deserialize),
+    serde(deny_unknown_fields)
+)]
 struct SavedTurn {
     provider: Provider,
     prompt: String,
     // A stopped turn has only the creator's request. A completed reply can be empty.
     reply: Option<String>,
-    #[serde(skip)]
+    #[cfg_attr(any(target_os = "linux", windows), serde(skip))]
     game_capture: Option<GameCapture>,
 }
 
+#[cfg(any(target_os = "linux", windows))]
 #[derive(Clone, Copy)]
 pub(in crate::scene_editor) enum ConversationAction {
     Save,
@@ -65,10 +91,18 @@ pub(in crate::scene_editor) enum ConversationAction {
 
 #[derive(Default)]
 pub(super) struct ConversationState {
+    #[cfg(any(target_os = "linux", windows))]
     inspected: bool,
     keep_in_memory: bool,
+    #[cfg(any(target_os = "linux", windows))]
     stamp: Option<[u8; 32]>,
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) feedback: Option<Result<String, String>>,
+}
+
+pub(super) struct ParkedConversation {
+    conversation: SavedConversation,
+    state: ConversationState,
 }
 
 impl SavedTurn {
@@ -95,7 +129,10 @@ impl AgentPanel {
     }
 
     fn has_live_choices(&self) -> bool {
-        self.asset_attachment.is_some() || self.model_overrides.iter().any(Option::is_some)
+        if self.asset_attachment.is_some() {
+            return true;
+        }
+        self.model_overrides.iter().any(Option::is_some)
     }
 
     fn has_current_conversation(&self) -> bool {
@@ -118,6 +155,74 @@ impl AgentPanel {
         self.conversation_state.keep_in_memory = true;
     }
 
+    pub(in crate::scene_editor) fn for_sibling_scene(
+        &mut self,
+        leaving: Option<SavedSceneKey>,
+        arriving: SavedSceneKey,
+    ) -> Self {
+        let leaving =
+            leaving.filter(|_| self.has_current_conversation() || self.has_live_choices());
+        // Dropping Running cancels supervision of the old document's provider.
+        let interrupted = self.active.take().map(|Active { turn, .. }| SavedTurn {
+            provider: turn.provider,
+            prompt: turn.prompt,
+            reply: None,
+            game_capture: None,
+        });
+        let mut scene_conversations = mem::take(&mut self.scene_conversations);
+        if let Some(leaving) = leaving {
+            let recent = interrupted
+                .into_iter()
+                .chain(mem::take(&mut self.recent).into_iter().filter_map(|turn| {
+                    let complete = settled_reply(&turn)?.is_some();
+                    Some(SavedTurn {
+                        provider: turn.provider,
+                        prompt: turn.prompt,
+                        reply: complete.then_some(turn.reply),
+                        game_capture: turn.game_capture.filter(|_| complete),
+                    })
+                }))
+                .take(TURN_LIMIT)
+                .collect();
+            let saved = SavedConversation {
+                provider: self.selected_provider,
+                draft: mem::take(&mut self.draft),
+                asset_attachment: self.asset_attachment.take(),
+                model_overrides: mem::take(&mut self.model_overrides),
+                recent,
+            };
+            scene_conversations.retain(|(key, _)| key.file != leaving.file);
+            scene_conversations.push_front((
+                leaving,
+                ParkedConversation {
+                    conversation: saved,
+                    state: mem::take(&mut self.conversation_state),
+                },
+            ));
+        }
+
+        let restored = scene_conversations
+            .iter()
+            .position(|(key, _)| *key == arriving)
+            .and_then(|index| scene_conversations.remove(index));
+        scene_conversations.retain(|(key, _)| key.file != arriving.file);
+        scene_conversations.truncate(SCENE_LIMIT);
+
+        let mut panel = Self {
+            scene_conversations,
+            ..Self::default()
+        };
+        if let Some((_, parked)) = restored {
+            // Keep the publication this text was based on across scene switches.
+            panel.conversation_state = parked.state;
+            panel.restore_conversation(parked.conversation);
+        }
+        panel
+    }
+}
+
+#[cfg(any(target_os = "linux", windows))]
+impl AgentPanel {
     pub(in crate::scene_editor) fn needs_conversation_observation(&self) -> bool {
         !self.conversation_state.inspected
     }
@@ -217,63 +322,6 @@ impl AgentPanel {
             }
         }
     }
-
-    pub(in crate::scene_editor) fn for_sibling_scene(
-        &mut self,
-        leaving: Option<SavedSceneKey>,
-        arriving: SavedSceneKey,
-    ) -> Self {
-        let leaving =
-            leaving.filter(|_| self.has_current_conversation() || self.has_live_choices());
-        // Dropping Running cancels supervision of the old document's provider.
-        let interrupted = self.active.take().map(|Active { turn, .. }| SavedTurn {
-            provider: turn.provider,
-            prompt: turn.prompt,
-            reply: None,
-            game_capture: None,
-        });
-        let mut scene_conversations = mem::take(&mut self.scene_conversations);
-        if let Some(leaving) = leaving {
-            let recent = interrupted
-                .into_iter()
-                .chain(mem::take(&mut self.recent).into_iter().filter_map(|turn| {
-                    let complete = settled_reply(&turn)?.is_some();
-                    Some(SavedTurn {
-                        provider: turn.provider,
-                        prompt: turn.prompt,
-                        reply: complete.then_some(turn.reply),
-                        game_capture: turn.game_capture.filter(|_| complete),
-                    })
-                }))
-                .take(TURN_LIMIT)
-                .collect();
-            let saved = SavedConversation {
-                provider: self.selected_provider,
-                draft: mem::take(&mut self.draft),
-                asset_attachment: self.asset_attachment.take(),
-                model_overrides: mem::take(&mut self.model_overrides),
-                recent,
-            };
-            scene_conversations.retain(|(key, _)| key.file != leaving.file);
-            scene_conversations.push_front((leaving, saved));
-        }
-
-        let restored = scene_conversations
-            .iter()
-            .position(|(key, _)| *key == arriving)
-            .and_then(|index| scene_conversations.remove(index));
-        scene_conversations.retain(|(key, _)| key.file != arriving.file);
-        scene_conversations.truncate(SCENE_LIMIT);
-
-        let mut panel = Self {
-            scene_conversations,
-            ..Self::default()
-        };
-        if let Some((_, saved)) = restored {
-            panel.restore_conversation(saved);
-        }
-        panel
-    }
 }
 
 fn settled_reply(turn: &Turn) -> Option<Option<&str>> {
@@ -284,6 +332,7 @@ fn settled_reply(turn: &Turn) -> Option<Option<&str>> {
     }
 }
 
+#[cfg(any(target_os = "linux", windows))]
 fn conversation_store(
     project: &ProjectDirectory,
     key: &SavedSceneKey,
@@ -294,9 +343,10 @@ fn conversation_store(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene_editor::agent_panel::{
-        game_capture::test_receipt, Document, Request, SendAvailability, TurnConfig,
-    };
+    use crate::scene_editor::agent_panel::{game_capture::test_receipt, Document, Request};
+    #[cfg(target_os = "linux")]
+    use crate::scene_editor::agent_panel::{SendAvailability, TurnConfig};
+    #[cfg(target_os = "linux")]
     use eframe::egui;
 
     fn key(file: &str, id: &str, revision: u8) -> SavedSceneKey {
@@ -307,6 +357,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn draw(
         ctx: &egui::Context,
         panel: &mut AgentPanel,
@@ -337,15 +388,16 @@ mod tests {
         output.shapes
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn asset_attachment_follows_its_in_memory_scene_conversation() {
         let lift = || key("lift.scene.json", "lift", 1);
         let river = || key("river.scene.json", "river", 1);
         let mut panel = AgentPanel::default();
-        let prefab = AssetAttachmentKey {
-            id: "fixture-prefab".into(),
-            category: super::super::AssetAttachmentCategory::Prefab,
-        };
+        let prefab = super::super::AssetAttachmentKey::asset(
+            "fixture-prefab".into(),
+            super::super::AssetAttachmentCategory::Prefab,
+        );
         assert!(panel.attach_asset(prefab.clone()));
         assert!(panel.has_scene_conversations());
         let mut sibling = panel.for_sibling_scene(Some(lift()), river());
@@ -366,6 +418,7 @@ mod tests {
         assert!(restored.asset_attachment.is_none());
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn model_choice_lives_with_the_in_memory_scene_chat() {
         let lift = || key("lift.scene.json", "lift", 1);
@@ -411,13 +464,17 @@ mod tests {
         panel.draft.clear();
 
         let mut panel = panel.for_sibling_scene(Some(lift()), river());
-        let mut panel = panel.for_sibling_scene(Some(river()), lift());
+        let panel = panel.for_sibling_scene(Some(river()), lift());
         assert!(panel.conversation_state.keep_in_memory);
         assert!(panel.draft.is_empty());
         assert!(panel.has_current_conversation());
         assert!(!panel.has_conversation_text());
-        panel.observe_saved_conversation(None, None);
-        assert!(panel.needs_conversation_observation());
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            let mut panel = panel;
+            panel.observe_saved_conversation(None, None);
+            assert!(panel.needs_conversation_observation());
+        }
     }
 
     #[test]
@@ -426,19 +483,21 @@ mod tests {
         let lift = || key("Lift.rot", "lift", 1);
         let river = || key("River.rot", "lift", 1);
         let reply = "Set `dodge_distance` to **0.25**.\nKeep the `camera_angle` unchanged.";
+        let providers = super::super::PROVIDERS;
+        let first_provider = providers[providers.len() - 1];
         let mut panel = AgentPanel {
-            executables: Some([Some("/test/codex".into()), Some("/test/claude".into())]),
-            selected_provider: Some(Provider::ClaudeCode),
+            executables: Some(providers.map(|_| Some("/test/agent".into()))),
+            selected_provider: Some(first_provider),
             recent: VecDeque::from([
                 Turn {
-                    provider: Provider::ClaudeCode,
+                    provider: first_provider,
                     prompt: "Check the soundtrack".into(),
                     reply: "Error output".into(),
                     outcome: Some(Outcome::Failed),
                     game_capture: None,
                 },
                 Turn {
-                    provider: Provider::ClaudeCode,
+                    provider: first_provider,
                     prompt: "Adjust the camera".into(),
                     reply: "Stopped partial reply".into(),
                     outcome: Some(Outcome::Stopped),
@@ -456,7 +515,7 @@ mod tests {
             attach_selection: true,
             error: Some("Provider error".into()),
             request: Some(Request::Send {
-                provider: Provider::ClaudeCode,
+                provider: first_provider,
                 prompt: "Queued send".into(),
                 asset: None,
                 fault: None,
@@ -474,12 +533,12 @@ mod tests {
         panel.draft = "Raise the water level".into();
 
         let mut panel = panel.for_sibling_scene(Some(river()), lift());
-        assert_eq!(panel.selected_provider, Some(Provider::ClaudeCode));
+        assert_eq!(panel.selected_provider, Some(first_provider));
         assert_eq!(panel.draft, "Replace the lift motor");
         assert_eq!(panel.recent.len(), 2);
         let stopped = &panel.recent[0];
         assert!(matches!(stopped.outcome, Some(Outcome::Stopped)));
-        assert_eq!(stopped.provider, Provider::ClaudeCode);
+        assert_eq!(stopped.provider, first_provider);
         assert_eq!(stopped.prompt, "Adjust the camera");
         assert!(stopped.reply.is_empty());
         let complete = &panel.recent[1];
@@ -495,6 +554,35 @@ mod tests {
         assert_eq!(panel.selected_provider, Some(Provider::Codex));
         assert_eq!(panel.draft, "Raise the water level");
         assert!(panel.recent.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn scene_key_uses_the_windows_directory_entry_spelling() {
+        use rot_scene::component_scene::ComponentSession;
+        use std::path::Path;
+
+        let root = tempfile::tempdir().unwrap();
+        let scene = root.path().join("counter.scene.json");
+        let alias = root.path().join("Counter.scene.json");
+        let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/button-counter/counter.scene.json");
+        std::fs::copy(sample, &scene).unwrap();
+        let scene_key = |path: &Path| {
+            let session = ComponentSession::open(path).unwrap();
+            SavedSceneKey::from_pin(&session.saved_pin().unwrap()).unwrap()
+        };
+        let listed = scene_key(&scene);
+        assert_eq!(listed.file, "counter.scene.json");
+        if alias.is_file() {
+            assert!(scene_key(&alias) == listed);
+        } else {
+            std::fs::copy(&scene, &alias).unwrap();
+            let distinct = scene_key(&alias);
+            assert_eq!(distinct.saved_digest, listed.saved_digest);
+            assert_eq!(distinct.file, "Counter.scene.json");
+            assert!(distinct != listed);
+        }
     }
 
     #[test]
@@ -584,6 +672,7 @@ mod tests {
         assert_eq!(panel.draft, "Draft 0");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn visiting_untouched_scenes_keeps_the_earlier_draft() {
         let scene = |index: usize| key(&format!("Room {index}.rot"), "room", 1);
@@ -612,6 +701,7 @@ mod tests {
         assert_eq!(panel.draft, "Keep the first room's draft");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn clicking_the_displayed_default_remembers_the_provider_choice() {
         let ctx = egui::Context::default();
@@ -664,6 +754,7 @@ mod tests {
         assert_eq!(panel.selected_provider, Some(Provider::Codex));
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn an_interrupted_turn_returns_only_as_a_stopped_request() {
         let lift = || key("Lift.rot", "lift", 1);

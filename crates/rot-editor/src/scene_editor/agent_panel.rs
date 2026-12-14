@@ -3,7 +3,12 @@ use crate::strings::Text;
 use crate::ui_kit::tokens::{CONTROL_HEIGHT, SPACE_XS};
 use eframe::egui::{self, Key, Modifiers, RichText};
 use rot_assets::{AnimationClipFile, AssetInfo, AssetKind, AssetStore, MaterialFile, PrefabFile};
-use std::collections::{BTreeMap, VecDeque};
+#[cfg(windows)]
+mod asset_source;
+#[cfg(windows)]
+pub(in crate::scene_editor) use asset_source::SourceVerification;
+use std::collections::BTreeMap;
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 mod conversation;
@@ -12,8 +17,10 @@ mod model;
 pub(in crate::scene_editor) mod process;
 mod reply;
 pub(super) mod selection;
-pub(in crate::scene_editor) use conversation::{ConversationAction, SavedSceneKey};
-use conversation::{ConversationState, SavedConversation};
+#[cfg(any(target_os = "linux", windows))]
+pub(in crate::scene_editor) use conversation::ConversationAction;
+pub(in crate::scene_editor) use conversation::SavedSceneKey;
+use conversation::{ConversationState, ParkedConversation};
 use game_capture::{CaptureView, GameCapture};
 use model::ModelDraft;
 use process::Running;
@@ -21,7 +28,10 @@ pub(in crate::scene_editor) use process::{find_executable, Provider, TurnConfig}
 use reply::FormattedReply;
 use selection::Selection;
 
+#[cfg(target_os = "linux")]
 const PROVIDERS: [Provider; 2] = [Provider::Codex, Provider::ClaudeCode];
+#[cfg(windows)]
+const PROVIDERS: [Provider; 1] = [Provider::Codex];
 const TURN_LIMIT: usize = 8;
 const CONTEXT_TURNS: usize = 3;
 const PROMPT_CHARS: usize = 2_000;
@@ -74,38 +84,83 @@ pub(in crate::scene_editor) enum Request {
         model: Option<String>,
     },
     Stop,
+    #[cfg(any(target_os = "linux", windows))]
     Conversation(ConversationAction),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AssetAttachmentCategory {
     Imported,
+    #[cfg(target_os = "linux")]
+    Model,
     Prefab,
     Material,
     AnimationClip,
+    #[cfg(target_os = "linux")]
+    ModelClip,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct AssetAttachmentKey {
     pub(super) id: String,
     pub(super) category: AssetAttachmentCategory,
+    #[cfg(target_os = "linux")]
+    model_clip: Option<ModelClipKey>,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ModelClipKey {
+    model_id: String,
+    name: String,
+}
+
+impl AssetAttachmentKey {
+    pub(super) fn asset(id: String, category: AssetAttachmentCategory) -> Self {
+        Self {
+            id,
+            category,
+            #[cfg(target_os = "linux")]
+            model_clip: None,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn model_clip(id: &str, model_id: &str, name: &str) -> Self {
+        Self {
+            id: id.into(),
+            category: AssetAttachmentCategory::ModelClip,
+            model_clip: Some(ModelClipKey {
+                model_id: model_id.into(),
+                name: name.into(),
+            }),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AssetAttachmentKind {
     Imported(AssetKind),
+    #[cfg(target_os = "linux")]
+    Model,
     Prefab,
     Material,
     AnimationClip,
+    #[cfg(target_os = "linux")]
+    ModelClip,
 }
 
 impl AssetAttachmentKind {
     fn category(self) -> AssetAttachmentCategory {
         match self {
             Self::Imported(_) => AssetAttachmentCategory::Imported,
+            #[cfg(target_os = "linux")]
+            Self::Model => AssetAttachmentCategory::Model,
             Self::Prefab => AssetAttachmentCategory::Prefab,
             Self::Material => AssetAttachmentCategory::Material,
             Self::AnimationClip => AssetAttachmentCategory::AnimationClip,
+            #[cfg(target_os = "linux")]
+            Self::ModelClip => AssetAttachmentCategory::ModelClip,
         }
     }
 }
@@ -115,6 +170,10 @@ pub(super) struct AssetReference<'a> {
     id: &'a str,
     source: &'a str,
     kind: AssetAttachmentKind,
+    #[cfg(target_os = "linux")]
+    model_clip: Option<(&'a str, &'a str)>,
+    #[cfg(windows)]
+    registration: asset_source::Registration<'a>,
 }
 
 pub(super) struct MaterialAttachmentCatalog<'a> {
@@ -122,7 +181,48 @@ pub(super) struct MaterialAttachmentCatalog<'a> {
     pub(super) resolved: &'a BTreeMap<String, rot_scene::ResolvedMaterial>,
 }
 
+impl<'a> MaterialAttachmentCatalog<'a> {
+    pub(super) fn find(self, id: &str) -> Option<AssetReference<'a>> {
+        let file = self.files.get(id)?;
+        let _resolved = self.resolved.get(id)?;
+        Some(AssetReference {
+            id: &file.id,
+            source: &file.source,
+            kind: AssetAttachmentKind::Material,
+            #[cfg(target_os = "linux")]
+            model_clip: None,
+            #[cfg(windows)]
+            registration: asset_source::Registration::Material {
+                file,
+                resolved_hash: &_resolved.hash,
+            },
+        })
+    }
+}
+
 impl<'a> AssetReference<'a> {
+    #[cfg(target_os = "linux")]
+    pub(super) fn find_attachment(
+        assets: Option<&'a AssetStore>,
+        prefabs: &'a BTreeMap<String, PrefabFile>,
+        materials: Option<MaterialAttachmentCatalog<'a>>,
+        clips: Option<&'a BTreeMap<String, AnimationClipFile>>,
+        key: &AssetAttachmentKey,
+    ) -> Option<Self> {
+        if let Some(selection) = &key.model_clip {
+            let model = assets?.model(&selection.model_id)?;
+            let (name, clip) = model.clips.get_key_value(&selection.name)?;
+            return (clip.id == key.id).then_some(Self {
+                id: &clip.id,
+                source: &model.source,
+                kind: AssetAttachmentKind::ModelClip,
+                model_clip: Some((&model.id, name)),
+            });
+        }
+        Self::find(assets, prefabs, materials, clips, &key.id, key.category)
+    }
+
+    #[cfg(target_os = "linux")]
     pub(super) fn find(
         assets: Option<&'a AssetStore>,
         prefabs: &'a BTreeMap<String, PrefabFile>,
@@ -134,37 +234,80 @@ impl<'a> AssetReference<'a> {
         let assets = assets?;
         match category {
             AssetAttachmentCategory::Imported => assets.asset_info(id).map(Self::imported),
+            AssetAttachmentCategory::Model => assets.model(id).map(|model| Self {
+                id: &model.id,
+                source: &model.source,
+                kind: AssetAttachmentKind::Model,
+                model_clip: None,
+            }),
             // Exact asset inspection gives an imported entry priority for this ID.
             AssetAttachmentCategory::Prefab if assets.asset_info(id).is_none() => {
-                let prefab = prefabs.get(id)?;
-                Some(Self {
-                    id: &prefab.id,
-                    source: &prefab.source,
-                    kind: AssetAttachmentKind::Prefab,
-                })
+                prefabs.get(id).map(Self::prefab)
             }
             AssetAttachmentCategory::Prefab => None,
-            AssetAttachmentCategory::Material => {
-                let materials = materials?;
-                let material = materials
-                    .files
-                    .get(id)
-                    .filter(|_| materials.resolved.contains_key(id))?;
-                Some(Self {
-                    id: &material.id,
-                    source: &material.source,
-                    kind: AssetAttachmentKind::Material,
-                })
-            }
-            AssetAttachmentCategory::AnimationClip => {
-                let clip = clips?.get(id)?;
-                Some(Self {
-                    id: &clip.id,
-                    source: &clip.source,
-                    kind: AssetAttachmentKind::AnimationClip,
-                })
-            }
+            AssetAttachmentCategory::Material => materials?.find(id),
+            AssetAttachmentCategory::AnimationClip => clips?.get(id).map(Self::animation_clip),
+            AssetAttachmentCategory::ModelClip => None,
         }
+    }
+
+    #[cfg(windows)]
+    pub(super) fn find_prefab(
+        assets: &AssetStore,
+        prefabs: &'a BTreeMap<String, PrefabFile>,
+        id: &str,
+        source: &str,
+    ) -> Option<Self> {
+        if assets.asset_info(id).is_some() || assets.model(id).is_some() {
+            return None;
+        }
+        let file = prefabs.get(id)?;
+        (file.id == id && file.source == source).then(|| Self::prefab(file))
+    }
+
+    #[cfg(windows)]
+    pub(super) fn find_animation_clip(
+        assets: &AssetStore,
+        clips: &'a BTreeMap<String, AnimationClipFile>,
+        id: &str,
+        source: &str,
+    ) -> Option<Self> {
+        if !source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
+            || assets.asset_info(id).is_some()
+            || assets.model(id).is_some()
+        {
+            return None;
+        }
+        let file = clips.get(id)?;
+        (file.id == id && file.source == source).then(|| Self::animation_clip(file))
+    }
+
+    #[cfg(windows)]
+    pub(super) fn find_material(
+        assets: &AssetStore,
+        materials: MaterialAttachmentCatalog<'a>,
+        id: &str,
+        source: &str,
+    ) -> Option<Self> {
+        if assets.asset_info(id).is_some() || assets.model(id).is_some() {
+            return None;
+        }
+        materials
+            .find(id)
+            .filter(|asset| asset.id == id && asset.source == source)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn find_imported(
+        assets: Option<&'a AssetStore>,
+        id: &str,
+        source: &str,
+    ) -> Option<Self> {
+        let info = assets?.asset_info(id)?;
+        (info.source == source
+            && info.status == rot_assets::AssetStatus::Ready
+            && info.hash.is_some())
+        .then(|| Self::imported(info))
     }
 
     fn imported(asset: &'a AssetInfo) -> Self {
@@ -172,27 +315,101 @@ impl<'a> AssetReference<'a> {
             id: &asset.id,
             source: &asset.source,
             kind: AssetAttachmentKind::Imported(asset.kind),
+            #[cfg(target_os = "linux")]
+            model_clip: None,
+            #[cfg(windows)]
+            registration: asset_source::Registration::Imported(asset),
+        }
+    }
+
+    fn prefab(file: &'a PrefabFile) -> Self {
+        Self {
+            id: &file.id,
+            source: &file.source,
+            kind: AssetAttachmentKind::Prefab,
+            #[cfg(target_os = "linux")]
+            model_clip: None,
+            #[cfg(windows)]
+            registration: asset_source::Registration::Prefab(file),
+        }
+    }
+
+    fn animation_clip(file: &'a AnimationClipFile) -> Self {
+        Self {
+            id: &file.id,
+            source: &file.source,
+            kind: AssetAttachmentKind::AnimationClip,
+            #[cfg(target_os = "linux")]
+            model_clip: None,
+            #[cfg(windows)]
+            registration: asset_source::Registration::AnimationClip(file),
         }
     }
 
     fn matches_key(self, key: &AssetAttachmentKey) -> bool {
-        self.id == key.id && self.kind.category() == key.category
+        if self.id != key.id || self.kind.category() != key.category {
+            return false;
+        }
+        #[cfg(target_os = "linux")]
+        return self.model_clip
+            == key
+                .model_clip
+                .as_ref()
+                .map(|clip| (clip.model_id.as_str(), clip.name.as_str()));
+        #[cfg(windows)]
+        true
+    }
+
+    fn label(self) -> &'a str {
+        #[cfg(target_os = "linux")]
+        if let Some((_, name)) = self.model_clip {
+            return name;
+        }
+        asset_label(self.source, self.id)
     }
 }
 
+#[derive(Clone)]
 pub(super) struct AssetAttachment {
     pub(super) key: AssetAttachmentKey,
     kind: AssetAttachmentKind,
     // Kept locally so a replacement between Send and startup cannot change the target.
     source: String,
+    #[cfg(windows)]
+    accepted_source: asset_source::AcceptedSource,
 }
 
+#[cfg(target_os = "linux")]
+type DraftAssetAttachment = AssetAttachmentKey;
+#[cfg(windows)]
+type DraftAssetAttachment = AssetAttachment;
+
 impl AssetAttachment {
+    #[cfg(windows)]
+    pub(super) fn from_reference(asset: AssetReference<'_>, assets: &AssetStore) -> Option<Self> {
+        Some(Self {
+            key: AssetAttachmentKey::asset(asset.id.to_owned(), asset.kind.category()),
+            kind: asset.kind,
+            source: asset.source.to_owned(),
+            accepted_source: asset_source::AcceptedSource::capture(
+                assets,
+                asset.source,
+                asset.registration,
+            )?,
+        })
+    }
+
+    #[cfg(windows)]
+    pub(super) fn prepare_source(&self, assets: &AssetStore) -> Option<SourceVerification> {
+        self.accepted_source.prepare(assets, &self.source)
+    }
+
+    #[cfg(target_os = "linux")]
     pub(super) fn from_reference(asset: AssetReference<'_>) -> Self {
         Self {
-            key: AssetAttachmentKey {
-                id: asset.id.to_owned(),
-                category: asset.kind.category(),
+            key: match asset.model_clip {
+                Some((model_id, name)) => AssetAttachmentKey::model_clip(asset.id, model_id, name),
+                None => AssetAttachmentKey::asset(asset.id.to_owned(), asset.kind.category()),
             },
             kind: asset.kind,
             source: asset.source.to_owned(),
@@ -200,7 +417,13 @@ impl AssetAttachment {
     }
 
     pub(super) fn matches(&self, asset: AssetReference<'_>) -> bool {
-        asset.matches_key(&self.key) && self.kind == asset.kind && self.source == asset.source
+        if !asset.matches_key(&self.key) || self.kind != asset.kind || self.source != asset.source {
+            return false;
+        }
+        #[cfg(windows)]
+        return self.accepted_source.matches(asset.registration);
+        #[cfg(target_os = "linux")]
+        true
     }
 }
 
@@ -237,6 +460,8 @@ struct Active {
     turn: Turn,
     app: String,
     running: Running,
+    #[cfg(windows)]
+    pending_asset_draft: Option<String>,
     activity: Option<String>,
     stopping: bool,
 }
@@ -247,14 +472,14 @@ pub(in crate::scene_editor) struct AgentPanel {
     model_overrides: [Option<String>; PROVIDERS.len()],
     model_dialog: Option<ModelDraft>,
     attach_selection: bool,
-    asset_attachment: Option<AssetAttachmentKey>,
+    asset_attachment: Option<DraftAssetAttachment>,
     script_fault: Option<Box<ScriptFault>>,
     draft: String,
     request: Option<Request>,
     active: Option<Active>,
     recent: VecDeque<Turn>,
     error: Option<String>,
-    scene_conversations: VecDeque<(SavedSceneKey, SavedConversation)>,
+    scene_conversations: VecDeque<(SavedSceneKey, ParkedConversation)>,
     conversation_state: ConversationState,
     reset_composer: bool,
     capture_view: CaptureView,
@@ -291,9 +516,22 @@ fn provider_index(provider: Provider) -> usize {
 }
 
 impl AgentPanel {
+    #[cfg(test)]
+    pub(super) fn composer_fixture(executable: PathBuf) -> Self {
+        let mut executables = std::array::from_fn(|_| None);
+        executables[provider_index(Provider::Codex)] = Some(executable);
+        Self {
+            executables: Some(executables),
+            draft: "Private composer test".into(),
+            ..Self::default()
+        }
+    }
+
     pub(in crate::scene_editor) fn provider_path(&self, provider: Provider) -> Option<&Path> {
         let executables = self.executables.as_ref()?;
-        executables[provider_index(provider)].as_deref()
+        executables
+            .get(provider_index(provider))
+            .and_then(Option::as_deref)
     }
 
     fn default_provider(&self) -> Provider {
@@ -311,11 +549,11 @@ impl AgentPanel {
         self.active.as_ref().map(|active| active.app.as_str())
     }
 
-    pub(super) fn attach_asset(&mut self, key: AssetAttachmentKey) -> bool {
+    pub(super) fn attach_asset(&mut self, asset: DraftAssetAttachment) -> bool {
         if self.active.is_some() {
             return false;
         }
-        self.asset_attachment = Some(key);
+        self.asset_attachment = Some(asset);
         true
     }
 
@@ -335,17 +573,42 @@ impl AgentPanel {
     }
 
     pub(super) fn attached_asset_key(&self) -> Option<&AssetAttachmentKey> {
+        #[cfg(target_os = "linux")]
+        return self.asset_attachment.as_ref();
+        #[cfg(windows)]
+        self.attached_asset().map(|asset| &asset.key)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn attached_asset(&self) -> Option<&AssetAttachment> {
         self.asset_attachment.as_ref()
     }
 
-    #[cfg(test)]
+    #[cfg(windows)]
+    pub(super) fn awaiting_asset_admission(&self) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|active| !active.stopping && active.running.awaiting_asset_admission())
+    }
+
+    #[cfg(windows)]
+    pub(super) fn admit_asset(&mut self, allowed: bool) {
+        if let Some(active) = self.active.as_mut() {
+            active.running.admit_asset(allowed);
+        }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn attached_asset_id(&self) -> Option<&str> {
         self.attached_asset_key().map(|key| key.id.as_str())
     }
 
     fn current_asset<'a>(&self, asset: Option<AssetReference<'a>>) -> Option<AssetReference<'a>> {
-        let key = self.attached_asset_key()?;
-        asset.filter(|asset| asset.matches_key(key))
+        let attached = self.asset_attachment.as_ref()?;
+        #[cfg(target_os = "linux")]
+        return asset.filter(|asset| asset.matches_key(attached));
+        #[cfg(windows)]
+        asset.filter(|asset| attached.matches(*asset))
     }
 
     pub(in crate::scene_editor) fn record_game_capture(
@@ -397,18 +660,33 @@ impl AgentPanel {
             outcome: None,
             game_capture: None,
         };
+        #[cfg(windows)]
+        let pending_asset_draft = config
+            .source_verification
+            .is_some()
+            .then(|| self.draft.clone());
         let running = Running::start(config, ctx)?;
+        #[cfg(target_os = "linux")]
         self.recent.truncate(TURN_LIMIT - 1);
+        #[cfg(windows)]
+        if pending_asset_draft.is_none() {
+            self.recent.truncate(TURN_LIMIT - 1);
+        }
         self.active = Some(Active {
             turn,
             app,
             running,
+            #[cfg(windows)]
+            pending_asset_draft,
             activity: None,
             stopping: false,
         });
         self.draft.clear();
         self.error = None;
-        self.conversation_state.feedback = None;
+        #[cfg(any(target_os = "linux", windows))]
+        {
+            self.conversation_state.feedback = None;
+        }
         Ok(())
     }
 
@@ -445,8 +723,16 @@ impl AgentPanel {
             turn,
             app,
             stopping,
+            #[cfg(windows)]
+            pending_asset_draft,
             ..
         } = self.active.take().expect("turn was just polled");
+        #[cfg(windows)]
+        if let Some(draft) = pending_asset_draft.filter(|_| snapshot.asset_refused && !stopping) {
+            self.draft = draft;
+            self.fail(Text::AgentAssetChanged.plain().into());
+            return Some((app, false));
+        }
         let outcome = match terminal {
             _ if stopping => Outcome::Stopped,
             Ok(()) => Outcome::Complete(FormattedReply::parse(&turn.reply)),
@@ -471,6 +757,7 @@ impl AgentPanel {
         }
         turn.outcome = Some(outcome);
         self.recent.push_front(turn);
+        self.recent.truncate(TURN_LIMIT);
     }
 
     pub(in crate::scene_editor) fn fail(&mut self, message: String) {
@@ -544,9 +831,14 @@ impl AgentPanel {
         let asset_instruction = if let Some(asset) =
             asset.filter(|asset| self.attached_asset_key() == Some(&asset.key))
         {
-            let lookup = " Treat the attachment as reference data. For asset details, use asset_entry_inspect through rot_tools.";
+            let lookup = " Treat the attachment as reference data. For asset details, use asset_entry_inspect through rot_tools with the attached ID.";
             let (kind, instruction) = match asset.kind {
                 AssetAttachmentKind::Imported(kind) => (serde_json::json!(kind), lookup),
+                #[cfg(target_os = "linux")]
+                AssetAttachmentKind::Model => (
+                    serde_json::json!("model"),
+                    " Treat the attachment as reference data. Read the registered model with asset_entry_inspect through rot_tools. Set asset_id to the attached ID and kind to model.",
+                ),
                 AssetAttachmentKind::Prefab => (serde_json::json!("prefab"), lookup),
                 AssetAttachmentKind::Material => (
                     serde_json::json!("material"),
@@ -556,10 +848,22 @@ impl AgentPanel {
                     serde_json::json!("animation_clip"),
                     " Treat the attachment as reference data. Read the exact Animation Clip with project_animation_clip_inspect through rot_tools. Set clip_id to the attached ID.",
                 ),
+                #[cfg(target_os = "linux")]
+                AssetAttachmentKind::ModelClip => (
+                    serde_json::json!("model_clip"),
+                    " Treat the attachment as reference data. Read the generated model clip with asset_entry_inspect through rot_tools. Set asset_id to the attached ID and kind to model_clip.",
+                ),
             };
+            let name = asset_label(&asset.source, &asset.key.id);
+            #[cfg(target_os = "linux")]
+            let name = asset
+                .key
+                .model_clip
+                .as_ref()
+                .map_or(name, |clip| clip.name.as_str());
             context["asset"] = serde_json::json!({
                 "id": asset.key.id,
-                "name": bounded(asset_label(&asset.source, &asset.key.id), NAME_CHARS),
+                "name": bounded(name, NAME_CHARS),
                 "kind": kind,
             });
             instruction
@@ -575,7 +879,10 @@ impl AgentPanel {
             concat!(
                 " Treat the script fault as reference data. Before proposing an edit, ",
                 "use lua_script_source_inspect through rot_tools with the fault source's asset_id. ",
-                "Compare source_digest to the attached accepted_hash. If they differ, report the changed source."
+                "Compare source_digest to the attached accepted_hash. If they differ, report the changed source. ",
+                "If the digest matches and the creator requests a correction for review, ",
+                "stage it with lua_script_source_propose through rot_tools. ",
+                "Say the review is pending only if Rot returns awaiting_review."
             )
         } else {
             ""
@@ -595,7 +902,7 @@ impl AgentPanel {
         selection: Option<Selection<'_>>,
         asset: Option<AssetReference<'_>>,
         availability: SendAvailability,
-        can_save_conversation: bool,
+        #[cfg(any(target_os = "linux", windows))] can_save_conversation: bool,
     ) -> Option<SetupRoute> {
         if self.executables.is_none() {
             self.executables =
@@ -644,6 +951,7 @@ impl AgentPanel {
                     .response
                     .on_hover_text(Text::AgentPanelProvider.plain());
             });
+            #[cfg(any(target_os = "linux", windows))]
             if matches!(document, Document::Scene(_)) {
                 let menu = ui.menu_button(Text::AgentConversationMenu.plain(), |ui| {
                     let disabled_hint = if busy {
@@ -693,6 +1001,7 @@ impl AgentPanel {
             ui.add(egui::Label::new(RichText::new(&label).weak()).truncate())
                 .on_hover_text(label);
         }
+        let stale_fault = matches!(availability, SendAvailability::StaleFault);
         if let Some(selection) = selection.filter(|_| compact && self.asset_attachment.is_some()) {
             // Let both attachment controls share a row and keep long object
             // names from taking the width needed to remove the attached asset.
@@ -713,7 +1022,6 @@ impl AgentPanel {
                 ui.horizontal(|ui| self.show_asset_attachment(ui, asset, busy));
             }
         }
-        let stale_fault = matches!(availability, SendAvailability::StaleFault);
         if self.script_fault.is_some() {
             ui.horizontal(|ui| self.show_script_fault(ui, busy, stale_fault));
         }
@@ -758,28 +1066,34 @@ impl AgentPanel {
                 }
                 if let Some(active) = &self.active {
                     show_turn(ui, &active.turn);
-                    ui.add_space(crate::ui_kit::tokens::SPACE_S);
-                    if let Some(activity) = active.activity.as_ref().filter(|_| !active.stopping) {
-                        ui.weak(activity);
-                    } else {
-                        let status = if active.stopping {
-                            Text::AgentPanelStopping
-                        } else if active.turn.reply.is_empty() {
-                            Text::AgentPanelStarting
+                    // In a short transcript, keep the newest reply at the scroll end.
+                    if !compact || active.turn.reply.is_empty() || active.stopping {
+                        ui.add_space(crate::ui_kit::tokens::SPACE_S);
+                        if let Some(activity) =
+                            active.activity.as_ref().filter(|_| !active.stopping)
+                        {
+                            ui.weak(activity);
                         } else {
-                            Text::AgentPanelWorking
-                        };
-                        ui.weak(
-                            status
-                                .plain()
-                                .replace("{provider}", active.turn.provider.label()),
-                        );
+                            let status = if active.stopping {
+                                Text::AgentPanelStopping
+                            } else if active.turn.reply.is_empty() {
+                                Text::AgentPanelStarting
+                            } else {
+                                Text::AgentPanelWorking
+                            };
+                            ui.weak(
+                                status
+                                    .plain()
+                                    .replace("{provider}", active.turn.provider.label()),
+                            );
+                        }
                     }
                 }
                 if let Some(error) = &self.error {
                     ui.colored_label(ui.visuals().error_fg_color, Text::AgentPanelProblem.plain());
                     ui.label(error);
                 }
+                #[cfg(any(target_os = "linux", windows))]
                 if let Some(feedback) = &self.conversation_state.feedback {
                     match feedback {
                         Ok(message) => ui.weak(message),
@@ -884,28 +1198,32 @@ impl AgentPanel {
                         return Some(setup);
                     }
                 } else {
-                    let asset_missing =
-                        self.asset_attachment.is_some() && self.current_asset(asset).is_none();
                     let can_send = matches!(availability, SendAvailability::Ready)
                         && installed
-                        && !asset_missing
                         && !self.draft.trim().is_empty();
+                    let can_send = can_send
+                        && (self.asset_attachment.is_none() || self.current_asset(asset).is_some());
+                    let send_hint = Text::AgentPanelSendHint.plain();
+                    let disabled_hint = if stale_fault {
+                        Text::AgentFaultChanged.plain()
+                    } else {
+                        send_hint
+                    };
                     let send = ui
                         .add_enabled(
                             can_send,
                             egui::Button::new(Text::AgentPanelSend.plain())
                                 .min_size(egui::vec2(ACTION_WIDTH, 0.0)),
                         )
-                        .on_hover_text(Text::AgentPanelSendHint.plain())
-                        .on_disabled_hover_text(if stale_fault {
-                            Text::AgentFaultChanged.plain()
-                        } else {
-                            Text::AgentPanelSendHint.plain()
-                        });
+                        .on_hover_text(send_hint)
+                        .on_disabled_hover_text(disabled_hint);
                     if can_send && (enter || send.clicked()) {
+                        #[cfg(target_os = "linux")]
                         let asset = self
                             .current_asset(asset)
                             .map(AssetAttachment::from_reference);
+                        #[cfg(windows)]
+                        let asset = self.asset_attachment.clone();
                         self.request = Some(Request::Send {
                             provider,
                             prompt: self.context(document, selection, asset.as_ref()),
@@ -925,21 +1243,28 @@ impl AgentPanel {
         let Some(fault) = &self.script_fault else {
             return;
         };
-        let label = Text::AgentAttachedFault
+        let source = Text::AgentAttachedFault
             .plain()
             .replace("{source}", &fault.source.source)
             .replace("{line}", &fault.line.to_string());
-        let hover = if stale {
+        let label = if stale {
             Text::AgentFaultChanged.plain()
         } else {
-            &fault.message
+            source.as_str()
         };
         let remove = ui.add_enabled_ui(!busy, |ui| {
             crate::ui_kit::icon_button(ui, "×", Text::AgentRemoveFault.plain(), None, false)
         });
         crate::editor_theme::paint_focus_ring(ui, &remove.inner);
-        ui.add(egui::Label::new(&label).truncate())
-            .on_hover_text(hover);
+        ui.add(egui::Label::new(label).truncate())
+            .on_hover_ui(|ui| {
+                if stale {
+                    ui.label(&source);
+                    ui.label(label);
+                } else {
+                    ui.label(&fault.message);
+                }
+            });
         if remove.inner.clicked() {
             self.script_fault = None;
         }
@@ -973,7 +1298,7 @@ impl AgentPanel {
             |asset| {
                 Text::AgentAttachedAsset
                     .plain()
-                    .replace("{asset}", asset_label(asset.source, asset.id))
+                    .replace("{asset}", asset.label())
             },
         );
         let remove = ui.add_enabled_ui(!busy, |ui| {
@@ -989,9 +1314,19 @@ impl AgentPanel {
         if remove.inner.clicked() {
             self.asset_attachment = None;
         }
+        #[cfg(target_os = "linux")]
         let hint = asset
-            .filter(|asset| asset.kind == AssetAttachmentKind::AnimationClip)
-            .map_or(label.as_str(), |clip| clip.source);
+            .filter(|asset| {
+                matches!(
+                    asset.kind,
+                    AssetAttachmentKind::Model
+                        | AssetAttachmentKind::AnimationClip
+                        | AssetAttachmentKind::ModelClip
+                )
+            })
+            .map_or(label.as_str(), |asset| asset.source);
+        #[cfg(windows)]
+        let hint = asset.map_or(label.as_str(), |asset| asset.source);
         ui.add(egui::Label::new(&label).truncate())
             .on_hover_text(hint);
     }
@@ -1041,7 +1376,7 @@ fn bounded(text: &str, limit: usize) -> String {
     text
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use selection::SelectedObject;
@@ -1076,6 +1411,8 @@ mod tests {
         assert!(panel.take_request().is_none());
         let prompt = panel.context(Document::Scene("Room"), None, None);
         assert!(prompt.contains("lua_script_source_inspect"));
+        assert!(prompt.contains("lua_script_source_propose"));
+        assert!(prompt.contains("only if Rot returns awaiting_review"));
         let json = prompt_json(&prompt);
         assert_eq!(json["request"], draft.trim());
         assert_eq!(
@@ -1206,6 +1543,7 @@ mod tests {
             id: "prefab-lantern",
             source: "Assets/Lantern.prefab",
             kind: AssetAttachmentKind::Prefab,
+            model_clip: None,
         };
         let long_name = "Long name in the scene ".repeat(8);
         let selection = Selection::Single(SelectedObject {
@@ -1364,10 +1702,10 @@ mod tests {
             })
             .collect();
         let mut panel = AgentPanel::default();
-        assert!(panel.attach_asset(AssetAttachmentKey {
-            id: selected_id.into(),
-            category: AssetAttachmentCategory::Prefab,
-        }));
+        assert!(panel.attach_asset(AssetAttachmentKey::asset(
+            selected_id.into(),
+            AssetAttachmentCategory::Prefab,
+        )));
         let lookup = |id| {
             AssetReference::find(
                 Some(&store),
@@ -1493,12 +1831,101 @@ mod tests {
     }
 
     #[test]
+    fn model_prompt_uses_the_exact_id_and_model_catalog() {
+        let mut panel = AgentPanel::default();
+        let source = "Assets/Rocks/Rock.glb";
+        let attachment = AssetAttachment::from_reference(AssetReference {
+            id: "lod-rock",
+            source,
+            kind: AssetAttachmentKind::Model,
+            model_clip: None,
+        });
+        assert!(panel.attach_asset(attachment.key.clone()));
+
+        let prompt = panel.context(Document::Scene("LOD Study"), None, Some(&attachment));
+        assert_eq!(
+            prompt_json(&prompt)["asset"],
+            json!({"id":"lod-rock","name":"Rock.glb","kind":"model"})
+        );
+        assert!(prompt.contains("asset_entry_inspect through rot_tools"));
+        assert!(prompt.contains("Set asset_id to the attached ID and kind to model"));
+        assert!(!prompt.contains(source));
+    }
+
+    #[test]
+    fn model_clip_attachment_resolves_the_exact_owner_and_name() {
+        let project = tempfile::tempdir().unwrap();
+        let source = "Assets/Walker.glb";
+        let decoy = "Assets/Decoy/Walker.glb";
+        let glb = include_bytes!("../../../../examples/content/root-motion/Assets/Walker.glb");
+        for (path, id) in [(source, "walker"), (decoy, "other-walker")] {
+            let path = project.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, glb).unwrap();
+            std::fs::write(
+                path.with_extension("glb.rotmeta"),
+                json!({"id":id}).to_string(),
+            )
+            .unwrap();
+        }
+        let mut store = AssetStore::open(project.path()).unwrap();
+        assert!(store
+            .reconcile_project_files(&Default::default(), || true)
+            .is_empty());
+        let clip = &store.model("walker").unwrap().clips["WalkBack"];
+        let other = &store.model("other-walker").unwrap().clips["WalkBack"];
+        assert_ne!(clip.id, other.id);
+        let key = AssetAttachmentKey::model_clip(&clip.id, "walker", "WalkBack");
+        let prefabs = BTreeMap::new();
+        let resolve = |key: &AssetAttachmentKey| {
+            AssetReference::find_attachment(Some(&store), &prefabs, None, None, key)
+        };
+        let asset = resolve(&key).unwrap();
+        assert_eq!(asset.label(), "WalkBack");
+        assert_eq!(asset.source, source);
+        assert!(resolve(&AssetAttachmentKey::model_clip(
+            &clip.id,
+            "other-walker",
+            "WalkBack"
+        ))
+        .is_none());
+        assert!(resolve(&AssetAttachmentKey::model_clip(
+            &clip.id, "walker", "missing"
+        ))
+        .is_none());
+        assert!(resolve(&AssetAttachmentKey::asset(
+            clip.id.clone(),
+            AssetAttachmentCategory::AnimationClip
+        ))
+        .is_none());
+
+        let attached = AssetAttachment::from_reference(asset);
+        assert_eq!(attached.key, key);
+        assert!(!attached.matches(AssetReference {
+            source: decoy,
+            ..asset
+        }));
+        let mut panel = AgentPanel::default();
+        assert!(panel.attach_asset(key));
+        let prompt = panel.context(Document::Scene("Root Motion"), None, Some(&attached));
+        assert_eq!(
+            prompt_json(&prompt)["asset"],
+            json!({
+                "id":clip.id,"kind":"model_clip","name":"WalkBack",
+            })
+        );
+        assert!(prompt.contains("asset_entry_inspect") && prompt.contains("kind to model_clip."));
+        assert!(!prompt.contains(source));
+    }
+
+    #[test]
     fn material_prompt_uses_the_exact_id_and_material_catalog() {
         let mut panel = AgentPanel::default();
         let attached = AssetAttachment::from_reference(AssetReference {
             id: "material-worn-red",
             source: "Assets/Paint/Worn Red.material.json",
             kind: AssetAttachmentKind::Material,
+            model_clip: None,
         });
         assert!(panel.attach_asset(attached.key.clone()));
         let prompt = panel.context(Document::Scene("Market"), None, Some(&attached));

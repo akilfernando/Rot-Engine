@@ -1,8 +1,9 @@
 //! Editor commands that need more than a line in `command()`: Copy, Cut,
 //! Paste, Select All, Exit, return to the project hub and the viewport views.
-use super::ComponentWorkspace;
+use super::{component_field, ComponentWorkspace, NativeClose};
 use crate::strings::Text;
 use crate::workspace::Action;
+use eframe::egui;
 use rot_render::ViewPreset;
 use rot_scene::component_scene::ObjectClip;
 
@@ -218,9 +219,114 @@ impl ComponentWorkspace {
         self.rebuild_draft();
     }
 
+    pub(in crate::scene_editor) fn queue_native_close(&mut self) -> bool {
+        if self.native_close.is_some()
+            || self.close_pending
+            || self.close_approved
+            || self.hub_requested
+            || self.prefab_stage_exit_pending()
+            || self.build_dialog_refuses_native_close()
+        {
+            return false;
+        }
+        self.native_close = Some(NativeClose::Ready);
+        true
+    }
+
+    pub(in crate::scene_editor) fn waiting_to_close(&self) -> bool {
+        self.native_close.is_some() || self.close_pending || self.close_approved
+    }
+
+    pub(in crate::scene_editor) fn defer_native_close_for_input(&mut self) {
+        if self.native_close.is_some() {
+            self.native_close = Some(NativeClose::AfterInput);
+        }
+    }
+
+    pub(in crate::scene_editor) fn advance_native_close_after_input(
+        &mut self,
+        ctx: &egui::Context,
+    ) {
+        if self.native_close == Some(NativeClose::AfterInput) {
+            self.native_close = Some(NativeClose::Ready);
+            ctx.request_repaint();
+        }
+    }
+
+    fn build_dialog_refuses_native_close(&self) -> bool {
+        #[cfg(any(target_os = "linux", windows))]
+        return self.build.is_open() || self.build_after_save.is_some();
+        #[cfg(not(any(target_os = "linux", windows)))]
+        false
+    }
+
+    pub(super) fn native_close_can_resolve(&mut self) -> bool {
+        if self.native_close != Some(NativeClose::Ready) {
+            return false;
+        }
+        if self.build_dialog_refuses_native_close() {
+            self.native_close = None;
+            return false;
+        }
+        #[cfg(windows)]
+        if self.manual_material_create_publishing() {
+            return true;
+        }
+        #[cfg(any(target_os = "linux", windows))]
+        return !(self.asset_import.is_some() || self.asset_publish_pending())
+            || self.manual_script_create_publishing();
+        #[cfg(not(any(target_os = "linux", windows)))]
+        true
+    }
+
+    pub(in crate::scene_editor) fn resolve_native_close_without_ui(&mut self, ctx: &egui::Context) {
+        if self.native_close_can_resolve()
+            && !component_field::needs_resolution_before_close(ctx)
+            && !self.authored_edit_pending()
+            && self.hierarchy_rename.is_none()
+            && !self.inspector_changed()
+            && self.visual_script.is_none()
+            && !self.music_composer.is_open()
+            && self.prefab_stage.is_none()
+            && self.new_scene.is_none()
+        {
+            self.request_exit(false);
+        }
+    }
+
+    pub(super) fn resolve_native_close_in_ui(&mut self, ctx: &egui::Context) {
+        self.native_close = None;
+        if self.defer_music_composer_close(ctx)
+            || self.defer_visual_script_close(ctx)
+            || self.defer_material_close(ctx)
+            || self.defer_display_close(ctx)
+            || self.defer_game_hud_close(ctx)
+            || self.defer_camera_close(ctx)
+            || self.defer_script_property_close(ctx)
+        {
+            return;
+        }
+        if self.input_actions.pending() {
+            self.error = Some(Text::InputActionsCloseDraft.plain().into());
+        } else if self.hierarchy_rename.is_some() {
+            self.error = Some(Text::SceneEditorApplyOrCancelThe.plain().into());
+        } else if self.new_scene.is_some() {
+            self.error = Some(Text::NewSceneFinishBeforeClose.plain().into());
+        } else if self.surface_edit_pending()
+            || self.inspector_changed()
+            || component_field::needs_resolution_before_close(ctx)
+        {
+            self.error = Some(Text::FinishPendingEditBeforeClose.plain().into());
+        } else {
+            self.request_exit(false);
+        }
+    }
+
     /// Exit the editor, or return to the project hub, after asking about
     /// unsaved changes. The window's own close button takes the same path.
-    pub(super) fn request_exit(&mut self, to_hub: bool) {
+    pub(in crate::scene_editor) fn request_exit(&mut self, to_hub: bool) {
+        self.native_close = None;
+        self.asset_browser.cancel_file_operations();
         if self.prefab_stage.is_some() {
             self.request_prefab_stage_exit(Some(to_hub));
             return;
@@ -658,6 +764,8 @@ mod tests {
             let mut editor = editor(&folder);
             match editor.command(action) {
                 Handled::Done => {}
+                #[cfg(any(target_os = "linux", windows))]
+                Handled::NeedsContext if action == Action::FindUses => {}
                 Handled::NeedsContext => assert!(
                     matches!(
                         action,
@@ -703,7 +811,11 @@ mod tests {
             slice(workspace, "fn create_menu(", "fn add_component("),
             slice(dock, "fn window_panel_items(", "fn assets_panel("),
             slice(chrome, "const TOOL_ACTIONS:", "impl ComponentWorkspace"),
-            slice(chrome, "fn viewport_tool_menu(", "fn status_progress("),
+            slice(
+                chrome,
+                "fn viewport_tool_menu(",
+                "workspace.shortcut_hint(action)",
+            ),
         ]
         .join("\n");
         for action in Action::ALL {

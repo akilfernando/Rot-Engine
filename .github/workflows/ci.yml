@@ -68,12 +68,20 @@ jobs:
           fi
       - name: Verify dependency inventory and notices
         if: steps.setup.outputs.scope != 'docs'
-        run: python3 scripts/dependency_notices.py --check
+        run: |
+          python3 scripts/dependency_notices.py --check
+          python3 scripts/game_notices.py --check
 
   windows-check:
     name: Windows workspace check
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
+    # Retain debug assertions. Discard symbols and incremental objects in
+    # the disposable check job so cache compression fits the job budget.
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -111,8 +119,12 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-rust-1.99.1-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
-          restore-keys: ${{ runner.os }}-rust-1.99.1-
+          key: ${{ runner.os }}-rust-1.99.1-check-v2-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
+          restore-keys: ${{ runner.os }}-rust-1.99.1-check-v2-
+      - name: Check held folder publication on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: bash
+        run: cargo test -p rot-support --features ipc --locked platform::open_files::tests::held_folder_publication_moves_a_nonempty_tree_and_refuses_competitors -- --exact --nocapture
       - name: Check workspace on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: bash
@@ -128,8 +140,17 @@ jobs:
           cargo test -p rot-editor --locked completed_component_checkpoint_roundtrips_more_than_the_legacy_limit
           cargo test -p rot-editor --locked canopy_project_switch_cancel_preserves_workspace_and_saved_transform
           cargo test -p rot-editor --locked canopy_saved_flag_check_matches_current_content
-          cargo test -p rot-editor --locked save_as_keeps_current_edits_in_a_clean_independent_sibling
           cargo test -p rot-editor --locked creates_reopenable_project_without_reusing_existing_folder
+          log=$(mktemp)
+          cargo test -p rot-editor --locked -- unfinished_typing component_field::tests a_preset_is_one_step_and_keys_are_added_and_deleted | tee "$log"
+          grep -Fq 'a_preset_is_one_step_and_keys_are_added_and_deleted ... ok' "$log"
+          grep -Fq 'unfinished_typing_does_not_relabel_a_replaced_dropdown_option ... ok' "$log"
+          grep -Fq 'unfinished_typing_in_an_inactive_window_is_separate_from_a_committed_edit ... ok' "$log"
+          grep -Fq 'unfinished_typing_in_an_inactive_prefab_stays_with_its_field ... ok' "$log"
+          grep -Fq 'unfinished_typing_checks_the_same_mass_limit_as_enter ... ok' "$log"
+          grep -Fq 'unfinished_typing_does_not_move_to_a_replacement_component ... ok' "$log"
+          grep -Fq 'unfinished_typing_does_not_turn_a_joint_limit_into_spring_damping ... ok' "$log"
+          grep -Fq 'unfinished_typing_survives_an_agent_edit_to_another_card ... ok' "$log"
 
       - name: Check profiler memory and Lua results on Windows
         if: steps.setup.outputs.scope != 'docs'
@@ -145,11 +166,97 @@ jobs:
         run: |
           cargo test -p rot-editor --locked scene_editor::project_assets::watch_tests::portable_canopy_external_asset_refresh -- --exact
           cargo test -p rot-editor --locked platform::watcher::imp::tests::windows_rescan_notification_rebuilds_assets -- --exact
+          cargo test -p rot-editor --locked scene_editor::component_workspace::asset_import_tests::dropped_file_event_imports_into_the_open_workspace -- --exact
+          cargo test -p rot-editor --locked scene_editor::component_workspace::asset_import_tests::manual_asset_import_handles_collisions_errors_and_cancellation -- --exact
+          cargo test -p rot-editor --locked project_assets::windows_import::tests
+          cargo test -p rot-editor --locked guarded_script_source::tests
+          cargo test -p rot-editor --locked imported_attachment
+          cargo test -p rot-editor --locked material_attachment
+          set -o pipefail
+          log=$(mktemp)
+          cargo test -p rot-assets --locked --lib unchanged_texture_settings | tee "$log"
+          grep -Fq 'unchanged_texture_settings_recheck_the_prepared_interpretation ... ok' "$log"
+          grep -Fq 'unchanged_texture_settings_require_the_managed_id_but_not_a_catalog_sidecar ... ok' "$log"
+          cargo test -p rot-editor --locked -- material_create_ windows_folder_ids_ asset_writes::receipt_tests texture_import_settings_use_guarded_project_history | tee "$log"
+          grep -Fq 'superseded_filter_does_not_create_an_inspector_undo ... ok' "$log"
+          grep -Fq 'a_sidecar_error_can_arrive_without_a_new_revision ... ok' "$log"
+          grep -Fq 'sound_undo_checks_which_settings_another_import_occupies ... ok' "$log"
+          grep -Fq 'sound_undo_respects_a_sidecar_entry_waiting_for_registration ... ok' "$log"
+          grep -Fq 'two_failed_sound_imports_of_one_source_both_block_confirmation ... ok' "$log"
+          grep -Fq 'texture_import_settings_use_guarded_project_history ... ok' "$log"
+          grep -Fq 'material_create_from_folder_and_assets_keeps_instances_together_and_selection_visible ... ok' "$log"
+          grep -Fq 'material_create_promotes_only_after_confirmation_and_undo_keeps_the_file ... ok' "$log"
+          grep -Fq 'material_create_approved_override_can_be_assigned_and_reopened_without_writing_the_parent ... ok' "$log"
+          grep -Fq 'material_create_waits_for_readable_sidecars_before_claiming_an_id ... ok' "$log"
+          grep -Fq 'material_create_preserves_unrelated_oversized_sidecars ... ok' "$log"
+          grep -Fq 'material_create_stale_approval_rolls_back_before_reply_and_allows_retry ... ok' "$log"
+          grep -Fq 'windows_folder_ids_detect_same_path_replacement ... ok' "$log"
+          cargo test -p rot-editor --locked -- project_uses the_inspector_lists_overrides_and_apply_all_asks_with_the_uses | tee "$log"
+          grep -Fq 'the_inspector_lists_overrides_and_apply_all_asks_with_the_uses ... ok' "$log"
+          grep -Fq 'project_uses_stale_apply_all_keeps_the_overrides_and_the_prefab ... ok' "$log"
+          grep -Fq 'project_uses_palette_finds_the_selected_asset_and_escape_cancels ... ok' "$log"
+          grep -Fq 'project_uses_selects_only_an_unambiguous_result_file ... ok' "$log"
+          grep -Fq 'project_uses_shares_unsaved_texture_changes_and_excludes_the_saved_copy ... ok' "$log"
+          grep -Fq 'project_uses_lease_revalidates_scope_and_drops_disconnected_work ... ok' "$log"
+          grep -Fq 'project_uses_rejects_restored_mtime_during_dirty_confirmation ... ok' "$log"
+          grep -Fq 'project_uses_walk_reports_windows_junction ... ok' "$log"
+          grep -Fq 'path_references_recheck_new_settings_changed_icon_and_added_script ... ok' "$log"
+          grep -Fq 'path_references_settings_publication_is_exclusive ... ok' "$log"
+          grep -Fq 'path_references_cover_custom_startup_and_build_scenes_and_decoded_keys ... ok' "$log"
+          grep -Fq 'path_references_respect_platform_case_and_normalize_separators ... ok' "$log"
+          grep -Fq 'project_uses_walk_refuses_same_metadata_directory_swap_during_listing ... ok' "$log"
+          grep -Fq 'rows_open_the_scene_or_prefab_and_select_the_instance ... ok' "$log"
+          cargo test -p rot-editor --locked prefab_attachment
+          cargo test -p rot-editor --locked animation_clip_attachment
+          cargo test -p rot-support --locked held_file | tee "$log"
+          grep -Fq 'held_file_publication_refuses_existing_targets_and_deletes_the_same_file ... ok' "$log"
+          grep -Fq 'held_file_move_preserves_a_late_target_and_an_occupied_origin ... ok' "$log"
+          grep -Fq 'held_file_move_refuses_case_aliases_and_hard_links ... ok' "$log"
+          grep -Fq 'held_file_move_requires_readers_to_share_delete_and_excludes_writers ... ok' "$log"
+          cargo test -p rot-editor --locked move_to_folder | tee "$log"
+          grep -Fq 'move_to_folder_opens_from_assets_and_inspector_and_keeps_keyboard_focus ... ok' "$log"
+          grep -Fq 'move_to_folder_reserves_windows_names_with_contextual_case_mappings ... ok' "$log"
+          grep -Fq 'move_to_folder_refuses_a_redirected_destination_on_windows ... ok' "$log"
+          grep -Fq 'move_to_folder_keeps_all_interpretations_and_blocks_modified_settings ... ok' "$log"
+          grep -Fq 'move_to_folder_detects_replaced_files_between_read_and_pin ... ok' "$log"
+          grep -Fq 'move_to_folder_windows_pins_both_files_until_confirmation ... ok' "$log"
+          grep -Fq 'move_to_folder_never_assigns_an_authored_id_to_a_late_competitor ... ok' "$log"
+          grep -Fq 'move_to_folder_reserves_recovery_ids_through_two_imports ... ok' "$log"
+          cargo test -p rot-support --locked platform::open_files::tests::publication_rejects_non_leaf_names_and_a_non_directory_child -- --exact
+          cargo test -p rot-support --locked platform::open_files::tests::publication_can_open_a_volume_root_without_descendants -- --exact
+          cargo test -p rot-editor --locked project_assets::script_starter::tests
+          log=$(mktemp)
+          cargo test -p rot-editor --locked -- manual_script_starter native_close close_protects_buffered_numeric_input | tee "$log"
+          grep -Fq 'manual_script_starter_from_both_menus_takes_first_text_and_keeps_scene_history ... ok' "$log"
+          grep -Fq 'native_close_protects_a_scene_with_or_without_unsaved_changes ... ok' "$log"
+          grep -Fq 'native_close_drains_an_approved_starter_and_its_receipt ... ok' "$log"
+          grep -Fq 'native_close_preserves_multi_inspector_text_without_a_recovery_target ... ok' "$log"
+          grep -Fq 'close_protects_buffered_numeric_input_without_a_recovery_scope ... ok' "$log"
 
-      - name: Check asset previews on Windows
+      - name: Check asset previews and Visual Scripts on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: bash
-        run: cargo test -p rot-editor --locked thumbnail
+        run: |
+          cargo test -p rot-editor --locked thumbnail
+          log=$(mktemp)
+          cargo test -p rot-editor --locked component_visual_script::tests | tee "$log"
+          grep -Fq 'malformed_visual_script_only_offers_a_working_external_editor ... ok' "$log"
+          cargo test -p rot-editor --locked component_inspector:: | tee "$log"
+          grep -Fq 'wheel_reaches_the_last_row_of_both_picker_pages ... ok' "$log"
+          grep -Fq 'search_typing_carries_into_scripts_and_enter_attaches_the_filtered_asset_once ... ok' "$log"
+
+      - name: Check scene creation and recovery on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: bash
+        run: |
+          cargo test --locked -p rot-editor new_scene_staging
+          cargo test --locked -p rot-editor new_scene_handoff
+          cargo test --locked -p rot-editor new_scene_name_preview
+          cargo test --locked -p rot-editor new_scene_save_conflict
+          cargo test --locked -p rot-editor requested_new_scene
+          cargo test --locked -p rot-editor save_as_keeps_current_edits_in_a_clean_independent_sibling
+          cargo test --locked -p rot-editor save_as_refusal
+          cargo test --locked -p rot-editor committed_edit_recovers_as_a_sibling
 
       - name: Check portable folder publication on Windows
         if: steps.setup.outputs.scope != 'docs'
@@ -157,8 +264,15 @@ jobs:
         run: |
           cargo test -p rot-editor --locked portable_folder_build_preserves_existing_destinations
           cargo test -p rot-editor --locked folder_publication_refuses_late_competitors
+          cargo test -p rot-editor --locked windows_folder_build
           cargo test -p rot-assets --locked audio_cooks_are_selective_reproducible_and_pin_accepted_sources
           cargo test -p rot-editor --locked build_loads_streamed_music_from_relocated_package
+          log=$(mktemp)
+          cargo test -p rot-editor --locked -- build_result_tests:: component_build::notice::tests | tee "$log"
+          grep -Fq 'build_result_pointer_and_layout ... ok' "$log"
+          grep -Fq 'build_application_keeps_setup_and_retry_footer_visible_at_compact_heights ... ok' "$log"
+          grep -Fq 'launch_failure_preserves_the_artifact_report_with_a_visible_footer_and_focus ... ok' "$log"
+          grep -Fq 'a_delivered_build_reports_its_destination_and_time ... ok' "$log"
 
       - name: Check gamepad action routing on Windows
         if: steps.setup.outputs.scope != 'docs'
@@ -174,6 +288,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS
           $env:ROT_CANOPY_PLAYER = (Resolve-Path 'target/x86_64-pc-windows-msvc/release/rot-player.exe').Path
+          cargo test -p rot-editor --locked windows_game_starts_with_verified_handles_held -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test -p rot-editor --locked relocated_canopy_build_persists_unlock -- --ignored
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:ROT_SCRIPT_REPLAY_PLAYER = $env:ROT_CANOPY_PLAYER
@@ -185,7 +301,38 @@ jobs:
       - name: Run private local MCP transport on Windows
         if: steps.setup.outputs.scope != 'docs'
         shell: bash
-        run: cargo test -p rot-support --locked --features ipc windows_
+        run: |
+          cargo test -p rot-support --locked --features ipc windows_
+          cargo test -p rot-editor --locked local_source_review
+          cargo test -p rot-editor --locked agent_script_review
+          cargo test -p rot-editor --locked handoff::tests
+          cargo test -p rot-editor --locked local_script_review_publication
+          cargo test -p rot-editor --locked requested_scene_picker
+          cargo test -p rot-editor --locked windows_editor_owned_panel
+          cargo test -p rot-editor --locked agent_panel::process -- --nocapture
+          cargo test -p rot-editor --locked windows_provider_directory
+          cargo test -p rot-editor --locked agent_panel_visibility
+          cargo test -p rot-editor --locked ai_indicator::tests
+          cargo test -p rot-editor --locked agent_panel::conversation
+          cargo test -p rot-editor --locked conversation_save_refuses_replaced_scene_bytes_without_creating_a_lock
+          cargo test -p rot-editor --locked swapping_prefab_documents_retires_only_the_departing_panel_peer
+          cargo test -p rot-editor --locked component_build::requested
+          cargo test -p rot-editor --locked reset_ack_waits_for_matching_frame_and_superseding_reset_discards_old_pair
+          cargo test -p rot-editor --locked console_fault_origin_requires_the_authored_runtime_scene_and_source_digest
+          cargo test -p rot-editor --locked identical_script_logs_and_faults_keep_their_own_console_rows
+          cargo test -p rot-editor --locked lua_source_continuation_refuses_a_moved_asset_with_the_same_digest
+
+      - name: Check Windows New Project request and MCP catalog
+        if: steps.setup.outputs.scope != 'docs'
+        shell: bash
+        run: |
+          cargo test -p rot-support --locked --features ipc windows_empty_lock
+          cargo test -p rot-editor --locked scene_editor::project_picker::request::tests::request_
+          set -o pipefail
+          log=$(mktemp)
+          cargo test -p rot-mcp --locked | tee "$log"
+          grep -Fq 'desktop_commands::listings_search_and_describe_match_this_editor' "$log"
+          grep -Fq 'desktop_commands::cached_commands_hand_off_locally_and_leave_the_next_edit_pinned' "$log"
 
       - name: Exercise independent AI sessions on Windows
         if: steps.setup.outputs.scope != 'docs'
@@ -201,11 +348,291 @@ jobs:
           $env:VK_DRIVER_FILES = $icd.FullName
           cargo build --locked -p rot-editor --features inspection -p rot-mcp
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:ROT_AGENT_PANEL_SMOKE_MCP = (Resolve-Path 'target/debug/rot-mcp.exe').Path
+          cargo test -p rot-editor --locked windows_editor_owned_panel -- --ignored --nocapture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item Env:ROT_AGENT_PANEL_SMOKE_MCP
           Copy-Item $loader target/debug/vulkan-1.dll
+          python scripts/manual_script_smoke.py target/debug/rot-editor.exe "$env:RUNNER_TEMP\rot-manual-script" --native-close
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-session-smoke"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-visual-script-write" --visual-script-write
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-visual-script-review" --visual-script-review
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-scene-open" --scene-open
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-dock" --agent-dock
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item target/x86_64-pc-windows-msvc/release/rot-player.exe target/debug/rot-player.exe
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-build" --agent-build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-fault" --agent-fault
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-lua-review" --agent-lua-review
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-lua-starter" --agent-lua-starter
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-visual-starter" --agent-visual-starter
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-imported-asset" --agent-imported-asset
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-prefab" --agent-prefab
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "VK_DRIVER_FILES=$($icd.FullName)" >> $env:GITHUB_ENV
           "ROT_VULKAN_LOADER=$loader" >> $env:GITHUB_ENV
+
+      - name: Open New Project from a Windows MCP client
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-project-start" --project-start
+          exit $LASTEXITCODE
+
+      - name: Capture Windows New Project request
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-project-start
+          path: |
+            ${{ runner.temp }}/rot-project-start/Cancel/project-start-*.png
+            ${{ runner.temp }}/rot-project-start/Create/project-start-*.png
+            ${{ runner.temp }}/rot-project-start/*/failure.png
+            ${{ runner.temp }}/rot-project-start/*/failure-labels.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Save and reopen an Agent conversation on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-conversation-save" --agent-conversation-save
+          exit $LASTEXITCODE
+
+      - name: Capture Windows Agent conversation persistence
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-conversation-save
+          path: |
+            ${{ runner.temp }}/rot-agent-conversation-save/*/conversation-*.png
+            ${{ runner.temp }}/rot-agent-conversation-save/*/failure.png
+            ${{ runner.temp }}/rot-agent-conversation-save/*/failure-labels.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Review and replay a saved Play Check from AI Connection and Agent on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-play-check-refresh" --play-check-refresh
+          exit $LASTEXITCODE
+
+      - name: Capture Windows AI Connection and Agent Play Check refreshes
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-play-check-refresh
+          path: |
+            ${{ runner.temp }}/rot-play-check-refresh/play-check-refresh-evidence.json
+            ${{ runner.temp }}/rot-play-check-refresh/Editor/play-check-refresh-*.png
+            ${{ runner.temp }}/rot-play-check-refresh/Editor/failure.png
+            ${{ runner.temp }}/rot-play-check-refresh/Editor/failure-labels.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Capture Windows Agent dock states
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-dock
+          path: |
+            ${{ runner.temp }}/rot-agent-dock/Editor/agent-*.png
+            ${{ runner.temp }}/rot-agent-dock/Editor/failure.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Capture Windows scene open review
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-scene-open
+          path: |
+            ${{ runner.temp }}/rot-scene-open/Editor/requested-scene-*.png
+            ${{ runner.temp }}/rot-scene-open/Editor/failure.png
+            ${{ runner.temp }}/rot-scene-open/Editor/failure-labels.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Capture Windows reviewed Agent build
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-build
+          path: |
+            ${{ runner.temp }}/rot-agent-build/Editor/agent-build-*.png
+            ${{ runner.temp }}/rot-agent-build/Editor/failure.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Capture Windows Console to Agent handoff
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-fault
+          path: |
+            ${{ runner.temp }}/rot-agent-fault/Editor/agent-fault-*.png
+            ${{ runner.temp }}/rot-agent-fault/Editor/failure.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Capture Windows Lua repair review
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-lua-review
+          path: |
+            ${{ runner.temp }}/rot-agent-lua-review/Editor/lua-review-*.png
+            ${{ runner.temp }}/rot-agent-lua-review/Editor/failure.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Capture Windows Lua starter creation
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-lua-starter
+          path: |
+            ${{ runner.temp }}/rot-agent-lua-starter/Editor/lua-starter-*.png
+            ${{ runner.temp }}/rot-agent-lua-starter/Editor/failure.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Capture Windows manual script creation
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-manual-script
+          path: |
+            ${{ runner.temp }}/rot-manual-script/Editor/manual-*.png
+            ${{ runner.temp }}/rot-manual-script/Reopen/manual-reopen.png
+            ${{ runner.temp }}/rot-manual-script/Editor/failure.png
+            ${{ runner.temp }}/rot-manual-script/Editor/failure-labels.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Capture Windows Visual Script starter creation
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-visual-starter
+          path: |
+            ${{ runner.temp }}/rot-agent-visual-starter/Editor/visual-starter-*.png
+            ${{ runner.temp }}/rot-agent-visual-starter/Editor/failure.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Capture Windows imported asset attachment
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-imported-asset
+          path: |
+            ${{ runner.temp }}/rot-agent-imported-asset/Editor/imported-asset-*.png
+            ${{ runner.temp }}/rot-agent-imported-asset/Editor/failure.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Attach a registered material to Agent on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-material" --agent-material
+          exit $LASTEXITCODE
+
+      - name: Capture Windows Agent material attachment
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-material
+          path: |
+            ${{ runner.temp }}/rot-agent-material/material-attachment-evidence.json
+            ${{ runner.temp }}/rot-agent-material/Editor/material-*.png
+            ${{ runner.temp }}/rot-agent-material/Editor/failure.png
+            ${{ runner.temp }}/rot-agent-material/Editor/failure-labels.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Move a used prefab and check all four instances on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-asset-move" --asset-move
+          exit $LASTEXITCODE
+
+      - name: Capture Windows asset move
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-asset-move
+          path: |
+            ${{ runner.temp }}/rot-asset-move/Editor/move-*.png
+            ${{ runner.temp }}/rot-asset-move/Editor/failure.png
+            ${{ runner.temp }}/rot-asset-move/Editor/failure-labels.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Attach a registered prefab to Agent on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-prefab-asset" --agent-prefab-asset
+          exit $LASTEXITCODE
+
+      - name: Capture Windows Agent prefab attachment
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-prefab-asset
+          path: |
+            ${{ runner.temp }}/rot-agent-prefab-asset/prefab-attachment-evidence.json
+            ${{ runner.temp }}/rot-agent-prefab-asset/Editor/prefab-asset-*.png
+            ${{ runner.temp }}/rot-agent-prefab-asset/Editor/failure.png
+            ${{ runner.temp }}/rot-agent-prefab-asset/Editor/failure-labels.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Attach a registered Animation Clip to Agent on Windows
+        if: steps.setup.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          python scripts/mcp_sessions_smoke.py target/debug/rot-editor.exe target/debug/rot-mcp.exe "$env:RUNNER_TEMP\rot-agent-animation-clip" --agent-animation-clip
+          exit $LASTEXITCODE
+
+      - name: Capture Windows Agent Animation Clip attachment
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-animation-clip
+          path: |
+            ${{ runner.temp }}/rot-agent-animation-clip/animation-clip-attachment-evidence.json
+            ${{ runner.temp }}/rot-agent-animation-clip/Editor/animation-clip-*.png
+            ${{ runner.temp }}/rot-agent-animation-clip/Editor/failure.png
+            ${{ runner.temp }}/rot-agent-animation-clip/Editor/failure-labels.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Capture Windows Prefab Mode Agent isolation
+        if: ${{ !cancelled() && steps.setup.outputs.scope != 'docs' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-agent-prefab
+          path: |
+            ${{ runner.temp }}/rot-agent-prefab/Editor/agent-prefab-*.png
+            ${{ runner.temp }}/rot-agent-prefab/Editor/failure.png
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Check Game camera outputs on Windows Vulkan
         if: steps.setup.outputs.scope != 'docs'

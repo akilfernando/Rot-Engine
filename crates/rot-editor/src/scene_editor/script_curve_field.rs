@@ -129,6 +129,9 @@ fn preset_text(preset: CurvePreset) -> Text {
     }
 }
 
+/// Stable across a new version of the same Script card.
+pub(in crate::scene_editor) const SCRIPT_CARD: &str = "rot-script-card";
+
 /// The ID the field keeps its state under, for tests.
 pub(super) fn field_id(ui: &egui::Ui, name: &str) -> egui::Id {
     ui.make_persistent_id(("script-curve", name))
@@ -137,7 +140,14 @@ pub(super) fn field_id(ui: &egui::Ui, name: &str) -> egui::Id {
 /// The property row and, when open, the editor under it.
 pub(super) fn curve_field(ui: &mut egui::Ui, name: &str, curve: &mut Curve) {
     let id = field_id(ui, name);
-    let open_id = id.with("open");
+    // Undo can replace the Script's data. Keep its property open without
+    // bringing back a drag or text entry for the previous value.
+    let open_id = ui
+        .stack()
+        .iter()
+        .find_map(|parent| parent.tags().get_downcast::<egui::Id>(SCRIPT_CARD))
+        .map_or(id, |card| card.with(("script-curve", name)))
+        .with("open");
     let drag_id = id.with("drag");
     let mut open = ui
         .data(|data| data.get_temp::<bool>(open_id))

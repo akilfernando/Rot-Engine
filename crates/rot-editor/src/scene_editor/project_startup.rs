@@ -12,6 +12,17 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
+#[cfg(windows)]
+mod windows_scene;
+
+#[cfg(any(target_os = "linux", windows))]
+pub(super) struct SavedSceneReadPin {
+    #[cfg(windows)]
+    _project: rot_support::platform::PinnedDirectory,
+    #[cfg(windows)]
+    _scene: File,
+}
+
 const SETTINGS: &str = ".rot-project.json";
 const LIMIT: u64 = rot_app::creation::MAX_DESCRIPTOR_BYTES as u64;
 const MAX_BUILD_SCENES: usize = 4096;
@@ -197,7 +208,7 @@ struct ObservedFile {
 /// The bytes of a project's `strings.csv` and the table they parse to.
 pub(crate) type StringsFile = (std::sync::Arc<[u8]>, std::sync::Arc<StringTable>);
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ProjectDirectory {
     root: PathBuf,
     identity: Identity,
@@ -228,10 +239,24 @@ impl SceneRow {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ScenePin {
     project: ProjectDirectory,
     filename: String,
     stamp: Stamp,
+    search: Option<SearchMatch>,
+}
+
+/// The selected hit belongs only to the inspected file. Dropping the picker
+/// also drops the selection, even if another open uses the same path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SearchMatch {
+    #[cfg(windows)]
+    changed: i64,
+    #[cfg(any(target_os = "linux", windows))]
+    origin: Option<std::sync::Arc<super::component_workspace::component_project_uses::Scope>>,
+    digest: [u8; 32],
+    object: Option<String>,
 }
 
 impl ScenePin {
@@ -244,10 +269,69 @@ impl ScenePin {
         self.verify_in(&observed)
     }
 
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn with_search_selection(
+        mut self,
+        object: Option<String>,
+        origin: std::sync::Arc<super::component_workspace::component_project_uses::Scope>,
+    ) -> Self {
+        if let Some(hit) = &mut self.search {
+            hit.origin = Some(origin);
+            hit.object = object;
+        }
+        self
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn search_selection(&self) -> Option<&str> {
+        self.search.as_ref()?.object.as_deref()
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn origin(
+        &self,
+    ) -> Option<&std::sync::Arc<super::component_workspace::component_project_uses::Scope>> {
+        self.search.as_ref()?.origin.as_ref()
+    }
+
+    pub(super) fn saved_source(&mut self) {
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some(origin) = self.search.as_mut().and_then(|hit| hit.origin.as_mut()) {
+            std::sync::Arc::make_mut(origin).saved();
+        }
+    }
+
+    pub(super) fn check_source(
+        &self,
+        editor: Option<&super::component_workspace::ComponentWorkspace>,
+    ) -> Result<(), String> {
+        #[cfg(any(target_os = "linux", windows))]
+        if let Some(origin) = self.origin() {
+            if !editor.is_some_and(|editor| origin.current(editor)) {
+                return Err(crate::strings::Text::ProjectUsesChanged.plain().into());
+            }
+        }
+        Ok(())
+    }
+
+    fn matches_file(&self, file: &File) -> bool {
+        if stamp(file).as_ref() != Ok(&self.stamp) {
+            return false;
+        }
+        #[cfg(windows)]
+        if let Some(hit) = &self.search {
+            return rot_support::platform::file_change_time(file)
+                .is_ok_and(|changed| changed == hit.changed);
+        }
+        true
+    }
+
     fn verify_in(&self, observed: &Observation) -> Result<PathBuf, String> {
         if observed.root != self.project.root
             || observed.identity != self.project.identity
-            || observed.child_stamp(&self.filename).as_ref() != Ok(&self.stamp)
+            || !observed
+                .open_regular(&self.filename)
+                .is_ok_and(|file| self.matches_file(&file))
         {
             return Err(self.changed());
         }
@@ -255,9 +339,27 @@ impl ScenePin {
         Ok(observed.root.join(&self.filename))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn matches_project(&self, project: &ProjectDirectory) -> bool {
         self.project.root == project.root && self.project.identity == project.identity
+    }
+
+    #[cfg(windows)]
+    fn pin_project_directory(&self) -> Result<rot_support::platform::PinnedDirectory, String> {
+        rot_support::platform::PinnedDirectory::open(&self.project.root).map_err(error)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn pin_for_adoption(
+        &self,
+    ) -> Result<(rot_support::platform::PinnedDirectory, File), String> {
+        let project = self.pin_project_directory()?;
+        let path = self.verify()?;
+        let file = file_identity::pin_regular(&path).map_err(error)?;
+        if !self.matches_file(&file) {
+            return Err(self.changed());
+        }
+        Ok((project, file))
     }
 
     fn changed(&self) -> String {
@@ -271,15 +373,19 @@ impl ScenePin {
         let observed = Observation::rooted(&self.project.root, Some(&self.project.identity))?;
         let path = self.verify_in(&observed)?;
         let file = observed.open_regular(&self.filename).map_err(error)?;
-        if stamp(&file)? != self.stamp {
+        if !self.matches_file(&file) {
             return Err(self.changed());
         }
         Ok((observed, path, file))
     }
 
     /// Read the exact pinned, current-format file without migrating it.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn load_current(&self) -> Result<super::OpenedScene, String> {
+        // Windows resolves sibling paths afresh. Hold the ancestors only
+        // while verifying and reading the requested file.
+        #[cfg(windows)]
+        let _root_pin = self.pin_project_directory()?;
         let (observed, path, file) = self.open_pinned()?;
         let session =
             ComponentSession::from_open_file(&path, file).map_err(|failure| match failure {
@@ -289,6 +395,11 @@ impl ScenePin {
                 ),
                 _ => format!("Couldn't open {}. {failure}", self.filename),
             })?;
+        if let Some(hit) = &self.search {
+            if session.saved_pin().map(|pin| pin.digest()) != Some(hit.digest) {
+                return Err(self.changed());
+            }
+        }
         self.verify_in(&observed)?;
         Ok(super::OpenedScene::Components(path, Box::new(session)))
     }
@@ -335,12 +446,18 @@ impl ProjectDirectory {
         Ok(self.identity.device_and_inode())
     }
 
+    #[cfg(windows)]
+    pub(super) fn conversation_identity(&self) -> Result<[u64; 3], String> {
+        self.verify()?;
+        Ok(self.identity.volume_and_file_id())
+    }
+
     #[cfg(target_os = "linux")]
-    pub(super) fn verify_conversation_scene(
+    pub(super) fn verify_saved_scene_for_read(
         &self,
         saved: &rot_scene::component_scene::SavedComponentPin,
-    ) -> Result<(), String> {
-        let changed = crate::strings::Text::AgentConversationSceneChanged.plain();
+        changed: &str,
+    ) -> Result<SavedSceneReadPin, String> {
         let name = saved.path().file_name().ok_or(changed)?;
         let observed = Observation::rooted(&self.root, Some(&self.identity))?;
         if !same_project_parent(saved.path(), &observed.root, &observed.identity) {
@@ -357,7 +474,33 @@ impl ProjectDirectory {
         {
             return Err(changed.into());
         }
-        observed.verify_root()
+        observed.verify_root()?;
+        Ok(SavedSceneReadPin {})
+    }
+
+    #[cfg(windows)]
+    pub(super) fn verify_saved_scene_for_read(
+        &self,
+        saved: &rot_scene::component_scene::SavedComponentPin,
+        changed: &str,
+    ) -> Result<SavedSceneReadPin, String> {
+        let project = rot_support::platform::PinnedDirectory::open(&self.root).map_err(error)?;
+        self.verify()?;
+        if !same_project_parent(saved.path(), &self.root, &self.identity) {
+            return Err(changed.into());
+        }
+        let name = saved.path().file_name().ok_or(changed)?;
+        let file = file_identity::pin_regular(&self.root.join(name)).map_err(|_| changed)?;
+        if !saved
+            .matches_open_file(file.try_clone().map_err(error)?)
+            .map_err(error)?
+        {
+            return Err(changed.into());
+        }
+        Ok(SavedSceneReadPin {
+            _project: project,
+            _scene: file,
+        })
     }
 
     /// The name a build of this project gives its game: the folder's name,
@@ -389,10 +532,11 @@ impl ProjectDirectory {
     ) -> Result<PreparedSibling, String> {
         use std::io::{BufWriter, Seek, Write};
         validate_filename(filename)?;
+        #[cfg(not(windows))]
         self.verify()?;
         let path = self.root.join(filename);
         #[cfg(unix)]
-        let mut staged = {
+        let staged = {
             use rustix::fs::{openat, Mode, OFlags};
             let directory = open_project_directory(&self.root)?;
             if Identity::from_file(&directory).map_err(error)? != self.identity {
@@ -418,26 +562,38 @@ impl ProjectDirectory {
                 file,
             }
         };
-        #[cfg(not(unix))]
-        let mut staged = {
+        #[cfg(windows)]
+        let staged = windows_scene::StagedScene::create(self, filename)?;
+        #[cfg(not(any(unix, windows)))]
+        let staged = {
             check_free(path.symlink_metadata())?;
             tempfile::NamedTempFile::new_in(&self.root).map_err(error)?
         };
         #[cfg(unix)]
-        let file = &mut staged.file;
+        let mut file = &staged.file;
         #[cfg(not(unix))]
-        let file = staged.as_file_mut();
-        {
-            let mut writer = BufWriter::new(&mut *file);
-            scene.write_json(&mut writer).map_err(error)?;
-            writer.flush().map_err(error)?;
-        }
-        file.sync_all().map_err(error)?;
-        file.rewind().map_err(error)?;
-        let session = ComponentSession::from_open_file(&path, file.try_clone().map_err(error)?)
-            .map_err(error)?;
-        let stamp = stamp(file)?;
-        self.verify()?;
+        let mut file = staged.as_file();
+        let parsed: Result<_, String> = (|| {
+            {
+                let mut writer = BufWriter::new(file);
+                scene.write_json(&mut writer).map_err(error)?;
+                writer.flush().map_err(error)?;
+            }
+            file.sync_all().map_err(error)?;
+            file.rewind().map_err(error)?;
+            let session = ComponentSession::from_open_file(&path, file.try_clone().map_err(error)?)
+                .map_err(error)?;
+            let stamp = stamp(file)?;
+            self.verify()?;
+            Ok((session, stamp))
+        })();
+        #[cfg(windows)]
+        let (session, stamp) = match parsed {
+            Ok(parsed) => parsed,
+            Err(failure) => return Err(staged.fail(failure)),
+        };
+        #[cfg(not(windows))]
+        let (session, stamp) = parsed?;
         Ok(PreparedSibling {
             project: self.clone(),
             path,
@@ -506,11 +662,8 @@ impl ProjectDirectory {
             let startup = startup.as_deref() == Some(filename.as_str());
             let destination = destination.as_deref() == Some(filename.as_str());
             let active = active == filename;
-            if !startup && !active && !destination {
-                let folded = filename.to_ascii_lowercase();
-                if folded != "scene.json" && !folded.ends_with(".scene.json") {
-                    continue;
-                }
+            if !startup && !active && !destination && !regular_scene_name(&filename) {
+                continue;
             }
             if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
                 continue;
@@ -535,11 +688,82 @@ impl ProjectDirectory {
         Ok(rows)
     }
 
+    /// Some startup and travel destinations deliberately use a custom filename.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn search_scene_names(bytes: &[u8]) -> Result<Vec<String>, String> {
+        Self::declared_scenes(bytes, false)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn move_scene_names(bytes: &[u8]) -> Result<Vec<String>, String> {
+        Self::declared_scenes(bytes, true)
+    }
+
+    /// Serialize final path checks and a move with changes to the game's
+    /// settings, including the player icon. Acquire before the catalog lock.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn with_move_lock<T>(
+        &self,
+        run: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        Observation::rooted(&self.root, Some(&self.identity))?.with_project_lock(run)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    fn declared_scenes(bytes: &[u8], include_build: bool) -> Result<Vec<String>, String> {
+        let settings: Settings = serde_json::from_slice(bytes).map_err(error)?;
+        let build = settings
+            .scenes_in_build
+            .filter(|_| include_build)
+            .unwrap_or_default();
+        if build.len() > MAX_BUILD_SCENES {
+            return Err("The project has too many scenes in the build.".into());
+        }
+        let mut names = Vec::new();
+        for scene in settings
+            .startup_scene
+            .into_iter()
+            .chain(settings.startup_transition.map(|route| route.target_scene))
+            .chain(build)
+        {
+            validate_filename(&scene.file)?;
+            names.push(scene.file);
+        }
+        Ok(names)
+    }
+
+    /// Derive the pin from the handle whose bytes matched, never the next
+    /// occupant of that filename. The picker verifies it again before adoption.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn pin_search_match(
+        &self,
+        filename: &str,
+        file: &File,
+        bytes: &[u8],
+    ) -> Result<ScenePin, String> {
+        validate_filename(filename)?;
+        let pin = ScenePin {
+            project: self.clone(),
+            filename: filename.to_owned(),
+            stamp: stamp(file)?,
+            search: Some(SearchMatch {
+                #[cfg(windows)]
+                changed: rot_support::platform::file_change_time(file).map_err(error)?,
+                origin: None,
+                digest: <sha2::Sha256 as sha2::Digest>::digest(bytes).into(),
+                object: None,
+            }),
+        };
+        pin.verify()?;
+        Ok(pin)
+    }
+
     pub(super) fn pin_scene(&self, row: &SceneRow) -> ScenePin {
         ScenePin {
             project: self.clone(),
             filename: row.filename.clone(),
             stamp: row.stamp.clone(),
+            search: None,
         }
     }
 
@@ -670,8 +894,17 @@ pub(super) struct PreparedSibling {
     stamp: Stamp,
     #[cfg(unix)]
     staged: StagedScene,
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    staged: windows_scene::StagedScene,
+    #[cfg(not(any(unix, windows)))]
     staged: tempfile::NamedTempFile,
+}
+
+pub(super) struct PublishedSibling {
+    pub(super) path: PathBuf,
+    pub(super) session: Box<ComponentSession>,
+    #[cfg(windows)]
+    pub(super) guard: windows_scene::PublishedSceneGuard,
 }
 
 #[cfg(unix)]
@@ -691,6 +924,7 @@ impl Drop for StagedScene {
 pub(super) const SCENE_FILENAME_TAKEN: &str =
     "That scene filename already exists. Choose another name.";
 
+#[cfg(not(windows))]
 fn scene_create_error(failure: impl Into<io::Error>) -> String {
     let failure = failure.into();
     if failure.kind() == io::ErrorKind::AlreadyExists {
@@ -700,6 +934,7 @@ fn scene_create_error(failure: impl Into<io::Error>) -> String {
     }
 }
 
+#[cfg(not(windows))]
 fn check_free<T, E: Into<io::Error>>(entry: Result<T, E>) -> Result<(), String> {
     match entry {
         Ok(_) => Err(scene_create_error(io::Error::from(
@@ -717,7 +952,31 @@ fn check_free<T, E: Into<io::Error>>(entry: Result<T, E>) -> Result<(), String> 
 }
 
 impl PreparedSibling {
-    pub(super) fn publish(self) -> Result<(PathBuf, ComponentSession), String> {
+    pub(super) fn verify_project(&self) -> Result<(), String> {
+        self.project.verify()
+    }
+
+    pub(super) fn discard_with_error(self, failure: String) -> String {
+        #[cfg(windows)]
+        return self.staged.fail(failure);
+        #[cfg(not(windows))]
+        failure
+    }
+
+    #[cfg(windows)]
+    pub(super) fn publish(self) -> Result<PublishedSibling, String> {
+        let guard = self
+            .staged
+            .publish(&self.project, &self.path, &self.stamp)?;
+        Ok(PublishedSibling {
+            path: self.path,
+            session: Box::new(self.session),
+            guard,
+        })
+    }
+
+    #[cfg(not(windows))]
+    pub(super) fn publish(self) -> Result<PublishedSibling, String> {
         self.project.verify()?;
         #[cfg(unix)]
         {
@@ -782,7 +1041,10 @@ impl PreparedSibling {
         self.project
             .verify()
             .map_err(|error| format!("The scene was written to the original folder. {error}"))?;
-        Ok((self.path, self.session))
+        Ok(PublishedSibling {
+            path: self.path,
+            session: Box::new(self.session),
+        })
     }
 }
 
@@ -804,6 +1066,11 @@ pub(crate) struct Observation {
 
 fn error(error: impl std::fmt::Display) -> String {
     error.to_string()
+}
+
+pub(super) fn regular_scene_name(file: &str) -> bool {
+    let folded = file.to_ascii_lowercase();
+    folded == "scene.json" || folded.ends_with(".scene.json")
 }
 
 fn validate_filename(file: &str) -> Result<(), String> {
@@ -1517,6 +1784,7 @@ impl Observation {
                 },
                 filename: route.target_scene.file.clone(),
                 stamp: stamp.as_ref().ok()?.clone(),
+                search: None,
             },
             route.target_scene.scene_id.clone(),
         ))
@@ -2158,9 +2426,6 @@ impl Observation {
     pub(super) fn set_player_window(&self, player: PlayerWindow) -> Result<(), String> {
         player.validate_project()?;
         let before = self.raw_player_window()?;
-        if before.icon != player.icon && player.icon.is_some() {
-            player.read_icon(&rot_app::ResourceRoot::new(&self.root)?)?;
-        }
         self.replace_player_window(&before, player)
     }
 
@@ -2179,6 +2444,11 @@ impl Observation {
             }
             if settings.player == player {
                 return Ok(());
+            }
+            // A Move can finish between the preview and publication. Check
+            // changed paths under the same project lock, including Undo.
+            if settings.player.icon != player.icon && player.icon.is_some() {
+                player.read_icon(&rot_app::ResourceRoot::new(&self.root)?)?;
             }
             settings.player = player;
             self.publish_settings(&settings)
@@ -2424,11 +2694,18 @@ fn portable_project_scene_paths_reject_replaced_identities() {
         &rot_scene::Session::new(rot_scene::Scene::empty("canopy")).unwrap(),
     )
     .unwrap();
-    let (published, session) = project
+    let PublishedSibling {
+        path: published,
+        session,
+        #[cfg(windows)]
+        guard,
+    } = project
         .prepare_scene(filename, &scene)
         .unwrap()
         .publish()
         .unwrap();
+    #[cfg(windows)]
+    drop(guard);
     assert!(project.direct_sibling(&original_path));
     assert!(project.direct_sibling(&published));
     assert!(!project.direct_sibling(&root.join("nested").join(filename)));
@@ -2460,6 +2737,18 @@ fn portable_project_scene_paths_reject_replaced_identities() {
     let rows = project.scene_rows(filename, &Default::default()).unwrap();
     let mut pin = project.pin_scene(&rows[0]);
     assert!(pin.load(false).is_ok());
+    let archived = root.join("archived.scene.json");
+    #[cfg(windows)]
+    {
+        let _adoption = pin.pin_for_adoption().unwrap();
+        assert!(fs::rename(&original_path, &archived).is_err());
+        assert!(fs::OpenOptions::new()
+            .write(true)
+            .open(&original_path)
+            .is_err());
+        assert!(fs::rename(&workspace, parent.path().join("moved workspace")).is_err());
+        assert!(ComponentSession::open(&original_path).is_ok());
+    }
     let original = fs::metadata(&original_path).unwrap();
     let replacement = root.join("replacement.scene.json");
     fs::copy(&original_path, &replacement).unwrap();
@@ -2475,8 +2764,10 @@ fn portable_project_scene_paths_reject_replaced_identities() {
     };
     replacement_file.set_times(times).unwrap();
     drop(replacement_file);
-    fs::rename(&original_path, root.join("archived.scene.json")).unwrap();
+    fs::rename(&original_path, archived).unwrap();
     fs::rename(&replacement, &original_path).unwrap();
+    #[cfg(windows)]
+    assert!(pin.pin_for_adoption().is_err());
     assert!(pin.verify().is_err());
     assert!(pin.load(false).is_err());
 
@@ -2486,6 +2777,56 @@ fn portable_project_scene_paths_reject_replaced_identities() {
     assert!(!project.direct_sibling(&published));
     assert!(project.verify().is_err());
     assert!(project.scene_rows(filename, &Default::default()).is_err());
+}
+
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[test]
+fn conversation_save_refuses_replaced_scene_bytes_without_creating_a_lock() {
+    use std::fs;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.scene.json");
+    ComponentScene::from_legacy(
+        &rot_scene::Session::new(rot_scene::Scene::empty("alpha")).unwrap(),
+    )
+    .unwrap()
+    .save_new(&path)
+    .unwrap();
+    let session = ComponentSession::open(&path).unwrap();
+    let saved = session.saved_pin().unwrap();
+    let project = ProjectDirectory::capture(dir.path()).unwrap();
+    let changed = crate::strings::Text::AgentConversationSceneChanged.plain();
+    let lock = dir.path().join(".a.scene.json.rot-lock");
+    fs::remove_file(&lock).unwrap();
+    {
+        let _pin = project
+            .verify_saved_scene_for_read(&saved, changed)
+            .unwrap();
+        #[cfg(windows)]
+        {
+            assert!(fs::OpenOptions::new().write(true).open(&path).is_err());
+            assert!(fs::rename(&path, dir.path().join("moved.scene.json")).is_err());
+        }
+    }
+    assert!(!lock.exists());
+
+    let mut bytes = fs::read(&path).unwrap();
+    let id = bytes
+        .windows(5)
+        .position(|bytes| bytes == b"alpha")
+        .unwrap();
+    bytes[id..id + 5].copy_from_slice(b"bravo");
+    let replacement = dir.path().join("replacement.scene.json");
+    fs::write(&replacement, bytes).unwrap();
+    fs::rename(replacement, path).unwrap();
+    assert_eq!(
+        project
+            .verify_saved_scene_for_read(&saved, changed)
+            .err()
+            .as_deref(),
+        Some(changed)
+    );
+    assert!(!lock.exists());
 }
 
 #[cfg(all(test, unix))]
@@ -2500,35 +2841,6 @@ mod tests {
             .save_new(path)
             .unwrap();
         ComponentSession::open(path).unwrap()
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn conversation_save_refuses_replaced_scene_bytes_without_creating_a_lock() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.scene.json");
-        let session = scene(&path, "alpha");
-        let saved = session.saved_pin().unwrap();
-        let project = ProjectDirectory::capture(dir.path()).unwrap();
-        let lock = dir.path().join(".a.scene.json.rot-lock");
-        fs::remove_file(&lock).unwrap();
-        project.verify_conversation_scene(&saved).unwrap();
-        assert!(!lock.exists());
-
-        let mut bytes = fs::read(&path).unwrap();
-        let id = bytes
-            .windows(5)
-            .position(|bytes| bytes == b"alpha")
-            .unwrap();
-        bytes[id..id + 5].copy_from_slice(b"bravo");
-        let replacement = dir.path().join("replacement.scene.json");
-        fs::write(&replacement, bytes).unwrap();
-        fs::rename(replacement, path).unwrap();
-        assert_eq!(
-            project.verify_conversation_scene(&saved).unwrap_err(),
-            crate::strings::Text::AgentConversationSceneChanged.plain()
-        );
-        assert!(!lock.exists());
     }
 
     #[test]

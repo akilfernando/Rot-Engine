@@ -62,7 +62,7 @@ impl ComponentWorkspace {
     fn persistence_token(&self) -> String {
         format!(
             "scene:{}:save:{}",
-            self.save_incarnation, self.save_sequence
+            self.workspace_incarnation, self.save_sequence
         )
     }
 
@@ -94,7 +94,7 @@ impl ComponentWorkspace {
                 "Use scene_prefab with action save_stage for the open prefab.",
             ));
         }
-        if self.ai_transition_pending() || self.authored_edit_pending() {
+        if self.remote_publication_blocked() || self.authored_edit_pending() {
             return Err(error(
                 "drafts_pending",
                 "Finish the pending editor change before saving.",
@@ -402,6 +402,56 @@ mod tests {
         let (send, ready) = mpsc::sync_channel(1);
         assert!(send.send(prepared).is_ok());
         pending.prepared = ready;
+    }
+
+    #[test]
+    fn native_close_with_queued_text_refuses_an_uncommitted_scene_save() {
+        use crate::scene_editor::{Host, SceneEditor};
+
+        let project = tempfile::tempdir().unwrap();
+        let (mut editor, path, grant) = setup(project.path());
+        let original = fs::read(&path).unwrap();
+        editor.command(Action::CreateCube);
+        let args = arguments(&editor, &grant);
+        let ctx = egui::Context::default();
+        let (lease, mut reply, authority) =
+            owned_test_lease(Instant::now() + Duration::from_secs(5));
+        start(&mut editor, &args, Some(&grant), lease);
+        wait_for_preparation(&mut editor);
+        // Hold the prepared result until Host has seen the raw close. The
+        // fixture supplies the already approved grant to the real finalizer.
+        let (_send, waiting) = mpsc::sync_channel(1);
+        let mut host = Host {
+            editor: SceneEditor::with_component_for_test(
+                path.clone(),
+                ComponentSession::open(&path).unwrap(),
+            ),
+            input: Default::default(),
+            bridge: None,
+        };
+        let pending = editor.pending_save.as_mut().unwrap();
+        let prepared = std::mem::replace(&mut pending.prepared, waiting);
+        host.editor.component = Some(Box::new(editor));
+        let mut raw = egui::RawInput {
+            focused: false,
+            events: vec![egui::Event::Text("Queued local edit".into())],
+            ..Default::default()
+        };
+        let viewport = raw.viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
+        viewport.minimized = Some(true);
+        viewport.events.push(egui::ViewportEvent::Close);
+        eframe::App::raw_input_hook(&mut host, &ctx, &mut raw);
+        let output = ctx.run_logic(&raw, |ctx| host.logic_tick(ctx));
+        assert!(output.viewport_commands[&egui::ViewportId::ROOT]
+            .contains(&egui::ViewportCommand::CancelClose));
+        let component = host.editor.component.as_mut().unwrap();
+        component.pending_save.as_mut().unwrap().prepared = prepared;
+        finish(component, Some(&grant), false);
+        assert!(authority.live());
+        assert_eq!(reply().unwrap()["error"]["code"], "drafts_pending");
+        assert!(component.session.is_dirty());
+        assert_eq!(fs::read(path).unwrap(), original);
+        assert!(!host.editor.close_ready_to_exit);
     }
 
     #[test]

@@ -26,7 +26,7 @@ struct LiveTransformScrub {
 }
 
 impl LiveInspectorState {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn has_pending_edit(&self, key: RunKey) -> bool {
         self.run_key == Some(key) && (self.scrub.is_some() || self.text_draft.is_some())
     }

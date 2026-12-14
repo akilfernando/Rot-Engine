@@ -1300,16 +1300,25 @@ fn publish_plan(
                     }
                     _ => unreachable!("cache and snapshot kinds match"),
                 }
-                if registry.is_none()
-                    && publish_sidecar
-                    && matches!(mutation, AssetMutation::SetSoundSettings { .. })
-                {
-                    super::project_files::check_sound_settings(
-                        &store.root,
-                        id,
-                        &source,
-                        store.registry.assets[id].sound_settings(),
-                    )?;
+                if registry.is_none() && publish_sidecar {
+                    // A no-op against the catalog can still conflict with a newer sidecar.
+                    match mutation {
+                        AssetMutation::SetSoundSettings { .. } => {
+                            super::project_files::check_sound_settings(
+                                &store.root,
+                                id,
+                                &source,
+                                store.registry.assets[id].sound_settings(),
+                            )?;
+                        }
+                        AssetMutation::SetTextureSettings { .. }
+                            if source.starts_with("Assets/") =>
+                        {
+                            let before = store.registry.assets[id].texture_settings;
+                            store.write_texture_settings(id, &source, before, before)?;
+                        }
+                        _ => {}
+                    }
                 }
                 if let Some(next) = &registry {
                     if !active() {

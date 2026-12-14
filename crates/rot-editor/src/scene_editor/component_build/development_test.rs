@@ -1,7 +1,9 @@
 //! Development Builds: what differs from a normal build, and what the Build
 //! dialog remembers for a project.
-use super::super::project_startup::{BuildFormat, BuildPreferences, ProjectDirectory};
-use super::tests::executable_fixture;
+#[cfg(target_os = "linux")]
+use super::super::project_startup::BuildFormat;
+use super::super::project_startup::{BuildPreferences, ProjectDirectory};
+use super::tests::{executable_fixture, EXPECTED_GAME_NOTICES};
 use super::*;
 use rot_scene::{component_scene::ComponentScene, Scene, Session};
 
@@ -69,6 +71,12 @@ fn without_a_startup_check_development_and_normal_builds_differ_only_in_root_app
 
     let normal = tree(&normal);
     let development = tree(&development);
+    for (name, bytes) in EXPECTED_GAME_NOTICES {
+        let actual = development
+            .get(name)
+            .unwrap_or_else(|| panic!("missing {name} at the game root"));
+        assert!(actual == bytes, "{name} differs from its source");
+    }
     assert_eq!(
         normal.keys().collect::<Vec<_>>(),
         development.keys().collect::<Vec<_>>()

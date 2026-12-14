@@ -351,4 +351,12 @@ fn material_view_gpu_probe() {
         (sum(h_right) - sum(s_right)).abs() <= 6,
         "above the cutoff it still shades: {s_right:?} -> {h_right:?}"
     );
+
+    // A new installation retires both banks, but the compiler handles must
+    // survive until final cleanup even after the results have been consumed.
+    crate::install_with_sample_limit(&harness.render, Some(1));
+    let renderer = harness.render.renderer.read();
+    let resources = renderer.callback_resources.get::<Resources>().unwrap();
+    assert!(resources.surface_banks.workers.owns_jobs());
+    assert!(resources.shadow_masks.workers.owns_jobs());
 }

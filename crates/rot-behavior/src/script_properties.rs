@@ -535,7 +535,7 @@ pub(super) fn ordered(
     key: &str,
     mut values: BTreeMap<String, PropertyValue>,
 ) -> Vec<(String, PropertyValue)> {
-    let tokens = tokens(source);
+    let tokens: Vec<_> = crate::lua_source_tokens(source).collect();
     let mut fields = Vec::with_capacity(values.len());
     for (index, token) in tokens.iter().enumerate() {
         let opening = match *token {
@@ -594,61 +594,6 @@ fn literal(lua: &Lua, token: &str) -> Option<String> {
         .set_mode(crate::ChunkMode::Text)
         .eval()
         .ok()
-}
-
-fn long_string_len(text: &str) -> Option<usize> {
-    let opening = text.strip_prefix('[')?;
-    let equals = opening.bytes().take_while(|&byte| byte == b'=').count();
-    let content = opening[equals..].strip_prefix('[')?;
-    let closing = format!("]{}]", "=".repeat(equals));
-    Some(
-        content
-            .find(&closing)
-            .map_or(text.len(), |end| equals + 2 + end + closing.len()),
-    )
-}
-
-fn tokens(mut remaining: &str) -> Vec<&str> {
-    let mut tokens = Vec::new();
-    loop {
-        remaining = remaining.trim_start();
-        let Some(first) = remaining.chars().next() else {
-            return tokens;
-        };
-        if let Some(comment) = remaining.strip_prefix("--") {
-            let len = long_string_len(comment)
-                .unwrap_or_else(|| comment.find('\n').unwrap_or(comment.len()));
-            remaining = &comment[len..];
-            continue;
-        }
-        let len = if first == '\'' || first == '"' {
-            let mut escaped = false;
-            let end = remaining[1..].char_indices().find(|&(_, ch)| {
-                if escaped {
-                    escaped = false;
-                    false
-                } else if ch == '\\' {
-                    escaped = true;
-                    false
-                } else {
-                    ch == first
-                }
-            });
-            end.map_or(remaining.len(), |(index, _)| index + 2)
-        } else if let Some(len) = long_string_len(remaining) {
-            len
-        } else if first == '_' || first.is_ascii_alphanumeric() {
-            remaining
-                .bytes()
-                .take_while(|&byte| byte == b'_' || byte.is_ascii_alphanumeric())
-                .count()
-        } else {
-            first.len_utf8()
-        };
-        let (token, rest) = remaining.split_at(len);
-        tokens.push(token);
-        remaining = rest;
-    }
 }
 
 #[cfg(test)]

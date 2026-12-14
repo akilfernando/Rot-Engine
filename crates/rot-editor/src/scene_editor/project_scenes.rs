@@ -74,6 +74,8 @@ pub(super) struct Picker {
     project: Result<ProjectDirectory, String>,
     active: String,
     requested: Option<String>,
+    #[cfg(any(target_os = "linux", windows))]
+    source: Option<std::sync::Arc<super::component_workspace::component_project_uses::Scope>>,
     search: String,
     rows: Vec<SceneRow>,
     matches: Vec<usize>,
@@ -119,6 +121,8 @@ impl Picker {
                 .unwrap_or_default()
                 .into(),
             requested: None,
+            #[cfg(any(target_os = "linux", windows))]
+            source: None,
             search: String::new(),
             rows: Vec::new(),
             matches: Vec::new(),
@@ -134,7 +138,7 @@ impl Picker {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(super) fn open_requested(
         ctx: &egui::Context,
         project: ProjectDirectory,
@@ -149,12 +153,23 @@ impl Picker {
             return Err("The requested scene is already open.".into());
         }
         picker.requested = Some(pin.filename().to_owned());
+        picker.source = pin.origin().cloned();
         picker.initial_scan = false;
         picker.loading = Some(Job::start(ctx, move |_| {
             let document = pin.load_current()?;
             Ok((pin, Box::new(document)))
         })?);
         Ok(picker)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn source_current(
+        &self,
+        editor: &super::component_workspace::ComponentWorkspace,
+    ) -> bool {
+        self.source
+            .as_ref()
+            .is_none_or(|source| source.current(editor))
     }
 
     fn refresh(&mut self, ctx: &egui::Context) {
@@ -467,6 +482,11 @@ impl Picker {
         outcome
     }
 
+    #[cfg(test)]
+    pub(super) fn request_failed(&self) -> bool {
+        self.error.is_some() && self.chosen.is_none()
+    }
+
     pub fn problem(&mut self, error: String) {
         self.error = Some(error);
         self.search_focus = true;
@@ -474,10 +494,10 @@ impl Picker {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn frame(
+    pub(in crate::scene_editor) fn frame(
         ctx: &egui::Context,
         picker: &mut Picker,
         dirty: bool,
@@ -507,12 +527,16 @@ mod tests {
         }
     }
 
-    fn key(key: egui::Key) -> Vec<egui::Event> {
+    pub(in crate::scene_editor) fn key(key: egui::Key) -> Vec<egui::Event> {
         vec![key_event(key, true), key_event(key, false)]
     }
 
-    #[cfg(target_os = "linux")]
-    fn settle_requested(ctx: &egui::Context, picker: &mut Picker, dirty: bool) -> Option<Outcome> {
+    #[cfg(any(target_os = "linux", windows))]
+    pub(in crate::scene_editor) fn settle_requested(
+        ctx: &egui::Context,
+        picker: &mut Picker,
+        dirty: bool,
+    ) -> Option<Outcome> {
         use std::time::{Duration, Instant};
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
@@ -528,7 +552,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn save_current(path: &Path, id: &str) {
         rot_scene::component_scene::ComponentScene::from_legacy(
             &rot_scene::Session::new(rot_scene::Scene::empty(id)).unwrap(),
@@ -538,13 +562,13 @@ mod tests {
         .unwrap();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn requested_scene_picker_reuses_clean_open_and_dirty_scene_choices() {
         let fixture = tempfile::tempdir().unwrap();
         let project = ProjectDirectory::capture(fixture.path()).unwrap();
-        let active = fixture.path().join("scene.json");
-        let room = fixture.path().join("Second Room.scene.json");
+        let active = project.root().join("scene.json");
+        let room = project.root().join("Second Room.scene.json");
         save_current(&active, "first");
         save_current(&room, "second");
         let rows = project
@@ -593,7 +617,7 @@ mod tests {
         ));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn requested_scene_picker_leaves_legacy_and_replaced_scenes_untouched() {
         use std::fs;

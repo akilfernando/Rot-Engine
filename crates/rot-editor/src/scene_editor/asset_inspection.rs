@@ -16,6 +16,7 @@ const SKIN_JOINT_NAMES: usize = 64;
 const JOINT_NAME_BYTES: usize = 40;
 
 pub(super) struct ImportIssue {
+    pub reserved_sound_settings: Vec<rot_assets::SoundImportSettings>,
     pub status: AssetStatus,
     pub asset_id: Option<String>,
     pub last_good_available: bool,
@@ -178,6 +179,28 @@ pub(super) fn page(store: &AssetStore, offset: usize) -> Result<Value, &'static 
             Some((offset + PAGE_SIZE).to_string())
         } else { None },
     }))
+}
+
+/// One accepted model's import settings and counts, independent of its graph size.
+pub(super) fn model_entry(model: &rot_assets::ModelInfo) -> Value {
+    json!({
+        "id":model.id, "kind":"model", "source":model.source,
+        "hash":model.hash, "status":"accepted",
+        "node_count":model.nodes.len(), "material_count":model.materials.len(),
+        "skin_count":model.skins.len(), "clip_count":model.clips.len(),
+        "import_scale":rot_assets::ImportScale::factor(model.import_scale),
+        "lods":model.lods.iter().map(|ratio| ratio.0).collect::<Vec<_>>(),
+    })
+}
+
+/// Compact readback of an accepted clip and its owning Model.
+pub(super) fn model_clip_entry(model: &rot_assets::ModelInfo, name: &str) -> Value {
+    let clip = &model.clips[name];
+    json!({
+        "id":clip.id, "kind":"model_clip", "model_id":model.id,
+        "source":model.source, "name":name, "duration":clip.duration,
+        "target_count":clip.targets.len(), "status":"accepted",
+    })
 }
 
 /// Model source metadata only: never serialize node/material graphs into a page.
@@ -359,6 +382,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn model_entry_reply_does_not_grow_with_clip_details() {
+        let clip = rot_assets::ModelClip {
+            id: "walk".into(),
+            duration: 1.0,
+            targets: (0..16)
+                .map(|index| rot_assets::ClipTarget {
+                    node: format!("{}-{index}", "long-node-path/".repeat(10)),
+                    property: rot_assets::ClipProperty::Translation,
+                })
+                .collect(),
+        };
+        let model = rot_assets::ModelInfo {
+            id: "rig".into(),
+            source: "Assets/Rig.glb".into(),
+            hash: "a".repeat(64),
+            nodes: BTreeMap::new(),
+            materials: BTreeMap::new(),
+            warnings: Vec::new(),
+            clips: (0..rot_assets::MAX_MODEL_CLIPS)
+                .map(|index| (format!("clip-{index}"), clip.clone()))
+                .collect(),
+            skins: Vec::new(),
+            import_scale: None,
+            lods: Vec::new(),
+        };
+        let result = model_entry(&model);
+        assert_eq!(result["clip_count"], rot_assets::MAX_MODEL_CLIPS);
+        assert_eq!(result["lods"], json!([]));
+        assert_eq!(result["import_scale"], json!(1.0));
+        assert!(serde_json::to_vec(&result).unwrap().len() < 512);
+    }
+
+    #[test]
     fn import_issue_pages_are_ordered_and_bound_text_independently() {
         let root = tempfile::tempdir().unwrap();
         let store = AssetStore::open(root.path()).unwrap();
@@ -369,6 +425,7 @@ mod tests {
                 (
                     format!("Assets/{index}{}.obj", "é".repeat(200)),
                     ImportIssue {
+                        reserved_sound_settings: Vec::new(),
                         status: AssetStatus::Invalid,
                         asset_id: None,
                         last_good_available: false,

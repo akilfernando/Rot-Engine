@@ -106,6 +106,7 @@ pub struct Entry {
     /// Script source and line, for double-click to open.
     pub location: Option<Location>,
     pub(crate) fault: Option<Arc<ScriptFault>>,
+    pub(crate) show_in_status: bool,
     /// Identical consecutive messages count up instead of repeating.
     pub repeats: u32,
 }
@@ -116,6 +117,7 @@ impl Entry {
             && self.level == other.level
             && self.location == other.location
             && self.fault == other.fault
+            && self.show_in_status == other.show_in_status
     }
 
     pub fn summary(&self) -> &str {
@@ -185,7 +187,7 @@ impl Default for Console {
 pub enum Request {
     /// Open a script in the configured code editor at this line.
     OpenSource(Location),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     DraftInAgent(ScriptFault),
 }
 
@@ -197,6 +199,7 @@ impl Console {
             text: text.into(),
             location: None,
             fault: None,
+            show_in_status: true,
             repeats: 1,
         });
     }
@@ -243,6 +246,29 @@ impl Console {
         location: Option<Location>,
         fault: Option<ScriptFaultOrigin<'_>>,
     ) -> bool {
+        self.observe_message(slot, source, (level, text), location, fault, true)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub fn observe_console_only(
+        &mut self,
+        slot: &'static str,
+        source: &'static str,
+        level: Level,
+        text: &str,
+    ) {
+        self.observe_message(slot, source, (level, text), None, None, false);
+    }
+
+    fn observe_message(
+        &mut self,
+        slot: &'static str,
+        source: &'static str,
+        (level, text): (Level, &str),
+        location: Option<Location>,
+        fault: Option<ScriptFaultOrigin<'_>>,
+        show_in_status: bool,
+    ) -> bool {
         let index = match self.observed.iter().position(|(name, _)| *name == slot) {
             Some(index) => index,
             None => {
@@ -272,6 +298,7 @@ impl Console {
             text: text.to_owned(),
             location,
             fault,
+            show_in_status,
             repeats: 1,
         });
         true
@@ -291,6 +318,10 @@ impl Console {
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn latest(&self) -> Option<&Entry> {
         self.entries.back()
+    }
+
+    pub fn latest_status(&self) -> Option<&Entry> {
+        self.entries.iter().rfind(|entry| entry.show_in_status)
     }
 
     pub fn count(&self, level: Level) -> usize {
@@ -512,7 +543,7 @@ impl Console {
                             {
                                 request = Some(Request::OpenSource(location.clone()));
                             }
-                            #[cfg(target_os = "linux")]
+                            #[cfg(any(target_os = "linux", windows))]
                             if let Some(fault) = &entry.fault {
                                 let draft =
                                     crate::ui_kit::button(ui, Text::ConsoleDraftInAgent.plain());
@@ -592,6 +623,7 @@ mod tests {
                 asset: None,
             }),
             fault: None,
+            show_in_status: true,
             repeats: 1,
         });
         let ctx = egui::Context::default();
@@ -674,6 +706,7 @@ mod tests {
             text: message.into(),
             location: Some(location.clone()),
             fault: None,
+            show_in_status: true,
             repeats: 1,
         };
         let observe_fault = |console: &mut Console, origin| {

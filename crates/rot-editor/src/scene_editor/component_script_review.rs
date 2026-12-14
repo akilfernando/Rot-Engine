@@ -1,5 +1,6 @@
 //! Approved project source can be proposed over MCP, then published by local review.
-use super::visual_script_source::{byte_offset, required_string, source_page};
+use super::visual_script_source::source_page;
+use super::visual_script_source::{byte_offset, required_string};
 use super::ComponentWorkspace;
 use crate::bridge::{Authority, RequestLease};
 use crate::scene_editor::asset_commands::decimal;
@@ -8,9 +9,9 @@ use crate::scene_editor::project_assets::{
 };
 use crate::strings::Text;
 use eframe::egui;
-use rot_assets::visual_script::{
-    compile, is_visual_script, read_project_visual_script, source_digest,
-};
+#[cfg(target_os = "linux")]
+use rot_assets::visual_script::read_project_visual_script;
+use rot_assets::visual_script::{compile, is_visual_script, source_digest};
 use rot_assets::{AssetInfo, AssetStateIdentity, AssetStore, MAX_LUA_SOURCE_BYTES};
 use serde_json::{json, Value};
 use std::ops::Range;
@@ -25,7 +26,7 @@ pub(super) struct ScriptReview {
     draft: Option<Draft>,
     open: Option<OpenedReview>,
     publishing: Option<Publishing>,
-    notice: Option<String>,
+    notice: Option<ReviewNotice>,
 }
 
 impl ScriptReview {
@@ -47,7 +48,34 @@ struct Validation {
 
 struct Publishing {
     kind: ReviewedScriptKind,
+    surface: ReviewSurface,
     reply: mpsc::Receiver<ReviewedScriptWriteResult>,
+}
+
+#[derive(Clone)]
+enum ReviewSurface {
+    Connection,
+    Agent {
+        document_epoch: u64,
+        origin: Authority,
+    },
+}
+
+impl ReviewSurface {
+    fn visible_on(&self, editor: &ComponentWorkspace, in_agent: bool) -> bool {
+        match self {
+            Self::Connection => !in_agent,
+            Self::Agent {
+                document_epoch,
+                origin,
+            } => in_agent && editor.agent_review_origin_current(*document_epoch, origin),
+        }
+    }
+}
+
+struct ReviewNotice {
+    surface: ReviewSurface,
+    message: String,
 }
 
 struct Draft {
@@ -66,8 +94,15 @@ struct Draft {
     label: String,
 }
 
+impl Draft {
+    fn is_docked(&self) -> bool {
+        self.app.as_deref().is_some_and(crate::trust::is_panel_name)
+    }
+}
+
 struct OpenedReview {
     id: u64,
+    surface: ReviewSurface,
     diff: SourceDiff,
     focus_close: bool,
 }
@@ -224,6 +259,50 @@ fn changed_source(kind: ReviewedScriptKind) -> ReviewError {
     )
 }
 
+fn lua_source_offset(
+    args: &Value,
+    accepted_digest: Option<&str>,
+    asset_revision: u64,
+) -> Result<usize, ReviewError> {
+    let expected_revision = args.get("expected_asset_revision");
+    match (args.get("offset"), args.get("expected_source_digest")) {
+        (None, None) if expected_revision.is_none() => Ok(0),
+        (Some(offset), Some(digest)) => {
+            if digest.as_str() != accepted_digest {
+                return Err(changed_source(ReviewedScriptKind::Lua));
+            }
+            if let Some(expected_revision) = expected_revision {
+                if decimal(expected_revision, "expected_asset_revision")? != asset_revision {
+                    return Err(failure(
+                        "stale_asset_revision",
+                        "Assets changed. Read the Lua source again from the first page.",
+                    ));
+                }
+            } else if cfg!(windows) {
+                return Err(failure(
+                    "invalid_arguments",
+                    "Continue with expected_asset_revision from the first Lua source page.",
+                ));
+            }
+            byte_offset(offset)
+        }
+        _ => Err(failure(
+            "invalid_arguments",
+            "Continue with offset and expected_source_digest together.",
+        )),
+    }
+}
+
+#[cfg(windows)]
+fn windows_lua_source(store: &AssetStore, info: &AssetInfo) -> Result<String, ReviewError> {
+    let digest = info
+        .hash
+        .as_deref()
+        .ok_or_else(|| changed_source(ReviewedScriptKind::Lua))?;
+    crate::platform::guarded_script_source::read_lua(store, &info.source, digest)
+        .map_err(|message| failure("source_changed", message))
+}
+
 fn runtime_path(source: &str, kind: ReviewedScriptKind) -> bool {
     source.starts_with("Assets/")
         && !source.contains('\\')
@@ -335,22 +414,14 @@ impl ComponentWorkspace {
     pub(in crate::scene_editor) fn inspect_lua_source(&self, token: &str, args: &Value) -> Value {
         let result = (|| {
             let id = required_string(args, "asset_id")?;
-            let (store, info, text) = self.project_script(id, ReviewedScriptKind::Lua)?;
-            let offset = match (args.get("offset"), args.get("expected_source_digest")) {
-                (None, None) => 0,
-                (Some(offset), Some(digest)) => {
-                    if digest.as_str() != info.hash.as_deref() {
-                        return Err(changed_source(ReviewedScriptKind::Lua));
-                    }
-                    byte_offset(offset)?
-                }
-                _ => {
-                    return Err(failure(
-                        "invalid_arguments",
-                        "Continue with offset and expected_source_digest together.",
-                    ));
-                }
-            };
+            let (store, info, _imported) = self.project_script(id, ReviewedScriptKind::Lua)?;
+            let offset = lua_source_offset(args, info.hash.as_deref(), store.revision())?;
+            #[cfg(windows)]
+            let live_source = windows_lua_source(store, info)?;
+            #[cfg(windows)]
+            let text = live_source.as_str();
+            #[cfg(target_os = "linux")]
+            let text = _imported.as_ref();
             let mut page = source_page(text, offset, None)?;
             page["asset_id"] = json!(id);
             page["source"] = json!(info.source);
@@ -453,7 +524,7 @@ impl ComponentWorkspace {
             .ok_or_else(|| failure("authority_required", "Approve this app in AI Connection."))?;
         let asset_id = required_string(args, "asset_id")?;
         self.check_manual_script_edit(asset_id, kind)?;
-        let (store, info, imported) = self.project_script(asset_id, kind)?;
+        let (store, info, _imported) = self.project_script(asset_id, kind)?;
         let digest = required_string(args, "expected_source_digest")?;
         if info.hash.as_deref() != Some(digest) {
             return Err(changed_source(kind));
@@ -472,11 +543,19 @@ impl ComponentWorkspace {
             )
         })?;
         let before = match kind {
-            ReviewedScriptKind::Lua => Arc::clone(imported),
+            #[cfg(target_os = "linux")]
+            ReviewedScriptKind::Lua => Arc::clone(_imported),
+            #[cfg(windows)]
+            ReviewedScriptKind::Lua => Arc::from(windows_lua_source(store, info)?),
             ReviewedScriptKind::VisualScript => {
                 // The catalog caches generated Lua. The diff uses the authored graph.
+                #[cfg(target_os = "linux")]
                 let raw = read_project_visual_script(store.root(), &info.source)
                     .map_err(|error| failure("source_unavailable", error.to_string()))?;
+                #[cfg(windows)]
+                let raw =
+                    crate::platform::guarded_script_source::read_visual_script(store, &info.source)
+                        .map_err(|error| failure("source_unavailable", error))?;
                 if source_digest(&raw) != digest {
                     return Err(changed_source(kind));
                 }
@@ -556,6 +635,11 @@ impl ComponentWorkspace {
                     }
                     Ok(Ok(())) => match self.check_script_draft(&pending.draft) {
                         Ok(()) => {
+                            let entry = if pending.draft.is_docked() {
+                                Text::AgentPanelTitle
+                            } else {
+                                Text::AiConnection
+                            };
                             let response = self.ai_response(
                                 &pending.token,
                                 Ok(json!({
@@ -563,7 +647,7 @@ impl ComponentWorkspace {
                                     "proposal_id": pending.draft.id.to_string(),
                                     "asset_id": pending.draft.asset_id,
                                     "source": pending.draft.source,
-                                    "review": format!("AI Connection → {}", pending.draft.kind.review_text().plain()),
+                                    "review": format!("{} → {}", entry.plain(), pending.draft.kind.review_text().plain()),
                                 })),
                             );
                             pending.lease.run_immediate(|| {
@@ -630,7 +714,10 @@ impl ComponentWorkspace {
                 format!("The result is unknown. Inspect the {name} source and import status before retrying.")
             }
         };
-        self.script_review.notice = Some(message);
+        self.script_review.notice = Some(ReviewNotice {
+            surface: publishing.surface,
+            message,
+        });
     }
 
     pub(in crate::scene_editor) fn clear_script_review(&mut self) {
@@ -656,31 +743,86 @@ impl ComponentWorkspace {
     }
 
     pub(in crate::scene_editor) fn show_script_review_entry(&mut self, ui: &mut egui::Ui) {
-        if let Some(draft) = &self.script_review.draft {
-            let open = ui.button(draft.kind.review_text().plain());
+        self.show_script_review_entry_on(ui, false);
+    }
+
+    pub(super) fn show_agent_script_review_entry(&mut self, ui: &mut egui::Ui) {
+        self.show_script_review_entry_on(ui, true);
+    }
+
+    fn agent_review_origin_current(&self, document_epoch: u64, origin: &Authority) -> bool {
+        document_epoch == self.document_epoch
+            && self.ai_listening_allowed()
+            && origin.review_origin_valid()
+    }
+
+    fn script_review_entry_draft(&self, in_agent: bool) -> Option<&Draft> {
+        self.script_review.draft.as_ref().filter(|draft| {
+            !in_agent
+                || draft.is_docked()
+                    && self.agent_review_origin_current(draft.document_epoch, &draft.origin)
+        })
+    }
+
+    fn open_script_review(&mut self, in_agent: bool) {
+        let Some(draft) = self.script_review_entry_draft(in_agent) else {
+            return;
+        };
+        if !in_agent && !draft.origin.review_origin_valid() {
+            self.clear_script_review();
+            self.script_review.notice = Some(ReviewNotice {
+                surface: ReviewSurface::Connection,
+                message: "The app no longer has access to this review.".into(),
+            });
+            return;
+        }
+        let surface = if in_agent {
+            ReviewSurface::Agent {
+                document_epoch: draft.document_epoch,
+                origin: draft.origin.clone(),
+            }
+        } else {
+            ReviewSurface::Connection
+        };
+        self.script_review.open = Some(OpenedReview {
+            id: draft.id,
+            surface,
+            diff: SourceDiff::new(&draft.before, &draft.text),
+            focus_close: true,
+        });
+    }
+
+    fn show_script_review_entry_on(&mut self, ui: &mut egui::Ui, in_agent: bool) {
+        if let Some(draft) = self.script_review_entry_draft(in_agent) {
+            let label = draft.kind.review_text().plain();
+            let open = if in_agent {
+                crate::ui_kit::button(ui, label)
+            } else {
+                ui.button(label)
+            };
             crate::editor_theme::paint_focus_ring(ui, &open);
             if open.clicked() {
-                if draft.origin.review_origin_valid() {
-                    self.script_review.open = Some(OpenedReview {
-                        id: draft.id,
-                        diff: SourceDiff::new(&draft.before, &draft.text),
-                        focus_close: true,
-                    });
-                } else {
-                    self.clear_script_review();
-                    self.script_review.notice =
-                        Some("The app no longer has access to this review.".into());
-                }
+                self.open_script_review(in_agent);
             }
         }
-        if let Some(publishing) = &self.script_review.publishing {
+        if let Some(publishing) = self
+            .script_review
+            .publishing
+            .as_ref()
+            .filter(|publishing| publishing.surface.visible_on(self, in_agent))
+        {
             ui.weak(format!(
                 "Importing the {} change…",
                 publishing.kind.kind_name()
             ));
         }
-        if let Some(message) = &self.script_review.notice {
-            ui.label(message);
+        if let Some(notice) = self
+            .script_review
+            .notice
+            .as_ref()
+            .filter(|notice| notice.surface.visible_on(self, in_agent))
+        {
+            ui.label(&notice.message);
         }
     }
 
@@ -697,6 +839,12 @@ impl ComponentWorkspace {
             return;
         };
         let can_apply = self.runtime.play_save_data_idle();
+        let in_agent = matches!(open.surface, ReviewSurface::Agent { .. });
+        let notice = self
+            .script_review
+            .notice
+            .as_ref()
+            .filter(|notice| notice.surface.visible_on(self, in_agent));
         let modal = egui::Modal::new(egui::Id::unique(("script_source_review", open.id)))
             .frame(crate::editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
@@ -706,8 +854,8 @@ impl ComponentWorkspace {
                 ui.weak(&draft.label);
                 ui.separator();
                 open.diff.show(ui, draft);
-                if let Some(message) = &self.script_review.notice {
-                    ui.colored_label(ui.visuals().error_fg_color, message);
+                if let Some(notice) = notice {
+                    ui.colored_label(ui.visuals().error_fg_color, &notice.message);
                 }
                 ui.horizontal(|ui| {
                     let close = ui.button(Text::ComponentCancel.plain());
@@ -736,8 +884,11 @@ impl ComponentWorkspace {
             self.clear_script_review();
             self.script_review.notice = None;
         } else if apply {
-            if let Err((code, message)) = self.apply_script_review(open.id) {
-                self.script_review.notice = Some(message);
+            if let Err((code, message)) = self.apply_script_review(open.id, &open.surface) {
+                self.script_review.notice = Some(ReviewNotice {
+                    surface: open.surface.clone(),
+                    message,
+                });
                 if code == "proposal_cancelled" {
                     self.clear_script_review();
                 } else {
@@ -749,7 +900,7 @@ impl ComponentWorkspace {
         }
     }
 
-    fn apply_script_review(&mut self, id: u64) -> Result<(), ReviewError> {
+    fn apply_script_review(&mut self, id: u64, surface: &ReviewSurface) -> Result<(), ReviewError> {
         let draft = self
             .script_review
             .draft
@@ -771,14 +922,12 @@ impl ComponentWorkspace {
                 ),
             ));
         }
-        if self.ai_transition_pending()
-            || self.authored_edit_pending()
+        let assets_busy = self.asset_import.is_some()
             || self.ai_asset_write.is_some()
-            || self.ai_visual_script_write.is_some()
-            || self.asset_import.is_some()
-            || self.ai_script_create.is_some()
-            || self.terrain_reply.is_some()
-        {
+            || self.ai_visual_script_write.is_some();
+        #[cfg(target_os = "linux")]
+        let assets_busy = assets_busy || self.terrain_reply.is_some();
+        if self.ai_transition_pending() || self.authored_edit_pending() || assets_busy {
             return Err(failure(
                 "drafts_pending",
                 "Finish the current editor change first.",
@@ -809,32 +958,76 @@ impl ComponentWorkspace {
             .map_err(|message| failure("asset_busy", message))?;
         self.clear_script_review();
         self.script_review.notice = None;
-        self.script_review.publishing = Some(Publishing { kind, reply });
+        self.script_review.publishing = Some(Publishing {
+            kind,
+            surface: surface.clone(),
+            reply,
+        });
         Ok(())
     }
 }
 
+#[test]
+fn lua_source_continuation_refuses_a_moved_asset_with_the_same_digest() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("Assets")).unwrap();
+    std::fs::write(root.path().join("Assets/Walk.lua"), "return {}\n").unwrap();
+    let mut store = AssetStore::open(root.path()).unwrap();
+    let before = store.import("walk", "Assets/Walk.lua").unwrap();
+    let mut continuation = json!({
+        "offset": 1,
+        "expected_source_digest": before.hash,
+        "expected_asset_revision": store.revision().to_string(),
+    });
+    assert_eq!(
+        lua_source_offset(&continuation, before.hash.as_deref(), store.revision()),
+        Ok(1)
+    );
+    let moved = store.rename("walk", "Assets/Moved.lua").unwrap();
+    assert_eq!(moved.id, before.id);
+    assert_eq!(moved.hash, before.hash);
+    assert_eq!(
+        lua_source_offset(&continuation, moved.hash.as_deref(), store.revision())
+            .unwrap_err()
+            .0,
+        "stale_asset_revision"
+    );
+    continuation
+        .as_object_mut()
+        .unwrap()
+        .remove("expected_asset_revision");
+    let without_revision =
+        lua_source_offset(&continuation, moved.hash.as_deref(), store.revision());
+    if cfg!(windows) {
+        assert_eq!(without_revision.unwrap_err().0, "invalid_arguments");
+    } else {
+        assert_eq!(without_revision, Ok(1));
+    }
+}
+
 #[cfg(test)]
+fn wait_for<T>(mut poll: impl FnMut() -> Option<T>, message: &str) -> T {
+    use std::time::{Duration, Instant};
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(value) = poll() {
+            return value;
+        }
+        assert!(Instant::now() < deadline, "{message}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use crate::scene_editor::{Host, OpenedScene, SceneEditor};
     use rot_scene::component_scene::{
         Component, ComponentInstance, ComponentScene, ComponentSession, ScriptSourceKind,
     };
     use rot_scene::{BehaviorBinding, BindingTarget, Scene, Session};
     use std::time::{Duration, Instant};
     use std::{fs, path::Path};
-
-    fn wait_for<T>(mut poll: impl FnMut() -> Option<T>, message: &str) -> T {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            if let Some(value) = poll() {
-                return value;
-            }
-            assert!(Instant::now() < deadline, "{message}");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
 
     #[test]
     fn lua_review_ranges_are_utf8_and_keep_unchanged_source() {
@@ -1048,7 +1241,10 @@ mod tests {
             "Play did not open",
         );
         assert_eq!(
-            editor.apply_script_review(proposal).unwrap_err().0,
+            editor
+                .apply_script_review(proposal, &ReviewSurface::Connection)
+                .unwrap_err()
+                .0,
             "play_active"
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), BEFORE);
@@ -1062,7 +1258,9 @@ mod tests {
             },
             "Play did not stop",
         );
-        editor.apply_script_review(proposal).unwrap();
+        editor
+            .apply_script_review(proposal, &ReviewSurface::Connection)
+            .unwrap();
         wait_for(
             || {
                 editor.poll_script_review(&ctx, false);
@@ -1071,7 +1269,11 @@ mod tests {
             "Lua change did not finish publishing",
         );
         assert_eq!(
-            editor.script_review.notice.as_deref(),
+            editor
+                .script_review
+                .notice
+                .as_ref()
+                .map(|notice| notice.message.as_str()),
             Some("Lua change imported.")
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), REVIEWED);
@@ -1090,7 +1292,10 @@ mod tests {
             "external Lua edit was not imported",
         );
         assert_eq!(
-            editor.apply_script_review(proposal).unwrap_err().0,
+            editor
+                .apply_script_review(proposal, &ReviewSurface::Connection)
+                .unwrap_err()
+                .0,
             "source_changed"
         );
         assert_eq!(fs::read_to_string(&file).unwrap(), EXTERNAL);
@@ -1137,9 +1342,135 @@ mod tests {
             ("-- \\u{202e}".into(), false)
         );
     }
+}
+
+#[cfg(test)]
+mod publication_tests {
+    use super::*;
+    use crate::scene_editor::{Host, OpenedScene, SceneEditor};
+    use crate::workspace::Action;
+    use rot_scene::component_scene::{ComponentScene, ComponentSession};
+    use rot_scene::{Scene, Session};
+    use std::fs;
+    use std::time::{Duration, Instant};
 
     #[test]
-    fn local_lua_publication_drains_before_replace_or_close_without_a_bridge() {
+    fn agent_script_review_keeps_docked_proposals_after_eof_and_routes_publication() {
+        const DOCKED: &str = "rot-panel-codex-0123456789abcdef01234567";
+        const EXTERNAL: &str = "codex-mcp-client";
+        const BEFORE: &str = "return { value = 1 }\n";
+        const AFTER: &str = "return { value = 2 }\n";
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        fs::create_dir(root.join("Assets")).unwrap();
+        let source = root.join("Assets/Marker.lua");
+        fs::write(&source, BEFORE).unwrap();
+        let scene = root.join("marker.scene.json");
+        ComponentScene::from_legacy(&Session::new(Scene::empty("marker")).unwrap())
+            .unwrap()
+            .save_new(&scene)
+            .unwrap();
+        let mut editor =
+            ComponentWorkspace::new(scene.clone(), ComponentSession::open(&scene).unwrap());
+        editor.ai_workspace().prefs.allow_ai_connections = true;
+        let ctx = egui::Context::default();
+        let id = wait_for(
+            || {
+                editor.poll_assets(&ctx);
+                editor
+                    .assets
+                    .as_ref()?
+                    .infos()
+                    .find(|info| info.source == "Assets/Marker.lua")
+                    .map(|info| info.id.clone())
+            },
+            "Marker.lua did not import",
+        );
+        let propose = |editor: &mut ComponentWorkspace, app, text| {
+            let kind = ReviewedScriptKind::Lua;
+            let (store, info, _) = editor.project_script(&id, kind).unwrap();
+            let args = json!({
+                "asset_id": id,
+                "expected_session_token": "test-token",
+                "expected_revision": editor.session.revision().to_string(),
+                "expected_asset_revision": store.revision().to_string(),
+                "expected_source_digest": info.hash,
+                "text": text,
+            });
+            let (lease, mut reply, origin) = crate::bridge::owned_test_lease_from_app(
+                Instant::now() + Duration::from_secs(10),
+                Some(app),
+            );
+            editor.dispatch_script_proposal(kind, &ctx, "test-token", &args, lease);
+            let result = wait_for(
+                || {
+                    editor.poll_script_review(&ctx, false);
+                    reply()
+                },
+                "source proposal did not answer",
+            );
+            assert_eq!(result["result"]["status"], "awaiting_review", "{result}");
+            (result, origin)
+        };
+
+        let (result, _) = propose(&mut editor, EXTERNAL, AFTER);
+        assert_eq!(
+            result["result"]["review"],
+            "AI Connection → Review Lua Change"
+        );
+        editor.open_script_review(true);
+        assert!(editor.script_review.open.is_none());
+        editor.open_script_review(false);
+        let external = &editor.script_review.open.as_ref().unwrap().surface;
+        assert!(!external.visible_on(&editor, true));
+        assert!(external.visible_on(&editor, false));
+        editor.clear_script_review();
+
+        let (result, origin) = propose(&mut editor, DOCKED, AFTER);
+        assert_eq!(result["result"]["review"], "Agent → Review Lua Change");
+        // Peer EOF closes request authority but the accepted local review
+        // remains available through the current document's endpoint.
+        origin.revoke();
+        assert!(!origin.live());
+        let epoch = editor.document_epoch;
+        editor.document_epoch = epoch.wrapping_add(1);
+        editor.open_script_review(true);
+        assert!(editor.script_review.open.is_none());
+        editor.document_epoch = epoch;
+        editor.open_script_review(true);
+        let open = editor.script_review.open.take().unwrap();
+        assert!(open.surface.visible_on(&editor, true));
+        assert_eq!(fs::read_to_string(&source).unwrap(), BEFORE);
+        editor.apply_script_review(open.id, &open.surface).unwrap();
+        let publishing = editor.script_review.publishing.as_ref().unwrap();
+        assert!(publishing.surface.visible_on(&editor, true));
+        assert!(!publishing.surface.visible_on(&editor, false));
+        wait_for(
+            || {
+                editor.poll_script_review(&ctx, false);
+                (!editor.script_review_publishing()).then_some(())
+            },
+            "Agent review did not finish publishing",
+        );
+        let notice = editor.script_review.notice.as_ref().unwrap();
+        assert!(notice.surface.visible_on(&editor, true));
+        assert!(!notice.surface.visible_on(&editor, false));
+        assert_eq!(notice.message, "Lua change imported.");
+        assert_eq!(fs::read_to_string(&source).unwrap(), AFTER);
+        editor.document_epoch = epoch.wrapping_add(1);
+        assert!(!notice.surface.visible_on(&editor, true));
+        assert!(!notice.surface.visible_on(&editor, false));
+
+        propose(&mut editor, DOCKED, BEFORE);
+        assert!(editor.script_review.notice.is_none());
+        assert!(editor.script_review_entry_draft(true).is_some());
+        editor.clear_script_review_from_app(DOCKED);
+        assert!(editor.script_review_entry_draft(true).is_none());
+        assert_eq!(fs::read_to_string(&source).unwrap(), AFTER);
+    }
+
+    #[test]
+    fn local_script_review_publication_drains_before_commands_replace_or_close() {
         for close in [false, true] {
             let folder = tempfile::tempdir().unwrap();
             let original = folder.path().join("old.scene.json");
@@ -1160,15 +1491,19 @@ mod tests {
                 bridge: None,
             };
             let (release, reply) = mpsc::sync_channel(1);
-            host.editor
-                .component
-                .as_mut()
-                .unwrap()
-                .script_review
-                .publishing = Some(Publishing {
-                kind: ReviewedScriptKind::Lua,
+            let component = host.editor.component.as_mut().unwrap();
+            assert!(!component.asset_publish_pending());
+            assert!(!component.play_check_blocked());
+            component.script_review.publishing = Some(Publishing {
+                kind: ReviewedScriptKind::VisualScript,
+                surface: ReviewSurface::Connection,
                 reply,
             });
+            assert!(component.asset_publish_pending());
+            assert!(component.play_check_blocked());
+            let revision = component.session.revision();
+            component.command(Action::CreateEmpty);
+            assert_eq!(component.session.revision(), revision);
             if close {
                 host.editor.component_recovery_close = Some(host.editor.recovery.retire());
             } else {

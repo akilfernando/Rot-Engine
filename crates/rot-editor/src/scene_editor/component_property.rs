@@ -223,9 +223,6 @@ impl ComponentWorkspace {
         let Some(draft) = self.script_property.as_mut() else {
             return false;
         };
-        if !ctx.input(|input| input.viewport().close_requested()) {
-            return false;
-        }
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         draft.error = Some(Text::ScriptPropertyClose.plain().into());
         true

@@ -92,7 +92,7 @@ mod tests {
     fn build_requests_are_additional_commands_with_explicit_guards() {
         let mut server = ready();
         let mut local = |args| catalog(&mut server, args, |_, _| unreachable!());
-        let primary = crate::listed();
+        let primary = crate::listed(false);
         let primary = primary["tools"].as_array().unwrap();
         let additional = local(json!({"action":"list"}));
         let additional = additional["result"]["tools"].as_array().unwrap();

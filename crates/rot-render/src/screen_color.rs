@@ -892,6 +892,7 @@ fn allowed_expression(expression: &Expression) -> bool {
 /// installed renderer, and starts at most one compiler job at a time.
 #[derive(Default)]
 pub struct ScreenColorCache {
+    workers: crate::GpuWorkers,
     render: Option<eframe::egui_wgpu::RenderState>,
     pending: Option<PendingScreenColor>,
     ready: std::collections::VecDeque<CachedScreenColor>,
@@ -912,6 +913,14 @@ struct CachedScreenColor {
 }
 
 impl ScreenColorCache {
+    /// Let old documents finish compiling without making a scene switch wait.
+    pub fn with_workers(workers: crate::GpuWorkers) -> Self {
+        Self {
+            workers,
+            ..Self::default()
+        }
+    }
+
     pub fn for_view(
         &mut self,
         render: Option<&eframe::egui_wgpu::RenderState>,
@@ -1007,7 +1016,8 @@ impl ScreenColorCache {
                     let _ = send.send(prepare_screen_color(&render, &work));
                     ctx.request_repaint();
                 }) {
-                Ok(_) => {
+                Ok(worker) => {
+                    self.workers.track(worker);
                     self.pending = Some(PendingScreenColor {
                         source: source.clone(),
                         result: receive,

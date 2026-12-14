@@ -234,6 +234,7 @@ impl super::ComponentWorkspace {
                 issues.push(rot_assets::ProjectFileIssue {
                     asset_id: None,
                     texture_role: None,
+                    sound_settings: None,
                     path: file.source.clone(),
                     status: rot_assets::AssetStatus::Invalid,
                     message: error.to_string(),

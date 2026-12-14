@@ -142,7 +142,7 @@ order, under one warning line that names the row. The rules are in
 
 ## Complete Lua in your code editor
 
-Choose **Assets → Create → Lua Completion Files**. Rot writes
+On Linux, choose **Assets → Create → Lua Completion Files**. Rot writes
 `.luarc.json` and `rot-lua-api.lua` in the project folder, and a Lua
 language server in your code editor then completes `host`, the handles,
 `vec3` and `euler`. If the project already has a `.luarc.json` that Rot did

@@ -101,16 +101,10 @@ impl ComponentWorkspace {
                     self.menu_action(ui, Action::CommandPalette);
                 });
                 editor_theme::text_menu(ui, Text::ComponentAssetsMenu.plain(), |ui| {
-                    #[cfg(target_os = "linux")]
-                    ui.add_enabled_ui(
-                        !blocked
-                            && self.asset_picker.is_none()
-                            && self.asset_import.is_none()
-                            && self.ai_asset_write.is_none(),
-                        |ui| {
-                            self.menu_action(ui, Action::ImportAsset);
-                        },
-                    );
+                    #[cfg(any(target_os = "linux", windows))]
+                    ui.add_enabled_ui(!blocked && self.can_pick_asset_files(), |ui| {
+                        self.menu_action(ui, Action::ImportAsset);
+                    });
                     #[cfg(target_os = "linux")]
                     ui.add_enabled_ui(
                         !blocked
@@ -122,35 +116,52 @@ impl ComponentWorkspace {
                             self.menu_action(ui, Action::ImportPackage);
                         },
                     );
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     ui.add_enabled_ui(
-                        !blocked && self.asset_import.is_none() && self.ai_asset_write.is_none(),
+                        !blocked
+                            && if cfg!(windows) {
+                                self.can_start_asset_creation()
+                            } else {
+                                self.asset_import.is_none() && self.ai_asset_write.is_none()
+                            },
                         |ui| {
                             ui.menu_button(Text::ComponentCreate.plain(), |ui| {
+                                #[cfg(target_os = "linux")]
                                 if ui.button(Text::AssetNewFolderCommand.plain()).clicked() {
                                     self.asset_browser.open_new_folder();
                                     ui.close();
                                 }
-                                for (label, template) in super::asset_panel::SCRIPT_CREATION_ENTRIES
-                                {
-                                    if ui.button(label.plain()).clicked() {
-                                        let folder = self.asset_browser.import_folder();
-                                        self.asset_browser.open_new_script(folder, template);
-                                        ui.close();
-                                    }
+                                let project = self
+                                    .startup_project
+                                    .as_ref()
+                                    .ok()
+                                    .filter(|_| self.can_start_asset_creation());
+                                let template = super::asset_panel::script_creation_items(
+                                    ui,
+                                    project.is_some(),
+                                );
+                                if let (Some(project), Some(template)) = (project, template) {
+                                    let folder = self.asset_browser.import_folder();
+                                    self.asset_browser
+                                        .queue_new_script(project, folder, template);
                                 }
                                 if ui.button(Text::AssetNewMaterial.plain()).clicked() {
-                                    self.asset_browser
-                                        .open_new_material(self.asset_browser.import_folder());
+                                    self.queue_material_dialog(
+                                        self.asset_browser.import_folder(),
+                                        None,
+                                    );
                                     ui.close();
                                 }
+                                #[cfg(target_os = "linux")]
                                 if ui.button(Text::AssetNewAnimationClip.plain()).clicked() {
                                     self.asset_browser.open_new_animation_clip(
                                         self.asset_browser.import_folder(),
                                     );
                                     ui.close();
                                 }
-                                let parent = self.selected_material_file();
+                                let parent = self
+                                    .selected_material_file()
+                                    .filter(|(id, _, _)| self.material_resolved.contains_key(id));
                                 if ui
                                     .add_enabled(
                                         parent.is_some(),
@@ -162,32 +173,41 @@ impl ComponentWorkspace {
                                     .clicked()
                                 {
                                     if let Some((id, source, name)) = parent {
-                                        self.asset_browser
-                                            .open_new_material_instance(&id, &source, &name);
+                                        let folder =
+                                            std::path::Path::new(&source).parent().map_or_else(
+                                                || "Assets".into(),
+                                                std::path::Path::to_path_buf,
+                                            );
+                                        self.queue_material_dialog(folder, Some((id, name)));
                                     }
                                     ui.close();
                                 }
-                                let image = self.asset_browser.terrain_image();
-                                if ui
-                                    .add_enabled(
-                                        image.is_some(),
-                                        egui::Button::new(Text::AssetTerrainFromImage.plain()),
-                                    )
-                                    .on_disabled_hover_text(Text::AssetTerrainNeedsImage.plain())
-                                    .clicked()
+                                #[cfg(target_os = "linux")]
                                 {
-                                    if let Some(image) = image {
-                                        self.asset_browser.create_terrain(image);
+                                    let image = self.asset_browser.terrain_image();
+                                    if ui
+                                        .add_enabled(
+                                            image.is_some(),
+                                            egui::Button::new(Text::AssetTerrainFromImage.plain()),
+                                        )
+                                        .on_disabled_hover_text(
+                                            Text::AssetTerrainNeedsImage.plain(),
+                                        )
+                                        .clicked()
+                                    {
+                                        if let Some(image) = image {
+                                            self.asset_browser.create_terrain(image);
+                                        }
+                                        ui.close();
                                     }
-                                    ui.close();
-                                }
-                                if ui
-                                    .button(Text::AssetLuaCompletionFiles.plain())
-                                    .on_hover_text(Text::AssetLuaCompletionHover.plain())
-                                    .clicked()
-                                {
-                                    self.create_lua_completion_files();
-                                    ui.close();
+                                    if ui
+                                        .button(Text::AssetLuaCompletionFiles.plain())
+                                        .on_hover_text(Text::AssetLuaCompletionHover.plain())
+                                        .clicked()
+                                    {
+                                        self.create_lua_completion_files();
+                                        ui.close();
+                                    }
                                 }
                             });
                         },
@@ -195,7 +215,13 @@ impl ComponentWorkspace {
                     #[cfg(any(target_os = "linux", windows))]
                     ui.add_enabled_ui(!blocked, |ui| self.menu_action(ui, Action::RefreshAssets));
                     self.menu_action(ui, Action::FindContent);
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
+                    ui.add_enabled_ui(!blocked && self.selected_uses_asset().is_some(), |ui| {
+                        self.menu_action(ui, Action::FindUses)
+                    })
+                    .response
+                    .on_disabled_hover_text(Text::ProjectUsesSelectAsset.plain());
+                    #[cfg(any(target_os = "linux", windows))]
                     ui.add_enabled_ui(
                         !blocked && self.can_attach_selected_asset_to_agent(),
                         |ui| {
@@ -583,6 +609,7 @@ impl ComponentWorkspace {
                     self.console_location(source, *line, self.runtime.project_script_source(source))
                 }),
                 fault: None,
+                show_in_status: true,
                 repeats: 1,
             });
         }
@@ -595,7 +622,7 @@ impl ComponentWorkspace {
         let location = diagnostic.and_then(|error| {
             Some(self.console_location(error.source_id.as_deref()?, error.line?, project_source))
         });
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let fault = diagnostic
             .zip(project_source)
             .filter(|_| self.prefab_stage.is_none())
@@ -610,7 +637,7 @@ impl ComponentWorkspace {
                     source,
                 )
             });
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let fault = None;
         let mut message =
             std::borrow::Cow::Borrowed(diagnostic.map_or("", |error| error.message.as_str()));
@@ -683,9 +710,9 @@ impl ComponentWorkspace {
         #[cfg(any(target_os = "linux", windows))]
         {
             let build = self.build.status();
-            self.console.observe(
+            self.console.observe_console_only(
                 "build_result",
-                "Build",
+                Text::ComponentBuild.plain(),
                 build.map_or(Level::Info, |(level, _)| level),
                 build.map(|(_, line)| line).unwrap_or_default(),
             );
@@ -701,18 +728,19 @@ impl ComponentWorkspace {
             egui::Stroke::new(1.0, palette.divider),
         );
         let inset = rect.shrink2(egui::vec2(SPACE_S, SPACE_XXS));
+        let counts_left = (inset.right() - 104.0).max(inset.left());
         #[cfg(any(target_os = "linux", windows))]
-        let build_progress = self.build.progress();
-        #[cfg(target_os = "linux")]
-        let import_progress = self.asset_import.is_some();
-        #[cfg(windows)]
-        let import_progress = false;
+        let (build_width, import_width, compact) = status_task_widths(
+            counts_left - inset.left(),
+            self.build.notice().is_some(),
+            self.asset_import.is_some(),
+        );
         #[cfg(any(target_os = "linux", windows))]
-        let progress_width =
-            260.0 * (usize::from(build_progress.is_some()) + usize::from(import_progress)) as f32;
+        let import_left = counts_left - import_width;
+        #[cfg(any(target_os = "linux", windows))]
+        let split = import_left - build_width;
         #[cfg(not(any(target_os = "linux", windows)))]
-        let progress_width = 0.0;
-        let split = (inset.right() - progress_width - 104.0).max(inset.left());
+        let split = counts_left;
         let slot = |id, left, right| {
             egui::UiBuilder::new()
                 .id_salt(id)
@@ -740,7 +768,7 @@ impl ComponentWorkspace {
                 self.prefab_feedback = None;
                 self.prefab_details_open = false;
             } else if self.prefab_feedback.is_none() {
-                if let Some(entry) = self.console.latest() {
+                if let Some(entry) = self.console.latest_status() {
                     match entry.level {
                         Level::Info => ui.add(
                             egui::Label::new(egui::RichText::new(entry.summary()).small())
@@ -754,46 +782,63 @@ impl ComponentWorkspace {
             }
         });
         #[cfg(any(target_os = "linux", windows))]
-        ui.scope_builder(
-            slot("status_progress", split, inset.right() - 104.0),
-            |ui| {
-                if let Some((status, can_cancel)) = build_progress {
-                    status_progress(ui, status);
-                    let cancel =
-                        ui.add_enabled(can_cancel, egui::Button::new(Text::BuildCancel.plain()));
-                    if cancel.on_hover_text(Text::BuildCancel.plain()).clicked() {
-                        self.build.cancel_progress();
+        if split < import_left {
+            ui.scope_builder(slot("status_build", split, import_left), |ui| {
+                ui.set_clip_rect(inset.with_min_x(split).with_max_x(import_left));
+                self.build.show_result_status(ui, compact);
+            });
+        }
+        #[cfg(any(target_os = "linux", windows))]
+        if import_left < counts_left {
+            ui.scope_builder(slot("status_import", import_left, counts_left), |ui| {
+                ui.set_clip_rect(inset.with_min_x(import_left).with_max_x(counts_left));
+                use std::sync::atomic::Ordering;
+                let cancelling = self
+                    .asset_import_cancel
+                    .as_ref()
+                    .is_some_and(|cancel| cancel.load(Ordering::Acquire));
+                let status = if cancelling {
+                    Text::StatusImportCancelling
+                } else {
+                    Text::ImportingAssets
+                };
+                if ui.available_width() >= 200.0 {
+                    ui.add(egui::Spinner::new().size(ICON));
+                }
+                let reserved = if self.asset_import_cancel.is_some() {
+                    (if compact {
+                        MIN_HIT
+                    } else {
+                        IMPORT_CANCEL_WIDTH
+                    }) + ui.spacing().item_spacing.x
+                } else {
+                    0.0
+                };
+                crate::ui_kit::status_bar_label(ui, status.plain(), palette.secondary, reserved)
+                    .on_hover_text(status.plain());
+                if let Some(cancel) = &self.asset_import_cancel {
+                    let label = Text::StatusCancelImport.plain();
+                    let button = ui
+                        .add_enabled_ui(!cancelling, |ui| {
+                            if compact {
+                                crate::ui_kit::status_bar_icon(ui, "×", label)
+                            } else {
+                                ui.add(
+                                    egui::Button::new(label)
+                                        .min_size(egui::vec2(IMPORT_CANCEL_WIDTH, CONTROL_HEIGHT)),
+                                )
+                                .on_hover_text(label)
+                            }
+                        })
+                        .inner
+                        .on_disabled_hover_text(status.plain());
+                    editor_theme::paint_focus_ring(ui, &button);
+                    if button.clicked() {
+                        cancel.store(true, Ordering::Release);
                     }
                 }
-                #[cfg(target_os = "linux")]
-                if import_progress {
-                    use std::sync::atomic::Ordering;
-                    let cancelling = self
-                        .asset_import_cancel
-                        .as_ref()
-                        .is_some_and(|cancel| cancel.load(Ordering::Acquire));
-                    status_progress(
-                        ui,
-                        if cancelling {
-                            Text::StatusImportCancelling
-                        } else {
-                            Text::ImportingAssets
-                        },
-                    );
-                    if let Some(cancel) = &self.asset_import_cancel {
-                        if ui
-                            .add_enabled(
-                                !cancelling,
-                                egui::Button::new(Text::StatusCancelImport.plain()),
-                            )
-                            .clicked()
-                        {
-                            cancel.store(true, Ordering::Release);
-                        }
-                    }
-                }
-            },
-        );
+            });
+        }
         ui.scope_builder(
             slot("status_counts", inset.right() - 104.0, inset.right()),
             |ui| {
@@ -856,7 +901,7 @@ impl ComponentWorkspace {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn script_fault_origin<'a>(
     document_epoch: u64,
     scene_id: &'a str,
@@ -948,12 +993,43 @@ pub(super) fn viewport_shortcut(
 }
 
 #[cfg(any(target_os = "linux", windows))]
-fn status_progress(ui: &mut egui::Ui, status: Text) {
-    ui.add(egui::Spinner::new().size(ICON));
-    ui.add(egui::Label::new(egui::RichText::new(status.plain()).small()).truncate());
+const IMPORT_CANCEL_WIDTH: f32 = 104.0;
+
+#[cfg(any(target_os = "linux", windows))]
+fn status_task_widths(width: f32, build: bool, import: bool) -> (f32, f32, bool) {
+    let build_desired = if build { 300.0 } else { 0.0 };
+    let import_desired = if import { 228.0 } else { 0.0 };
+    if build_desired + import_desired == 0.0 {
+        return (0.0, 0.0, false);
+    }
+    let build_min = if build { 164.0 } else { 0.0 };
+    let import_min = if import { 116.0 } else { 0.0 };
+    // Keep explicit button names at supported scale and compact when the
+    // window gets too narrow to share a row with the feedback and counts.
+    let compact = width < build_min + import_min + 116.0;
+    let build_min = if compact && build { 88.0 } else { build_min };
+    let import_min = if compact && import { 60.0 } else { import_min };
+    let minimum = build_min + import_min;
+    if width < minimum {
+        return (
+            width * build_min / minimum,
+            width * import_min / minimum,
+            true,
+        );
+    }
+    let desired = build_desired + import_desired;
+    // At compact widths the prefab message still needs two icon hit areas
+    // and enough room for a truncated label.
+    let budget = (width - (width * 0.25).max(80.0)).max(minimum);
+    let fraction = ((budget - minimum) / (desired - minimum)).clamp(0.0, 1.0);
+    (
+        build_min + fraction * (build_desired - build_min),
+        import_min + fraction * (import_desired - import_min),
+        compact,
+    )
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", windows)))]
 mod tests {
     use super::script_fault_origin;
     use crate::scene_editor::script_assets::ProjectSource;
@@ -993,7 +1069,11 @@ mod tests {
         other_fault.line = None;
         assert!(script_fault_origin(11, "basalt", Some("basalt"), &other_fault, &source).is_none());
         other_fault = fault;
-        other_fault.code = DiagnosticCode::Compile;
-        assert!(script_fault_origin(11, "basalt", Some("basalt"), &other_fault, &source).is_none());
+        for code in [DiagnosticCode::Compile, DiagnosticCode::MissingSource] {
+            other_fault.code = code;
+            assert!(
+                script_fault_origin(11, "basalt", Some("basalt"), &other_fault, &source).is_none()
+            );
+        }
     }
 }

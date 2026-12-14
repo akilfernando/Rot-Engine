@@ -80,7 +80,7 @@ impl Host {
     }
 
     pub(in crate::scene_editor) fn ai_prompt_ui(&mut self, ctx: &egui::Context) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         self.fence_panel_document();
         let Some((name, token, owner)) = self.waiting_app() else {
             self.editor.ai_trust.shown = None;
@@ -117,23 +117,24 @@ impl Host {
                     ui.label(Text::AiConnectionKeyChanged.plain());
                 } else {
                     ui.strong(Text::AiPromptAsk.plain().replace("{app}", &app));
-                    ui.label(
-                        Text::AiPromptProject
-                            .plain()
-                            .replace("{app}", &app)
-                            .replace("{project}", &self.editor.document_label()),
-                    );
-                }
-                #[cfg(target_os = "linux")]
-                if panel {
-                    if let Some(prefab) = self
+                    let prefab = self
                         .editor
                         .component
                         .as_ref()
-                        .and_then(|component| component.agent_prefab_name())
-                    {
-                        ui.weak(crate::scene_editor::agent_panel::Document::Prefab(prefab).label());
-                    }
+                        .filter(|_| panel)
+                        .and_then(|component| component.agent_prefab_name());
+                    let scope = if let Some(prefab) = prefab {
+                        Text::AiPromptPrefab
+                            .plain()
+                            .replace("{app}", &app)
+                            .replace("{prefab}", prefab)
+                    } else {
+                        Text::AiPromptProject
+                            .plain()
+                            .replace("{app}", &app)
+                            .replace("{project}", &self.editor.document_label())
+                    };
+                    ui.label(scope);
                 }
                 if !panel && app != name {
                     ui.weak(Text::AiReportedName.plain().replace("{name}", &name));
@@ -268,10 +269,11 @@ impl Host {
 
     /// Forget an app and disconnect it if it is connected here.
     pub(in crate::scene_editor) fn revoke_app(&mut self, name: &str) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(component) = &mut self.editor.component {
             component.clear_script_review_from_app(name);
             component.clear_build_request(Some(name));
+            component.clear_play_check_refresh_request(Some(name));
             component.clear_scene_requests(Some(name));
             component.clear_handoff(Some(name));
         }
