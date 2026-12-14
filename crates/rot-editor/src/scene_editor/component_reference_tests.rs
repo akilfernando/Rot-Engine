@@ -969,37 +969,10 @@ fn component_reference_matches_the_catalog() {
     );
 }
 
-/// Headings as GitHub numbers them: a repeated heading gains `-1`, `-2`.
-pub(crate) fn page_anchors(page: &str) -> Vec<String> {
-    let mut anchors: Vec<String> = Vec::new();
-    let mut bases: Vec<String> = Vec::new();
-    let mut fenced = false;
-    for line in page.lines() {
-        if line.starts_with("```") {
-            fenced = !fenced;
-        }
-        let Some(title) = line.strip_prefix('#').filter(|_| !fenced) else {
-            continue;
-        };
-        let base = anchor(title.trim_start_matches('#'));
-        let repeats = bases.iter().filter(|seen| **seen == base).count();
-        bases.push(base.clone());
-        anchors.push(if repeats == 0 {
-            base
-        } else {
-            format!("{base}-{repeats}")
-        });
-    }
-    anchors
-}
-
 #[test]
 fn component_reference_open_help_reaches_every_heading() {
-    assert_eq!(anchor("Two Bone IK"), "two-bone-ik");
-    assert_eq!(anchor("AI Controller"), "ai-controller");
-    assert_eq!(anchor("Color over Lifetime (2D)"), "color-over-lifetime-2d");
     let page = std::fs::read_to_string(page_path()).expect("generated reference");
-    let anchors = page_anchors(&page);
+    let anchors = rot_support::docs::heading_anchors(&page);
     let mut unique = anchors.clone();
     unique.sort();
     unique.dedup();

@@ -4,6 +4,7 @@
 
 pub mod agent_brief;
 pub mod authoring_guides;
+pub mod docs;
 pub mod platform;
 pub mod save_data;
 pub mod strict_json;
