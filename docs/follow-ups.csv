@@ -666,3 +666,13 @@ Assets and import,flaw,"In Move to Folder show the current source. The selected 
 AI workflow,left out,"Support approved Windows imports, refreshes, texture settings, scale and LOD edits. Check file identities, case aliases, Undo and app permissions.",P5A-APP-TOOLS,package,open
 AI workflow,left out,"Give Windows apps an approved in-place scene save with a pinned document and a receipt. Keep permission to save distinct from the connection itself.",P5A-APP-TOOLS,package,open
 "Terrain, foliage, water",left out,"Bring terrain creation, sculpting and ground painting to Windows in both the editor and approved apps. Existing meshes can already be placed.",P5A-APP-TOOLS,package,open
+Editor shell,not verified,"A person must try Pop Out in a real window: move it to another monitor, edit, Ctrl+Z, close it to dock back, and restart to see it reopen. Tests used a test renderer",P5B-200,user,open
+Editor shell,not verified,"Pop Out on Windows and on X11, where the saved window position should be restored; only a test renderer reported a position",P5B-200,user,open
+Editor shell,left out,The Inspector's camera preview is not drawn in a popped-out Inspector; it paints only in the main window,P5B-200,small,open
+Editor shell,flaw,Typing in a popped-out window does not hold back AI requests the way typing in the main window does; the raw input hook sees the main window only,P5B-200,small,open
+Editor shell,flaw,"Dialogs opened from a popped-out pane, such as Edit Material or the command palette, open in the main window, which may need a click before typing",P5B-200,small,open
+Editor shell,flaw,Popped-out windows close while Open Project's chooser shows and reopen at their first size and place when it is cancelled,P5B-200,small,open
+Editor shell,left out,"On Wayland a popped-out window's position is not saved or restored, because the editor cannot place windows there; only its size is kept",P5B-200,small,open
+Editor shell,flaw,A popped-out window's new size is saved after it holds still for half a second; quitting sooner keeps the size saved before,P5B-200,small,open
+Editor shell,not verified,"Script Panels, Profiler, Frame Debugger, Audio Mixer and Undo History popped out: tests drew Inspector, Hierarchy, Console, Assets and Timeline windows",P5B-200,small,open
+Editor shell,flaw,An editor built before P5B-200 that rewrites layout.json drops the popped list; those panes open docked next time,P5B-200,small,open
