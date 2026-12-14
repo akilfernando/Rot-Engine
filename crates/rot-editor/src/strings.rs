@@ -2184,6 +2184,7 @@ editor_text! {
     FrameDebugDofBlur => "Depth of Field Blur",
     FrameDebugDofComposite => "Depth of Field Combine",
     FrameDebugMotionBlur => "Motion Blur",
+    FrameDebugVelocity => "Velocity",
     FrameDebugTemporalAa => "Temporal AA",
     FrameDebugExposure => "Auto Exposure",
     FrameDebugComposite => "Final Composite",

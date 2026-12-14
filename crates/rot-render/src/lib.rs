@@ -47,6 +47,8 @@ pub mod material_preview;
 mod mesh_lod;
 #[cfg(test)]
 mod motion_blur_probe;
+#[cfg(test)]
+mod object_motion_probe;
 mod occlusion;
 #[cfg(test)]
 mod occlusion_probe;
@@ -60,6 +62,7 @@ mod post_gpu;
 mod post_lens;
 mod post_motion;
 mod post_taa;
+mod post_velocity;
 mod post_volumes;
 mod primitives;
 pub mod probe_capture;
@@ -1659,6 +1662,9 @@ struct DrawScene<'a> {
     camera_key: u64,
     /// Shapes a running game's scripts drew with `host.debug`.
     debug_shapes: Option<&'a Arc<rot_scene::debug_draw::DebugShapes>>,
+    /// Motion blur or TAA may run in this view: collect each draw row's
+    /// key and pose for motion vectors (`post_velocity`).
+    motion_vectors: bool,
 }
 
 impl<'a> From<&'a Scene> for DrawScene<'a> {
@@ -1690,6 +1696,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             camera_post: None,
             camera_key: 0,
             debug_shapes: None,
+            motion_vectors: false,
         }
     }
 }
@@ -3389,12 +3396,21 @@ fn render_draw_scene_to(
     let start = Instant::now();
     let (lighting, shadow, invalid_lighting) = pack_view_lighting(draw);
     let shadow_enabled = shadow.is_some() || !lighting.local_shadow_casters.is_empty();
+    // Volumes resolve for this view only; `draw` keeps the frame's own
+    // settings so camera feeds resolve for their own cameras.
+    let view_post = post_volumes::for_single_view(draw, navigation, view);
+    let post = view_post.as_ref().or(draw.post_process);
+    let draw = DrawScene {
+        motion_vectors: post_velocity::wanted(post, navigation),
+        ..draw
+    };
     let PreparedDraws {
         groups,
         particles,
         culled_objects,
         triangles,
         debug_sources,
+        velocity,
     } = if navigation.frame_debugger.is_some() {
         build_draw_groups_for_capture(
             &draw,
@@ -3486,10 +3502,6 @@ fn render_draw_scene_to(
         // ambient colour's spare lane. Scenes without one upload nothing new.
         let mut lighting = lighting;
         material_shader::set_view_time(&mut lighting, &groups, navigation, &draw);
-        // Volumes resolve for this view only; `draw` keeps the frame's own
-        // settings so camera feeds above resolve for their own cameras.
-        let view_post = post_volumes::for_single_view(draw, navigation, view);
-        let post = view_post.as_ref().or(draw.post_process);
         let callback = Arc::new(SceneCallback {
             receipt: receipt.clone(),
             groups,
@@ -3517,6 +3529,7 @@ fn render_draw_scene_to(
                 post
             }),
             motion: draw.motion_frame(navigation),
+            velocity,
             post_extras: post_extras::Input::new(
                 post,
                 textures,
@@ -3645,6 +3658,8 @@ struct PreparedDraws {
     culled_objects: usize,
     triangles: u64,
     debug_sources: Option<Arc<[frame_debugger::InstanceSource]>>,
+    /// Each row's key and pose, when the view may draw motion vectors.
+    velocity: Option<Arc<post_velocity::Rows>>,
 }
 
 struct ParticleDraws {
@@ -3807,13 +3822,19 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     let mut culled_objects = 0usize;
     let first_foliage = draw.first_foliage();
     let mut grouped = BTreeMap::new();
+    // Motion vectors key each row and, like capture, need the row each
+    // instance came from.
+    let mut velocity = draw
+        .motion_vectors
+        .then(|| post_velocity::RowsBuilder::new(draw.scene.objects.len()));
+    let track = CAPTURE || velocity.is_some();
     // With no materials every binding is the same, single-sided and opaque.
     // Dropping those constant fields preserves the full key's sort order.
     // Capture still pairs the full keys with the recorded source indices.
-    let no_materials = !CAPTURE && scene.materials.is_empty();
+    let no_materials = !track && scene.materials.is_empty();
     let mut unbound_groups = BTreeMap::new();
-    let mut source_groups = CAPTURE.then(BTreeMap::new);
-    let mut source_order = CAPTURE.then(Vec::new);
+    let mut source_groups = track.then(BTreeMap::new);
+    let mut source_order = track.then(Vec::new);
     let mut blended = Vec::new();
     let mut triangles = 0u64;
     let eye_vec = Vec3::from_slice(&camera_eye_mode[..3]);
@@ -3987,6 +4008,13 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         visible_range: 0..0,
     };
     for (order_idx, (object, matrix)) in rows {
+        // Every ordinary row counts, drawn or not, so a row keeps its key
+        // while another of its object's rows is hidden. Foliage plants
+        // draw no motion vectors.
+        let occurrence = velocity
+            .as_mut()
+            .filter(|_| order_idx < first_foliage)
+            .map(|velocity| velocity.occurrence(&object.id));
         if draw.excluded_objects.contains(&object.id) {
             continue;
         }
@@ -4083,6 +4111,13 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         } else {
             0.0
         };
+        // Before culling, so an object that comes into view knows where
+        // it was. Blended draws and moved vertices draw no vectors.
+        if let (Some(velocity), Some(occurrence)) = (velocity.as_mut(), occurrence) {
+            if alpha_mode != rot_scene::AlphaMode::Blend && vertex_pad == 0.0 {
+                velocity.record(order_idx, &object.id, occurrence, matrix, skin_range);
+            }
+        }
         let visible = frustum.as_ref().is_none_or(|frustum| {
             let (world_center, world_extents) = match (skinned_aabb, local_bounds) {
                 (Some((center, extents)), _) => (center, extents + Vec3::splat(vertex_pad)),
@@ -4175,7 +4210,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 alpha_mode,
                 cast.casts(),
             );
-            if CAPTURE {
+            if track {
                 let (visible_sources, hidden_sources): &mut (Vec<usize>, Vec<usize>) =
                     source_groups
                         .as_mut()
@@ -4239,7 +4274,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         offset = group.range.end;
         group
     };
-    let mut groups: Vec<DrawGroup> = if CAPTURE {
+    let mut groups: Vec<DrawGroup> = if track {
         let sources = source_groups.as_mut().expect("armed draw sources");
         let order = source_order.as_mut().expect("armed draw order");
         grouped
@@ -4285,7 +4320,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             instance,
         ) in blended
         {
-            if CAPTURE {
+            if track {
                 source_order
                     .as_mut()
                     .expect("armed draw order")
@@ -4344,6 +4379,10 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         draws: particle_draws,
         transparent,
     });
+    let velocity = velocity.map(|velocity| {
+        let order = source_order.as_deref().expect("armed draw order");
+        Arc::new(velocity.finish(order, draw.skin_matrices))
+    });
     let debug_sources = if CAPTURE {
         let order = source_order.expect("armed draw order");
         let objects = &draw.scene.objects;
@@ -4381,6 +4420,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         culled_objects,
         triangles,
         debug_sources,
+        velocity,
     }
 }
 
@@ -4947,6 +4987,8 @@ struct SharedResources {
     post_extras: Option<post_extras::Shared>,
     /// Made the first time a view runs temporal anti-aliasing.
     taa: Option<post_taa::TaaShared>,
+    /// Made the first time a view draws motion vectors.
+    velocity: post_velocity::Shared,
     output_format: wgpu::TextureFormat,
     builtins: BuiltinMeshes,
     zero_uv: wgpu::Buffer,
@@ -5199,6 +5241,7 @@ impl SharedResources {
             composite,
             post_extras: None,
             taa: None,
+            velocity: Default::default(),
             output_format: output,
             builtins,
             zero_uv,
@@ -5871,6 +5914,9 @@ struct SceneCallback {
     /// Where this frame is in game time and which shot it is, while the
     /// host draws motion blur or temporal anti-aliasing in this view.
     motion: Option<post_motion::Frame>,
+    /// Each draw row's key and pose, while the view may draw motion
+    /// vectors for motion blur or TAA.
+    velocity: Option<Arc<post_velocity::Rows>>,
     /// The lookup table and the rest of what the effects after the
     /// tonemapper need. Empty for render textures.
     post_extras: post_extras::Input,
@@ -6280,6 +6326,11 @@ impl SceneCallback {
         let local_lit = applied_hdr && effective_mode == ShadingMode::Lit;
         let local_probes = local_lit && !self.reflection_probes.is_empty();
         let light_probes = local_lit && !self.light_probes.is_empty();
+        // Motion vectors, while motion blur or TAA runs in this view.
+        let velocity_rows = self
+            .velocity
+            .as_ref()
+            .filter(|_| motion_active || taa_frame.is_some());
         let color_ranges = if r.occlusion_enabled
             && r.builtin_appearance
             && effective_mode == ShadingMode::Lit
@@ -6292,7 +6343,7 @@ impl SceneCallback {
                 instance_count,
                 visible_count,
                 &device.limits(),
-                local_probes || light_probes,
+                local_probes || light_probes || velocity_rows.is_some(),
             )
         } else {
             occlusion::ColorRanges::default()
@@ -6428,9 +6479,40 @@ impl SceneCallback {
             bytemuck::cast_slice(&self.camera_eye_mode),
         );
         queue.write_buffer(&view.camera, 80, bytemuck::cast_slice(&self.wind));
-        // A moving frame puts its history back through this draw's depth.
+        let velocity_plan =
+            match velocity_rows {
+                Some(rows) => Some(view.velocity.plan(
+                    device,
+                    post_velocity::Input {
+                        frame: self.motion.expect("motion blur and TAA run on a frame"),
+                        view_projection: Mat4::from_cols_array(&self.camera),
+                        drawn: Mat4::from_cols_array(&gpu_camera),
+                        projection: Mat4::from_cols_array(&self.camera_projection),
+                        size,
+                        rows,
+                        instance_count,
+                        appended_sources: &color_ranges.appended_sources,
+                        blur: motion_active,
+                    },
+                    self.groups.iter().enumerate().map(|(index, group)| {
+                        post_velocity::DrawnGroup {
+                            blended: group.alpha_mode == rot_scene::AlphaMode::Blend,
+                            range: color_ranges.range(index, group),
+                        }
+                    }),
+                )),
+                None => {
+                    view.velocity.release();
+                    None
+                }
+            };
+        // A moving frame puts its history back through this draw's depth,
+        // as does a frame that draws motion vectors.
         let depth_read = depth_read
-            || taa_plan.is_some_and(|plan| matches!(plan.step, post_taa::Step::Moving { .. }));
+            || taa_plan.is_some_and(|plan| matches!(plan.step, post_taa::Step::Moving { .. }))
+            || velocity_plan
+                .as_ref()
+                .is_some_and(post_velocity::Plan::draws);
         if taa_plan.is_some() && r.taa.is_none() {
             r.taa = Some(post_taa::TaaShared::new(device));
         }
@@ -6851,6 +6933,27 @@ impl SceneCallback {
                 );
             }
         }
+        let velocity = velocity_plan.and_then(|plan| {
+            view.velocity.draw(
+                device,
+                queue,
+                encoder,
+                &mut r.velocity,
+                post_velocity::Scene {
+                    groups: &self.groups,
+                    builtins: &r.builtins,
+                    meshes: &r.meshes,
+                    default_skin: &r.default_skin,
+                    instances: &view.instances,
+                    instance_capacity: total_instances,
+                    skin_matrices: &view.skin_matrices,
+                    depth: &target.depth,
+                    samples: target.samples,
+                },
+                plan,
+                debugger.as_mut(),
+            )
+        });
         {
             let effective_post = match effective_mode {
                 ShadingMode::Lit => self.post_process.clone(),
@@ -6889,6 +6992,7 @@ impl SceneCallback {
                         || self.particles.is_some(),
                     motion: self.motion.filter(|frame| frame.blur),
                 },
+                velocity,
                 debugger.as_mut(),
             );
             // Auto exposure still adapting, or TAA still settling.

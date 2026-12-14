@@ -686,6 +686,7 @@ fn render_planes(
         material_probe::complete_submitted_assets(device, queue, context, resources);
         let callback = SceneCallback {
             motion: None,
+            velocity: None,
             fixed_size: None,
             particles: None,
             background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),

@@ -23,6 +23,7 @@ pub enum Pass {
     Cluster,
     Color,
     Selection,
+    Velocity,
     Occlusion,
     OcclusionBlur,
     BloomDown(usize),
@@ -737,6 +738,8 @@ pub(super) enum Preview {
     Color,
     Mask,
     Depth,
+    /// Motion vectors: unset pixels black, offsets as red and green.
+    Velocity,
 }
 
 struct Atlas {
@@ -746,6 +749,7 @@ struct Atlas {
     color: wgpu::RenderPipeline,
     mask: wgpu::RenderPipeline,
     depth: wgpu::RenderPipeline,
+    velocity: wgpu::RenderPipeline,
     count: u64,
 }
 
@@ -791,6 +795,7 @@ impl Atlas {
             color: make("color"),
             mask: make("mask"),
             depth: make("depth"),
+            velocity: make("velocity"),
             count: 0,
         }
     }
@@ -809,6 +814,7 @@ impl Atlas {
             Preview::Color => &self.color,
             Preview::Mask => &self.mask,
             Preview::Depth => &self.depth,
+            Preview::Velocity => &self.velocity,
         };
         let binding = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Frame Debugger attachment preview binding"),

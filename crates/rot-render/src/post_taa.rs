@@ -197,7 +197,8 @@ impl History {
 #[derive(Clone, Copy, PartialEq, Pod, Zeroable)]
 struct TaaUniform {
     reproject: [f32; 16],
-    /// x: this draw's weight, y: 1 for a still frame's plain average.
+    /// x: this draw's weight, y: 1 for a still frame's plain average,
+    /// z: 1 where the velocity image holds vectors since the last draw.
     params: [f32; 4],
     /// xy: size in pixels, zw: 1 / size.
     sizes: [f32; 4],
@@ -229,6 +230,7 @@ impl TaaShared {
                     },
                     count: None,
                 },
+                texture_entry(5, false),
             ],
         });
         let shader = device.create_shader_module(wgpu::include_wgsl!("post_taa.wgsl"));
@@ -260,8 +262,9 @@ struct Targets {
     history: [wgpu::TextureView; 2],
     /// The history the next draw reads.
     current: usize,
-    /// For each history read: the bind group and what it was made for.
-    binds: [Option<(BindKey, wgpu::BindGroup)>; 2],
+    /// For each history read: the bind group and what it was made for,
+    /// with the velocity image.
+    binds: [Option<(BindKey, wgpu::TextureView, wgpu::BindGroup)>; 2],
 }
 
 /// What one TAA draw reads.
@@ -273,6 +276,8 @@ pub(super) struct TaaInput<'a> {
     /// The scene colour this draw made; the result is copied back into it.
     pub color: &'a wgpu::TextureView,
     pub depth: &'a wgpu::TextureView,
+    /// The vectors of draws that moved since the previous draw.
+    pub velocity: super::post_velocity::Vectors<'a>,
 }
 
 /// One view's temporal anti-aliasing: nothing at all until TAA is chosen.
@@ -376,7 +381,10 @@ impl Taa {
                 input.color as *const wgpu::TextureView as usize,
                 input.depth as *const wgpu::TextureView as usize,
             );
-            if targets.binds[read].as_ref().is_none_or(|(k, _)| *k != key) {
+            if targets.binds[read]
+                .as_ref()
+                .is_none_or(|(k, velocity, _)| *k != key || velocity != input.velocity.view)
+            {
                 let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("post temporal aa bind"),
                     layout: &input.shared.layout,
@@ -401,14 +409,23 @@ impl Taa {
                             binding: 4,
                             resource: wgpu::BindingResource::TextureView(input.depth),
                         },
+                        wgpu::BindGroupEntry {
+                            binding: 5,
+                            resource: wgpu::BindingResource::TextureView(input.velocity.view),
+                        },
                     ],
                 });
-                targets.binds[read] = Some((key, bind));
+                targets.binds[read] = Some((key, input.velocity.view.clone(), bind));
             }
             let [width, height] = input.size.map(|v| v as f32);
             let uniform = TaaUniform {
                 reproject: reproject.to_cols_array(),
-                params: [weight, f32::from(u8::from(still)), 0.0, 0.0],
+                params: [
+                    weight,
+                    f32::from(u8::from(still)),
+                    f32::from(u8::from(input.velocity.set)),
+                    0.0,
+                ],
                 sizes: [width, height, 1.0 / width, 1.0 / height],
             };
             queue.write_buffer(&targets.uniform, 0, bytemuck::bytes_of(&uniform));
@@ -428,7 +445,7 @@ impl Taa {
                     ..Default::default()
                 });
                 pass.set_pipeline(&input.shared.resolve);
-                pass.set_bind_group(0, &targets.binds[read].as_ref().expect("made").1, &[]);
+                pass.set_bind_group(0, &targets.binds[read].as_ref().expect("made").2, &[]);
                 pass.draw(0..3, 0..1);
             }
             targets.current = write;

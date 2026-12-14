@@ -294,6 +294,7 @@ fn verify_case(
     resources.insert(r);
     let callback = SceneCallback {
         motion: None,
+        velocity: None,
         particles: None,
         background: None,
         skin_matrices: Vec::new(),

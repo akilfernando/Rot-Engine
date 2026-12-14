@@ -439,6 +439,7 @@ impl ComponentPreview {
             camera_post: None,
             camera_key: 0,
             debug_shapes: None,
+            motion_vectors: false,
         }
     }
 
@@ -1624,6 +1625,7 @@ mod tests {
             camera_post: None,
             camera_key: 0,
             debug_shapes: None,
+            motion_vectors: false,
         };
         let meshes = BTreeMap::new();
         let camera = super::super::Camera::fit_objects(draw.objects(), &meshes, 1.0).unwrap();

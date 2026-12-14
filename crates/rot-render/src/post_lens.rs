@@ -141,6 +141,8 @@ pub(super) struct LensInput<'a> {
         rot_scene::post_effects::MotionBlurSettings,
         super::post_motion::Frame,
     )>,
+    /// The vectors of draws that moved, for motion blur.
+    pub velocity: super::post_velocity::Vectors<'a>,
     pub auto_exposure: Option<rot_scene::AutoExposureSettings>,
     /// Changes when what the camera sees may have changed.
     pub scene_signature: [f32; 16],
@@ -667,6 +669,7 @@ impl Lens {
                 view_projection: Mat4::from_cols_array(&input.scene_signature),
                 settings,
                 frame,
+                velocity: input.velocity,
             });
         if self.motion.run(
             &shared.motion,

@@ -201,6 +201,7 @@ pub(super) fn verify_vulkan(device: &wgpu::Device, queue: &wgpu::Queue) {
         assert_eq!(result.triangles, expected_triangles);
         let callback = SceneCallback {
             motion: None,
+            velocity: None,
             particles: None,
             background: None,
             skin_matrices: Vec::new(),
@@ -341,6 +342,7 @@ pub(super) fn verify_sample(device: &wgpu::Device, queue: &wgpu::Queue) {
     );
     let callback = SceneCallback {
         motion: None,
+        velocity: None,
         particles: None,
         background: None,
         skin_matrices: Vec::new(),
