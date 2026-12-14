@@ -1,5 +1,6 @@
 //! Shared bounded 3D viewport. No application behavior or editor state lives here.
 mod asset_gpu;
+pub mod bake_lighting;
 pub mod benchmark;
 #[cfg(test)]
 mod camera_post_tests;
