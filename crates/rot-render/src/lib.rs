@@ -7797,6 +7797,7 @@ mod tests {
             ("shadow_depth", include_str!("shadow_depth.wgsl")),
             ("shadow_depth_mask", include_str!("shadow_depth_mask.wgsl")),
             ("selection_mask", include_str!("selection_mask.wgsl")),
+            ("post_velocity", include_str!("post_velocity.wgsl")),
             (
                 "example_scene",
                 include_str!("../../../examples/content/scene.wgsl"),

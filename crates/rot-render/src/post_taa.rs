@@ -8,9 +8,11 @@
 //! A moving frame puts the history back through depth and the previous
 //! drawn view-projection, clamps it to the current pixel's 3 x 3
 //! neighbourhood in YCoCg and blends this draw in at [`MOVING_WEIGHT`],
-//! weighted by luma. Only the camera's motion is known: an object moving
-//! under a still camera can trail, and particles and transparent surfaces
-//! have no history mask.
+//! weighted by luma. On the first draw of a step of game time, a pixel
+//! whose 3 x 3 nearest surface has a motion vector ([`super::post_velocity`])
+//! follows that vector instead, so an object moving under a still camera
+//! leaves no trail. Particles and transparent surfaces have no vectors and
+//! no history mask.
 use super::post_motion::{continues, reprojection, shot_key, Frame, ShotKey};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec2, Vec3};

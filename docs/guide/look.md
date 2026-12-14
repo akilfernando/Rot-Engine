@@ -141,7 +141,8 @@ seconds; the HUD text keeps its colour.
 ## Motion blur
 
 **Motion Blur** under **Post-Processing** blurs the Game view along the
-camera's motion when it turns or moves fast.
+camera's motion when it turns or moves fast, and along an object's own
+motion when it moves.
 
 - **Motion Blur** is the strength, from 0 to 1. At 1 each pixel is blurred
   over the distance it moved on screen in one 1/60 s tick of game time; at
@@ -158,11 +159,22 @@ Preview, the material preview and render textures stay sharp, and so does
 a game that is paused, by the editor or by its own Game UI, or stepped a
 frame at a time.
 
-Only the camera's motion blurs. Each pixel is traced back through its depth
-to where the camera saw it on the previous tick, so an object moving past a
-still camera stays sharp. An object the camera follows, such as a player
-character, smears while the camera turns, even though it stays in the same
-place on screen.
+An object that moved since the previous tick blurs along its own path on
+screen, so a car passing a still camera blurs and a player character the
+camera follows stays sharp. A skinned character also blurs by its bones,
+so a swinging arm blurs while the body stands still. Everything else blurs
+with the camera: each pixel is traced back through its depth to where the
+camera saw it on the previous tick.
+
+These blur only with the camera: transparent objects, particles, sprites,
+water, Foliage swaying in the wind and materials whose shader moves
+vertices. A moving object blurs within its own outline: its edges fade
+into what is behind it, but the blur does not spread past them.
+
+An object has nothing to blur against on the tick it appears: when it is
+spawned, enabled again, or moved more than 10 m in one tick, as by a
+teleport. It is sharp for that frame and blurs from the next. Moves of up
+to 10 m a tick, 600 m a second, count as motion.
 
 The blur follows game time, not the frame rate: the same tick always draws
 the same blur, and a frame drawn two ticks after the last blurs by the
@@ -178,7 +190,11 @@ motion of one. The blur starts again, with one sharp frame, when:
 A jump of the same camera, such as a teleport, is not detected and blurs
 across the jump for one frame.
 
-Motion blur runs after depth of field and before exposure and bloom. It is
+Motion blur runs after depth of field and before exposure and bloom. The
+Frame Debugger shows the objects that moved in a **Velocity** pass after
+the scene: red for motion across the screen, green for motion up or down,
+and black where the camera's motion is used. The pass is drawn only on a
+frame where something moved. It is
 set like any other post-processing value: in **Edit → Scene Display**, in a
 Post Process Volume's or a camera's **Own** rows (a volume blends
 **Motion Blur** by weight and switches **Motion Blur Quality** at half
@@ -190,7 +206,10 @@ weight), and from a script with
 Open [Turn](../../examples/content/graded-look/turn.scene.json) in the
 graded look sample and enter Play. The camera swings from side to side
 across the hall; the pillars blur as it passes the middle and are sharp
-again as it stops at each end.
+again as it stops at each end. In
+[Moving](../../examples/content/graded-look/moving.scene.json) the camera
+holds still and a block slides across the hall: the block blurs as it
+passes the middle, and the pillars stay sharp.
 
 ## Anti-aliasing
 
@@ -213,7 +232,12 @@ that image: the view stops redrawing, and a redraw shows the same pixels.
 Still edges then come close to MSAA 4×. While the camera moves or game
 time passes, each new frame makes up about a tenth of the blend. The frames before it are traced back
 through each pixel's depth to where the camera saw them, and kept within
-the colours around the pixel so they do not smear.
+the colours around the pixel so they do not smear. On the first frame of
+each tick, the pixels of an object that moved, and those just outside its
+edge, are traced back along the object's own path instead, so it leaves
+no trail behind it. This covers the same objects as motion blur does, and
+an object that was spawned, enabled again or moved more than 10 m in one
+tick is traced through depth for that frame.
 
 TAA starts again, with one frame without anti-aliasing, when:
 
@@ -234,10 +258,9 @@ it runs before depth of field.
 
 What TAA does not do yet:
 
-- Only the camera's motion is known. An object that moves while the camera
-  holds still can leave a faint trail.
-- Particles and transparent surfaces are blended like everything else, so
-  fast particles can trail or soften.
+- Transparent objects, particles, sprites, water, Foliage swaying in the
+  wind and materials whose shader moves vertices are traced through depth
+  alone, so they can leave a faint trail or soften while they move.
 - Details thinner than half a pixel can fade or flicker while the camera
   moves, and moving edges are a little softer than still ones.
 - It is one choice for the whole scene: quality levels and cameras cannot

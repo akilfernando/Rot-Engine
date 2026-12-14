@@ -687,3 +687,11 @@ Post-processing,flaw,"A frame that samples a render texture never holds under TA
 Post-processing,not verified,TAA in split-screen views (each keeps its own history) has no GPU probe; only the single Game view is probed,P5B-201,small,open
 Post-processing,not verified,"TAA judged by eye in a running game: ghosting on fast turns, sub-pixel detail fading while panning, and the softness of moving edges",P5B-201,user,open
 Post-processing,flaw,"TAA copies its result back into the scene colour, 0.73 ms of its 3.1 ms at 1920x1080 on Intel Iris Xe; later passes could read the history instead",P5B-201,small,open
+Post-processing,left out,"Motion blur stays within a moving object's outline: no tile-max dilation, so the blur does not spread over the background beside it",P5B-203,package,open
+Post-processing,left out,"No motion vectors for transparent objects, sprites, water, particles, Foliage wind or materials that move vertices, and no TAA reactive mask",P5B-203,package,open
+Post-processing,left out,"No teleport or camera-cut API: an object jump under 10 m a tick blurs for one frame, and a camera jump is not detected",P5B-203,small,open
+Post-processing,left out,"No per-renderer Motion Vectors setting; objects dragged in Edit mode draw no vectors, so under TAA in the Game view they trail as before",P5B-203,small,open
+Post-processing,flaw,"Mask materials draw motion vectors without their cutout: a cut-out pixel takes the object's vector where the surface behind is within the depth tolerance",P5B-203,small,open
+Post-processing,not verified,"Motion vectors for occlusion copies, split-screen views and render scale have unit tests or reasoning only, no GPU probe",P5B-203,small,open
+Post-processing,not verified,"The Velocity pass's own GPU cost is not timed; bench_taa_pass times only the TAA resolve reading the vectors",P5B-203,small,open
+Post-processing,not verified,"Object motion blur and TAA judged by eye in a running game: the graded-look Moving scene and an animated character",P5B-203,user,open
