@@ -70,6 +70,7 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5B-199](briefs/P5B-199.md) | Shaders: reuse a group of nodes across materials | Look | in progress — Opus helper, 2026-12-11 |
 | [P5B-200](briefs/P5B-200.md) | Editor shell: pop a pane out into its own window | Editor | ready |
 | [P5B-201](briefs/P5B-201.md) | Post-processing: temporal anti-aliasing | Look | in progress — Opus helper, 2026-12-11 |
+| [P5B-202](briefs/P5B-202.md) | Lighting: bake indirect light into static scenery | Look | ready |
 
 ### Phase 5B — Production tools
 
