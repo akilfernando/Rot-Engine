@@ -386,6 +386,11 @@ pub trait Application: 'static {
     fn take_script_reports(&mut self) -> Option<Vec<(u64, rot_behavior::script_profile::Report)>> {
         None
     }
+    /// The project path of a script source, such as `Assets/Door.lua`, to
+    /// name the Profiler's callback rows. None keeps the source's own name.
+    fn script_path(&self, _source_id: &str) -> Option<String> {
+        None
+    }
     fn ui(&mut self, _ui: &mut egui::Ui) -> Result<(), String> {
         Ok(())
     }

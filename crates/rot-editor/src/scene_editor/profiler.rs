@@ -176,11 +176,17 @@ impl Profiler {
     }
 
     /// The Play tick's systems and callbacks go with the frame being drawn.
-    fn note_play_profile(&mut self, profile: &Arc<PlayProfile>) {
+    /// Give the frame its Play tick's systems. `labels` names each report
+    /// row's script as the Scripts tab does.
+    fn note_play_profile(&mut self, profile: &Arc<PlayProfile>, labels: &[String]) {
         let cpu = match &self.last_cpu {
             Some((seen, cpu)) if Arc::ptr_eq(seen, profile) => Some(cpu.clone()),
-            _ => rot_app::profile_capture::cpu_frame([(Some(profile.tick), &profile.report)])
-                .map(Arc::new),
+            _ => rot_app::profile_capture::cpu_frame_labelled([(
+                Some(profile.tick),
+                &profile.report,
+                labels,
+            )])
+            .map(Arc::new),
         };
         if let Some(cpu) = cpu {
             self.last_cpu = Some((profile.clone(), cpu.clone()));
@@ -328,9 +334,16 @@ impl Profiler {
                 .and_then(|play| play.capture_for(profile))
                 .unwrap_or_else(|| Arc::new(scripts::Capture::new(profile.clone(), find)))
         });
+        let labels: Vec<String> = capture.as_ref().map_or_else(Vec::new, |capture| {
+            capture
+                .sources
+                .iter()
+                .map(|source| source.label.clone())
+                .collect()
+        });
         pending.play = Some(scripts::Displayed::new(frame, capture));
         if let Some(profile) = captured {
-            self.note_play_profile(profile);
+            self.note_play_profile(profile, &labels);
         }
     }
 
@@ -699,17 +712,19 @@ mod tests {
         profiler.set_recording(true);
         profiler.begin_frame(5, Some(0.004));
         let profile = play_profile(profiler.script_epoch());
-        profiler.note_play_profile(&profile);
+        // The Scripts tab's name for the row's source, a project path.
+        let labels = ["Scripts/Door.lua".to_owned()];
+        profiler.note_play_profile(&profile, &labels);
         profiler.begin_frame(6, Some(0.004));
         // The next frame shows the same tick and shares its detail.
-        profiler.note_play_profile(&profile);
+        profiler.note_play_profile(&profile, &labels);
         profiler.begin_frame(7, Some(0.004));
         profiler.set_recording(false);
         let [first, second] = [&profiler.frames[0], &profiler.frames[1]];
         let cpu = first.cpu.as_ref().expect("the tick's systems");
         assert!(Arc::ptr_eq(cpu, second.cpu.as_ref().unwrap()));
         assert_eq!(cpu.ticks[0].number, Some(8));
-        assert_eq!(cpu.scripts[0].script, "Assets/door.lua");
+        assert_eq!(cpu.scripts[0].script, "Scripts/Door.lua");
 
         profiler.selected = Some(5);
         let inspected = profiler.inspect_frame();

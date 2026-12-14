@@ -568,8 +568,22 @@ impl<A: Application> Host<A> {
         if let Some(reports) = self.runtime.app_mut().take_script_reports() {
             let time = reports.iter().map(|(_, report)| report.totals.time).sum();
             recorder.add_lua(time);
-            let cpu = crate::profile_capture::cpu_frame(
-                reports.iter().map(|(tick, report)| (Some(*tick), report)),
+            let app = self.runtime.app();
+            let labels: Vec<Vec<String>> = reports
+                .iter()
+                .map(|(_, report)| {
+                    let label = |row: &rot_behavior::script_profile::Row| {
+                        app.script_path(&row.source_id)
+                            .unwrap_or_else(|| crate::profile_capture::script_label(row).to_owned())
+                    };
+                    report.rows.iter().map(label).collect()
+                })
+                .collect();
+            let cpu = crate::profile_capture::cpu_frame_labelled(
+                reports
+                    .iter()
+                    .zip(&labels)
+                    .map(|((tick, report), labels)| (Some(*tick), report, labels.as_slice())),
             );
             if let Some(cpu) = cpu {
                 recorder.set_cpu(Arc::new(cpu));
@@ -1465,6 +1479,21 @@ mod tests {
                         calls: 1,
                         failed: 0,
                     },
+                    rows: vec![script_profile::Row {
+                        source_id: "file-lua-1".into(),
+                        origin: Some("@rot/file-lua-1".into()),
+                        source_hash: None,
+                        line: None,
+                        callback: script_profile::Callback::Update,
+                        event: None,
+                        totals: script_profile::Totals {
+                            time: Duration::from_micros(500),
+                            calls: 1,
+                            failed: 0,
+                        },
+                        owners: Vec::new(),
+                        other_owners: Default::default(),
+                    }],
                     ticks: vec![system_profile::Tick {
                         total: Duration::from_micros(800),
                         spans: vec![system_profile::Span {
@@ -1477,6 +1506,9 @@ mod tests {
                 };
                 vec![(3, report)]
             })
+        }
+        fn script_path(&self, source_id: &str) -> Option<String> {
+            (source_id == "file-lua-1").then(|| "Assets/Door.lua".to_owned())
         }
     }
 
@@ -1639,6 +1671,8 @@ mod tests {
         let cpu = last.cpu.as_ref().expect("the tick's systems");
         assert_eq!(cpu.ticks[0].number, Some(3));
         assert_eq!(cpu.ticks[0].spans[0].system, "Physics");
+        // Callback rows name the script's project file, not its source key.
+        assert_eq!(cpu.scripts[0].script, "Assets/Door.lua");
         let at = |texts: &[(String, egui::Pos2)], label: &str| {
             texts
                 .iter()
@@ -1691,6 +1725,10 @@ mod tests {
         let last = capture.frames.last().unwrap();
         assert_eq!(last.lua_ms, Some(0.5));
         assert_eq!(last.cpu.as_ref().unwrap().ticks[0].number, Some(3));
+        assert_eq!(
+            last.cpu.as_ref().unwrap().scripts[0].script,
+            "Assets/Door.lua"
+        );
 
         profiled_pass(&mut host, &ctx, click(toggle));
         assert!(host.profiler.is_none() && !host.runtime.app().timing);

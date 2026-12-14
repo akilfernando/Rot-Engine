@@ -45,11 +45,24 @@ fn callback_label(row: &Row) -> String {
 pub fn cpu_frame<'a>(
     reports: impl IntoIterator<Item = (Option<u64>, &'a Report)>,
 ) -> Option<CpuFrame> {
+    cpu_frame_labelled(
+        reports
+            .into_iter()
+            .map(|(number, report)| (number, report, &[][..])),
+    )
+}
+
+/// [`cpu_frame`] with each report's script names given row by row, as the
+/// editor resolves them to project paths; a missing name falls back to
+/// [`script_label`].
+pub fn cpu_frame_labelled<'a>(
+    reports: impl IntoIterator<Item = (Option<u64>, &'a Report, &'a [String])>,
+) -> Option<CpuFrame> {
     let mut cpu = CpuFrame::default();
     let mut rows: Vec<ScriptRow> = Vec::new();
     let mut other = (0.0, 0);
     let mut any = false;
-    for (number, report) in reports {
+    for (number, report, labels) in reports {
         any |= report.totals.calls != 0 || !report.ticks.is_empty();
         cpu.ticks.extend(report.ticks.iter().map(|tick| {
             Tick {
@@ -66,8 +79,11 @@ pub fn cpu_frame<'a>(
                     .collect(),
             }
         }));
-        for row in &report.rows {
-            let (script, callback) = (script_label(row), callback_label(row));
+        for (index, row) in report.rows.iter().enumerate() {
+            let script = labels
+                .get(index)
+                .map_or_else(|| script_label(row), String::as_str);
+            let callback = callback_label(row);
             let time = us(row.totals.time);
             match rows
                 .iter_mut()

@@ -1252,6 +1252,14 @@ impl Application for PlayerApp {
             .then(|| std::mem::take(&mut self.script_reports))
     }
 
+    fn script_path(&self, source_id: &str) -> Option<String> {
+        let scene = self.prepared.scene();
+        scene
+            .script_files
+            .get(source_id)
+            .map(|file| file.path.clone())
+    }
+
     fn service_network(&mut self) -> bool {
         let Some(net) = self.net.as_mut().filter(|net| net.in_session()) else {
             return false;
@@ -2394,6 +2402,11 @@ mod tests {
                 runtime.step().unwrap();
                 lua.push(runtime.app_mut().take_script_reports());
             }
+            // The Profiler names the callback rows by project path.
+            assert_eq!(
+                runtime.app().script_path("debug-probe").as_deref(),
+                Some("Assets/DebugProbe.lua")
+            );
             let game = runtime.app().runtime.as_ref().unwrap();
             let scene = game.updated_component_scene().unwrap();
             let moved = scene.objects[0].transform.translation;
@@ -2410,6 +2423,7 @@ mod tests {
             };
             assert!(*tick > 0);
             assert!(!report.totals.time.is_zero() && report.rows.len() == 1);
+            assert_eq!(report.rows[0].source_id, "debug-probe");
             assert_eq!(report.ticks.len(), 1);
             assert!(report.ticks[0]
                 .spans

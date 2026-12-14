@@ -64,14 +64,24 @@ impl CpuFrame {
 
 const MS: f64 = 1000.0;
 
+/// A label on the left and its value right-aligned in a fixed column, kept
+/// clear of the pane's right edge.
 fn row(ui: &mut egui::Ui, label: &str, value: &str) -> egui::Response {
+    const VALUE_WIDTH: f32 = 104.0;
     ui.horizontal(|ui| {
-        let width = (ui.available_width() - 96.0).max(48.0);
-        ui.add_sized(
-            [width, ui.spacing().interact_size.y],
-            egui::Label::new(label).truncate(),
-        );
-        ui.label(value);
+        let height = ui.spacing().interact_size.y;
+        let gaps = 3.0 * ui.spacing().item_spacing.x;
+        let width = (ui.available_width() - VALUE_WIDTH - gaps).max(48.0);
+        let left = egui::Layout::left_to_right(egui::Align::Center);
+        ui.allocate_ui_with_layout(egui::vec2(width, height), left, |ui| {
+            ui.set_min_width(width);
+            ui.add(egui::Label::new(label).truncate());
+        });
+        let right = egui::Layout::right_to_left(egui::Align::Center);
+        ui.allocate_ui_with_layout(egui::vec2(VALUE_WIDTH, height), right, |ui| {
+            ui.set_min_width(VALUE_WIDTH);
+            ui.label(value);
+        });
     })
     .response
 }
