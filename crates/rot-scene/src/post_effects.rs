@@ -803,20 +803,26 @@ mod tests {
     #[test]
     fn the_motion_blur_sample_loads_and_saves_to_the_same_bytes() {
         use crate::component_scene::ComponentScene;
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/content/graded-look/turn.scene.json");
-        let source = std::fs::read(path).unwrap();
-        let scene = ComponentScene::read_json(source.as_slice()).unwrap();
-        scene.validate().unwrap();
-        let post = scene.post_process.as_ref().unwrap();
-        assert_eq!(post.motion_blur.strength, 1.0);
-        assert_eq!(post.motion_blur.quality, MotionBlurQuality::Medium);
-        let mut saved = Vec::new();
-        scene.write_json(&mut saved).unwrap();
-        assert_eq!(
-            String::from_utf8_lossy(saved.trim_ascii_end()),
-            String::from_utf8_lossy(source.trim_ascii_end())
-        );
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/graded-look")
+            .canonicalize()
+            .unwrap();
+        // The turning camera, and the block sliding past a still one.
+        for file in ["turn.scene.json", "moving.scene.json"] {
+            let source = std::fs::read(folder.join(file)).unwrap();
+            let scene = ComponentScene::read_json(source.as_slice()).unwrap();
+            scene.validate().unwrap();
+            let post = scene.post_process.as_ref().unwrap();
+            assert_eq!(post.motion_blur.strength, 1.0);
+            assert_eq!(post.motion_blur.quality, MotionBlurQuality::Medium);
+            let mut saved = Vec::new();
+            scene.write_json(&mut saved).unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(saved.trim_ascii_end()),
+                String::from_utf8_lossy(source.trim_ascii_end()),
+                "{file}"
+            );
+        }
     }
 
     #[test]
