@@ -275,6 +275,14 @@ impl Draft {
                                     button =
                                         button.on_hover_text(Text::MaterialGraphFresnelTip.plain());
                                 }
+                                if matches!(kind, MaterialNodeKind::GradientNoise { .. }) {
+                                    button = button
+                                        .on_hover_text(Text::MaterialGraphGradientNoiseTip.plain());
+                                }
+                                if matches!(kind, MaterialNodeKind::Voronoi { .. }) {
+                                    button =
+                                        button.on_hover_text(Text::MaterialGraphVoronoiTip.plain());
+                                }
                                 if button.clicked() {
                                     ui.close();
                                     return Some(kind);
@@ -375,6 +383,10 @@ impl Draft {
                 }
                 MaterialNodeKind::Fresnel { default_power, .. } => {
                     number_row(ui, Text::MaterialGraphDefaultPower, default_power)
+                }
+                MaterialNodeKind::GradientNoise { scale, .. }
+                | MaterialNodeKind::Voronoi { scale, .. } => {
+                    number_row(ui, Text::MaterialGraphScale, scale)
                 }
                 MaterialNodeKind::Clamp { min, max, .. } => {
                     number_row(ui, Text::MaterialGraphMin, min)
@@ -892,7 +904,7 @@ fn sample_fields(
 
 /// The Add Node menu: each group's heading and new nodes, Output last
 /// under a separator.
-fn kind_groups() -> [(Option<Text>, Vec<MaterialNodeKind>); 4] {
+fn kind_groups() -> [(Option<Text>, Vec<MaterialNodeKind>); 5] {
     use MaterialNodeKind::*;
     [
         (
@@ -952,6 +964,21 @@ fn kind_groups() -> [(Option<Text>, Vec<MaterialNodeKind>); 4] {
             ],
         ),
         (
+            Some(Text::MaterialGraphNoise),
+            vec![
+                GradientNoise {
+                    u: None,
+                    v: None,
+                    scale: rot_scene::DEFAULT_NOISE_SCALE,
+                },
+                Voronoi {
+                    u: None,
+                    v: None,
+                    scale: rot_scene::DEFAULT_NOISE_SCALE,
+                },
+            ],
+        ),
+        (
             Some(Text::MaterialGraphTexture),
             vec![SampleTexture {
                 slot: MaterialTextureSlot::A,
@@ -1000,6 +1027,8 @@ fn kind_name(kind: &MaterialNodeKind) -> &'static str {
         WorldY => Text::MaterialGraphWorldY,
         WorldZ => Text::MaterialGraphWorldZ,
         Fresnel { .. } => Text::MaterialGraphFresnel,
+        GradientNoise { .. } => Text::MaterialGraphGradientNoise,
+        Voronoi { .. } => Text::MaterialGraphVoronoi,
         Output { .. } => Text::MaterialGraphOutput,
         FunctionInput { .. } => Text::MaterialGraphFunctionInput,
         Function { .. } => Text::MaterialGraphFunction,

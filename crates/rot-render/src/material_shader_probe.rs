@@ -1405,12 +1405,151 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
     );
 }
 
+/// Each of `uvs` on the right plane moved to the centre of the pixel it
+/// falls in, where the shader runs, so a value that changes quickly across
+/// the plane is predicted where it is drawn. The plane faces the camera, so
+/// the centre at the point's own depth lies on it.
+fn pixel_centres(uvs: [[f32; 2]; 2]) -> [[f32; 2]; 2] {
+    let mut camera = Camera {
+        distance: 2.25,
+        ..Default::default()
+    };
+    camera.set_preset(ViewPreset::Front);
+    let (view, projection, _) = camera.matrices(SIZE[0] as f32 / SIZE[1] as f32);
+    let clip = projection * view;
+    let inverse = clip.inverse();
+    let size = [SIZE[0] as f32, SIZE[1] as f32];
+    uvs.map(|[u, v]| {
+        let world = Vec3::new(
+            CENTER + (2. * u - 1.) * HALF_WIDTH,
+            (2. * v - 1.) * HALF_WIDTH,
+            0.5,
+        );
+        let ndc = clip.project_point3(world);
+        let x = ((ndc.x * 0.5 + 0.5) * size[0]).floor() + 0.5;
+        let y = ((0.5 - ndc.y * 0.5) * size[1]).floor() + 0.5;
+        let centre = inverse.project_point3(Vec3::new(
+            x / size[0] * 2. - 1.,
+            1. - y / size[1] * 2.,
+            ndc.z,
+        ));
+        assert!((centre.z - 0.5).abs() < 1e-4, "{centre}");
+        [
+            ((centre.x - CENTER) / HALF_WIDTH + 1.) / 2.,
+            (centre.y / HALF_WIDTH + 1.) / 2.,
+        ]
+    })
+}
+
+/// Gradient Noise and Voronoi graphs, each weighting a black to white Mix,
+/// with the seconds of Play each is drawn at: at the mesh UV, at a wired U,
+/// and scrolled by Time.
+fn graph_noise_cases() -> Vec<(
+    &'static str,
+    Vec<(&'static str, rot_scene::MaterialNodeKind)>,
+    f32,
+)> {
+    use rot_scene::MaterialNodeKind as K;
+    let id = |id: &str| Some(id.to_owned());
+    let grey = |mut nodes: Vec<(&'static str, K)>| {
+        nodes.extend([
+            ("black", K::Color { value: [0.0; 3] }),
+            ("white", K::Color { value: [1.0; 3] }),
+            (
+                "grey",
+                K::Mix {
+                    a: id("black"),
+                    b: id("white"),
+                    weight: id("w"),
+                },
+            ),
+            (
+                "out",
+                K::Output {
+                    color: id("grey"),
+                    emission: None,
+                    roughness: None,
+                    metallic: None,
+                    opacity: None,
+                    vertex_offset: None,
+                },
+            ),
+        ]);
+        nodes
+    };
+    vec![
+        (
+            "gradient noise at the mesh UV",
+            grey(vec![(
+                "w",
+                K::GradientNoise {
+                    u: None,
+                    v: None,
+                    scale: 8.0,
+                },
+            )]),
+            0.0,
+        ),
+        (
+            "voronoi at the mesh UV",
+            grey(vec![(
+                "w",
+                K::Voronoi {
+                    u: None,
+                    v: None,
+                    scale: 6.0,
+                },
+            )]),
+            0.0,
+        ),
+        (
+            "gradient noise across world Y",
+            grey(vec![
+                ("y", K::WorldY),
+                (
+                    "w",
+                    K::GradientNoise {
+                        u: id("y"),
+                        v: None,
+                        scale: 5.0,
+                    },
+                ),
+            ]),
+            0.0,
+        ),
+        (
+            "voronoi scrolled by time",
+            grey(vec![
+                ("u", K::UvU),
+                ("time", K::Time),
+                (
+                    "scrolled",
+                    K::Add {
+                        a: id("u"),
+                        b: id("time"),
+                    },
+                ),
+                (
+                    "w",
+                    K::Voronoi {
+                        u: id("scrolled"),
+                        v: None,
+                        scale: 4.0,
+                    },
+                ),
+            ]),
+            0.75,
+        ),
+    ]
+}
+
 /// The editor's Node Preview evaluator agrees with the shader: each maths
 /// case and each Sample Texture case, read back at its two samples on the
 /// right plane, matches the value the CPU evaluator gives the node feeding
 /// Output's Color at the same UV, world position and time. Readings and
 /// predictions are sRGB bytes; they agree within 3 of 255 in each channel.
-/// No sample sits on a Step or Fract edge.
+/// No sample sits on a Step or Fract edge. The noise cases are read at
+/// eight points each.
 #[test]
 #[ignore = "requires a Vulkan device; root runs for rendering changes"]
 fn material_graph_preview_gpu_probe() {
@@ -1539,6 +1678,27 @@ fn material_graph_preview_gpu_probe() {
         worst = worst.max(off);
         reads.push((case.name, gpu));
     }
+    // Noise across the plane, at points away from its edges.
+    let mut noise_worst = 0;
+    for (name, nodes, seconds) in graph_noise_cases() {
+        let source = graph_source(nodes.clone());
+        for uvs in [
+            [[0.13, 0.21], [0.62, 0.77]],
+            [[0.37, 0.55], [0.88, 0.12]],
+            [[0.21, 0.91], [0.71, 0.33]],
+            [[0.49, 0.08], [0.94, 0.64]],
+        ] {
+            let uvs = pixel_centres(uvs);
+            let gpu = read(&source, seconds, &Extra::default(), uvs);
+            let cpu = predict(&nodes, seconds, uvs, &white);
+            let off = difference(gpu, cpu);
+            assert!(off <= 3, "{name} at {uvs:?}: GPU {gpu:?}, CPU {cpu:?}");
+            noise_worst = noise_worst.max(off);
+            reads.push((name, gpu));
+        }
+    }
+    eprintln!("GPU probe: graph noise matched Node Preview within {noise_worst} of 255 (limit 3)");
+    worst = worst.max(noise_worst);
     // The Sample Texture cases on a two-texel Data row sampled nearest
     // with Repeat: the CPU side reads the same texels.
     use rot_assets::TextureRole::Data;

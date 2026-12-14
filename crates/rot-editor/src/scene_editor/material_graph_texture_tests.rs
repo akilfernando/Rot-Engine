@@ -1149,3 +1149,6 @@ fn material_inspect_returns_a_graph_nodes_value_range_on_request() {
     let alone = editor.ai_command("scene", "material_inspect", &json!({"graph_node_id":"u"}));
     assert_ne!(alone["ok"], true, "{alone}");
 }
+
+#[path = "material_graph_noise_editor_tests.rs"]
+mod noise_editor_tests;

@@ -441,7 +441,8 @@ parameter values. Graphs render in Surface HDR.
 
 ### Pulse and fade
 
-**Add Node…** groups nodes under **Sources**, **Maths** and **Texture**.
+**Add Node…** groups nodes under **Sources**, **Maths**, **Noise** and
+**Texture**.
 For a glow that pulses once a second, connect **Time** to **Sine**. Sine
 counts in turns, so 1 is a full cycle, and it runs from −1 to 1. Multiply
 the result by a **Float** of 0.5 and add 0.5 to get 0 to 1, then use it
@@ -464,6 +465,16 @@ to **Output** **Emission**. For a dissolve, set **Alpha Mode** to
 **Step** whose **Edge** rises with **Time**, and connect that to
 **Opacity**. The **Add Node…** list scrolls when it is taller than the
 window.
+
+For a pattern without a texture, add **Gradient Noise** or **Voronoi**
+from **Noise**. Gradient Noise is smooth hills and hollows from 0 to 1.
+Voronoi is the distance to the nearest of points scattered one to each
+cell, 0 at a point and at most 1, so it draws rounded cells. Their **U**
+and **V** inputs read **Mesh UV** until connected, and **Scale** sets how
+many features fit across one unit of U or V: 8 fits about eight across the
+mesh. To scroll the pattern, **Add** **Time** to **UV U** and connect the
+sum to **U**. Both run in **Vertex Offset**, and Node Preview shows the
+values the shader draws.
 
 To scroll a texture, add **Sample Texture**. In its settings, **Slot**
 chooses the material's **Texture A** or **Texture B**. **Channel**

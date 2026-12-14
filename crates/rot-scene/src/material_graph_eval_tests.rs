@@ -196,6 +196,24 @@ fn material_graph_preview_evaluates_every_node_kind_as_its_wgsl_formula() {
             json!({"type":"sample_texture","slot":"a","channel":"a"}),
             Float(0.5),
         ),
+        // The engine's noise at (U, V) times Scale, the mesh UV where a
+        // coordinate is unconnected.
+        (
+            json!({"type":"gradient_noise","scale":8.0}),
+            Float(crate::material_noise::gradient_noise([2.0, 6.0])),
+        ),
+        (
+            json!({"type":"gradient_noise","u":"neg","scale":3.0}),
+            Float(crate::material_noise::gradient_noise([-4.5, 2.25])),
+        ),
+        (
+            json!({"type":"voronoi","scale":5.0}),
+            Float(crate::material_noise::cell_noise([1.25, 3.75])),
+        ),
+        (
+            json!({"type":"voronoi","v":"half","scale":-2.0}),
+            Float(crate::material_noise::cell_noise([-0.5, -1.0])),
+        ),
     ];
     let mut kinds = std::collections::HashSet::new();
     for (kind, expected) in cases {
@@ -209,7 +227,7 @@ fn material_graph_preview_evaluates_every_node_kind_as_its_wgsl_formula() {
         );
     }
     // Every kind but Output has a case.
-    assert_eq!(kinds.len(), 23);
+    assert_eq!(kinds.len(), 25);
 }
 
 #[test]

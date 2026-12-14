@@ -304,6 +304,17 @@ impl NodeEvaluator<'_> {
                         MaterialTextureChannel::A => Float(alpha),
                     }
                 }
+                // The engine's noise at (U, V) times Scale.
+                K::GradientNoise { scale, .. } | K::Voronoi { scale, .. } => {
+                    let u = input(0).map_or(at.uv[0], MaterialValue::float);
+                    let v = input(1).map_or(at.uv[1], MaterialValue::float);
+                    let p = [u * scale, v * scale];
+                    Float(if matches!(step.kind, K::Voronoi { .. }) {
+                        crate::material_noise::cell_noise(p)
+                    } else {
+                        crate::material_noise::gradient_noise(p)
+                    })
+                }
                 K::Output { .. } => unreachable!("an Output is never part of a chain"),
                 K::FunctionInput { .. } | K::Function { .. } => {
                     unreachable!("a chain is evaluated after functions are expanded")

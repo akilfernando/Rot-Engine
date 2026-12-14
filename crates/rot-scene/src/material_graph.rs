@@ -14,9 +14,16 @@ pub const MAX_MATERIAL_GRAPH_NODES: usize = 128;
 pub const MAX_MATERIAL_GRAPH_PARAMETERS: usize = 4;
 /// The Power a Fresnel node uses while its Power input is unconnected.
 pub const DEFAULT_FRESNEL_POWER: f32 = 5.0;
+/// The Scale a new Gradient Noise or Voronoi node starts with: features
+/// about an eighth of the UV square across.
+pub const DEFAULT_NOISE_SCALE: f32 = 8.0;
 
 fn default_fresnel_power() -> f32 {
     DEFAULT_FRESNEL_POWER
+}
+
+fn default_noise_scale() -> f32 {
+    DEFAULT_NOISE_SCALE
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -180,6 +187,27 @@ pub enum MaterialNodeKind {
         b: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         weight: Option<String>,
+    },
+    /// Smooth noise from 0 to 1 at (U, V) times `scale`: the engine's
+    /// `gradient_noise`. An unconnected `u` or `v` reads the mesh UV.
+    GradientNoise {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        u: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        v: Option<String>,
+        #[serde(default = "default_noise_scale")]
+        scale: f32,
+    },
+    /// The distance from (U, V) times `scale` to the nearest of points
+    /// scattered one to a unit cell, at most 1: the engine's `cell_noise`.
+    /// An unconnected `u` or `v` reads the mesh UV.
+    Voronoi {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        u: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        v: Option<String>,
+        #[serde(default = "default_noise_scale")]
+        scale: f32,
     },
     /// Reads one of the material's two shader textures. An unconnected
     /// `u` or `v` reads the mesh UV.
@@ -399,8 +427,18 @@ macro_rules! input_slot {
             (Self::Output { metallic, .. }, MaterialPort::Metallic) => metallic,
             (Self::Output { opacity, .. }, MaterialPort::Opacity) => opacity,
             (Self::Output { vertex_offset, .. }, MaterialPort::VertexOffset) => vertex_offset,
-            (Self::SampleTexture { u, .. }, MaterialPort::U) => u,
-            (Self::SampleTexture { v, .. }, MaterialPort::V) => v,
+            (
+                Self::SampleTexture { u, .. }
+                | Self::GradientNoise { u, .. }
+                | Self::Voronoi { u, .. },
+                MaterialPort::U,
+            ) => u,
+            (
+                Self::SampleTexture { v, .. }
+                | Self::GradientNoise { v, .. }
+                | Self::Voronoi { v, .. },
+                MaterialPort::V,
+            ) => v,
             (Self::Fresnel { power, .. }, MaterialPort::Power) => power,
             _ => return $missing,
         }
@@ -450,7 +488,9 @@ impl MaterialNodeKind {
                 (Opacity, Float),
                 (VertexOffset, Rgb),
             ],
-            Self::SampleTexture { .. } => &[(U, Float), (V, Float)],
+            Self::SampleTexture { .. } | Self::GradientNoise { .. } | Self::Voronoi { .. } => {
+                &[(U, Float), (V, Float)]
+            }
             Self::Fresnel { .. } => &[(Power, Float)],
             Self::UvU
             | Self::UvV
@@ -548,13 +588,13 @@ impl MaterialNodeKind {
     }
 
     /// Whether an unconnected `port` has a default instead of being an error:
-    /// the mesh UV for Sample Texture, the material's own value for Output,
-    /// the node's Default Power for Fresnel.
+    /// the mesh UV for Sample Texture and the noise nodes, the material's own
+    /// value for Output, the node's Default Power for Fresnel.
     pub fn input_is_optional(&self, port: MaterialPort) -> bool {
         matches!(
             (self, port),
             (
-                Self::SampleTexture { .. },
+                Self::SampleTexture { .. } | Self::GradientNoise { .. } | Self::Voronoi { .. },
                 MaterialPort::U | MaterialPort::V
             ) | (Self::Fresnel { .. }, MaterialPort::Power)
                 | (
@@ -1096,6 +1136,25 @@ impl MaterialGraph {
                 };
                 write!(source, "{function}({at}).{}", channel.swizzle()).unwrap();
             }
+            // The engine's noise at (U, V) times Scale.
+            MaterialNodeKind::GradientNoise { u, v, scale }
+            | MaterialNodeKind::Voronoi { u, v, scale } => {
+                let function = if matches!(node.kind, MaterialNodeKind::Voronoi { .. }) {
+                    "cell_noise"
+                } else {
+                    "gradient_noise"
+                };
+                let at = if u.is_none() && v.is_none() {
+                    "uv".to_owned()
+                } else {
+                    format!(
+                        "vec2<f32>({}, {})",
+                        coordinate(U, "uv.x"),
+                        coordinate(V, "uv.y")
+                    )
+                };
+                write!(source, "{function}({at} * {scale:?})").unwrap();
+            }
             MaterialNodeKind::Time => source.push_str("time"),
             // Each function's own base: the material's colour, emission,
             // roughness, metallic or coverage. Only Colour inputs reach it.
@@ -1179,6 +1238,11 @@ fn settings_error(kind: &MaterialNodeKind) -> Option<&'static str> {
             if !(default_power.is_finite() && *default_power > 0.0) =>
         {
             "Default Power must be a finite number above 0."
+        }
+        MaterialNodeKind::GradientNoise { scale, .. } | MaterialNodeKind::Voronoi { scale, .. }
+            if !scale.is_finite() =>
+        {
+            "Scale must be finite."
         }
         MaterialNodeKind::Clamp { min, max, .. } if !(min.is_finite() && max.is_finite()) => {
             "Min and Max must be finite."
@@ -1367,6 +1431,8 @@ fn valid_parameter(name: &str) -> bool {
                 | "texture_b"
                 | "view_direction"
                 | "fresnel"
+                | "gradient_noise"
+                | "cell_noise"
                 | "f32"
                 | "vec2"
                 | "vec3"
@@ -1416,3 +1482,7 @@ mod tests;
 #[cfg(test)]
 #[path = "material_function_tests.rs"]
 mod function_tests;
+
+#[cfg(test)]
+#[path = "material_graph_noise_tests.rs"]
+mod noise_tests;

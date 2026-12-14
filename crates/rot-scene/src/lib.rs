@@ -138,7 +138,7 @@ pub use material_graph::{
     MaterialFunctionInput, MaterialFunctionLibrary, MaterialFunctionOutput, MaterialGraph,
     MaterialGraphError, MaterialInputs, MaterialNode, MaterialNodeKind, MaterialPoint,
     MaterialPort, MaterialTextureChannel, MaterialTextureSlot, MaterialValue, MaterialValueType,
-    NodeEvaluator, NodeSwatch, PublishedMaterialGraph, DEFAULT_FRESNEL_POWER,
+    NodeEvaluator, NodeSwatch, PublishedMaterialGraph, DEFAULT_FRESNEL_POWER, DEFAULT_NOISE_SCALE,
     MATERIAL_FUNCTION_EXTENSION, MATERIAL_FUNCTION_FORMAT, MATERIAL_FUNCTION_VERSION,
     MAX_MATERIAL_FUNCTION_BYTES, MAX_MATERIAL_FUNCTION_INPUTS,
     MAX_MATERIAL_FUNCTION_INPUT_NAME_BYTES, MAX_MATERIAL_GRAPH_NODES,

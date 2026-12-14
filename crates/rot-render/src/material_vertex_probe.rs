@@ -12,13 +12,22 @@ use std::time::Duration;
 /// seconds of Play keeps the lighting block in the vertex stage too.
 const LIFT: &str = "fn vertex_offset(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, time: f32, lift: f32) -> vec3<f32> { return vec3<f32>(0.0, lift + time * 0.0, 0.0); }";
 
+/// Lifts every vertex by `lift` through the noise: gradient noise is 0.5 at
+/// every whole-number point, and cell noise up to 1 is held off by `min`.
+const NOISE_LIFT: &str = "fn vertex_offset(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, lift: f32) -> vec3<f32> { let flat = gradient_noise(vec2<f32>(3.0, -4.0)) * 2.0; let cells = min(cell_noise(world.xz), 0.0); return vec3<f32>(0.0, lift * flat + cells, 0.0); }";
+
 /// A material with `lift`, or none for the rest shape.
 fn paint(lift: Option<f32>) -> String {
+    paint_with(LIFT, lift)
+}
+
+/// A material whose `source` reads `lift`, or none for the rest shape.
+fn paint_with(source: &str, lift: Option<f32>) -> String {
     match lift {
         Some(lift) => material(
             [0.7, 0.7, 0.7],
             &format!(r#","shader_parameters":{{"lift":[{lift:?},0,0,0]}}"#),
-            Some(LIFT),
+            Some(source),
         ),
         None => material([0.7, 0.7, 0.7], "", None),
     }
@@ -42,7 +51,7 @@ fn material_vertex_gpu_probe() {
     };
 
     // A grey 1 m panel facing the camera in front of a red wall.
-    let panel_scene = |lift: Option<f32>| {
+    let panel_scene_with = |source: &str, lift: Option<f32>| {
         frame(
             -0.9,
             &[
@@ -62,11 +71,12 @@ fn material_vertex_gpu_probe() {
                 ),
             ],
             &[
-                ("panel", paint(lift)),
+                ("panel", paint_with(source, lift)),
                 ("red", material([0.9, 0.05, 0.05], "", None)),
             ],
         )
     };
+    let panel_scene = |lift: Option<f32>| panel_scene_with(LIFT, lift);
     let pose = camera([0.0, 1.5, 5.0], Vec3::NEG_Z, Vec3::Y, false);
     let [rest, half, one, five] =
         [None, Some(0.5), Some(1.0), Some(5.0)].map(|lift| draw(&panel_scene(lift), pose));
@@ -104,11 +114,19 @@ fn material_vertex_gpu_probe() {
     println!("pixels differing: 5 m vs 1 m {five_one}, 1 m vs 0.5 m {one_half}");
     assert_eq!(five_one, 0, "an offset of 5 m draws at 1 m");
     assert!(one_half > 200, "1 m and 0.5 m differ");
+    // The noise builtins run per vertex: a lift of 0.5 through them draws
+    // the 0.5 m picture, unlike the rest shape.
+    let noise = draw(&panel_scene_with(NOISE_LIFT, Some(0.5)), pose);
+    dump("vertex-panel-noise", &noise);
+    let (noise_half, noise_rest) = (differing(&noise, &half), differing(&noise, &rest));
+    println!("noise lift: {noise_half} pixels differ from 0.5 m, {noise_rest} from rest");
+    assert_eq!(noise_half, 0, "noise lifts the panel 0.5 m");
+    assert!(noise_rest > 200, "the noise moved the panel");
 
     // A slab 2 m above a floor, its shadow thrown toward -Z by a Sun
     // pitched 0.7 rad, seen from straight above; lifted 0.5 m, the shadow
     // moves 0.5 / tan(0.7) further.
-    let slab_scene = |slab: bool, lift: Option<f32>| {
+    let slab_scene_with = |source: &str, slab: bool, lift: Option<f32>| {
         let mut objects = vec![mesh(
             "floor",
             [0.0, -0.05, 0.0],
@@ -129,11 +147,12 @@ fn material_vertex_gpu_probe() {
             -0.7,
             &objects,
             &[
-                ("slab", paint(lift)),
+                ("slab", paint_with(source, lift)),
                 ("floor", material([0.7, 0.7, 0.7], "", None)),
             ],
         )
     };
+    let slab_scene = |slab: bool, lift: Option<f32>| slab_scene_with(LIFT, slab, lift);
     let pose = camera([0.0, 9.0, -2.4], Vec3::NEG_Y, Vec3::NEG_Z, false);
     let [open, still, lifted] = [(false, None), (true, None), (true, Some(0.5))]
         .map(|(slab, lift)| draw(&slab_scene(slab, lift), pose));
@@ -162,6 +181,12 @@ fn material_vertex_gpu_probe() {
         sum(l_far) + 60 < sum(o_far),
         "and reaches far: {o_far:?} -> {l_far:?}"
     );
+    // The shadow pass defines the noise too and moves the shadow alike.
+    let noise_shadow = draw(&slab_scene_with(NOISE_LIFT, true, Some(0.5)), pose);
+    dump("vertex-shadow-noise", &noise_shadow);
+    let differing_shadow = differing(&noise_shadow, &lifted);
+    println!("noise-lifted slab: {differing_shadow} pixels differ from the 0.5 m lift");
+    assert_eq!(differing_shadow, 0, "the noise-lifted shadow matches");
 
     // The material editor's preview draws a moving material on each shape,
     // moved.
