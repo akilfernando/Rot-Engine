@@ -183,6 +183,60 @@ fn material_graph_noise_group_adds_gradient_noise_and_voronoi_as_one_undo_step()
 }
 
 #[test]
+fn noise_and_normal_from_height_graphs_are_set_through_mcp_and_refused_in_vertex_offset() {
+    let directory = project();
+    let mut editor = editor(directory.path());
+    let graph = json!({"nodes":[
+        {"id":"base","position":[0.0,0.0],"kind":{"type":"base_color"}},
+        {"id":"x","position":[0.0,100.0],"kind":{"type":"world_x"}},
+        {"id":"time","position":[0.0,200.0],"kind":{"type":"time"}},
+        {"id":"scroll","position":[150.0,100.0],"kind":{"type":"add","a":"x","b":"time"}},
+        {"id":"ripple","position":[300.0,100.0],"kind":{"type":"gradient_noise","u":"scroll","scale":4.0}},
+        {"id":"cells","position":[300.0,200.0],"kind":{"type":"voronoi","scale":6.0}},
+        {"id":"bump","position":[450.0,100.0],"kind":{"type":"normal_from_height","height":"ripple","default_strength":0.5}},
+        {"id":"output","position":[600.0,0.0],"kind":{"type":"output","color":"base","roughness":"cells","normal":"bump"}}
+    ]});
+    let reply = set_graph(&mut editor, &graph);
+    assert_eq!(reply["ok"], true, "{reply}");
+    let source = editor.session.scene().materials["lit"]
+        .surface_shader
+        .clone()
+        .unwrap();
+    for call in [
+        "fn normal(",
+        "surface_point(world, ",
+        "gradient_noise(",
+        "cell_noise(",
+    ] {
+        assert!(source.contains(call), "{call}: {source}");
+    }
+    rot_render::validate_surface_shader(&source).unwrap();
+    let inspect = editor.ai_command(
+        "scene",
+        "material_inspect",
+        &json!({"graph_material_id":"lit"}),
+    );
+    assert!(
+        inspect.to_string().contains("normal_from_height"),
+        "{inspect}"
+    );
+    // Normal From Height in Vertex Offset: the refusal names the node and
+    // nothing changes.
+    let before = editor.session.scene().materials["lit"].clone();
+    let mut moving = graph.clone();
+    moving["nodes"][7]["kind"]["vertex_offset"] = json!("bump");
+    let reply = set_graph(&mut editor, &moving);
+    assert_ne!(reply["ok"], true, "{reply}");
+    assert!(
+        reply
+            .to_string()
+            .contains("Vertex Offset cannot use a Normal From Height node"),
+        "{reply}"
+    );
+    assert_eq!(editor.session.scene().materials["lit"], before);
+}
+
+#[test]
 fn material_graph_normals_group_adds_normal_from_height_wired_to_a_noise() {
     let directory = project();
     let mut editor = editor(directory.path());

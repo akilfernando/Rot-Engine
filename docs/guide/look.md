@@ -511,6 +511,34 @@ its shadow. Its nodes run for each vertex, so **Base Color**, **Sample
 Texture**, **Fresnel** and **Normal From Height** cannot feed it; **Apply
 Graph** names the node.
 
+### Ripples and bumps
+
+**Normal From Height**, under **Normals**, lights a flat surface as if it
+had ripples, dents or bumps, without changing its shape, outline or
+shadow. Connect a Float to its **Height** and the node to **Output**
+**Normal**. It reads Height again a small step along +U and along +V and
+tilts the normal by how quickly Height rises, away from the rise.
+**Strength** scales the tilt; while it is unconnected the node uses
+**Default Strength**, 1. A negative Strength turns bumps into dents. A
+Height that reads **UV U**, **UV V** or a node on **Mesh UV** rises per
+unit of UV, and one that reads **World X**, **Y** or **Z** rises per
+metre along the surface. **Time**, **Fresnel** and fixed values are read
+once, so they move the height without tilting it.
+
+For ripples on water, **Multiply** **Time** by a slow speed, **Add**
+**World X**, and connect the sum to the **U** of a **Gradient Noise** with
+**World Z** on its **V**. Use the noise as the Height with **Scale** 7
+and a Strength of about 0.08. For cobbles, pass a **Voronoi** through
+**Smoothstep** and **One Minus** so that each cell is a raised stone, and
+use the same Smoothstep as the **Weight** of a **Mix** from a stone colour
+to a mortar colour. A high Strength on a steep slope tilts the normal away
+from the light and shows dark spots; lower the Strength or the Scale. The
+puddle and the cobbled patch in Belt Crossing are built this way.
+
+Normal From Height cannot be used in **Vertex Offset**, and its Height
+cannot use another Normal From Height; **Apply Graph** names the node.
+The mesh needs tangents, as for **Output** **Normal**.
+
 ### See a node's output
 
 Select a node and **Node Preview**, under the material preview, shows its
