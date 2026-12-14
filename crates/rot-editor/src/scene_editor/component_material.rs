@@ -14,6 +14,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "material_function_files.rs"]
+mod material_function_files;
 #[cfg(all(unix, test))]
 #[path = "material_graph_texture_tests.rs"]
 mod material_graph_texture_tests;
@@ -377,6 +379,7 @@ impl ComponentWorkspace {
         if self.session.revision() != revision {
             self.refresh();
         }
+        self.reconcile_material_functions();
     }
 
     fn resolve_material(&self, id: &str) -> Result<OpaqueMaterial, SceneError> {
@@ -1335,13 +1338,15 @@ impl ComponentWorkspace {
         mut draft: Draft,
         mut graph: graph_editor::Draft,
     ) {
+        let functions = self.material_function_choices();
         let modal = egui::Modal::new(egui::Id::unique("component_material_graph"))
             .frame(editor_theme::dialog_frame(ctx))
             .show(ctx, |ui| {
-                // The preview shows the graph as it stands; one that does
-                // not compile yet keeps the last image.
+                // The preview shows the graph as it stands, with an open
+                // function as edited; one that does not compile yet keeps
+                // the last image.
                 let mut previewed = draft.value.clone();
-                let preview = previewed.set_material_graph(graph.graph.clone()).is_ok();
+                let preview = previewed.set_material_graph(graph.material_graph()).is_ok();
                 // The node preview's clock runs only with Animate Materials.
                 let time = self
                     .animate_materials
@@ -1351,6 +1356,7 @@ impl ComponentWorkspace {
                     ui,
                     draft.value.alpha_mode != rot_scene::AlphaMode::Opaque,
                     &inputs,
+                    &functions,
                     &mut |ui| {
                         self.material_preview(ui, if preview { &previewed } else { &draft.value })
                     },
@@ -1366,8 +1372,45 @@ impl ComponentWorkspace {
             modal.inner
         };
         match action {
+            // Cancel or Escape in a function returns to the material.
+            Some(graph_editor::Action::Cancel) if graph.function_mode().is_some() => {
+                draft.graph = Some(graph.close_function());
+                ctx.request_repaint();
+            }
             Some(graph_editor::Action::Cancel) => {
                 draft.error = None;
+                ctx.request_repaint();
+            }
+            Some(graph_editor::Action::EditFunction(index)) => {
+                draft.graph = Some(self.open_material_function(graph, index));
+                ctx.request_repaint();
+            }
+            Some(graph_editor::Action::Apply) if graph.function_mode().is_some() => {
+                let editing = draft
+                    .value
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| match &draft.intent {
+                        Intent::Edit(id) | Intent::EditAsset { id, .. } => id.clone(),
+                        _ => Text::MaterialGraphTitle.plain().to_owned(),
+                    });
+                match self.apply_material_function(&graph, &editing) {
+                    Ok(loaded) => {
+                        let asset = graph.function_mode().map(|mode| mode.asset.clone());
+                        let mut material = graph.close_function();
+                        if let Some(asset) = asset {
+                            material.refresh_function(&asset, &loaded);
+                            self.follow_material_function(&mut draft, &asset, &loaded);
+                        }
+                        material.error = None;
+                        draft.graph = Some(material);
+                        self.error = None;
+                    }
+                    Err(error) => {
+                        graph.error = Some(error);
+                        draft.graph = Some(graph);
+                    }
+                }
                 ctx.request_repaint();
             }
             Some(graph_editor::Action::Apply) => {

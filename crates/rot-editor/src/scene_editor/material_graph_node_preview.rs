@@ -4,8 +4,9 @@ use super::super::asset_thumbnails::Pixels;
 use crate::{strings::Text, ui_kit, ui_kit::tokens::*};
 use eframe::egui;
 use rot_scene::{
-    MaterialGraph, MaterialInputs, MaterialNode, MaterialNodeKind, MaterialTextureSlot,
-    MaterialValue, OpaqueMaterial, TextureAddress, TextureFilter, MAX_SHADER_TEXTURES,
+    MaterialGraph, MaterialGraphError, MaterialInputs, MaterialNode, MaterialNodeKind,
+    MaterialTextureSlot, MaterialValue, NodeEvaluator, OpaqueMaterial, TextureAddress,
+    TextureFilter, MAX_SHADER_TEXTURES,
 };
 use std::sync::{Arc, Mutex};
 
@@ -84,9 +85,9 @@ struct Key {
 impl Key {
     fn new(node: usize, graph: &MaterialGraph, inputs: &Inputs, time: f32) -> Self {
         let material = inputs.material;
-        let uses_time = graph
-            .node_evaluator(node)
-            .is_ok_and(|evaluator| evaluator.uses_time());
+        let uses_time = graph.with_node_evaluator(node, |evaluator| {
+            evaluator.is_ok_and(|evaluator| evaluator.uses_time())
+        });
         Self {
             node,
             graph: MaterialGraph {
@@ -322,9 +323,16 @@ pub(in crate::scene_editor) fn range_text(value: MaterialValue) -> String {
         .join(", ")
 }
 
+/// Compute `key`; a Function node shows its output, computed through its
+/// function's nodes.
 fn compute(key: &Key) -> Shown {
+    key.graph
+        .with_node_evaluator(key.node, |evaluator| compute_with(key, evaluator))
+}
+
+fn compute_with(key: &Key, evaluator: Result<NodeEvaluator, MaterialGraphError>) -> Shown {
     let (graph, node) = (&key.graph, key.node);
-    let evaluator = match graph.node_evaluator(node) {
+    let evaluator = match evaluator {
         Ok(evaluator) => evaluator,
         Err(error) => {
             let note = if matches!(graph.nodes[node].kind, MaterialNodeKind::Output { .. }) {

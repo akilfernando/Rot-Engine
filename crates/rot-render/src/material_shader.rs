@@ -1907,10 +1907,13 @@ fn emission(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>, speed: f32, glow: 
     #[test]
     fn published_graph_packs_four_scalar_parameters_in_the_emitted_order() {
         let [mut material, _] = crate::material_shader_probe::belt_materials();
-        let mut graph = material.material_graph.as_ref().unwrap().authored().clone();
+        // The belt's scrolling nodes are in its function; expanded, they
+        // are plain nodes under the Function node's ID.
+        let authored = material.material_graph.as_ref().unwrap().authored();
+        let mut graph = authored.expanded().unwrap().graph;
         for (id, name, value) in [
-            ("uv", "tail", 0.25),
-            ("bands", "bands", 4.0),
+            ("phase.uv", "tail", 0.25),
+            ("phase.bands", "bands", 4.0),
             ("edge", "edge", 0.5),
         ] {
             graph

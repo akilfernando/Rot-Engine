@@ -65,9 +65,10 @@ pub use mutations::{
     PreparedAsset,
 };
 pub use project_files::{
-    publish_project_animation_clip, publish_project_timeline_file, AnimationClipFile, TimelineFile,
-    ANIMATION_CLIP_EXTENSION, MAX_ANIMATION_CLIP_BYTES, MAX_TIMELINE_FILE_BYTES,
-    TIMELINE_FILE_EXTENSION,
+    publish_project_animation_clip, publish_project_material_function,
+    publish_project_timeline_file, AnimationClipFile, MaterialFunctionFile, TimelineFile,
+    ANIMATION_CLIP_EXTENSION, MATERIAL_FUNCTION_EXTENSION, MAX_ANIMATION_CLIP_BYTES,
+    MAX_MATERIAL_FUNCTION_BYTES, MAX_TIMELINE_FILE_BYTES, TIMELINE_FILE_EXTENSION,
 };
 pub use project_files::{
     publish_project_material, publish_project_prefab, verify_project_material,

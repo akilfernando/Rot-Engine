@@ -150,6 +150,12 @@ impl ComponentWorkspace {
                                     );
                                     ui.close();
                                 }
+                                if ui.button(Text::AssetNewMaterialFunction.plain()).clicked() {
+                                    self.asset_browser.open_new_material_function(
+                                        self.asset_browser.import_folder(),
+                                    );
+                                    ui.close();
+                                }
                                 let parent = self.selected_material_file();
                                 if ui
                                     .add_enabled(

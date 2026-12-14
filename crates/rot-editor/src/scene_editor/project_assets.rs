@@ -38,13 +38,17 @@ pub(super) use reviewed_source_write::{
     ReviewedScriptKind, ReviewedScriptWrite, ReviewedScriptWriteResult,
 };
 
-/// Animation Clip files, then Timeline files: both are keyed-motion JSON
-/// files with a sidecar ID, carried in one list and told apart by ending.
+/// Animation Clip files, Timeline files, then Material Function files:
+/// JSON files with a sidecar ID, carried in one list and told apart by
+/// ending.
 fn read_motion_files(store: &AssetStore) -> (Vec<AnimationClipFile>, Vec<ProjectFileIssue>) {
     let (mut files, mut issues) = store.read_project_animation_clips();
     let (timelines, timeline_issues) = store.read_project_timeline_files();
     files.extend(timelines);
     issues.extend(timeline_issues);
+    let (functions, function_issues) = store.read_project_material_functions();
+    files.extend(functions);
+    issues.extend(function_issues);
     (files, issues)
 }
 
@@ -180,6 +184,11 @@ pub(super) enum FileAction {
     },
     /// An empty Animation Clip file named `<name>.anim.json`.
     CreateAnimationClip {
+        parent: PathBuf,
+        name: String,
+    },
+    /// An empty Material Function file.
+    CreateMaterialFunction {
         parent: PathBuf,
         name: String,
     },
@@ -1309,6 +1318,18 @@ fn file_action(
                 active,
             )
         }
+        FileAction::CreateMaterialFunction { parent, name } => {
+            let file_name = text_asset_filename(&name, rot_assets::MATERIAL_FUNCTION_EXTENSION)?;
+            let bytes = rot_scene::MaterialFunction::default().to_json();
+            create_project_text_asset(
+                store,
+                held_root,
+                &parent,
+                &file_name,
+                bytes.as_bytes(),
+                active,
+            )
+        }
         FileAction::CreateMaterialInstance {
             parent,
             name,
@@ -1447,6 +1468,7 @@ pub(super) fn split_asset_filename(leaf: &str) -> Option<(&str, &str)> {
         MATERIAL_EXTENSION,
         rot_assets::ANIMATION_CLIP_EXTENSION,
         rot_assets::TIMELINE_FILE_EXTENSION,
+        rot_assets::MATERIAL_FUNCTION_EXTENSION,
     ] {
         if let Some(stem) = leaf.strip_suffix(extension) {
             return (!stem.is_empty()).then_some((stem, &extension[1..]));
@@ -1469,7 +1491,12 @@ pub(super) fn material_filename(input: &str) -> Result<String, String> {
 /// `<stem>.anim.json` for a typed clip name, with or without the extension.
 #[cfg(target_os = "linux")]
 pub(super) fn animation_clip_filename(input: &str) -> Result<String, String> {
-    let extension = rot_assets::ANIMATION_CLIP_EXTENSION;
+    text_asset_filename(input, rot_assets::ANIMATION_CLIP_EXTENSION)
+}
+
+/// The file name for a new JSON asset named `input` with `extension`.
+#[cfg(target_os = "linux")]
+pub(super) fn text_asset_filename(input: &str, extension: &str) -> Result<String, String> {
     let input = input.trim();
     let stem = input.strip_suffix(extension).unwrap_or(input);
     validate_leaf(stem)?;
@@ -2046,6 +2073,7 @@ fn movable_identity(store: &AssetStore, id: &str, source: &Path) -> Result<Optio
         || relative.ends_with(".prefab")
         || relative.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
         || relative.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
+        || relative.ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION)
     {
         return Ok(None);
     }

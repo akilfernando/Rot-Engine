@@ -12,6 +12,10 @@ use std::collections::HashMap;
 pub(super) mod node_preview;
 pub(super) use node_preview::Inputs as PreviewInputs;
 
+#[path = "material_graph_function.rs"]
+mod function;
+pub(super) use function::{FunctionFile, FunctionMode};
+
 const CARD_WIDTH: f32 = 168.0;
 const CARD_TITLE: f32 = CONTROL_HEIGHT;
 const PORT_ROW: f32 = CONTROL_HEIGHT;
@@ -21,6 +25,8 @@ const MAX_ZOOM: f32 = 1.8;
 pub(super) enum Action {
     Apply,
     Cancel,
+    /// Open the function file the Function node at this index places.
+    EditFunction(usize),
 }
 
 enum Gesture {
@@ -41,6 +47,13 @@ pub(super) struct Draft {
     /// Whether the material's Alpha Mode is Blend or Mask, so Opacity applies.
     opacity_applies: bool,
     node_preview: node_preview::NodePreview,
+    /// The project's function files, for Add Node and the Function cards.
+    functions: Vec<FunctionFile>,
+    /// Set while a function file is open in the canvas: `graph` then holds
+    /// the function's nodes.
+    function: Option<Box<FunctionMode>>,
+    /// The Function node whose Edit Function… was pressed this frame.
+    edit_function: Option<usize>,
 }
 
 impl Draft {
@@ -61,6 +74,9 @@ impl Draft {
             gesture: None,
             opacity_applies: false,
             node_preview: Default::default(),
+            functions: Vec::new(),
+            function: None,
+            edit_function: None,
         }
     }
 
@@ -86,18 +102,29 @@ impl Draft {
     }
 
     /// `opacity_applies` is whether the material's Alpha Mode is Blend or Mask.
-    /// `preview` draws the material preview above the node inspector, and
-    /// `inputs` are what the selected node's preview reads.
+    /// `preview` draws the material preview above the node inspector,
+    /// `inputs` are what the selected node's preview reads and `functions`
+    /// are the project's function files.
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
         opacity_applies: bool,
         inputs: &PreviewInputs,
+        functions: &[FunctionFile],
         preview: &mut dyn FnMut(&mut egui::Ui),
     ) -> Option<Action> {
         self.opacity_applies = opacity_applies;
+        functions.clone_into(&mut self.functions);
+        self.edit_function = None;
         ui.set_width((ui.ctx().content_rect().width() - 6.0 * SPACE_L).clamp(360.0, 1160.0));
-        ui.heading(Text::MaterialGraphTitle.plain());
+        match &self.function {
+            Some(function) => ui.heading(format!(
+                "{} · {}",
+                Text::MaterialFunctionTitle.plain(),
+                function.name
+            )),
+            None => ui.heading(Text::MaterialGraphTitle.plain()),
+        };
         ui.horizontal(|ui| {
             if let Some(kind) = self.add_menu(ui) {
                 self.add_node(kind);
@@ -120,8 +147,7 @@ impl Draft {
                     |ui| {
                         ui.set_width(240.0);
                         preview(ui);
-                        self.node_preview
-                            .show(ui, &self.graph, self.selected, inputs);
+                        self.show_node_preview(ui, inputs);
                         egui::ScrollArea::vertical()
                             .max_height(height)
                             .show(ui, |ui| self.inspector(ui));
@@ -131,8 +157,7 @@ impl Draft {
         } else {
             self.canvas(ui, egui::vec2(width, height * 0.56));
             preview(ui);
-            self.node_preview
-                .show(ui, &self.graph, self.selected, inputs);
+            self.show_node_preview(ui, inputs);
             egui::ScrollArea::vertical()
                 .max_height(height * 0.44)
                 .show(ui, |ui| self.inspector(ui));
@@ -140,16 +165,39 @@ impl Draft {
         if let Some(error) = &self.error {
             ui_kit::status_warning(ui, error).on_hover_text(error);
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if editor_theme::primary_button(ui, Text::MaterialGraphApply.plain()).clicked() {
-                Some(Action::Apply)
-            } else if ui_kit::button(ui, Text::ComponentCancel.plain()).clicked() {
-                Some(Action::Cancel)
-            } else {
-                None
-            }
-        })
-        .inner
+        let in_function = self.function.is_some();
+        let action = ui
+            .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let apply = if in_function {
+                    editor_theme::primary_button(ui, Text::MaterialFunctionApply.plain())
+                        .on_hover_text(Text::MaterialFunctionApplyTip.plain())
+                } else {
+                    editor_theme::primary_button(ui, Text::MaterialGraphApply.plain())
+                };
+                if apply.clicked() {
+                    Some(Action::Apply)
+                } else if ui_kit::button(ui, Text::ComponentCancel.plain()).clicked() {
+                    Some(Action::Cancel)
+                } else {
+                    None
+                }
+            })
+            .inner;
+        action.or(self.edit_function.take().map(Action::EditFunction))
+    }
+
+    /// The selected node's preview. In a function, its inputs read 0.
+    fn show_node_preview(&mut self, ui: &mut egui::Ui, inputs: &PreviewInputs) {
+        let graph = function::preview_graph(&self.graph);
+        self.node_preview.show(ui, &graph, self.selected, inputs);
+        if self.function.is_some() {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(Text::MaterialFunctionPreviewInputs.plain()).weak(),
+                )
+                .wrap(),
+            );
+        }
     }
 
     fn add_menu(&mut self, ui: &mut egui::Ui) -> Option<MaterialNodeKind> {
@@ -182,23 +230,26 @@ impl Draft {
                 let accept = (search.has_focus() || search.lost_focus())
                     && ui.input(|input| input.key_pressed(egui::Key::Enter));
                 let query = self.search.trim().to_lowercase();
-                let has_output = self
-                    .graph
-                    .nodes
-                    .iter()
-                    .any(|node| matches!(node.kind, MaterialNodeKind::Output { .. }));
+                // A function holds no Output; a material holds one.
+                let has_output = self.function.is_some()
+                    || self
+                        .graph
+                        .nodes
+                        .iter()
+                        .any(|node| matches!(node.kind, MaterialNodeKind::Output { .. }));
                 let mut first = None;
                 // The list scrolls when it is taller than most of the window.
                 let height = (ui.ctx().content_rect().height() * 0.6).max(160.0);
+                let groups = self.add_groups();
                 let chosen = egui::ScrollArea::vertical()
                     .max_height(height)
                     .min_scrolled_height(height)
                     .show(ui, |ui| {
-                        for (group, kinds) in kind_groups() {
+                        for (group, kinds) in groups {
                             let shown: Vec<_> = kinds
                                 .into_iter()
-                                .filter(|kind| {
-                                    kind_name(kind).to_lowercase().contains(&query)
+                                .filter(|(name, kind)| {
+                                    name.to_lowercase().contains(&query)
                                         && !(has_output
                                             && matches!(kind, MaterialNodeKind::Output { .. }))
                                 })
@@ -214,8 +265,8 @@ impl Draft {
                             } else {
                                 ui.separator();
                             }
-                            for kind in shown {
-                                let mut button = ui_kit::button(ui, kind_name(&kind));
+                            for (name, kind) in shown {
+                                let mut button = ui_kit::button(ui, &name);
                                 if matches!(kind, MaterialNodeKind::Sine { .. }) {
                                     button =
                                         button.on_hover_text(Text::MaterialGraphSineTip.plain());
@@ -251,6 +302,8 @@ impl Draft {
     }
 
     fn add_node(&mut self, kind: MaterialNodeKind) {
+        // IDs are plain words and digits: a Function node's ID is the
+        // prefix of its expanded nodes' IDs.
         let id = (1..)
             .map(|index| format!("node-{index}"))
             .find(|id| self.graph.nodes.iter().all(|node| node.id != *id))
@@ -272,31 +325,42 @@ impl Draft {
     }
 
     fn inspector(&mut self, ui: &mut egui::Ui) {
+        if self.function.is_some() && self.function_inspector(ui) {
+            self.error = None;
+        }
         let filter = self
             .selected
             .filter(|&index| index < self.graph.nodes.len());
-        let current = filter.map(|index| node_name(&self.graph.nodes[index]));
+        let current = filter.map(|index| self.node_name(&self.graph.nodes[index]));
         picker(
             ui,
             "graph_selected_node",
             Text::MaterialGraphNode.plain(),
             current.as_deref().unwrap_or("—"),
             |ui| {
+                let mut chosen = None;
                 for (index, node) in self.graph.nodes.iter().enumerate() {
-                    if option(ui, self.selected == Some(index), node_name(node)) {
-                        self.selected = Some(index);
-                        return true;
+                    if option(ui, self.selected == Some(index), self.node_name(node)) {
+                        chosen = Some(index);
+                        break;
                     }
                 }
-                false
+                if chosen.is_some() {
+                    self.selected = chosen;
+                }
+                chosen.is_some()
             },
         );
-        let Some(index) = self.selected else {
+        let Some(index) = self
+            .selected
+            .filter(|&index| index < self.graph.nodes.len())
+        else {
             return;
         };
         let mut changed = false;
         ui.push_id(index, |ui| {
-            for &(port, _) in self.graph.nodes[index].kind.ports() {
+            changed |= self.function_node_fields(ui, index);
+            for (port, _) in self.graph.nodes[index].kind.ports().into_owned() {
                 changed |= self.input_picker(ui, index, port);
             }
             let node = &mut self.graph.nodes[index];
@@ -344,18 +408,29 @@ impl Draft {
             self.selected = (index < self.graph.nodes.len())
                 .then_some(index)
                 .or_else(|| self.graph.nodes.len().checked_sub(1));
-            for node in &mut self.graph.nodes {
-                for &(port, _) in node.kind.ports() {
-                    if node.kind.input(port) == Some(id.as_str()) {
-                        node.kind.set_input(port, None);
-                    }
-                }
-            }
+            self.disconnect(&id);
             self.gesture = None;
             changed = true;
         }
         if changed {
             self.error = None;
+        }
+    }
+
+    /// Remove every wire from node `id`, and the function's output if it
+    /// read that node.
+    fn disconnect(&mut self, id: &str) {
+        for node in &mut self.graph.nodes {
+            for (port, _) in node.kind.ports().into_owned() {
+                if node.kind.input(port) == Some(id) {
+                    node.kind.set_input(port, None);
+                }
+            }
+        }
+        if let Some(function) = &mut self.function {
+            if function.output.source.as_deref() == Some(id) {
+                function.output.source = None;
+            }
         }
     }
 
@@ -372,12 +447,16 @@ impl Draft {
         .plain();
         let current_name = current
             .and_then(|id| self.graph.nodes.iter().find(|node| node.id == id))
-            .map(node_name);
+            .map(|node| self.node_name(node));
         let mut selection = current;
         let label = self.port_label(&types, target, port);
+        let salt = match port {
+            MaterialPort::Input(number) => format!("graph_function_input_{number}"),
+            _ => port_name(port).to_owned(),
+        };
         picker(
             ui,
-            port_name(port),
+            &salt,
             &label,
             current_name.as_deref().or(current).unwrap_or(disconnected),
             |ui| {
@@ -389,7 +468,7 @@ impl Draft {
                     if index != target
                         && types[index]
                             .is_some_and(|ty| self.graph.accepts(&types, target, port, ty))
-                        && option(ui, current == Some(node.id.as_str()), node_name(node))
+                        && option(ui, current == Some(node.id.as_str()), self.node_name(node))
                     {
                         selection = Some(&node.id);
                         return true;
@@ -479,7 +558,7 @@ impl Draft {
             painter.text(
                 bounds.min + view.scaled(SPACE_S, SPACE_XS),
                 egui::Align2::LEFT_TOP,
-                kind_name(&node.kind),
+                self.card_title(&node.kind),
                 font(13.0),
                 colors.text,
             );
@@ -883,10 +962,6 @@ fn kind_groups() -> [(Option<Text>, Vec<MaterialNodeKind>); 4] {
     ]
 }
 
-fn node_name(node: &MaterialNode) -> String {
-    format!("{} · {}", kind_name(&node.kind), node.id)
-}
-
 fn kind_name(kind: &MaterialNodeKind) -> &'static str {
     use MaterialNodeKind::*;
     match kind {
@@ -914,6 +989,8 @@ fn kind_name(kind: &MaterialNodeKind) -> &'static str {
         WorldZ => Text::MaterialGraphWorldZ,
         Fresnel { .. } => Text::MaterialGraphFresnel,
         Output { .. } => Text::MaterialGraphOutput,
+        FunctionInput { .. } => Text::MaterialGraphFunctionInput,
+        Function { .. } => Text::MaterialGraphFunction,
     }
     .plain()
 }
@@ -942,6 +1019,7 @@ fn port_name(port: MaterialPort) -> &'static str {
         MaterialPort::Opacity => Text::MaterialGraphPortOpacity,
         MaterialPort::Power => Text::MaterialGraphPortPower,
         MaterialPort::VertexOffset => Text::MaterialGraphPortVertexOffset,
+        MaterialPort::Input(_) => Text::MaterialGraphFunctionInput,
     }
     .plain()
 }
@@ -975,7 +1053,11 @@ impl Draft {
         } else {
             self.type_detail(index, self.graph.port_type(types, index, port))
         };
-        format!("{} · {detail}", port_name(port))
+        let name = match port {
+            MaterialPort::Input(_) => self.graph.nodes[index].kind.port_label(port),
+            _ => port_name(port),
+        };
+        format!("{name} · {detail}")
     }
 }
 

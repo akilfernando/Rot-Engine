@@ -1,6 +1,6 @@
-//! Project-local Animation Clip files (`.anim.json`) and Timeline files
-//! (`.timeline.json`) with their stable sidecar IDs. `rot-scene` reads the
-//! content itself.
+//! Project-local Animation Clip files (`.anim.json`), Timeline files
+//! (`.timeline.json`) and Material Function files (`.matfn.json`) with their
+//! stable sidecar IDs. `rot-scene` reads the content itself.
 use super::*;
 use std::sync::Arc;
 
@@ -8,6 +8,8 @@ pub const MAX_ANIMATION_CLIP_BYTES: usize = 4 * 1024 * 1024;
 pub const ANIMATION_CLIP_EXTENSION: &str = ".anim.json";
 pub const MAX_TIMELINE_FILE_BYTES: usize = 4 * 1024 * 1024;
 pub const TIMELINE_FILE_EXTENSION: &str = ".timeline.json";
+pub const MAX_MATERIAL_FUNCTION_BYTES: usize = 1024 * 1024;
+pub const MATERIAL_FUNCTION_EXTENSION: &str = ".matfn.json";
 
 /// A kind of keyed-motion JSON file in `Assets/`.
 struct Kind {
@@ -31,6 +33,13 @@ const TIMELINE: Kind = Kind {
     max_bytes: MAX_TIMELINE_FILE_BYTES,
 };
 
+const MATERIAL_FUNCTION: Kind = Kind {
+    extension: MATERIAL_FUNCTION_EXTENSION,
+    prefix: "matfn",
+    label: "Material Function file",
+    max_bytes: MAX_MATERIAL_FUNCTION_BYTES,
+};
+
 /// A clip or Timeline file's ID, path and bytes as read from `Assets/`.
 #[derive(Clone, Debug)]
 pub struct AnimationClipFile {
@@ -42,6 +51,9 @@ pub struct AnimationClipFile {
 
 /// A Timeline file's ID, path and bytes, held as a clip file's are.
 pub type TimelineFile = AnimationClipFile;
+
+/// A Material Function file's ID, path and bytes, held as a clip file's are.
+pub type MaterialFunctionFile = AnimationClipFile;
 
 impl PartialEq for AnimationClipFile {
     fn eq(&self, other: &Self) -> bool {
@@ -61,6 +73,13 @@ impl AssetStore {
     /// Every Timeline file in `Assets/`, read as clip files are.
     pub fn read_project_timeline_files(&self) -> (Vec<TimelineFile>, Vec<ProjectFileIssue>) {
         self.read_motion_files(&TIMELINE)
+    }
+
+    /// Every Material Function file in `Assets/`, read as clip files are.
+    pub fn read_project_material_functions(
+        &self,
+    ) -> (Vec<MaterialFunctionFile>, Vec<ProjectFileIssue>) {
+        self.read_motion_files(&MATERIAL_FUNCTION)
     }
 
     fn read_motion_files(&self, kind: &Kind) -> (Vec<AnimationClipFile>, Vec<ProjectFileIssue>) {
@@ -202,6 +221,18 @@ pub fn publish_project_timeline_file(
     after: Option<&[u8]>,
 ) -> Result<(), AssetError> {
     publish_motion_file(&TIMELINE, project_root, source, id, before, after)
+}
+
+/// Write, replace or remove a Material Function file and its sidecar,
+/// guarded as [`publish_project_animation_clip`] is.
+pub fn publish_project_material_function(
+    project_root: &Path,
+    source: &str,
+    id: &str,
+    before: Option<&[u8]>,
+    after: Option<&[u8]>,
+) -> Result<(), AssetError> {
+    publish_motion_file(&MATERIAL_FUNCTION, project_root, source, id, before, after)
 }
 
 fn publish_motion_file(
@@ -354,5 +385,39 @@ mod tests {
         .is_err());
         let (files, _) = store.read_project_timeline_files();
         assert!(files.iter().any(|file| file.id == "timeline-gate"));
+    }
+
+    #[test]
+    fn material_function_files_are_read_and_written_only_over_their_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("Assets")).unwrap();
+        fs::write(root.join("Assets/Spin.anim.json"), b"{}").unwrap();
+        fs::write(root.join("Assets/Belt Scroll.matfn.json"), b"{}").unwrap();
+        let store = AssetStore::open(root).unwrap();
+        let (functions, issues) = store.read_project_material_functions();
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(functions.len(), 1);
+        assert_eq!(functions[0].source, "Assets/Belt Scroll.matfn.json");
+        assert!(functions[0].id.starts_with("matfn-"));
+        assert_eq!(functions[0].hash, digest(b"{}"));
+        assert_eq!(store.read_project_animation_clips().0.len(), 1);
+
+        let (source, id) = ("Assets/Belt Scroll.matfn.json", functions[0].id.as_str());
+        assert!(
+            publish_project_material_function(root, source, id, Some(b"stale"), Some(b"[]"))
+                .is_err(),
+            "a file changed on disk is not written over"
+        );
+        publish_project_material_function(root, source, id, Some(b"{}"), Some(b"[]")).unwrap();
+        assert_eq!(fs::read(root.join(source)).unwrap(), b"[]");
+        assert!(publish_project_material_function(
+            root,
+            "Assets/Belt.anim.json",
+            id,
+            None,
+            Some(b"{}")
+        )
+        .is_err());
     }
 }

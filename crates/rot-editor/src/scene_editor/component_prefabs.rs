@@ -202,7 +202,14 @@ impl ComponentWorkspace {
             return;
         };
         self.prefab_refresh_pending = !self.prefab_files.is_empty();
-        self.material_refresh_pending = !self.material_resolved.is_empty();
+        // Material files and Function nodes' stored copies refresh by digest.
+        self.material_refresh_pending = !self.material_resolved.is_empty()
+            || self.session.scene().materials.values().any(|material| {
+                material
+                    .material_graph
+                    .as_ref()
+                    .is_some_and(|graph| graph.authored().has_functions())
+            });
         self.reconcile_prefabs();
         self.reconcile_materials();
         self.session.keep_opened(pin);
@@ -316,6 +323,8 @@ impl ComponentWorkspace {
         let clip_files = &self.animation_clip_files;
         let mut timeline_published = None;
         let timeline_files = &self.timeline_files;
+        let mut function_published = None;
+        let function_files = &self.material_function_files;
         #[cfg(target_os = "linux")]
         let terrain_busy = self.asset_import.is_some();
         #[cfg(not(target_os = "linux"))]
@@ -445,6 +454,26 @@ impl ComponentWorkspace {
                         timeline_published = Some((asset.clone(), path.to_owned(), after.clone()));
                         Ok(())
                     }
+                    ProjectFileEdit::MaterialFunction {
+                        asset,
+                        path,
+                        before,
+                        after,
+                    } => {
+                        let path = function_files
+                            .get(asset)
+                            .map_or(path.as_str(), |file| &file.source);
+                        rot_assets::publish_project_material_function(
+                            root,
+                            path,
+                            asset,
+                            Some(before),
+                            Some(after),
+                        )
+                        .map_err(|error| invalid(error.to_string()))?;
+                        function_published = Some((asset.clone(), path.to_owned(), after.clone()));
+                        Ok(())
+                    }
                 }
             },
         )?;
@@ -483,6 +512,10 @@ impl ComponentWorkspace {
         }
         if let Some((asset, path, bytes)) = timeline_published {
             self.accept_timeline_file_bytes(asset, path, bytes);
+        }
+        if let Some((asset, path, bytes)) = function_published {
+            // The same step restored the scene materials' copies.
+            self.accept_material_function_bytes(asset, path, bytes);
         }
         Ok(revision)
     }
