@@ -155,7 +155,58 @@ fn a_graph_normal_output_compiles_to_the_normal_function_through_the_tangent_fra
     }
 }
 
-const STEP: &str = "fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return tangent_to_world(base, surface_point(world, vec2<f32>(0.01, 0.0)) - world); }";
+/// The Belt Crossing sample's puddle ripples by time-scrolled noise through
+/// Normal From Height into Normal, and its cobbles by Voronoi; both compile
+/// into shaders the renderer accepts in every surface variant.
+#[test]
+fn belt_crossing_puddle_and_cobbles_compile_with_noise_and_normal_from_height() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/belt-crossing/loading-bay.scene.json")
+        .canonicalize()
+        .unwrap();
+    let scene = rot_scene::component_scene::ComponentScene::open(path).unwrap();
+    for (id, calls) in [
+        (
+            "puddle",
+            &[
+                "fn normal(",
+                "gradient_noise(",
+                "surface_point(world, ",
+                "time",
+            ][..],
+        ),
+        (
+            "cobbles",
+            &[
+                "fn normal(",
+                "fn surface(",
+                "cell_noise(",
+                "surface_point(world, ",
+            ][..],
+        ),
+    ] {
+        let material = &scene.materials[id];
+        assert!(material.material_graph.is_some(), "{id}");
+        let source = material.surface_shader.as_deref().unwrap();
+        for call in calls {
+            assert!(source.contains(call), "{id}: {call} in {source}");
+        }
+        validate_surface_shader(source).unwrap();
+        for variant in [
+            crate::LocalVariant::default(),
+            crate::LocalVariant {
+                reflections: true,
+                light_probes: true,
+            },
+        ] {
+            assert_valid_module(
+                &composed_with_surface(source, crate::surface_shader_variant(variant)).unwrap(),
+            );
+        }
+    }
+}
+
+const STEP: &str ="fn normal(base: vec3<f32>, uv: vec2<f32>, world: vec3<f32>) -> vec3<f32> { return tangent_to_world(base, surface_point(world, vec2<f32>(0.01, 0.0)) - world); }";
 
 #[test]
 fn surface_point_keeps_the_normal_with_the_tangent_and_is_refused_in_vertex_offset() {
