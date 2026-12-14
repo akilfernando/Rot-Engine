@@ -334,6 +334,12 @@ impl Tracker {
             self.dirty = true;
         }
     }
+    pub(in crate::scene_editor) fn revoke_provider(&mut self, provider: Provider) {
+        if self.record.as_ref().is_some_and(|g| g.provider == provider) {
+            self.interrupt(Text::AiSessionRevoked.plain());
+        }
+    }
+
     pub(in crate::scene_editor) fn interrupt(&mut self, reason: &str) {
         if let Some(g) = self.record.as_mut().filter(|g| g.phase == Phase::Working) {
             g.halt(Phase::Blocked, reason);

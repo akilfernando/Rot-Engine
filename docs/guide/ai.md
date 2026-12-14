@@ -37,8 +37,7 @@ visual direction and finish line directly. For example, specify how many
 cards you can discard and what happens after scoring.
 
 Choose **Start** or press Enter in an answer to send the agreed brief.
-Shift+Enter adds a line. Rot asks for the next turn's project access as
-usual. **Cancel** restores the original request. If you changed the scene
+Shift+Enter adds a line. Rot asks for access if needed. **Cancel** restores the original request. If you changed the scene
 while answering, cancel and send the request again to get a current brief.
 You can also ask for a specific edit such as “Move Marker up one unit”
 and go directly to that edit.
@@ -95,16 +94,20 @@ and line alongside your editable request. **Remove Lua Fault** clears the
 reference while keeping your draft. **Send** shares the selected fault
 with the provider and the normal project approval still applies. If the
 source changes, Agent asks you to remove the attachment or attach a current
-fault. Ask Agent to stage the correction, then choose **Review Lua
-Change** in Agent to compare the source before applying it.
+fault. To see a diff before applying a fix, enable **Review each Lua edit**
+in **AI Connection** before you ask Agent to change the file.
 
 Sending a prompt shares the asset's name, type and ID with the provider
 you chose. **Allow Once** gives the provider access to project reads and
 edits through Rot MCP.
 
 Type a request and press Enter or choose **Send**. Shift+Enter adds a line.
-When Rot asks for project access, choose **Allow Once** or **Deny**. Each
-turn uses the selected provider's existing sign-in and talks to the scene
+Choose **Allow Once** for the current connection or **Deny** to refuse.
+**Allow for Session** lets the selected provider in Agent reconnect to
+this project until you close Rot. Each turn gets a fresh connection.
+Open **AI Connection** and choose **Revoke** beside the project and
+provider to stop that provider and withdraw its pending reviews.
+External apps have separate permissions. Each turn uses the selected provider's existing sign-in and talks to the scene
 through Rot MCP. The panel passes recent messages to follow-up turns.
 On Linux and Windows, when you return to the same saved revision through
 Project Scenes or AI Connection, Agent restores that scene’s recent
@@ -344,7 +347,17 @@ movement setting in the module shared by two rooms.
 
 For a new behavior, ask the app to create a plain Lua asset in Assets or
 an existing subfolder, attach it to the object that should run it, and
-propose the code for review.
+write the behavior.
+
+Approved connections can change runtime Lua files directly by default.
+Rot checks syntax, the source and the project before writing. Stop Play
+first. The current file must still match what the app read. A successful
+reply means Assets imported the expected change.
+
+To check every diff first, enable **Review each Lua edit** in
+**Preferences → AI** or **AI Connection**. This setting applies to Agent
+and all approved external apps in every project. Visual Script proposals
+still require review.
 
 For a docked turn, choose **Review Lua Change** in Agent. For an external
 app, open **AI Connection → Review Lua Change**. Compare the removed and
@@ -358,7 +371,9 @@ Connected apps can find the module’s asset ID with `asset_inspect` and
 read its accepted source with `lua_script_source_inspect` through `rot_tools`.
 For the next source page, Windows apps send `asset_revision` from the first
 page as `expected_asset_revision` alongside the offset and source digest.
-`lua_script_source_propose` stages the diff using that inspection’s guards.
+`lua_script_source_propose` uses those same checks. The reply says
+`applied` with the imported source digest or `awaiting_review` with the
+proposal ID. If the outcome is unknown, inspect the source before retrying.
 Use `lua_script_create` with `plain` for a new behavior and
 `walk_controller` for the movement starter.
 

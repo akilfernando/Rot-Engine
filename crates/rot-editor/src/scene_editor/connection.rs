@@ -34,6 +34,8 @@ mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::scene_editor) enum Answer {
     Always,
+    #[cfg(any(target_os = "linux", windows))]
+    Session,
     Once,
     Deny,
 }
@@ -313,6 +315,15 @@ impl Host {
     }
 
     pub(super) fn poll_connection(&mut self, ctx: &egui::Context) {
+        #[cfg(any(target_os = "linux", windows))]
+        if self
+            .editor
+            .component
+            .as_ref()
+            .is_some_and(|c| !c.ai_listening_allowed())
+        {
+            self.editor.ai_trust.sessions.clear();
+        }
         if let Some(bridge) = &mut self.bridge {
             if !bridge.authority().live() {
                 self.editor.revoke_connection();

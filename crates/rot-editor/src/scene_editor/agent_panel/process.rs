@@ -81,6 +81,21 @@ pub(in crate::scene_editor) enum Provider {
 }
 
 impl Provider {
+    pub(in crate::scene_editor) fn panel_id(self) -> &'static str {
+        match self {
+            Self::Codex => "codex",
+            Self::ClaudeCode => "claude-code",
+        }
+    }
+
+    pub(in crate::scene_editor) fn owns_panel(self, app: &str) -> bool {
+        crate::trust::is_panel_name(app)
+            && app
+                .strip_prefix(crate::trust::PANEL_PREFIX)
+                .and_then(|name| name.rsplit_once('-'))
+                .is_some_and(|(id, _)| id == self.panel_id())
+    }
+
     pub(in crate::scene_editor) fn label(self) -> &'static str {
         match self {
             Self::Codex => "Codex",

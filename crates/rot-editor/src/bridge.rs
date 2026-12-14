@@ -732,6 +732,14 @@ impl Drop for RequestLease {
 }
 
 impl CommitLease {
+    /// A proposal starts as a request. Only successful publication counts as an edit.
+    pub(crate) fn complete_edit(mut self, response: Value) {
+        if self.work.is_some() {
+            self.work = Some(EditorWork::Edit);
+        }
+        self.complete(response);
+    }
+
     /// Publish the unchanged terminal wire response after editor adoption.
     /// Completion remains valid after the request deadline; a lost reply never
     /// reverses publication or authorizes an automatic retry.
@@ -1222,6 +1230,21 @@ impl Bridge {
         key: &PeerKey,
         remember: bool,
     ) -> Option<std::io::Result<()>> {
+        self.approve_matching(key, remember, None)
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(crate) fn approve_panel_peer(&self, key: &PeerKey, app: &str) -> bool {
+        crate::trust::is_panel_name(app)
+            && matches!(self.approve_matching(key, false, Some(app)), Some(Ok(())))
+    }
+
+    fn approve_matching(
+        &self,
+        key: &PeerKey,
+        remember: bool,
+        expected_panel: Option<&str>,
+    ) -> Option<std::io::Result<()>> {
         let peer = self.peer_for(key)?;
         let group = peer.generation.as_ref()?;
         let mut policy = group.consent.0.lock().ok()?;
@@ -1230,7 +1253,10 @@ impl Bridge {
             return None;
         }
         let (name, token) = state.client.as_ref()?;
-        if policy.denied.contains(name) || !group.panel_permits(name, token) {
+        if expected_panel.is_some_and(|expected| expected != name)
+            || policy.denied.contains(name)
+            || !group.panel_permits(name, token)
+        {
             return None;
         }
         let stored = (remember && !crate::trust::is_panel_name(name)).then(|| {
@@ -2095,6 +2121,9 @@ pub(crate) mod tests {
             "approval must not dispatch a scene read"
         );
         let (peer, _) = bridge.pending_peer(true).unwrap();
+        assert!(!bridge.approve_panel_peer(&peer.key, "codex"));
+        assert!(!bridge.approve_panel_peer(&peer.key, "rot-panel-codex-aaaaaaaaaaaaaaaaaaaaaaaa"));
+        assert!(!panel.poll_approval().unwrap());
         bridge.approve_named(&peer.key, true).unwrap().unwrap();
         let origin = bridge.peer_for(&peer.key).unwrap();
         assert!(!origin.state.lock().unwrap().remembered);

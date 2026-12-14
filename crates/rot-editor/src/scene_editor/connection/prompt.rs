@@ -13,6 +13,9 @@ use std::time::{Duration, Instant, SystemTime};
 /// editor cannot answer a prompt that just appeared under the pointer.
 const SETTLE: Duration = Duration::from_millis(500);
 
+#[cfg(any(target_os = "linux", windows))]
+mod session;
+
 /// Editor-side state of AI app trust.
 pub(in crate::scene_editor) struct TrustUi {
     /// The trusted-apps file; tests point it at a temporary folder.
@@ -21,6 +24,8 @@ pub(in crate::scene_editor) struct TrustUi {
     pub(in crate::scene_editor) consent: Arc<crate::bridge::ConsentRules>,
     /// The connection the prompt is showing for, and since when.
     shown: Option<(PeerKey, Instant)>,
+    #[cfg(any(target_os = "linux", windows))]
+    pub(in crate::scene_editor) sessions: Vec<session::Grant>,
     /// Each approved named stream gets a grant pinned to the saved project.
     #[cfg(unix)]
     grants: std::collections::HashMap<PeerKey, Option<persistence_commands::SaveGrant>>,
@@ -38,6 +43,8 @@ impl Default for TrustUi {
             cache: None,
             consent: Arc::default(),
             shown: None,
+            #[cfg(any(target_os = "linux", windows))]
+            sessions: Vec::new(),
             #[cfg(unix)]
             grants: Default::default(),
             notice: String::new(),
@@ -86,6 +93,17 @@ impl Host {
             self.editor.ai_trust.shown = None;
             return;
         };
+        #[cfg(any(target_os = "linux", windows))]
+        let scope = self.panel_scope(&name);
+        #[cfg(any(target_os = "linux", windows))]
+        if scope
+            .as_ref()
+            .is_some_and(|scope| self.editor.ai_trust.sessions.contains(scope))
+            && self.admit_session_peer(&owner, &name, false)
+        {
+            self.editor.ai_trust.shown = None;
+            return;
+        }
         let since = match &self.editor.ai_trust.shown {
             Some((shown, since)) if *shown == owner => *since,
             _ => {
@@ -136,6 +154,24 @@ impl Host {
                     };
                     ui.label(scope);
                 }
+                #[cfg(any(target_os = "linux", windows))]
+                if let Some(scope) = &scope {
+                    ui.small(
+                        Text::AiSessionScope
+                            .plain()
+                            .replace("{provider}", scope.provider.label()),
+                    );
+                }
+                if let Some(component) = &self.editor.component {
+                    ui.small(
+                        if component.workspace().prefs.review_each_lua_edit {
+                            Text::LuaReviewOn
+                        } else {
+                            Text::LuaAppliesDirectly
+                        }
+                        .plain(),
+                    );
+                }
                 if !panel && app != name {
                     ui.weak(Text::AiReportedName.plain().replace("{name}", &name));
                 }
@@ -148,6 +184,10 @@ impl Host {
                                 .clicked()
                         {
                             answer = Some(Answer::Always);
+                        }
+                        #[cfg(any(target_os = "linux", windows))]
+                        if scope.is_some() && ui.button(Text::AiAllowSession.plain()).clicked() {
+                            answer = Some(Answer::Session);
                         }
                         let once = if panel {
                             crate::editor_theme::primary_button(ui, Text::AllowOnce.plain())
@@ -182,6 +222,14 @@ impl Host {
     pub(in crate::scene_editor) fn answer_ai_prompt_for(&mut self, key: &PeerKey, answer: Answer) {
         let Some(bridge) = &self.bridge else { return };
         match answer {
+            #[cfg(any(target_os = "linux", windows))]
+            Answer::Session => {
+                if let Some((app, _, presented)) =
+                    self.waiting_app().filter(|(_, _, shown)| shown == key)
+                {
+                    self.admit_session_peer(&presented, &app, true);
+                }
+            }
             Answer::Always | Answer::Once => {
                 if let Some(Err(error)) = bridge.approve_named(key, answer == Answer::Always) {
                     self.editor.ai_trust.notice =

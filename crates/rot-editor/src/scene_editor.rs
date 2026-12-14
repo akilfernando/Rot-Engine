@@ -886,6 +886,10 @@ impl SceneEditor {
             next.connection_incarnation = self.connection_incarnation.clone();
             next.ai_listen = self.ai_listen;
             next.ai_trust.consent = self.ai_trust.consent.clone();
+            #[cfg(any(target_os = "linux", windows))]
+            {
+                next.ai_trust.sessions = std::mem::take(&mut self.ai_trust.sessions);
+            }
             next.ai_trust.store.clone_from(&self.ai_trust.store);
             next.retired_connection_receipts =
                 std::mem::take(&mut self.retired_connection_receipts);

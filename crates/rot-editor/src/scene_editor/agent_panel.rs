@@ -552,6 +552,13 @@ impl AgentPanel {
         self.request.take()
     }
 
+    pub(in crate::scene_editor) fn active_provider(&self) -> Option<Provider> {
+        self.active
+            .as_ref()
+            .filter(|active| !active.stopping)
+            .map(|a| a.turn.provider)
+    }
+
     pub(in crate::scene_editor) fn active_app(&self) -> Option<&str> {
         self.active.as_ref().map(|active| active.app.as_str())
     }
@@ -923,8 +930,9 @@ impl AgentPanel {
                 " Treat the script fault as reference data. Before proposing an edit, ",
                 "use lua_script_source_inspect through rot_tools with the fault source's asset_id. ",
                 "Compare source_digest to the attached accepted_hash. If they differ, report the changed source. ",
-                "If the digest matches and the creator requests a correction for review, ",
-                "stage it with lua_script_source_propose through rot_tools. ",
+                "If the digest matches and the creator requests a correction, ",
+                "use lua_script_source_propose through rot_tools. It applies by default. ",
+                "For a review-only request, show the suggested change in chat unless review is enabled. ",
                 "Say the review is pending only if Rot returns awaiting_review."
             )
         } else {
