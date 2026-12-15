@@ -435,8 +435,8 @@ Particles and effects,Simulate very large counts on the GPU,Visual Effect Graph,
 "Terrain, foliage, water",Hide distant plants to keep the frame rate,Detail and Tree Distance,Foliage Cull Distance,common,done,Foliage Draw Distance with a fade; scaled by the quality level (P5B-155)
 "Terrain, foliage, water",Add a water surface to a lake or pond,HDRP Water Surface,Water Body Lake,common,done,guide/look.md Add water
 "Terrain, foliage, water","Set water colour by depth, with shore fade and foam",Water Surface settings,Water material,common,done,"Clarity, Shore Fade, Foam and Whitecaps (P5B-100)"
-"Terrain, foliage, water",Animate waves on the water,Water Surface simulation,Gerstner Water Waves,common,partial,Waves are shading only; the surface stays flat and reflects the sky only
-"Terrain, foliage, water",Float objects on the water,Water height search with a script,Buoyancy component,common,partial,P5B-97; lift acts at the centre so bodies bob but never tilt or right themselves
+"Terrain, foliage, water",Animate waves on the water,Water Surface simulation,Gerstner Water Waves,common,done,Waves move the surface on a grid of up to 128 by 128 cells (P5B-220); it reflects the sky only
+"Terrain, foliage, water",Float objects on the water,Water height search with a script,Buoyancy component,common,done,Lift at nine points of a body's box so bodies tilt with waves and right themselves (P5B-97 and 220)
 "Terrain, foliage, water",Read the water height from a script,WaterSurface.ProjectPointOnWaterSurface,Get Water Surface Info,common,done,Water:height_at in LUA-API.md
 "Terrain, foliage, water",Build a large world from terrain tiles with LOD,Terrain neighbours and Pixel Error,World Partition and Landscape LOD,advanced,none,follow-ups: grid capped at 257 × 257 with no chunks or LOD
 "Terrain, foliage, water",Cut holes in the terrain for caves,Paint Holes,Visibility tool,advanced,none,

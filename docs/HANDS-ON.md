@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 90 open rows of size `user` in
+This covers all 91 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (75 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (76 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 231 minutes of checks plus
+  grouped so each project is opened once. About 233 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 90 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and E5 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and E5 and F4 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -235,6 +235,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. In **Sculpt Terrain**, drag with **Raise**, then with **Smooth**. 2. Choose **Paint** and a **Layer** (Dirt), then drag a path. 3. Press Escape mid-drag. Then use **Edit → Undo** and **Edit → Redo**.
 - Works: The ground follows the ring while you drag. Each release is one **Sculpt Terrain** or **Paint Terrain** Undo step. Escape while holding drops the stroke.
 - Fault: Lag or stutter while dragging, strokes split into many Undo steps, or the ring lagging the pointer. Known: the Paint bar overlaps the Inspector at 1280 px.
+
+### F4. Terrain, foliage, water — Nobody has watched the pond's waves move or the raft right itself; driven screenshots and tests only (2 min)
+- Open: the same copy. Needs an editor installed from main after P5B-220.
+- Do: 1. Select **Pond** and press F to frame it. 2. **Play** and watch the pond for 15 s: the shoreline, the **Raft**, the **Floating Crate** and the **Buoy**. 3. **Stop**.
+- Works: The surface rises and falls, and the waterline moves up and down the shore and the floating objects. The raft starts tipped, rocks level within a few seconds and then leans with each wave without turning over. The crate and buoy bob and stay afloat.
+- Fault: The surface stays flat, tears or flickers, the raft stays tipped, spins faster and faster or flips, or anything sinks or jumps out of the water.
 
 ## G. Game UI samples (four small projects, then chase camera, vehicle and network)
 

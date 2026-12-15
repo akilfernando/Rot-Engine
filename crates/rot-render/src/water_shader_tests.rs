@@ -441,6 +441,35 @@ fn the_water_shader_draws_the_waves_height_at_evaluates() {
         }
     }
     assert_eq!(checked, 48);
+    // The vertices rise by the same waves: the drawn height is height_at.
+    let mut lifted = 0;
+    for water in &waters {
+        let waves = water.wave_parameter().to_vec();
+        for &(x, z) in &[(0.0, 0.0), (3.2, -1.7), (-12.5, 8.25), (40.0, 33.0)] {
+            for &time in &[0.0_f32, 0.4, 2.75, 19.0] {
+                let offset = Evaluator::run(
+                    &module,
+                    "vertex_offset",
+                    &[
+                        vec![0.1, 0.0, -0.3],
+                        vec![0.5, 0.5],
+                        vec![x, 1.5, z],
+                        vec![time],
+                        waves.clone(),
+                    ],
+                );
+                let h = water.height_at(x, z, time);
+                assert_eq!((offset[0], offset[2]), (0.0, 0.0), "it only rises");
+                assert!(
+                    (offset[1] - h).abs() < 1e-5,
+                    "lift at ({x}, {z}) t {time}: shader {} rust {h}",
+                    offset[1]
+                );
+                lifted += 1;
+            }
+        }
+    }
+    assert_eq!(lifted, 48);
     // Calm water: the base colour mix stays put and the normal is the base.
     let calm = Water {
         wave_height: 0.0,
@@ -459,5 +488,47 @@ fn the_water_shader_draws_the_waves_height_at_evaluates() {
             ],
         );
         assert_eq!(normal, [0.0, 1.0, 0.0]);
+        let offset = Evaluator::run(
+            &module,
+            "vertex_offset",
+            &[
+                vec![0.0; 3],
+                vec![0.0; 2],
+                vec![2.0, 0.0, 3.0],
+                vec![time],
+                calm.wave_parameter().to_vec(),
+            ],
+        );
+        assert_eq!(offset, [0.0; 3], "calm water lifts nothing");
     }
+}
+
+#[test]
+fn water_vertices_may_rise_by_the_tallest_wave_and_are_culled_by_theirs() {
+    use crate::material_shader::{composed_for_tests, vertex_reach, MAX_VERTEX_OFFSET};
+    let tallest = format!("{:.1}", Water::MAX_WAVE_HEIGHT);
+    let composed = composed_for_tests(WATER_SHADER).unwrap();
+    assert!(
+        composed.contains(&format!("vec3<f32>(-{tallest}), vec3<f32>({tallest}))")),
+        "the water's lift is held within the tallest Wave Height"
+    );
+    // A creator's shader keeps its metre, even one that copies a part of
+    // the water's.
+    let creator = WATER_SHADER.replace("// Rot Engine water", "// My water");
+    let composed = composed_for_tests(&creator).unwrap();
+    assert!(composed.contains(&format!(
+        "vec3<f32>(-{MAX_VERTEX_OFFSET:.1}), vec3<f32>({MAX_VERTEX_OFFSET:.1}))"
+    )));
+    for height in [0.0, 0.15, 3.0, Water::MAX_WAVE_HEIGHT] {
+        let material = Water {
+            wave_height: height,
+            ..Water::default()
+        }
+        .material();
+        assert_eq!(vertex_reach(&material), height);
+    }
+    let mut copied = rot_scene::OpaqueMaterial::default();
+    copied.set_surface_shader(Some(creator.into())).unwrap();
+    assert_eq!(vertex_reach(&copied), MAX_VERTEX_OFFSET);
+    assert_eq!(vertex_reach(&rot_scene::OpaqueMaterial::default()), 0.0);
 }

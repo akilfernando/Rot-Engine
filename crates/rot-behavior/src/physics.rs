@@ -310,8 +310,8 @@ pub(crate) struct PhysicsState {
     /// Whether a Dynamic body sits under another Dynamic body, so the
     /// write-back must pose children from their parents' new poses.
     chained_dynamic: bool,
-    /// Objects with an enabled Water whose Buoyancy is above 0. See
-    /// `physics_water.rs`.
+    /// Objects with a Water, whatever its Buoyancy, so raising Buoyancy
+    /// during Play lifts bodies on the next tick. See `physics_water.rs`.
     waters: Vec<usize>,
     /// One per enabled Vehicle on a Dynamic body. See `physics_vehicle.rs`.
     vehicles: Vec<vehicle::VehicleSlot>,
@@ -676,7 +676,7 @@ impl PhysicsState {
                             snap_to_ground: *snap_to_ground,
                         });
                     }
-                    Component::Water(water) if water.buoyancy > 0.0 => waters.push(owner_index),
+                    Component::Water(_) => waters.push(owner_index),
                     Component::Vehicle(vehicle) => {
                         authored_vehicles.push(vehicle::VehicleAuthoring {
                             owner_index,
@@ -2203,6 +2203,9 @@ impl PhysicsState {
             for handle in self.bodies_with_forces.drain(..) {
                 if let Some(body) = self.world.bodies.get_mut(handle) {
                     body.reset_forces(false);
+                    // Water adds torque too; without this it piled up tick
+                    // after tick.
+                    body.reset_torques(false);
                 }
             }
         }

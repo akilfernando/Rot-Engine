@@ -71,15 +71,15 @@ Physics,left out,"Joint position and spring drives, Ball joints, breakable joint
 Physics,flaw,"Joint Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard",,small,done
 Physics,flaw,Scripts that set a motor velocity reversed in P5B-61; only files were converted,P5B-61,small,open
 Timeline and cinematics,left out,"Curves, multi-select, Animator state previews, clips without states, event parameters, reusable sequence assets",,package,open
-"Terrain, foliage, water",left out,Water sun glint and vertex waves,,package,open
+"Terrain, foliage, water",left out,Water sun glint,,package,open
 "Terrain, foliage, water",flaw,Water looks quilted from above,,small,open
 "Terrain, foliage, water",not verified,Water was never run in a built game (also buoyancy and foam),"P5B-80, 97, 100",small,done
 "Terrain, foliage, water",not verified,Water in a second camera or render texture is unprobed,R-CAM-TIME,small,open
 "Terrain, foliage, water",not verified,P5B-88 measured the frame about 3% slower without water in a noisy run,P5B-88,small,open
 "Terrain, foliage, water",flaw,"Foam reads as a thin stylised band with a regular scalloped edge, not lacy foam",P5B-100,small,open
 "Terrain, foliage, water",not verified,Foam's cost per water pixel was not timed in release,P5B-100,small,open
-"Terrain, foliage, water",flaw,"Lift acts at the centre of mass, so a floating body tumbles and never rights itself",P5B-97,package,open
-"Terrain, foliage, water",flaw,Raising Buoyancy from 0 during Play needs a physics rebuild,P5B-97,small,open
+"Terrain, foliage, water",flaw,"Lift acts at the centre of mass, so a floating body tumbles and never rights itself",P5B-97,package,done
+"Terrain, foliage, water",flaw,Raising Buoyancy from 0 during Play needs a physics rebuild,P5B-97,small,done
 "Terrain, foliage, water",left out,"Large worlds: a grid above 257 × 257 with chunks and level of detail (LOD alone buys little at 131,072 triangles)",,package,open
 "Terrain, foliage, water",left out,Per-layer normal maps and a height field collider,,package,open
 "Terrain, foliage, water",not verified,Shift-click and the menu-bar Terrain from Selected Image in a focused window,,user,open
@@ -814,3 +814,11 @@ Scenes and game flow,not verified,"The group foldout and on_carry were checked w
 2D,left out,"One Way on a Polygon Collider is not tested; it goes through the same per-collider contact rule as other shapes",P5B-218,small,open
 2D,not verified,"Four full 256x256 layers timed only in debug at load 14 (Intel): 154 ms mesh build, 148 ms per draw vs 81 ms empty; no release or quiet figure",P5B-218,small,open
 2D,not verified,"A four-layer 256x256 Tilemap took 4.3 s to draw its first frame in a debug build under load (Intel); later frames 148 ms; first-frame cost in release is unmeasured",P5B-218,small,open
+"Terrain, foliage, water",flaw,"Buoyancy treats a body as the box around its colliders, so a ball floats like a cube and turns toward its own level",P5B-220,small,open
+"Terrain, foliage, water",left out,"The water grid stops at 128 by 128 cells, so a large surface shows its shortest waves only in its shading; chunks or LOD would fix it",P5B-220,package,open
+"Terrain, foliage, water",left out,"Grid density is set from Size before the object's scale, so a scaled-up pond has coarser cells than its waves need",P5B-220,small,open
+"Terrain, foliage, water",left out,"Picking and the Scene view's vertex snap use the water at rest, not the moved surface",P5B-220,small,open
+"Terrain, foliage, water",flaw,"A moving water grid at its 128 by 128 cap costs about 4 ms more GPU time at 1080p on an Intel iGPU, noisy debug-build run",P5B-220,small,open
+"Terrain, foliage, water",not verified,"Nobody has watched the pond's waves move or the raft right itself; driven screenshots and tests only",P5B-220,user,open
+"Terrain, foliage, water",not verified,"On waves the raft sample is held to a late average lean under 8 degrees, not the 3 degrees asked for; calm water is held to 3",P5B-220,small,open
+"Terrain, foliage, water",not verified,"200 floating bodies: step 0.344 ms median of which water 0.146 ms (release; load 6); no budget row yet",P5B-220,small,open
