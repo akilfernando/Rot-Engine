@@ -868,8 +868,8 @@ and its shadow on the floor sways with it.
 
 ## Add water
 
-**Object → 3D Object → Water** adds a 20 by 20 water surface: a flat
-sheet with moving ripples, lit by the sun, reflecting the sky and see-through.
+**Object → 3D Object → Water** adds a 20 by 20 water surface whose waves
+rise and fall, lit by the sun, reflecting the sky and see-through.
 
 1. Move the object to the water level, for example into a hollow in your
    terrain. The surface lies in the object's XZ plane; ground above it
@@ -883,7 +883,9 @@ sheet with moving ripples, lit by the sun, reflecting the sky and see-through.
    ground below shows; **Smoothness** how sharp the sun's glint and the
    sky's reflection are.
 3. **Wave Height**, **Wave Length**, **Wave Speed** and **Direction** shape
-   three waves that cross at angles. Wave Height 0 is calm water.
+   three waves that cross at angles. The surface itself rises and falls
+   with them, so the shoreline and anything standing in the water show
+   the swell. Wave Height 0 is calm, flat water.
 4. The waves move with the seconds of Play. To see them move in the Scene
    view, tick **Animate Materials** in the view's **View Presets** menu.
    They show with the **Surface HDR** display; Legacy SDR draws flat water.
@@ -896,20 +898,24 @@ sheet with moving ripples, lit by the sun, reflecting the sky and see-through.
 6. **Buoyancy** floats Dynamic Rigid Bodies whose centre is over the
    surface, with no script: drop a crate in and it bobs on the waves. At
    1 any body floats half submerged, whatever its Mass; higher values
-   float it higher, and below 0.5 it sinks slowly. **Drag** slows the
-   speed and spin of bodies in the water so they settle. Water you add in
-   the editor starts at Buoyancy 1; 0 turns floating off. The terrain
-   sample's crate floats this way.
+   float it higher, and below 0.5 it sinks slowly. A body floats on nine
+   points spread over its colliders, so a raft or a plank tilts with the
+   waves under it, and one that is tipped rights itself; one that lands
+   upside down floats that way. **Drag** slows the speed and spin of
+   bodies in the water so they settle. Water you add in the editor starts
+   at Buoyancy 1; 0 turns floating off, and raising it during Play lifts
+   bodies at once. The terrain sample's crate and raft float this way.
 7. To move an object on the waves yourself, give it a script that sets
    its height from `Water:height_at(x, z)` each tick; it follows the same
    waves the surface draws. The
    [buoy](../../examples/content/terrain/Assets/buoy.lua) in the terrain
    sample's pond does this.
 
-The surface is flat: the waves are in its shading, so objects do not
-part it, and it does not reflect other objects. A floating body is lifted
-at its centre, so it rises and falls with the waves but does not tilt
-with them.
+The surface is a grid with eight cells across its shortest wave, at most
+256 by 256 cells whatever its size, so on a very large surface the
+shortest waves show only in its shading. Objects do not part it, and it
+does not reflect other objects. Buoyancy treats each body as the box
+around its colliders: a ball floats like a cube of its size.
 
 ## Project a decal
 

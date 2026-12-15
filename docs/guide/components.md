@@ -645,7 +645,7 @@ Draws a lit, see-through water surface with waves that can float bodies. Inspect
 
 | Inspector | Field | Type | Range | Default |
 | --- | --- | --- | --- | --- |
-| Size X, Size Z | `size` | number[2] | Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A flat, lit, see-through surface over the object's XZ plane; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only. | `[20.0,20.0]` |
+| Size X, Size Z | `size` | number[2] | Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A lit, see-through surface over the object's XZ plane that its waves move; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only. | `[20.0,20.0]` |
 | Color | `color` | RGB | Colour of shallow water, linear 0..1. | Long; see `topic:components` |
 | Deep Color | `deep_color` | RGB | Colour where the ground is far below; troughs lean toward it. Linear 0..1. | Long; see `topic:components` |
 | Clarity | `clarity` | number | 0.05..100 metres of depth at which the colour reaches deep_color. | `2.0` |
@@ -659,5 +659,5 @@ Draws a lit, see-through water surface with waves that can float bodies. Inspect
 | Foam | `foam` | number | 0..10 metres of depth the foam line covers where the water meets the ground and around anything standing in it; 0 is none. The Inspector's Add Component starts at 0.15. | `0.0` |
 | Foam Color | `foam_color` | RGB | Colour of the shore foam and whitecaps, linear 0..1. | `[1.0,1.0,1.0]` |
 | Whitecaps | `whitecaps` | number | 0..1, the top fraction of each wave's rise that foams; 0 is none, 0.3 caps the tallest crests. | `0.0` |
-| Buoyancy | `buoyancy` | number | 0..10. Lifts Dynamic rigid bodies whose centre is over the surface, with the waves: 1 floats any body half submerged, below 0.5 sinks slowly, 0 is off. The Inspector's Add Component starts at 1. | `0.0` |
+| Buoyancy | `buoyancy` | number | 0..10. Lifts Dynamic rigid bodies whose centre is over the surface, on nine points, so they tilt with the waves and right themselves: 1 floats any body half submerged, below 0.5 sinks slowly, 0 is off. The Inspector's Add Component starts at 1. | `0.0` |
 | Drag | `drag` | number | 0..20 per second. Slows the speed and spin of bodies in the water so they settle. | `1.0` |
