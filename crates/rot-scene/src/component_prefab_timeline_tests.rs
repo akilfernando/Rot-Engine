@@ -31,6 +31,7 @@ pub(crate) fn every_reference() -> Timeline {
             time: 0.0,
             value: TimelineValue::Number(30.0),
             ease: Default::default(),
+            curve: None,
         }],
     });
     timeline

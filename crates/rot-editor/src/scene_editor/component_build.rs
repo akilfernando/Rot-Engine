@@ -2689,6 +2689,7 @@ f 1 2 3
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
                         one_way: None,
+                        material: None,
                     },
                 });
                 ScriptMovement::KinematicSphere
@@ -3797,6 +3798,10 @@ mod scene_part_test;
 #[cfg(test)]
 #[path = "component_build/material_function_build_test.rs"]
 mod material_function_build_test;
+
+#[cfg(test)]
+#[path = "component_build/physics_material_build_test.rs"]
+mod physics_material_build_test;
 
 #[cfg(test)]
 #[path = "component_build/editor_scripts_test.rs"]

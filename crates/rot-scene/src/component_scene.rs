@@ -115,6 +115,10 @@ pub struct ComponentScene {
     /// as clips are. A saved scene names them by ID and holds none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub timeline_sequences: BTreeMap<String, crate::timeline_sequence::TimelineSequence>,
+    /// Physics Material files by asset ID, embedded for Play, Play Checks
+    /// and Build as clips are. A saved scene names them by ID and holds none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub physics_materials: BTreeMap<String, crate::physics_material::PhysicsMaterial>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub actions: ActionMap,
     #[serde(default, skip_serializing_if = "Hud::is_default")]
@@ -1101,6 +1105,7 @@ impl ComponentScene {
                         shape,
                         friction,
                         bounciness,
+                        material,
                         ..
                     } => {
                         Collider {
@@ -1111,6 +1116,16 @@ impl ComponentScene {
                         }
                         .validate()?;
                         crate::collider::validate_collider_material(*friction, *bounciness)?;
+                        if material.as_deref().is_some_and(|id| {
+                            id.trim().is_empty()
+                                || id.len() > 256
+                                || id.chars().any(char::is_control)
+                        }) {
+                            return Err(SceneError::Invalid(format!(
+                                "collider {} needs a Physics Material asset ID or none",
+                                component.id
+                            )));
+                        }
                     }
                     Component::RigidBody {
                         body_type: _,
@@ -1401,6 +1416,7 @@ impl ComponentScene {
                         friction: crate::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
                         one_way: None,
+                        material: None,
                     },
                 });
             }
@@ -1560,6 +1576,7 @@ impl ComponentScene {
             script_modules: BTreeMap::new(),
             animation_clips: BTreeMap::new(),
             timeline_sequences: BTreeMap::new(),
+            physics_materials: BTreeMap::new(),
             actions: authoring.actions.clone(),
             hud: authoring.hud.clone(),
             gameplay_camera,
@@ -2680,6 +2697,10 @@ pub enum Component {
         /// the others. Absent is an ordinary collider.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         one_way: Option<crate::OneWay>,
+        /// Asset ID of a shared Physics Material file. When set, the file's
+        /// friction, bounciness and combine rules replace this Collider's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        material: Option<String>,
     },
     RigidBody {
         #[serde(default, skip_serializing_if = "RigidBodyType::is_dynamic")]
@@ -3605,6 +3626,7 @@ mod tests {
             rotation: [0.0, 0.5, 0.0],
             scale: [1.0; 3],
             ease,
+            curve: None,
         };
         let timeline = Timeline {
             duration: 2.0,
@@ -4878,6 +4900,7 @@ mod tests {
                 friction: crate::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         });
         let scene = ComponentScene {
@@ -4899,6 +4922,7 @@ mod tests {
             script_modules: BTreeMap::new(),
             animation_clips: BTreeMap::new(),
             timeline_sequences: BTreeMap::new(),
+            physics_materials: BTreeMap::new(),
             actions: ActionMap::new(),
             hud: Hud::default(),
             gameplay_camera: None,
@@ -4976,6 +5000,7 @@ mod tests {
             script_modules: BTreeMap::new(),
             animation_clips: BTreeMap::new(),
             timeline_sequences: BTreeMap::new(),
+            physics_materials: BTreeMap::new(),
             actions: ActionMap::new(),
             hud: Hud::default(),
             gameplay_camera: None,

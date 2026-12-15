@@ -231,7 +231,10 @@ end
 
 1. Open the [Debug Draw sample](../../examples/content/debug-draw/scanner.scene.json)
    and click **Play**. A scanner turns and draws its ray, a sphere where
-   the ray hits, the object's name and distance, and a short trail.
+   the ray hits, the object's name and distance, and a short trail. In
+   the far corner it draws a blue box, lists what is inside it with
+   `host.overlap_all`, and outlines each of those objects in white as two
+   balls bounce in and out.
 2. Click the **Game** tab. Turn off **Debug Draw** in the Game view to hide
    the shapes there; the Scene view still shows them.
 3. Click **Stop**. The shapes clear, as they do on a scene change.

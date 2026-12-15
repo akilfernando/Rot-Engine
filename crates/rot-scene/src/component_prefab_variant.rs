@@ -86,6 +86,7 @@ fn empty_prefab(id: &str) -> ComponentScene {
         script_modules: BTreeMap::new(),
         animation_clips: BTreeMap::new(),
         timeline_sequences: BTreeMap::new(),
+        physics_materials: BTreeMap::new(),
         actions: BTreeMap::new(),
         hud: Default::default(),
         gameplay_camera: None,

@@ -1,6 +1,9 @@
 -- The panel and beacon share a parent, so both positions use the same local axes.
+-- open_x is the panel's local X when the gate is open; the Scene view's Open
+-- handle (Editor/gate_gizmos.lua) sets it and moves Gate Beacon to match.
 local panel, beacon, light
 return {
+    properties = { open_x = { 3, min = 1, max = 6 } },
     on_start = function(transform, props, host)
         panel = host.find("Sliding Gate Panel")
         beacon = host.find("Gate Beacon")
@@ -14,7 +17,7 @@ return {
         local intensity = held and 6 or 0.25
         if panel and beacon and held and was_lit then
             local pose = panel.transform
-            local endpoint = beacon.transform.translation[1]
+            local endpoint = props.open_x
             local x = pose.translation[1]
             local distance = 2 * dt
             local travel = math.max(-distance, math.min(distance, endpoint - x))

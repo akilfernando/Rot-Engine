@@ -16,9 +16,9 @@ mod search;
 pub(in crate::scene_editor) use search::find_in;
 #[path = "project_move_paths.rs"]
 mod moves;
-pub(in crate::scene_editor) use moves::check_move;
 #[cfg(test)]
 use moves::path_references;
+pub(in crate::scene_editor) use moves::{check_move, check_move_except};
 #[path = "project_uses_instances.rs"]
 mod instances;
 #[path = "project_uses_walk.rs"]
@@ -521,6 +521,28 @@ mod tests {
             .map(|row| (row.kind, row.file.as_str(), row.count))
             .collect();
         assert_eq!(rows, [(FileKind::Scene, "loading-bay.scene.json", 2)]);
+    }
+
+    #[test]
+    fn find_uses_of_a_physics_material_counts_each_collider() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/debug-draw")
+            .canonicalize()
+            .unwrap();
+        let found = find(
+            &root,
+            &Query {
+                id: "physmat-debug-draw-bouncy",
+                source: "Assets/Bouncy.physmat.json",
+            },
+            &|| false,
+        );
+        let rows: Vec<_> = found
+            .uses
+            .iter()
+            .map(|row| (row.kind, row.file.as_str(), row.count))
+            .collect();
+        assert_eq!(rows, [(FileKind::Scene, "scanner.scene.json", 2)]);
     }
 
     #[test]

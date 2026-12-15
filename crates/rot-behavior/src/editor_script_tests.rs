@@ -521,16 +521,17 @@ fn a_panel_run_reports_lines_and_objects_with_its_button() {
         host.reported,
         [
             EditorScriptReportLine {
-                object: None,
                 text: "plain true Refresh".into(),
+                ..Default::default()
             },
             EditorScriptReportLine {
                 object: Some("cube".into()),
                 text: "line break".into(),
+                ..Default::default()
             },
             EditorScriptReportLine {
-                object: None,
                 text: "42".into(),
+                ..Default::default()
             },
         ]
     );
@@ -591,8 +592,8 @@ fn a_long_report_is_cut_to_its_limits_and_the_run_continues() {
     assert_eq!(
         host.reported.last().unwrap(),
         &EditorScriptReportLine {
-            object: None,
             text: format!("Report truncated after {MAX_EDITOR_SCRIPT_REPORT_LINES} lines."),
+            ..Default::default()
         }
     );
     // The run went on past the limit.
@@ -730,6 +731,123 @@ fn the_editor_table_holds_only_the_documented_calls() {
     assert_eq!(result, Ok(()));
     assert_eq!(
         host.printed,
-        ["call read_asset report report_object select selection write_asset"]
+        [
+            "call copy_asset create_material delete_asset move_asset read_asset report \
+          report_heading report_object report_progress report_row report_separator select \
+          selection write_asset"
+        ]
+    );
+}
+
+#[test]
+fn report_rows_keep_their_layout_in_a_panel_and_print_as_text_outside() {
+    let source = r#"return { name = "Rows", run = function(editor)
+        editor.report_heading("Summary")
+        editor.report_row("Objects", 12)
+        editor.report_separator()
+        editor.report_progress("Done", 1.5)
+    end }"#;
+    let mut host = Recorder::default();
+    run_editor_panel_script("Editor/rows.lua", source, &[], "Refresh", &mut host).unwrap();
+    let kinds: Vec<_> = host
+        .reported
+        .iter()
+        .map(|line| (line.text.as_str(), line.kind.clone()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("Summary", EditorScriptReportKind::Heading),
+            (
+                "Objects",
+                EditorScriptReportKind::Row { value: "12".into() }
+            ),
+            ("", EditorScriptReportKind::Separator),
+            ("Done", EditorScriptReportKind::Progress { fraction: 1.0 }),
+        ]
+    );
+    let (result, host) = run(source);
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        host.printed,
+        ["Summary", "Objects: 12", "----", "Done: 100%"]
+    );
+    let (result, _) = run(r#"return { name = "R", run = function(editor)
+        editor.report_progress("Done", "half") end }"#);
+    assert!(result.unwrap_err().contains("report_progress needs"));
+}
+
+#[test]
+fn file_calls_reach_the_host_and_refuse_values_that_are_not_paths() {
+    // The default host refuses them; the editor implements them.
+    let (result, _) = run(r#"return { name = "F", run = function(editor)
+        editor.move_asset("a.png", "b.png") end }"#);
+    assert!(
+        result
+            .unwrap_err()
+            .contains("editor.move_asset: this call is not available"),
+        "refused by the default host"
+    );
+    for (call, expected) in [
+        (
+            r#"editor.copy_asset("a.png")"#,
+            "editor.copy_asset needs two paths",
+        ),
+        (
+            r#"editor.delete_asset(3)"#,
+            "editor.delete_asset needs a path",
+        ),
+        (
+            r#"editor.create_material({})"#,
+            "editor.create_material needs a path",
+        ),
+    ] {
+        let source = format!(r#"return {{ name = "F", run = function(editor) {call} end }}"#);
+        let (result, _) = run(&source);
+        let error = result.unwrap_err();
+        assert!(error.contains(expected), "{call}: {error}");
+    }
+}
+
+#[test]
+fn on_handle_runs_with_the_editor_the_object_the_id_and_the_value() {
+    let source = r#"return { name = "Gate Handle", gizmos = { script = "gate.lua",
+        draw = function(draw, object) end,
+        on_handle = function(editor, object, id, value)
+            print(object.id, object.properties.reach, id, type(value) == "table" and value[3] or value)
+            editor.call("scene_rename", { object_id = object.id, name = "Moved" })
+        end } }"#;
+    let object = crate::EditorGizmoObject {
+        id: "gate".into(),
+        name: "Gate".into(),
+        component: "gate-script".into(),
+        selected: false,
+        position: [0.0; 3],
+        rotation: [0.0; 3],
+        scale: [1.0; 3],
+        properties: vec![("reach".into(), PropertyValue::Number(2.0))],
+    };
+    let mut host = Recorder::default();
+    for value in [
+        crate::EditorHandleValue::Number(3.5),
+        crate::EditorHandleValue::Point([1.0, 2.0, 7.0]),
+    ] {
+        run_editor_handle("Editor/h.lua", source, &object, "open", &value, &mut host).unwrap();
+    }
+    assert_eq!(host.printed, ["gate\t2\topen\t3.5", "gate\t2\topen\t7"]);
+    assert_eq!(host.calls.len(), 2);
+    // A file without on_handle cannot run as a handle.
+    let error = run_editor_handle(
+        "Editor/h.lua",
+        r#"return { name = "N", run = function() end }"#,
+        &object,
+        "open",
+        &crate::EditorHandleValue::Number(1.0),
+        &mut host,
+    )
+    .unwrap_err();
+    assert!(
+        error.contains("no longer declares gizmos.on_handle"),
+        "{error}"
     );
 }

@@ -348,6 +348,8 @@ impl ComponentWorkspace {
         let timeline_files = &self.timeline_files;
         let mut function_published = None;
         let function_files = &self.material_function_files;
+        let mut physics_material_published = None;
+        let physics_material_files = &self.physics_material_files;
         #[cfg(target_os = "linux")]
         let terrain_busy = self.asset_import.is_some();
         #[cfg(not(target_os = "linux"))]
@@ -506,6 +508,27 @@ impl ComponentWorkspace {
                         function_published = Some((asset.clone(), path.to_owned(), after.clone()));
                         Ok(())
                     }
+                    ProjectFileEdit::PhysicsMaterial {
+                        asset,
+                        path,
+                        before,
+                        after,
+                    } => {
+                        let path = physics_material_files
+                            .get(asset)
+                            .map_or(path.as_str(), |file| &file.source);
+                        rot_assets::publish_project_physics_material(
+                            root,
+                            path,
+                            asset,
+                            Some(before),
+                            Some(after),
+                        )
+                        .map_err(|error| invalid(error.to_string()))?;
+                        physics_material_published =
+                            Some((asset.clone(), path.to_owned(), after.clone()));
+                        Ok(())
+                    }
                 }
             },
         )?;
@@ -548,6 +571,10 @@ impl ComponentWorkspace {
         if let Some((asset, path, bytes)) = function_published {
             // The same step restored the scene materials' copies.
             self.accept_material_function_bytes(asset, path, bytes);
+        }
+        if let Some((asset, path, bytes)) = physics_material_published {
+            // A running Play session takes the restored values at once.
+            self.accept_physics_material_bytes(asset, path, bytes);
         }
         Ok(revision)
     }

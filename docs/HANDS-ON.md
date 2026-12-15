@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 82 open rows of size `user` in
+This covers all 85 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (67 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (70 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 206 minutes of checks plus
+  grouped so each project is opened once. About 214 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 82 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and E4, K3 and the P5B-208 note in B3 on 2026-12-15) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4 and the P5B-208 note in B3 on 2026-12-15) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -157,6 +157,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Works: The palette opens the pane, and every control can be reached by Tab. Rows select their objects. At 1.5 nothing is clipped or overlapping. In Play the buttons are disabled with a tooltip giving the reason.
 - Fault: The palette has no entry, Tab skips the buttons, text is clipped at 1.5, or there is no tooltip.
 
+### C4. Extensibility — A script handle has not been dragged by a person (2 min)
+- Open: Rot Yard copy, as above. Needs an editor installed from main after P5B-213.
+- Do: 1. Select **Sliding Gate**. If no line and small square show beside the gate, turn on **View Presets → Script Gizmos** in the Scene view. 2. Drag the small square along its line and release. 3. Press Ctrl+Z. 4. Start another drag and press Escape before releasing. 5. Click the square without dragging.
+- Works: A label follows the drag with the value. On release **open_x** in the gate's Script changes and Gate Beacon moves; one Ctrl+Z puts both back. Escape leaves everything as it was. A click changes nothing and keeps the selection. The square is easy to grab.
+- Fault: The square is hard to hit, the drag moves the gate instead, the value changes before release, Undo takes more than one step, or Escape leaves a change.
+
 ## D. Harbor Bell copy (`~/rot-hands-on/harbor-bell`, open `harbor-bell.scene.json`)
 
 ### D1. Audio — Nobody has listened to bus effects; tests measure rendered audio only, and no build with one was captured (5 min, finished in H2)
@@ -277,6 +283,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Works: Every key lands in the prompt (Shift+Enter adds a line, Enter sends), and nothing reaches the Scene or Hierarchy. The prompt can be answered by keyboard. Reply text can be selected. **Stop** ends the turn and the panel says **Stopped**. The agent's edits undo and redo as ordinary steps.
 - Fault: Keys trigger editor shortcuts (W/E/R, Delete), Enter does nothing, the access prompt cannot be reached by keyboard, the agent keeps editing after Stop, or its edits are missing from Undo.
 
+### G9. Physics — A Physics Material file has not been edited by hand in the Inspector (3 min)
+- Open: `cp -r ~/Projects/rot_engine/examples/content/debug-draw ~/rot-hands-on/`, then open `scanner.scene.json`. Needs an editor installed from main after P5B-212.
+- Do: 1. **Play** and watch the two balls for 5 s, then **Stop**. 2. In **Assets**, click **Bouncy.physmat.json**. In the Inspector, drag **Bounciness** down to about 0.1. 3. **Play** again for 5 s, then **Stop**. 4. Press Ctrl+Z once. 5. Set **Bounce Combine** to **Minimum**, then press Ctrl+Z. 6. Select **Bouncy Ball A** and look at its Collider.
+- Works: Both balls bounce high at first and barely bounce after the change. One Ctrl+Z restores 0.80, and one more restores the combine rule. The Collider shows **Material** as Bouncy, with Friction and Bounciness greyed and a reason on hover.
+- Fault: Only one ball changes, the drag takes several Undo steps, Undo leaves the file changed, or the Collider's greyed fields give no reason.
+
 ## H. Built games (terminal, no editor needed)
 
 Run each folder's `application`. If input is ignored, click the window.
@@ -362,6 +374,12 @@ menu, Space closes it.
 - Do: **Step 3 plays a short chime.** 1. Select **Director** and choose **Open in Timeline**. In the **Timeline** pane, find the **Clips** row and its **Walker** bar. 2. Click the ruler near 5 s, in the middle of that bar. 3. Choose **Exit Preview**, then **Play**. Watch and listen for 6 s, then **Stop**. 4. In the **Timeline** pane, drag the right end of the **Walker** bar a little to the left, then press Ctrl+Z.
 - Works: At 5 s the Walker in the Scene view is in a jump pose, and **Exit Preview** puts it back. In Play the chime near 2.5 s is short, starts softly and fades out with no click. The Walker jumps once between 4.5 s and 5.5 s, then stands as before. The drag shortens the bar and one Ctrl+Z restores it.
 - Fault: The Walker does not change pose at 5 s or stays posed after **Exit Preview**, the chime plays at full length or clicks, the Walker never jumps or stays in the jump pose, or Ctrl+Z does not restore the bar.
+
+### K4. Timeline and cinematics — The Curves view and a key's curve plot have not been dragged by a person (3 min)
+- Open: Timeline copy, after K3. Needs an editor installed from main after P5B-211.
+- Do: 1. Select **Director** and choose **Open in Timeline**. In the **Timeline** pane choose **Curves**, then pick **Door** from the track menu beside the channel names. 2. Drag the point at 2.5 s up a little, then press Ctrl+Z. 3. Drag one of the two small square handles on the rising stretch, then press Ctrl+Z. 4. Click **Position X** above the plot twice. 5. Choose **Curves** again. In the Inspector, open the Door track's **Key at 1.00 s** and pick **Ease In Out** from **Preset** under its curve plot. Press Ctrl+Z. 6. **Play**, watch the door for 6 s, then **Stop**.
+- Works: The plot shows the door's height over time, rising a little past its open height and settling back. Each drag redraws the line, the door in the Scene view follows, and one Ctrl+Z undoes it. **Position X** hides its line and brings it back. The preset changes the plot's shape. In Play the door rises just past open and settles.
+- Fault: A drag moves the wrong point or more than one line, Ctrl+Z takes more than one step, a hidden line does not return, the preset leaves the plot unchanged, or the door stops dead with no settle.
 
 ## L. Particle copy (`~/rot-hands-on/particle-collision`, open `brazier.scene.json`)
 

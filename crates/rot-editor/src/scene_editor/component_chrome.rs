@@ -166,6 +166,13 @@ impl ComponentWorkspace {
                                     );
                                     ui.close();
                                 }
+                                #[cfg(target_os = "linux")]
+                                if ui.button(Text::AssetNewPhysicsMaterial.plain()).clicked() {
+                                    self.asset_browser.open_new_physics_material(
+                                        self.asset_browser.import_folder(),
+                                    );
+                                    ui.close();
+                                }
                                 let parent = self
                                     .selected_material_file()
                                     .filter(|(id, _, _)| self.material_resolved.contains_key(id));

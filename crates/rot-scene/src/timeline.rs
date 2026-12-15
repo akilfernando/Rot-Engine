@@ -21,21 +21,147 @@ pub enum TimelineEase {
     /// A steady change.
     #[default]
     Linear,
-    /// Starts and ends gently.
+    /// Starts and ends gently (3t² − 2t³).
     Smooth,
+    /// Starts slowly and speeds up (t²), as a script curve's.
+    EaseIn,
+    /// Starts fast and slows down (t(2 − t)), as a script curve's.
+    EaseOut,
+    /// Follows the key's `curve` handles.
+    Curve,
     /// Holds, then jumps at the next key.
     Step,
 }
 
-impl TimelineEase {
-    pub const ALL: [Self; 3] = [Self::Linear, Self::Smooth, Self::Step];
+/// The two handles of a cubic Bézier from (0, 0) to (1, 1), as in CSS:
+/// `[x1, y1, x2, y2]`. Each `x` is time and stays in 0..=1; each `y` is
+/// value and may run from -1 to 2 to overshoot or anticipate.
+pub type CurveHandles = [f32; 4];
 
-    /// Where a fraction of the way through the stretch lands.
+/// The value range a curve handle may reach.
+pub const CURVE_HANDLE_Y: std::ops::RangeInclusive<f32> = -1.0..=2.0;
+
+/// Bisection steps when solving a curve's time; enough for f32.
+const CURVE_STEPS: usize = 32;
+
+impl TimelineEase {
+    pub const ALL: [Self; 6] = [
+        Self::Linear,
+        Self::Smooth,
+        Self::EaseIn,
+        Self::EaseOut,
+        Self::Curve,
+        Self::Step,
+    ];
+
+    /// Where a fraction of the way through the stretch lands. A curve
+    /// without handles runs steadily; keys use [`Self::shape_with`].
     pub fn shape(self, fraction: f32) -> f32 {
+        self.shape_with(None, fraction)
+    }
+
+    /// Where a fraction of the way through the stretch lands, given the
+    /// key's curve handles. Every sampler of keys goes through this.
+    pub fn shape_with(self, handles: Option<CurveHandles>, fraction: f32) -> f32 {
         match self {
             Self::Linear => fraction,
             Self::Smooth => fraction * fraction * (3.0 - 2.0 * fraction),
+            Self::EaseIn => fraction * fraction,
+            Self::EaseOut => fraction * (2.0 - fraction),
+            Self::Curve => handles.map_or(fraction, |handles| curve_shape(handles, fraction)),
             Self::Step => 0.0,
+        }
+    }
+
+    /// Handles that draw this ease, so switching a key to `Curve` keeps its
+    /// motion. Step has no such curve and starts as Ease In Out.
+    pub fn as_curve(self) -> CurveHandles {
+        match self {
+            Self::Linear => [THIRD, THIRD, TWO_THIRDS, TWO_THIRDS],
+            Self::EaseIn => CurvePreset::EaseIn.handles(),
+            Self::EaseOut => CurvePreset::EaseOut.handles(),
+            Self::Smooth | Self::Curve | Self::Step => CurvePreset::EaseInOut.handles(),
+        }
+    }
+}
+
+const THIRD: f32 = 1.0 / 3.0;
+const TWO_THIRDS: f32 = 2.0 / 3.0;
+
+/// One Bézier coordinate at parameter `s` for handle coordinates `a` and
+/// `b`, using only adds and multiplies so every platform gives the same bits.
+pub fn bezier(a: f32, b: f32, s: f32) -> f32 {
+    let r = 1.0 - s;
+    3.0 * r * r * s * a + 3.0 * r * s * s * b + s * s * s
+}
+
+/// The curve's value at a fraction of its time. A fixed number of bisection
+/// steps finds the parameter whose time is `fraction`, then reads the value
+/// there. Time rises with the parameter because both `x` handles are in 0..=1.
+pub fn curve_shape(handles: CurveHandles, fraction: f32) -> f32 {
+    let [x1, y1, x2, y2] = handles;
+    if fraction <= 0.0 {
+        return 0.0;
+    }
+    if fraction >= 1.0 {
+        return 1.0;
+    }
+    let (mut low, mut high) = (0.0_f32, 1.0_f32);
+    for _ in 0..CURVE_STEPS {
+        let middle = (low + high) * 0.5;
+        if bezier(x1, x2, middle) < fraction {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    bezier(y1, y2, (low + high) * 0.5)
+}
+
+/// Why a key's ease and handles are refused, or `None` when they are fine.
+pub fn curve_problem(ease: TimelineEase, handles: Option<&CurveHandles>) -> Option<&'static str> {
+    match (ease, handles) {
+        (TimelineEase::Curve, None) => Some("has ease curve without curve [x1, y1, x2, y2]"),
+        (TimelineEase::Curve, Some([x1, y1, x2, y2])) => {
+            let x_ok = [x1, x2].into_iter().all(|x| (0.0..=1.0).contains(x));
+            let y_ok = [y1, y2].into_iter().all(|y| CURVE_HANDLE_Y.contains(y));
+            (!x_ok || !y_ok).then_some("curve handles need x in 0..=1 and y in -1..=2")
+        }
+        (_, Some(_)) => Some("has curve handles but its ease is not curve"),
+        (_, None) => None,
+    }
+}
+
+/// A starting shape for a curve.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CurvePreset {
+    EaseIn,
+    EaseOut,
+    EaseInOut,
+    /// Passes the next key's value and settles back.
+    Overshoot,
+    /// Pulls back first, then moves.
+    Anticipate,
+}
+
+impl CurvePreset {
+    pub const ALL: [Self; 5] = [
+        Self::EaseIn,
+        Self::EaseOut,
+        Self::EaseInOut,
+        Self::Overshoot,
+        Self::Anticipate,
+    ];
+
+    /// The handles. Ease In, Ease Out and Ease In Out draw exactly the
+    /// script curves' t², t(2 − t) and 3t² − 2t³.
+    pub fn handles(self) -> CurveHandles {
+        match self {
+            Self::EaseIn => [THIRD, 0.0, TWO_THIRDS, THIRD],
+            Self::EaseOut => [THIRD, TWO_THIRDS, TWO_THIRDS, 1.0],
+            Self::EaseInOut => [THIRD, 0.0, TWO_THIRDS, 1.0],
+            Self::Overshoot => [0.34, 1.56, 0.64, 1.0],
+            Self::Anticipate => [0.36, 0.0, 0.66, -0.56],
         }
     }
 }
@@ -55,6 +181,9 @@ pub struct TimelineKey {
     /// Shapes the stretch from this key to the next.
     #[serde(default, skip_serializing_if = "is_linear")]
     pub ease: TimelineEase,
+    /// The handles when the ease is `curve`; written only then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curve: Option<CurveHandles>,
 }
 
 fn one() -> [f32; 3] {
@@ -74,7 +203,13 @@ impl TimelineKey {
             rotation: pose.rotation,
             scale: pose.scale,
             ease: TimelineEase::Linear,
+            curve: None,
         }
+    }
+
+    /// Where a fraction of the way to the next key lands.
+    pub fn shape(&self, fraction: f32) -> f32 {
+        self.ease.shape_with(self.curve, fraction)
     }
 
     fn pose(&self) -> Transform {
@@ -106,7 +241,7 @@ impl TimelineTrack {
         let Some(to) = self.keys.get(next) else {
             return Some(from.pose());
         };
-        let amount = from.ease.shape((time - from.time) / (to.time - from.time));
+        let amount = from.shape((time - from.time) / (to.time - from.time));
         let mix = |a: [f32; 3], b: [f32; 3]| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * amount);
         Some(Transform {
             translation: mix(from.translation, to.translation),
@@ -670,6 +805,12 @@ impl Timeline {
                 key.pose().validate().map_err(|error| {
                     invalid(format!("track {number} key at {}: {error}", key.time))
                 })?;
+                if let Some(problem) = curve_problem(key.ease, key.curve.as_ref()) {
+                    return Err(invalid(format!(
+                        "track {number} key at {} {problem}",
+                        key.time
+                    )));
+                }
             }
         }
         if self.events.len() > MAX_TIMELINE_EVENTS {
@@ -1036,6 +1177,10 @@ pub(crate) fn without_removed_components(
 }
 
 #[cfg(test)]
+#[path = "timeline_curve_tests.rs"]
+mod curve_tests;
+
+#[cfg(test)]
 pub(crate) mod tests {
     use super::*;
 
@@ -1046,6 +1191,7 @@ pub(crate) mod tests {
             rotation: [0.0, x, 0.0],
             scale: [1.0 + x; 3],
             ease,
+            curve: None,
         }
     }
 

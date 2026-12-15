@@ -1,15 +1,26 @@
 //! The Debug Draw sample: a turning scanner casts a ray each tick and draws
-//! it, a sphere where it hits, the distance and a trail. In a built game the
-//! shapes appear only with debug drawing on, and the scanner finds the same
-//! objects at the same ticks either way.
+//! it, a sphere where it hits, the distance and a trail, and lists what is
+//! inside a box in the corner with `host.overlap_all`, where two balls that
+//! share a Physics Material file bounce. In a built game the shapes appear
+//! only with debug drawing on, and the scanner finds the same objects at
+//! the same ticks either way.
 use super::PlayerApp;
 use rot_scene::component_scene::{ComponentScene, ScriptFile};
 use rot_scene::debug_draw::{DebugShape, DebugShapeKind};
+use rot_scene::physics_material::PhysicsMaterial;
 use std::{fs, path::Path};
 
 fn start(debug_draw: bool) -> rot_app::Runtime<PlayerApp> {
-    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content/debug-draw");
-    let temp = tempfile::tempdir().unwrap();
+    let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/debug-draw")
+        .canonicalize()
+        .unwrap();
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&tmp).unwrap();
+    let temp = tempfile::Builder::new()
+        .prefix("debug-draw-sample-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
     fs::create_dir(temp.path().join("Assets")).unwrap();
     for entry in fs::read_dir(example.join("Assets")).unwrap() {
         let entry = entry.unwrap();
@@ -37,6 +48,13 @@ fn start(debug_draw: bool) -> rot_app::Runtime<PlayerApp> {
         })
         .collect();
     scene.bake_script_assets(sources).unwrap();
+    // The two balls' shared Bouncy file, baked in as Play and builds do.
+    let (materials, issues) = assets.read_project_physics_materials();
+    assert!(issues.is_empty(), "{issues:?}");
+    for file in materials {
+        let material = PhysicsMaterial::read_json(&file.bytes).unwrap();
+        scene.physics_materials.insert(file.id, material);
+    }
     let dt = rot_behavior::DEFAULT_FIXED_TICK;
     let mut app = PlayerApp::from_component_scene(
         "Debug Draw".into(),
@@ -134,4 +152,28 @@ fn debug_draw_sample_draws_the_ray_and_its_hit_point_only_when_asked() {
         );
     }
     assert!(names.contains(&"Scanner now sees nothing"), "{seen:?}");
+    // The box in the far corner, listed in Hierarchy order with
+    // host.overlap_all: the crate at once, then each falling ball, then a
+    // ball bounces out above the box and falls back in.
+    let boxed: Vec<_> = names
+        .iter()
+        .filter(|line| line.starts_with("Box holds"))
+        .copied()
+        .collect();
+    let both = "Box holds Far Crate, Bouncy Ball A, Bouncy Ball B";
+    assert_eq!(
+        boxed[..3],
+        [
+            "Box holds Far Crate",
+            "Box holds Far Crate, Bouncy Ball A",
+            both
+        ]
+    );
+    assert!(boxed.len() > 4 && boxed.last() == Some(&both), "{boxed:?}");
+    // Each object inside has a white outline the size of the object.
+    let outlines = shapes(&drawn)
+        .into_iter()
+        .filter(|shape| shape.color == [1.0; 4] && matches!(shape.kind, DebugShapeKind::Box { .. }))
+        .count();
+    assert_eq!(outlines, 3);
 }

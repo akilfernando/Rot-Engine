@@ -544,8 +544,11 @@ pub(super) fn show(
                             }
                             Component::Timeline(value) => crate::scene_editor::component_workspace::component_timeline::timeline_play_fields(ui, value),
 
-                            Component::Collider { friction, bounciness, .. } => {
-                                component_inspector::collider_material_fields(ui, friction, bounciness);
+                            Component::Collider { friction, bounciness, material, .. } => {
+                                // A Physics Material file sets these; edit the file instead.
+                                ui.add_enabled_ui(material.is_none(), |ui| {
+                                    component_inspector::collider_material_fields(ui, friction, bounciness);
+                                });
                             }
                             Component::Light {
                                 color,

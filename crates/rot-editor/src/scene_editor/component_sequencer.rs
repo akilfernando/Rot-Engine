@@ -3,7 +3,7 @@ use super::{
     component_animation_preview::{PreviewEdit, PreviewKey},
     component_dock::Pane,
     component_timeline::{
-        adjacent_timeline_time, docked_timeline_has_focus, docked_timeline_sheet,
+        adjacent_timeline_time, curves_view, docked_timeline_has_focus, docked_timeline_sheet,
         TimelineSheetAccess, TimelineSheetViewport,
     },
     ComponentWorkspace,
@@ -37,6 +37,8 @@ pub(super) struct Sequencer {
     /// Record: transform commits key tracked objects at the playhead.
     /// Editor state, cleared with everything else by [`Self::close`].
     pub(super) recording: bool,
+    /// The Curves view is shown in place of the dope sheet.
+    pub(super) curves: bool,
 }
 
 struct Target {
@@ -408,22 +410,43 @@ impl ComponentWorkspace {
             if ui.button(Text::SequencerFit.plain()).clicked() {
                 self.sequencer.viewport.fit();
             }
+            if ui
+                .selectable_label(self.sequencer.curves, Text::TimelineCurves.plain())
+                .on_hover_text(Text::TimelineCurvesShow.plain())
+                .clicked()
+            {
+                self.sequencer.curves = !self.sequencer.curves;
+            }
         });
         if prepared.file_backed {
             ui.weak(Text::SequencerFileKeys.plain());
         }
-        let (edit, _, sheet_focus) = docked_timeline_sheet(
-            ui,
-            &part.id,
-            &mut prepared.timeline,
-            &scene.objects,
-            Some(playhead as f32),
-            TimelineSheetAccess {
-                seek: enabled,
-                edit: can_edit,
-            },
-            &mut self.sequencer.viewport,
-        );
+        let access = TimelineSheetAccess {
+            seek: enabled,
+            edit: can_edit,
+        };
+        let (edit, sheet_focus) = if self.sequencer.curves {
+            let edit = curves_view(
+                ui,
+                &part.id,
+                &mut prepared.timeline,
+                &scene.objects,
+                Some(playhead as f32),
+                access,
+            );
+            (edit, false)
+        } else {
+            let (edit, _, focus) = docked_timeline_sheet(
+                ui,
+                &part.id,
+                &mut prepared.timeline,
+                &scene.objects,
+                Some(playhead as f32),
+                access,
+                &mut self.sequencer.viewport,
+            );
+            (edit, focus)
+        };
         toggle |= sheet_focus
             && enabled
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
@@ -573,6 +596,10 @@ impl ComponentWorkspace {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "component_sequencer_curves_tests.rs"]
+mod curves_tests;
 
 #[cfg(test)]
 mod tests {

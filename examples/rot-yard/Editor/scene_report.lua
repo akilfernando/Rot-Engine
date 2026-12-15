@@ -21,14 +21,15 @@ local function types_of(editor, id)
 end
 
 -- Objects with a Mesh Renderer and neither a Collider nor a Character
--- Controller, in Hierarchy order, and whether the list stopped early.
+-- Controller, in Hierarchy order, whether the list stopped early, and how
+-- many objects were checked.
 local function unprotected(editor)
     local found, checked = {}, 0
     local page = editor.call("scene_inspect")
     while true do
         for _, object in ipairs(page.objects) do
             if checked == MAX_OBJECTS then
-                return found, true
+                return found, true, checked
             end
             checked = checked + 1
             local types = types_of(editor, object.id)
@@ -37,7 +38,7 @@ local function unprotected(editor)
             end
         end
         if page.next_offset == nil then
-            return found, false
+            return found, false, checked
         end
         -- The scene cannot change while the script runs, so the next page
         -- needs only its offset.
@@ -49,17 +50,17 @@ return {
     name = "Scene Report",
     panel = { buttons = { "Refresh", "Select Them" } },
     run = function(editor, args, context)
-        local found, partial = unprotected(editor)
+        local found, partial, checked = unprotected(editor)
+        editor.report_heading("Meshes Without Colliders")
+        editor.report_row("Objects checked", partial and ("first " .. checked) or checked)
+        editor.report_row("Without a collider", #found)
+        editor.report_progress("Objects not listed below", checked == 0 and 1 or 1 - #found / checked)
+        editor.report_separator()
         if #found == 0 then
             editor.report("Every mesh has a collider.")
-        else
-            editor.report(("%d objects with a Mesh Renderer and no collider:"):format(#found))
         end
         for _, object in ipairs(found) do
             editor.report_object(object.id, object.name)
-        end
-        if partial then
-            editor.report(("Checked the first %d objects."):format(MAX_OBJECTS))
         end
         if context.button == "Select Them" then
             local ids = {}

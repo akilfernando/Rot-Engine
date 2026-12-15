@@ -35,6 +35,7 @@ fn history_edit_label(op: &str) -> Text {
         "project_localization_edit" => Text::LocalizationPage,
         "project_animation_clip_edit" => Text::AnimationClip,
         "project_material_function_edit" => Text::MaterialFunctionEdit,
+        "project_physics_material_edit" => Text::PhysicsMaterialEdit,
         "project_sorting_layers_set" => Text::SortingLayers,
         "project_game_variables_set" => Text::GameVariablesPage,
         "scene_material_set" | "scene_material_assign" | "scene_material_copy" => {
@@ -118,6 +119,8 @@ impl ComponentWorkspace {
                     | "project_game_variables_set"
                     | "project_material_function_create"
                     | "project_material_function_edit"
+                    | "project_physics_material_create"
+                    | "project_physics_material_edit"
             )
         {
             if args["expected_session_token"].as_str() != Some(token) {
@@ -148,6 +151,8 @@ impl ComponentWorkspace {
             self.timeline_file_command(token, op, args)
         } else if super::component_material::material_function_files::mcp::supported(op) {
             self.material_function_command(token, op, args)
+        } else if super::physics_material_files::mcp::supported(op) {
+            self.physics_material_command(token, op, args)
         } else if matches!(
             op,
             "behavior_runtime_inspect"
@@ -5218,7 +5223,7 @@ mod tests {
         };
         let tracks = json!([
             {"target":"door", "keys":[
-                {"time":0, "translation":[0, 0, 0]},
+                {"time":0, "translation":[0, 0, 0], "ease":"curve", "curve":[0.34, 1.56, 0.64, 1]},
                 {"time":2, "translation":[0, 3, 0], "ease":"smooth"}]},
             {"target":"lift", "keys":[{"time":1, "rotation":[0, 1.5, 0], "scale":[2, 2, 2]}]}
         ]);
@@ -5248,6 +5253,7 @@ mod tests {
             (2.0, true, 2)
         );
         assert_eq!(made.tracks[0].keys[1].translation, [0.0, 3.0, 0.0]);
+        assert_eq!(made.tracks[0].keys[0].curve, Some([0.34, 1.56, 0.64, 1.0]));
         let events: Vec<_> = made
             .events
             .iter()
@@ -5271,6 +5277,13 @@ mod tests {
         let component = &inspected["result"]["component"];
         assert_eq!(component["type"], "timeline", "{inspected}");
         assert_eq!(component["tracks"][0]["keys"][1]["ease"], "smooth");
+        assert_eq!(component["tracks"][0]["keys"][0]["ease"], "curve");
+        assert_eq!(
+            serde_json::from_value::<[f32; 4]>(component["tracks"][0]["keys"][0]["curve"].clone())
+                .unwrap(),
+            [0.34, 1.56, 0.64, 1.0]
+        );
+        assert!(component["tracks"][0]["keys"][1].get("curve").is_none());
         assert_eq!(component["tracks"][1]["target"], "lift");
         assert_eq!(
             component["events"],
@@ -5287,6 +5300,11 @@ mod tests {
             json!({"duration":2, "tracks":[
                 {"target":"door", "keys":[{"time":0}]}, {"target":"door", "keys":[{"time":1}]}]}),
             json!({"duration":2, "tracks":[{"target":"door", "keys":[{"time":0, "ease":"bounce"}]}]}),
+            json!({"duration":2, "tracks":[{"target":"door", "keys":[
+                {"time":0, "ease":"curve", "curve":[1.5, 0, 1, 1]}]}]}),
+            json!({"duration":2, "tracks":[{"target":"door", "keys":[
+                {"time":0, "ease":"smooth", "curve":[0.5, 0, 0.5, 1]}]}]}),
+            json!({"duration":2, "tracks":[{"target":"door", "keys":[{"time":0, "ease":"curve"}]}]}),
             json!({"curve":"linear"}),
             json!({"duration":2, "events":[{"time":2.5, "name":"late"}]}),
             json!({"duration":2, "events":[{"time":1, "name":""}]}),

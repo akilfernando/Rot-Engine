@@ -19,6 +19,31 @@ determines how it moves. A solid floor can use a Collider by itself.
 To make a body float, put it over a Water surface with **Buoyancy**
 above 0; see [Add water](look.md#add-water).
 
+## Share friction and bounce with a Physics Material
+
+1. Choose **Assets → Create → Physics Material…** and name the file, for
+   example `Bouncy`. It is saved as `Assets/Bouncy.physmat.json`.
+2. Select the file in **Assets**. Set **Friction** and **Bounciness**
+   from 0 to 1, and choose **Friction Combine** and **Bounce Combine**:
+   **Average**, **Minimum**, **Multiply** or **Maximum**. Each change is
+   one Undo step.
+3. On each Collider that should use it, set **Material** to the file. The
+   Collider's own **Friction** and **Bounciness** rows turn grey: the
+   file's values are used instead.
+
+A combine rule says how two touching colliders mix their values. When the
+two rules differ, the one later in this list wins: Average, Minimum,
+Multiply, Maximum. A file that leaves a rule out, and every Collider with
+no Material, uses Minimum for friction and Maximum for bounce, so two
+plain colliders behave as before.
+
+Edit the file during **Play** and every Collider that uses it changes at
+once, without restarting. If the file is missing when Play starts, Play
+stops with an error naming the Collider and the file. Builds include the
+file. **Find Uses** on the file lists the scenes and prefabs that use it.
+The [Debug Draw sample](../../examples/content/debug-draw/scanner.scene.json)
+has two balls that share one file.
+
 ## Constrain a body
 
 1. On the cube with a **Dynamic** Rigid Body, choose **Add Component →
@@ -155,6 +180,21 @@ differentials, anti-roll bars or tyre models yet.
 3. Attach a [Lua script](scripting.md) to respond to physics. The
    [Lua API](../LUA-API.md#script-lifecycle) lists collision and trigger
    callbacks and the [Controller API](../LUA-API.md#charactercontroller) shows movement calls.
+
+To find everything inside an area from a script, call
+`host.overlap_all` with a sphere, box or capsule. It returns each object
+inside once, in Hierarchy order, and takes the same `layers`,
+`include_sensors`, `exclude_self` and `exclude` options as
+`host.raycast`:
+
+```lua
+local inside = host.overlap_all({type = "box", half_extents = {2, 1, 2}}, {0, 1, 0},
+    {layers = {"Pickup"}, include_sensors = true})
+for _, hit in ipairs(inside) do host.log(hit.object_id) end
+```
+
+It lists up to 256 objects and raises an error past that; see
+[Physics queries](../LUA-API.md#physics-queries-and-kinematic-sphere-movement).
 
 Terrain, sculpting, ground textures and foliage have their own page: [Make a terrain](terrain.md).
 

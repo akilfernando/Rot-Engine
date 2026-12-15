@@ -39,6 +39,7 @@ fn key(time: f32, y: f32) -> TimelineKey {
         rotation: [0.0; 3],
         scale: [1.0; 3],
         ease: TimelineEase::Linear,
+        curve: None,
     }
 }
 
@@ -70,11 +71,13 @@ fn sequence() -> TimelineSequence {
                     time: 0.0,
                     value: TimelineValue::Number(2.0),
                     ease: TimelineEase::Linear,
+                    curve: None,
                 },
                 TimelinePropertyKey {
                     time: 4.0,
                     value: TimelineValue::Number(0.0),
                     ease: TimelineEase::Linear,
+                    curve: None,
                 },
             ],
         }],

@@ -206,6 +206,8 @@ pub(super) mod music_composer;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "component_music_mcp.rs"]
 pub(super) mod music_mcp;
+#[path = "physics_material_files.rs"]
+pub(super) mod physics_material_files;
 #[cfg(any(target_os = "linux", windows))]
 #[path = "project_uses.rs"]
 #[cfg_attr(windows, allow(dead_code))]
@@ -605,6 +607,9 @@ pub(super) struct ComponentWorkspace {
     timeline_sequences: BTreeMap<String, rot_scene::timeline_sequence::TimelineSequence>,
     /// Material Function files in Assets by asset ID, refreshed with the clips.
     material_function_files: BTreeMap<String, rot_assets::MaterialFunctionFile>,
+    /// Physics Material files in Assets by asset ID, refreshed with the
+    /// clips.
+    physics_material_files: BTreeMap<String, rot_assets::PhysicsMaterialFile>,
     /// The readable Material Function files, with their digests.
     material_functions: rot_scene::MaterialFunctionLibrary,
     /// Material Function problems already told in the Console.
@@ -734,6 +739,8 @@ pub(super) struct ComponentWorkspace {
     inspector_scrub: Option<viewport_transform::InspectorScrub>,
     inspector_scrub_release: viewport_transform::PointerRelease,
     collider_tool: component_collider::ColliderTool,
+    /// Drags of the handles editor scripts draw in the Scene view.
+    script_handles: component_collider::script_handles::Tool,
     #[cfg(target_os = "linux")]
     terrain_tool: component_collider::terrain_sculpt::Tool,
     foliage_tool: component_collider::foliage::Tool,
@@ -1065,6 +1072,10 @@ impl ComponentWorkspace {
             .as_deref_mut()
             .map(|prior| std::mem::take(&mut prior.material_function_files))
             .unwrap_or_default();
+        let physics_material_files = prior
+            .as_deref_mut()
+            .map(|prior| std::mem::take(&mut prior.physics_material_files))
+            .unwrap_or_default();
         let material_functions = prior
             .as_deref_mut()
             .map(|prior| std::mem::take(&mut prior.material_functions))
@@ -1087,6 +1098,7 @@ impl ComponentWorkspace {
             inspector_scrub: None,
             inspector_scrub_release: viewport_transform::PointerRelease::Idle,
             collider_tool: Default::default(),
+            script_handles: Default::default(),
             #[cfg(target_os = "linux")]
             terrain_tool: Default::default(),
             foliage_tool: Default::default(),
@@ -1164,6 +1176,7 @@ impl ComponentWorkspace {
             timeline_files,
             timeline_sequences,
             material_function_files,
+            physics_material_files,
             material_functions,
             material_function_warnings: Default::default(),
             material_resolved,
@@ -2641,6 +2654,7 @@ impl ComponentWorkspace {
         let sculpting = false;
         self.transform_tool.active()
             || self.collider_tool.active()
+            || self.script_handles.active()
             || self.tile_tool.stroking()
             || sculpting
     }
@@ -2692,6 +2706,7 @@ impl ComponentWorkspace {
         self.inspector_scrub = None;
         self.transform_tool.cancel();
         self.collider_tool.cancel();
+        self.script_handles.cancel();
         self.transform_tool.invalidate_target();
         #[cfg(any(unix, windows))]
         {
@@ -5155,7 +5170,8 @@ impl ComponentWorkspace {
             &self.selection,
             &authored_areas,
         );
-        if self.script_gizmos_frame() {
+        let gizmos_shown = self.script_gizmos_frame();
+        if gizmos_shown {
             component_collider::script_gizmos_paint::paint(
                 ui,
                 &interaction,
@@ -5166,17 +5182,14 @@ impl ComponentWorkspace {
         if frame.is_none() {
             self.draw_decal_outlines(ui, &interaction);
         }
-        let (colliding, collider_hovered) = if frame.is_none() {
-            self.draw_collider_tool(ui, &interaction, edit_blocked)
-        } else {
-            (false, false)
-        };
-        let snap_blocked =
-            edit_blocked || self.surface_edit_pending() || self.ai_transition_pending();
-        let moving = colliding
-            || (editing && self.draw_vertex_snap(ui, &interaction, snap_blocked))
-            || self.draw_transform_tool(ui, &interaction, edit_blocked, frame.as_ref());
-        let moving = moving || (editing && self.draw_surface_snap(ui, &interaction, snap_blocked));
+        let (moving, collider_hovered, handle_hovered) = self.scene_pointer_tools(
+            ui,
+            &interaction,
+            edit_blocked,
+            gizmos_shown,
+            editing,
+            frame.as_ref(),
+        );
         #[cfg(target_os = "linux")]
         let sculpting = !moving && self.draw_terrain_tool(ui, &interaction, edit_blocked);
         #[cfg(not(target_os = "linux"))]
@@ -5186,7 +5199,12 @@ impl ComponentWorkspace {
         let sculpting =
             sculpting || (!moving && self.draw_tile_tool(ui, &interaction, edit_blocked));
         let marker_owner = marker
-            .filter(|_| !moving && !collider_hovered && !self.transform_tool.handle_hovered())
+            .filter(|_| {
+                !moving
+                    && !collider_hovered
+                    && !handle_hovered
+                    && !self.transform_tool.handle_hovered()
+            })
             .and_then(|marker| {
                 let owner = self.show_marker_hover(ui, &interaction, marker);
                 interaction.response.clicked().then(|| owner.to_owned())

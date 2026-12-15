@@ -1953,6 +1953,7 @@ mod tests {
             time,
             value: TimelineValue::Number(value),
             ease: TimelineEase::Linear,
+            curve: None,
         };
         for part in scene.objects.iter_mut().flat_map(|o| &mut o.components) {
             if let Component::Timeline(timeline) = &mut part.kind {

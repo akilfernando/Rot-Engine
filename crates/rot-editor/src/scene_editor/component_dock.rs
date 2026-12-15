@@ -2193,6 +2193,7 @@ impl ComponentWorkspace {
                         self.place_asset(&asset, None);
                     }
                     self.sound_audition_controls(ui, blocked);
+                    self.physics_material_inspector(ui, blocked);
                     self.texture_import_controls(ui, blocked);
                     #[cfg(any(target_os = "linux", windows))]
                     self.import_scale_controls(ui, blocked);
@@ -2544,6 +2545,7 @@ impl ComponentWorkspace {
                                     animation_clips: &self.animation_clip_files,
                                     timeline_files: &self.timeline_files,
                                     timeline_sequences: &self.timeline_sequences,
+                                    physics_material_files: &self.physics_material_files,
 
                                     reveal: self
                                         .asset_use_reveal
