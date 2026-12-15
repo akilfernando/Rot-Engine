@@ -223,9 +223,13 @@ impl SpriteRuntime {
             }
             for component in object.components.iter().filter(|item| item.enabled) {
                 if let Component::Tilemap(tilemap) = &component.kind {
-                    let key = tilemap.sort_key(&self.layers);
-                    if key != 0 {
-                        self.tilemaps.push((component.id.clone(), key));
+                    for layer in 0..tilemap.layers.len() {
+                        let key = tilemap.layer_sort_key(layer, &self.layers);
+                        if key != 0 {
+                            let id =
+                                rot_scene::tilemap::Tilemap::layer_draw_id(&component.id, layer);
+                            self.tilemaps.push((id, key));
+                        }
                     }
                 }
                 if let Component::Decal(decal) = &component.kind {
@@ -318,13 +322,8 @@ impl SpriteRuntime {
                 (SpriteRenderer::material_id(id), draw)
             })
             .collect();
-        let tilemaps: Vec<_> = self
-            .tilemaps
-            .iter()
-            .map(|(id, order)| (id.as_str(), *order))
-            .collect();
         let table = SpriteFrame::with_material_orders(
-            SpriteFrame::with_tilemap_orders(Some(Arc::new(SpriteFrame(draws))), &tilemaps),
+            SpriteFrame::with_tilemap_orders(Some(Arc::new(SpriteFrame(draws))), &self.tilemaps),
             self.decals.clone(),
         );
         table.filter(|table| !table.0.is_empty())

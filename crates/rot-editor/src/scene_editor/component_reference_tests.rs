@@ -204,7 +204,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
         fields: &[
             f("role", &[T::ComponentColliderRole, T::ComponentBlocker, T::ComponentSensor]),
             f("offset", &[T::ComponentCenter]),
-            f("shape", &[T::ComponentColliderShape, T::ComponentSize, T::ComponentRadius, T::ComponentHeight, T::ColliderConvex]),
+            f("shape", &[T::ComponentColliderShape, T::ComponentSize, T::ComponentRadius, T::ComponentHeight, T::ColliderConvex, T::ColliderPolygon, T::ColliderPoints, T::ColliderDepth]),
             f("friction", &[T::ColliderFriction]),
             f("bounciness", &[T::ColliderBounciness]),
             f("one_way", &[T::ColliderOneWay, T::ColliderOneWayOff, T::UiUp, T::UiDown, T::UiLeft, T::UiRight]),
@@ -512,6 +512,17 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("height", &[T::UiHeight]),
             e("cells", &[], "Painted with Paint Tiles and Erase Tiles from the Tile Palette."),
             f("collision", &[T::TilemapCollision]),
+            f(
+                "layers",
+                &[
+                    T::TilemapLayers,
+                    T::TilemapLayerName,
+                    T::TilemapLayerOrder,
+                    T::TilemapCollision,
+                    T::TilemapLayerAdd,
+                    T::TilemapLayerRemove,
+                ],
+            ),
             w("one_way_tiles", &[T::TilemapOneWayTiles], "Collision is on"),
             f(
                 "rule_tiles",
@@ -1049,6 +1060,7 @@ const SAMPLE_OBJECTS: &[(&str, &str)] = &[
     ("Ledge", "platformer-2d/platformer.scene.json"),
     ("Switch", "platformer-2d/platformer.scene.json"),
     ("Gate", "platformer-2d/platformer.scene.json"),
+    ("Ramp", "platformer-2d/platformer.scene.json"),
     ("Backdrop", "platformer-2d/platformer.scene.json"),
     ("Back Room", "platformer-2d/platformer.scene.json"),
     ("Room Camera", "platformer-2d/platformer.scene.json"),

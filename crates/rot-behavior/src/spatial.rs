@@ -168,7 +168,7 @@ pub(crate) fn tilemap_colliders_changed(
     let rot_scene::component_scene::Component::Tilemap(previous) = &existing.kind else {
         return true;
     };
-    let solid = |enabled: bool, map: &rot_scene::tilemap::Tilemap| enabled && map.collision;
+    let solid = |enabled: bool, map: &rot_scene::tilemap::Tilemap| enabled && map.collides();
     match (
         solid(existing.enabled, previous),
         solid(updated.enabled, tilemap),
@@ -177,7 +177,15 @@ pub(crate) fn tilemap_colliders_changed(
         (true, true) => {
             previous.cell_size != tilemap.cell_size
                 || previous.width != tilemap.width
-                || previous.cells != tilemap.cells
+                || previous.layers.len() != tilemap.layers.len()
+                || previous
+                    .layers
+                    .iter()
+                    .zip(&tilemap.layers)
+                    .any(|(before, after)| {
+                        before.collision != after.collision
+                            || (after.collision && before.cells != after.cells)
+                    })
                 || previous.one_way_tiles != tilemap.one_way_tiles
         }
         _ => true,
@@ -243,7 +251,10 @@ impl SpatialWorld {
     ) -> Result<Self, String> {
         let mut entries = Vec::with_capacity(colliders.len());
         for slot in colliders {
-            if matches!(slot.collider.shape, rot_scene::ColliderShape::Mesh { .. }) {
+            if matches!(
+                slot.collider.shape,
+                rot_scene::ColliderShape::Mesh { .. } | rot_scene::ColliderShape::Polygon { .. }
+            ) {
                 continue;
             }
             let owner = world_collider_transform(
@@ -274,7 +285,11 @@ impl SpatialWorld {
         let mut entries = Vec::new();
         for object in &scene.objects {
             if let Some(collider) = object.collider {
-                if matches!(collider.shape, rot_scene::ColliderShape::Mesh { .. }) {
+                if matches!(
+                    collider.shape,
+                    rot_scene::ColliderShape::Mesh { .. }
+                        | rot_scene::ColliderShape::Polygon { .. }
+                ) {
                     continue;
                 }
                 if let Some(resolved) = collider
@@ -893,8 +908,8 @@ fn effective_clearance(
                     radius,
                     half_height,
                 } => radius + half_height,
-                ResolvedShape::Mesh { .. } => {
-                    unreachable!("mesh excluded from legacy primitive queries")
+                ResolvedShape::Mesh { .. } | ResolvedShape::Polygon { .. } => {
+                    unreachable!("mesh and polygon excluded from legacy primitive queries")
                 }
             };
             collider
@@ -940,7 +955,7 @@ fn endpoint_prediction(sphere: &ResolvedCollider, target: &ResolvedCollider) -> 
             radius,
             half_height,
         } => radius + half_height,
-        ResolvedShape::Mesh { .. } => return None,
+        ResolvedShape::Mesh { .. } | ResolvedShape::Polygon { .. } => return None,
     };
     let centers = Vector::from_array(sphere.center) - Vector::from_array(target.center);
     let prediction = centers.length() + radius + target_radius;
@@ -973,7 +988,7 @@ fn separates_segment(
             let local = pose(target).inverse_transform_vector(normal);
             radius * length + half_height * local.y.abs()
         }
-        ResolvedShape::Mesh { .. } => return false,
+        ResolvedShape::Mesh { .. } | ResolvedShape::Polygon { .. } => return false,
     };
     let start_center = Vector::from_array(start.center);
     let end_center = Vector::from_array(end.center);
@@ -1005,8 +1020,8 @@ impl Primitive {
                 radius,
                 half_height,
             } => Self::Capsule(Capsule::new_y(half_height, radius)),
-            ResolvedShape::Mesh { .. } => {
-                unreachable!("mesh excluded from legacy primitive queries")
+            ResolvedShape::Mesh { .. } | ResolvedShape::Polygon { .. } => {
+                unreachable!("mesh and polygon excluded from legacy primitive queries")
             }
         }
     }
@@ -1113,6 +1128,10 @@ fn finite_hit(hit: &ShapeCastHit) -> bool {
 #[cfg(test)]
 #[path = "tilemap_physics_tests.rs"]
 mod tilemap_tests;
+
+#[cfg(test)]
+#[path = "polygon_physics_tests.rs"]
+mod polygon_tests;
 
 #[cfg(test)]
 mod tests {

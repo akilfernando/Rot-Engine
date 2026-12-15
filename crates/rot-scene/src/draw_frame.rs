@@ -1389,18 +1389,21 @@ impl ComponentDrawPlan {
                         ordered_sprites.push((component.id.as_str(), sprite));
                     }
                     Component::Tilemap(tilemap) => {
-                        let Some((draw, mesh)) = tilemap.draw(object, &component.id) else {
-                            continue;
-                        };
-                        let id = draw.mesh.clone().expect("a tilemap draw names its mesh");
-                        base.materials.insert(id.clone(), tilemap.material());
-                        base.objects.push(draw);
-                        generated.insert(id, mesh);
-                        draw_owners.push(index);
-                        draw_locals.push(None);
-                        draw_component_ids.push(component.id.clone());
-                        draw_skins.push(None);
-                        tilemaps.push((component.id.as_str(), tilemap.sort_key(layers)));
+                        for tile in tilemap.draws(object, &component.id, layers) {
+                            let id = tile
+                                .object
+                                .mesh
+                                .clone()
+                                .expect("a tilemap draw names its mesh");
+                            base.materials.insert(id.clone(), tilemap.material());
+                            base.objects.push(tile.object);
+                            generated.insert(id.clone(), tile.mesh);
+                            draw_owners.push(index);
+                            draw_locals.push(None);
+                            draw_component_ids.push(component.id.clone());
+                            draw_skins.push(None);
+                            tilemaps.push((id, tile.sort_key));
+                        }
                     }
                     // Water is the built-in Plane at its size with its own
                     // lit, blended material; the waves are in its shading.

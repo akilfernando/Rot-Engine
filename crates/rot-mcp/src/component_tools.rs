@@ -191,6 +191,8 @@ pub(super) fn list() -> [Value; 2] {
             Value::Object(fields) => fields,
             _ => unreachable!(),
         });
+    // One shape for both: the advertised list keeps one copy of a field.
+    let layer = json!({"type":"string","minLength":1,"maxLength":128,"description":"Exact name from project_physics, or a Tilemap layer."});
     let edit = json!({"oneOf":[
         object_schema(json!({"operation":{"enum":["add","replace"]},"object_id":id,"component":component}),vec!["operation","object_id","component"]),
         object_schema(json!({"operation":{"const":"stamp_foliage"},"object_id":id,"component_id":id,"brush":brush}),vec!["operation","object_id","component_id","brush"]),
@@ -198,7 +200,7 @@ pub(super) fn list() -> [Value; 2] {
             "cells":{"type":"array","description":"[x,y,tile]; tile 0 erases.","maxItems":4096,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","minimum":0}}},
             "fill":{"type":"array","description":"[x0,y0,x1,y1,tile].","minItems":5,"maxItems":5,"items":{"type":"integer","minimum":0}},
             "flood":{"type":"array","description":"[x,y,tile], alone: sets the cells joined side by side to (x,y) that hold its tile, like the Tile Palette's Fill.","minItems":3,"maxItems":3,"items":{"type":"integer","minimum":0}},
-            "rule_tile":{"type":"string","description":"Rule tile name: non-zero tiles paint it."}}),vec!["operation","object_id","component_id"]),
+            "rule_tile":{"type":"string","description":"Rule tile name: non-zero tiles paint it."},"layer":layer}),vec!["operation","object_id","component_id"]),
         object_schema(json!({"operation":{"const":"remove"},"object_id":id,"component_id":id}),vec!["operation","object_id","component_id"]),
         object_schema(json!({"operation":{"const":"aim_spot_at_object"},"object_id":id,"component_id":id,"target_object_id":id}),vec!["operation","object_id","component_id","target_object_id"]),
         object_schema(json!({"operation":{"const":"aim_directional_at_object"},"object_id":id,"component_id":id,"target_object_id":id}),vec!["operation","object_id","component_id","target_object_id"]),
@@ -214,7 +216,7 @@ pub(super) fn list() -> [Value; 2] {
         object_schema(json!({"operation":{"const":"set_script_curve"},"object_id":id,"component_id":id,"name":id,"value":{"type":["object","null"],"description":"{keys:[{time,value,ease}]}: 1 to 64 keys, times rising; ease linear, ease_in, ease_out, smooth or step.","required":["keys"],"properties":{"keys":{"type":"array","minItems":1,"maxItems":64,"items":{"type":"object","required":["time","value"],"properties":{"time":{"type":"number"},"value":{"type":"number"},"ease":{"enum":["linear","ease_in","ease_out","smooth","step"]}}}}}}}),vec!["operation","object_id","component_id","name","value"]),
         object_schema(json!({"operation":{"const":"set_script_reference"},"object_id":id,"component_id":id,"name":id,"reference_kind":{"enum":["object","asset","prefab","scene","sound"]},"value":{"anyOf":[id,{"type":"string","minLength":1,"maxLength":255,"description":"A scene reference names a saved scene file, such as room.scene.json."},{"type":"null"},{"type":"array","maxItems":64,"items":{"type":["string","null"],"minLength":1,"maxLength":255},"description":"A list of references, declared { \"object\" } and so on (not sound); null is an empty entry."}]}}),vec!["operation","object_id","component_id","name","reference_kind","value"]),
         object_schema(json!({"operation":{"const":"set_tags"},"object_id":id,"tags":{"type":"array","uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":128}}}),vec!["operation","object_id","tags"]),
-        object_schema(json!({"operation":{"const":"set_layer"},"object_id":id,"layer":{"type":"string","minLength":1,"maxLength":128,"description":"Exact layer name from scene_inspect project_physics."}}),vec!["operation","object_id","layer"]),
+        object_schema(json!({"operation":{"const":"set_layer"},"object_id":id,"layer":layer}),vec!["operation","object_id","layer"]),
         object_schema(json!({"operation":{"const":"set_enabled"},"object_id":id,"component_id":id,"enabled":{"type":"boolean"}}),vec!["operation","object_id","component_id","enabled"])
     ]});
     [
@@ -362,7 +364,7 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
                                         && exact_keys(
                                             op,
                                             &["operation", "object_id", "component_id"],
-                                            &["cells", "fill", "flood", "rule_tile"],
+                                            &["cells", "fill", "flood", "rule_tile", "layer"],
                                         )
                                         && id(&edit["component_id"])
                                         && paint_tiles(op)
@@ -577,13 +579,16 @@ pub(super) fn valid(name: &str, args: &Value) -> bool {
 
 /// `cells` holds up to 4096 `[x, y, tile]` and `fill` is `[x0, y0, x1, y1, tile]`;
 /// one of them is present, or `flood` `[x, y, tile]` alone. Ranges against the
-/// map are checked by the editor. `rule_tile` is a name, checked there too.
+/// map are checked by the editor. `rule_tile` and `layer` are names,
+/// checked there too.
 fn paint_tiles(op: &serde_json::Map<String, Value>) -> bool {
-    if op.get("rule_tile").is_some_and(|name| {
-        !name
-            .as_str()
-            .is_some_and(|name| (1..=64).contains(&name.len()))
-    }) {
+    let named = |key: &str, most: usize| {
+        op.get(key).is_none_or(|name| {
+            name.as_str()
+                .is_some_and(|name| (1..=most).contains(&name.len()))
+        })
+    };
+    if !named("rule_tile", 64) || !named("layer", 128) {
         return false;
     }
     let numbers = |value: &Value, len: usize| {
@@ -702,9 +707,23 @@ mod tests {
             json!({"rule_tile":"ground","cells":[[0,0,1]]}),
             json!({"rule_tile":"ground","fill":[0,0,3,0,1]}),
             json!({"rule_tile":"ground","flood":[3,2,1]}),
+            json!({"layer":"Foreground","cells":[[0,0,1]]}),
+            json!({"layer":"Decoration","rule_tile":"ground","flood":[3,2,1]}),
         ] {
             assert!(valid("scene_components_edit", &edit(named)));
         }
+        // The layer field is the one set_layer uses, so the list stays small.
+        let variants = &list()[1]["inputSchema"]["properties"]["edits"]["items"]["oneOf"];
+        let layer_of = |operation: &str| {
+            variants
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|variant| variant["properties"]["operation"]["const"] == operation)
+                .unwrap()["properties"]["layer"]
+                .clone()
+        };
+        assert_eq!(layer_of("paint_tiles"), layer_of("set_layer"));
         for refused in [
             json!({"flood":[3,2]}),
             json!({"flood":[3,2,-1]}),
@@ -712,6 +731,8 @@ mod tests {
             json!({"rule_tile":3,"cells":[[0,0,1]]}),
             json!({"rule_tile":"","cells":[[0,0,1]]}),
             json!({"rule_tile":"ground"}),
+            json!({"layer":"","cells":[[0,0,1]]}),
+            json!({"layer":2,"cells":[[0,0,1]]}),
         ] {
             assert!(!valid("scene_components_edit", &edit(refused)));
         }

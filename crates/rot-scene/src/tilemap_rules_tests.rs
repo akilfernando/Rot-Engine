@@ -22,12 +22,11 @@ fn piece(row: u32, column: u32) -> u16 {
 }
 
 fn paint(tilemap: &Tilemap, edits: &[(u32, u32, u16)], rule: Option<&str>) -> Tilemap {
-    Tilemap {
-        cells: tilemap
-            .painted_with_rules(edits.iter().copied(), rule)
-            .unwrap(),
-        ..tilemap.clone()
-    }
+    let mut painted = tilemap.clone();
+    painted.layers[0].cells = tilemap
+        .painted_with_rules(0, edits.iter().copied(), rule)
+        .unwrap();
+    painted
 }
 
 fn square(x0: u32, y0: u32, side: u32) -> Vec<(u32, u32, u16)> {
@@ -64,7 +63,7 @@ fn the_piece_table_matches_the_block_picture() {
 #[test]
 fn one_painted_cell_picks_the_single_tile() {
     let tilemap = paint(&ground(), &[(2, 2, 1)], Some("ground"));
-    assert_eq!(tilemap.cell(2, 2), piece(3, 3));
+    assert_eq!(tilemap.cell(0, 2, 2), piece(3, 3));
     tilemap.validate("level").unwrap();
     // A row of three picks the horizontal strip; a column the vertical one.
     let row = paint(
@@ -73,7 +72,7 @@ fn one_painted_cell_picks_the_single_tile() {
         Some("ground"),
     );
     assert_eq!(
-        [row.cell(1, 0), row.cell(2, 0), row.cell(3, 0)],
+        [row.cell(0, 1, 0), row.cell(0, 2, 0), row.cell(0, 3, 0)],
         [piece(3, 0), piece(3, 1), piece(3, 2)]
     );
     let column = paint(
@@ -82,14 +81,18 @@ fn one_painted_cell_picks_the_single_tile() {
         Some("ground"),
     );
     assert_eq!(
-        [column.cell(0, 3), column.cell(0, 2), column.cell(0, 1)],
+        [
+            column.cell(0, 0, 3),
+            column.cell(0, 0, 2),
+            column.cell(0, 0, 1)
+        ],
         [piece(0, 3), piece(1, 3), piece(2, 3)]
     );
 }
 
 /// The 3 × 3 square at (1, 1), top row first as on the sheet.
 fn patch(tilemap: &Tilemap) -> [[u16; 3]; 3] {
-    [3, 2, 1].map(|y| [1, 2, 3].map(|x| tilemap.cell(x, y)))
+    [3, 2, 1].map(|y| [1, 2, 3].map(|x| tilemap.cell(0, x, y)))
 }
 
 #[test]
@@ -126,40 +129,38 @@ fn plain_tiles_beside_a_rule_tile_are_untouched() {
     // Plain tile 1 sits left of the square before and after painting.
     let start = paint(&ground(), &[(0, 2, 1)], None);
     let block = paint(&start, &square(1, 1, 3), Some("ground"));
-    assert_eq!(block.cell(0, 2), 1);
+    assert_eq!(block.cell(0, 0, 2), 1);
     // The plain tile does not connect: the square's left edge stays an edge.
-    assert_eq!(block.cell(1, 2), piece(1, 0));
+    assert_eq!(block.cell(0, 1, 2), piece(1, 0));
     // A plain tile painted beside the square is written as given and does
     // not change it.
     let beside = paint(&block, &[(4, 2, 2)], None);
-    assert_eq!((beside.cell(4, 2), patch(&beside)), (2, patch(&block)));
+    assert_eq!((beside.cell(0, 4, 2), patch(&beside)), (2, patch(&block)));
     // A tile from inside the block placed by hand is written as given and
     // counts as the rule tile: the edge beside it becomes a centre.
     let by_hand = paint(&block, &[(4, 2, piece(3, 3))], None);
-    assert_eq!(by_hand.cell(4, 2), piece(3, 3));
-    assert_eq!(by_hand.cell(3, 2), piece(1, 1));
+    assert_eq!(by_hand.cell(0, 4, 2), piece(3, 3));
+    assert_eq!(by_hand.cell(0, 3, 2), piece(1, 1));
 }
 
 #[test]
 fn a_map_without_rule_tiles_paints_and_saves_as_before() {
-    let plain = Tilemap {
+    let mut plain = Tilemap {
         texture: Some("tiles".into()),
         columns: 4,
         rows: 2,
         width: 3,
         height: 2,
-        collision: true,
         ..Tilemap::default()
     };
+    plain.layers[0].collision = true;
     let edits = [(0, 0, 1), (1, 0, 1), (2, 1, 8)];
     assert_eq!(
-        plain.painted_with_rules(edits, None).unwrap(),
-        plain.painted(edits).unwrap()
+        plain.painted_with_rules(0, edits, None).unwrap(),
+        plain.painted(0, edits).unwrap()
     );
-    let painted = Tilemap {
-        cells: plain.painted(edits).unwrap(),
-        ..plain
-    };
+    let mut painted = plain.clone();
+    painted.layers[0].cells = plain.painted(0, edits).unwrap();
     let text = serde_json::to_string_pretty(&painted).unwrap();
     assert!(!text.contains("rule_tiles"), "{text}");
     let back: Tilemap = serde_json::from_str(&text).unwrap();
@@ -212,12 +213,12 @@ fn a_bad_rule_tile_is_refused_by_field_and_an_unknown_name_by_painting() {
     let long = "n".repeat(65);
     assert!(reject(vec![(&long, 1)]).unwrap_err().contains("rule_tiles"));
     let error = ground()
-        .painted_with_rules([(0, 0, 1)], Some("grass"))
+        .painted_with_rules(0, [(0, 0, 1)], Some("grass"))
         .unwrap_err();
     assert!(error.contains("no rule tile named \"grass\""), "{error}");
     // A map without rule tiles refuses a name too.
     let error = Tilemap::default()
-        .painted_with_rules([(0, 0, 1)], Some("ground"))
+        .painted_with_rules(0, [(0, 0, 1)], Some("ground"))
         .unwrap_err();
     assert!(error.contains("\"ground\""), "{error}");
 }
@@ -227,7 +228,7 @@ fn a_region_treats_a_rule_tiles_cells_as_one_tile() {
     let block = paint(&ground(), &square(1, 1, 3), Some("ground"));
     // Plain tile 2 beside the square is its own region.
     let block = paint(&block, &[(4, 2, 2)], None);
-    let mut region = block.region(2, 2, 100).unwrap();
+    let mut region = block.region(0, 2, 2, 100).unwrap();
     region.sort_unstable();
     assert_eq!(region, {
         let mut cells: Vec<_> = square(1, 1, 3)
@@ -237,7 +238,7 @@ fn a_region_treats_a_rule_tiles_cells_as_one_tile() {
         cells.sort_unstable();
         cells
     });
-    assert_eq!(block.region(4, 2, 100).unwrap(), [(4, 2)]);
+    assert_eq!(block.region(0, 4, 2, 100).unwrap(), [(4, 2)]);
 }
 
 #[test]
@@ -260,14 +261,14 @@ fn the_platformer_samples_rule_tiled_platform_is_as_painting_picks_it() {
         .unwrap();
     let platform: Vec<_> = (0..level.height)
         .flat_map(|y| (0..level.width).map(move |x| (x, y)))
-        .filter(|&(x, y)| level.rule_tile_of(level.cell(x, y)).is_some())
+        .filter(|&(x, y)| level.rule_tile_of(level.cell(0, x, y)).is_some())
         .map(|(x, y)| (x, y, 1))
         .collect();
     assert_eq!(platform.len(), 12, "Platform 1 is 6 by 2");
     let repainted = level
-        .painted_with_rules(platform, Some("Platform"))
+        .painted_with_rules(0, platform, Some("Platform"))
         .unwrap();
-    assert_eq!(repainted, level.cells);
+    assert_eq!(repainted, level.layers[0].cells);
 }
 
 #[test]

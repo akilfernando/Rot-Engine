@@ -227,11 +227,11 @@ impl SpriteFrame {
         (!draws.is_empty()).then(|| Arc::new(Self(draws)))
     }
 
-    /// `table` with the non-zero Sorting Orders of `(component id, order)`
-    /// tilemaps added, keyed by their material IDs.
+    /// `table` with the non-zero sort keys of `(material id, key)` tilemap
+    /// layers added.
     pub fn with_tilemap_orders(
         table: Option<Arc<Self>>,
-        tilemaps: &[(&str, i32)],
+        tilemaps: &[(String, i32)],
     ) -> Option<Arc<Self>> {
         let mut orders = tilemaps.iter().filter(|(_, order)| *order != 0).peekable();
         if orders.peek().is_none() {
@@ -246,7 +246,7 @@ impl SpriteFrame {
                 quad: None,
                 sorting_order: *order,
             };
-            table.0.insert(crate::tilemap::Tilemap::draw_id(id), draw);
+            table.0.insert(id.clone(), draw);
         }
         Some(Arc::new(table))
     }

@@ -1076,8 +1076,18 @@ fn scene_with_write_toggles(
                 // Checked when staged; the whole tick's cells land at once.
                 Component::Tilemap(tilemap) => {
                     if let Some(edits) = writes.tiles.get(&comp.id) {
-                        if let Ok(cells) = tilemap.painted(edits.iter().copied()) {
-                            tilemap.cells = cells;
+                        for layer in 0..tilemap.layers.len() {
+                            let mut edits = edits
+                                .iter()
+                                .filter(|edit| edit.0 == layer)
+                                .map(|&(_, x, y, tile)| (x, y, tile))
+                                .peekable();
+                            if edits.peek().is_none() {
+                                continue;
+                            }
+                            if let Ok(cells) = tilemap.painted(layer, edits) {
+                                tilemap.layers[layer].cells = cells;
+                            }
                         }
                     }
                 }

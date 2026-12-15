@@ -64,6 +64,25 @@ pub enum ColliderShape {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         convex: bool,
     },
+    /// An outline in the object's XY plane, extruded `depth` along Z and
+    /// centred on the collider's centre.
+    Polygon {
+        points: crate::Outline,
+        #[serde(
+            default = "default_polygon_depth",
+            deserialize_with = "deserialize_dimension",
+            skip_serializing_if = "is_default_polygon_depth"
+        )]
+        depth: f32,
+    },
+}
+
+fn default_polygon_depth() -> f32 {
+    1.0
+}
+
+fn is_default_polygon_depth(depth: &f32) -> bool {
+    *depth == 1.0
 }
 
 impl Default for ColliderShape {
@@ -88,6 +107,15 @@ impl ColliderShape {
                 ));
             }
             Self::Mesh { .. } => true,
+            Self::Polygon { points, depth } => {
+                points.validate().map_err(SceneError::Invalid)?;
+                if !valid_dimension(*depth) {
+                    return Err(SceneError::Invalid(
+                        "polygon collider depth must be finite in 0.001..=1000".into(),
+                    ));
+                }
+                true
+            }
         };
         if valid {
             Ok(())
@@ -178,6 +206,11 @@ impl Collider {
                 convex,
                 scale: scale.to_array(),
             },
+            ColliderShape::Polygon { points, depth } => ResolvedShape::Polygon {
+                points,
+                depth: f64::from(depth),
+                scale: scale.to_array(),
+            },
         };
         let dimensions_finite = match shape {
             ResolvedShape::Sphere { radius } => radius.is_finite(),
@@ -188,7 +221,9 @@ impl Collider {
                 radius,
                 half_height,
             } => radius.is_finite() && half_height.is_finite(),
-            ResolvedShape::Mesh { scale, .. } => scale.iter().all(|value| value.is_finite()),
+            ResolvedShape::Mesh { scale, .. } | ResolvedShape::Polygon { scale, .. } => {
+                scale.iter().all(|value| value.is_finite())
+            }
         };
         if !center.is_finite() || !rotation.is_finite() || !dimensions_finite {
             return Err(SceneError::Invalid(
@@ -216,10 +251,55 @@ pub struct ResolvedCollider {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ResolvedShape {
-    Sphere { radius: f64 },
-    Box { half_extents: [f64; 3] },
-    Capsule { radius: f64, half_height: f64 },
-    Mesh { convex: bool, scale: [f64; 3] },
+    Sphere {
+        radius: f64,
+    },
+    Box {
+        half_extents: [f64; 3],
+    },
+    Capsule {
+        radius: f64,
+        half_height: f64,
+    },
+    Mesh {
+        convex: bool,
+        scale: [f64; 3],
+    },
+    /// The outline and depth before scale, with the scale to apply.
+    Polygon {
+        points: crate::Outline,
+        depth: f64,
+        scale: [f64; 3],
+    },
+}
+
+impl ResolvedShape {
+    /// A Polygon's convex pieces as prisms: each piece's corners on both
+    /// faces, scaled, around the collider's centre.
+    pub fn polygon_prisms(&self) -> Vec<Vec<[f64; 3]>> {
+        let Self::Polygon {
+            points,
+            depth,
+            scale,
+        } = self
+        else {
+            return Vec::new();
+        };
+        let half = depth * scale[2] * 0.5;
+        points
+            .convex_pieces()
+            .into_iter()
+            .map(|piece| {
+                piece
+                    .iter()
+                    .flat_map(|&[x, y]| {
+                        let (x, y) = (f64::from(x) * scale[0], f64::from(y) * scale[1]);
+                        [[x, y, -half], [x, y, half]]
+                    })
+                    .collect()
+            })
+            .collect()
+    }
 }
 
 pub const DEFAULT_COLLIDER_FRICTION: f32 = 0.5;

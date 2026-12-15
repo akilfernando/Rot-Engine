@@ -911,7 +911,9 @@ pub(super) fn components(
             } => {
                 if matches!(
                     shape,
-                    ColliderShape::Box { .. } | ColliderShape::Sphere { .. }
+                    ColliderShape::Box { .. }
+                        | ColliderShape::Sphere { .. }
+                        | ColliderShape::Polygon { .. }
                 ) {
                     if let Some((_, reason)) = collider_edit
                         .entries
@@ -926,10 +928,10 @@ pub(super) fn components(
                         let response = if let Some(reason) = reason {
                             response.on_disabled_hover_text(reason.plain())
                         } else {
-                            let hint = if matches!(shape, ColliderShape::Sphere { .. }) {
-                                Text::ColliderRadiusEditHint
-                            } else {
-                                Text::ColliderEditHint
+                            let hint = match shape {
+                                ColliderShape::Sphere { .. } => Text::ColliderRadiusEditHint,
+                                ColliderShape::Polygon { .. } => Text::ColliderPointsEditHint,
+                                _ => Text::ColliderEditHint,
                             };
                             response.on_hover_text(hint.plain())
                         };
@@ -943,18 +945,47 @@ pub(super) fn components(
                     ColliderShape::Sphere { .. } => Some(Text::SphereFitHint),
                     ColliderShape::Capsule { .. } => Some(Text::CapsuleFitHint),
                     ColliderShape::Mesh { .. } => None,
+                    ColliderShape::Polygon { .. } => Some(Text::PolygonFitHint),
                 };
                 if let Some(hint) = fit_hint {
+                    let label = if matches!(shape, ColliderShape::Polygon { .. }) {
+                        Text::PolygonFitToSprite
+                    } else {
+                        Text::BoxFitToMesh
+                    };
                     if ui
-                        .add_enabled(
-                            allow_collider_fit,
-                            egui::Button::new(Text::BoxFitToMesh.plain()),
-                        )
+                        .add_enabled(allow_collider_fit, egui::Button::new(label.plain()))
                         .on_hover_text(hint.plain())
                         .on_disabled_hover_text(Text::ColliderFinishEdit.plain())
                         .clicked()
                     {
                         fit_request = Some(component.id.clone());
+                    }
+                }
+                if let ColliderShape::Polygon { points, .. } = shape {
+                    let picked = collider_edit
+                        .point
+                        .filter(|_| collider_edit.active.as_ref() == Some(&component.id));
+                    let reason = match picked {
+                        None => Some(Text::ColliderRemovePointNone),
+                        Some(_) if points.points().len() <= 3 => {
+                            Some(Text::ColliderRemovePointLast)
+                        }
+                        Some(_) => None,
+                    };
+                    let response = ui
+                        .add_enabled(
+                            reason.is_none() && allow_collider_fit,
+                            egui::Button::new(Text::ColliderRemovePoint.plain()),
+                        )
+                        .on_hover_text(Text::ColliderRemovePointHint.plain())
+                        .on_disabled_hover_text(reason.unwrap_or(Text::ColliderFinishEdit).plain());
+                    if response.clicked() {
+                        if let Some(next) = picked.and_then(|index| points.removed(index)) {
+                            *points = next;
+                            component_field::note(ui, Text::ColliderRemovePoint);
+                            submit = true;
+                        }
                     }
                 }
                 if let Some((id, hint)) = collider_fit_feedback {
