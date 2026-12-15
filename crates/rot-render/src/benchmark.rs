@@ -207,37 +207,13 @@ fn with_renderer(
             super::MAX_SAMPLES
         ));
     }
-    let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
-    setup.instance_descriptor.backends = wgpu::Backends::VULKAN;
-    configure_setup(&mut setup);
-    let instance = wgpu::Instance::new(setup.instance_descriptor);
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        ..Default::default()
-    }))
-    .map_err(|error| error.to_string())?;
-    let (device, queue) =
-        pollster::block_on(adapter.request_device(&(setup.device_descriptor)(&adapter)))
-            .map_err(|error| error.to_string())?;
-    let target_format = wgpu::TextureFormat::Bgra8Unorm;
-    let info = adapter.get_info();
+    let render = offscreen_render_state()?;
+    let (device, target_format) = (render.device.clone(), render.target_format);
+    let info = render.adapter.get_info();
     println!(
         "Offscreen {:?} on {} ({}) · {}×{} · {WARMUP} warmup frames",
         info.backend, info.name, info.driver_info, SCREEN[0], SCREEN[1]
     );
-    let render = egui_wgpu::RenderState {
-        adapter,
-        available_adapters: Vec::new(),
-        instance,
-        device: device.clone(),
-        queue: queue.clone(),
-        target_format,
-        renderer: Arc::new(egui::mutex::RwLock::new(egui_wgpu::Renderer::new(
-            &device,
-            target_format,
-            Default::default(),
-        ))),
-    };
     let target = device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("benchmark composite"),
@@ -255,6 +231,37 @@ fn with_renderer(
         })
         .create_view(&Default::default());
     measure(&render, &target)
+}
+
+/// A Vulkan renderer with no window, drawing Bgra8Unorm, as the benchmark
+/// and GPU tests in other crates use it.
+pub fn offscreen_render_state() -> Result<egui_wgpu::RenderState, String> {
+    let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
+    setup.instance_descriptor.backends = wgpu::Backends::VULKAN;
+    configure_setup(&mut setup);
+    let instance = wgpu::Instance::new(setup.instance_descriptor);
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        ..Default::default()
+    }))
+    .map_err(|error| error.to_string())?;
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&(setup.device_descriptor)(&adapter)))
+            .map_err(|error| error.to_string())?;
+    let target_format = wgpu::TextureFormat::Bgra8Unorm;
+    Ok(egui_wgpu::RenderState {
+        adapter,
+        available_adapters: Vec::new(),
+        instance,
+        device: device.clone(),
+        queue,
+        target_format,
+        renderer: Arc::new(egui::mutex::RwLock::new(egui_wgpu::Renderer::new(
+            &device,
+            target_format,
+            Default::default(),
+        ))),
+    })
 }
 
 enum Framing {

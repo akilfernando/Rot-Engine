@@ -30,21 +30,66 @@ struct Pipelines {
     region: wgpu::RenderPipeline,
     /// The validated function, for the post effects variant.
     function: String,
+    /// Whether the function takes `time` as its third argument.
+    timed: bool,
     format: wgpu::TextureFormat,
     /// The same effect in the post effects composite, made the first time
     /// a view with an effect on draws it; `None` if that failed.
     extras: std::sync::OnceLock<Option<(wgpu::RenderPipeline, wgpu::RenderPipeline)>>,
 }
 
-/// The composite source with the screen colour function in its hook.
-fn compose(composite: &str, function: &str) -> String {
+/// The composite source with the screen colour function in its hook. A
+/// function that takes `time` reads the seconds from the display uniform,
+/// and one that calls `scene_color` gets the engine's tap.
+fn compose(composite: &str, function: &str, timed: bool) -> String {
     let (before, after) = composite
         .split_once(HOOK)
         .expect("composite has a screen color hook");
-    format!(
-        "{before}rgb = clamp(screen_color(rgb, uv), vec3<f32>(0.0), vec3<f32>(1.0));{after}\n{function}"
-    )
+    let call = if timed {
+        "screen_color(rgb, uv, display.effect.x)"
+    } else {
+        "screen_color(rgb, uv)"
+    };
+    let mut composed =
+        format!("{before}rgb = clamp({call}, vec3<f32>(0.0), vec3<f32>(1.0));{after}\n{function}");
+    if function.contains(SCENE_COLOR_EMITTED) {
+        // The post effects variant looks up its colour table before the
+        // effect, so each tap does too.
+        let lookup = composite.contains("fn rot_post_lookup(");
+        composed.push_str(&format!(
+            "
+// The tone-mapped scene colour at `uv`, held to the image's edge texels.
+fn {SCENE_COLOR_EMITTED}(uv: vec2<f32>) -> vec3<f32> {{
+    let half_texel = display.grading_b.yz * 0.5;
+    let at = clamp(uv, half_texel, vec2<f32>(1.0) - half_texel);
+    let rgb = clamp(grade_and_tonemap(at), vec3<f32>(0.0), vec3<f32>(1.0));
+    return {};
+}}
+",
+            if lookup {
+                "rot_post_lookup(rgb)"
+            } else {
+                "rgb"
+            }
+        ));
+    }
+    composed
 }
+
+/// What `scene_color` is called in the engine module.
+const SCENE_COLOR_EMITTED: &str = "rot_scene_color";
+
+/// Calls of `scene_color` one screen colour shader may make.
+pub const MAX_SCENE_COLOR_CALLS: usize = 16;
+
+const SCENE_COLOR: Builtin = Builtin {
+    name: "scene_color",
+    emitted: SCENE_COLOR_EMITTED,
+    stub: "fn scene_color(uv: vec2<f32>) -> vec3<f32> {
+    return vec3<f32>(uv, 0.0);
+}",
+    pure: false,
+};
 
 /// Compile a candidate without changing any active view. Can run on a worker:
 /// the renderer is locked only long enough to clone its composite layout.
@@ -75,14 +120,20 @@ impl PreparedScreenColor {
         with_shader_stack(source, || Self::compile(device, layout, format, source))
     }
 
+    /// Whether the effect reads the seconds of game time, so the frames
+    /// that draw it must follow the clock.
+    pub fn uses_time(&self) -> bool {
+        self.0.timed
+    }
+
     fn compile(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
         format: wgpu::TextureFormat,
         source: &str,
     ) -> Result<Self, String> {
-        let function = validated_function(source)?;
-        let composite = compose(include_str!("composite.wgsl"), &function);
+        let (function, timed) = validated_function(source)?;
+        let composite = compose(include_str!("composite.wgsl"), &function, timed);
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("screen color composite"),
@@ -111,6 +162,7 @@ impl PreparedScreenColor {
             host,
             region,
             function,
+            timed,
             format,
             extras: std::sync::OnceLock::new(),
         })))
@@ -123,6 +175,7 @@ impl PreparedScreenColor {
             let composite = compose(
                 &crate::post_extras::source(include_str!("composite.wgsl")),
                 &self.0.function,
+                self.0.timed,
             );
             on_compiler_stack(|| {
                 let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -228,11 +281,18 @@ const SCREEN_COLOR: Contract = Contract {
     name: "screen_color",
     emitted: "screen_color",
     label: "screen color shader",
-    signature: "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32>",
-    arguments: &[&[
-        Argument::Vector(VectorSize::Tri),
-        Argument::Vector(VectorSize::Bi),
-    ]],
+    signature: "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>[, time: f32]) -> vec3<f32>",
+    arguments: &[
+        &[
+            Argument::Vector(VectorSize::Tri),
+            Argument::Vector(VectorSize::Bi),
+        ],
+        &[
+            Argument::Vector(VectorSize::Tri),
+            Argument::Vector(VectorSize::Bi),
+            Argument::Scalar,
+        ],
+    ],
     result: Argument::Vector(VectorSize::Tri),
     engine_calls: true,
 };
@@ -323,28 +383,33 @@ pub fn validate_screen_color(source: &str) -> Result<(), String> {
     with_shader_stack(source, || validated_function(source).map(drop))
 }
 
-fn validated_function(source: &str) -> Result<String, String> {
-    validated_with(source, &SCREEN_COLOR).map(|(function, _)| function)
-}
-
-/// Check authored source against one contract and return the function
-/// re-emitted from Naga IR, with the index of the argument list it matched.
-pub(super) fn validated_with(source: &str, contract: &Contract) -> Result<(String, usize), String> {
-    let (functions, forms) = validated_set(source, contract.label, std::slice::from_ref(contract))?;
-    Ok((functions, forms[0].expect("the only contract matched")))
-}
-
-/// Check authored source that may declare one function for each of several
-/// contracts, at least one. Returns the functions re-emitted from Naga IR, so
-/// authored text never enters an engine module, and for each contract the
-/// index of the argument list its function matched, or `None` if absent.
-pub(super) fn validated_set(
-    source: &str,
-    label: &str,
-    contracts: &[Contract],
-) -> Result<(String, Vec<Option<usize>>), String> {
-    validated_set_with(source, label, contracts, &Extras::NONE)
-        .map(|checked| (checked.functions, checked.forms))
+/// The checked function and whether it takes `time`. `scene_color` is
+/// offered only to a source that names it, so one that does not checks and
+/// emits as it did before the function existed.
+fn validated_function(source: &str) -> Result<(String, bool), String> {
+    let builtins: &[Builtin] = if source.contains(SCENE_COLOR.name) {
+        &[SCENE_COLOR]
+    } else {
+        &[]
+    };
+    let extras = Extras {
+        builtins,
+        max_parameters: 0,
+    };
+    let checked = validated_set_with(
+        source,
+        SCREEN_COLOR.label,
+        std::slice::from_ref(&SCREEN_COLOR),
+        &extras,
+    )?;
+    if checked.calls > MAX_SCENE_COLOR_CALLS {
+        return Err(format!(
+            "{} calls scene_color {} times; at most {MAX_SCENE_COLOR_CALLS}",
+            SCREEN_COLOR.label, checked.calls
+        ));
+    }
+    let form = checked.forms[0].expect("the only contract matched");
+    Ok((checked.functions, form == 1))
 }
 
 /// A function the engine supplies that authored functions may call. Its
@@ -370,13 +435,6 @@ pub(super) struct Extras<'a> {
     pub(super) max_parameters: usize,
 }
 
-impl Extras<'_> {
-    const NONE: Extras<'static> = Extras {
-        builtins: &[],
-        max_parameters: 0,
-    };
-}
-
 /// A checked source.
 pub(super) struct Checked {
     /// The functions re-emitted from Naga IR under their engine names.
@@ -391,6 +449,8 @@ pub(super) struct Checked {
     /// The engine functions the source calls, by authored name, each once,
     /// in the order of `Extras::builtins`.
     pub(super) called: Vec<&'static str>,
+    /// How many engine function calls the source makes in all.
+    pub(super) calls: usize,
 }
 
 /// The name a contract's optional seconds-of-Play argument must have when
@@ -769,6 +829,7 @@ pub(super) fn validated_set_with(
         .fold(functions, |text, (_, builtin)| {
             without_definition(text, builtin.emitted)
         });
+    let calls = called.len();
     let called = extras
         .builtins
         .iter()
@@ -785,6 +846,7 @@ pub(super) fn validated_set_with(
         slots,
         parameters,
         called,
+        calls,
     })
 }
 
@@ -1055,7 +1117,13 @@ mod tests {
     use super::*;
 
     fn validate(source: &str) -> Result<String, String> {
+        with_shader_stack(source, || validated_function(source)).map(|(function, _)| function)
+    }
+
+    fn timed(source: &str) -> bool {
         with_shader_stack(source, || validated_function(source))
+            .unwrap()
+            .1
     }
 
     const SAMPLE: &str = include_str!("../../../examples/content/screen-color.wgsl");
@@ -1161,20 +1229,126 @@ mod tests {
             let error = validate(&source).expect_err(&source);
             assert!(error.contains(map), "{map}: {error}");
         }
+        // After rgb and uv, only one f32: the seconds of game time.
         for trailing in [
-            "time: f32",
-            "speed: f32",
             "stripe: vec3<f32>",
             "glow: vec4<f32>",
+            "time: f32, speed: f32",
+            "time: vec2<f32>",
         ] {
             let source = format!(
                 "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>, {trailing}) -> vec3<f32> {{ return rgb; }}"
             );
             let error = validate(&source).expect_err(&source);
             assert!(
-                error.contains("expected fn screen_color(rgb: vec3<f32>, uv: vec2<f32>)"),
+                error.contains(
+                    "expected fn screen_color(rgb: vec3<f32>, uv: vec2<f32>[, time: f32])"
+                ),
                 "{trailing}: {error}"
             );
+        }
+    }
+
+    #[test]
+    fn screen_color_outline_sample_takes_time_and_four_taps() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/content/screen-color/outline.scene.json")
+            .canonicalize()
+            .unwrap();
+        let file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let source = file["scene"]["screen_color"].as_str().unwrap();
+        assert!(timed(source));
+        let emitted = validate(source).unwrap();
+        assert_eq!(emitted.matches("rot_scene_color(").count(), 4, "{emitted}");
+    }
+
+    const TIMED: &str = "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>, time: f32) -> vec3<f32>";
+
+    /// `count` calls of `scene_color` averaged.
+    fn taps(count: usize) -> String {
+        let lets: String = (0..count)
+            .map(|tap| {
+                format!(
+                    "    let t{tap} = scene_color(uv + vec2<f32>({}.0 * 0.001, 0.0));\n",
+                    tap
+                )
+            })
+            .collect();
+        let sum = (0..count)
+            .map(|tap| format!("t{tap}"))
+            .collect::<Vec<_>>()
+            .join(" + ");
+        format!("{SIGNATURE} {{\n{lets}    return ({sum}) / {count}.0;\n}}")
+    }
+
+    #[test]
+    fn screen_color_takes_time_and_up_to_sixteen_scene_color_calls() {
+        // Two arguments compose as before; three read the display clock.
+        assert!(!timed(SAMPLE));
+        assert!(timed(&format!(
+            "{TIMED} {{ return rgb * (0.5 + 0.5 * sin(time)); }}"
+        )));
+        let plain = compose(
+            include_str!("composite.wgsl"),
+            &validate(SAMPLE).unwrap(),
+            false,
+        );
+        assert!(plain.contains("rgb = clamp(screen_color(rgb, uv), "));
+        assert!(!plain.contains(SCENE_COLOR_EMITTED));
+        let clock = compose(include_str!("composite.wgsl"), "", true);
+        assert!(clock.contains("screen_color(rgb, uv, display.effect.x)"));
+
+        // scene_color reads the composite at another point.
+        let sixteen = taps(MAX_SCENE_COLOR_CALLS);
+        let emitted = validate(&sixteen).unwrap();
+        assert_eq!(emitted.matches("rot_scene_color(").count(), 16, "{emitted}");
+        assert!(
+            !emitted.contains("fn rot_scene_color"),
+            "the stub is dropped"
+        );
+        let error = validate(&taps(17)).unwrap_err();
+        assert_eq!(
+            error,
+            "screen color shader calls scene_color 17 times; at most 16"
+        );
+        for (wrong, expected) in [
+            ("scene_color(uv, 1.0)", "scene_color"),
+            ("scene_color(rgb)", "scene_color"),
+        ] {
+            let source = format!("{SIGNATURE} {{ return {wrong}; }}");
+            let error = validate(&source).expect_err(&source);
+            assert!(error.contains(expected), "{wrong}: {error}");
+        }
+
+        // The composed modules are valid WGSL, with and without the post
+        // effects, and clamp each tap to the image's edge texels.
+        for (composite, function, timed) in [
+            (
+                include_str!("composite.wgsl").to_owned(),
+                emitted.clone(),
+                false,
+            ),
+            (
+                crate::post_extras::source(include_str!("composite.wgsl")),
+                validate(&format!(
+                    "{TIMED} {{ return scene_color(uv + vec2<f32>(sin(time) * 0.01, 0.0)); }}"
+                ))
+                .unwrap(),
+                true,
+            ),
+        ] {
+            let module = compose(&composite, &function, timed);
+            assert!(module.contains("fn rot_scene_color(uv: vec2<f32>)"));
+            assert!(module.contains("clamp(uv, half_texel, vec2<f32>(1.0) - half_texel)"));
+            let parsed = naga::front::wgsl::parse_str(&module)
+                .unwrap_or_else(|error| panic!("{}", error.emit_to_string(&module)));
+            naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::empty(),
+            )
+            .validate(&parsed)
+            .unwrap_or_else(|error| panic!("{}", error.emit_to_string(&module)));
         }
     }
 }
@@ -1202,7 +1376,9 @@ mod gpu_probe {
         scene.background = Some(BackgroundColor::new([0.16; 3]).unwrap());
         let frame = ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
 
-        let render = |effect: Option<PreparedScreenColor>| {
+        let render_at = |effect: Option<PreparedScreenColor>,
+                         frame: &rot_scene::SceneDrawFrame,
+                         time: Option<f32>| {
             let mut receipts = [FrameReceipt::default(), FrameReceipt::default()];
             let pixels = harness.composite(true, |ui| {
                 egui::CentralPanel::no_frame().show(ui, |ui| {
@@ -1215,6 +1391,7 @@ mod gpu_probe {
                             view_key,
                             screen_color,
                             show_controls: false,
+                            shader_time: time,
                             ..Default::default()
                         };
                         let bounds = egui::Rect::from_min_size(
@@ -1242,8 +1419,13 @@ mod gpu_probe {
             assert!(receipts.iter().all(FrameReceipt::is_fresh_painted));
             pixels
         };
+        let render = |effect: Option<PreparedScreenColor>| render_at(effect, &frame, None);
         let mut current = None;
         let baseline = render(None);
+        let pixel = |image: &[u8], x: usize, y: usize| -> [u8; 4] {
+            let i: usize = (y * 256 + x) * 4;
+            image[i..i + 4].try_into().unwrap()
+        };
         let load = |current: &mut Option<PreparedScreenColor>, source| {
             *current = Some(prepare_screen_color(&harness.render, source)?);
             Ok::<_, String>(())
@@ -1257,10 +1439,6 @@ mod gpu_probe {
         )
         .unwrap();
         let affected = render(current.clone());
-        let pixel = |image: &[u8], x: usize, y: usize| -> [u8; 4] {
-            let i: usize = (y * 256 + x) * 4;
-            image[i..i + 4].try_into().unwrap()
-        };
         for (x, y, red, green) in [(32, 24, 0, 255), (96, 72, 255, 0)] {
             let original = pixel(&baseline, x, y);
             let actual = pixel(&affected, x, y);
@@ -1287,5 +1465,84 @@ mod gpu_probe {
         assert!(load(&mut current, "fn broken(").is_err());
         assert!(same(previous.as_ref(), current.as_ref()));
         assert_eq!(render(current), affected);
+
+        // A 3 by 3 blur of scene_color taps 0.03 of the view apart: beside
+        // a cube's edge it mixes the two sides, and on flat background it
+        // changes nothing.
+        let mut legacy = Scene::empty("screen-color-blur");
+        let mut cube = rot_scene::Object::cube("box", None);
+        cube.color = [1.0; 4];
+        legacy.objects.push(cube);
+        let mut boxed = ComponentScene::from_legacy(&Session::new(legacy).unwrap()).unwrap();
+        boxed.background = Some(BackgroundColor::new([0.16; 3]).unwrap());
+        let boxed = ComponentDrawPlan::build_initial_frame(&boxed, 1, &Default::default()).unwrap();
+        let plain = render_at(None, &boxed, None);
+        let blur = prepare_screen_color(&harness.render, BLUR).unwrap();
+        let blurred = render_at(Some(blur), &boxed, None);
+        let luma = |image: &[u8], x: usize, y: usize| {
+            let [r, g, b, _] = pixel(image, x, y);
+            i32::from(r) + i32::from(g) + i32::from(b)
+        };
+        let row = 48;
+        let edge = (8..120)
+            .find(|&x| (luma(&plain, x, row) - luma(&plain, x + 1, row)).abs() > 60)
+            .expect("the cube has an edge across the middle row of the Scene view");
+        let changed = (luma(&blurred, edge, row) - luma(&plain, edge, row)).abs()
+            + (luma(&blurred, edge + 1, row) - luma(&plain, edge + 1, row)).abs();
+        assert!(
+            changed > 30,
+            "the blur mixes the edge at x {edge}: {changed}"
+        );
+        // A corner of background whose neighbourhood is flat.
+        let flat = (2..8)
+            .flat_map(|y| (2..10).map(move |x| (x, y)))
+            .all(|(x, y)| pixel(&plain, x, y) == pixel(&plain, 4, 4));
+        assert!(flat, "the corner is plain background");
+        let [r, g, b, a] = pixel(&blurred, 4, 4);
+        let [pr, pg, pb, pa] = pixel(&plain, 4, 4);
+        assert!(
+            [
+                r.abs_diff(pr),
+                g.abs_diff(pg),
+                b.abs_diff(pb),
+                a.abs_diff(pa)
+            ]
+            .iter()
+            .all(|&difference| difference <= 1),
+            "a flat area keeps its colour: {:?} {:?}",
+            [r, g, b, a],
+            [pr, pg, pb, pa]
+        );
+
+        // time is the view's game clock.
+        let clock = prepare_screen_color(
+            &harness.render,
+            "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>, time: f32) -> vec3<f32> {
+                return vec3(fract(time), rgb.g, rgb.b);
+            }",
+        )
+        .unwrap();
+        assert!(clock.uses_time());
+        let early = render_at(Some(clock.clone()), &boxed, Some(0.25));
+        let late = render_at(Some(clock), &boxed, Some(0.75));
+        let (early, late) = (pixel(&early, 4, 4), pixel(&late, 4, 4));
+        assert!(
+            late[0] > early[0].saturating_add(40),
+            "a later time draws more red: {early:?} then {late:?}"
+        );
+        eprintln!(
+            "GPU probe: blur moved the edge at x {edge} by {changed}; time 0.25 s red {}, 0.75 s red {}",
+            early[0], late[0]
+        );
     }
+
+    /// Nine taps of the scene colour in a 3 by 3 square, 0.03 of the view
+    /// apart, averaged.
+    const BLUR: &str = "fn screen_color(rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+    let d = 0.03;
+    let a = scene_color(uv + vec2(-d, -d)) + scene_color(uv + vec2(0.0, -d)) + scene_color(uv + vec2(d, -d));
+    let b = scene_color(uv + vec2(-d, 0.0)) + scene_color(uv) + scene_color(uv + vec2(d, 0.0));
+    let c = scene_color(uv + vec2(-d, d)) + scene_color(uv + vec2(0.0, d)) + scene_color(uv + vec2(d, d));
+    return (a + b + c) / 9.0;
+}";
 }

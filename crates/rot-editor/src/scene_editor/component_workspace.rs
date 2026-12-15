@@ -4873,9 +4873,16 @@ impl ComponentWorkspace {
                         rot_scene::component_scene::Component::Foliage(foliage)
                             if foliage.wind_response > 0.0)
                 });
+        // A screen color shader that takes time moves with it too.
+        let timed_screen = self
+            .navigation
+            .screen_color
+            .as_ref()
+            .is_some_and(rot_render::PreparedScreenColor::uses_time);
         if self.navigation.shader_time.is_some()
             && (grain
                 || swaying
+                || timed_screen
                 || scene
                     .materials
                     .values()
