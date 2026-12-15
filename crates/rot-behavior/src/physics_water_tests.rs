@@ -277,3 +277,263 @@ fn a_failed_tick_leaves_the_floating_body_where_it_was() {
         .bodies_with_forces
         .is_empty());
 }
+
+/// A Dynamic box of `half` extents and mass 1, turned by `rotation`
+/// (radians about X, Y, Z).
+fn floater(id: &str, translation: [f32; 3], half: [f32; 3], rotation: [f32; 3]) -> ObjectNode {
+    let mut node = box_object(
+        id,
+        translation,
+        half,
+        Some(rb_component(&format!("{id}-rb"), RigidBodyType::Dynamic)),
+    );
+    node.transform.rotation = rotation;
+    node
+}
+
+/// How far `id`'s own up leans from the world's, in degrees, and how far
+/// its own X axis rises (positive when its +X end is higher).
+fn lean(runtime: &Runtime, id: &str) -> (f64, f64) {
+    let world = runtime.component_world.as_ref().unwrap();
+    let matrix = world.world_matrices[world.object_indices[id]];
+    let up = matrix.y_axis.truncate().normalize();
+    let along = matrix.x_axis.truncate().normalize();
+    (up.y.clamp(-1.0, 1.0).acos().to_degrees(), along.y)
+}
+
+/// Steps `scene` `ticks` times, calling `each` after every step.
+fn play(scene: &ComponentScene, ticks: usize, mut each: impl FnMut(usize, &Runtime)) -> Runtime {
+    scene.validate().unwrap();
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(scene, 0).unwrap();
+    for tick in 0..ticks {
+        engine.step(&mut runtime).unwrap();
+        each(tick, &runtime);
+    }
+    runtime
+}
+
+#[test]
+fn a_wide_flat_box_tipped_thirty_degrees_rights_itself() {
+    let scene = scene(
+        calm(1.0),
+        vec![floater(
+            "raft",
+            [0.0, 0.0, 0.0],
+            [1.5, 0.2, 1.0],
+            [0.0, 0.0, 30f32.to_radians()],
+        )],
+    );
+    let mut first = 0.0;
+    let runtime = play(&scene, 1200, |tick, runtime| {
+        if tick == 0 {
+            first = lean(runtime, "raft").0;
+        }
+    });
+    assert!(first > 25.0, "it starts tipped: {first}");
+    let (settled, _) = lean(&runtime, "raft");
+    assert!(settled < 3.0, "level within 3 degrees: {settled}");
+    // Level and at the same waterline as a body lifted at its centre:
+    // half under at Buoyancy 1.
+    let rest = runtime.object_translation("raft").unwrap()[1];
+    assert!(rest.abs() < 0.04, "rests half under: {rest}");
+}
+
+#[test]
+fn a_box_upside_down_stays_afloat() {
+    let scene = scene(
+        calm(1.0),
+        vec![floater(
+            "crate",
+            [0.0, 0.5, 0.0],
+            [0.5, 0.3, 0.4],
+            [std::f32::consts::PI, 0.0, 0.0],
+        )],
+    );
+    let mut lowest = f32::MAX;
+    let runtime = play(&scene, 900, |_, runtime| {
+        lowest = lowest.min(runtime.object_translation("crate").unwrap()[1]);
+    });
+    assert!(lowest > -0.5, "never went under: {lowest}");
+    let rest = runtime.object_translation("crate").unwrap()[1];
+    assert!(rest.abs() < 0.05, "floats half under: {rest}");
+    let (lean, _) = lean(&runtime, "crate");
+    assert!(lean > 177.0, "still upside down and level: {lean}");
+}
+
+/// Waves along +X with `speed`.
+fn swell(speed: f32) -> Water {
+    Water {
+        size: [30.0, 30.0],
+        wave_height: 0.3,
+        wave_length: 6.0,
+        wave_speed: speed,
+        buoyancy: 1.0,
+        ..Water::default()
+    }
+}
+
+#[test]
+fn a_long_plank_across_a_wave_tilts_with_it() {
+    let plank = || floater("plank", [0.0, 0.0, 0.0], [1.5, 0.08, 0.3], [0.0; 3]);
+    let water = swell(1.0);
+    let (mut agree, mut counted, mut steepest) = (0, 0, 0.0_f64);
+    let time = |tick: usize| (tick + 1) as f32 / 60.0;
+    play(
+        &scene(water.clone(), vec![plank()]),
+        900,
+        |tick, runtime| {
+            if tick < 300 {
+                return;
+            }
+            let x = runtime.object_translation("plank").unwrap()[0];
+            let t = time(tick);
+            let slope = water.height_at(x + 1.0, 0.0, t) - water.height_at(x - 1.0, 0.0, t);
+            let (_, rise) = lean(runtime, "plank");
+            steepest = steepest.max(rise.abs());
+            if slope.abs() > 0.1 {
+                counted += 1;
+                agree += usize::from(rise.signum() == f64::from(slope).signum());
+            }
+        },
+    );
+    assert!(steepest.asin().to_degrees() > 3.0, "it tilts: {steepest}");
+    assert!(counted > 100, "{counted} samples on a slope");
+    assert!(
+        agree * 10 >= counted * 8,
+        "it leans with the slope under it: {agree} of {counted}"
+    );
+    // On calm water the same plank stays level.
+    let mut most = 0.0_f64;
+    play(&scene(calm(1.0), vec![plank()]), 600, |_, runtime| {
+        most = most.max(lean(runtime, "plank").0);
+    });
+    assert!(most < 0.01, "calm water does not tilt it: {most}");
+}
+
+#[test]
+fn two_runs_on_waves_agree_exactly() {
+    let scene = scene(
+        swell(1.5),
+        vec![
+            floater("a", [0.5, 0.3, -1.0], [1.2, 0.15, 0.5], [0.3, 0.2, 0.4]),
+            floater("b", [-2.0, 1.0, 2.0], [0.4, 0.4, 0.4], [0.0, 0.0, 2.0]),
+            ball("c", [3.0, 0.5, 0.0], 2.0),
+        ],
+    );
+    let poses = |scene: &ComponentScene| {
+        let mut poses = Vec::new();
+        play(scene, 400, |_, runtime| {
+            let world = runtime.component_world.as_ref().unwrap();
+            poses.extend(["a", "b", "c"].map(|id| world.world_matrices[world.object_indices[id]]));
+        });
+        poses
+    };
+    let first = poses(&scene);
+    assert_eq!(first, poses(&scene));
+    // They did move on the waves.
+    assert_ne!(first[0], first[first.len() - 3]);
+}
+
+#[test]
+fn raising_buoyancy_from_zero_during_play_lifts_on_the_next_tick() {
+    let scene = scene(calm(0.0), vec![ball("ball", [0.0, 0.0, 0.0], 1.0)]);
+    scene.validate().unwrap();
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    for _ in 0..900 {
+        engine.step(&mut runtime).unwrap();
+    }
+    let floor = runtime.object_translation("ball").unwrap()[1];
+    assert!((floor - -3.5).abs() < 0.05, "on the floor: {floor}");
+    let asleep = {
+        let world = runtime.component_world.as_ref().unwrap();
+        let physics = world.physics.as_ref().unwrap().borrow();
+        let handle = physics.body_slots[physics.component_to_body["ball-rb"]].handle;
+        physics.world.bodies[handle].is_sleeping()
+    };
+    assert!(asleep, "it fell asleep on the bottom");
+    let patch = crate::LiveComponentPatch {
+        components: vec![(
+            "pond".into(),
+            ComponentInstance {
+                id: "pond-water".into(),
+                enabled: true,
+                kind: Component::Water(calm(1.0)),
+            },
+        )],
+        ..Default::default()
+    };
+    assert!(engine.apply_live_patch(&mut runtime, &patch).unwrap());
+    engine.step(&mut runtime).unwrap();
+    let world = runtime.component_world.as_ref().unwrap();
+    let rising = world
+        .physics
+        .as_ref()
+        .unwrap()
+        .borrow()
+        .component_velocities("ball-rb")
+        .unwrap()
+        .0[1];
+    assert!(rising > 0.1, "lifted on the next tick: {rising}");
+    for _ in 0..1200 {
+        engine.step(&mut runtime).unwrap();
+    }
+    let rest = runtime.object_translation("ball").unwrap()[1];
+    assert!(rest.abs() < 0.1, "floats: {rest}");
+}
+
+/// 200 boxes floating on waves: the whole fixed step, and the water forces
+/// alone. Run in release with `--ignored --nocapture`.
+#[test]
+#[ignore = "release benchmark"]
+fn bench_200_floating_bodies() {
+    use std::time::Instant;
+    let bodies = (0..200)
+        .map(|i| {
+            let (x, z) = ((i % 20) as f32 * 1.4 - 13.3, (i / 20) as f32 * 2.6 - 11.7);
+            floater(
+                &format!("body-{i:03}"),
+                [x, 0.3, z],
+                [0.5, 0.2, 0.4],
+                [0.1, 0.0, 0.2],
+            )
+        })
+        .collect();
+    let scene = scene(swell(1.0), bodies);
+    scene.validate().unwrap();
+    let mut engine = Engine::new(Limits::default()).unwrap();
+    let mut runtime = engine.reset_component(&scene, 0).unwrap();
+    for _ in 0..120 {
+        engine.step(&mut runtime).unwrap();
+    }
+    let p = |mut samples: Vec<f64>| {
+        samples.sort_by(f64::total_cmp);
+        (
+            samples[samples.len() / 2],
+            samples[samples.len() * 95 / 100],
+        )
+    };
+    let mut steps = Vec::with_capacity(240);
+    for _ in 0..240 {
+        let start = Instant::now();
+        engine.step(&mut runtime).unwrap();
+        steps.push(start.elapsed().as_secs_f64() * 1_000.0);
+    }
+    let world = runtime.component_world.as_ref().unwrap();
+    let mut physics = world.physics.as_ref().unwrap().borrow_mut();
+    let mut forces = Vec::with_capacity(240);
+    for tick in 0..240 {
+        let start = Instant::now();
+        physics.apply_water(&world.scene, &world.world_matrices, tick as f32 / 60.0);
+        forces.push(start.elapsed().as_secs_f64() * 1_000.0);
+        assert_eq!(physics.bodies_with_forces.len(), 200, "all afloat");
+        physics.bodies_with_forces.clear();
+    }
+    let (step_p50, step_p95) = p(steps);
+    let (water_p50, water_p95) = p(forces);
+    eprintln!(
+        "BENCH_200_FLOATING step_p50={step_p50:.3}ms step_p95={step_p95:.3}ms \
+         water_p50={water_p50:.3}ms water_p95={water_p95:.3}ms"
+    );
+}
