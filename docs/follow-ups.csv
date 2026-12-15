@@ -749,3 +749,4 @@ Timeline and cinematics,left out,The Timeline pane draws no fade ramps on sound 
 Timeline and cinematics,not verified,A Timeline clip on an Animator whose bones also take Two Bone IK or Look At was not tried,P5B-210,small,open
 Timeline and cinematics,not verified,"A Timeline clip on a Net Sync follower shows the pose but its travel was reasoned about, not run across two games",P5B-210,small,open
 Timeline and cinematics,flaw,"The timeline sample had no README and no saved Play Check, though the P5B-210 brief asked to keep both current",P5B-210,small,open
+Timeline and cinematics,not verified,"Sound clip trim and fades have not been heard, nor a clip's pose watched, by a person; tests checked mixer commands, an offline render and bone values",P5B-210,user,open

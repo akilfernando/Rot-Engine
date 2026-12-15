@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 79 open rows of size `user` in
-[follow-ups.csv](follow-ups.csv) on 2026-12-14. They are of three kinds:
+This covers all 80 open rows of size `user` in
+[follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (64 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (65 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 197 minutes of checks plus
+  grouped so each project is opened once. About 200 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 79 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, and E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and K3 on 2026-12-15) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -349,6 +349,12 @@ menu, Space closes it.
 - Do: 1. Select **Director** and choose **Open in Timeline** in its Inspector. In the **Timeline** pane, click **Playhead**, type `4` and press Enter, then choose **Record**. 2. Select **Lift** and drag the gizmo's up arrow a short way. Press Ctrl+Z, then drag again. 3. Select **Door** and choose **Object → Place Selection on Ground**. 4. Select **Lift**, open **Local Transform** under its Transform in the Inspector and choose **Copy Local Transform**. Select **Door** and choose **Local Transform → Paste Position**, then Ctrl+Z. 5. Select **Ball** (it has no track) and move it with the gizmo, then Ctrl+Z. 6. Press **Play**, then **Stop**.
 - Works: **Record** is filled red while on. Each move of Lift or Door adds a key at 4 s on its row, or updates the key there, and one Ctrl+Z removes both the move and the key. Ball moves without any new key. **Record** is off after **Play**.
 - Fault: A move of a tracked object adds no key or keys the wrong time, one Ctrl+Z leaves the key or the move, Ball gains a key, or **Record** stays on after **Play**.
+
+### K3. Timeline and cinematics — Sound clip trim and fades, and a clip's pose, have not been heard or watched by a person (3 min)
+- Open: Timeline copy, after K2. Needs an editor installed from main after P5B-210.
+- Do: **Step 3 plays a short chime.** 1. Select **Director** and choose **Open in Timeline**. In the **Timeline** pane, find the **Clips** row and its **Walker** bar. 2. Click the ruler near 5 s, in the middle of that bar. 3. Choose **Exit Preview**, then **Play**. Watch and listen for 6 s, then **Stop**. 4. In the **Timeline** pane, drag the right end of the **Walker** bar a little to the left, then press Ctrl+Z.
+- Works: At 5 s the Walker in the Scene view is in a jump pose, and **Exit Preview** puts it back. In Play the chime near 2.5 s is short, starts softly and fades out with no click. The Walker jumps once between 4.5 s and 5.5 s, then stands as before. The drag shortens the bar and one Ctrl+Z restores it.
+- Fault: The Walker does not change pose at 5 s or stays posed after **Exit Preview**, the chime plays at full length or clicks, the Walker never jumps or stays in the jump pose, or Ctrl+Z does not restore the bar.
 
 ## L. Particle copy (`~/rot-hands-on/particle-collision`, open `brazier.scene.json`)
 

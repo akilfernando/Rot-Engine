@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-14.
+Updated 2026-12-15.
 [Checks through 2026-12-03](archive/STATUS-2026-12-03.md),
 [2026-11-27](archive/STATUS-2026-11-27.md),
 [2026-11-25](archive/STATUS-2026-11-25.md),
@@ -34,7 +34,7 @@ Use Help → Authoring Guides or `rot_tools` for movement, framing and
 Describe components, [Lua](LUA-API.md) headings or one component edit.
 Help → Documentation opens the [guide](guide/README.md).
 Lock the Inspector to an object. Script properties take sliders, dropdowns, curves and groups. Component menus reset, copy, paste, move or remove.
-Edit Canvas HUDs in Game. Canvas controls take mouse, keys and gamepad. Sculpt and paint terrain, stamp swaying foliage, add water. Paint tilemaps with Rule Tiles. Agents cross linked gaps and walk under roofs. Author patrols, pursuit and Behavior Trees without Lua. Dock Timeline to scrub shots, record keys and reuse sequences. Key poses, activation, sounds, cuts and Animator states in a dope sheet.
+Edit Canvas HUDs in Game. Canvas controls take mouse, keys and gamepad. Sculpt and paint terrain, stamp swaying foliage, add water. Paint tilemaps with Rule Tiles. Agents cross linked gaps and walk under roofs. Author patrols, pursuit and Behavior Trees without Lua. Dock Timeline to scrub shots, record keys and reuse sequences. Key poses, activation, sound and model clips, cuts and states in a dope sheet.
 Visual Scripts have functions, Game Variables and component properties. Sprites animate from sheets. Animation Clips replay keyed motion on any object; humanoids share clips. `Editor/*.lua` adds Tools commands with an arguments dialog, Inspector buttons, shortcuts, Scene gizmos and a docked Script Panels pane. `host.net` hosts, joins, messages games or one object and loads a scene for all; Net Sync copies transforms and Animators and `host.net.spawn` creates a prefab in every game, with shared values. Games find local hosts. Project Settings and MCP edit translations; Game previews a language. `rot-editor --build` needs no window. Scenes in Build sets startup
 and order. Lua can load scenes behind a loading screen, keep chosen objects across them, set time scale and carry session globals.
 Play Checks explain stale results, record Play input, replay one room load and verify Development Builds. Development Builds show Stats and Profiler.

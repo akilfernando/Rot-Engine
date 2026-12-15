@@ -469,9 +469,9 @@ Timeline and cinematics,Shape motion between keys with curves,Curves view,Sequen
 Timeline and cinematics,Record keys by moving objects in the scene,Record mode,Auto Key,common,done,Record in the Timeline pane keys the changed channels of a moved object at the Playhead (P5B-161)
 Timeline and cinematics,Animate any component property such as light intensity,Animation Track property keys,Property Track,common,partial,"Property tracks key eleven light, mesh, camera, sound, sprite and UI fields; others refused (P5B-137)"
 Timeline and cinematics,Switch objects on and off at set times,Activation Track,Visibility Track,common,done,Activation ranges (P5B-67)
-Timeline and cinematics,Play a sound at a set time,Audio Track,Audio Track,common,partial,One-shot of an Audio Source; no clip trimming or volume fades
+Timeline and cinematics,Play a sound at a set time,Audio Track,Audio Track,common,done,Sound clips trim by length and clip-in with fades and follow the Timeline's pause and seek (P5B-210)
 Timeline and cinematics,Cut and blend between cameras,Cinemachine Track,Camera Cut Track,common,done,Camera Cuts with Blend; Signal Run
-Timeline and cinematics,Play character animation clips on a track,Animation Track clips,Skeletal Animation Track,common,partial,Starts Animator states only; no clips without states and no Edit preview pose
+Timeline and cinematics,Play character animation clips on a track,Animation Track clips,Skeletal Animation Track,common,done,A Clips row plays model clips with no Animator state; scrubbing poses them while stopped (P5B-210)
 Timeline and cinematics,Fire events that scripts receive,Signal Track,Event Track,common,done,Events carry a number or text that on_animation_event receives (P5B-161)
 Timeline and cinematics,"Play, pause, stop and seek from script",PlayableDirector.Play,Level Sequence Player Play,common,done,Timeline API in LUA-API.md
 Timeline and cinematics,Loop a sequence or hold its last frame,Wrap Mode,Loop and When Finished,common,done,Loop flag; a one-shot stops on its last key
