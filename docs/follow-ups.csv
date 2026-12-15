@@ -807,3 +807,11 @@ Scripting,not verified,"A group's dropped fields leave the scene file only when 
 Scripting,not verified,"Editing one group field with several objects selected was not tried; group rows follow the single-field rule by reasoning",P5B-217,small,open
 Scenes and game flow,left out,"on_carry data does not travel with a scene the network session host chooses, as kept objects do not",P5B-217,small,open
 Scenes and game flow,not verified,"The group foldout and on_carry were checked with injected events and tests, not by a person in the editor",P5B-217,user,open
+Save data,left out,"A restore spawns a saved prefab's children as the prefab has them; changes to a spawned object's children are not saved",P5B-225,package,open
+Save data,left out,An object spawned under another spawned object is refused by host.save.objects instead of being saved with its parent,P5B-225,small,open
+Save data,left out,Objects from host.net.spawn cannot be saved; host.save.objects refuses them with an error,P5B-225,small,open
+Save data,left out,"An authored object destroyed since the save does not come back on restore; a Console warning says so",P5B-225,small,open
+Save data,left out,"A save by a list of objects does not remove spawns made since the save; only a save by tag does",P5B-225,small,open
+Save data,not verified,"A restored body is woken, but that it falls asleep again on its own was not asserted",P5B-225,small,open
+Save data,flaw,"Physics after a restore can differ from the first run in the last bits, as poses are saved as f32 and Rapier runs in f64",P5B-225,small,open
+Save data,not verified,"The Save Objects sample was checked with tests and injected input screenshots, not played by a person",P5B-225,user,open

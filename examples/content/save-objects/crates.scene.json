@@ -1,0 +1,1149 @@
+{
+  "format": "rot-scene",
+  "format_version": 23,
+  "scene": {
+    "id": "save-objects",
+    "objects": [
+      {
+        "id": "camera",
+        "name": "Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            5.5,
+            4.0,
+            7.5
+          ],
+          "rotation": [
+            -0.32,
+            0.55,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_perspective",
+              "vertical_fov_degrees": 45.0
+            }
+          }
+        ]
+      },
+      {
+        "id": "sun",
+        "name": "Sun",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            -0.7,
+            -0.5,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "sun-light",
+            "enabled": true,
+            "type": "light",
+            "color": [
+              1,
+              1,
+              1
+            ],
+            "intensity": 0.9,
+            "kind": {
+              "type": "directional"
+            }
+          }
+        ]
+      },
+      {
+        "id": "ground",
+        "name": "Ground",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            -0.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            12,
+            1,
+            16
+          ]
+        },
+        "components": [
+          {
+            "id": "ground-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.3,
+              0.34,
+              0.3,
+              1
+            ]
+          },
+          {
+            "id": "ground-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "crate-1",
+        "name": "Crate 1",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -0.85,
+            0.4,
+            -4
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-1-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.26,
+              1
+            ]
+          },
+          {
+            "id": "crate-1-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-1-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic"
+          }
+        ],
+        "tags": [
+          "level"
+        ]
+      },
+      {
+        "id": "crate-2",
+        "name": "Crate 2",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            0.4,
+            -4
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-2-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.26,
+              1
+            ]
+          },
+          {
+            "id": "crate-2-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-2-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic"
+          }
+        ],
+        "tags": [
+          "level"
+        ]
+      },
+      {
+        "id": "crate-3",
+        "name": "Crate 3",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.85,
+            0.4,
+            -4
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-3-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.26,
+              1
+            ]
+          },
+          {
+            "id": "crate-3-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-3-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic"
+          }
+        ],
+        "tags": [
+          "level"
+        ]
+      },
+      {
+        "id": "crate-4",
+        "name": "Crate 4",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            -0.425,
+            1.21,
+            -4
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-4-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.26,
+              1
+            ]
+          },
+          {
+            "id": "crate-4-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-4-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic"
+          }
+        ],
+        "tags": [
+          "level"
+        ]
+      },
+      {
+        "id": "crate-5",
+        "name": "Crate 5",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.425,
+            1.21,
+            -4
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-5-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.26,
+              1
+            ]
+          },
+          {
+            "id": "crate-5-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-5-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic"
+          }
+        ],
+        "tags": [
+          "level"
+        ]
+      },
+      {
+        "id": "crate-6",
+        "name": "Crate 6",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0.0,
+            2.02,
+            -4
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "crate-6-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "cube"
+            },
+            "tint": [
+              0.72,
+              0.5,
+              0.26,
+              1
+            ]
+          },
+          {
+            "id": "crate-6-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "box",
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          },
+          {
+            "id": "crate-6-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic"
+          }
+        ],
+        "tags": [
+          "level"
+        ]
+      },
+      {
+        "id": "ball",
+        "name": "Ball",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0.4,
+            3
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "id": "ball-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "primitive",
+              "shape": "sphere"
+            },
+            "tint": [
+              0.8,
+              0.22,
+              0.24,
+              1
+            ]
+          },
+          {
+            "id": "ball-collider",
+            "enabled": true,
+            "type": "collider",
+            "role": "blocker",
+            "offset": [
+              0,
+              0,
+              0
+            ],
+            "shape": {
+              "type": "sphere",
+              "radius": 0.5
+            }
+          },
+          {
+            "id": "ball-body",
+            "enabled": true,
+            "type": "rigid_body",
+            "body_type": "dynamic"
+          },
+          {
+            "id": "ball-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "ball",
+              "source_id": "asset-5a0b1e7c3d9f42a6b8c01d2e",
+              "enabled": true,
+              "properties": {
+                "marker": {
+                  "type": "prefab_ref",
+                  "value": "prefab-save-objects-marker"
+                }
+              }
+            }
+          }
+        ],
+        "tags": [
+          "level"
+        ]
+      },
+      {
+        "id": "hud",
+        "name": "HUD",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "hud-ui_canvas",
+            "enabled": true,
+            "type": "ui_canvas",
+            "reference_height": 720
+          }
+        ]
+      },
+      {
+        "id": "throw",
+        "name": "Throw",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "throw-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "offset_min": [
+              20,
+              20
+            ],
+            "offset_max": [
+              180,
+              68
+            ]
+          },
+          {
+            "id": "throw-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.16,
+              0.3,
+              0.42,
+              1
+            ]
+          },
+          {
+            "id": "throw-ui_button",
+            "enabled": true,
+            "type": "ui_button"
+          },
+          {
+            "id": "throw-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "throw",
+              "source_id": "asset-6b1c2f8d4e0a53b7c9d12e3f",
+              "enabled": true,
+              "properties": {
+                "ball": {
+                  "type": "object_ref",
+                  "value": "ball"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "throw-label",
+        "name": "Throw Label",
+        "enabled": true,
+        "parent": "throw",
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "throw-label-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              160,
+              48
+            ]
+          },
+          {
+            "id": "throw-label-ui_text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Throw   [Space]",
+            "font_size": 20,
+            "color": [
+              0.97,
+              0.95,
+              0.9,
+              1
+            ],
+            "align_x": "center",
+            "align_y": "center"
+          }
+        ]
+      },
+      {
+        "id": "save",
+        "name": "Save",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "save-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "offset_min": [
+              200,
+              20
+            ],
+            "offset_max": [
+              360,
+              68
+            ]
+          },
+          {
+            "id": "save-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.16,
+              0.3,
+              0.42,
+              1
+            ]
+          },
+          {
+            "id": "save-ui_button",
+            "enabled": true,
+            "type": "ui_button"
+          },
+          {
+            "id": "save-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "save",
+              "source_id": "asset-7c2d3a9e5f1b64c8dae23f40",
+              "enabled": true,
+              "properties": {
+                "status": {
+                  "type": "object_ref",
+                  "value": "status"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "save-label",
+        "name": "Save Label",
+        "enabled": true,
+        "parent": "save",
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "save-label-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              160,
+              48
+            ]
+          },
+          {
+            "id": "save-label-ui_text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Save   [S]",
+            "font_size": 20,
+            "color": [
+              0.97,
+              0.95,
+              0.9,
+              1
+            ],
+            "align_x": "center",
+            "align_y": "center"
+          }
+        ]
+      },
+      {
+        "id": "load",
+        "name": "Load",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "load-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "offset_min": [
+              380,
+              20
+            ],
+            "offset_max": [
+              540,
+              68
+            ]
+          },
+          {
+            "id": "load-ui_image",
+            "enabled": true,
+            "type": "ui_image",
+            "color": [
+              0.16,
+              0.3,
+              0.42,
+              1
+            ]
+          },
+          {
+            "id": "load-ui_button",
+            "enabled": true,
+            "type": "ui_button"
+          },
+          {
+            "id": "load-script",
+            "enabled": true,
+            "type": "script",
+            "source_kind": "asset",
+            "binding": {
+              "object_id": "load",
+              "source_id": "asset-8d3e4baf6a2c75d9ebf34a51",
+              "enabled": true,
+              "properties": {
+                "status": {
+                  "type": "object_ref",
+                  "value": "status"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "load-label",
+        "name": "Load Label",
+        "enabled": true,
+        "parent": "load",
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "load-label-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "offset_min": [
+              0,
+              0
+            ],
+            "offset_max": [
+              160,
+              48
+            ]
+          },
+          {
+            "id": "load-label-ui_text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Load   [L]",
+            "font_size": 20,
+            "color": [
+              0.97,
+              0.95,
+              0.9,
+              1
+            ],
+            "align_x": "center",
+            "align_y": "center"
+          }
+        ]
+      },
+      {
+        "id": "status",
+        "name": "Status",
+        "enabled": true,
+        "parent": "hud",
+        "transform": {
+          "translation": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "status-ui_rect",
+            "enabled": true,
+            "type": "ui_rect",
+            "anchor_min": [
+              0.5,
+              1
+            ],
+            "anchor_max": [
+              0.5,
+              1
+            ],
+            "offset_min": [
+              -220,
+              -64
+            ],
+            "offset_max": [
+              220,
+              -16
+            ]
+          },
+          {
+            "id": "status-ui_text",
+            "enabled": true,
+            "type": "ui_text",
+            "text": "Throw the ball, then Save or Load",
+            "font_size": 22,
+            "color": [
+              0.97,
+              0.95,
+              0.9,
+              1
+            ],
+            "align_x": "center",
+            "align_y": "center"
+          }
+        ]
+      }
+    ],
+    "background": [
+      0.08,
+      0.1,
+      0.12
+    ],
+    "ambient": {
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "intensity": 0.2
+    },
+    "gameplay_camera": "camera-camera"
+  }
+}

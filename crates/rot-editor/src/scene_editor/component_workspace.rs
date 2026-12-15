@@ -369,6 +369,9 @@ mod particle_preview_tests;
 #[path = "post_volume_mcp_tests.rs"]
 mod post_volume_mcp_tests;
 #[cfg(test)]
+#[path = "save_objects_play_tests.rs"]
+mod save_objects_play_tests;
+#[cfg(test)]
 #[path = "script_curve_tests.rs"]
 mod script_curve_tests;
 #[cfg(test)]

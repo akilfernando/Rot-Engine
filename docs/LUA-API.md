@@ -82,6 +82,8 @@ Return a table with at least one callback or a `functions` table of functions ot
 | `on_trigger_enter(transform, properties, other, host)` | Runs when a sensor overlap with `other` begins. |
 | `on_trigger_exit(transform, properties, other, host)` | Runs when a sensor overlap with `other` ends. |
 | `on_particle_hit(transform, properties, hit, host)` | Runs on scripts on a Particle System's object for each hit of one of its particles on a solid collider. `hit` is `{position, normal, object, object_id}`. See [Particle System](#particle-system). |
+| `on_save()` | Runs when `host.save.objects` saves this script's object; returns a table to save, or nil. See [Saving the objects in a level](#saving-the-objects-in-a-level). |
+| `on_load(transform, properties, data, host)` | Runs at the start of the tick after `host.save.restore` with the table `on_save` returned. |
 
 `on_late_update` is Unity's `LateUpdate`. In it, `Object.transform`,
 `Object.world_transform` and `host.self` read the local poses that
@@ -669,6 +671,8 @@ survive restarting the game.
 | `host.save.clear()` | Remove script data from the default slot while preserving engine settings. |
 | `host.save.slot(name)` | Select a named slot with the same four operations. Call them with a dot, for example `host.save.slot("profile-2").get("best_time")`. |
 | `host.save.slots()` | Return existing slot names in sorted order. |
+| `host.save.objects(key, objects)` | Stage the state of a list of objects, or of every object with a tag when `objects` is text, under `key`. Returns how many it saved. See [Saving the objects in a level](#saving-the-objects-in-a-level). |
+| `host.save.restore(key)` | Put back the objects saved under `key`. Returns `false` when nothing is saved there. |
 
 Values can be booleans, finite numbers, UTF-8 strings, or plain nested
 tables. Each table uses either string keys or consecutive integer keys
@@ -680,6 +684,55 @@ A callback can read its staged changes immediately. Accepted changes are
 written at the end of the tick and on quit. The engine reserves
 `rot.settings` in the default slot for input binding overrides and mixer
 gains. Editor Play keeps its own save data under the project.
+
+### Saving the objects in a level
+
+`host.save.objects(key, objects)` and `host.save.restore(key)` work in the
+default slot, and `host.save.slot(name).objects` and `.restore` in a named
+one. The save is one value under `key`, staged and committed like
+`host.save.set`, so a tick that fails saves and restores nothing.
+
+| Signature | Behavior |
+| --- | --- |
+| `on_save()` | A script callback with no arguments that `host.save.objects` runs on each started script of a saved object. It returns a table of save values (as for `host.save.set`), or nil to save nothing for this script. |
+| `on_load(transform, properties, data, host)` | Runs at the start of the tick after a restore, after spawned scripts' `on_start` and before `on_update`, with a fresh copy of the table this script's `on_save` returned. |
+
+For each object a save holds its local position, rotation and scale, its
+enabled switch, a Dynamic Rigid Body's velocity and spin, and each script's
+`on_save` table, keyed by the script's file name (`Crate`, then `Crate#2`
+for a second one on the object). It reads the state at the start of the
+tick, as `Object.transform` does. An authored object is named by its ID. An
+authored object that is gone (or a destroyed handle in the list) is saved
+as destroyed. An object from `host.spawn` is saved by the prefab or
+template it came from, its parent and its pose, since its ID differs every
+run; its children come back as the prefab has them. A spawned object's
+child, a spawn under another spawned object, and an object from
+`host.net.spawn` are refused with an error naming the object.
+
+A restore checks the whole save first, then:
+
+- listed authored objects get their pose, switch and velocity;
+- a saved spawn that has gone is spawned again, with its switch and, on
+  the next tick, its velocity;
+- an object saved as destroyed is destroyed;
+- for a save by tag, spawns with the tag that the save does not hold are
+  removed;
+- each script with `on_load` gets its table on the next tick.
+
+It applies in the saved order, wakes the bodies it moves, and two runs
+of the same save and restore give the same result. A restored object
+whose parent was not saved takes its saved local pose under wherever the
+parent is now; joints and children carry on with the restored poses. An
+authored object destroyed since the save does not come back, and an
+object the level no longer has is skipped; each logs a Console warning
+that starts `host.save.restore:`. Objects added to the level since the
+save are left as they are.
+
+A call saves at most 10,000 objects and 4 MiB of JSON; more is an error
+that writes nothing. A save that is not an object list, is damaged, or
+was written by a newer version is refused with an error such as
+`host.save.restore: "level": it was saved by a newer version (2); this game reads 1`,
+and nothing changes. `host.save.objects` cannot run inside `on_save`.
 
 ### Networking
 
@@ -1028,6 +1081,8 @@ load return every renderer to its saved material.
 | `host.save.clear()` | Remove all script data from the default slot. |
 | `host.save.slot(name)` | Return a read-only table with the same four functions bound to the named slot. Use dot syntax. |
 | `host.save.slots()` | Return a sorted array of save slot names. |
+| `host.save.objects(key, objects)` | Stage the state of a list of objects, or of every object with a tag, under `key`. See [Saving the objects in a level](#saving-the-objects-in-a-level). |
+| `host.save.restore(key)` | Put the objects saved under `key` back; `false` when nothing is saved there. |
 
 Keys and strings must be UTF-8. Save values can contain booleans, finite
 numbers, strings, and nested plain tables. Use string keys for records or
