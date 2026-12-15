@@ -158,7 +158,7 @@ Scenes and game flow,flaw,"A Timeline inside an additive part or a spawned prefa
 Scenes and game flow,left out,Streaming: loading a part's assets on demand or in the background; objects that survive `load_scene`,P5B-108,package,open
 Scenes and game flow,flaw,"Loading a 1,001-object part into a 5,001-object scene took about 50 ms in one tick (busy machine); every spawn rebuilds the population",P5B-108,package,open
 Scenes and game flow,not verified,Additive parts with a real AI client; loading the same part twice with a skinned character in it (joint ids remapped) has no test,P5B-108,small,open
-Scenes and game flow,flaw,The Hierarchy does not list runtime-loaded objects in Play; an inline script inside a placed prefab still shows an internal id in the Console,P5B-108,small,open
+Scenes and game flow,flaw,The Hierarchy does not list runtime-loaded objects in Play; an inline script inside a placed prefab still shows an internal id in the Console,P5B-108,small,done
 Materials,flaw,The plain material editor's colour button may drift a colour by a rounding step when only drawn (fixed for instance rows only),P5B-110,small,done
 Materials,flaw,MCP cannot override a map to no texture on an instance (null means revert); creating an instance file is not an Undo step,P5B-110,small,open
 Materials,not verified,Assets > Create > Material Instance and Open Parent were not driven in the real editor; only tests cover them,P5B-110,small,done
@@ -807,3 +807,8 @@ Scripting,not verified,"A group's dropped fields leave the scene file only when 
 Scripting,not verified,"Editing one group field with several objects selected was not tried; group rows follow the single-field rule by reasoning",P5B-217,small,open
 Scenes and game flow,left out,"on_carry data does not travel with a scene the network session host chooses, as kept objects do not",P5B-217,small,open
 Scenes and game flow,not verified,"The group foldout and on_carry were checked with injected events and tests, not by a person in the editor",P5B-217,user,open
+Hierarchy,not verified,"Nobody has watched runtime rows appear, select and go by hand; tests and ui_drive.py used injected events",P5B-226,user,open
+Hierarchy,not verified,"Play after host.load_scene (and Keep Across Scenes) was not tried: the visited scene's objects would list as runtime rows beside the opened scene",P5B-226,small,open
+Hierarchy,left out,"Runtime rows have no disclosure arrow, so a spawned branch cannot be collapsed; Shift or Ctrl+click on one selects it alone",P5B-226,small,open
+Hierarchy,left out,"Runtime objects are read-only in Play Values, where authored objects can be tried live",P5B-226,small,open
+Hierarchy,not verified,"A Lua log line from an object inside a placed prefab may still start with its generated object ID; only the error path was fixed and tested",P5B-226,small,open

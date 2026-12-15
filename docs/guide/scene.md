@@ -55,6 +55,25 @@ context menu has **Expand Branch** and **Collapse Branch**, and
 tree. They are also in the command palette and can be given a shortcut in
 **Help → Keyboard Shortcuts**.
 
+### See objects the game creates
+
+During Play, with the Inspector on **Play Values**, the Hierarchy also lists
+the objects the running game made: copies from `host.spawn`, network spawns,
+and the objects of scenes loaded with `host.load_additive`. Each sits under
+its parent, after the parent's own children, or at the top level when it has
+none. Its name is in italics with a **Runtime** tag; hover it for details. A
+spawned prefab shows the prefab's name.
+
+Click a runtime row, or reach it with the arrow keys, to see its components
+and live values in the Inspector, read-only, and its outline in the Scene
+view. **Frame Selected** works on it. It cannot be renamed, dragged,
+duplicated, deleted or saved as a prefab; its context menu says why. When
+the game destroys it, or Play stops, its row goes and the selection clears.
+The search box finds runtime objects by name, ID, `t:` type and `tag:` tag
+and lists them after the scene's own. **Scene Values** shows the scene's
+objects alone. The Hierarchy lists the first 2,000 runtime objects; one row
+counts the rest, and search still finds them.
+
 ## Position the assembly
 
 1. Select an object and choose **Move**, **Rotate**, or **Scale** on the
