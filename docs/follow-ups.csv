@@ -740,3 +740,12 @@ Cameras,flaw,"A Camera Area tests only its target's origin, not its collider or 
 Cameras,left out,"2D follow bounds are typed in the Inspector and not drawn in the Scene view; there are no handles for them or for the Camera Area box",P5B-206,small,open
 Cameras,flaw,"2D follow damps on the unscaled tick, as Third Person Follow and Look At do, so a slower time scale does not slow the camera (the helper's choice)",P5B-206,small,open
 Cameras,not verified,"Camera Area blends and 2D follow have not been watched by a person in a running game; tests checked poses, active cameras and blend lengths tick by tick",P5B-206,user,open
+Timeline and cinematics,left out,"A Timeline switched off or removed mid sound clip leaves the clip's voice playing to its own end; only pause, stop and seek reach it",P5B-210,small,open
+Timeline and cinematics,not verified,A sound clip whose Length runs past the end of its sound was not tried with a looping or a one-shot source,P5B-210,small,open
+Timeline and cinematics,left out,Timeline clips that overlap on one Animator do not blend; the later start shows (brief: not now),P5B-210,package,open
+Timeline and cinematics,left out,The Clips row takes model clips only; an Animation Clip file (.anim.json) cannot be placed on it (brief: not now),P5B-210,small,open
+Timeline and cinematics,left out,Scrubbing a Timeline with sound clips in Edit mode is silent (brief: not now),P5B-210,small,open
+Timeline and cinematics,left out,The Timeline pane draws no fade ramps on sound clip bars; Fade In and Fade Out are set in the Inspector only,P5B-210,small,open
+Timeline and cinematics,not verified,A Timeline clip on an Animator whose bones also take Two Bone IK or Look At was not tried,P5B-210,small,open
+Timeline and cinematics,not verified,"A Timeline clip on a Net Sync follower shows the pose but its travel was reasoned about, not run across two games",P5B-210,small,open
+Timeline and cinematics,flaw,"The timeline sample had no README and no saved Play Check, though the P5B-210 brief asked to keep both current",P5B-210,small,open
