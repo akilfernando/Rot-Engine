@@ -807,3 +807,10 @@ Scripting,not verified,"A group's dropped fields leave the scene file only when 
 Scripting,not verified,"Editing one group field with several objects selected was not tried; group rows follow the single-field rule by reasoning",P5B-217,small,open
 Scenes and game flow,left out,"on_carry data does not travel with a scene the network session host chooses, as kept objects do not",P5B-217,small,open
 Scenes and game flow,not verified,"The group foldout and on_carry were checked with injected events and tests, not by a person in the editor",P5B-217,user,open
+Game UI,not verified,"Nobody has typed into an Input Field by hand: caret, selection, pointer, copy and paste were checked with injected events and in-process tests",P5B-222,user,open
+Game UI,not verified,"Input Field copy and paste were not tried against the real system clipboard in editor Play or a built game; tests read egui's copy command in-process",P5B-222,user,open
+Game UI,left out,Input Field Max Length counts Unicode code points: an accented letter typed as two code points or an emoji family uses more than one,P5B-222,small,open
+Game UI,left out,"Input Field selection tint and caret colour are fixed (Unity's default selection blue, the text colour); they are not authored",P5B-222,small,open
+Game UI,flaw,"Input Field caret blinks 30 ticks on, 30 off at any fixed tick length, and can stay dark while the editor's Pause stops ticks",P5B-222,small,open
+Game UI,left out,"Input Field has no triple click, no Ctrl+Z inside the field and no IME composition; word moves stop at word ends as in egui, not Windows-style word starts",P5B-222,package,open
+Game UI,not verified,"No screenshot of an Input Field selection with the caret mid-text: the Game view takes keys and pointer only in a focused window, and ui_drive ran hidden",P5B-222,small,open
