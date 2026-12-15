@@ -373,3 +373,55 @@ fn a_scene_without_timeline_files_saves_to_the_same_bytes() {
     assert!(!text.contains("\"bindings\""));
     assert!(!text.contains("timeline_sequences"));
 }
+
+#[test]
+fn a_files_clips_name_slots_and_play_on_the_bound_objects_first_animator() {
+    let mut objects = objects();
+    let animator = |id: &str| {
+        serde_json::json!({"id": id, "enabled": true, "type": "animator",
+            "binding": {"clip": "idle", "looping": true, "targets": {"Arm": "walker"}}})
+    };
+    objects.push(object(
+        "walker",
+        "Walker",
+        None,
+        serde_json::json!([animator("walker-animator"), animator("walker-animator-2")]),
+    ));
+    let inline = Timeline {
+        duration: 4.0,
+        clips: vec![TimelineClip {
+            time: 0.5,
+            length: 2.0,
+            animator: "walker-animator".into(),
+            clip: "walk".into(),
+            offset: 0.25,
+            speed: 1.5,
+        }],
+        ..Timeline::default()
+    };
+    let (file, bindings) = TimelineSequence::from_timeline(&inline, &objects);
+    file.validate().unwrap();
+    assert_eq!(file.clips[0].animator, "Walker");
+    assert_eq!(file.slots().into_iter().collect::<Vec<_>>(), ["Walker"]);
+    let text = file.to_json();
+    assert!(text.contains("\"clips\""), "{text}");
+    assert_eq!(TimelineSequence::read_json(text.as_bytes()).unwrap(), file);
+    let component = Timeline {
+        sequence: "timeline-walk".into(),
+        bindings,
+        ..Timeline::default()
+    };
+    let resolved = file.resolve("timeline-walk", &component, &objects, "director");
+    assert!(resolved.warnings.is_empty(), "{:?}", resolved.warnings);
+    let mut expected = inline.clone();
+    expected.play_on_start = component.play_on_start;
+    assert_eq!(resolved.timeline, expected);
+    // A slot bound to an object with no Animator drops its clips with a line.
+    let unbound = Timeline {
+        bindings: [("Walker".to_owned(), "gate".to_owned())].into(),
+        ..component
+    };
+    let resolved = file.resolve("timeline-walk", &unbound, &objects, "director");
+    assert!(resolved.timeline.clips.is_empty());
+    assert!(resolved.warnings[0].contains("Gate, which has no Animator"));
+}

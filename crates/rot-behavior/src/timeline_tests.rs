@@ -51,7 +51,7 @@ fn level(edit: impl FnOnce(&mut Timeline)) -> ComponentScene {
     scene
 }
 
-fn script(scene: &mut ComponentScene, object: &str, text: &str) {
+pub(crate) fn script(scene: &mut ComponentScene, object: &str, text: &str) {
     let source = format!("{object}-src");
     scene.script_files.insert(
         source.clone(),

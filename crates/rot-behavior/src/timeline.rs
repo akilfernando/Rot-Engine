@@ -34,6 +34,73 @@ pub(crate) struct TimelineWrites {
     pub(crate) animator: Vec<AnimatorWrite>,
     /// Values of property tracks that differ from what shows.
     pub(crate) properties: PropertyWrites,
+    /// The clip each Animator shows in place of its own pose, one per
+    /// Animator: the last Timeline to name it wins.
+    pub(crate) clips: Vec<ClipShown>,
+}
+
+/// A Timeline clip an Animator shows this tick.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ClipShown {
+    /// Index of the Animator among the active ones.
+    pub(crate) animator: usize,
+    /// The clip's asset ID, a key of the Animator's Timeline clips.
+    pub(crate) clip: String,
+    /// Clip seconds shown.
+    pub(crate) seconds: f64,
+    /// Clip seconds shown the tick before, when playback moved on through
+    /// the same clip since: the root's travel is between the two. `None`
+    /// on the clip's first tick, after a jump or while paused.
+    pub(crate) from: Option<f64>,
+}
+
+impl TimelineWrites {
+    fn show(&mut self, shown: ClipShown) {
+        self.clips
+            .retain(|earlier| earlier.animator != shown.animator);
+        self.clips.push(shown);
+    }
+}
+
+/// The clips `timeline` shows at pose time `time`, with the time shown
+/// before when playback moved on continuously from it.
+fn clips_shown(
+    timeline: &Timeline,
+    animators: &[ResolvedComponentAnimation],
+    time: f64,
+    before: Option<f64>,
+    writes: &mut TimelineWrites,
+) {
+    let mut named: Vec<&str> = timeline
+        .clips
+        .iter()
+        .map(|clip| clip.animator.as_str())
+        .collect();
+    named.sort_unstable();
+    named.dedup();
+    for animator in named {
+        let Some(entry) = rot_scene::timeline::clip_at(&timeline.clips, animator, time) else {
+            continue;
+        };
+        let Some(index) = animators.iter().position(|resolved| {
+            resolved.component_id == animator && resolved.timeline_clips.contains_key(&entry.clip)
+        }) else {
+            continue;
+        };
+        let from = before
+            .filter(|&before| before <= time)
+            .filter(|&before| {
+                rot_scene::timeline::clip_at(&timeline.clips, animator, before)
+                    .is_some_and(|earlier| std::ptr::eq(earlier, entry))
+            })
+            .map(|before| entry.clip_time(before));
+        writes.show(ClipShown {
+            animator: index,
+            clip: entry.clip.clone(),
+            seconds: entry.clip_time(time),
+            from,
+        });
+    }
 }
 
 impl TimelineWrites {
@@ -281,6 +348,9 @@ pub(crate) struct TimelineState {
     shown: Option<f64>,
     /// A loop passed its end since `shown`.
     wrapped: bool,
+    /// The time of the pose last shown, playing or not; its clips hold
+    /// their Animators while the Timeline is paused or stopped there.
+    posed: Option<f64>,
 }
 
 /// An event reached this tick: the object's index, the event's name and
@@ -308,6 +378,8 @@ struct Slot {
     /// For an Animation Player, its clip; for a Timeline file, the file
     /// bound to the scene.
     clip: Option<Arc<PlayerClip>>,
+    /// The Timeline plays model clips on Animators.
+    has_clips: bool,
 }
 
 pub(crate) type TimelineStates = HashMap<String, TimelineState>;
@@ -323,6 +395,11 @@ pub(crate) struct TimelineRuntime {
     /// Requests from scripts, applied at the start of the next tick.
     pub(crate) pending: Vec<(String, TimelineCommand)>,
     active: usize,
+    /// Timelines with clips that have shown a pose, so hold an Animator
+    /// even when idle.
+    holding: usize,
+    /// The scene whose clips were last checked against the Animators.
+    checked: Weak<ComponentScene>,
     /// Console warnings found reading the scene, not yet logged: clips
     /// that are missing and property tracks with no component to key.
     pub(crate) unlogged: Vec<String>,
@@ -422,6 +499,7 @@ impl TimelineRuntime {
                         dirty: false,
                         shown: None,
                         wrapped: false,
+                        posed: None,
                     });
                 states.insert(instance.id.clone(), state);
                 let properties = if timeline.property_tracks.is_empty() {
@@ -437,12 +515,14 @@ impl TimelineRuntime {
                     });
                     timeline_property::resolve(scene, timeline, indices)
                 };
+                let has_clips = !timeline.clips.is_empty();
                 slots.push(Slot {
                     id: instance.id.clone(),
                     owner,
                     component,
                     properties,
                     clip,
+                    has_clips,
                 });
             }
         }
@@ -458,6 +538,44 @@ impl TimelineRuntime {
             .values()
             .filter(|state| state.playing || state.dirty)
             .count();
+        self.holding = self
+            .slots
+            .iter()
+            .filter(|slot| {
+                slot.has_clips && self.states.get(&slot.id).is_some_and(|s| s.posed.is_some())
+            })
+            .count();
+    }
+
+    /// Warn of Timeline clips no active Animator can show: one not loaded,
+    /// or not of the Animator's model.
+    fn warn_unshown_clips(
+        &mut self,
+        scene: &ComponentScene,
+        animators: &[ResolvedComponentAnimation],
+    ) {
+        for slot in self.slots.iter().filter(|slot| slot.has_clips) {
+            let Some(timeline) = timeline_of(scene, slot) else {
+                continue;
+            };
+            for entry in &timeline.clips {
+                let Some(animator) = animators
+                    .iter()
+                    .find(|resolved| resolved.component_id == entry.animator)
+                else {
+                    continue;
+                };
+                if !animator.timeline_clips.contains_key(&entry.clip) {
+                    let warning = format!(
+                        "Timeline {} plays clip {} on the Animator on {}, which is not one of its model's clips; it shows nothing.",
+                        slot.id, entry.clip, animator.object_id
+                    );
+                    if !self.unlogged.contains(&warning) {
+                        self.unlogged.push(warning);
+                    }
+                }
+            }
+        }
     }
 
     /// Apply the requests waiting from the last tick, advance every playing
@@ -485,12 +603,17 @@ impl TimelineRuntime {
         let synced = std::ptr::eq(self.scene.as_ptr(), Arc::as_ptr(scene));
         if synced
             && self.unlogged.is_empty()
-            && (self.slots.is_empty() || (self.active == 0 && self.pending.is_empty()))
+            && (self.slots.is_empty()
+                || (self.active == 0 && self.holding == 0 && self.pending.is_empty()))
         {
             return None;
         }
         let mut next = self.clone();
         next.sync(scene);
+        if !std::ptr::eq(next.checked.as_ptr(), Arc::as_ptr(scene)) {
+            next.checked = Arc::downgrade(scene);
+            next.warn_unshown_clips(scene, animators);
+        }
         let pending = std::mem::take(&mut next.pending);
         let mut states = (*next.states).clone();
         for (id, command) in &pending {
@@ -542,11 +665,27 @@ impl TimelineRuntime {
                 continue;
             };
             let instance = &scene.objects[slot.owner].components[slot.component];
-            if !(state.playing || state.dirty) || !instance.enabled || !enabled(slot.owner) {
+            if !instance.enabled || !enabled(slot.owner) {
+                continue;
+            }
+            if !(state.playing || state.dirty) {
+                // An idle Timeline holds its clips' poses where it stopped.
+                if let (true, Some(posed)) = (slot.has_clips, state.posed) {
+                    clips_shown(timeline, animators, posed, None, writes);
+                }
                 continue;
             }
             let duration = f64::from(timeline.duration);
             state.time = state.time.clamp(0.0, duration);
+            if slot.has_clips {
+                // Root travel only while playing on from the pose before,
+                // with no jump between.
+                let before = state
+                    .posed
+                    .filter(|_| state.playing && state.shown.is_some() && !state.wrapped);
+                clips_shown(timeline, animators, state.time, before, writes);
+            }
+            state.posed = Some(state.time);
             // The pose for this tick is the one at the current time; time then
             // moves on, so a timeline starts on its first key.
             for track in &timeline.tracks {

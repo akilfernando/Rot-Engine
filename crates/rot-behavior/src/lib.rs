@@ -2686,6 +2686,9 @@ mod tests;
 mod timeline_property_tests;
 #[cfg(test)]
 mod timeline_tests;
+
+#[cfg(test)]
+mod timeline_clip_tests;
 #[cfg(test)]
 mod two_bone_ik_tests;
 #[cfg(test)]
