@@ -1,0 +1,145 @@
+//! The effect actions of `project_audio_edit`, checked before the editor
+//! reads them: reverb and echo with their tuning, and a bus's equaliser and
+//! compressor. The ranges are the project file's.
+use rot_scene::audio_mixer::{
+    COMPRESSOR_ATTACK_RANGE, COMPRESSOR_MAKEUP_RANGE, COMPRESSOR_RATIO_RANGE,
+    COMPRESSOR_RELEASE_RANGE, COMPRESSOR_THRESHOLD_RANGE, ECHO_FEEDBACK_RANGE, ECHO_TIME_RANGE,
+    EQ_FREQUENCY_RANGE, EQ_GAIN_RANGE, EQ_WIDTH_RANGE, REVERB_TUNING_RANGE,
+};
+use serde_json::{json, Map, Value};
+use std::ops::RangeInclusive;
+
+type Field = (&'static str, RangeInclusive<f32>);
+
+const AMOUNT: RangeInclusive<f32> = 0.0..=1.0;
+
+fn reverb() -> [Field; 3] {
+    [
+        ("amount", AMOUNT),
+        ("size", REVERB_TUNING_RANGE),
+        ("damping", REVERB_TUNING_RANGE),
+    ]
+}
+
+fn echo() -> [Field; 3] {
+    [
+        ("amount", AMOUNT),
+        ("time_ms", ECHO_TIME_RANGE),
+        ("feedback_db", ECHO_FEEDBACK_RANGE),
+    ]
+}
+
+fn eq() -> [Field; 7] {
+    [
+        ("low_hz", EQ_FREQUENCY_RANGE),
+        ("low_db", EQ_GAIN_RANGE),
+        ("mid_hz", EQ_FREQUENCY_RANGE),
+        ("mid_db", EQ_GAIN_RANGE),
+        ("mid_octaves", EQ_WIDTH_RANGE),
+        ("high_hz", EQ_FREQUENCY_RANGE),
+        ("high_db", EQ_GAIN_RANGE),
+    ]
+}
+
+fn compressor() -> [Field; 5] {
+    [
+        ("threshold_db", COMPRESSOR_THRESHOLD_RANGE),
+        ("ratio", COMPRESSOR_RATIO_RANGE),
+        ("attack_ms", COMPRESSOR_ATTACK_RANGE),
+        ("release_ms", COMPRESSOR_RELEASE_RANGE),
+        ("makeup_db", COMPRESSOR_MAKEUP_RANGE),
+    ]
+}
+
+pub(super) fn is_effect(action: Option<&str>) -> bool {
+    matches!(
+        action,
+        Some("set_reverb" | "set_echo" | "set_eq" | "set_compressor")
+    )
+}
+
+/// Whether every given field is known and a number in its range, and at
+/// least one is given.
+fn numbers(object: &Map<String, Value>, fields: &[Field], skip: &[&str]) -> bool {
+    let given = object
+        .keys()
+        .filter(|key| !skip.contains(&key.as_str()))
+        .collect::<Vec<_>>();
+    !given.is_empty()
+        && given.iter().all(|key| {
+            fields.iter().any(|(name, range)| {
+                name == key
+                    && object[key.as_str()]
+                        .as_f64()
+                        .is_some_and(|value| range.contains(&(value as f32)))
+            })
+        })
+}
+
+/// Whether an effect action's fields are complete and in range. `edit`
+/// has already been checked for `action` and `bus_id`.
+pub(super) fn valid(action: Option<&str>, edit: &Map<String, Value>) -> bool {
+    let fixed = ["action", "bus_id"];
+    match action {
+        Some("set_reverb") => numbers(edit, &reverb(), &fixed),
+        Some("set_echo") => numbers(edit, &echo(), &fixed),
+        Some(action @ ("set_eq" | "set_compressor")) => {
+            let (key, fields): (&str, &[Field]) = if action == "set_eq" {
+                ("eq", &eq())
+            } else {
+                ("compressor", &compressor())
+            };
+            edit.len() == 3
+                && match edit.get(key) {
+                    Some(Value::Null) => true,
+                    Some(Value::Object(object)) => {
+                        object.is_empty() || numbers(object, fields, &[])
+                    }
+                    _ => false,
+                }
+        }
+        _ => false,
+    }
+}
+
+/// A limit as written in the file, such as 0.1 rather than its f32 bits.
+fn plain(limit: f32) -> f64 {
+    limit.to_string().parse().unwrap_or(f64::from(limit))
+}
+
+fn properties(fields: &[Field]) -> Value {
+    Value::Object(
+        fields
+            .iter()
+            .map(|(name, range)| {
+                (
+                    (*name).to_owned(),
+                    json!({"type":"number","minimum":plain(*range.start()),"maximum":plain(*range.end())}),
+                )
+            })
+            .collect(),
+    )
+}
+
+/// The schemas of the effect actions, for `rot_tools` describe.
+pub(super) fn schemas(id: &Value) -> [Value; 4] {
+    let object = |properties: Value| json!({"type":"object","properties":properties,"additionalProperties":false});
+    let mut reverb_fields = properties(&reverb());
+    reverb_fields["action"] = json!({"const":"set_reverb"});
+    reverb_fields["bus_id"] = id.clone();
+    let mut echo_fields = properties(&echo());
+    echo_fields["action"] = json!({"const":"set_echo"});
+    echo_fields["bus_id"] = id.clone();
+    [
+        json!({"type":"object","properties":reverb_fields,"required":["action","bus_id"],"minProperties":3,"additionalProperties":false}),
+        json!({"type":"object","properties":echo_fields,"required":["action","bus_id"],"minProperties":3,"additionalProperties":false}),
+        json!({"type":"object","properties":{
+            "action":{"const":"set_eq"},"bus_id":id,
+            "eq":{"oneOf":[{"type":"null"},object(properties(&eq()))]}
+        },"required":["action","bus_id","eq"],"additionalProperties":false}),
+        json!({"type":"object","properties":{
+            "action":{"const":"set_compressor"},"bus_id":id,
+            "compressor":{"oneOf":[{"type":"null"},object(properties(&compressor()))]}
+        },"required":["action","bus_id","compressor"],"additionalProperties":false}),
+    ]
+}

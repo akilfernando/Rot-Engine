@@ -1,6 +1,6 @@
 area,kind,item,from,size,status
-Audio,left out,"Reverb size and decay, echo time and feedback controls",,package,open
-Audio,left out,A parametric EQ and effects on the Master bus,,package,open
+Audio,left out,"Reverb size and decay, echo time and feedback controls",,package,done
+Audio,left out,A parametric EQ and effects on the Master bus,,package,done
 Audio,left out,Mixer snapshots,,package,open
 Audio,not verified,"Nobody has listened to bus effects; tests measure rendered audio only, and no build with one was captured",,user,open
 Shaders,left out,"Animate Materials in the Game view's edit preview, and remembering the setting",,small,open
@@ -822,3 +822,9 @@ Scenes and game flow,not verified,"The group foldout and on_carry were checked w
 "Terrain, foliage, water",not verified,"Nobody has watched the pond's waves move or the raft right itself; driven screenshots and tests only",P5B-220,user,open
 "Terrain, foliage, water",not verified,"On waves the raft sample is held to a late average lean under 8 degrees, not the 3 degrees asked for; calm water is held to 3",P5B-220,small,open
 "Terrain, foliage, water",not verified,"200 floating bodies: step 0.344 ms median of which water 0.146 ms (release; load 6); no budget row yet",P5B-220,small,open
+Audio,not verified,"Nobody has listened to the bus EQ, compressor or reverb and echo tuning, or to Harbor Bell with them; tests measure rendered audio only",P5B-223,user,open
+Audio,left out,"The Audio Mixer pane shows a compressor's reduction but does not edit EQ, compressor or reverb and echo tuning; the Audio page does",P5B-223,small,open
+Audio,left out,"The EQ has three fixed bands and the compressor no knee, sidechain or lookahead; effect order on a bus is fixed",P5B-223,package,open
+Audio,left out,Compressor reduction is not readable through MCP or Lua; only the Audio Mixer pane shows it,P5B-223,small,open
+Audio,flaw,"On the Audio page a Master compressor's line wraps Release back to the left edge",P5B-223,small,open
+Audio,not verified,"Every bus effect on four buses: 58 ms to render 1 s of 48 kHz audio vs 53 ms with none; scaled from an 8 kHz render in release at load 8",P5B-223,small,open

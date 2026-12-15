@@ -135,6 +135,9 @@ impl Frame {
 pub(crate) struct AudioMix {
     pub mixer: Arc<rot_scene::audio_mixer::AudioMixerState>,
     pub peaks: std::collections::BTreeMap<String, f32>,
+    /// How far each compressor pulled its bus down since the previous
+    /// frame, in decibels, for Master and each bus with a compressor.
+    pub reductions: std::collections::BTreeMap<String, f32>,
 }
 
 #[derive(Clone, Debug)]
@@ -603,6 +606,9 @@ struct Shared {
     /// Peaks a headless test plays in place of an audio device.
     #[cfg(test)]
     test_peaks: Mutex<Option<std::collections::BTreeMap<String, f32>>>,
+    /// Compressor reductions a headless test plays in place of a device.
+    #[cfg(test)]
+    test_reductions: Mutex<Option<std::collections::BTreeMap<String, f32>>>,
     /// The Game view's size in pixels, width high and height low; 0 for none.
     game_screen: AtomicU64,
     capture_active: AtomicBool,
@@ -761,6 +767,8 @@ impl Worker {
             audio_monitor: Mutex::default(),
             #[cfg(test)]
             test_peaks: Mutex::default(),
+            #[cfg(test)]
+            test_reductions: Mutex::default(),
             game_screen: AtomicU64::new(0),
             capture_active: AtomicBool::new(false),
             input_settings: Mutex::default(),
@@ -953,6 +961,16 @@ impl Worker {
             .test_peaks
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = Some(peaks);
+    }
+
+    /// Have Play report these compressor reductions, as a device would.
+    #[cfg(test)]
+    pub fn inject_audio_reductions(&self, reductions: std::collections::BTreeMap<String, f32>) {
+        *self
+            .shared
+            .test_reductions
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(reductions);
     }
 
     /// Record the Game view's pixel size for Lua's screen conversions.
@@ -1906,6 +1924,7 @@ fn frame(shared: &Shared, execution: &mut Execution, repaint: &Option<Repaint>, 
             audio_mix: Some(Arc::new(AudioMix {
                 mixer: Arc::clone(runtime.audio_mixer()),
                 peaks: audio_peaks(shared, &execution.audio),
+                reductions: audio_reductions(shared, &execution.audio),
             })),
             component_scene: runtime.component_scene_snapshot(),
             component_transforms: runtime.component_transform_snapshot(),
@@ -1974,6 +1993,24 @@ fn audio_peaks(shared: &Shared, audio: &AudioOutput) -> std::collections::BTreeM
     }
     let _ = shared;
     audio.peaks()
+}
+
+/// Each compressor's reduction since the last frame; reading resets them.
+fn audio_reductions(
+    shared: &Shared,
+    audio: &AudioOutput,
+) -> std::collections::BTreeMap<String, f32> {
+    #[cfg(test)]
+    if let Some(reductions) = shared
+        .test_reductions
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+    {
+        return reductions;
+    }
+    let _ = shared;
+    audio.reductions()
 }
 
 fn publish_frame(shared: &Shared, frame: Frame, repaint: &Option<Repaint>) {

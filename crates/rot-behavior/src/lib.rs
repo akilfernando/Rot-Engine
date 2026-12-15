@@ -2639,6 +2639,8 @@ mod animation_player_tests;
 #[cfg(test)]
 mod audio_filter_tests;
 #[cfg(test)]
+mod audio_tuning_tests;
+#[cfg(test)]
 mod carried_tests;
 #[cfg(test)]
 mod group_rotation_tests;

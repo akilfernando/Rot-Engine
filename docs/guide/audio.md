@@ -55,9 +55,35 @@ telephone voice; `host.audio.set_bus_high_pass("SFX", 500)` does the same
 from a script. **Reverb**
 from 0 to 1 makes a bus ring on, as in a cave or a hall;
 `host.audio.set_bus_reverb("SFX", 0.4)` does the same from a script.
-**Echo** from 0 to 1 repeats a bus a third of a second later, each repeat
-quieter, as across a canyon; `host.audio.set_bus_echo("SFX", 0.4)` does
-the same from a script.
+**Echo** from 0 to 1 repeats a bus, each repeat quieter, as across a
+canyon; `host.audio.set_bus_echo("SFX", 0.4)` does the same from a script.
+
+While a bus has reverb, **Size** sets how long it rings, from a small room
+at 0 to a long hall at 1, and **Damping** how quickly its tail loses its
+highs, so a stone cave can ring long and bright and a curtained room short
+and dull. While it has an echo, **Time** sets the gap between repeats (20
+to 1000 ms, 330 by default) and **Feedback** how much quieter each repeat
+is than the one before (-40 to -1 dB, -7 by default). Changing **Time**
+during Play crosses over to the new time in 50 ms, so it does not click;
+repeats already in the echo come at the new time. Buses without these
+fields sound as they did before they existed.
+
+Tick **EQ** to shape a bus's tone with three bands: **Low**, a shelf that
+raises or lowers everything below its frequency, **Mid**, a band around
+its frequency as wide as **Mid Width** in octaves, and **High**, a shelf
+above its frequency. Gains run from -24 to 24 dB; a band at 0 dB changes
+nothing and costs nothing. Cut **Low** on SFX to take the rumble out of
+effects, or raise **High** on Music to brighten it. Tick **Compressor** to
+keep a busy bus from jumping in loudness: above **Threshold** the level
+rises by one decibel for each **Ratio** decibels that go in, **Attack** and
+**Release** set how quickly it turns down and lets go, and **Makeup** adds
+gain back afterwards. Master may have an EQ and a compressor too, which
+act on everything you hear; it has no filters, reverb or echo. Scripts set
+them with `host.audio.set_bus_eq` and `host.audio.set_bus_compressor`.
+
+On every bus the sound passes through High Pass, Low Pass, EQ, Echo,
+Reverb and Compressor, in that order, then the bus volume. Master's EQ and
+compressor come before Master's volume.
 
 **Window → Audio Mixer** shows the same buses side by side, Master first,
 each with its volume fader, its effects, **Mute**, **Solo** and a level
@@ -66,12 +92,15 @@ Audio page does, and a fader drag is one Undo step. During Play the strips
 show the values the game has now, including a script's
 `host.audio.set_bus_volume` or `fade_bus`, and cannot be changed; the
 meters show each bus's loudest sample, and Master's is measured before
-**Mute Audio**. **Mute** silences a bus and **Solo** lets you hear only the
+**Mute Audio**. A bus with a compressor shows a second, sideways bar and
+the number of decibels it is turning the bus down now. **Mute** silences a bus and **Solo** lets you hear only the
 soloed buses. Both are for listening only: they are not saved, scripts and
 volumes do not see them, and a built game never uses them. Sounds routed
 straight to Master are silent while any bus is soloed. Master's **Mute** is
 the Game view's **Mute Audio**. In Harbor Bell, solo **Music** to hear the
-pier music without the bell and the footsteps.
+pier music without the bell and the footsteps; Music has an EQ that
+lowers its lows and lifts its highs, and Master a compressor whose
+reduction shows under Master's fader while the bell rings.
 
 ## Check reverb during Play
 

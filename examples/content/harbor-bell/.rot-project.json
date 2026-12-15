@@ -1,0 +1,52 @@
+{
+  "startup_scene": {
+    "file": "harbor-bell.scene.json",
+    "scene_id": "harbor-bell"
+  },
+  "scenes_in_build": [
+    {
+      "file": "harbor-bell.scene.json",
+      "scene_id": "harbor-bell"
+    }
+  ],
+  "audio": {
+    "buses": [
+      {
+        "id": "master",
+        "name": "Master",
+        "volume": 1.0,
+        "compressor": {
+          "threshold_db": -20.0,
+          "ratio": 3.0,
+          "attack_ms": 10.0,
+          "release_ms": 200.0,
+          "makeup_db": 2.0
+        }
+      },
+      {
+        "id": "music",
+        "name": "Music",
+        "volume": 1.0,
+        "eq": {
+          "low_hz": 200.0,
+          "low_db": -4.0,
+          "mid_hz": 1000.0,
+          "mid_db": 0.0,
+          "mid_octaves": 1.0,
+          "high_hz": 5000.0,
+          "high_db": 3.0
+        }
+      },
+      {
+        "id": "sfx",
+        "name": "SFX",
+        "volume": 1.0
+      },
+      {
+        "id": "ui",
+        "name": "UI",
+        "volume": 1.0
+      }
+    ]
+  }
+}

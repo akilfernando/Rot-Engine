@@ -91,6 +91,10 @@ fn play_with(folder: &str, scene: &str, configure: impl FnOnce(&mut PlayerApp)) 
     if let Some(physics) = project_physics(&example) {
         app.set_physics_settings(physics);
     }
+    if let Some(audio) = project_audio(&example) {
+        audio.validate().unwrap();
+        app.set_audio_settings(audio);
+    }
     configure(&mut app);
     let mut run = rot_app::Runtime::new(app, DT).unwrap();
     run.reset().unwrap();
@@ -99,14 +103,26 @@ fn play_with(folder: &str, scene: &str, configure: impl FnOnce(&mut PlayerApp)) 
 
 /// The project's collision and Sorting Layers, as a build carries them.
 fn project_physics(example: &Path) -> Option<rot_scene::physics_settings::PhysicsSettings> {
-    #[derive(serde::Deserialize)]
-    struct Project {
-        #[serde(default)]
-        physics: Option<rot_scene::physics_settings::PhysicsSettings>,
-    }
+    project_settings(example)?.physics
+}
+
+/// The project's audio buses, as a build carries them.
+fn project_audio(example: &Path) -> Option<rot_scene::audio_mixer::AudioMixerSettings> {
+    project_settings(example)?.audio
+}
+
+#[derive(serde::Deserialize)]
+struct ProjectSettings {
+    #[serde(default)]
+    physics: Option<rot_scene::physics_settings::PhysicsSettings>,
+    #[serde(default)]
+    audio: Option<rot_scene::audio_mixer::AudioMixerSettings>,
+}
+
+fn project_settings(example: &Path) -> Option<ProjectSettings> {
     let example = example.canonicalize().unwrap();
     let text = fs::read_to_string(example.join(".rot-project.json")).ok()?;
-    serde_json::from_str::<Project>(&text).unwrap().physics
+    Some(serde_json::from_str(&text).unwrap())
 }
 
 fn game(run: &Run) -> &rot_behavior::Runtime {
@@ -1785,6 +1801,12 @@ fn harbor_bell_sample_steps_crossfades_at_the_boathouse_and_renders_the_same_twi
     );
     assert!(energy > 1.0, "the sample is heard: {energy}");
     assert_eq!(differing, 0, "two runs render the same output");
+    // The project's EQ on Music and compressor on Master reach the game.
+    let run = play("harbor-bell", "harbor-bell.scene.json");
+    let mixer = &game(&run).audio_mixer().settings;
+    let bus = |id: &str| mixer.buses.iter().find(|bus| bus.id == id).unwrap();
+    assert!(bus("music").eq.is_some_and(|eq| eq.low_db < 0.0));
+    assert!(bus("master").compressor.is_some());
 
     // Footsteps: every half second, never the same clip twice in a row.
     let steps: Vec<_> = first
