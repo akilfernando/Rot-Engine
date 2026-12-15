@@ -387,6 +387,11 @@ fn retain_animation_rows<T>(rows: &mut Vec<T>, keep: &[bool]) {
 }
 
 impl ComponentWorld {
+    /// The running scripts' modules, once Play has started them.
+    pub(crate) fn modules(&self) -> Option<&Rc<RefCell<Modules>>> {
+        self.modules.as_ref()
+    }
+
     fn sync_ai(
         &mut self,
         scene: &ComponentScene,
@@ -2890,7 +2895,7 @@ impl Engine {
                 let kinematic = slot.movement == ScriptMovement::KinematicSphere;
                 let mut module = self.load_component_instance(
                     source_id,
-                    &source.text,
+                    source,
                     &binding.properties,
                     kinematic,
                     &modules.lookup.session,
@@ -4201,6 +4206,9 @@ impl Engine {
         let calls = script_calls(runtime);
         let result = self.step_component_pass(runtime, input, mouse_position, devices, ui_event);
         settle_calls(runtime, calls, result.is_err());
+        if result.is_ok() {
+            self.collect_carried(runtime);
+        }
         result
     }
 
@@ -6450,7 +6458,10 @@ impl Engine {
                 ));
             }
             let main = match file {
-                Some(file) => self.compile_lua(&binding.source_id, &file.text),
+                Some(file) => {
+                    self.note_script_path(&binding.source_id, &file.path);
+                    self.compile_lua(&binding.source_id, &file.text)
+                }
                 None => self.compile(&binding.source_id, source),
             }
             .map_err(|mut failure| {

@@ -624,6 +624,10 @@ impl ComponentWorkspace {
 
     pub(super) fn log_frame_messages(&mut self) {
         self.console.drain_engine_log();
+        for note in self.group_notes.take() {
+            self.console
+                .push(Level::Info, Text::ComponentScript.plain(), note);
+        }
         for log in self.runtime.take_script_logs() {
             let level = match log.level {
                 rot_behavior::ScriptLogLevel::Info => Level::Info,

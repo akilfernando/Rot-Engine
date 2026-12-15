@@ -550,6 +550,8 @@ editor_text! {
     ScriptChoice => "Choice",
     ScriptCurve => "Curve",
     ScriptCurveTip => "Click to edit the curve's keys",
+    ScriptGroupTip => "Show or hide the fields of {name}",
+    ScriptGroupDropped => "Dropped {fields} from {object}: the script no longer declares them",
     ScriptCurveKeys => "Curve Keys",
     ScriptCurveKeysTip => "Drag a key to move it. Double-click to add a key.",
     ScriptCurveAddKey => "Add Key",

@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 88 open rows of size `user` in
+This covers all 89 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (73 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (74 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 224 minutes of checks plus
+  grouped so each project is opened once. About 227 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 88 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, V1 and the P5B-208 note in B3 on 2026-12-15) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -519,6 +519,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/button-counter ~/ro
 - Do: 1. Open **Functions** and read `show_presses`: its **Inputs** row, **Add Input**, and the `count` value in **Set Scale**. 2. Open a value's **⌄** menu inside the function and find **Function Input**. 3. Open **Events → On Button Pressed** and compare its **Input Action** field with the **Run Function** rows. 4. **Cancel**.
 - Works: You can tell at a glance that an input of a function is not an Input Action, and which value each **Run Function** row sets.
 - Fault: The two uses of "input" read as the same thing, or a row leaves you unsure what it sets. Say which wording you would rather see.
+
+### R2. Scenes and game flow — The group foldout and on_carry were checked with injected events and tests, not by a person in the editor (3 min)
+- Open: the copy above, `counter.scene.json`. Needs an editor installed from main after P5B-217.
+- Do: 1. Select **Marker**. Under **Script**, open the **rise** foldout and drag **step** from 0.5 to 1. 2. Press Ctrl+Z once, then Ctrl+Shift+Z. 3. **Play**, open the **Console**, and press Space three times, a second apart. Wait for the Tally scene. 4. **Stop**.
+- Works: **rise** opens to two sliders, **step** and **most**. One Ctrl+Z puts **step** back to 0.5 and redo returns it to 1. In Play the Marker rises a whole unit a press, and after Tally loads the Console says `Marker kept at` its height `after 3 rises`.
+- Fault: The foldout shows no fields or will not open, one drag takes several undos, or the Console line is missing or says 0 rises.
 
 ## S. Script Layout copy (`~/rot-hands-on/script-layout`, open `drones.scene.json`)
 

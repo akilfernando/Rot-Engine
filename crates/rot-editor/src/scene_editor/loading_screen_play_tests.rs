@@ -6,7 +6,7 @@ use super::*;
 use rot_scene::component_scene::ComponentSession;
 use serde_json::{json, Value};
 
-fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+pub(super) fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
@@ -19,9 +19,9 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     }
 }
 
-struct Rig {
-    ctx: egui::Context,
-    time: f64,
+pub(super) struct Rig {
+    pub(super) ctx: egui::Context,
+    pub(super) time: f64,
 }
 
 impl Rig {
@@ -44,7 +44,7 @@ impl Rig {
         output.textures_delta.clear();
     }
 
-    fn until(
+    pub(super) fn until(
         &mut self,
         editor: &mut ComponentWorkspace,
         ready: impl Fn(&mut ComponentWorkspace) -> bool,
@@ -65,7 +65,7 @@ impl Rig {
     }
 }
 
-fn runtime(editor: &mut ComponentWorkspace, op: &str, mut args: Value) -> Value {
+pub(super) fn runtime(editor: &mut ComponentWorkspace, op: &str, mut args: Value) -> Value {
     if op != "behavior_runtime_inspect" {
         args["expected_session_token"] = json!("scene");
         args["expected_revision"] = json!(editor.session.revision().to_string());
@@ -85,7 +85,7 @@ fn runtime(editor: &mut ComponentWorkspace, op: &str, mut args: Value) -> Value 
 
 // The frame and the worker acknowledgement arrive independently. Match the
 // receipt before sending the next command, even when its frame is visible.
-fn completed(editor: &mut ComponentWorkspace, queued: &Value) -> bool {
+pub(super) fn completed(editor: &mut ComponentWorkspace, queued: &Value) -> bool {
     let id = queued["operation_id"].as_str().unwrap();
     let status = runtime(
         editor,
@@ -102,7 +102,7 @@ fn completed(editor: &mut ComponentWorkspace, queued: &Value) -> bool {
 }
 
 /// The displayed scene's ID and tick.
-fn shown(editor: &ComponentWorkspace) -> Option<(String, u64)> {
+pub(super) fn shown(editor: &ComponentWorkspace) -> Option<(String, u64)> {
     let frame = editor.runtime.displayed_frame()?;
     Some((frame.scene.id.clone(), frame.tick))
 }

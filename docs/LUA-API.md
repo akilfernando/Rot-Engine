@@ -90,6 +90,27 @@ the tick; later `on_late_update` writes are not seen until the next tick.
 Physics queries still read the tick-start world. An error in it fails the
 tick as an error in `on_update` does.
 
+### Catching an error
+
+`pcall(f, ...)` calls `f` with the arguments after it, like Unity's `try`
+and `catch`. It returns `true` and `f`'s results, or `false` and the
+message as text, led by the file and line: `Assets/Spawner.lua:12: no
+prefab`. It catches what a script raises: `error`, `assert`, a bad
+argument to a host function and a failed `Script:call`. The tick goes on.
+
+```lua
+local ok, message = pcall(door.call, door, "open", host.self.name)
+if not ok then host.warn(message) end
+```
+
+It never catches a limit. An instruction, time, memory or cancel breach
+still fails the tick however the call is wrapped, also inside a coroutine
+and through `coroutine.resume`. `pcall` undoes nothing: what the call
+changed before it failed, such as a pose, a spawn or a Game Variable,
+stays and commits with the tick. A `host.wait` or `coroutine.yield`
+inside `pcall` fails the tick. `pcall` nests up to 32 deep. The debugger
+does not stop at a caught error. There is no `xpcall`.
+
 Contact callbacks receive an Object handle and deliver the previous physics step's contact changes before `on_update`. The physics step records up to 4,096 contact events. `host` is read-only and its functions are available during callbacks, including event listeners and scheduled coroutines. Files returning a legacy `update` member use the older script lifecycle.
 
 Animation markers use normalized state time from `0` to `1`. They run before
@@ -218,6 +239,38 @@ A curve holds its own copy of the keys, so a script may keep it in a
 module local. Editor script arguments cannot be curves; an editor script's
 gizmos read a Script's curve as Play does.
 
+### Groups
+
+A table with a `group` key declares named fields that belong together,
+like a `[Serializable]` class field in Unity or a struct property in
+Unreal:
+
+```lua
+properties = {
+    wave = { group = {
+        count = { 3, min = 1, max = 10 },
+        delay = 0.5,
+        enemy = "prefab",
+    } },
+},
+```
+
+A group has 1 to 16 fields. Each is declared as a property is, with its
+range, options, list or curve, but not another group. Lua reads
+`properties.wave.count`; each field reads as it would on its own, so
+`wave.enemy` is a prefab handle. The Inspector shows a foldout named after
+the group with its fields in the order the file writes them, each drawn
+as it would be on its own; each change is one Undo step.
+
+The scene file stores the group as one property of type `group`, whose
+value holds the saved fields. A field missing from the file takes its
+declared default. A saved field the script no longer declares is not
+read, and the next edit of the group drops it with a Console note. Until
+then the file keeps it. MCP lists the fields in the group's row under
+`fields` and sets one with the operation for its type and the name
+`wave.count`; `null` resets that field. There are no lists of groups.
+Editor script arguments cannot be groups.
+
 ### Inspector layout
 
 A `layout` list beside `properties` sets how the Inspector shows them,
@@ -254,7 +307,7 @@ order with one warning line naming the row, and MCP returns the same line
 as `script_layout_warning`. MCP property rows add `group`, `tooltip`,
 `show_if` and `shown` when the layout declares them.
 
-A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets, the [`vec3` and `euler`](#vector-and-rotation-maths) libraries and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert` and `error`.
+A script is at most 1 MiB of UTF-8. The default Lua limits are a 256 MiB heap, 2 million instructions per binding and 50 million per tick. The environment exposes `math`, `table`, `string` and `coroutine` subsets, the [`vec3` and `euler`](#vector-and-rotation-maths) libraries and the globals `pairs`, `ipairs`, `next`, `select`, `tonumber`, `tostring`, `type`, `assert`, `error` and [`pcall`](#catching-an-error).
 
 ## Project modules and random numbers
 
@@ -523,6 +576,8 @@ carry kept objects.
 | `host.release(object)` | Removes the mark. A child of a kept object goes with its parent; release the parent to leave both. |
 | `host.is_kept(object)` | Returns `true` when the object or one of its parents is marked. |
 | `host.arrived_kept` | `true` in a script whose object arrived kept in this scene, from `on_start` on. |
+| `on_carry()` | A script callback with no arguments. On a kept object, it runs at the end of the tick that asks for the load and returns a table of data for the next scene, or nil. |
+| `host.carried` | A copy of what this script's `on_carry` returned before the change, from `on_start` on. `nil` when nothing was carried. |
 
 At the change the objects are copied as they are at that tick: components,
 script property values, a kept root's pose in world space and a Rigid
@@ -535,9 +590,35 @@ beginning in the new one.
 
 Scripts on a kept object start again in the new scene: `on_start` runs,
 module locals start fresh, and coroutines and `host.on` subscriptions do
-not carry. Keep data in `host.globals` or Game Variables. Rot rebuilds the
-Lua state for each scene, so unlike Unity the running script instance is
-not kept.
+not carry. Rot rebuilds the Lua state for each scene, so unlike Unity the
+running script instance is not kept. A script carries its own values with
+`on_carry`, and data every script shares goes in `host.globals` or Game
+Variables:
+
+```lua
+local count = 0
+return {
+    on_start = function(transform, props, host)
+        if host.carried then count = host.carried.count end
+    end,
+    on_carry = function()
+        return { count = count, spot = { 1, 2, 3 } }
+    end,
+}
+```
+
+`on_carry` runs after the tick's other callbacks, with the same
+instruction limits, and only on scripts whose object is kept. It returns
+numbers, Booleans, text, vectors and tables of them, keyed by text or
+numbers. The data is copied: `host.carried` is a new table at each read,
+and changing it changes nothing else. Each script carries at most 4,096
+keys and values, 64 KiB of text and tables 16 deep. A function, Object
+handle or other userdata, a coroutine, a table that holds itself, a
+number that is not finite, a value past a limit or an error in `on_carry`
+refuses the load, naming the script, the object and the key, such as
+`key "wave.next" holds a function`. Host calls inside `on_carry` fail.
+Each change carries the data afresh: a script that has no `on_carry`, or
+returns nil, reads `host.carried` as nil in the next scene.
 
 A destination object with the ID of a kept object is not created, and
 neither are its children, so returning to the scene that first held a kept
@@ -891,12 +972,13 @@ script and its object when:
 
 Reading `properties` raises the error for a disabled, legacy or state
 script, a destroyed object or an old scene. It works on an inactive object
-and before the script's `on_start` has returned. There is no `pcall`, so check
-`Script.enabled` and `Script.object.enabled` first when the other script
-may be off. An error inside a called function fails the tick like any other
-script error. The world rolls back and the called script counts as having
-run, so Play does not continue until it, the caller and any other script
-that ran are replaced or Play restarts. Calls stay inside one game and never
+and before the script's `on_start` has returned. Check `Script.enabled`
+and `Script.object.enabled` first when the other script may be off, or
+wrap the call in [`pcall`](#catching-an-error). An error inside a called
+function that nothing catches fails the tick like any other script error.
+The world rolls back and the called script counts as having run, so Play
+does not continue until it, the caller and any other script that ran are
+replaced or Play restarts. Calls stay inside one game and never
 go over the network. A breakpoint in the called script does not stop during
 a call.
 
@@ -1933,7 +2015,7 @@ Write the source as a `.lua` file under the project's `Assets/` folder. Use `ass
 
 ## Editor scripts
 
-A file in the project's `Editor/` folder returns `{ name = "...", run = function(editor, args, context) ... end }` (or `gizmos` in place of `run`) and appears in the editor's **Tools** menu. It is not part of the game and has no `host` table. The editor reads a script again after it is saved (**Reload Editor Scripts When Saved**); a version that does not load keeps the last one that did. `editor.call("scene_prefab", ...)` takes `action = "save"` (with an optional `source` under `Assets/`) and `action = "apply"`; applying to a prefab the run did not save needs `overwrite = true`. See [Add your own Tools commands](guide/editor-scripts.md).
+A file in the project's `Editor/` folder returns `{ name = "...", run = function(editor, args, context) ... end }` (or `gizmos` in place of `run`) and appears in the editor's **Tools** menu. It is not part of the game and has no `host` table; its other globals are a Script's, [`pcall`](#catching-an-error) included. The editor reads a script again after it is saved (**Reload Editor Scripts When Saved**); a version that does not load keeps the last one that did. `editor.call("scene_prefab", ...)` takes `action = "save"` (with an optional `source` under `Assets/`) and `action = "apply"`; applying to a prefab the run did not save needs `overwrite = true`. See [Add your own Tools commands](guide/editor-scripts.md).
 
 | Field | Behavior |
 | --- | --- |

@@ -8,8 +8,8 @@ door rises 2.5 units over half a second, and a second later the Tally scene
 loads. It logs `Presses carried over` and the count, and its cube is as wide
 as the counter was. The yellow Marker rises half a unit with each press.
 It has a **Keep Across Scenes** component, so it goes into the Tally
-scene at the height it reached and logs `Marker kept at 2.00`. Stop and
-press **Play** again to start from zero.
+scene at the height it reached and logs `Marker kept at 2.00 after 3
+rises`. Stop and press **Play** again to start from zero.
 
 The count is the `presses` Game Variable, listed in **Edit › Project
 Settings… › Game Variables** with a default of 0. Every script in the
@@ -25,5 +25,9 @@ Pressed** event reads the scene's `press` Input action. It adds 1 to
 count, and, when `presses` is 3, runs a **Repeat** ten times that
 moves the door up by `lift ÷ 10` and waits 0.05 seconds, then waits a
 second and loads `tally.scene.json`. **Tally.vscript** reads `presses` in
-its **On Start** event. **Marker.lua** reads `host.arrived_kept` in
-`on_start` to tell its first scene from the one it was carried into.
+its **On Start** event. **Marker.lua** counts its rises. Its `on_carry` returns the count when
+Tally loads, and in Tally its `on_start` reads it back as `host.carried`,
+which is nil in the first scene. Its `rise` property is a group of two
+fields, `step` and `most`; select the Marker to see them in a foldout
+under **Script**. It reads the Press action inside `pcall`, which returns
+false in Tally, where there is no Press action.

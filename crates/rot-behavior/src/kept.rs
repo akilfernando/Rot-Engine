@@ -27,6 +27,8 @@ pub(super) struct KeptMarks {
     pub(super) marked: Arc<BTreeSet<String>>,
     /// Every object that arrived kept in this scene, roots and children.
     pub(super) arrived: Arc<BTreeSet<String>>,
+    /// What arrived scripts carried, by Script component ID (`host.carried`).
+    pub(super) carried: crate::carried::CarriedData,
 }
 
 impl KeptMarks {
@@ -35,9 +37,11 @@ impl KeptMarks {
     pub(super) fn new(scene: &ComponentScene, arrival: Option<&KeptArrival>) -> Self {
         let mut marked = BTreeSet::new();
         let mut arrived = BTreeSet::new();
+        let mut carried = crate::carried::CarriedData::default();
         if let Some(arrival) = arrival {
             marked.extend(arrival.roots.iter().cloned());
             arrived.extend(arrival.objects.iter().cloned());
+            carried = Arc::clone(&arrival.carried);
         }
         for object in &scene.objects {
             if object.components.iter().any(|component| {
@@ -49,6 +53,7 @@ impl KeptMarks {
         Self {
             marked: Arc::new(marked),
             arrived: Arc::new(arrived),
+            carried,
         }
     }
 
@@ -76,6 +81,8 @@ pub struct KeptArrival {
     objects: BTreeSet<String>,
     /// Rigid Body velocities by component ID: linear, then angular.
     pub(super) velocities: BTreeMap<String, ([f32; 3], [f32; 3])>,
+    /// What each kept script's `on_carry` returned, by component ID.
+    pub(super) carried: crate::carried::CarriedData,
 }
 
 impl KeptArrival {
@@ -100,6 +107,8 @@ pub struct KeptObjects {
     script_modules: BTreeMap<String, ScriptFile>,
     materials: BTreeMap<String, OpaqueMaterial>,
     runtime_prefabs: BTreeMap<String, RuntimePrefab>,
+    /// What each kept script's `on_carry` returned, by component ID.
+    carried: crate::carried::CarriedData,
 }
 
 impl KeptObjects {
@@ -292,6 +301,7 @@ impl KeptObjects {
             roots: self.roots.clone(),
             objects: kept.into_iter().map(str::to_owned).collect(),
             velocities: self.velocities.clone(),
+            carried: Arc::clone(&self.carried),
         })
     }
 }
@@ -412,7 +422,7 @@ fn refusal(scene: &ComponentScene, kept: &[bool], source: &str) -> Option<String
 }
 
 /// Mark kept objects: an object is kept when it or an ancestor is marked.
-fn kept_flags(scene: &ComponentScene, marked: &BTreeSet<String>) -> Vec<bool> {
+pub(crate) fn kept_flags(scene: &ComponentScene, marked: &BTreeSet<String>) -> Vec<bool> {
     let index: HashMap<&str, usize> = scene
         .objects
         .iter()
@@ -535,6 +545,23 @@ impl Runtime {
                 _ => None,
             })
             .collect();
+        let components: BTreeSet<&str> = objects
+            .iter()
+            .flat_map(|object| &object.components)
+            .map(|component| component.id.as_str())
+            .collect();
+        let carry = &self.scene_flow.carry;
+        let carried = if carry.keys().all(|id| components.contains(id.as_str())) {
+            Arc::clone(carry)
+        } else {
+            Arc::new(
+                carry
+                    .iter()
+                    .filter(|(id, _)| components.contains(id.as_str()))
+                    .map(|(id, value)| (id.clone(), Arc::clone(value)))
+                    .collect(),
+            )
+        };
         let pick = |map: &BTreeMap<String, ScriptFile>| -> BTreeMap<String, ScriptFile> {
             map.iter()
                 .filter(|(id, _)| used.contains(id.as_str()))
@@ -560,6 +587,7 @@ impl Runtime {
             materials: scene.materials.clone(),
             runtime_prefabs: scene.runtime_prefabs.clone(),
             objects,
+            carried,
         })))
     }
 

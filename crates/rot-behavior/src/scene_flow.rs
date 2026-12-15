@@ -318,6 +318,8 @@ pub(super) struct SceneFlow {
     pub(super) kept: crate::kept::KeptMarks,
     /// What arrived kept from the previous scene.
     pub(super) arrival: Option<Arc<crate::kept::KeptArrival>>,
+    /// What kept scripts' `on_carry` returned for the requested load.
+    pub(super) carry: crate::carried::CarriedData,
     /// A scene load behind a loading screen; a new scene starts without.
     load: load::LoadState,
 }
@@ -348,6 +350,7 @@ impl SceneFlow {
             debug: Default::default(),
             kept: Default::default(),
             arrival,
+            carry: Default::default(),
             load: Default::default(),
         }
     }

@@ -91,8 +91,18 @@ Values are copied each way, so a table the caller changes afterwards does
 not change the door's copy. If the door script is disabled, its object is
 inactive, it has not started or it has no such function, the call stops
 Play with an error that names the script and the object. Check
-`door.enabled` and `door.object.enabled` first when that can happen. The
-rules are in [Script](../LUA-API.md#script).
+`door.enabled` and `door.object.enabled` first when that can happen, or
+catch the error with `pcall`:
+
+```lua
+local ok, message = pcall(door.call, door, "open", host.self.name)
+if not ok then host.warn(message) end
+```
+
+`pcall` returns `false` and the message with its file and line, and Play
+goes on. It never catches the instruction or memory limit. The rules are
+in [Script](../LUA-API.md#script) and
+[Catching an error](../LUA-API.md#catching-an-error).
 
 To move a camera after everything else has moved in a tick, use
 `on_late_update` instead of `on_update`. It runs after every script's
@@ -156,6 +166,26 @@ Unreal.
 An AI app sets the keys with the `set_script_curve` operation of
 `scene_components_edit`. The full rules are in
 [Curves](../LUA-API.md#curves).
+
+## Group fields that belong together
+
+A table with a `group` key declares a property of named fields, like a
+`[Serializable]` class field in Unity:
+
+```lua
+wave = { group = { count = { 3, min = 1, max = 10 }, delay = 0.5, enemy = "prefab" } },
+```
+
+1. Select the object. The **Script** section shows **wave** as a foldout;
+   click it, or Tab to it and press Space, to fold it. Each field inside is
+   drawn as it would be on its own, so `count` has a slider.
+2. In Lua, `properties.wave.count` reads one field.
+3. An AI app sets one field with the name `wave.count` and the operation
+   for its type, such as `set_script_number`.
+
+A group holds up to 16 fields and never another group. If the script stops
+declaring a field, the next edit of the group drops its saved value and
+says so in the **Console**. The rules are in [Groups](../LUA-API.md#groups).
 
 ## Arrange the Inspector for a script
 

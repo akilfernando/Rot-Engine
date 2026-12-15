@@ -225,6 +225,9 @@ impl From<&PropertyValue> for ValueDraft {
             PropertyValue::Curve(curve) => {
                 Self::Text(serde_json::to_string(curve).unwrap_or_default())
             }
+            PropertyValue::Group(fields) => {
+                Self::Text(serde_json::to_string(fields).unwrap_or_default())
+            }
             PropertyValue::ObjectRef(id) => Self::ObjectRef(id.clone()),
             PropertyValue::SensorRef(id) => Self::ObjectRef(Some(id.clone())),
             PropertyValue::PrefabRef(id)
@@ -1881,6 +1884,7 @@ fn property_summary(value: &PropertyValue) -> String {
         PropertyValue::TextList(entries) => format!("List: {} entries", entries.len()),
         PropertyValue::NumberList(entries) => format!("Numbers: {} entries", entries.len()),
         PropertyValue::Curve(curve) => format!("Curve: {} keys", curve.keys.len()),
+        PropertyValue::Group(fields) => format!("Group: {} fields", fields.len()),
         PropertyValue::ObjectList(entries)
         | PropertyValue::AssetList(entries)
         | PropertyValue::PrefabList(entries)

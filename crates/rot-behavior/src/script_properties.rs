@@ -25,6 +25,12 @@ pub enum PropertyHint {
     Range { min: f64, max: f64 },
     /// `mode = { "walk", options = { "walk", "run" } }`: one of these texts.
     Options(Vec<String>),
+    /// `wave = { group = { count = 3, delay = 0.5 } }`: the fields in the
+    /// order the file writes them, and the ranges or options they add.
+    Group {
+        order: Vec<String>,
+        hints: BTreeMap<String, PropertyHint>,
+    },
 }
 
 /// Hints by field name, beside the declared defaults.
@@ -48,6 +54,14 @@ impl PropertyHint {
         }
     }
 
+    /// The hint of one field of a group.
+    pub fn field(&self, name: &str) -> Option<&PropertyHint> {
+        match self {
+            Self::Group { hints, .. } => hints.get(name),
+            _ => None,
+        }
+    }
+
     /// Whether a value being set fits as it is, without clamping.
     pub fn allows(&self, value: &PropertyValue) -> bool {
         match (self, value) {
@@ -55,6 +69,9 @@ impl PropertyHint {
                 (*min..=*max).contains(number)
             }
             (Self::Options(options), PropertyValue::Text(text)) => options.contains(text),
+            (Self::Group { hints, .. }, PropertyValue::Group(fields)) => fields
+                .iter()
+                .all(|(name, value)| hints.get(name).is_none_or(|hint| hint.allows(value))),
             _ => true,
         }
     }
@@ -72,6 +89,7 @@ impl PropertyHint {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
+            Self::Group { order, .. } => format!("a group of {}", order.join(", ")),
         }
     }
 }
@@ -80,12 +98,31 @@ impl PropertyHint {
 /// saved value of another kind, or a text no longer among the options, is
 /// stale: `None`, and the default applies. A saved number outside the range
 /// is clamped; the saved value itself is left alone.
+///
+/// A group reads field by field: each declared field takes its saved value
+/// under these rules or its default, and a saved field the script no
+/// longer declares is left out.
 pub fn fitted_property<'a>(
     saved: Option<&'a PropertyValue>,
     default: &PropertyValue,
     hint: Option<&PropertyHint>,
 ) -> Option<Cow<'a, PropertyValue>> {
     let saved = saved.filter(|value| value.same_kind(default))?;
+    if let (PropertyValue::Group(declared), PropertyValue::Group(fields)) = (default, saved) {
+        let merged = declared
+            .iter()
+            .map(|(name, default)| {
+                let value = fitted_property(
+                    fields.get(name),
+                    default,
+                    hint.and_then(|hint| hint.field(name)),
+                )
+                .map_or_else(|| default.clone(), Cow::into_owned);
+                (name.clone(), value)
+            })
+            .collect();
+        return Some(Cow::Owned(PropertyValue::Group(merged)));
+    }
     match hint {
         Some(hint) => hint.fit(saved),
         None => Some(Cow::Borrowed(saved)),
@@ -178,6 +215,11 @@ pub(super) fn declared(table: Table, noun: &str, limit: usize) -> mlua::Result<D
                 value => PropertyValue::Text(value.into()),
             },
             Value::Table(table) if curve_declared(&table)? => curve(&table, noun, &name)?,
+            Value::Table(table) if group_declared(&table)? => {
+                let (value, hint) = group(&table, noun, &name)?;
+                defaults.hints.insert(name.clone(), hint);
+                value
+            }
             Value::Table(table) => match hinted(&table, noun, &name)? {
                 Some((value, hint)) => {
                     defaults.hints.insert(name.clone(), hint);
@@ -203,6 +245,62 @@ fn invalid(noun: &str, name: &str) -> mlua::Error {
         "{noun} {name:?} needs a number, Boolean, string, three-number vector or list of strings, \
          or a list of numbers written {{ \"number\", 1, 2 }}; {RANGE_FORM}, {CHOICE_FORM}, \
          {CURVE_FORM}"
+    ))
+}
+
+const GROUP_FORM: &str = "a group { group = { count = 3, delay = 0.5 } }";
+
+fn group_declared(table: &Table) -> mlua::Result<bool> {
+    Ok(!table.raw_get::<Value>("group")?.is_nil())
+}
+
+/// `{ group = { count = 3, delay = 0.5, prefab = "prefab" } }`: 1 to 16
+/// named fields, each declared as a property is, other than a group.
+fn group(table: &Table, noun: &str, name: &str) -> mlua::Result<(PropertyValue, PropertyHint)> {
+    let error =
+        |problem: &str| mlua::Error::runtime(format!("{noun} {name:?} {problem}; {GROUP_FORM}"));
+    for pair in table.pairs::<Value, Value>() {
+        let key = match pair?.0 {
+            Value::String(key) if key == "group" => continue,
+            Value::String(key) => format!("the key {:?}", key.to_string_lossy()),
+            _ => "a list entry".into(),
+        };
+        return Err(error(&format!("has {key} beside group")));
+    }
+    let Value::Table(fields) = table.raw_get::<Value>("group")? else {
+        return Err(error("needs a table of named fields"));
+    };
+    let count = fields.pairs::<Value, Value>().count();
+    if !(1..=rot_scene::MAX_GROUP_FIELDS).contains(&count) {
+        return Err(error(&format!(
+            "needs 1 to {} fields",
+            rot_scene::MAX_GROUP_FIELDS
+        )));
+    }
+    if fields.raw_len() > 0 {
+        return Err(error("needs named fields, not a list"));
+    }
+    let inner = declared(
+        fields,
+        &format!("{noun} {name:?} field"),
+        rot_scene::MAX_GROUP_FIELDS,
+    )?;
+    if let Some(field) = inner
+        .values
+        .iter()
+        .find_map(|(field, value)| matches!(value, PropertyValue::Group(_)).then_some(field))
+    {
+        return Err(error(&format!(
+            "field {field:?} is a group; a group cannot hold a group"
+        )));
+    }
+    let order = inner.values.keys().cloned().collect();
+    Ok((
+        PropertyValue::Group(inner.values),
+        PropertyHint::Group {
+            order,
+            hints: inner.hints,
+        },
     ))
 }
 
@@ -510,16 +608,21 @@ pub fn inspect_script_properties(
             return Ok(None);
         };
         let fields = ordered(&engine.lua, &file.text, "properties", defaults.values);
+        let mut hints = defaults.hints;
+        for (name, hint) in &mut hints {
+            if let PropertyHint::Group { order, .. } = hint {
+                *order = group_order(&engine.lua, &file.text, name, std::mem::take(order));
+            }
+        }
         // A bad layout never hides a field: the fields keep their
         // declaration order and the problem is reported beside them.
-        let (layout, layout_warning) =
-            match script_layout::layout(&module, &fields, &defaults.hints) {
-                Ok(layout) => (layout, None),
-                Err(warning) => (None, Some(warning)),
-            };
+        let (layout, layout_warning) = match script_layout::layout(&module, &fields, &hints) {
+            Ok(layout) => (layout, None),
+            Err(warning) => (None, Some(warning)),
+        };
         Ok(Some(ScriptProperties {
             fields,
-            hints: defaults.hints,
+            hints,
             layout,
             layout_warning,
         }))
@@ -551,39 +654,75 @@ pub(super) fn ordered(
             }
             _ => continue,
         };
-        // Expressions inside a field can contain table literals, argument lists
-        // and bracketed expressions. Only keys at the outer field level count.
-        let mut nested = 0;
-        let mut new_field = true;
-        for (offset, &token) in tokens[opening..].iter().enumerate() {
-            let rest = &tokens[opening + offset..];
-            if new_field {
-                let name = if rest.get(1) == Some(&"=") {
-                    Some(token.to_owned())
-                } else if token == "[" && rest.get(2..4) == Some(&["]", "="]) {
-                    literal(lua, rest[1])
-                } else {
-                    None
-                };
-                if let Some(name) = name {
-                    if let Some(value) = values.remove(&name) {
-                        fields.push((name, value));
-                    }
-                }
-            }
-            new_field = false;
-            match token {
-                "}" if nested == 0 => break,
-                "{" | "(" | "[" | "function" => nested += 1,
-                "}" | ")" | "]" | "end" if nested > 0 => nested -= 1,
-                "," | ";" if nested == 0 => new_field = true,
-                _ => {}
-            }
-        }
+        scan_fields(lua, &tokens[opening..], &mut values, &mut fields);
     }
     // Programmatically constructed fields have no source declaration order.
     fields.extend(values);
     fields
+}
+
+/// Move the fields a table literal's outer level names, in its order, from
+/// `values` to `fields`. `tokens` starts after the literal's `{`.
+fn scan_fields<T>(
+    lua: &Lua,
+    tokens: &[&str],
+    values: &mut BTreeMap<String, T>,
+    fields: &mut Vec<(String, T)>,
+) {
+    // Expressions inside a field can contain table literals, argument lists
+    // and bracketed expressions. Only keys at the outer field level count.
+    let mut nested = 0;
+    let mut new_field = true;
+    for (offset, &token) in tokens.iter().enumerate() {
+        let rest = &tokens[offset..];
+        if new_field {
+            let name = if rest.get(1) == Some(&"=") {
+                Some(token.to_owned())
+            } else if token == "[" && rest.get(2..4) == Some(&["]", "="]) {
+                literal(lua, rest[1])
+            } else {
+                None
+            };
+            if let Some(name) = name {
+                if let Some(value) = values.remove(&name) {
+                    fields.push((name, value));
+                }
+            }
+        }
+        new_field = false;
+        match token {
+            "}" if nested == 0 => break,
+            "{" | "(" | "[" | "function" => nested += 1,
+            "}" | ")" | "]" | "end" if nested > 0 => nested -= 1,
+            "," | ";" if nested == 0 => new_field = true,
+            _ => {}
+        }
+    }
+}
+
+/// A group's fields in the order `name = { group = { ... } }` writes them
+/// in `source`; fields built in code follow in name order.
+fn group_order(lua: &Lua, source: &str, name: &str, order: Vec<String>) -> Vec<String> {
+    let tokens: Vec<_> = crate::lua_source_tokens(source).collect();
+    let mut left: BTreeMap<String, ()> = order.into_iter().map(|field| (field, ())).collect();
+    let mut fields = Vec::with_capacity(left.len());
+    let pattern = [name, "=", "{", "group", "=", "{"];
+    if let Some(start) = tokens
+        .windows(pattern.len())
+        .position(|window| window == pattern)
+    {
+        scan_fields(
+            lua,
+            &tokens[start + pattern.len()..],
+            &mut left,
+            &mut fields,
+        );
+    }
+    fields
+        .into_iter()
+        .map(|(field, ())| field)
+        .chain(left.into_keys())
+        .collect()
 }
 
 fn literal(lua: &Lua, token: &str) -> Option<String> {

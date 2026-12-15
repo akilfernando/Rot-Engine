@@ -353,6 +353,15 @@ impl DebugSession {
     pub(crate) fn cancelled(&self) -> bool {
         self.shared.local_cancel.load(Ordering::SeqCst) || self.shared.cancel.load(Ordering::SeqCst)
     }
+    /// The call depth the hook has counted, read before a `pcall`.
+    pub(crate) fn call_depth(&self) -> usize {
+        self.depth
+    }
+    /// A caught error leaves frames without their return events; `pcall`
+    /// puts the depth back to where it started so stepping stays in step.
+    pub(crate) fn restore_call_depth(&mut self, depth: usize) {
+        self.depth = depth;
+    }
     pub(crate) fn take_pause_requested(&mut self) -> bool {
         std::mem::take(&mut self.pause_requested)
     }
