@@ -68,7 +68,7 @@ had none before.
 | `content/timeline-files` | `timeline_files_sample_two_scenes_bind_one_file_and_both_move` (bakes the file itself; allows a 1e-4 pose difference) | Play Check: `a_play_check_on_a_scene_that_binds_a_timeline_file_passes`; editor file tests in `component_timeline_file_tests.rs` (`rot-editor`). Light and camera cuts: manual |
 | `content/two-bone-ik` | ★ `two_bone_ik_sample_keeps_the_hand_on_the_swinging_lever` | Runtime: `two_bone_ik_tests.rs` (`rot-behavior`). Skinned appearance: manual |
 | `content/two-players` | `two_players_sample_moves_each_player_with_its_own_pad_and_replays_the_same`, `two_players_sample_reads_two_pads_from_one_native_frame` | Saved Play Check: `two_players_saved_check_passes_on_current_content` (`rot-editor`). Slots: `pads_tests.rs` (`rot-scene`), `lua_gamepad_tests.rs` (`rot-behavior`). Two real pads: manual |
-| `content/vehicle` | ★ `vehicle_sample_buggy_drives_over_the_bumps_and_ramp_to_the_finish` | Runtime: `vehicle_tests.rs` (`rot-behavior`). Wheel look and keys/gamepad feel: manual |
+| `content/vehicle` | ★ `vehicle_sample_buggy_drives_over_the_bumps_and_ramp_to_the_finish` | Runtime: `vehicle_tests.rs` and `vehicle_engine_tests.rs` (`rot-behavior`; the buggy's top speed in `the_sample_buggy_reaches_the_top_speed_its_engine_sets`). Wheel look, keys/gamepad and gearbox feel, engine sound: manual |
 | `content/ui-input` | `input_sample_greets_the_typed_name_and_welcomes_on_enter` | |
 | `content/ui-layout` | `layout_sample_stacks_its_menu_and_its_icons` | |
 | `content/ui-scroll` | `scroll_sample_lists_twelve_saves_in_a_box_that_shows_five` | |

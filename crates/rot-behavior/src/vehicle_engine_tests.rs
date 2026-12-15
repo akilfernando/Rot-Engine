@@ -475,3 +475,85 @@ fn a_vehicle_without_an_engine_drives_the_same_poses() {
     eprintln!("NO_ENGINE_POSE_DIGEST {first:016x}");
     assert_eq!(first, digest());
 }
+
+/// The vehicle sample's buggy (its body and Vehicle from the scene file) on
+/// the long flat floor at full throttle: it shifts through its gears and
+/// levels off at the speed its top gear and Max RPM give, which the
+/// sample's light damping does not hold back.
+#[test]
+fn the_sample_buggy_reaches_the_top_speed_its_engine_sets() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/vehicle/buggy-course.scene.json");
+    let sample = ComponentScene::read_json(std::fs::read(path).unwrap().as_slice()).unwrap();
+    let buggy = sample.objects.iter().find(|o| o.id == "buggy").unwrap();
+    let part = |wanted: fn(&Component) -> bool| {
+        buggy
+            .components
+            .iter()
+            .find(|c| wanted(&c.kind))
+            .unwrap()
+            .kind
+            .clone()
+    };
+    let body = part(|kind| matches!(kind, Component::RigidBody { .. }));
+    let Component::Vehicle(mut vehicle) = part(|kind| matches!(kind, Component::Vehicle(_))) else {
+        unreachable!()
+    };
+    for (wheel, id) in vehicle.wheels.iter_mut().zip(WHEELS) {
+        wheel.object = Some(id.into());
+    }
+    let engine = vehicle.engine.clone().expect("the buggy has an Engine");
+    let radius = f64::from(vehicle.wheels[2].radius);
+    let script = driver("car.throttle = 1");
+    let mut scene = engine_scene(Some(&script), None, 0.0);
+    let car = scene.objects.iter_mut().find(|o| o.id == "car").unwrap();
+    for component in &mut car.components {
+        match component.kind {
+            Component::RigidBody { .. } => component.kind = body.clone(),
+            Component::Vehicle(_) => component.kind = Component::Vehicle(vehicle.clone()),
+            _ => {}
+        }
+    }
+    scene.validate().unwrap();
+    let in_gear = |gear: i32| {
+        f64::from(engine.max_rpm)
+            / RPM_PER_RADIAN
+            / (engine.ratio(gear) * f64::from(engine.final_drive))
+            * radius
+    };
+    let top = in_gear(engine.top_gear());
+    let mut runner = super::engine();
+    let mut runtime = runner.reset_component(&scene, 0).unwrap();
+    let mut last = gearbox(&runtime);
+    let mut reached = None;
+    let dt = Limits::default().fixed_dt;
+    for tick in 1..=ticks(40.0) {
+        runner.step(&mut runtime).unwrap();
+        let now = gearbox(&runtime);
+        if now.0 != last.0 {
+            eprintln!(
+                "BUGGY shift {} to {} at {:.2} s, {:.0} rpm, {:.2} m/s",
+                last.0,
+                now.0,
+                tick as f64 * dt,
+                last.1,
+                speed(&runtime)
+            );
+        }
+        last = now;
+        if reached.is_none() && speed(&runtime) > 0.98 * top {
+            reached = Some(tick as f64 * dt);
+        }
+    }
+    let end = speed(&runtime);
+    let gears: Vec<String> = (1..=engine.top_gear())
+        .map(|gear| format!("{gear}: {:.2}", in_gear(gear)))
+        .collect();
+    eprintln!(
+        "BUGGY top speed by gear (m/s) {}; overall {top:.2}; after 40 s {end:.2}; \
+         98% of top at {reached:?} s",
+        gears.join(", ")
+    );
+    assert_eq!(last.0, engine.top_gear(), "in top gear");
+    assert!((end - top).abs() < 0.05 * top, "{end} m/s against {top}");
+}

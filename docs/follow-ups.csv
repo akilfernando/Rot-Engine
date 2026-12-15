@@ -224,7 +224,7 @@ Lighting and shadows,flaw,"Quality levels have no editor preview: a creator sees
 Physics,not verified,"Vehicle wheels from the side (steer angle, spin, suspension travel) and the Wheels debug overlay were never seen on screen; tests only",P5B-115,small,done
 Physics,not verified,How the buggy sample feels with real keys or a gamepad; it was driven by a script and by tests,P5B-115,user,open
 Physics,left out,"Vehicle gears and an engine curve, anti-roll bars, handbrake and drift tuning, wheel particles and skid sounds, tracked or two-wheeled vehicles",P5B-115,package,open
-Physics,flaw,A Vehicle's top speed comes only from the Rigid Body's linear damping; there is no speed or power setting,P5B-115,small,open
+Physics,flaw,A Vehicle's top speed comes only from the Rigid Body's linear damping; there is no speed or power setting,P5B-115,small,done
 Physics,not verified,"Three existing benches panicked under load in the vehicles helper's run (script updates, nav agents, triangle mesh); cause not examined",P5B-115,small,open
 Physics,not verified,Cost of 50 driving Vehicles against a like-for-like awake baseline on a quiet machine (0.22 to 0.27 ms a step measured under load),P5B-115,small,open
 AI workflow,not verified,"A graph made through MCP driven by a real held key in ordinary Play; the hidden test window never has focus, so only stepped input was checked",P5B-MCP-BEHAVIOR,user,open
@@ -807,3 +807,6 @@ Scripting,not verified,"A group's dropped fields leave the scene file only when 
 Scripting,not verified,"Editing one group field with several objects selected was not tried; group rows follow the single-field rule by reasoning",P5B-217,small,open
 Scenes and game flow,left out,"on_carry data does not travel with a scene the network session host chooses, as kept objects do not",P5B-217,small,open
 Scenes and game flow,not verified,"The group foldout and on_carry were checked with injected events and tests, not by a person in the editor",P5B-217,user,open
+Physics,not verified,Nobody has driven the buggy by hand with the new gearbox and handbrake or heard its engine sound; tests drove it with scripts,P5B-224,user,open
+Physics,left out,"Engine braking, a clutch and stalling, and free revving in neutral; revs sit at idle while the driving wheels are still",P5B-224,package,open
+Physics,not verified,The Vehicle Engine fields were not edited from a real AI client; MCP edit and inspect were checked in editor tests only,P5B-224,small,open
