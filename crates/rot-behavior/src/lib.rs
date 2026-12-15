@@ -84,14 +84,16 @@ mod editor_gizmos;
 mod editor_script;
 mod editor_script_shortcut;
 pub use editor_gizmos::{
-    draw_editor_gizmos, EditorGizmoLimit, EditorGizmoObject, EditorGizmoPass, MAX_GIZMO_OBJECTS,
+    draw_editor_gizmos, EditorGizmoHandle, EditorGizmoLimit, EditorGizmoObject, EditorGizmoPass,
+    EditorGizmoRoom, EditorHandleKind, EditorHandleValue, MAX_GIZMO_HANDLES, MAX_GIZMO_OBJECTS,
     MAX_GIZMO_SHAPES,
 };
 pub use editor_script::{
-    inspect_editor_script, run_editor_panel_script, run_editor_script, EditorScriptContext,
-    EditorScriptDeclaration, EditorScriptGizmos, EditorScriptHost, EditorScriptInspector,
-    EditorScriptPanel, EditorScriptReportLine, EditorScriptShortcut, EDITOR_SCRIPT_OPERATIONS,
-    MAX_EDITOR_SCRIPT_ARGUMENTS, MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
+    inspect_editor_script, run_editor_handle, run_editor_panel_script, run_editor_script,
+    EditorScriptContext, EditorScriptDeclaration, EditorScriptGizmos, EditorScriptHost,
+    EditorScriptInspector, EditorScriptPanel, EditorScriptReportKind, EditorScriptReportLine,
+    EditorScriptShortcut, EDITOR_SCRIPT_OPERATIONS, MAX_EDITOR_SCRIPT_ARGUMENTS,
+    MAX_EDITOR_SCRIPT_BUTTONS, MAX_EDITOR_SCRIPT_REPORT_LINES,
 };
 mod game_vars;
 pub use game_vars::GameVars;
