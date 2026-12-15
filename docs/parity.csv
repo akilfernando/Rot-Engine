@@ -508,7 +508,7 @@ Profiling and debugging,Jump from an error to its source line,Double-click to op
 Profiling and debugging,Write log messages and warnings from script,Debug.Log,Print String,common,done,"host.log, host.warn"
 Profiling and debugging,Draw debug lines and shapes from script,Debug.DrawLine,DrawDebugLine,common,done,"host.debug line, ray, box, sphere and text; Debug Draw toggle; --debug-draw in a build (P5B-143)"
 Profiling and debugging,Set breakpoints in script code,Debugger breakpoints,Blueprint breakpoints,common,done,Script Debugger; guide scripting.md
-Profiling and debugging,Step through code and inspect variables,Step and Locals,Step and Watch,common,partial,Step over and continue only; no step into or out or watches
+Profiling and debugging,Step through code and inspect variables,Step and Locals,Step and Watch,common,done,Step over and into and out with watches on a frame's locals; stops in called scripts (P5B-219)
 Profiling and debugging,Record frame times over a session,Profiler,Unreal Insights,common,done,guide play-and-build.md
 Profiling and debugging,See which engine systems take each frame's time,Profiler Hierarchy view,Insights Timing view,common,done,"Systems tab: each tick's engine systems as a tree and a timeline bar, editor and builds (P5B-207)"
 Profiling and debugging,Find the slowest script function,Profiler Hierarchy,Blueprint profiling in Insights,common,done,Lua self time per callback

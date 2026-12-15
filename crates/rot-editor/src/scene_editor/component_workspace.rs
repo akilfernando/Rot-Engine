@@ -4566,7 +4566,11 @@ impl ComponentWorkspace {
                 self.show_pane(Pane::ScriptDebugger, true);
                 return Handled::Done;
             }
-            Action::DebugContinue | Action::DebugStep | Action::DebugStop => {
+            Action::DebugContinue
+            | Action::DebugStep
+            | Action::DebugStepInto
+            | Action::DebugStepOut
+            | Action::DebugStop => {
                 self.debugger_command(action);
                 return Handled::Done;
             }
@@ -6257,6 +6261,8 @@ impl ComponentWorkspace {
                             | Action::ScriptDebugger
                             | Action::DebugContinue
                             | Action::DebugStep
+                            | Action::DebugStepInto
+                            | Action::DebugStepOut
                             | Action::DebugStop
                             | Action::Play
                             | Action::Pause

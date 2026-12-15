@@ -1,5 +1,7 @@
 //! Bounded owned inspection of an executing Lua call. No interpreter values leave the owner.
-use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Condvar, Mutex, MutexGuard,
@@ -7,7 +9,8 @@ use std::sync::{
 
 use crate::Phase;
 use mlua::debug::{Debug, DebugEvent};
-use mlua::{Lua, Value};
+use mlua::prelude::LuaThreadStatus as ThreadStatus;
+use mlua::{Lua, Thread, Value};
 
 const MAX_BREAKPOINTS: usize = 256;
 const MAX_FRAMES: usize = 8;
@@ -40,10 +43,17 @@ pub struct Breakpoint {
     pub line: u32,
     pub binding_id: Option<String>,
 }
+/// How a stopped script goes on. `docs/guide/scripting.md` gives the rules
+/// each step follows at tail calls, coroutines and breakpoints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resume {
+    /// Step Over: the next line of this function or of its caller.
     Next,
     Continue,
+    /// The next line that runs anywhere, inside a called function too.
+    StepInto,
+    /// Run until this function returns, then stop in its caller.
+    StepOut,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DebugError {
@@ -62,6 +72,8 @@ impl std::error::Error for DebugError {}
 pub enum StopReason {
     Breakpoint,
     Next,
+    StepInto,
+    StepOut,
 }
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct StopSnapshot {
@@ -81,6 +93,97 @@ pub struct StopSnapshot {
     pub frames: Vec<Frame>,
     pub nodes: Vec<ValueNode>,
     pub truncated: bool,
+    /// Table nodes whose entries the limits cut short.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub partial_tables: Vec<u32>,
+    /// `Cycle` nodes, each with the node of the table it shows again.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub repeats: Vec<(u32, u32)>,
+}
+/// The most watches a debugger keeps.
+pub const MAX_WATCHES: usize = 32;
+/// The longest watch path, in bytes.
+pub const MAX_WATCH_PATH: usize = 128;
+/// What a watch path shows at a stop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "state", content = "node", rename_all = "snake_case")]
+pub enum WatchValue {
+    /// The value node in the stop.
+    Value(u32),
+    /// The picked frame has no such local, or a table no such entry.
+    NotFound,
+    /// The value lies past what the stop keeps.
+    PastLimits,
+}
+/// A watch is a dotted path: a local's name, then entry names or integer
+/// indexes, such as `self.target.name` or `list.1`. It is never code.
+pub fn valid_watch(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= MAX_WATCH_PATH
+        && path.split('.').all(|part| {
+            let bytes = part.as_bytes();
+            !bytes.is_empty()
+                && (bytes.iter().all(u8::is_ascii_digit)
+                    || (!bytes[0].is_ascii_digit()
+                        && bytes
+                            .iter()
+                            .all(|c| c.is_ascii_alphanumeric() || *c == b'_')))
+        })
+}
+/// Resolve a watch in one frame of a stop by walking the stop's own copy of
+/// the values. Nothing runs: no metamethod, no code, no Lua state.
+pub fn resolve_watch(stop: &StopSnapshot, frame: usize, path: &str) -> WatchValue {
+    if !valid_watch(path) {
+        return WatchValue::NotFound;
+    }
+    let Some(locals) = stop.frames.get(frame).map(|frame| &frame.locals) else {
+        return WatchValue::NotFound;
+    };
+    let mut parts = path.split('.');
+    let name = parts.next().unwrap_or_default();
+    // A later local of the same name shadows an earlier one.
+    let Some(local) = locals.iter().rev().find(|local| local.name == name) else {
+        // Past the locals limit, later frames keep fewer locals than they have.
+        let kept: usize = stop.frames.iter().map(|frame| frame.locals.len()).sum();
+        let cut = stop
+            .frames
+            .iter()
+            .rposition(|frame| !frame.locals.is_empty());
+        return if kept >= MAX_LOCALS && cut.is_some_and(|cut| frame >= cut) {
+            WatchValue::PastLimits
+        } else {
+            WatchValue::NotFound
+        };
+    };
+    let mut node = local.node;
+    for part in parts {
+        // A table shown again is followed to where it was first shown.
+        if let Some(&(_, first)) = stop.repeats.iter().find(|(cycle, _)| *cycle == node) {
+            node = first;
+        }
+        let entries = match stop.nodes.get(node as usize) {
+            Some(ValueNode::Table(entries)) => entries,
+            Some(ValueNode::Truncated | ValueNode::Cycle | ValueNode::Opaque("userdata"))
+            | None => return WatchValue::PastLimits,
+            Some(_) => return WatchValue::NotFound,
+        };
+        let entry = entries
+            .iter()
+            .find(|entry| match stop.nodes.get(entry.key as usize) {
+                Some(ValueNode::Text(key)) => key == part,
+                Some(ValueNode::Integer(key)) => part.parse::<i64>().ok() == Some(*key),
+                _ => false,
+            });
+        match entry {
+            Some(entry) => node = entry.value,
+            None if stop.partial_tables.contains(&node) => return WatchValue::PastLimits,
+            None => return WatchValue::NotFound,
+        }
+    }
+    match stop.nodes.get(node as usize) {
+        Some(ValueNode::Truncated) | None => WatchValue::PastLimits,
+        Some(_) => WatchValue::Value(node),
+    }
 }
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Frame {
@@ -225,15 +328,113 @@ pub(crate) struct Context {
     pub object_id: Option<String>,
     pub phase: Phase,
 }
-struct StepTarget {
-    depth: usize,
+/// A step in progress, measured from the stopped activation.
+struct Step {
+    mode: Resume,
+    /// The coroutine or main thread the stop was in.
+    thread: Thread,
+    /// Frames on that thread at the stop, the stopped function included.
+    frames: usize,
+    /// A tail call replaced the stopped activation.
     replaced: bool,
+}
+/// Where the current line runs, seen from a step's stopped activation.
+enum Place {
+    /// On the step's thread, with this many frames.
+    Same(usize),
+    /// In a coroutine the step's thread resumed.
+    Inside,
+    /// The step's thread yielded or ended.
+    Outside,
+}
+impl Step {
+    fn place(&self, lua: &Lua) -> Place {
+        if lua.current_thread().to_pointer() == self.thread.to_pointer() {
+            Place::Same(stack_frames(lua))
+        } else if self.thread.status() == ThreadStatus::Normal {
+            Place::Inside
+        } else {
+            Place::Outside
+        }
+    }
+}
+/// The frames on the running thread, found in O(log n) stack probes.
+fn stack_frames(lua: &Lua) -> usize {
+    let has = |level: usize| lua.inspect_stack(level, |_| ()).is_some();
+    if !has(0) {
+        return 0;
+    }
+    let mut high = 1;
+    while has(high) {
+        high *= 2;
+    }
+    let mut low = high / 2;
+    while high - low > 1 {
+        let mid = low + (high - low) / 2;
+        if has(mid) {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    low + 1
+}
+/// A chunk the debugger can name: its context, the ID breakpoints use and
+/// the source the stop reports.
+struct Located<'a> {
+    context: &'a Context,
+    breakpoint_id: &'a str,
+    hash: &'a str,
+    source: &'a str,
+}
+impl Located<'_> {
+    fn stop_context(&self) -> Context {
+        let mut context = self.context.clone();
+        self.source.clone_into(&mut context.source_id);
+        self.hash.clone_into(&mut context.source_hash);
+        context
+    }
+}
+/// Lua app data that lets `Script:call` reach the engine's debugger.
+#[derive(Clone)]
+pub(crate) struct DebugLink(pub(crate) std::rc::Weak<RefCell<Option<DebugSession>>>);
+/// While `Script:call` runs a function the debugger's context is the called
+/// script; dropping this puts the caller's back, after an error too.
+pub(crate) struct CalledScript(Option<Rc<RefCell<Option<DebugSession>>>>);
+impl CalledScript {
+    pub(crate) fn enter(lua: &Lua, make: impl FnOnce(Phase) -> Context) -> Self {
+        let Some(link) = lua
+            .app_data_ref::<DebugLink>()
+            .and_then(|link| link.0.upgrade())
+        else {
+            return Self(None);
+        };
+        let entered = link
+            .try_borrow_mut()
+            .ok()
+            .and_then(|mut session| session.as_mut().map(|session| session.enter_call(make)))
+            .unwrap_or(false);
+        Self(entered.then_some(link))
+    }
+}
+impl Drop for CalledScript {
+    fn drop(&mut self) {
+        if let Some(link) = &self.0 {
+            if let Ok(mut session) = link.try_borrow_mut() {
+                if let Some(session) = session.as_mut() {
+                    session.called.pop();
+                }
+            }
+        }
+    }
 }
 /// Move into Engine on its owning thread. The paired handle contains only owned DTOs.
 pub struct DebugSession {
     run: DebugRunId,
     shared: Arc<Shared>,
     context: Option<Context>,
+    /// Scripts entered through `Script:call`, innermost last.
+    called: Vec<Context>,
     /// Project module chunk name to the stable asset ID and verified source hash.
     modules: HashMap<String, (String, String)>,
     suppressed: bool,
@@ -241,8 +442,10 @@ pub struct DebugSession {
     attempted_tick: u64,
     commit_revision: u64,
     attempted_commit_revision: u64,
-    depth: usize,
-    next: Option<StepTarget>,
+    /// The callback's outermost activation: its thread and frame count,
+    /// taken at the first call after a context starts.
+    root: Option<(Thread, usize)>,
+    step: Option<Step>,
     pause_requested: bool,
 }
 impl Drop for DebugSession {
@@ -282,14 +485,15 @@ impl DebugSession {
                 run,
                 shared: shared.clone(),
                 context: None,
+                called: Vec::new(),
                 modules: HashMap::new(),
                 suppressed: true,
                 tick: 0,
                 attempted_tick: 0,
                 commit_revision: 0,
                 attempted_commit_revision: 0,
-                depth: 0,
-                next: None,
+                root: None,
+                step: None,
                 pause_requested: false,
             },
             DebugHandle { shared },
@@ -333,34 +537,62 @@ impl DebugSession {
     }
     pub(crate) fn context(&mut self, context: Context) {
         self.context = Some(context);
-        self.depth = 0;
-        self.next = None;
+        self.called.clear();
+        self.root = None;
+        self.step = None;
+    }
+    /// Enter a script run by `Script:call`, if a callback is being debugged.
+    fn enter_call(&mut self, make: impl FnOnce(Phase) -> Context) -> bool {
+        let Some(phase) = self
+            .called
+            .last()
+            .or(self.context.as_ref())
+            .map(|c| c.phase)
+        else {
+            return false;
+        };
+        self.called.push(make(phase));
+        true
+    }
+    /// The context of a chunk: the script entered latest first, then a
+    /// module under the innermost script.
+    fn locate<'a>(&'a self, chunk: &'a str) -> Option<Located<'a>> {
+        let mut contexts = self.called.iter().rev().chain(self.context.iter());
+        if let Some(id) = chunk.strip_prefix("@rot/") {
+            let context = contexts.find(|context| context.source_id == id)?;
+            return Some(Located {
+                context,
+                breakpoint_id: &context.source_id,
+                hash: &context.source_hash,
+                source: &context.source_id,
+            });
+        }
+        let context = contexts.next()?;
+        let (path, (asset_id, hash)) = self.modules.get_key_value(chunk.strip_prefix('@')?)?;
+        Some(Located {
+            context,
+            breakpoint_id: asset_id,
+            hash,
+            source: path,
+        })
     }
     pub(crate) fn phase(&mut self, phase: Phase) {
         if let Some(context) = &mut self.context {
             context.phase = phase;
         }
-        self.depth = 0;
+        self.root = None;
     }
     pub(crate) fn clear(&mut self) {
         self.context = None;
-        self.next = None;
-        self.depth = 0;
+        self.called.clear();
+        self.step = None;
+        self.root = None;
         let mut state = self.shared.lock();
         state.stop = None;
         state.resume = None;
     }
     pub(crate) fn cancelled(&self) -> bool {
         self.shared.local_cancel.load(Ordering::SeqCst) || self.shared.cancel.load(Ordering::SeqCst)
-    }
-    /// The call depth the hook has counted, read before a `pcall`.
-    pub(crate) fn call_depth(&self) -> usize {
-        self.depth
-    }
-    /// A caught error leaves frames without their return events; `pcall`
-    /// puts the depth back to where it started so stepping stays in step.
-    pub(crate) fn restore_call_depth(&mut self, depth: usize) {
-        self.depth = depth;
     }
     pub(crate) fn take_pause_requested(&mut self) -> bool {
         std::mem::take(&mut self.pause_requested)
@@ -374,67 +606,110 @@ impl DebugSession {
         }
         match debug.event() {
             DebugEvent::Call => {
-                self.depth = self.depth.saturating_add(1);
+                if self.root.is_none() {
+                    self.root = Some((lua.current_thread(), stack_frames(lua)));
+                }
             }
             DebugEvent::TailCall => {
                 // A tail call replaces this activation at the same depth. Next
                 // must finish it, rather than enter the replacement's first line.
-                if let Some(target) = &mut self.next {
-                    if self.depth == target.depth {
-                        target.replaced = true;
-                    }
+                let replaced = self.step.as_ref().is_some_and(
+                    |step| matches!(step.place(lua), Place::Same(n) if n == step.frames),
+                );
+                if let (true, Some(step)) = (replaced, &mut self.step) {
+                    step.replaced = true;
                 }
             }
             DebugEvent::Ret => {
-                self.depth = self.depth.saturating_sub(1);
-                if self.depth == 0 && self.next.take().is_some() {
-                    self.pause_requested = true;
+                if self.step.is_none() {
+                    return Ok(());
+                }
+                if self.step_out_returned(lua) {
+                    if let Some((context, line)) = self.caller(lua) {
+                        return self.pause(lua, &context, line, StopReason::StepOut, 1);
+                    }
+                }
+                // Leaving the callback: Next and Step Into pause after the
+                // tick commits; Step Out from here acts as Continue. Real
+                // frames stay right after a caught error or a pending yield.
+                let leaving = self.root.as_ref().is_some_and(|(thread, frames)| {
+                    lua.current_thread().to_pointer() == thread.to_pointer()
+                        && stack_frames(lua) <= *frames
+                });
+                if leaving {
+                    if let Some(step) = self.step.take() {
+                        self.pause_requested = step.mode != Resume::StepOut;
+                    }
                 }
             }
             DebugEvent::Line => {
-                let context = self.context.as_ref().expect("active evaluation context");
                 let line = debug.current_line().and_then(|n| u32::try_from(n).ok());
                 let frame = debug.source();
                 let Some(chunk) = frame.source.as_deref() else {
                     return Ok(());
                 };
-                let (source_id, source_hash, frame_source) =
-                    if chunk.strip_prefix("@rot/") == Some(context.source_id.as_str()) {
-                        (&context.source_id, &context.source_hash, &context.source_id)
-                    } else if let Some((path, (asset_id, hash))) = chunk
-                        .strip_prefix('@')
-                        .and_then(|path| self.modules.get_key_value(path))
-                    {
-                        (asset_id, hash, path)
-                    } else {
-                        return Ok(());
-                    };
+                let Some(found) = self.locate(chunk) else {
+                    return Ok(());
+                };
                 let breakpoint = self.shared.lock().breakpoints.iter().any(|p| {
-                    &p.source_id == source_id
-                        && &p.source_hash == source_hash
+                    p.source_id == found.breakpoint_id
+                        && p.source_hash == found.hash
                         && Some(p.line) == line
                         && p.binding_id
                             .as_ref()
-                            .is_none_or(|id| id == &context.binding_id)
+                            .is_none_or(|id| id == &found.context.binding_id)
                 });
-                let next = self.next.as_ref().is_some_and(|target| {
-                    self.depth < target.depth || (self.depth == target.depth && !target.replaced)
-                });
-                if breakpoint || next {
-                    let reason = if breakpoint {
-                        StopReason::Breakpoint
-                    } else {
-                        StopReason::Next
-                    };
-                    let mut context = context.clone();
-                    context.source_id.clone_from(frame_source);
-                    context.source_hash.clone_from(source_hash);
-                    self.pause(lua, &context, line, reason)?;
+                let reason = if breakpoint {
+                    Some(StopReason::Breakpoint)
+                } else {
+                    self.step_reached(lua)
+                };
+                if let Some(reason) = reason {
+                    let context = found.stop_context();
+                    self.pause(lua, &context, line, reason, 0)?;
                 }
             }
             _ => {}
         }
         Ok(())
+    }
+    /// Whether the step in progress stops at this line.
+    fn step_reached(&self, lua: &Lua) -> Option<StopReason> {
+        let step = self.step.as_ref()?;
+        let reached = match (step.mode, step.place(lua)) {
+            (Resume::StepInto, _) | (Resume::Next | Resume::StepOut, Place::Outside) => true,
+            (Resume::Next, Place::Same(n)) => {
+                n < step.frames || (n == step.frames && !step.replaced)
+            }
+            (Resume::StepOut, Place::Same(n)) => n < step.frames,
+            _ => false,
+        };
+        reached.then_some(match step.mode {
+            Resume::StepInto => StopReason::StepInto,
+            Resume::StepOut => StopReason::StepOut,
+            _ => StopReason::Next,
+        })
+    }
+    /// At a return: Step Out's function, or one below it, is returning.
+    fn step_out_returned(&self, lua: &Lua) -> bool {
+        self.step
+            .as_ref()
+            .filter(|step| step.mode == Resume::StepOut)
+            .is_some_and(|step| match step.place(lua) {
+                Place::Same(n) => n <= step.frames,
+                Place::Inside => false,
+                Place::Outside => true,
+            })
+    }
+    /// The returning function's caller, when it is a script line the
+    /// debugger can name: Step Out stops there, on the line of the call.
+    fn caller(&self, lua: &Lua) -> Option<(Context, Option<u32>)> {
+        lua.inspect_stack(1, |debug| {
+            let line = debug.current_line().and_then(|n| u32::try_from(n).ok());
+            let chunk = debug.source().source?.into_owned();
+            Some((self.locate(&chunk)?.stop_context(), line))
+        })
+        .flatten()
     }
     fn pause(
         &mut self,
@@ -442,6 +717,7 @@ impl DebugSession {
         context: &Context,
         line: Option<u32>,
         reason: StopReason,
+        skip: usize,
     ) -> mlua::Result<()> {
         let id = NEXT_STOP
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |v| v.checked_add(1))
@@ -450,7 +726,13 @@ impl DebugSession {
             + context.source_hash.len()
             + context.binding_id.len()
             + context.object_id.as_ref().map_or(0, String::len);
-        let (frames, nodes, truncated) = inspect(lua, metadata_bytes)?;
+        let Inspection {
+            frames,
+            nodes,
+            truncated,
+            partial_tables,
+            repeats,
+        } = inspect(lua, metadata_bytes, skip)?;
         let snapshot = Arc::new(StopSnapshot {
             run: self.run,
             stop: StopId(id),
@@ -468,6 +750,8 @@ impl DebugSession {
             frames,
             nodes,
             truncated,
+            partial_tables,
+            repeats,
         });
         let mut state = self.shared.lock();
         if state.disconnected || self.cancelled() {
@@ -486,13 +770,15 @@ impl DebugSession {
                 return Err(mlua::Error::runtime("behavior cancelled while debugging"));
             }
             if let Some(action) = state.resume.take() {
-                self.next = match action {
-                    Resume::Continue => None,
-                    Resume::Next => Some(StepTarget {
-                        depth: self.depth,
-                        replaced: false,
-                    }),
-                };
+                drop(state);
+                // A stop made at a return reports the caller, so a step from
+                // it is measured from the caller's frame.
+                self.step = (action != Resume::Continue).then(|| Step {
+                    mode: action,
+                    thread: lua.current_thread(),
+                    frames: stack_frames(lua).saturating_sub(skip),
+                    replaced: false,
+                });
                 return Ok(());
             }
             state = self
@@ -508,8 +794,11 @@ struct Inspector {
     nodes: Vec<ValueNode>,
     bytes: usize,
     locals: usize,
-    seen: HashSet<usize>,
+    /// Tables already shown, by address, with their node.
+    seen: HashMap<usize, u32>,
+    repeats: Vec<(u32, u32)>,
     truncated: bool,
+    partial: Vec<u32>,
 }
 impl Inspector {
     fn text(&mut self, bytes: &[u8]) -> String {
@@ -551,24 +840,37 @@ impl Inspector {
             Value::Number(_) => self.opaque("nonfinite"),
             Value::String(v) => ValueNode::Text(self.text(&v.as_bytes())),
             Value::Table(table) => {
-                if !self.seen.insert(table.to_pointer() as usize) {
+                let address = table.to_pointer() as usize;
+                let first = self.seen.get(&address).copied();
+                if first.is_none() {
+                    self.seen.insert(address, index);
+                }
+                if let Some(first) = first {
+                    self.repeats.push((index, first));
                     ValueNode::Cycle
                 } else if depth >= 2 {
                     self.truncated = true;
                     ValueNode::Truncated
                 } else {
                     let mut entries = Vec::new();
+                    let mut partial = false;
                     // pairs uses raw lua_next, never __pairs; at most17 entries visited.
                     for (ordinal, pair) in table.pairs::<Value, Value>().take(17).enumerate() {
                         if ordinal == 16 || self.nodes.len() >= MAX_NODES - 2 {
                             self.truncated = true;
+                            partial = true;
                             break;
                         }
                         let (key, value) = pair?;
-                        entries.push(TableEntry {
+                        let entry = TableEntry {
                             key: self.node(key, depth + 1)?,
                             value: self.node(value, depth + 1)?,
-                        });
+                        };
+                        partial |= entry.key == 0;
+                        entries.push(entry);
+                    }
+                    if partial {
+                        self.partial.push(index);
                     }
                     ValueNode::Table(entries)
                 }
@@ -582,16 +884,25 @@ impl Inspector {
         Ok(index)
     }
 }
-fn inspect(lua: &Lua, metadata_bytes: usize) -> mlua::Result<(Vec<Frame>, Vec<ValueNode>, bool)> {
+struct Inspection {
+    frames: Vec<Frame>,
+    nodes: Vec<ValueNode>,
+    truncated: bool,
+    partial_tables: Vec<u32>,
+    repeats: Vec<(u32, u32)>,
+}
+fn inspect(lua: &Lua, metadata_bytes: usize, skip: usize) -> mlua::Result<Inspection> {
     let mut i = Inspector {
         nodes: vec![ValueNode::Truncated],
         bytes: metadata_bytes,
         locals: 0,
-        seen: HashSet::new(),
+        seen: HashMap::new(),
+        repeats: Vec::new(),
         truncated: false,
+        partial: Vec::new(),
     };
     let mut frames = Vec::new();
-    for level in 0..MAX_FRAMES {
+    for level in skip..skip + MAX_FRAMES {
         let frame = lua.inspect_stack(level, |debug| -> mlua::Result<Frame> {
             let name = debug.names().name.map(|s| i.text(s.as_bytes()));
             let source = debug.source().source.map(|s| i.text(s.as_bytes()));
@@ -626,8 +937,89 @@ fn inspect(lua: &Lua, metadata_bytes: usize) -> mlua::Result<(Vec<Frame>, Vec<Va
         };
         frames.push(frame?);
     }
-    if frames.len() == MAX_FRAMES && lua.inspect_stack(MAX_FRAMES, |_| ()).is_some() {
+    if frames.len() == MAX_FRAMES && lua.inspect_stack(skip + MAX_FRAMES, |_| ()).is_some() {
         i.truncated = true;
     }
-    Ok((frames, i.nodes, i.truncated))
+    Ok(Inspection {
+        frames,
+        nodes: i.nodes,
+        truncated: i.truncated,
+        partial_tables: i.partial,
+        repeats: i.repeats,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A stop of the Lua function that called the Rust function running this.
+    fn stop_of_caller(lua: &Lua) -> mlua::Result<StopSnapshot> {
+        let Inspection {
+            frames,
+            nodes,
+            truncated,
+            partial_tables,
+            repeats,
+        } = inspect(lua, 0, 1)?;
+        Ok(StopSnapshot {
+            run: DebugRunId::new(1),
+            stop: StopId(1),
+            source_id: String::new(),
+            source_hash: String::new(),
+            binding_id: String::new(),
+            object_id: None,
+            phase: Phase::Update,
+            committed_tick: 0,
+            attempted_tick: 0,
+            commit_revision: 0,
+            attempted_commit_revision: 0,
+            line: None,
+            reason: StopReason::Breakpoint,
+            frames,
+            nodes,
+            truncated,
+            partial_tables,
+            repeats,
+        })
+    }
+
+    // Scripts cannot set metatables, but host tables can carry them. A watch
+    // must read through neither __index nor __pairs.
+    #[test]
+    fn a_watch_never_runs_a_raising_index_or_pairs() {
+        let lua = Lua::new();
+        let taken = Rc::new(RefCell::new(None));
+        let sink = taken.clone();
+        let capture = lua
+            .create_function(move |lua, ()| {
+                *sink.borrow_mut() = Some(stop_of_caller(lua)?);
+                Ok(())
+            })
+            .unwrap();
+        lua.globals().set("capture", capture).unwrap();
+        lua.load(
+            r#"
+            local raise = function() error("ran") end
+            local guarded = setmetatable({ kept = 1 }, { __index = raise, __pairs = raise })
+            local self = { guarded = guarded }
+            capture()
+            "#,
+        )
+        .exec()
+        .unwrap();
+        let stop = taken.borrow_mut().take().unwrap();
+        let value = |path: &str| resolve_watch(&stop, 0, path);
+        assert_eq!(value("guarded.missing"), WatchValue::NotFound);
+        assert_eq!(value("self.guarded.missing"), WatchValue::NotFound);
+        let WatchValue::Value(node) = value("self.guarded.kept") else {
+            panic!("raw entry is read")
+        };
+        assert!(matches!(stop.nodes[node as usize], ValueNode::Integer(1)));
+        // Code is not a watch, and nothing in the path is called.
+        for code in ["guarded[1]", "raise()", "guarded:missing", "a.b.", ""] {
+            assert!(!valid_watch(code), "{code}");
+            assert_eq!(value(code), WatchValue::NotFound);
+        }
+    }
 }

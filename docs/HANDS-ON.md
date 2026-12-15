@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 93 open rows of size `user` in
+This covers all 94 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (78 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (79 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 240 minutes of checks plus
+  grouped so each project is opened once. About 244 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 93 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4 and S2 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4, G11 and S2 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -306,6 +306,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Do: 1. **Play** and watch the two balls for 5 s, then **Stop**. 2. In **Assets**, click **Bouncy.physmat.json**. In the Inspector, drag **Bounciness** down to about 0.1. 3. **Play** again for 5 s, then **Stop**. 4. Press Ctrl+Z once. 5. Set **Bounce Combine** to **Minimum**, then press Ctrl+Z. 6. Select **Bouncy Ball A** and look at its Collider.
 - Works: Both balls bounce high at first and barely bounce after the change. One Ctrl+Z restores 0.80, and one more restores the combine rule. The Collider shows **Material** as Bouncy, with Friction and Bounciness greyed and a reason on hover.
 - Fault: Only one ball changes, the drag takes several Undo steps, Undo leaves the file changed, or the Collider's greyed fields give no reason.
+
+### G11. Profiling and debugging — Step Into, Step Out and watches were checked with tests and injected events, not by a person in the editor (4 min)
+- Open: the debug-draw copy from G9 (`scanner.scene.json`). Needs an editor installed from main after P5B-219.
+- Do: 1. Open **Window → Script Debugger**. Choose `Assets/scanner.lua`, enter line 76 and click **Add Breakpoint**. 2. Press **Play**. 3. Under **Watches**, type `angle` and click **Add Watch**, then add `hit.distance`. 4. Press **F11** (Step Into). 5. Add a watch for `inside`, then press **F10** twice. 6. Press **Shift+F11** (Step Out). 7. Untick the breakpoint, press **F5**, then **Stop**.
+- Works: Play stops at `scanner.lua:76` and both watches show numbers, or "not found" for `hit.distance` when the ray misses. Step Into stops at line 22 inside `watch_zone`, and **Call Stack** shows two rows. `inside` reads "not found" until the line that sets it has run, then shows a table. Step Out returns to line 76. Continue runs on.
+- Fault: A key does nothing or reaches the Game view, Step Into skips the function, a watch shows a stale value after a step, Step Out stops anywhere else, or the watch list is lost when Play restarts.
 
 ## H. Built games (terminal, no editor needed)
 

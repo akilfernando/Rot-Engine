@@ -985,7 +985,7 @@ impl RuntimeUi {
         }))
     }
 }
-fn node_wire(node: &ValueNode) -> Value {
+pub(crate) fn node_wire(node: &ValueNode) -> Value {
     match node {
         ValueNode::Integer(value) => json!({"kind":"integer","value":value.to_string()}),
         _ => serde_json::to_value(node).expect("owned finite debugger values"),

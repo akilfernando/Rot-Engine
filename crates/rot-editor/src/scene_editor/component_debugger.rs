@@ -1,6 +1,9 @@
 //! The docked script debugger and project-local breakpoint settings.
 use super::*;
-use rot_behavior::debug::{Breakpoint, Resume, StopId, StopSnapshot, ValueNode};
+use rot_behavior::debug::{
+    resolve_watch, valid_watch, Breakpoint, Resume, StopId, StopSnapshot, ValueNode, WatchValue,
+    MAX_WATCHES,
+};
 use serde::{Deserialize, Serialize};
 #[cfg(any(unix, windows))]
 use serde_json::{json, Value};
@@ -17,10 +20,33 @@ struct SavedPoint {
     enabled: bool,
 }
 
+/// What `.rot-editor-debugger.json` keeps. A bare list of breakpoints, the
+/// earlier form, still loads.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Saved {
+    #[serde(default)]
+    breakpoints: Vec<SavedPoint>,
+    #[serde(default)]
+    watches: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SavedFile {
+    Points(Vec<SavedPoint>),
+    Saved(Saved),
+}
+
 #[derive(Default)]
 pub(super) struct Debugger {
     loaded: bool,
     points: Vec<SavedPoint>,
+    watches: Vec<String>,
+    /// The Add Watch field, and the row being edited with its draft.
+    watch_draft: String,
+    watch_edit: Option<(usize, String)>,
+    watch_error: Option<String>,
     script: String,
     line: String,
     error: Option<String>,
@@ -30,30 +56,40 @@ pub(super) struct Debugger {
 }
 
 impl Debugger {
-    fn load(root: &Path) -> Result<Vec<SavedPoint>, String> {
+    fn load(root: &Path) -> Result<Saved, String> {
         let file = root.join(STATE_FILE);
         match file.symlink_metadata() {
             Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Saved::default())
+            }
             Err(error) => return Err(error.to_string()),
         }
         let bytes =
             rot_assets::read_regular_file(&file, 256 * 1024).map_err(|error| error.to_string())?;
-        let points: Vec<SavedPoint> =
-            serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-        if points.len() > MAX_BREAKPOINTS
-            || points
+        let saved = match serde_json::from_slice(&bytes).map_err(|error| error.to_string())? {
+            SavedFile::Points(breakpoints) => Saved {
+                breakpoints,
+                watches: Vec::new(),
+            },
+            SavedFile::Saved(saved) => saved,
+        };
+        if saved.breakpoints.len() > MAX_BREAKPOINTS
+            || saved
+                .breakpoints
                 .iter()
                 .any(|point| point.source.is_empty() || point.line == 0)
+            || saved.watches.len() > MAX_WATCHES
+            || !saved.watches.iter().all(|path| valid_watch(path))
         {
             return Err(Text::DebuggerInvalidSettings.plain().into());
         }
-        Ok(points)
+        Ok(saved)
     }
 
-    fn save(root: &Path, points: &[SavedPoint]) -> Result<(), String> {
+    fn save(root: &Path, saved: &Saved) -> Result<(), String> {
         let mut temp = tempfile::NamedTempFile::new_in(root).map_err(|error| error.to_string())?;
-        serde_json::to_writer_pretty(&mut temp, points).map_err(|error| error.to_string())?;
+        serde_json::to_writer_pretty(&mut temp, saved).map_err(|error| error.to_string())?;
         temp.write_all(b"\n").map_err(|error| error.to_string())?;
         temp.persist(root.join(STATE_FILE))
             .map_err(|error| error.to_string())?;
@@ -66,7 +102,10 @@ impl ComponentWorkspace {
         if !self.debugger.loaded {
             self.debugger.loaded = true;
             match Debugger::load(project_directory(&self.path)) {
-                Ok(points) => self.debugger.points = points,
+                Ok(saved) => {
+                    self.debugger.points = saved.breakpoints;
+                    self.debugger.watches = saved.watches;
+                }
                 Err(error) => self.console.push(
                     crate::console::Level::Warning,
                     Text::ScriptDebugger.plain(),
@@ -109,11 +148,78 @@ impl ComponentWorkspace {
             }
             _ => return Ok(false),
         }
-        Debugger::save(project_directory(&self.path), &points)?;
+        Debugger::save(
+            project_directory(&self.path),
+            &Saved {
+                breakpoints: points.clone(),
+                watches: self.debugger.watches.clone(),
+            },
+        )?;
         self.debugger.points = points;
         self.debugger.compiled_for = None;
         self.sync_debugger_points();
         Ok(true)
+    }
+
+    /// Replace the watch list, saved with the project's editor settings.
+    fn set_watches(&mut self, watches: Vec<String>) -> Result<bool, String> {
+        if watches.len() > MAX_WATCHES {
+            return Err(Text::DebuggerWatchLimit.plain().into());
+        }
+        if !watches.iter().all(|path| valid_watch(path)) {
+            return Err(Text::DebuggerWatchInvalid.plain().into());
+        }
+        if watches
+            .iter()
+            .enumerate()
+            .any(|(index, path)| watches[..index].contains(path))
+        {
+            return Err(Text::DebuggerWatchDuplicate.plain().into());
+        }
+        if watches == self.debugger.watches {
+            return Ok(false);
+        }
+        Debugger::save(
+            project_directory(&self.path),
+            &Saved {
+                breakpoints: self.debugger.points.clone(),
+                watches: watches.clone(),
+            },
+        )?;
+        self.debugger.watches = watches;
+        Ok(true)
+    }
+
+    fn add_watch(&mut self, path: &str) -> Result<bool, String> {
+        let path = path.trim();
+        if self.debugger.watches.iter().any(|watch| watch == path) {
+            return Err(Text::DebuggerWatchDuplicate.plain().into());
+        }
+        let mut watches = self.debugger.watches.clone();
+        watches.push(path.to_owned());
+        self.set_watches(watches)
+    }
+
+    /// The watch values of one frame of a stop, as MCP reports them.
+    #[cfg(any(unix, windows))]
+    fn watch_report(&self, stop: Option<&StopSnapshot>, frame: usize) -> Value {
+        json!(self
+            .debugger
+            .watches
+            .iter()
+            .map(|path| {
+                let Some(stop) = stop else {
+                    return json!({"path":path,"state":"not_stopped"});
+                };
+                match resolve_watch(stop, frame, path) {
+                    WatchValue::Value(node) => json!({"path":path,"state":"value",
+                        "node":node.to_string(),
+                        "value":crate::behavior_ui::node_wire(&stop.nodes[node as usize])}),
+                    WatchValue::NotFound => json!({"path":path,"state":"not_found"}),
+                    WatchValue::PastLimits => json!({"path":path,"state":"past_limits"}),
+                }
+            })
+            .collect::<Vec<_>>())
     }
 
     #[cfg(any(unix, windows))]
@@ -151,10 +257,18 @@ impl ComponentWorkspace {
             .and_then(|offset| usize::try_from(offset).ok())
             .unwrap_or(0);
         let value = match op {
-            "script_debugger_inspect" if !args["expected_stop_id"].is_null() => self
-                .runtime
-                .script_stop_page(args, offset)
-                .map_err(runtime_failure)?,
+            "script_debugger_inspect" if !args["expected_stop_id"].is_null() => {
+                let mut page = self
+                    .runtime
+                    .script_stop_page(args, offset)
+                    .map_err(runtime_failure)?;
+                // Watches read the pinned stop's own copy, in its stopped frame.
+                let stop = self.runtime.debug_snapshot().filter(|stop| {
+                    page["stop_id"].as_str().and_then(|id| id.parse().ok()) == Some(stop.stop.get())
+                });
+                page["watches"] = self.watch_report(stop.as_deref(), 0);
+                page
+            }
             "script_debugger_inspect" => {
                 let mut report = self
                     .runtime
@@ -171,7 +285,20 @@ impl ComponentWorkspace {
                 report["next_offset"] = json!((offset.saturating_add(16)
                     < self.debugger.points.len())
                 .then(|| (offset + 16).to_string()));
+                report["watches"] = json!(self.debugger.watches);
                 report
+            }
+            "script_debugger_breakpoint" if args["operation"] == "watches" => {
+                let watches = args["watches"]
+                    .as_array()
+                    .expect("validated watch list")
+                    .iter()
+                    .filter_map(|path| path.as_str().map(str::to_owned))
+                    .collect();
+                let changed = self
+                    .set_watches(watches)
+                    .map_err(|error| fail("watch_settings", &error))?;
+                json!({"changed":changed,"watches":self.debugger.watches})
             }
             "script_debugger_breakpoint" => {
                 let asset = args["asset_id"].as_str().expect("validated asset ID");
@@ -199,10 +326,11 @@ impl ComponentWorkspace {
                 json!({"changed":changed,"asset_id":asset,"line":line.to_string(),"enabled":enabled})
             }
             "script_debugger_resume" => {
-                let resume = if args["mode"] == "step" {
-                    Resume::Next
-                } else {
-                    Resume::Continue
+                let resume = match args["mode"].as_str() {
+                    Some("step") => Resume::Next,
+                    Some("step_into") => Resume::StepInto,
+                    Some("step_out") => Resume::StepOut,
+                    _ => Resume::Continue,
                 };
                 self.runtime
                     .resume_script_stop(args, resume)
@@ -268,6 +396,8 @@ impl ComponentWorkspace {
         match action {
             Action::DebugContinue => self.runtime.request_debug_resume(Resume::Continue),
             Action::DebugStep => self.runtime.request_debug_resume(Resume::Next),
+            Action::DebugStepInto => self.runtime.request_debug_resume(Resume::StepInto),
+            Action::DebugStepOut => self.runtime.request_debug_resume(Resume::StepOut),
             Action::DebugStop if self.runtime.debug_snapshot().is_some() => {
                 self.runtime
                     .stop(RUNTIME_GENERATION, self.session.revision());
@@ -345,10 +475,32 @@ impl ComponentWorkspace {
         }
 
         ui.horizontal_wrapped(|ui| {
-            for (label, action) in [
-                (Text::Continue.plain(), Action::DebugContinue),
-                (Text::LabelStep.plain(), Action::DebugStep),
-                (Text::StopPlay.plain(), Action::DebugStop),
+            for (label, action, tip) in [
+                (
+                    Text::Continue.plain(),
+                    Action::DebugContinue,
+                    Text::DebuggerContinueTip,
+                ),
+                (
+                    Text::LabelStep.plain(),
+                    Action::DebugStep,
+                    Text::DebuggerStepTip,
+                ),
+                (
+                    Text::DebuggerStepInto.plain(),
+                    Action::DebugStepInto,
+                    Text::DebuggerStepIntoTip,
+                ),
+                (
+                    Text::DebuggerStepOut.plain(),
+                    Action::DebugStepOut,
+                    Text::DebuggerStepOutTip,
+                ),
+                (
+                    Text::StopPlay.plain(),
+                    Action::DebugStop,
+                    Text::DebuggerStopTip,
+                ),
             ] {
                 let shortcut = self.workspace.shortcut_hint(action);
                 let response = ui
@@ -356,7 +508,7 @@ impl ComponentWorkspace {
                         stop.is_some() && !blocked,
                         egui::Button::new(label).shortcut_text(&shortcut),
                     )
-                    .on_hover_text(format!("{label} ({shortcut})"));
+                    .on_hover_text(tip.plain().replace("{shortcut}", &shortcut));
                 editor_theme::paint_focus_ring(ui, &response);
                 if response.clicked() {
                     self.command(action);
@@ -375,6 +527,8 @@ impl ComponentWorkspace {
                     ui.columns(3, |columns| {
                         self.breakpoint_list(&mut columns[0], blocked);
                         self.call_stack(&mut columns[1], stop);
+                        self.watch_list(&mut columns[2], Some(stop), blocked);
+                        columns[2].separator();
                         self.locals(&mut columns[2], stop);
                     });
                 }
@@ -383,9 +537,15 @@ impl ComponentWorkspace {
                     ui.separator();
                     self.call_stack(ui, stop);
                     ui.separator();
+                    self.watch_list(ui, Some(stop), blocked);
+                    ui.separator();
                     self.locals(ui, stop);
                 }
-                None => self.breakpoint_list(ui, blocked),
+                None => {
+                    self.breakpoint_list(ui, blocked);
+                    ui.separator();
+                    self.watch_list(ui, None, blocked);
+                }
             });
     }
 
@@ -415,8 +575,9 @@ impl ComponentWorkspace {
         }
     }
 
-    fn locals(&self, ui: &mut egui::Ui, stop: &StopSnapshot) {
+    fn locals(&mut self, ui: &mut egui::Ui, stop: &StopSnapshot) {
         ui.strong(Text::DebuggerLocals.plain());
+        let mut watch = None;
         if let Some(frame) = stop.frames.get(self.debugger.frame) {
             ui.push_id(self.debugger.frame, |ui| {
                 for local in frame
@@ -426,13 +587,112 @@ impl ComponentWorkspace {
                     .filter(|local| !local.name.starts_with('('))
                 {
                     ui.push_id(local.ordinal, |ui| {
-                        value_row(ui, &stop.nodes, &local.name, local.node);
+                        let path = Some(local.name.clone()).filter(|path| valid_watch(path));
+                        value_row(ui, &stop.nodes, &local.name, path, local.node, &mut watch);
                     });
                 }
             });
         }
         if stop.truncated {
             ui.weak(Text::RuntimeDebugSomeValuesAreToo.plain());
+        }
+        if let Some(path) = watch {
+            self.debugger.watch_error = self.add_watch(&path).err();
+        }
+    }
+
+    /// The text a watch shows in the frame picked in Call Stack.
+    fn watch_text(&self, stop: Option<&StopSnapshot>, path: &str) -> String {
+        let Some(stop) = stop else {
+            return Text::DebuggerWatchNotStopped.plain().to_owned();
+        };
+        match resolve_watch(stop, self.debugger.frame, path) {
+            WatchValue::Value(node) => value_text(stop.nodes.get(node as usize)),
+            WatchValue::NotFound => Text::DebuggerWatchNotFound.plain().to_owned(),
+            WatchValue::PastLimits => Text::DebuggerWatchPastLimits.plain().to_owned(),
+        }
+    }
+
+    /// Watches: dotted paths read from the frame picked in Call Stack.
+    fn watch_list(&mut self, ui: &mut egui::Ui, stop: Option<&StopSnapshot>, blocked: bool) {
+        ui.strong(Text::DebuggerWatches.plain());
+        let mut remove = None;
+        let mut commit = None;
+        ui.add_enabled_ui(!blocked, |ui| {
+            for index in 0..self.debugger.watches.len() {
+                let path = self.debugger.watches[index].clone();
+                let value = self.watch_text(stop, &path);
+                ui.push_id(("watch", index), |ui| {
+                    ui.horizontal(|ui| {
+                        let mut draft = match &self.debugger.watch_edit {
+                            Some((row, draft)) if *row == index => draft.clone(),
+                            _ => path.clone(),
+                        };
+                        let edit = ui
+                            .add(
+                                egui::TextEdit::singleline(&mut draft)
+                                    .desired_width(150.0)
+                                    .font(egui::TextStyle::Monospace),
+                            )
+                            .on_hover_text(Text::DebuggerWatchEditTip.plain());
+                        if edit.changed() {
+                            self.debugger.watch_edit = Some((index, draft.clone()));
+                        }
+                        if edit.lost_focus() {
+                            let escape = ui.input_mut(|input| {
+                                input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+                            });
+                            if !escape && draft.trim() != path {
+                                commit = Some((index, draft.trim().to_owned()));
+                            }
+                            self.debugger.watch_edit = None;
+                        }
+                        ui.label(egui::RichText::new(format!("= {value}")).monospace());
+                        if crate::ui_kit::button(ui, Text::Remove.plain())
+                            .on_hover_text(
+                                Text::DebuggerRemoveWatch.plain().replace("{path}", &path),
+                            )
+                            .clicked()
+                        {
+                            remove = Some(index);
+                        }
+                    });
+                });
+            }
+            ui.horizontal(|ui| {
+                let field = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut self.debugger.watch_draft)
+                            .hint_text(Text::DebuggerWatchHint.plain())
+                            .desired_width(180.0),
+                    )
+                    .on_hover_text(Text::DebuggerWatchPath.plain());
+                let enter =
+                    field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                let add = crate::ui_kit::button(ui, Text::DebuggerAddWatch.plain())
+                    .on_hover_text(Text::DebuggerAddWatchTip.plain())
+                    .clicked();
+                if (add || enter) && !self.debugger.watch_draft.trim().is_empty() {
+                    let draft = std::mem::take(&mut self.debugger.watch_draft);
+                    self.debugger.watch_error = self.add_watch(&draft).err();
+                    if self.debugger.watch_error.is_some() {
+                        self.debugger.watch_draft = draft;
+                    }
+                }
+            });
+        });
+        if let Some(index) = remove {
+            let mut watches = self.debugger.watches.clone();
+            watches.remove(index);
+            self.debugger.watch_error = self.set_watches(watches).err();
+        }
+        if let Some((index, path)) = commit {
+            let mut watches = self.debugger.watches.clone();
+            watches[index] = path;
+            self.debugger.watch_error = self.set_watches(watches).err();
+        }
+        if let Some(error) = &self.debugger.watch_error {
+            crate::ui_kit::status_error(ui, error);
         }
     }
 
@@ -577,20 +837,57 @@ fn value_text(node: Option<&ValueNode>) -> String {
     }
 }
 
-fn value_row(ui: &mut egui::Ui, nodes: &[ValueNode], name: &str, index: u32) {
+/// One local or table entry. `path` is its watch path when it has one; the
+/// row's context menu then offers Add Watch.
+fn value_row(
+    ui: &mut egui::Ui,
+    nodes: &[ValueNode],
+    name: &str,
+    path: Option<String>,
+    index: u32,
+    watch: &mut Option<String>,
+) {
     let node = nodes.get(index as usize);
     let label = egui::RichText::new(format!("{name} = {}", value_text(node))).monospace();
-    if let Some(ValueNode::Table(entries)) = node {
+    let response = if let Some(ValueNode::Table(entries)) = node {
         let response = egui::CollapsingHeader::new(label)
             .show(ui, |ui| {
                 for entry in entries {
-                    let key = value_text(nodes.get(entry.key as usize));
-                    ui.push_id(entry.key, |ui| value_row(ui, nodes, &key, entry.value));
+                    let key_node = nodes.get(entry.key as usize);
+                    let key = value_text(key_node);
+                    let part = match key_node {
+                        Some(ValueNode::Text(text)) => Some(text.clone()),
+                        Some(ValueNode::Integer(number)) => Some(number.to_string()),
+                        _ => None,
+                    };
+                    let child = path
+                        .as_ref()
+                        .zip(part)
+                        .map(|(path, part)| format!("{path}.{part}"))
+                        .filter(|path| valid_watch(path));
+                    ui.push_id(entry.key, |ui| {
+                        value_row(ui, nodes, &key, child, entry.value, watch)
+                    });
                 }
             })
             .header_response;
         editor_theme::paint_focus_ring(ui, &response);
+        response
     } else {
-        ui.label(label);
+        ui.add(egui::Label::new(label).sense(egui::Sense::click()))
+    };
+    if let Some(path) = path {
+        response
+            .on_hover_text(Text::DebuggerAddWatchTip.plain())
+            .context_menu(|ui| {
+                if ui.button(Text::DebuggerAddWatch.plain()).clicked() {
+                    *watch = Some(path);
+                    ui.close();
+                }
+            });
     }
 }
+
+#[cfg(test)]
+#[path = "component_debugger_tests.rs"]
+mod tests;

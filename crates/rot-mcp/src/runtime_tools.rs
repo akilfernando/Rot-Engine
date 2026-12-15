@@ -13,9 +13,9 @@ const TOOLS: &[(&str, &str, &[&str])] = &[
     ("behavior_runtime_pause", "Pause between atomic ticks.", &["expected_run_id"]),
     ("behavior_runtime_step", "Queue one complete atomic fixed tick while paused. Omit all input fields for a neutral tick, or supply all four input fields to pin one frame to the exact run/map/ownership epoch/committed tick. Supplied input never becomes held native input. Playing, pending operations and physical input ownership reject without implicit pause; inspect the operation receipt before further work and never replay an unknown outcome.", &["expected_run_id"]),
     ("behavior_runtime_stop", "Cancel the inspected run immediately and return authored display; inspect asynchronous cleanup.", &["expected_run_id"]),
-    ("script_debugger_inspect", "Page through saved project breakpoints and identify the current stop. Pin expected_run_id and expected_stop_id to read a page of that stop's call stack and locals. Offset selects the page of breakpoints or Lua value nodes.", &[]),
-    ("script_debugger_breakpoint", "Set, enable, disable or remove one project breakpoint shared with the Script Debugger panel. Use an asset ID and a positive line number. Set requires the accepted Lua source hash and enabled flag. Remove also works if the asset is missing.", &["operation","asset_id","line"]),
-    ("script_debugger_resume", "Step over one Lua line or continue the exact current Script Debugger stop. Resuming consumes the stop identity. When the worker is busy, inspect before retrying.", &["mode","expected_run_id","expected_stop_id"]),
+    ("script_debugger_inspect", "Page through saved project breakpoints and watches and identify the current stop. Pin expected_run_id and expected_stop_id to read a page of that stop's call stack and locals, with each watch's value in the stopped frame. Offset selects the page of breakpoints or Lua value nodes.", &[]),
+    ("script_debugger_breakpoint", "Set, enable, disable or remove one project breakpoint shared with the Script Debugger panel, or replace its watch list. Use an asset ID and a positive line number. Set requires the accepted Lua source hash and enabled flag. Remove also works if the asset is missing. Operation watches takes up to 32 dotted paths such as self.target.name: a local, then entry names or numbers. A watch is never run as code.", &["operation"]),
+    ("script_debugger_resume", "Resume the exact current Script Debugger stop: step over one Lua line, step into the next line that runs (inside a called function too), step out to the caller, or continue. Resuming consumes the stop identity. When the worker is busy, inspect before retrying.", &["mode","expected_run_id","expected_stop_id"]),
 ];
 const INPUT_FIELDS: &[&str] = &[
     "input_frame",
@@ -23,6 +23,37 @@ const INPUT_FIELDS: &[&str] = &[
     "expected_map_identity",
     "expected_input_epoch",
 ];
+
+/// The most watches the Script Debugger keeps.
+const MAX_WATCHES: usize = 32;
+/// A watch path: a local's name, then entry names or integer indexes.
+const WATCH_PATTERN: &str =
+    "^([0-9]+|[A-Za-z_][A-Za-z0-9_]*)(\\.([0-9]+|[A-Za-z_][A-Za-z0-9_]*))*$";
+
+fn valid_watches(value: &Value) -> bool {
+    value.as_array().is_some_and(|paths| {
+        paths.len() <= MAX_WATCHES
+            && paths.iter().enumerate().all(|(index, path)| {
+                path.as_str().is_some_and(valid_watch) && !paths[..index].contains(path)
+            })
+    })
+}
+
+/// The editor's rule (`rot_behavior::debug::valid_watch`), kept here so the
+/// adapter rejects a bad path before forwarding it.
+fn valid_watch(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= 128
+        && path.split('.').all(|part| {
+            let bytes = part.as_bytes();
+            !bytes.is_empty()
+                && (bytes.iter().all(u8::is_ascii_digit)
+                    || (!bytes[0].is_ascii_digit()
+                        && bytes
+                            .iter()
+                            .all(|c| c.is_ascii_alphanumeric() || *c == b'_')))
+        })
+}
 
 pub fn supported(name: &str) -> bool {
     TOOLS.iter().any(|tool| tool.0 == name)
@@ -51,7 +82,13 @@ fn optional(name: &str) -> &'static [&'static str] {
         AUDIO_INSPECT => &["expected_tick"],
         "behavior_runtime_step" => INPUT_FIELDS,
         "script_debugger_inspect" => &["expected_run_id", "expected_stop_id", "offset"],
-        "script_debugger_breakpoint" => &["expected_source_hash", "enabled"],
+        "script_debugger_breakpoint" => &[
+            "asset_id",
+            "line",
+            "expected_source_hash",
+            "enabled",
+            "watches",
+        ],
         _ => &[],
     }
 }
@@ -197,8 +234,10 @@ fn shape(field: &str) -> Value {
         }
         "line" => json!({"type":"string","pattern":"^[1-9][0-9]*$","maxLength":10}),
         "enabled" => json!({"type":"boolean"}),
-        "operation" => json!({"enum":["set","remove"]}),
-        "mode" => json!({"enum":["step","continue"]}),
+        "operation" => json!({"enum":["set","remove","watches"]}),
+        "mode" => json!({"enum":["step","step_into","step_out","continue"]}),
+        "watches" => json!({"type":"array","maxItems":MAX_WATCHES,"uniqueItems":true,
+            "items":{"type":"string","minLength":1,"maxLength":128,"pattern":WATCH_PATTERN}}),
         _ => {
             json!({"type":"string","minLength":1,"maxLength":if field=="expected_session_token" {256}else{128}})
         }
@@ -224,6 +263,10 @@ pub fn list() -> Vec<Value> {
                 "if":{"properties":{"operation":{"const":"set"}}},
                 "then":{"required":["enabled","expected_source_hash"]},
                 "else":{"not":{"anyOf":[{"required":["enabled"]},{"required":["expected_source_hash"]}]}}
+            },{
+                "if":{"properties":{"operation":{"const":"watches"}}},
+                "then":{"required":["watches"],"not":{"anyOf":[{"required":["asset_id"]},{"required":["line"]}]}},
+                "else":{"required":["asset_id","line"],"not":{"required":["watches"]}}
             }]);
         }
         json!({"name":name,"description":description,"inputSchema":schema,"annotations":{"readOnlyHint":read_only(name),"openWorldHint":false}})
@@ -258,6 +301,13 @@ pub fn valid(name: &str, args: &Value) -> bool {
         if set != args.contains_key("expected_source_hash") || set != args.contains_key("enabled") {
             return false;
         }
+        let watches = args["operation"] == "watches";
+        if watches != args.contains_key("watches")
+            || watches == args.contains_key("asset_id")
+            || watches == args.contains_key("line")
+        {
+            return false;
+        }
     }
     args.iter().all(|(field, value)| {
         if !required.contains(&field.as_str()) && !optional(name).contains(&field.as_str()) {
@@ -280,8 +330,12 @@ pub fn valid(name: &str, args: &Value) -> bool {
                         .is_some_and(|line| line > 0)
             }
             "enabled" => value.is_boolean(),
-            "operation" => matches!(value.as_str(), Some("set" | "remove")),
-            "mode" => matches!(value.as_str(), Some("step" | "continue")),
+            "operation" => matches!(value.as_str(), Some("set" | "remove" | "watches")),
+            "mode" => matches!(
+                value.as_str(),
+                Some("step" | "step_into" | "step_out" | "continue")
+            ),
+            "watches" => valid_watches(value),
             "asset_id" | "bus_id" => value
                 .as_str()
                 .is_some_and(|id| rot_scene::validate_id(id).is_ok()),
@@ -459,6 +513,88 @@ mod tests {
                 "expected_session_token":"session", "expected_revision":"2", "expected_stop_id":"3"
             })
         ));
+    }
+
+    // P5B-219: Step Into and Step Out reach the editor as resume modes, and the
+    // watch list is replaced through the breakpoint tool, never as code.
+    #[test]
+    fn debugger_steps_into_and_out_and_sets_watches() {
+        let mut server = super::super::tests::ready();
+        let request = |args: Value| {
+            serde_json::to_vec(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":"rot_tools","arguments":args}}))
+            .unwrap()
+        };
+        let guards = json!({"expected_session_token":"session","expected_revision":"2"});
+        let with = |extra: Value| {
+            let mut args = guards.clone();
+            args.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            args
+        };
+        for mode in ["step", "step_into", "step_out", "continue"] {
+            let args = with(json!({"mode":mode,"expected_run_id":"1:2:3","expected_stop_id":"4"}));
+            assert!(valid("script_debugger_resume", &args), "{mode}");
+            let accepted = json!({"ok":true,"result":{"accepted":true}});
+            let response = server
+                .handle(
+                    &request(
+                        json!({"action":"call","name":"script_debugger_resume","arguments":args}),
+                    ),
+                    |forwarded, arguments| {
+                        assert_eq!(forwarded, "script_debugger_resume");
+                        assert_eq!(arguments["mode"], mode);
+                        accepted.clone()
+                    },
+                )
+                .unwrap();
+            assert_eq!(response["result"]["structuredContent"], accepted);
+        }
+        assert!(!valid(
+            "script_debugger_resume",
+            &with(json!({"mode":"step_over","expected_run_id":"1:2:3","expected_stop_id":"4"}))
+        ));
+        let name = "script_debugger_breakpoint";
+        let watches =
+            with(json!({"operation":"watches","watches":["speed","self.target.name","list.1"]}));
+        assert!(valid(name, &watches));
+        assert!(valid(
+            name,
+            &with(json!({"operation":"watches","watches":[]}))
+        ));
+        for bad in [
+            json!({"operation":"watches"}),
+            json!({"operation":"watches","watches":["speed + 1"]}),
+            json!({"operation":"watches","watches":["f()"]}),
+            json!({"operation":"watches","watches":["a","a"]}),
+            json!({"operation":"watches","watches":vec!["a"; 33]}),
+            json!({"operation":"watches","watches":["a"],"asset_id":"turn","line":"5"}),
+            json!({"operation":"remove","watches":["a"],"asset_id":"turn","line":"5"}),
+            json!({"operation":"remove"}),
+        ] {
+            assert!(!valid(name, &with(bad.clone())), "{bad}");
+        }
+        let changed = json!({"ok":true,"result":{"changed":true}});
+        let response = server
+            .handle(
+                &request(json!({"action":"call","name":name,"arguments":watches})),
+                |forwarded, arguments| {
+                    assert_eq!(forwarded, name);
+                    assert_eq!(arguments["watches"][1], "self.target.name");
+                    changed.clone()
+                },
+            )
+            .unwrap();
+        assert_eq!(response["result"]["structuredContent"], changed);
+        let schema = list()
+            .into_iter()
+            .find(|tool| tool["name"] == "script_debugger_resume")
+            .unwrap();
+        assert_eq!(
+            schema["inputSchema"]["properties"]["mode"]["enum"],
+            json!(["step", "step_into", "step_out", "continue"])
+        );
     }
 
     // Unique adapter boundary: input pins are all-or-none, frames are bounded

@@ -284,18 +284,61 @@ All the options are in the [Lua API](../LUA-API.md#debug-drawing).
 
 1. Open **Window → Script Debugger**. Choose a Lua file, enter the line
    number and click **Add Breakpoint**. In Rot Yard’s Lift scene, try
-   line 13 of `Assets/Sliding Gate Motion.lua` to inspect the `held` local.
+   line 16 of `Assets/Sliding Gate Motion.lua` to inspect the `held` local.
 2. Start **Play**. The debugger opens when a script reaches a breakpoint.
    Select a frame in **Call Stack** to inspect its **Locals**. Expand a
    table to inspect its entries.
-3. Press **F10** to step over the current line, **F5** to continue or
-   **Shift+F5** to stop Play. Change these keys under **Keyboard Shortcuts**.
+3. Step through the code:
+   - **Step** (**F10**) runs the current line and stops at the next line of
+     the same function, stepping over the functions it calls.
+   - **Step Into** (**F11**) stops at the next line that runs, including
+     the first line of a function the current line calls.
+   - **Step Out** (**Shift+F11**) runs until the current function returns
+     and stops in its caller, on the line of the call.
+   - **Continue** (**F5**) runs to the next breakpoint; **Shift+F5** stops
+     Play. Change these keys under **Keyboard Shortcuts**.
 
 Use the check box to temporarily disable a breakpoint and **Remove** to
 delete it. Rot saves breakpoints with the project’s editor settings. You can also
 choose a shared Lua module and step through its code while a caller runs.
+A breakpoint in a function another script runs through `Script:call` stops
+in that script, with the caller below it in **Call Stack**.
 Restart **Play** after adding the first enabled breakpoint to a running
 session. Breakpoints engage after the run finishes initializing.
+
+### Watch values
+
+**Watches** shows chosen values at every stop. Type a path such as `held`,
+`props.open_x` or `transform.translation.1` and click **Add Watch**, or
+right-click a row in **Locals** and choose **Add Watch**. A path starts with
+a local of the frame selected in **Call Stack**, then names table entries by
+name or by number (`list.1`). Edit a watch in place and press Enter, or click
+**Remove**. A project keeps up to 32 watches with its breakpoints.
+
+A watch is not code: nothing runs to read it. It reads the copy of the
+values the stop took, so it shows **not found** when the frame has no such
+local or the table no such entry, and **past the stop's limits** when the
+value lies deeper or further than the stop keeps (two table levels, 16
+entries a table, 64 locals). Upvalues and globals are not searched.
+
+### How stepping treats calls
+
+- **Tail calls.** `return f(x)` replaces the current function. Step Into
+  stops in `f`. Step and Step Out finish `f` and stop in the original
+  caller.
+- **Coroutines.** Step Into on a line that resumes a coroutine stops in the
+  coroutine. Step over a `coroutine.yield` stops at the next line of the
+  code that resumed it. Step Out of a coroutine stops on the line that
+  resumed it, whether it yielded or ended.
+- **Breakpoints on the way.** A breakpoint reached during a step stops
+  there, and the step ends.
+- **Caught errors.** An error caught by `pcall` leaves the failed function
+  without a return. Step Out from it stops on the line of the `pcall`.
+- **The outermost function.** Step Out from the callback itself acts as
+  Continue. Step and Step Into past its end pause Play after the tick.
+
+Stepping never charges the instruction budget, and stopping Play at a stop
+discards the whole tick, whichever step reached it.
 
 Use **File → Save** to keep the component and its properties in the
 scene. Keep the Lua file in the project with the scene.
