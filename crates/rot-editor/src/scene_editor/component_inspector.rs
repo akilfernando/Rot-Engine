@@ -3051,6 +3051,44 @@ pub(super) fn camera_priority_field(ui: &mut egui::Ui, priority: &mut i32) -> bo
     })
 }
 
+/// Switch a Transform camera between perspective and orthographic, keeping
+/// its aspect ratio, clip planes and Look At.
+pub(super) fn switch_projection(view: &mut CameraView) {
+    let CameraView::Transform(lens) = view else {
+        return;
+    };
+    let look_at = lens.look_at().cloned();
+    *view = match lens {
+        TransformLens::Perspective(lens) => {
+            CameraView::Transform(TransformLens::Orthographic(TransformOrthographic::new(
+                8.0,
+                lens.aspect_ratio,
+                OrthographicClip {
+                    near: lens.clip.map_or(0.1, |plane| plane.near),
+                    far: lens.clip.and_then(|plane| plane.far).unwrap_or_else(|| {
+                        if lens.clip.is_some_and(|plane| plane.near >= 1000.) {
+                            f32::MAX
+                        } else {
+                            1000.
+                        }
+                    }),
+                },
+            )))
+        }
+        TransformLens::Orthographic(lens) => CameraView::transform_perspective_with_lens(
+            45.,
+            lens.aspect_ratio,
+            Some(CameraClip {
+                near: lens.clip.near,
+                far: Some(lens.clip.far),
+            }),
+        ),
+    };
+    if let CameraView::Transform(lens) = view {
+        *lens.look_at_mut() = look_at;
+    }
+}
+
 pub(super) fn transform_camera_fields(ui: &mut egui::Ui, view: &mut CameraView) -> bool {
     let CameraView::Transform(lens) = view else {
         unreachable!()
@@ -3086,36 +3124,7 @@ pub(super) fn transform_camera_fields(ui: &mut egui::Ui, view: &mut CameraView) 
         response.response.labelled_by(label);
     });
     if orthographic != original_ortho {
-        let look_at = lens.look_at().cloned();
-        *view = match lens {
-            TransformLens::Perspective(lens) => {
-                CameraView::Transform(TransformLens::Orthographic(TransformOrthographic::new(
-                    8.0,
-                    lens.aspect_ratio,
-                    OrthographicClip {
-                        near: lens.clip.map_or(0.1, |plane| plane.near),
-                        far: lens.clip.and_then(|plane| plane.far).unwrap_or_else(|| {
-                            if lens.clip.is_some_and(|plane| plane.near >= 1000.) {
-                                f32::MAX
-                            } else {
-                                1000.
-                            }
-                        }),
-                    },
-                )))
-            }
-            TransformLens::Orthographic(lens) => CameraView::transform_perspective_with_lens(
-                45.,
-                lens.aspect_ratio,
-                Some(CameraClip {
-                    near: lens.clip.near,
-                    far: Some(lens.clip.far),
-                }),
-            ),
-        };
-        if let CameraView::Transform(lens) = view {
-            *lens.look_at_mut() = look_at;
-        }
+        switch_projection(view);
     }
     let CameraView::Transform(lens) = view else {
         unreachable!()

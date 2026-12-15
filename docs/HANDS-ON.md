@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 92 open rows of size `user` in
+This covers all 93 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (77 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (78 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 237 minutes of checks plus
+  grouped so each project is opened once. About 240 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 92 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5 and F4 on 2026-12-16) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15, and D5, E5, F4 and S2 on 2026-12-16) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -554,6 +554,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/script-layout ~/rot
 - Works: The tip reads "Metres per second."; **Debug** opens and folds without marking the scene changed; **Flying** appears as soon as `mode` is fly and goes again on Undo; **Flyer** shows **Flying** with three sliders.
 - Fault: No tip shows, folding a heading marks the scene changed, **Flying** stays hidden or shows a frame late in a way you notice, or Undo takes more than one step.
 - Also covers (P5B-190): "Script layout tooltips shown only to a pointer hover in a unit rig; not seen in a window and not shown on keyboard focus". Step 1 is that check; a tip does not show on keyboard focus, which is recorded.
+
+### S2. Inspector — Shared script and Camera fields were checked with tests and ui_drive.py screenshots, not by a person in the editor (3 min)
+- Open: the same copy. Needs an editor installed from main after P5B-221.
+- Do: 1. Click **Walker**, then Ctrl+click **Flyer**. Read the **Script** section. 2. Type 3 into `speed` and press Enter. 3. Click **Walker** alone, then **Flyer** alone, and read `speed` on each. 4. Press **Ctrl+Z** once and check both again. 5. Select both again, type 500 into `speed` and press Enter.
+- Works: With both selected the Script section lists the script's values once; `mode` and `label` read **Mixed** and `speed` shows the value both share. After step 2 each drone shows `speed` 3 and keeps its own `mode` and `label`. One Ctrl+Z puts both back. A number outside the field's range is refused with a note that names the range.
+- Fault: Only **Enable Script** shows, an edit changes one drone or changes `mode` or `label`, Undo takes two steps, or an out-of-range number is accepted or refused without saying why.
 
 ## T. Pop Out (any copy, for example `~/rot-hands-on/belt-crossing`)
 

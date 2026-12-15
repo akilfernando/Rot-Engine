@@ -29,20 +29,20 @@ impl Fields {
                 range,
                 shadow,
                 Some(Cone {
-                    inner: Number::new(*inner_degrees),
-                    outer: Number::new(*outer_degrees),
+                    inner: Number::new(*inner_degrees).within(0.0..=90.0),
+                    outer: Number::new(*outer_degrees).within(0.0..=90.0),
                 }),
             ),
             LightKind::Directional { .. } => return None,
         };
         Some(Self {
             color: Field::new(color),
-            intensity: Number::new(intensity),
-            range: Number::new(*range),
+            intensity: Number::new(intensity).within(0.0..=16.0),
+            range: Number::new(*range).within(0.1..=10_000.0),
             cone,
             shadows: Field::new(shadow.enabled),
-            depth_bias: Number::new(shadow.depth_bias_texels),
-            normal_offset: Number::new(shadow.normal_bias_texels),
+            depth_bias: Number::new(shadow.depth_bias_texels).within(0.0..=4.0),
+            normal_offset: Number::new(shadow.normal_bias_texels).within(0.0..=4.0),
         })
     }
 

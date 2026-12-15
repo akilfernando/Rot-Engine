@@ -56,7 +56,7 @@ Inspector,Choose a colour with a picker,Color Picker,Color Picker,common,done,
 Inspector,Assign an object or asset by dragging it or by a picker,Object field,Asset picker,common,done,component_declared_properties.rs
 Inspector,Edit a script's exposed variables,SerializeField,Instance Editable variables,common,done,guide scripting.md
 Inspector,"Edit lists, ranges, dropdowns and nested data in script fields","Lists, Range and enums","Arrays, ClampMin and enums",common,done,Lists; ranges as sliders; choices as dropdowns; groups of named fields (P5B-150 and 167 and 217)
-Inspector,Edit one field on several selected objects at once,Multi-object editing,Multi-select Details,common,partial,"Mesh Renderer, Collider, Rigid Body, Light, Audio, Particles and Script only"
+Inspector,Edit one field on several selected objects at once,Multi-object editing,Multi-select Details,common,done,Adds Camera and Sprite and Animator and controllers and shared script values (P5B-221); others Enabled only
 Inspector,Edit a curve value in the Inspector,AnimationCurve field,Curve Float editor,common,done,Script curve property with a key editor; no tangents or zoom or curve assets (P5B-186)
 Inspector,Lock the Inspector to one object or open a second one,Inspector lock,Details lock and Details 2,common,done,Padlock in the Inspector's first row (P5B-181); no second Inspector pane
 Inspector,Search the Inspector for a property by name,,Details search,advanced,none,
