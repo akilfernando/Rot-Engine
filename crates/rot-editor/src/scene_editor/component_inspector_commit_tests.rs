@@ -3533,3 +3533,6 @@ fn showing_line_and_trail_cards_changes_nothing() {
     assert_eq!(rig.editor.session.history_position(), (0, 0));
     assert_eq!(rig.editor.session.revision(), 0);
 }
+
+#[path = "component_vehicle_tests.rs"]
+mod vehicle_engine;
