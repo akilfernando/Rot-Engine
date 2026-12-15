@@ -214,3 +214,32 @@ fn a_clip_the_animators_model_lacks_is_warned_of_and_shows_nothing() {
         .collect();
     assert_eq!(gone.len(), 1, "{warnings:?}");
 }
+
+#[test]
+fn the_stopped_preview_poses_a_timeline_clip_as_play_shows_it() {
+    use rot_scene::timeline_preview::TimelinePreview;
+    for states in [true, false] {
+        let (scene, mut engine) = rig(states, |_, _| {});
+        let Component::Timeline(timeline) = &scene.objects.last().unwrap().components[0].kind
+        else {
+            unreachable!()
+        };
+        let mut preview = TimelinePreview::new(&scene, timeline, 0.125).unwrap();
+        let clips = engine.clips.clone();
+        preview.load_clips(&|id| clips.get(id).cloned());
+        let arm = scene.objects.iter().position(|o| o.id == "arm").unwrap();
+        let played = arm_run(&scene, &mut engine, 24);
+        for (tick, shown) in played.iter().enumerate() {
+            preview.sample(tick as f64 * 0.125).unwrap();
+            assert_eq!(
+                preview.locals()[arm],
+                *shown,
+                "states {states}, tick {tick}"
+            );
+        }
+        // Without the project's clips the preview shows the saved pose.
+        let mut bare = TimelinePreview::new(&scene, timeline, 0.125).unwrap();
+        bare.sample(1.0).unwrap();
+        assert_eq!(bare.locals()[arm], scene.objects[arm].transform);
+    }
+}

@@ -9,7 +9,8 @@ use rot_render::component_preview::ComponentPreview;
 use rot_scene::{
     component_scene::{Component, ComponentInstance, ComponentScene},
     sorting_layers::SortingLayers,
-    timeline::{Timeline, TimelineTrack},
+    timeline::{Timeline, TimelineClip, TimelineTrack},
+    timeline_preview::{pose_clips, PreviewClip},
     timeline_property::{self, ResolvedProperty, TimelinePropertyTrack, TimelineValue},
     AnimatorEvent, AnimatorStateMachine, Clip, LightKind, Transform,
 };
@@ -218,11 +219,14 @@ enum Poses {
         channels: Vec<(usize, usize)>,
         root: Option<(rot_scene::RootClip, usize)>,
     },
-    /// A Timeline; each track drives a node with the pose Play will use.
+    /// A Timeline; each track drives a node with the pose Play will use,
+    /// and each clip shown poses its Animator's bones as Play does.
     Timeline {
         tracks: Vec<(TimelineTrack, usize)>,
         key_times: Vec<Vec<f32>>,
         duration: f32,
+        entries: Vec<TimelineClip>,
+        clips: Vec<PreviewClip>,
     },
     /// A two-parameter Blend Tree at a blend point, posed as Play poses it.
     Blend(Box<blend::BlendPoses>),
@@ -268,10 +272,24 @@ impl Poses {
                     rot_scene::hold_in_place(&mut nodes[*node].local, root.start());
                 }
             }
-            Self::Timeline { tracks, .. } => {
+            Self::Timeline {
+                tracks,
+                entries,
+                clips,
+                ..
+            } => {
                 for (track, node) in tracks {
                     if let Some(pose) = track.sample(seconds) {
                         nodes[*node].local = pose;
+                    }
+                }
+                if !clips.is_empty() {
+                    let mut locals: Vec<Transform> =
+                        nodes.iter().map(|node| node.local.clone()).collect();
+                    pose_clips(entries, clips, f64::from(seconds), &mut locals)
+                        .map_err(|error| ("invalid_clip", error.to_string()))?;
+                    for (node, local) in nodes.iter_mut().zip(locals) {
+                        node.local = local;
                     }
                 }
             }
@@ -431,7 +449,10 @@ impl AnimationPreview {
         let prepared = match &component.kind {
             Component::AnimationPlayer(_) => {
                 let timeline = player_timeline.as_ref().expect("resolved above");
-                if timeline.tracks.is_empty() && timeline.property_tracks.is_empty() {
+                if timeline.tracks.is_empty()
+                    && timeline.property_tracks.is_empty()
+                    && timeline.clips.is_empty()
+                {
                     return Err((
                         "animation_disabled",
                         "Add keys that change something to the clip to preview it.".into(),
@@ -495,7 +516,10 @@ impl AnimationPreview {
             }
             Component::Timeline(timeline) => {
                 let timeline = player_timeline.as_ref().unwrap_or(timeline);
-                if timeline.tracks.is_empty() && timeline.property_tracks.is_empty() {
+                if timeline.tracks.is_empty()
+                    && timeline.property_tracks.is_empty()
+                    && timeline.clips.is_empty()
+                {
                     return Err((
                         "animation_disabled",
                         "Add a track to the Timeline to preview it.".into(),
@@ -521,10 +545,23 @@ impl AnimationPreview {
                         .ok_or(("invalid_clip", Text::AnimatorMissingTargets.plain().into()))
                 })
                 .collect::<Result<_, _>>()?,
+            // A clip drives the bones its Animator places.
             Prepared::Timeline(timeline) => timeline
                 .tracks
                 .iter()
                 .map(|track| track.target.as_str())
+                .chain(timeline.clips.iter().flat_map(|clip| {
+                    scene
+                        .objects
+                        .iter()
+                        .flat_map(|object| &object.components)
+                        .filter(|component| component.id == clip.animator)
+                        .filter_map(|component| match &component.kind {
+                            Component::Animator { binding, .. } => Some(binding),
+                            _ => None,
+                        })
+                        .flat_map(|binding| binding.targets.values().map(String::as_str))
+                }))
                 .collect(),
             Prepared::Blend {
                 prepared, targets, ..
@@ -664,6 +701,19 @@ impl AnimationPreview {
             }
             Prepared::Timeline(timeline) => (
                 Poses::Timeline {
+                    // A clip the project cannot read, or one whose bones are
+                    // hidden, poses nothing.
+                    clips: PreviewClip::resolve_all(
+                        scene,
+                        timeline,
+                        &|id| {
+                            let bytes = editor.assets.as_ref()?.clip(id)?;
+                            Clip::decode(bytes).ok().map(std::sync::Arc::new)
+                        },
+                        &|id| indexed.get(id).copied(),
+                        &|node| nodes[node].authored.clone(),
+                    ),
+                    entries: timeline.clips.clone(),
                     // A target that is hidden has no node and is left alone.
                     tracks: timeline
                         .tracks
@@ -682,13 +732,28 @@ impl AnimationPreview {
                                 .iter()
                                 .map(|track| track.keys.iter().map(|key| key.time).collect()),
                         )
+                        .chain(
+                            timeline
+                                .clips
+                                .iter()
+                                .map(|clip| vec![clip.time, clip.time + clip.length]),
+                        )
                         .collect(),
                     duration: timeline.duration,
                 },
                 String::new(),
                 Vec::new(),
                 String::new(),
-                0,
+                // Clips are read from the project's assets, so the poses
+                // follow them; tracks are in the scene alone.
+                if timeline.clips.is_empty() {
+                    0
+                } else {
+                    editor
+                        .assets
+                        .as_ref()
+                        .map_or(0, rot_assets::AssetStore::revision)
+                },
             ),
             Prepared::Blend {
                 prepared,
@@ -730,7 +795,8 @@ impl AnimationPreview {
     }
 
     fn matches(&self, editor: &ComponentWorkspace) -> bool {
-        // A Timeline's poses are in the scene; only a clip depends on assets.
+        // A Timeline's tracks are in the scene; a model clip, its own or a
+        // Timeline's, depends on assets.
         self.revision == editor.session.revision()
             && self.clip_file.as_ref().is_none_or(|(id, hash)| {
                 editor
@@ -739,11 +805,20 @@ impl AnimationPreview {
                     .or_else(|| editor.timeline_files.get(id))
                     .is_some_and(|file| &file.hash == hash)
             })
-            && (matches!(self.poses, Poses::Timeline { .. })
-                || editor
+            && match &self.poses {
+                Poses::Timeline { entries, .. } => {
+                    entries.is_empty()
+                        || editor
+                            .assets
+                            .as_ref()
+                            .map_or(0, rot_assets::AssetStore::revision)
+                            == self.asset_revision
+                }
+                Poses::Clip { .. } | Poses::Blend(_) => editor
                     .assets
                     .as_ref()
-                    .is_some_and(|store| store.revision() == self.asset_revision))
+                    .is_some_and(|store| store.revision() == self.asset_revision),
+            }
     }
 
     /// The blend point of a two-parameter preview: its state and point.
@@ -2139,3 +2214,7 @@ mod tests {
 #[cfg(test)]
 #[path = "component_blend_preview_tests.rs"]
 mod blend_tests;
+
+#[cfg(test)]
+#[path = "component_timeline_clip_preview_tests.rs"]
+mod timeline_clip_tests;

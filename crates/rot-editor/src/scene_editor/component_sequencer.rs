@@ -29,6 +29,9 @@ pub(super) struct Sequencer {
     last_advance: Option<Instant>,
     /// The scene revision prepared from; cleared when Timeline files change.
     pub(super) prepared_revision: Option<u64>,
+    /// For a Timeline with clips, the asset revision its clips were read
+    /// at, or `Some(None)` while assets load.
+    prepared_assets: Option<Option<u64>>,
     prepared: Option<Prepared>,
     error: Option<String>,
     /// Record: transform commits key tracked objects at the playhead.
@@ -94,11 +97,18 @@ impl Sequencer {
         scene: &ComponentScene,
         revision: u64,
         sequences: &BTreeMap<String, TimelineSequence>,
+        assets: Option<&rot_assets::AssetStore>,
     ) {
-        if self.prepared_revision == Some(revision) {
+        let assets_revision = assets.map(rot_assets::AssetStore::revision);
+        if self.prepared_revision == Some(revision)
+            && self
+                .prepared_assets
+                .is_none_or(|prepared| prepared == assets_revision)
+        {
             return;
         }
         self.prepared_revision = Some(revision);
+        self.prepared_assets = None;
         self.prepared = None;
         self.error = None;
         let Some(target) = &self.target else { return };
@@ -128,7 +138,16 @@ impl Sequencer {
         let timeline = resolve_timeline(timeline, sequences, &scene.objects, &owner.id).timeline;
         self.seconds = self.seconds.clamp(0., f64::from(timeline.duration));
         let tick = rot_behavior::DEFAULT_FIXED_TICK.as_secs_f64();
+        if !timeline.clips.is_empty() {
+            self.prepared_assets = Some(assets_revision);
+        }
+        // A model's clips are project assets: each is decoded once here.
+        let load = |id: &str| {
+            let bytes = assets?.clip(id)?;
+            rot_scene::Clip::decode(bytes).ok().map(std::sync::Arc::new)
+        };
         match TimelinePreview::new(scene, &timeline, tick).and_then(|mut evaluator| {
+            evaluator.load_clips(&load);
             let sample = evaluator.sample(self.seconds)?;
             Ok(Prepared {
                 owner_index,
@@ -229,6 +248,7 @@ impl ComponentWorkspace {
             self.session.scene(),
             self.session.revision(),
             &self.timeline_sequences,
+            self.assets.as_ref(),
         );
         if self.sequencer.last_advance.is_some() {
             self.sequencer.advance(Instant::now());
@@ -318,8 +338,12 @@ impl ComponentWorkspace {
         if self.runtime.in_play_mode() || self.prefab_stage.is_some() {
             return;
         }
-        self.sequencer
-            .prepare(scene, self.session.revision(), &self.timeline_sequences);
+        self.sequencer.prepare(
+            scene,
+            self.session.revision(),
+            &self.timeline_sequences,
+            self.assets.as_ref(),
+        );
         if let Some(error) = &self.sequencer.error {
             ui.weak(error);
         }
