@@ -3221,6 +3221,7 @@ mod tests {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         });
         let assets = root.path().join("Assets");

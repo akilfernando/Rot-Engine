@@ -455,8 +455,9 @@ pub fn catalog() -> Value {
             "role": required("enum", "blocker or sensor"),
             "offset": required("vec3", coordinates),
             "shape": required("object", "{type:box, half_extents:[x,y,z]}, {type:sphere, radius:r}, {type:capsule, radius:r, height:h}, or {type:mesh, convex?:boolean}. Half extents and radius 0.001..1000; capsule full Y height from twice the radius to 2000. Mesh convex defaults to false and uses the first Mesh Renderer on the same object. Dynamic bodies always use the hull."),
-            "friction": optional("number", crate::DEFAULT_COLLIDER_FRICTION, "0..1"),
-            "bounciness": optional("number", 0, "0..1"),
+            "friction": optional("number", crate::DEFAULT_COLLIDER_FRICTION, "0..1. Ignored while material is set."),
+            "bounciness": optional("number", 0, "0..1. Ignored while material is set."),
+            "material": optional("ID or null", Value::Null, "Asset ID of a Physics Material file (.physmat.json, see project_physics_material_create). Its friction, bounciness and combine rules replace this collider's own; editing the file changes every collider that names it. A missing file stops Play with an error naming it. null or omitted uses friction and bounciness here, combining friction by minimum and bounciness by maximum."),
             "one_way": optional("enum or null", Value::Null, "up, down, left or right: a one-way platform bodies and Character Controllers land on from that side (the collider's own axes) and pass through from the others. Blockers only. null or omitted is an ordinary collider. Scripts drop through with RigidBody:drop_through(seconds) or CharacterController:drop_through(seconds).")
         },
         "camera": {
@@ -1171,6 +1172,7 @@ mod tests {
                 friction: 0.15,
                 bounciness: 0.8,
                 one_way: Some(crate::OneWay::Left),
+                material: Some("physmat-sample".into()),
             },
             Component::Joint {
                 kind: JointKind::Hinge,

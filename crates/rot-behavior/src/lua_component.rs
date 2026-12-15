@@ -1116,6 +1116,7 @@ fn build_host_table(
             },
         )?,
     )?;
+    host.raw_set("overlap_all", lua.create_function(overlap::overlap_all)?)?;
     host.raw_set(
         "sweep",
         lua.create_function(
@@ -4218,6 +4219,9 @@ mod tilemap;
 #[path = "lua_water.rs"]
 mod water;
 
+#[path = "lua_overlap.rs"]
+mod overlap;
+
 #[path = "lua_material.rs"]
 mod material;
 
@@ -6079,29 +6083,40 @@ fn shapecast_lua(
     check_physics_query_budget(snapshot)?;
     let origin = read_physics_vec3(origin, "shapecast origin")?;
     let direction = read_physics_vec3(direction, "shapecast direction")?;
+    let spec = read_query_shape(shape, "shapecast")?;
+    let (query, _) = parse_query_options(snapshot, options)?;
+    let Some(physics_rc) = snapshot.physics.as_ref() else {
+        return Ok(None);
+    };
+    let hit = physics_rc
+        .borrow()
+        .shapecast(spec, origin, direction, max_distance, query)
+        .map_err(mlua::Error::runtime)?;
+    hit.map(|h| hit_to_lua(lua, snapshot, h)).transpose()
+}
+
+/// A `{type = "sphere" | "box" | "capsule", ...}` query shape table, for
+/// the call `what` names in errors.
+fn read_query_shape(shape: &Table, what: &str) -> mlua::Result<CastShapeSpec> {
     let kind: LuaString = shape
         .raw_get("type")
-        .map_err(|_| mlua::Error::runtime("shapecast shape requires a 'type' field"))?;
-    let spec = match kind.to_str()?.as_ref() {
-        "sphere" => {
-            let r: f64 = shape.raw_get("radius")?;
-            CastShapeSpec::Sphere { radius: r }
-        }
+        .map_err(|_| mlua::Error::runtime(format!("{what} shape requires a 'type' field")))?;
+    let rotation = || match shape.raw_get::<Value>("rotation")? {
+        Value::Nil => Ok([0.0; 3]),
+        Value::Table(rot) => read_physics_vec3(&rot, "rotation"),
+        _ => Err(mlua::Error::runtime(format!(
+            "{what} rotation must be {{rx, ry, rz}}"
+        ))),
+    };
+    Ok(match kind.to_str()?.as_ref() {
+        "sphere" => CastShapeSpec::Sphere {
+            radius: shape.raw_get("radius")?,
+        },
         "box" => {
             let ext: Table = shape.raw_get("half_extents")?;
-            let half_extents = read_physics_vec3(&ext, "half_extents")?;
-            let rotation = match shape.raw_get::<Value>("rotation")? {
-                Value::Nil => [0.0; 3],
-                Value::Table(rot) => read_physics_vec3(&rot, "rotation")?,
-                _ => {
-                    return Err(mlua::Error::runtime(
-                        "shapecast rotation must be {rx, ry, rz}",
-                    ))
-                }
-            };
             CastShapeSpec::Box {
-                half_extents,
-                rotation,
+                half_extents: read_physics_vec3(&ext, "half_extents")?,
+                rotation: rotation()?,
             }
         }
         "capsule" => {
@@ -6122,23 +6137,15 @@ fn shapecast_lua(
             CastShapeSpec::Capsule {
                 radius: r,
                 half_height,
+                rotation: rotation()?,
             }
         }
         other => {
             return Err(mlua::Error::runtime(format!(
-                "unsupported shapecast shape type {other:?}"
+                "unsupported {what} shape type {other:?}"
             )));
         }
-    };
-    let (query, _) = parse_query_options(snapshot, options)?;
-    let Some(physics_rc) = snapshot.physics.as_ref() else {
-        return Ok(None);
-    };
-    let hit = physics_rc
-        .borrow()
-        .shapecast(spec, origin, direction, max_distance, query)
-        .map_err(mlua::Error::runtime)?;
-    hit.map(|h| hit_to_lua(lua, snapshot, h)).transpose()
+    })
 }
 
 fn read_unit_channel(value: Value, name: &str) -> mlua::Result<f32> {

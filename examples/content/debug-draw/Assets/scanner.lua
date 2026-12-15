@@ -2,11 +2,42 @@
 -- draws the ray, a sphere where it hits, the distance beside the hit, and a
 -- fading trail of earlier hits, so you can see what the ray finds.
 --
+-- It also watches a box in the far corner with host.overlap_all, which lists
+-- every object inside a shape in Hierarchy order. The box is drawn in blue
+-- and each object inside it gets a white outline. Two balls share the
+-- Bouncy Physics Material file and bounce in and out of the box.
+--
 -- The shapes show in the Scene and Game views during Play. Turn them off
 -- with Debug Draw on the Game view. A built game draws them only when it
 -- starts with --debug-draw or ROT_DEBUG_DRAW=1. Drawing never changes the
 -- game: the scanner finds the same things either way.
 local last_hit
+local last_inside
+
+-- The watched box: its centre and half its size along each axis.
+local ZONE_CENTER = { -5.75, 1.5, -5.25 }
+local ZONE_HALF = { 1.25, 1.5, 1.25 }
+
+local function watch_zone(host)
+    local inside = host.overlap_all(
+        { type = "box", half_extents = ZONE_HALF },
+        ZONE_CENTER
+    )
+    host.debug.box(ZONE_CENTER, {
+        ZONE_HALF[1] * 2, ZONE_HALF[2] * 2, ZONE_HALF[3] * 2,
+    }, { color = { 0.3, 0.6, 1 } })
+    local names = {}
+    for _, found in ipairs(inside) do
+        local pose = found.object.world_transform
+        host.debug.box(pose.translation, pose.scale, { color = { 1, 1, 1 } })
+        names[#names + 1] = found.object.name
+    end
+    local listed = table.concat(names, ", ")
+    if listed ~= last_inside then
+        host.log("Box holds " .. (listed ~= "" and listed or "nothing"))
+        last_inside = listed
+    end
+end
 
 return {
     properties = { range = 8, turn_speed = 0.6 },
@@ -42,5 +73,6 @@ return {
             host.log("Scanner now sees " .. (hit_name or "nothing"))
             last_hit = hit_name
         end
+        watch_zone(host)
     end,
 }

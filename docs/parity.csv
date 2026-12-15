@@ -253,7 +253,7 @@ Physics,"Box, sphere, capsule and mesh colliders",Collider components,Simple and
 Physics,Triggers that report enter and exit,Is Trigger,Overlap events,common,done,Sensors
 Physics,Collision events with contact points and impulse,OnCollisionEnter,Hit events,common,done,
 Physics,Ray and shape casts with layer masks,Physics.Raycast and SphereCast,Line and Sweep Trace,common,done,
-Physics,List everything inside a volume,Physics.OverlapSphere,Overlap Multi,common,partial,host.overlap tests one sphere against one sensor
+Physics,List everything inside a volume,Physics.OverlapSphere,Overlap Multi,common,done,host.overlap_all lists objects in a sphere box or capsule; no mesh volumes or Visual Script node (P5B-212)
 Physics,Named layers and a collision matrix,Layer Collision Matrix,Collision channels and presets,common,done,
 Physics,A character that walks on slopes and steps,CharacterController,Character Movement Component,common,done,
 Physics,"Joints: fixed, hinge, slider, ball and spring",Joint components,Physics Constraint,common,done,Five joint types
@@ -261,7 +261,7 @@ Physics,Joint limits and motors,Hinge limits and motor,Constraint limits and dri
 Physics,"Forces, impulses and velocity from script",AddForce,AddImpulse,common,done,
 Physics,Lock chosen position and rotation axes,Rigidbody Constraints,Lock Position and Rotation,common,done,
 Physics,Continuous collision for fast objects,Collision Detection: Continuous,CCD,common,done,
-Physics,Shared friction and bounce assets with combine rules,Physic Material,Physical Material,common,partial,Friction and bounciness are per collider; no shared asset
+Physics,Shared friction and bounce assets with combine rules,Physic Material,Physical Material,common,done,Physics Material files hold friction bounce and combine rules; Colliders share them (P5B-212)
 Physics,See colliders and contacts while playing,Physics Debugger,Show Collision,common,done,
 Physics,A ragdoll from a rigged character,Ragdoll Wizard,Physics Asset,common,done,P5B-111
 Physics,A drivable wheeled vehicle,Wheel Collider,Chaos Vehicles,common,partial,P5B-115; no gears or engine curve

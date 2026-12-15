@@ -383,6 +383,7 @@ impl ComponentWorkspace {
             friction,
             bounciness,
             one_way,
+            material: None,
         };
         let next = self
             .session
@@ -710,6 +711,7 @@ mod tests {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         };
         let sphere = ComponentInstance {
@@ -722,6 +724,7 @@ mod tests {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         };
         scene.objects[0]
@@ -777,6 +780,7 @@ mod tests {
             friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
             bounciness: 0.0,
             one_way: None,
+            material: None,
         };
         assert_eq!(editor.session.scene(), &expected);
         args["expected_revision"] = json!("1");
@@ -837,6 +841,7 @@ mod tests {
             friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
             bounciness: 0.0,
             one_way: None,
+            material: None,
         };
         assert_eq!(after_sphere, expected_sphere);
 

@@ -772,3 +772,6 @@ Timeline and cinematics,left out,The Animation Player card's clip sheet moves ke
 Timeline and cinematics,left out,Lua UI tweens (set_position and similar) still take linear/smooth/step only; ease_in/ease_out/curve are not offered there,P5B-211,small,open
 Timeline and cinematics,not verified,"The Curves view and key curve plot were driven by injected events and tests; no person has dragged them, and the Curves keyboard path was not checked",P5B-211,user,open
 Timeline and cinematics,not verified,The new MCP-visible curve field was tested through ai_command in-process; no real AI client authored a curve in this package,P5B-211,small,open
+Physics,left out,"Mesh-shaped and cone overlap volumes, overlap in Visual Scripts, and a raycast that returns every hit",P5B-212,package,open
+Physics,not verified,"Physics Material Inspector editing driven by injected input only; dragging Friction and choosing a combine rule by hand, then Undo, not walked through by a person",P5B-212,user,open
+Physics,left out,"Physics Material files have no rename-safe picker search; the Collider's Material list shows every file by name, which gets long in big projects",P5B-212,small,open

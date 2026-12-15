@@ -223,6 +223,11 @@ impl super::ComponentWorkspace {
         files.retain(|file| {
             let read = if file
                 .source
+                .ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION)
+            {
+                rot_scene::physics_material::PhysicsMaterial::read_json(&file.bytes).map(|_| ())
+            } else if file
+                .source
                 .ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION)
             {
                 rot_scene::MaterialFunction::read_json(&file.bytes).map(|_| ())
@@ -252,11 +257,18 @@ impl super::ComponentWorkspace {
             file.source
                 .ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION)
         };
+        let is_physics = |file: &&rot_assets::AnimationClipFile| {
+            file.source
+                .ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION)
+        };
         self.adopt_material_functions(files.iter().filter(is_function).cloned().collect());
+        self.adopt_physics_materials(files.iter().filter(is_physics).cloned().collect());
         self.animation_clip_files = files
             .iter()
             .filter(|file| {
-                !file.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION) && !is_function(file)
+                !file.source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
+                    && !is_function(file)
+                    && !is_physics(file)
             })
             .map(|file| (file.id.clone(), file.clone()))
             .collect();

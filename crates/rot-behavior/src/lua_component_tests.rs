@@ -39,6 +39,7 @@ pub(super) fn empty_component_scene(id: &str) -> ComponentScene {
         shadow_distance: None,
         wind: None,
         baked_lighting: None,
+        physics_materials: Default::default(),
     }
 }
 
@@ -3871,6 +3872,7 @@ fn time_scale_zero_freezes_updates_and_rigid_bodies_but_unscaled_wait_resumes_pl
                 friction: 0.5,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         },
     ]);

@@ -208,6 +208,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
             f("friction", &[T::ColliderFriction]),
             f("bounciness", &[T::ColliderBounciness]),
             f("one_way", &[T::ColliderOneWay, T::ColliderOneWayOff, T::UiUp, T::UiDown, T::UiLeft, T::UiRight]),
+            f("material", &[T::ColliderMaterial, T::ColliderMaterialNone]),
         ],
     },
     Entry {

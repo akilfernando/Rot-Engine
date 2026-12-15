@@ -22,6 +22,7 @@ mod music_tools;
 mod nav_tools;
 mod panel;
 mod persistence_tools;
+mod physics_material_tools;
 mod play_check_tools;
 mod player_view_tools;
 mod project_scene_tools;
@@ -769,6 +770,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     }
     if material_function_tools::supported(name) {
         return material_function_tools::valid(name, arguments);
+    }
+    if physics_material_tools::supported(name) {
+        return physics_material_tools::valid(name, arguments);
     }
     if music_tools::supported(name) {
         return music_tools::valid(name, arguments);
@@ -1731,6 +1735,7 @@ fn tools() -> Value {
     tools.extend(animation_clip_tools::list());
     tools.extend(timeline_file_tools::list());
     tools.extend(material_function_tools::list());
+    tools.extend(physics_material_tools::list());
     tools.extend(sorting_layer_tools::list());
     tools.extend(game_variable_tools::list());
     tools.extend(animation_tools::list());
@@ -3932,6 +3937,9 @@ mod tests {
                 "project_material_function_inspect",
                 "project_material_function_create",
                 "project_material_function_edit",
+                "project_physics_material_inspect",
+                "project_physics_material_create",
+                "project_physics_material_edit",
                 "project_sorting_layers_set",
                 "project_game_variables_set",
                 "scene_animation_set",

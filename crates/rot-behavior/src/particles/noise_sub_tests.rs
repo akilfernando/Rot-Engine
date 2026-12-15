@@ -325,6 +325,7 @@ fn a_hit_fires_a_collision_sub_emitter_in_play() {
                 friction: 0.5,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         }],
     );

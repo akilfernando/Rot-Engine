@@ -82,6 +82,8 @@ enum ContextAction {
     #[cfg(target_os = "linux")]
     CreateMaterialFunction(PathBuf),
     #[cfg(target_os = "linux")]
+    CreatePhysicsMaterial(PathBuf),
+    #[cfg(target_os = "linux")]
     OpenScript {
         id: String,
         source: PathBuf,
@@ -408,6 +410,8 @@ pub(super) const ANIMATION_CLIP_KIND: &str = "Animation Clip";
 pub(super) const TIMELINE_FILE_KIND: &str = "Timeline";
 /// The row kind of a Material Function file.
 pub(super) const MATERIAL_FUNCTION_KIND: &str = "Material Function";
+/// The row kind of a Physics Material file.
+pub(super) const PHYSICS_MATERIAL_KIND: &str = "Physics Material";
 
 /// The row kind of a keyed-motion or function file by its ending.
 fn motion_kind(source: &str) -> &'static str {
@@ -415,17 +419,20 @@ fn motion_kind(source: &str) -> &'static str {
         TIMELINE_FILE_KIND
     } else if source.ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION) {
         MATERIAL_FUNCTION_KIND
+    } else if source.ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION) {
+        PHYSICS_MATERIAL_KIND
     } else {
         ANIMATION_CLIP_KIND
     }
 }
 
 /// Whether `source` is listed from the clips list: an Animation Clip,
-/// Timeline or Material Function file.
+/// Timeline, Material Function or Physics Material file.
 fn listed_with_clips(source: &str) -> bool {
     source.ends_with(rot_assets::ANIMATION_CLIP_EXTENSION)
         || source.ends_with(rot_assets::TIMELINE_FILE_EXTENSION)
         || source.ends_with(rot_assets::MATERIAL_FUNCTION_EXTENSION)
+        || source.ends_with(rot_assets::PHYSICS_MATERIAL_EXTENSION)
 }
 
 impl Default for Browser {
@@ -586,6 +593,17 @@ impl Browser {
     pub(super) fn open_new_material_function(&mut self, parent: PathBuf) {
         self.open = true;
         self.start_file_dialog(FileDialog::MaterialFunction {
+            parent,
+            name: String::new(),
+        });
+    }
+
+    /// Create → Physics Material: a name dialog for a new file with the
+    /// plain Collider values.
+    #[cfg(target_os = "linux")]
+    pub(super) fn open_new_physics_material(&mut self, parent: PathBuf) {
+        self.open = true;
+        self.start_file_dialog(FileDialog::PhysicsMaterial {
             parent,
             name: String::new(),
         });
@@ -1352,6 +1370,21 @@ impl Browser {
                                     {
                                         self.context_action = Some(
                                             ContextAction::CreateMaterialFunction(folder.clone()),
+                                        );
+                                        ui.close();
+                                    }
+                                    #[cfg(target_os = "linux")]
+                                    if ui
+                                        .add_enabled(
+                                            folder.starts_with("Assets"),
+                                            egui::Button::new(
+                                                Text::AssetNewPhysicsMaterial.plain(),
+                                            ),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.context_action = Some(
+                                            ContextAction::CreatePhysicsMaterial(folder.clone()),
                                         );
                                         ui.close();
                                     }
@@ -2495,6 +2528,11 @@ impl ComponentWorkspace {
             #[cfg(target_os = "linux")]
             Some(ContextAction::CreateMaterialFunction(parent)) => {
                 self.asset_browser.open_new_material_function(parent);
+                ctx.request_repaint();
+            }
+            #[cfg(target_os = "linux")]
+            Some(ContextAction::CreatePhysicsMaterial(parent)) => {
+                self.asset_browser.open_new_physics_material(parent);
                 ctx.request_repaint();
             }
             #[cfg(target_os = "linux")]

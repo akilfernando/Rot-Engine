@@ -706,12 +706,13 @@ with spawns and removals, apart from the script event limit.
 | `host.layer_mask(names)` | Returns a reusable 32-bit mask from a sequence of collision layer names. |
 | `host.raycast(origin, direction, max_distance [, options])` | Finds the closest enabled collider on a world-space ray, returning a hit or `nil`. |
 | `host.shapecast(shape, origin, direction, max_distance [, options])` | Sweeps a world-space shape and returns the closest hit or `nil`. Supported query shapes are sphere, box and capsule. |
+| `host.overlap_all(shape, position [, options])` | Lists every object with an enabled collider inside a world-space sphere, box or capsule. Returns an array of `{object, object_id, is_sensor}` in scene order, one entry per object. |
 | `host.sweep(probe, delta [, options])` | Sweeps an Object's enabled sphere against Box, Sphere, and Capsule blockers by a world-space displacement. Use `host.shapecast` for Mesh Colliders. Returns `{outcome, suggested_translation, fraction, target_id, point, normal, clearance}`. |
 | `host.overlap(probe, position, sensor [, options])` | Checks an enabled sphere Object against a different enabled sensor Object at the given world-space position. The sensor can use any Collider shape. Returns `{probe_id, sensor_id, position, overlapping, signed_distance}`. |
 | `host.move_and_slide(delta)` | Kinematic Sphere mode only. Moves by up to 100 units per axis and resolves up to four contacts. Call at most once per reset or tick and apply the exact `suggested_translation` to the callback's Transform while preserving rotation and scale. Returns `{outcome, suggested_translation, contacts}`. |
 | `host.sensor_crossing(name)` | Kinematic Sphere mode only. After movement, reads a named Sensor Reference for a stationary Box Sensor. Returns `{state, sensor_id, was_inside, is_inside}`. State is `entered`, `inside`, `exited` or `outside`. |
 
-For any of these four queries, pass `options.layers` as a sequence of exact,
+For any of these five queries, pass `options.layers` as a sequence of exact,
 case-sensitive names such as `{"Ground", "Enemy"}` or reuse the integer from
 `host.layer_mask({"Ground", "Enemy"})`. Queries without a mask consider every
 layer. An empty sequence or mask 0 excludes every layer. Unknown names raise an
@@ -719,9 +720,11 @@ error. These queries use layer membership independently of the Layer Collision
 Matrix. An overlap against an excluded sensor returns `overlapping = false`
 and leaves `signed_distance` unset.
 
-Raycasts and shapecasts share a 1,024-query budget per tick. Use finite three-number vectors, a direction longer than `0.000001` units and a finite positive `max_distance`. Rot normalizes the direction. A hit contains `object`, `object_id`, `distance` in world units, `point`, `normal` and `is_sensor`. Options are `include_sensors` (default `false`), `exclude_self` (default `true`), and `exclude` (Object or ID). An explicit exclusion that resolves overrides the self exclusion. Raycasts also accept `solid` (default `true`) to report a hit at distance zero when the origin is inside a collider.
+Raycasts, shapecasts and `host.overlap_all` share a 1,024-query budget per tick. Use finite three-number vectors, a direction longer than `0.000001` units and a finite positive `max_distance`. Rot normalizes the direction. A hit contains `object`, `object_id`, `distance` in world units, `point`, `normal` and `is_sensor`. Options are `include_sensors` (default `false`), `exclude_self` (default `true`), and `exclude` (Object or ID). An explicit exclusion that resolves overrides the self exclusion. Raycasts also accept `solid` (default `true`) to report a hit at distance zero when the origin is inside a collider.
 
-Shapecast tables use `type="sphere"` with `radius`, `type="box"` with `half_extents` and optional Euler `rotation` in radians, or `type="capsule"` with `radius` and either `half_height` (half the central segment length) or `height` (full height). Radius and half-extents are in `[0.001, 1000]`. The capsule half-height is in `[0, 1000]`. Given `height`, Rot uses `max(0, (height - 2 * radius) / 2)`.
+`host.overlap_all` takes the same options as a raycast apart from `solid`, counts as one query against the same 1,024 budget and returns an empty array when nothing is inside. It lists at most 256 objects; a shape with more inside raises an error, so use a smaller shape or a layer mask. An object with several colliders inside appears once; its `is_sensor` is `true` only when every one of them is a sensor. The order follows the Hierarchy, so it is the same on every run and in a built game.
+
+Shapecast tables use `type="sphere"` with `radius`, `type="box"` with `half_extents`, or `type="capsule"` with `radius` and either `half_height` (half the central segment length) or `height` (full height). Boxes and capsules take an optional Euler `rotation` in radians; a capsule's axis is its local Y. `host.overlap_all` uses the same tables. Radius and half-extents are in `[0.001, 1000]`. The capsule half-height is in `[0, 1000]`. Given `height`, Rot uses `max(0, (height - 2 * radius) / 2)`.
 
 Sweep, overlap, move and slide, and sensor crossing share 32 calls per reset or tick. Sweep and overlap use positions in `[-10000, 10000]` per axis. A sweep reports `clear`, `blocked`, `initial_overlap` or `precision_limited`. Fields describing a hit can be `nil`. Move and slide errors if it cannot produce a safe move.
 

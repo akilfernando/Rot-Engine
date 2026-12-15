@@ -903,6 +903,7 @@ pub(crate) fn build_sm_scene(
         shadow_distance: None,
         wind: None,
         baked_lighting: None,
+        physics_materials: Default::default(),
     };
 
     let mut engine = Engine::new(Limits {

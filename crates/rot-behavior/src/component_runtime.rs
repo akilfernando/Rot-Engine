@@ -1277,6 +1277,9 @@ pub struct LiveComponentPatch {
     pub display: Option<LiveDisplayPatch>,
     pub gameplay_camera: Option<Option<String>>,
     pub gravity: Option<Option<[f32; 3]>>,
+    /// Changed Physics Material files by asset ID. Every Collider that
+    /// names one takes the new values and rules at once.
+    pub physics_materials: BTreeMap<String, rot_scene::physics_material::PhysicsMaterial>,
 }
 
 impl LiveComponentPatch {
@@ -1293,6 +1296,7 @@ impl LiveComponentPatch {
             && self.display.is_none()
             && self.gameplay_camera.is_none()
             && self.gravity.is_none()
+            && self.physics_materials.is_empty()
     }
 
     pub fn merge(&mut self, newer: Self) {
@@ -1324,6 +1328,7 @@ impl LiveComponentPatch {
         if let Some(gravity) = newer.gravity {
             self.gravity = Some(gravity);
         }
+        self.physics_materials.extend(newer.physics_materials);
     }
 
     /// Computes a live-applicable patch between two scenes, returning `None` if a
@@ -1342,7 +1347,19 @@ impl LiveComponentPatch {
         {
             return None;
         }
+        if before
+            .physics_materials
+            .keys()
+            .any(|id| !after.physics_materials.contains_key(id))
+        {
+            return None;
+        }
         let mut patch = Self::default();
+        for (id, material) in &after.physics_materials {
+            if before.physics_materials.get(id) != Some(material) {
+                patch.physics_materials.insert(id.clone(), *material);
+            }
+        }
         for (id, material) in &after.materials {
             if before.materials.get(id) != Some(material) {
                 patch.materials.insert(id.clone(), Some(material.clone()));
@@ -1702,7 +1719,8 @@ impl Engine {
             || !patch.materials.is_empty()
             || patch.display.is_some()
             || patch.gameplay_camera.is_some()
-            || patch.gravity.is_some();
+            || patch.gravity.is_some()
+            || !patch.physics_materials.is_empty();
 
         struct ScriptPropUpdate {
             component_id: String,
@@ -1790,6 +1808,9 @@ impl Engine {
                 next_scene.gravity = *gravity;
                 physics_dirty = true;
             }
+            for (id, material) in &patch.physics_materials {
+                next_scene.physics_materials.insert(id.clone(), *material);
+            }
 
             for (object_id, updated) in &patch.components {
                 let Some(&index) = world.object_indices.get(object_id) else {
@@ -1821,16 +1842,25 @@ impl Engine {
                         friction,
                         bounciness,
                         one_way,
+                        material,
                     } => {
                         colliders_dirty = true;
-                        if existing.enabled == updated.enabled
-                            && matches!(&existing.kind, Component::Collider {
-                                role: previous_role, offset: previous_offset, shape: previous_shape,
-                                one_way: previous_one_way, ..
-                            } if (previous_role, previous_offset, previous_shape, previous_one_way)
-                                == (role, offset, shape, one_way))
-                        {
-                            collider_materials.push((updated.id.clone(), *friction, *bounciness));
+                        let surface = rot_scene::physics_material::collider_surface(
+                            *friction,
+                            *bounciness,
+                            material.as_deref(),
+                            &next_scene.physics_materials,
+                        );
+                        if let (true, Ok(surface)) = (
+                            existing.enabled == updated.enabled
+                                && matches!(&existing.kind, Component::Collider {
+                                    role: previous_role, offset: previous_offset,
+                                    shape: previous_shape, one_way: previous_one_way, ..
+                                } if (previous_role, previous_offset, previous_shape, previous_one_way)
+                                    == (role, offset, shape, one_way)),
+                            surface,
+                        ) {
+                            collider_materials.push((updated.id.clone(), surface));
                         } else {
                             physics_dirty = true;
                         }
@@ -2096,6 +2126,20 @@ impl Engine {
                     .map_err(|error| diag(DiagnosticCode::InvalidOutput, Phase::Commit, &error))?;
                 }
                 staged_colliders = Some(rebuilt_colliders);
+            }
+            if !patch.physics_materials.is_empty() {
+                // Colliders that name a changed file take its values at once.
+                let slots = staged_colliders.as_deref().unwrap_or(&world.colliders);
+                for slot in slots {
+                    if slot
+                        .material
+                        .as_ref()
+                        .is_some_and(|id| patch.physics_materials.contains_key(id))
+                    {
+                        let surface = crate::physics::slot_surface(&next_scene, slot)?;
+                        collider_materials.push((slot.component_id.clone(), surface));
+                    }
+                }
             }
             let next_draw_plan = Arc::new(
                 ComponentDrawPlan::new(
@@ -2421,8 +2465,8 @@ impl Engine {
                     },
                 );
             }
-            for (component, friction, bounciness) in collider_materials {
-                physics.set_collider_material(&component, friction, bounciness);
+            for (component, surface) in collider_materials {
+                physics.set_collider_material(&component, surface);
             }
             if !transformed_owners.is_empty() {
                 physics.sync_modified_owners(
@@ -6549,6 +6593,7 @@ mod tests {
             shadow_distance: None,
             wind: None,
             baked_lighting: None,
+            physics_materials: Default::default(),
         }
     }
 
@@ -6950,6 +6995,7 @@ mod tests {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         }
     }
@@ -7479,6 +7525,7 @@ mod tests {
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
                         one_way: None,
+                        material: None,
                     },
                 },
             ],
@@ -8007,6 +8054,7 @@ mod tests {
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
                     one_way: None,
+                    material: None,
                 },
             }],
         );
@@ -8091,6 +8139,7 @@ mod tests {
                 friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                 bounciness: 0.0,
                 one_way: None,
+                material: None,
             },
         };
         let box_shape = ColliderShape::Box {
@@ -8587,6 +8636,7 @@ mod tests {
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
                         one_way: None,
+                        material: None,
                     },
                 },
                 ComponentInstance {
@@ -8601,6 +8651,7 @@ mod tests {
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
                         one_way: None,
+                        material: None,
                     },
                 },
                 ComponentInstance {
@@ -9018,6 +9069,7 @@ mod tests {
                         friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                         bounciness: 0.0,
                         one_way: None,
+                        material: None,
                     },
                 },
                 ComponentInstance {
@@ -9072,6 +9124,7 @@ mod tests {
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
                     one_way: None,
+                    material: None,
                 },
             }],
         });
@@ -9099,6 +9152,7 @@ mod tests {
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
                     one_way: None,
+                    material: None,
                 },
             }],
         });

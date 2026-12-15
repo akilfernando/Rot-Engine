@@ -84,6 +84,9 @@ pub(crate) struct ComponentColliderSlot {
     pub bounciness: f32,
     /// The landing side when this is a one-way platform.
     pub one_way: Option<rot_scene::OneWay>,
+    /// The Physics Material file whose values replace `friction` and
+    /// `bounciness`, by asset ID.
+    pub material: Option<String>,
 }
 
 /// The enabled colliders in `component`, as physics addresses them: a
@@ -98,15 +101,17 @@ pub(crate) fn collider_slot(
     if !component.enabled {
         return Vec::new();
     }
-    let slot = |component_id, collider, friction, bounciness, one_way| ComponentColliderSlot {
-        owner_index,
-        owner_id: owner_id.to_owned(),
-        component_id,
-        friction,
-        bounciness,
-        collider,
-        one_way,
-    };
+    let slot =
+        |component_id, collider, friction, bounciness, one_way, material| ComponentColliderSlot {
+            owner_index,
+            owner_id: owner_id.to_owned(),
+            component_id,
+            friction,
+            bounciness,
+            collider,
+            one_way,
+            material,
+        };
     match component.kind {
         Component::Collider {
             role,
@@ -115,6 +120,7 @@ pub(crate) fn collider_slot(
             friction,
             bounciness,
             one_way,
+            ref material,
         } => {
             let collider = Collider {
                 enabled: true,
@@ -129,6 +135,7 @@ pub(crate) fn collider_slot(
                 friction,
                 bounciness,
                 one_way,
+                material.clone(),
             )]
         }
         Component::Tilemap(ref tilemap) => tilemap
@@ -144,6 +151,7 @@ pub(crate) fn collider_slot(
                     rot_scene::DEFAULT_COLLIDER_FRICTION,
                     0.0,
                     one_way,
+                    None,
                 )
             })
             .collect(),

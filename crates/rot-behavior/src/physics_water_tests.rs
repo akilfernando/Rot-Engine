@@ -60,6 +60,7 @@ fn ball(id: &str, translation: [f32; 3], mass: f32) -> ObjectNode {
                     friction: rot_scene::DEFAULT_COLLIDER_FRICTION,
                     bounciness: 0.0,
                     one_way: None,
+                    material: None,
                 },
             },
             body,
