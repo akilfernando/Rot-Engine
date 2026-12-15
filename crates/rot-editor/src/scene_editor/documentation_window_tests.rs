@@ -177,3 +177,33 @@ fn help_documentation_searches_and_jumps_without_a_browser_or_a_scene_edit() {
     assert_eq!(editor.session.revision(), revision);
     assert_eq!(editor.session.scene(), &scene);
 }
+
+#[test]
+fn escape_after_enter_clears_the_search_then_closes() {
+    let mut rig = Rig::new();
+    rig.ctx.enable_accesskit();
+    let mut editor = rig.editor();
+    let first = editor.session.scene().objects[0].id.clone();
+    editor.select(Some(first));
+    frame(&mut rig, &mut editor, vec![]);
+    editor.command(Action::Documentation);
+    frame(&mut rig, &mut editor, vec![]);
+    frame(&mut rig, &mut editor, vec![]);
+    frame(
+        &mut rig,
+        &mut editor,
+        vec![egui::Event::Text("rigid body".into())],
+    );
+    frame(&mut rig, &mut editor, vec![key(egui::Key::Enter)]);
+    frame(&mut rig, &mut editor, vec![]);
+    assert_eq!(
+        editor.documentation.location(),
+        ("docs/guide/components.md", Some("rigid-body"))
+    );
+    frame(&mut rig, &mut editor, vec![key(egui::Key::Escape)]);
+    frame(&mut rig, &mut editor, vec![]);
+    assert!(editor.documentation.is_open(), "the first Escape clears");
+    frame(&mut rig, &mut editor, vec![key(egui::Key::Escape)]);
+    frame(&mut rig, &mut editor, vec![]);
+    assert!(!editor.documentation.is_open(), "the second Escape closes");
+}

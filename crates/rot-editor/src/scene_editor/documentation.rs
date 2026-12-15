@@ -155,8 +155,17 @@ impl Documentation {
         }
         if focused {
             self.active = true;
-        } else if ctx.memory(|memory| memory.focused()).is_some() {
-            self.active = false;
+        } else if let Some(id) = ctx.memory(|memory| memory.focused()) {
+            // Focus on a control elsewhere leaves the window. Its own
+            // controls report no focus while the OS window is unfocused,
+            // so a focused control in the window's layer keeps it active.
+            let layer = window.as_ref().map(|window| window.response.layer_id);
+            let inside = ctx
+                .read_response(id)
+                .is_some_and(|control| Some(control.layer_id) == layer);
+            if !inside {
+                self.active = false;
+            }
         }
         if escape {
             ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));

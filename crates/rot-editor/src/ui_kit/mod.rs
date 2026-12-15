@@ -640,7 +640,21 @@ pub fn reference_field(
 pub fn search_field(ui: &mut egui::Ui, text: &mut String, hint: &str) -> egui::Response {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_XXS;
-        let clear_width = if text.is_empty() { 0.0 } else { MIN_HIT };
+        // Leave exactly the clear button's width: a field that overshoots
+        // widens a resizable window a little every frame. The button follows
+        // the text as it was before this frame's typing, so it always fits.
+        let clear = !text.is_empty();
+        let clear_width = if !clear {
+            0.0
+        } else {
+            let font = egui::FontId::proportional(ICON);
+            let glyph = ui
+                .ctx()
+                .fonts_mut(|fonts| fonts.layout_no_wrap("×".into(), font, egui::Color32::WHITE))
+                .size()
+                .x;
+            (glyph + 2.0 * ui.spacing().button_padding.x).max(MIN_HIT) + SPACE_XXS
+        };
         let response = ui.add_sized(
             [
                 (ui.available_width() - clear_width).max(MIN_HIT * 2.0),
@@ -653,11 +667,12 @@ pub fn search_field(ui: &mut egui::Ui, text: &mut String, hint: &str) -> egui::R
             text.clear();
             response.request_focus();
         }
-        if !text.is_empty()
-            && icon_button(ui, "×", Text::ClearSearch.plain(), None, false).clicked()
-        {
+        if clear && icon_button(ui, "×", Text::ClearSearch.plain(), None, false).clicked() {
             text.clear();
             response.request_focus();
+        }
+        if clear == text.is_empty() {
+            ui.ctx().request_repaint();
         }
         response
     })

@@ -740,3 +740,9 @@ Cameras,flaw,"A Camera Area tests only its target's origin, not its collider or 
 Cameras,left out,"2D follow bounds are typed in the Inspector and not drawn in the Scene view; there are no handles for them or for the Camera Area box",P5B-206,small,open
 Cameras,flaw,"2D follow damps on the unscaled tick, as Third Person Follow and Look At do, so a slower time scale does not slow the camera (the helper's choice)",P5B-206,small,open
 Cameras,not verified,"Camera Area blends and 2D follow have not been watched by a person in a running game; tests checked poses, active cameras and blend lengths tick by tick",P5B-206,user,open
+Documentation,left out,"The Documentation window has no Back or history: following a link replaces the page, and the way back is the contents list or the search",P5B-208,small,open
+Documentation,not verified,"Documentation search and page drawing were timed only in debug builds (search 0.5 to 2 ms; Lua API page 16 ms to open, 21 to 23 ms per scrolled frame at load 11); release was not timed",P5B-208,small,open
+Documentation,flaw,"A Markdown table is laid out as one block, so the Lua API's longest table took up to 129 ms in one debug frame while the page measured in the background",P5B-208,small,open
+Documentation,left out,"The tooltip audit allows Hierarchy object rows (tip is the full name), the Inspector scroll bar and the Assets panel divider; egui has no tooltip hook for the last two",P5B-208,small,open
+Documentation,not verified,"Opening a component scene newer than version 23 was not tried; rot-scene's version error reads supported versions are 1 through 22, the legacy limit",P5B-208,small,open
+Documentation,not verified,"The Documentation window and the new tips were checked with injected events and screenshots at 1280x800, not by a person; panes outside the core six were not audited",P5B-208,user,open

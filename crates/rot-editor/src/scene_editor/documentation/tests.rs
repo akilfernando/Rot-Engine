@@ -109,11 +109,23 @@ fn frame(
     events: Vec<egui::Event>,
     docs: &mut Documentation,
 ) -> (egui::FullOutput, Option<String>) {
+    frame_in(ctx, time, events, docs, true)
+}
+
+/// A frame with the editor's own window `focused` or not, as on a desktop
+/// where another app has focus.
+fn frame_in(
+    ctx: &egui::Context,
+    time: &mut f64,
+    events: Vec<egui::Event>,
+    docs: &mut Documentation,
+    focused: bool,
+) -> (egui::FullOutput, Option<String>) {
     *time += 1.0 / 60.0;
     let mut url = None;
     let mut output = ctx.run_ui(
         egui::RawInput {
-            focused: true,
+            focused,
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
                 egui::vec2(1280.0, 800.0),
@@ -372,4 +384,82 @@ fn the_window_keeps_its_size_and_enter_opens_the_first_result() {
     assert!(docs.is_open() && docs.query.is_empty());
     frame(&ctx, &mut time, vec![escape], &mut docs);
     assert!(!docs.is_open());
+}
+
+#[test]
+fn searching_and_reading_tables_keep_the_window_size() {
+    let ctx = egui::Context::default();
+    crate::editor_theme::configure(&ctx);
+    let mut time = 0.0;
+    let mut docs = Documentation::default();
+    docs.open();
+    frame(&ctx, &mut time, vec![], &mut docs);
+    let opened = docs.rect.unwrap();
+    frame(
+        &ctx,
+        &mut time,
+        vec![egui::Event::Text("rigid body".into())],
+        &mut docs,
+    );
+    let enter = egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(&ctx, &mut time, vec![enter], &mut docs);
+    assert_eq!(
+        docs.location(),
+        ("docs/guide/components.md", Some("rigid-body"))
+    );
+    // The search field's clear button once pushed the window wider every
+    // frame; components.md also has the widest tables.
+    for _ in 0..60 {
+        frame(&ctx, &mut time, vec![], &mut docs);
+    }
+    assert_eq!(docs.rect.unwrap().size(), opened.size());
+}
+
+#[test]
+fn escape_reaches_the_window_while_the_editor_window_is_unfocused() {
+    // egui reports no widget focus while the OS window is unfocused, as in
+    // the hidden UI checks; the search field still holds focus.
+    let ctx = egui::Context::default();
+    crate::editor_theme::configure(&ctx);
+    let mut time = 0.0;
+    let mut docs = Documentation::default();
+    docs.open();
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame_in(&ctx, &mut time, vec![], &mut docs, false);
+    frame_in(&ctx, &mut time, vec![], &mut docs, false);
+    frame_in(
+        &ctx,
+        &mut time,
+        vec![egui::Event::Text("rigid body".into())],
+        &mut docs,
+        false,
+    );
+    frame_in(
+        &ctx,
+        &mut time,
+        vec![key(egui::Key::Escape)],
+        &mut docs,
+        false,
+    );
+    assert!(docs.is_open() && docs.query.is_empty(), "Escape clears");
+    frame_in(
+        &ctx,
+        &mut time,
+        vec![key(egui::Key::Escape)],
+        &mut docs,
+        false,
+    );
+    assert!(!docs.is_open(), "then closes");
 }
