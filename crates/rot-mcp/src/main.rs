@@ -1075,11 +1075,24 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
             && exact_keys(
                 args,
                 &["expected_session_token", "expected_revision", "asset_id"],
-                &["import_scale", "lods", "retarget_from"],
+                &["import_scale", "lods", "retarget_from", "humanoid"],
             )
             && (args.contains_key("import_scale")
                 || args.contains_key("lods")
-                || args.contains_key("retarget_from"))
+                || args.contains_key("retarget_from")
+                || args.contains_key("humanoid"))
+            && args.get("humanoid").is_none_or(|humanoid| {
+                humanoid.is_null()
+                    || humanoid.as_object().is_some_and(|bones| {
+                        bones.len() <= 64
+                            && bones.iter().all(|(bone, node)| {
+                                !bone.is_empty()
+                                    && bone.len() <= 64
+                                    && (node.is_null()
+                                        || node.as_str().is_some_and(|node| node.len() <= 1024))
+                            })
+                    })
+            })
             && args.get("retarget_from").is_none_or(|from| {
                 from.as_array().is_some_and(|from| {
                     from.len() <= 8
@@ -1467,7 +1480,7 @@ fn tools() -> Value {
         ("terrain_create", "Make a .terrain height file and import it as a mesh. With image, the file goes beside that project image and bright pixels are high ground; without one it is a flat Assets/Terrain.terrain (then Terrain 2, ...) of 129 by 129 samples, its ground a quarter of the way up so lower has room. Returns asset_id, source and asset_revision once the import has finished. Place it with scene_mesh and add a mesh collider to make it solid. Refuses to overwrite an existing .terrain. Not an Undo step; the file stays until deleted."),
         ("terrain_sculpt", "Apply a round brush stamp, or a stroke of stamps, to a terrain made by terrain_create: raise or lower the ground by strength units at the centre, or smooth or flatten it by strength 0 to 1, fading to nothing at the radius. mode paint moves the ground toward texture layer (0 is the material's Base Color map, 1 to 3 its terrain_layers) by strength 0 to 1. center is [x, z] in the terrain's own space, with [0, 0] its middle; stamps instead lists 1 to 256 centres applied in order as one stroke. The .terrain file is rewritten and reimported, so every object showing the mesh follows. Each call is one step in the shared Undo history, named Sculpt Terrain or Paint Terrain; scene_undo puts the file back and refuses if it changed on disk since. Returns asset_id, source, asset_revision and the new revision."),
         ("asset_texture_settings", "Set a texture's own import settings, read back by asset_inspect: max_size (32 to 8192, a power of two; 8192 means no limit) drops whole mip levels until the longest edge fits; compression automatic (a build block-compresses by role) or none (a build ships the source; for pixel art and gradients); filter smooth or pixel; edges repeat or clamp. Omitted keys keep their values. Materials, sprites, UI images and particles that keep their default filter and edges follow the texture; a material's own Nearest or Clamp still wins. Only the texture is re-imported. One step in the shared Undo history. asset_inspect reports the result as build_format and build_gpu_bytes."),
-        ("asset_import_scale", "Set an OBJ's or a GLB, glTF or FBX model's Import Scale, 0.0001 to 10000 (1 is the default). Positions, node offsets, bind poses and animated translations are multiplied by it, so a skinned clip keeps its shape. Refused while the open scene uses the model's meshes. The scale is written to the sidecar and the watcher re-imports the asset. One step in the shared Undo history. For a model, lods lists up to three descending triangle ratios (0.5 keeps half) for generated LOD meshes; [] removes them. asset_inspect lists each mesh's lod_mesh_ids; put them in a Mesh Renderer's lod_levels. retarget_from, on its own, lists up to 8 model IDs whose clips this model gets copies of, retargeted to its humanoid bones and named like \"Run (Runner)\"; [] removes them. asset_inspect shows each model's humanoid_missing bones, retarget_from, retarget_problems and each copy's from."),
+        ("asset_import_scale", "Set an OBJ's or a GLB, glTF or FBX model's Import Scale, 0.0001 to 10000 (1 is the default). Positions, node offsets, bind poses and animated translations are multiplied by it, so a skinned clip keeps its shape. Refused while the open scene uses the model's meshes. The scale is written to the sidecar and the watcher re-imports the asset. One step in the shared Undo history. For a model, lods lists up to three descending triangle ratios (0.5 keeps half) for generated LOD meshes; [] removes them. asset_inspect lists each mesh's lod_mesh_ids; put them in a Mesh Renderer's lod_levels. retarget_from, on its own, lists up to 8 model IDs whose clips this model gets copies of, retargeted to its humanoid bones and named like \"Run (Runner)\"; [] removes them. humanoid, on its own, maps bones to nodes: {left_hand: node path or unique name, left_index_proximal: \"\" for no node, neck: null for automatic}; {} only reads; null resets every bone to automatic. It returns the whole map, the edited bones and the required bones missing. asset_inspect shows each model's humanoid_missing bones, retarget_from, retarget_problems and each copy's from."),
         ("asset_find_uses", "Find exact asset IDs and paths in the open scene, saved sibling scenes, prefabs, materials and project settings. The open_scene count includes unsaved edits and excludes its saved copy from files. For prefabs, instances list object_id, name, path and any inside_prefab. Check partial and unreadable before interpreting zero matches. Missing, changed or invalid files and bounded searches (4096 files, 256 MiB) can leave gaps."),
         ("project_audio_edit", "Add, rename or remove an audio bus, or set its volume, low-pass or high-pass cutoff (hertz, or null for none), reverb amount or echo amount (each 0 to 1), in shared Undo. Master takes no effect. Read project_audio from the first scene_inspect page for the bus IDs and fingerprint."),
         ("project_player_edit", "Replace the project Player profile in one shared Undo entry. Read project_player from the first scene_inspect page. Omit a field to use its default."),
@@ -1594,6 +1607,7 @@ fn tools() -> Value {
             properties.insert("import_scale".into(), json!({"type":"number","minimum":0.0001,"maximum":10000}));
             properties.insert("lods".into(), json!({"type":"array","maxItems":3,"items":{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1}}));
             properties.insert("retarget_from".into(), json!({"type":"array","maxItems":8,"items":{"type":"string","minLength":1,"maxLength":128}}));
+            properties.insert("humanoid".into(), json!({"type":["object","null"],"maxProperties":64,"additionalProperties":{"type":["string","null"],"maxLength":1024}}));
         }
         if name == "asset_inspect" {
             properties.insert("model_offset".into(), decimal.clone());
@@ -3078,6 +3092,22 @@ mod tests {
             assert!(valid_arguments(
                 "asset_import_scale",
                 &with(json!({"asset_id": "m", "retarget_from": from}))
+            ));
+        }
+        for humanoid in [
+            json!(null),
+            json!({}),
+            json!({"left_hand": "Armature/hand_l", "neck": null, "left_index_proximal": ""}),
+        ] {
+            assert!(valid_arguments(
+                "asset_import_scale",
+                &with(json!({"asset_id": "m", "humanoid": humanoid}))
+            ));
+        }
+        for bad in [json!([]), json!("hips"), json!({"left_hand": 1})] {
+            assert!(!valid_arguments(
+                "asset_import_scale",
+                &with(json!({"asset_id": "m", "humanoid": bad}))
             ));
         }
         for bad in [

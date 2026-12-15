@@ -488,6 +488,44 @@ impl AssetStore {
         })
     }
 
+    /// Write a model's edited humanoid bones to its sidecar when the sidecar
+    /// still holds `expected`; an empty map returns the model to its
+    /// automatic map. The watcher re-imports the model and its copies.
+    pub fn edit_model_humanoid(
+        &self,
+        id: &str,
+        source: &str,
+        expected: &crate::humanoid::HumanoidMap,
+        replacement: &crate::humanoid::HumanoidMap,
+    ) -> Result<(), AssetError> {
+        self.with_current_catalog(|| {
+            let model = self
+                .registry
+                .models
+                .get(id)
+                .filter(|model| model.source == source && source.starts_with("Assets/"))
+                .ok_or_else(|| error("The model moved or was removed."))?;
+            crate::humanoid::validate_edits(model, replacement)?;
+            let path = sidecar_path(&confined_path(&self.root, source, false)?);
+            let previous = load_metadata(&path)?;
+            let mut entries = previous.clone();
+            let entry = entries
+                .iter_mut()
+                .find(|entry| entry.id == id)
+                .ok_or_else(|| error("The model sidecar no longer has the accepted ID."))?;
+            if entry.humanoid != *expected {
+                return Err(error(
+                    "The Humanoid map changed on disk; refresh and retry.",
+                ));
+            }
+            if expected == replacement {
+                return Ok(());
+            }
+            entry.humanoid.clone_from(replacement);
+            write_metadata(&path, Some(&previous), &entries)
+        })
+    }
+
     /// Write a model's generated LOD ratios to its sidecar when the sidecar
     /// still holds `expected`. The watcher re-imports the model.
     pub fn edit_model_lods(

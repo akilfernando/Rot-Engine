@@ -87,6 +87,7 @@ pub(super) fn fields(
             default_node(binding).map(|node| RootMotion {
                 node,
                 target: default_target(&chain),
+                include_height: false,
             })
         } else {
             None
@@ -166,6 +167,14 @@ pub(super) fn fields(
         #[cfg(test)]
         component_field::remember_test_field(ui, Text::AnimatorRootTarget, response.id);
     });
+    let height = ui
+        .checkbox(&mut root.include_height, Text::AnimatorRootHeight.plain())
+        .on_hover_text(Text::AnimatorRootHeightTip.plain());
+    #[cfg(test)]
+    component_field::remember_test_field(ui, Text::AnimatorRootHeight, height.id);
+    if height.changed() {
+        component_field::note(ui, Text::AnimatorRootHeight);
+    }
 }
 
 #[cfg(test)]

@@ -480,7 +480,7 @@ impl ComponentWorkspace {
                 .ok_or_else(|| failed("invalid_arguments", "Expected object arguments"))?;
             debug_assert_eq!(op, "asset_import_scale");
             let required = ["expected_session_token", "expected_revision", "asset_id"];
-            let optional = ["import_scale", "lods", "retarget_from"];
+            let optional = ["import_scale", "lods", "retarget_from", "humanoid"];
             if map
                 .keys()
                 .any(|key| !required.contains(&key.as_str()) && !optional.contains(&key.as_str()))
@@ -512,6 +512,19 @@ impl ComponentWorkspace {
             let source = self
                 .asset_source(&id)
                 .ok_or_else(|| failed("unknown_asset", "No asset has this ID."))?;
+            if let Some(humanoid) = map.get("humanoid") {
+                if map.len() != required.len() + 1 {
+                    return Err(failed("invalid_arguments", "Set humanoid in its own call."));
+                }
+                return self
+                    .set_model_humanoid_from_agent(&id, humanoid)
+                    .map(|mut result| {
+                        result["asset_id"] = json!(id);
+                        result["source"] = json!(source);
+                        result
+                    })
+                    .map_err(|(code, message)| failed(code, &message));
+            }
             if let Some(from) = map.get("retarget_from") {
                 if map.contains_key("import_scale") || map.contains_key("lods") {
                     return Err(failed(

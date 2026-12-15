@@ -4671,8 +4671,8 @@ impl Engine {
                             // A press restarts the clip, which moves nothing.
                             let cycles = st.playback_speed / f64::from(clip.duration());
                             let from = before.min(st.state_time) * cycles;
-                            let delta = root.between(clip, from, st.state_time * cycles, *looping);
-                            root_moves.push((index, delta));
+                            let delta = root.step(clip, from, st.state_time * cycles, *looping);
+                            root_moves.push((index, root_motion::RootMove::new(delta)));
                         }
                     }
                     ResolvedAnimatorMode::StateMachine(sm) if follows(index) => {
@@ -4772,15 +4772,18 @@ impl Engine {
                         &error.to_string(),
                     )
                 })?;
-                let Some((root, start)) = animation
+                let Some((root, clip_root)) = animation
                     .root_motion
                     .as_ref()
                     .filter(|_| anim_states[shown.animator].root_motion)
-                    .zip(pose.root.as_ref().map(rot_scene::RootClip::start))
+                    .zip(pose.root.as_ref())
                 else {
                     continue;
                 };
-                rot_scene::hold_in_place(&mut transforms[root.node], start);
+                rot_scene::hold_in_place(&mut transforms[root.node], clip_root.start());
+                if root.height {
+                    rot_scene::hold_height(&mut transforms[root.node], clip_root.start_height());
+                }
                 if follows(shown.animator) {
                     continue;
                 }

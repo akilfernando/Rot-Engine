@@ -1,7 +1,8 @@
 //! Root motion in Play: the ground travel an Animator takes out of its root
-//! bone moves the Root Motion target, through its Character Controller when
-//! it has one. Runs after the Animators pose and before scripts, so a
-//! script's `controller:move` in the same tick adds to it.
+//! bone, and its rise with Include Height, moves the Root Motion target,
+//! through its Character Controller when it has one. Runs after the
+//! Animators pose and before scripts, so a script's `controller:move` in the
+//! same tick adds to it.
 use std::collections::HashMap;
 
 use glam::{DMat3, DQuat, DVec3, EulerRot};
@@ -22,6 +23,51 @@ pub(super) struct ResolvedRootMotion {
     pub(super) controller: Option<String>,
     /// The root tracks of a single clip; a state machine keeps them per clip.
     pub(super) single: Option<RootClip>,
+    /// Include Height: the root's rise moves the target too.
+    pub(super) height: bool,
+}
+
+/// A root move over one tick, or where the bone is held: the move on the
+/// ground and the change in height (or the height itself, for a hold).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct RootMove {
+    pub(super) ground: Planar,
+    pub(super) rise: f64,
+}
+
+impl RootMove {
+    pub(super) const IDENTITY: Self = Self {
+        ground: Planar::IDENTITY,
+        rise: 0.0,
+    };
+
+    pub(super) fn new((ground, rise): (Planar, f64)) -> Self {
+        Self { ground, rise }
+    }
+
+    /// Add a weighted move, for blending moves by pose weight.
+    pub(super) fn add_weighted(&mut self, other: Self, weight: f64) {
+        self.add_channels(other, weight, weight);
+    }
+
+    /// Add `other`, its travel and rise scaled by `translation` and its turn
+    /// by `rotation`, as an additive layer adds its channels.
+    pub(super) fn add_channels(&mut self, other: Self, translation: f64, rotation: f64) {
+        self.ground.x += other.ground.x * translation;
+        self.ground.z += other.ground.z * translation;
+        self.rise += other.rise * translation;
+        self.ground.yaw += other.ground.yaw * rotation;
+    }
+
+    /// Move toward `other`, its travel and rise by `translation` and its turn
+    /// by `rotation`, as an override layer moves the channels it keys.
+    pub(super) fn blend_toward(&mut self, other: Self, translation: f64, rotation: f64) {
+        let mix = |a: f64, b: f64, t: f64| a + (b - a) * t;
+        self.ground.x = mix(self.ground.x, other.ground.x, translation);
+        self.ground.z = mix(self.ground.z, other.ground.z, translation);
+        self.rise = mix(self.rise, other.rise, translation);
+        self.ground.yaw = mix(self.ground.yaw, other.ground.yaw, rotation);
+    }
 }
 
 impl ResolvedRootMotion {
@@ -87,16 +133,19 @@ fn invalid(error: impl std::fmt::Display) -> Diagnostic {
 
 /// Move `root.target` by the bone's move `delta`, which is expressed in the
 /// bone's ground frame. The bone keeps its place under the target, so the
-/// target travels and turns about the bone as the clip moved the bone.
+/// target travels and turns about the bone as the clip moved the bone. With
+/// Include Height the bone's rise, along its parent's Y axis, moves the
+/// target up or down too.
 pub(super) fn apply(
     root: &ResolvedRootMotion,
-    delta: Planar,
+    delta: RootMove,
     frames: &Frames<'_>,
     staged: &mut Option<Vec<Transform>>,
     writes: &mut RootMotionWrites,
 ) -> Result<(), Diagnostic> {
-    let delta = delta.wrapped();
-    if delta == Planar::IDENTITY {
+    let rise = if root.height { delta.rise } else { 0.0 };
+    let delta = delta.ground.wrapped();
+    if delta == Planar::IDENTITY && rise == 0.0 {
         return Ok(());
     }
     let Some(bone_parent) = frames.parents[root.node] else {
@@ -123,7 +172,7 @@ pub(super) fn apply(
     // turned by the bone's own yaw.
     let bone_yaw = yaw_of(rotation(&frames.committed[root.node]));
     let axes = DMat3::from_mat4(frames.world_matrices[bone_parent]);
-    let travel = axes * (DQuat::from_rotation_y(bone_yaw) * DVec3::new(delta.x, 0.0, delta.z));
+    let travel = axes * (DQuat::from_rotation_y(bone_yaw) * DVec3::new(delta.x, rise, delta.z));
     let turn = DQuat::from_rotation_y(delta.yaw);
     let bone = frames.world_matrices[root.node].w_axis.truncate();
     let mut around = position - bone;

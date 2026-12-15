@@ -82,7 +82,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Rendering at scale | 2 | 7 of 9 done, 1 partial | Occlusion by meshes other than large cubes, static batching (measured small gain), streaming, an attributed mixed-scene tail | 5A, 5B |
 | Scripting | 2 | 17 of 20 done, 3 partial | Per-frame callbacks, catching call errors, nested Inspector fields, completion checked in a language server | Future scripting work |
 | Physics | 2 | 16 of 17 done, 1 partial | Vehicle gears, an engine curve, anti-roll, drift tuning and wheel effects; getting up from a ragdoll, partial ragdolls, self-collision control | 5A, 5B |
-| Animation | 2 | 14 of 17 done, 3 partial | Vertical root motion, foot placement on ground, look-at and longer IK chains, retargeting beyond humanoids, a graph view | 5B |
+| Animation | 2 | 16 of 17 done, 1 partial | A graph view of the state machine, foot placement on ground, look-at and longer IK chains, retargeting beyond humanoids | 5B |
 | Audio | 2 | 16 of 17 done, 1 partial | A parametric EQ, compression, effect timing controls, mixer snapshots, and Windows listening | 5A, 5B |
 | Input | 2 | 13 of 15 done, 2 partial | Two real gamepads at once, a join flow and a keyboard-only player, rumble in the editor's Play view, physical controller and Windows coverage | 5A, 5B |
 | Game UI | 2 | 17 of 18 done, 1 partial | Caret movement, selection and IME in input fields | Future UI work |
@@ -103,7 +103,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 15 of 17 done, 2 partial | A node canvas, drag to reorder, breakpoints, more component properties; functions shared between files | 5B, 6 |
 | Localization | 2 | 13 of 14 done, 1 partial | The system language on Windows, right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 466 done, 49 partial and 9 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 468 done, 47 partial and 9 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine

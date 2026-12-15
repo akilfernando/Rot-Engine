@@ -340,3 +340,117 @@ fn a_second_skeleton_gets_the_same_world_motion_in_its_own_proportions() {
         path(&target, "spine_03")
     );
 }
+
+/// The Mixamo figure with three index bones on the left hand, named as
+/// `names` gives them, each bone's axes turned by `turn` radians a row.
+fn with_fingers(names: [&'static str; 3], turn: f64) -> ModelInfo {
+    let v = DVec3::new;
+    let mut bones = figure();
+    bones.extend([
+        (names[0], Some("LeftHand"), v(0.72, 1.5, 0.0)),
+        (names[1], Some(names[0]), v(0.76, 1.5, 0.0)),
+        (names[2], Some(names[1]), v(0.79, 1.5, 0.0)),
+    ]);
+    let bones: Vec<_> = bones
+        .into_iter()
+        .enumerate()
+        .map(|(row, (name, parent, at))| {
+            (name, parent, at, DQuat::from_rotation_y(turn * row as f64))
+        })
+        .collect();
+    built(&bones)
+}
+
+/// The left arm swings 45 degrees and the left index finger curls 60, 40
+/// and 20 degrees, all about +Z, over one second.
+fn curl(source: &ModelInfo) -> Vec<u8> {
+    let track = |name: &str, degrees: f64| {
+        let bent = DQuat::from_rotation_z(degrees.to_radians());
+        serde_json::json!({"node": path(source, name), "property": "rotation",
+            "interpolation": "linear", "times": [0.0, 1.0],
+            "values": [DQuat::IDENTITY.to_array().map(|n| n as f32), bent.to_array().map(|n| n as f32)]})
+    };
+    serde_json::to_vec(&serde_json::json!({
+        "format": "rot-clip", "version": 1, "duration": 1.0,
+        "tracks": [
+            track("LeftArm", 45.0),
+            track("LeftHandIndex1", 60.0),
+            track("LeftHandIndex2", 40.0),
+            track("LeftHandIndex3", 20.0),
+        ]
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_finger_curl_is_carried_to_a_skeleton_with_other_finger_names_and_axes() {
+    let source = with_fingers(["LeftHandIndex1", "LeftHandIndex2", "LeftHandIndex3"], 0.0);
+    let target = with_fingers(["index_01_l", "index_02_l", "index_03_l"], 0.3);
+    let (a, b) = (map(&source).unwrap(), map(&target).unwrap());
+    assert_eq!(
+        b[&HumanBone::LeftIndexDistal],
+        path(&target, "index_03_l"),
+        "Unreal finger names map automatically"
+    );
+    let clip = curl(&source);
+    let copy = retarget_clip("Curl", &source, &clip, &a, &target, &b).unwrap();
+    assert!(copy
+        .targets
+        .iter()
+        .any(|track| track.node == path(&target, "index_02_l")));
+    let rest = (
+        posed(&source, &clip, -1.0),
+        posed(&target, &copy.bytes, -1.0),
+    );
+    let end = (posed(&source, &clip, 1.0), posed(&target, &copy.bytes, 1.0));
+    let change =
+        |pose: &BTreeMap<String, (DQuat, DVec3)>,
+         rest: &BTreeMap<String, (DQuat, DVec3)>,
+         model: &ModelInfo,
+         name: &str| { pose[&path(model, name)].0 * rest[&path(model, name)].0.inverse() };
+    // The arm's swing and each joint's curl add up along the finger.
+    for (from, to, degrees) in [
+        ("LeftHandIndex1", "index_01_l", 105.0_f64),
+        ("LeftHandIndex2", "index_02_l", 145.0),
+        ("LeftHandIndex3", "index_03_l", 165.0),
+    ] {
+        let source_change = change(&end.0, &rest.0, &source, from);
+        let target_change = change(&end.1, &rest.1, &target, to);
+        assert!(
+            (source_change.angle_between(DQuat::IDENTITY).to_degrees() - degrees).abs() < 1e-3,
+            "{from}"
+        );
+        assert!(source_change.angle_between(target_change) < 1e-5, "{to}");
+    }
+}
+
+#[test]
+fn a_target_without_fingers_bakes_the_same_bytes_as_before_fingers_mapped() {
+    let without_fingers = |map: &humanoid::HumanoidMap| {
+        let mut map = map.clone();
+        map.retain(|bone, _| bone.finger().is_none());
+        map
+    };
+    // A source whose finger curls, onto the fingerless Unreal figure.
+    let source = with_fingers(["LeftHandIndex1", "LeftHandIndex2", "LeftHandIndex3"], 0.0);
+    let target = unreal();
+    let (a, b) = (map(&source).unwrap(), map(&target).unwrap());
+    assert!(a.keys().any(|bone| bone.finger().is_some()));
+    assert!(b.keys().all(|bone| bone.finger().is_none()));
+    let clip = curl(&source);
+    let now = retarget_clip("Curl", &source, &clip, &a, &target, &b).unwrap();
+    let before = retarget_clip("Curl", &source, &clip, &without_fingers(&a), &target, &b).unwrap();
+    assert_eq!(now.bytes, before.bytes);
+    // The Runner's own clips, whose fingers now map, onto the same figure.
+    let runner = runner();
+    let model = &runner.info;
+    let bones = map(model).unwrap();
+    assert!(bones.keys().any(|bone| bone.finger().is_some()));
+    for (name, clip) in &model.clips {
+        let source = &runner.clips[&clip.id];
+        let now = retarget_clip(name, model, source, &bones, &target, &b).unwrap();
+        let before =
+            retarget_clip(name, model, source, &without_fingers(&bones), &target, &b).unwrap();
+        assert_eq!(now.bytes, before.bytes, "{name}");
+    }
+}
