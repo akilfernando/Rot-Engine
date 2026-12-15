@@ -1171,7 +1171,7 @@ mod tests {
                 friction: 0.15,
                 bounciness: 0.8,
                 one_way: Some(crate::OneWay::Left),
-                material: None,
+                material: Some("physmat-sample".into()),
             },
             Component::Joint {
                 kind: JointKind::Hinge,
