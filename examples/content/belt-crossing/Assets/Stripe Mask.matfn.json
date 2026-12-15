@@ -1,0 +1,170 @@
+{
+  "format": "rot-material-function",
+  "version": 1,
+  "inputs": [
+    {
+      "name": "Speed",
+      "type": "float"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "speed",
+      "position": [
+        0.0,
+        120.0
+      ],
+      "kind": {
+        "type": "function_input",
+        "name": "Speed",
+        "value_type": "float"
+      }
+    },
+    {
+      "id": "phase",
+      "position": [
+        210.0,
+        120.0
+      ],
+      "kind": {
+        "type": "function",
+        "function": "matfn-belt-crossing-belt-scroll",
+        "inputs": {
+          "Speed": "speed"
+        },
+        "digest": "0d5fd83d9aa904044b8c618296507efe814f431dafefcae197dca6085051acb6",
+        "body": {
+          "inputs": [
+            {
+              "name": "Speed",
+              "type": "float"
+            }
+          ],
+          "nodes": [
+            {
+              "id": "uv",
+              "position": [
+                0.0,
+                0.0
+              ],
+              "kind": {
+                "type": "uv_u"
+              }
+            },
+            {
+              "id": "bands",
+              "position": [
+                0.0,
+                100.0
+              ],
+              "kind": {
+                "type": "float",
+                "value": 4.0
+              }
+            },
+            {
+              "id": "clock",
+              "position": [
+                0.0,
+                240.0
+              ],
+              "kind": {
+                "type": "time"
+              }
+            },
+            {
+              "id": "speed",
+              "position": [
+                0.0,
+                340.0
+              ],
+              "kind": {
+                "type": "function_input",
+                "name": "Speed",
+                "value_type": "float"
+              }
+            },
+            {
+              "id": "repeat",
+              "position": [
+                210.0,
+                0.0
+              ],
+              "kind": {
+                "type": "multiply",
+                "a": "uv",
+                "b": "bands"
+              }
+            },
+            {
+              "id": "scroll",
+              "position": [
+                210.0,
+                240.0
+              ],
+              "kind": {
+                "type": "multiply",
+                "a": "clock",
+                "b": "speed"
+              }
+            },
+            {
+              "id": "phase",
+              "position": [
+                420.0,
+                110.0
+              ],
+              "kind": {
+                "type": "add",
+                "a": "repeat",
+                "b": "scroll"
+              }
+            }
+          ],
+          "output": {
+            "type": "float",
+            "source": "phase"
+          }
+        }
+      }
+    },
+    {
+      "id": "wrap",
+      "position": [
+        420.0,
+        120.0
+      ],
+      "kind": {
+        "type": "fract",
+        "value": "phase"
+      }
+    },
+    {
+      "id": "edge",
+      "position": [
+        420.0,
+        0.0
+      ],
+      "kind": {
+        "type": "float",
+        "value": 0.5
+      }
+    },
+    {
+      "id": "mask",
+      "position": [
+        630.0,
+        60.0
+      ],
+      "kind": {
+        "type": "step",
+        "edge": "edge",
+        "value": "wrap"
+      }
+    }
+  ],
+  "output": {
+    "type": "float",
+    "source": "mask"
+  }
+}

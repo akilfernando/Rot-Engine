@@ -21,6 +21,14 @@ fn belt_crossing_builds_with_its_shared_function_and_keeps_the_belt_wgsl() {
         "Assets/courier.lua.rotmeta",
         "Assets/Belt Scroll.matfn.json",
         "Assets/Belt Scroll.matfn.json.rotmeta",
+        "Assets/Stripe Mask.matfn.json",
+        "Assets/Stripe Mask.matfn.json.rotmeta",
+        "Assets/Crate Paint.material.json",
+        "Assets/Crate Paint.material.json.rotmeta",
+        "Assets/Red Crate.material.json",
+        "Assets/Red Crate.material.json.rotmeta",
+        "Assets/Teal Crate.material.json",
+        "Assets/Teal Crate.material.json.rotmeta",
     ] {
         fs::copy(sample.join(file), root.join(file)).unwrap();
     }
@@ -57,4 +65,36 @@ fn belt_crossing_builds_with_its_shared_function_and_keeps_the_belt_wgsl() {
             "{id} keeps its Function node"
         );
     }
+    // The crates' Stripe Mask places Belt Scroll; the build keeps both
+    // levels and each crate's own paint.
+    let mut paints = Vec::new();
+    for id in [
+        "material-belt-crossing-red-crate",
+        "material-belt-crossing-teal-crate",
+    ] {
+        let built = &scene.materials[id];
+        let edited = &session.scene().materials[id];
+        assert!(built.surface_shader.is_some(), "{id} draws its graph");
+        assert_eq!(built.surface_shader, edited.surface_shader, "{id}");
+        let graph = built.material_graph.as_ref().unwrap().authored();
+        let nested = graph.nodes.iter().any(|node| match &node.kind {
+            MaterialNodeKind::Function { function, body, .. } => {
+                function == "matfn-belt-crossing-stripe-mask"
+                    && body.nodes.iter().any(|inner| {
+                        matches!(
+                            &inner.kind,
+                            MaterialNodeKind::Function { function, .. }
+                                if function == "matfn-belt-crossing-belt-scroll"
+                        )
+                    })
+            }
+            _ => false,
+        });
+        assert!(
+            nested,
+            "{id} keeps Stripe Mask and the Belt Scroll inside it"
+        );
+        paints.push(built.shader_parameters["paint"]);
+    }
+    assert_ne!(paints[0], paints[1], "two instances, two colours");
 }

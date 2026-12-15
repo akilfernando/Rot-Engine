@@ -779,3 +779,8 @@ Extensibility,not verified,"Script handles, asset copy/move/delete and create_ma
 Extensibility,left out,"MCP cannot drag script handles or list them; an AI app changes the same values through scene_components_edit",P5B-213,small,open
 Extensibility,left out,"Undo does not restore files a script copied, moved, deleted or created; the Console says so and the trash keeps deletes",P5B-213,package,open
 Extensibility,not verified,"Handle drags were checked with injected pointer events and ui_drive captures, not a human walkthrough of feel and pick size",P5B-213,user,open
+Shaders,left out,"Edit Function… is hidden while editing a function file, so an inner function is opened from Assets rather than from its card",P5B-215,small,open
+Shaders,left out,"A function file on disk keeps the nested copy it was saved with; the editor relinks it in memory and the file changes only when written again",P5B-215,small,open
+Shaders,left out,"After an inner function edit, function files that no open material places are not rechecked for the depth and size limits until they are next placed",P5B-215,small,open
+Shaders,not verified,"scene_color, time and the Color parameter ran on the Intel adapter only; the NVIDIA driver here reports a library version mismatch",P5B-215,small,open
+Shaders,not verified,"No human walkthrough of the Color parameter, nested functions or the outline scene; only injected ui_drive input and in-process tests",P5B-215,user,open
