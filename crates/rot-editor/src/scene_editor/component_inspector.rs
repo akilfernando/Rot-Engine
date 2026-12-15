@@ -373,12 +373,16 @@ fn transform_vector(
         };
         let response = match tip {
             Some(tip) => {
-                ui_kit::name_control(
-                    &response,
-                    egui::Role::SpinButton,
-                    &format!("{} {axis_label}", label.plain()),
-                    Some(&values[axis].to_string()),
-                );
+                // While it is typed in, the field stays a text input whose
+                // value is the text so far, not the number last applied.
+                if !response.has_focus() {
+                    ui_kit::name_control(
+                        &response,
+                        egui::Role::SpinButton,
+                        &format!("{} {axis_label}", label.plain()),
+                        Some(&values[axis].to_string()),
+                    );
+                }
                 response.on_hover_text(tip.plain())
             }
             None => response,
