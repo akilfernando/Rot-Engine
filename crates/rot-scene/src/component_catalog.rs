@@ -592,11 +592,13 @@ pub fn catalog() -> Value {
     });
     let vehicle = crate::vehicle::Vehicle::default();
     let wheel = crate::vehicle::Wheel::default();
+    let default_engine = crate::vehicle::Engine::default();
     catalog["vehicle"] = json!({
-        "max_engine_force": optional("number", vehicle.max_engine_force, "0..1e9 newtons at full throttle, shared between the wheels that drive. Needs a Dynamic rigid_body on the same object; its forward is the object's -Z. Lua Vehicle.throttle (-1..1, negative reverses), brake (0..1) and steer (-1..1, positive right) drive it. Top speed comes from the rigid_body's linear_damping."),
+        "max_engine_force": optional("number", vehicle.max_engine_force, "0..1e9 newtons at full throttle, shared between the wheels that drive. Needs a Dynamic rigid_body on the same object; its forward is the object's -Z. Lua Vehicle.throttle (-1..1, negative reverses), brake (0..1) and steer (-1..1, positive right) drive it. Without an engine, top speed comes from the rigid_body's linear_damping. Unused while engine is set."),
         "max_brake_force": optional("number", vehicle.max_brake_force, "0..1e9 newtons at full brake, shared between all wheels. Braking wins over throttle on a wheel."),
         "max_steer_degrees": optional("number", vehicle.max_steer_degrees, "0..89 degrees the steering wheels turn at full lock."),
-        "wheels": optional("array", &vehicle.wheels, format!("1..8 wheels {{object, position, radius, rest_length, stiffness, damping, grip, steers, drives}}. object: ID or null, a child of this object shown as the wheel; in Play it rides the suspension, steers and spins, and scripts cannot move it; it and its children hold no rigid_body or blocker collider. position: [x,y,z] top of the suspension in this object's space, default [0,0,0]. radius: 0.001..1000 m, default {}. rest_length: 0..1000 m from position down to the wheel centre at rest, default {}. stiffness: spring N/m, default {}. damping: N*s/m, default {}. grip: 0..1000 share of the load the tyre can push with before sliding, default {}. steers, drives: booleans, default false. The default is four wheels: front pair steers, rear pair drives.", wheel.radius, wheel.rest_length, wheel.stiffness, wheel.damping, wheel.grip).as_str())
+        "wheels": optional("array", &vehicle.wheels, format!("1..8 wheels {{object, position, radius, rest_length, stiffness, damping, grip, steers, drives}}. object: ID or null, a child of this object shown as the wheel; in Play it rides the suspension, steers and spins, and scripts cannot move it; it and its children hold no rigid_body or blocker collider. position: [x,y,z] top of the suspension in this object's space, default [0,0,0]. radius: 0.001..1000 m, default {}. rest_length: 0..1000 m from position down to the wheel centre at rest, default {}. stiffness: spring N/m, default {}. damping: N*s/m, default {}. grip: 0..1000 share of the load the tyre can push with before sliding, default {}. steers, drives: booleans, default false. The default is four wheels: front pair steers, rear pair drives.", wheel.radius, wheel.rest_length, wheel.stiffness, wheel.damping, wheel.grip).as_str()),
+        "engine": optional("object or null", Value::Null, format!("A torque curve and gearbox in place of max_engine_force; {{}} is the default engine, which the Inspector's Add Component starts with. Fields, each optional: idle_rpm (default {}) and max_rpm (default {}), 0..100000 with idle below max; the revs follow the driving wheels through the gear, held between them, and the engine stops pushing at max_rpm. torque_curve: {{keys:[{{time,value,ease}}]}}, N*m (value) at rpm (time), 1..64 keys, rpm 0..100000, torque 0..1e9; default {}. gears: 1..8 forward ratios, each 0.01..100, default {:?}. reverse_ratio: 0.01..100, default {}. final_drive: 0.01..100, default {}. Wheel force is torque times gear ratio times final_drive over the radius, shared between driving wheels. Automatic shifting moves up at shift_up_rpm (idle..max, default {}) and down at shift_down_rpm (idle..below up, default {}), pausing shift_time seconds (0..10, default {}) with no drive after each change; negative throttle near rest selects reverse, and throttle against the gear brakes. Lua reads Vehicle.rpm and gear, sets handbrake and automatic, and calls Vehicle:shift(gear). null or omitted is off.", default_engine.idle_rpm, default_engine.max_rpm, serde_json::to_string(&default_engine.torque_curve).unwrap(), default_engine.gears, default_engine.reverse_ratio, default_engine.final_drive, default_engine.shift_up_rpm, default_engine.shift_down_rpm, default_engine.shift_time).as_str())
     });
     let water = crate::water::Water::default();
     catalog["water"] = json!({
@@ -1037,6 +1039,19 @@ mod tests {
                     steers: true,
                     drives: true,
                 }],
+                engine: Some(crate::vehicle::Engine {
+                    idle_rpm: 800.0,
+                    max_rpm: 7000.0,
+                    torque_curve: crate::Curve {
+                        keys: vec![crate::CurveKey::new(900.0, 150.0, crate::CurveEase::Smooth)],
+                    },
+                    gears: vec![3.0, 1.0],
+                    reverse_ratio: 2.5,
+                    final_drive: 4.0,
+                    shift_up_rpm: 6000.0,
+                    shift_down_rpm: 2000.0,
+                    shift_time: 0.5,
+                }),
             }),
             Component::UiLayout(Default::default()),
             Component::AudioReverbZone(crate::audio_zone::AudioReverbZone {

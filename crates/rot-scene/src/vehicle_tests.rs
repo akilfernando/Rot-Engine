@@ -278,3 +278,125 @@ fn vehicle_wheels_follow_prefab_placement_and_duplication() {
         Some("fl")
     );
 }
+
+#[test]
+fn a_vehicle_without_an_engine_saves_as_before_and_an_engine_round_trips() {
+    // Off: nothing new is written, so files saved before engines read and
+    // save to the same bytes.
+    let old = serde_json::json!({"max_engine_force": 6500.0, "wheels": [
+        {"object": "fl", "position": [-0.75, 0.0, -1.25], "steers": true},
+        {"object": "rl", "position": [-0.75, 0.0, 1.25], "drives": true}
+    ]});
+    let read: Vehicle = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(read.engine, None);
+    assert_eq!(serde_json::to_value(&read).unwrap(), old);
+    let bytes = serde_json::to_string(&read).unwrap();
+    let again: Vehicle = serde_json::from_str(&bytes).unwrap();
+    assert_eq!(serde_json::to_string(&again).unwrap(), bytes);
+
+    // The default engine is written as an empty object.
+    let added = Vehicle::with_engine();
+    let value = serde_json::to_value(&added).unwrap();
+    assert_eq!(value["engine"], serde_json::json!({}));
+    assert_eq!(serde_json::from_value::<Vehicle>(value).unwrap(), added);
+
+    // Every field set away from its default comes back.
+    let mut full = wheeled();
+    full.engine = Some(Engine {
+        idle_rpm: 800.0,
+        max_rpm: 7000.0,
+        torque_curve: crate::Curve {
+            keys: vec![
+                crate::CurveKey::new(800.0, 120.0, crate::CurveEase::Smooth),
+                crate::CurveKey::new(5000.0, 300.0, crate::CurveEase::Linear),
+            ],
+        },
+        gears: vec![3.0, 2.0, 1.0],
+        reverse_ratio: 2.5,
+        final_drive: 4.1,
+        shift_up_rpm: 6500.0,
+        shift_down_rpm: 2000.0,
+        shift_time: 0.4,
+    });
+    let scene = car_scene(full.clone());
+    scene.validate().unwrap();
+    let mut bytes = Vec::new();
+    scene.write_json(&mut bytes).unwrap();
+    let back = ComponentScene::read_json(bytes.as_slice()).unwrap();
+    assert_eq!(vehicle_of(&back, "car"), &full);
+    let mut again = Vec::new();
+    back.write_json(&mut again).unwrap();
+    assert_eq!(again, bytes);
+    // An unknown engine field is refused.
+    let unknown = serde_json::json!({"wheels": [{}], "engine": {"clutch": 1}});
+    assert!(serde_json::from_value::<Vehicle>(unknown).is_err());
+}
+
+#[test]
+fn the_default_engine_pulls_in_first_gear_like_the_old_constant_force() {
+    let engine = Engine::default();
+    let peak = engine
+        .torque_curve
+        .keys
+        .iter()
+        .map(|key| key.value)
+        .fold(0.0, f64::max);
+    let ratio = engine.ratio(1) * f64::from(engine.final_drive) / f64::from(DEFAULT_RADIUS);
+    let old = f64::from(DEFAULT_ENGINE_FORCE);
+    let pull = peak * ratio;
+    assert!((pull - old).abs() < 0.01 * old, "{pull} N against {old} N");
+    // From rest the revs sit at idle: still most of it.
+    let idle = engine.torque(f64::from(engine.idle_rpm)) * ratio;
+    assert!(idle > 0.8 * old, "{idle}");
+    // Ratios by gear; no torque at or past the maximum revs.
+    assert_eq!(engine.ratio(-1), -f64::from(DEFAULT_REVERSE_RATIO));
+    assert_eq!(engine.ratio(0), 0.0);
+    assert_eq!(engine.ratio(5), f64::from(DEFAULT_GEARS[4]));
+    assert_eq!(engine.ratio(6), 0.0);
+    assert_eq!(engine.torque(6000.0), 0.0);
+    assert_eq!(engine.torque(4000.0), 200.0);
+    // Each up shift lands above the down-shift revs, so it cannot hunt.
+    for pair in engine.gears.windows(2) {
+        let landed = engine.shift_up_rpm * pair[1] / pair[0];
+        assert!(landed > engine.shift_down_rpm, "{pair:?} lands at {landed}");
+    }
+    car_scene(Vehicle {
+        engine: Some(engine),
+        ..wheeled()
+    })
+    .validate()
+    .unwrap();
+}
+
+#[test]
+fn engine_validation_names_what_is_wrong() {
+    type Edit = fn(&mut Engine);
+    let cases: [(&str, Edit); 12] = [
+        ("engine max_rpm", |e| e.max_rpm = 0.0),
+        ("engine idle_rpm", |e| e.idle_rpm = 6000.0),
+        ("engine torque_curve: curve needs 1 to 64 keys", |e| {
+            e.torque_curve.keys.clear()
+        }),
+        ("engine torque_curve keys need", |e| {
+            e.torque_curve.keys[0].value = -1.0
+        }),
+        ("engine needs 1 to 8 gears", |e| e.gears.clear()),
+        ("engine needs 1 to 8 gears", |e| e.gears = vec![1.0; 9]),
+        ("engine gear 2 ratio", |e| e.gears[1] = 0.0),
+        ("engine reverse_ratio", |e| e.reverse_ratio = f32::NAN),
+        ("engine final_drive", |e| e.final_drive = 101.0),
+        ("engine shift_up_rpm", |e| e.shift_up_rpm = 7000.0),
+        ("engine shift_down_rpm", |e| e.shift_down_rpm = 5200.0),
+        ("engine shift_time", |e| e.shift_time = -0.1),
+    ];
+    for (name, edit) in cases {
+        let mut engine = Engine::default();
+        edit(&mut engine);
+        let vehicle = Vehicle {
+            engine: Some(engine),
+            ..wheeled()
+        };
+        let message = car_scene(vehicle).validate().unwrap_err().to_string();
+        assert!(message.contains(name), "{name}: {message}");
+    }
+}

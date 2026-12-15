@@ -151,7 +151,9 @@ impl AddComponent {
                 Self::LineRenderer => Component::LineRenderer(Default::default()),
                 Self::TrailRenderer => Component::TrailRenderer(Default::default()),
                 Self::TwoBoneIk => Component::TwoBoneIk(Default::default()),
-                Self::Vehicle => Component::Vehicle(Default::default()),
+                // Added by hand, a car gets an engine and gears; data that
+                // leaves the engine out keeps the constant Max Engine Force.
+                Self::Vehicle => Component::Vehicle(rot_scene::vehicle::Vehicle::with_engine()),
                 Self::UiCanvas => Component::UiCanvas(Default::default()),
                 Self::UiRect => Component::UiRect(Default::default()),
                 Self::UiText => Component::UiText(Default::default()),
