@@ -358,6 +358,9 @@ mod nav_area_mcp_tests;
 #[path = "nav_obstacle_mcp_tests.rs"]
 mod nav_obstacle_mcp_tests;
 #[cfg(test)]
+#[path = "particle_preview_tests.rs"]
+mod particle_preview_tests;
+#[cfg(test)]
 #[path = "post_volume_mcp_tests.rs"]
 mod post_volume_mcp_tests;
 #[cfg(test)]
@@ -4948,6 +4951,7 @@ impl ComponentWorkspace {
                     input.pointer.primary_down()
                         && viewport_transform::surface_primary_is_plain(input)
                 });
+        let collider_key = (self.session.revision(), self.material_asset_revision());
         let authored = self.session.scene();
         // An object is previewed while it and its parents are enabled.
         let parents = &self.parents;
@@ -4968,6 +4972,8 @@ impl ComponentWorkspace {
             ui,
             &mut surface,
             authored,
+            collider_key,
+            &self.meshes,
             particle_selection,
             &self.preview_world,
             active,

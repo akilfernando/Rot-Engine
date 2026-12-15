@@ -1,0 +1,330 @@
+//! A Particle System's Size Curve in the Inspector, and collision in the
+//! Scene preview.
+use super::*;
+use rot_scene::component_scene::{ComponentInstance, ComponentScene, ComponentSession, ObjectNode};
+use rot_scene::particles::{
+    Burst, ParticleCollision, ParticleShape, ParticleSystem, SimulationSpace,
+};
+use rot_scene::{ColliderRole, ColliderShape, CurveEase, CurveKey, Transform};
+
+struct Rig {
+    _dir: tempfile::TempDir,
+    editor: ComponentWorkspace,
+    ctx: egui::Context,
+    time: f64,
+}
+
+fn object(id: &str, components: Vec<ComponentInstance>, translation: [f32; 3]) -> ObjectNode {
+    let mut object = ObjectNode {
+        id: id.into(),
+        name: id.into(),
+        enabled: true,
+        parent: None,
+        tags: Vec::new(),
+        layer: 0,
+        layer_generation: 0,
+        transform: Transform::default(),
+        components,
+    };
+    object.transform.translation = translation;
+    object
+}
+
+fn collider(id: &str, role: ColliderRole, half_extents: [f32; 3]) -> ComponentInstance {
+    ComponentInstance {
+        id: id.into(),
+        enabled: true,
+        kind: Component::Collider {
+            role,
+            offset: [0.0; 3],
+            shape: ColliderShape::Box { half_extents },
+            friction: 0.5,
+            bounciness: 0.0,
+            one_way: None,
+        },
+    }
+}
+
+/// Drops of size 0.4 fall from 2 m through a sensor at 1 m onto a floor
+/// whose top is at 0.
+fn drops() -> ComponentScene {
+    let system = ParticleSystem {
+        max_particles: 50,
+        gravity_modifier: 1.0,
+        simulation_space: SimulationSpace::World,
+        start_lifetime: [30.0; 2],
+        start_speed: [0.0; 2],
+        start_size: [0.4; 2],
+        emission_rate: 0.0,
+        bursts: vec![Burst {
+            time: 0.0,
+            count: 50,
+        }],
+        shape: ParticleShape::Box {
+            size: [3.0, 0.0, 3.0],
+        },
+        collision: Some(ParticleCollision {
+            bounce: 0.0,
+            lifetime_loss: 0.0,
+            radius_scale: 1.0,
+        }),
+        ..Default::default()
+    };
+    let mut scene = ComponentScene::from_legacy(
+        &rot_scene::Session::new(rot_scene::Scene::empty("drops")).unwrap(),
+    )
+    .unwrap();
+    scene.objects.clear();
+    scene.objects.push(object(
+        "emitter",
+        vec![ComponentInstance {
+            id: "drops".into(),
+            enabled: true,
+            kind: Component::ParticleSystem(system),
+        }],
+        [0.0, 2.0, 0.0],
+    ));
+    scene.objects.push(object(
+        "floor",
+        vec![collider(
+            "floor-collider",
+            ColliderRole::Blocker,
+            [5.0, 0.5, 5.0],
+        )],
+        [0.0, -0.5, 0.0],
+    ));
+    scene.objects.push(object(
+        "sensor",
+        vec![collider(
+            "sensor-collider",
+            ColliderRole::Sensor,
+            [5.0, 0.25, 5.0],
+        )],
+        [0.0, 1.0, 0.0],
+    ));
+    scene
+}
+
+impl Rig {
+    fn new(scene: ComponentScene) -> Self {
+        let tmp = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let dir = tempfile::Builder::new()
+            .prefix("particle-preview-")
+            .tempdir_in(tmp.canonicalize().unwrap())
+            .unwrap();
+        let path = dir.path().join("scene.json");
+        scene.save_new(&path).unwrap();
+        let ctx = egui::Context::default();
+        crate::editor_theme::configure(&ctx);
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let mut editor =
+            ComponentWorkspace::new(path.clone(), ComponentSession::open(path).unwrap());
+        editor.select(Some("emitter".into()));
+        let mut rig = Self {
+            _dir: dir,
+            editor,
+            ctx,
+            time: 0.0,
+        };
+        rig.frame(vec![]);
+        rig.frame(vec![]);
+        rig
+    }
+
+    fn frame(&mut self, events: Vec<egui::Event>) -> Vec<egui::epaint::ClippedShape> {
+        self.time += 0.02;
+        let mut output = self.ctx.run_ui(
+            egui::RawInput {
+                focused: true,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1920.0, 1400.0),
+                )),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                self.editor.show_workspace(ui, true);
+            },
+        );
+        output.textures_delta.clear();
+        output.shapes
+    }
+
+    /// Draws frames for about `seconds` of wall time, as the preview
+    /// steps by the clock.
+    fn run_for(&mut self, seconds: f64) {
+        let started = std::time::Instant::now();
+        while started.elapsed().as_secs_f64() < seconds {
+            std::thread::sleep(std::time::Duration::from_millis(16));
+            self.frame(vec![]);
+        }
+    }
+
+    fn click(&mut self, pos: egui::Pos2) {
+        for pressed in [true, false] {
+            self.frame(vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]);
+        }
+        self.frame(vec![]);
+    }
+
+    fn rect(&self, field: Text) -> Option<egui::Rect> {
+        let id = component_field::test_field(&self.ctx, field)?;
+        Some(self.ctx.read_response(id)?.rect)
+    }
+
+    fn system(&self) -> ParticleSystem {
+        let Component::ParticleSystem(system) =
+            &self.editor.session.scene().objects[0].components[0].kind
+        else {
+            panic!("a Particle System");
+        };
+        system.clone()
+    }
+
+    fn put(&mut self, object: ObjectNode) {
+        let revision = self.editor.session.revision();
+        self.editor.session.put_object(revision, object).unwrap();
+    }
+}
+
+#[test]
+fn the_scene_preview_stops_drops_at_a_floor_through_a_sensor_and_edits_nothing() {
+    let mut rig = Rig::new(drops());
+    rig.run_for(1.5);
+    let positions = rig.editor.particle_preview.positions();
+    assert_eq!(positions.len(), 50, "the burst is previewed");
+    // Each drop fell through the sensor and rests with its edge on the floor.
+    for position in &positions {
+        assert!(
+            (position[1] - 0.2).abs() < 0.05,
+            "resting on the floor: {position:?}"
+        );
+    }
+    assert_eq!(
+        rig.editor.session.revision(),
+        0,
+        "the preview edits nothing"
+    );
+    assert!(!rig.editor.session.is_dirty());
+    let (builds, took) = rig.editor.particle_preview.collider_builds();
+    assert_eq!(builds, 1, "built once for the scene");
+    eprintln!("preview colliders for 3 objects built in {took:?}");
+
+    // A Particle System edit keeps the colliders; moving the floor
+    // builds them again.
+    let mut emitter = rig.editor.session.scene().objects[0].clone();
+    let Component::ParticleSystem(system) = &mut emitter.components[0].kind else {
+        panic!("a Particle System");
+    };
+    system.start_color = [1.0, 0.0, 0.0, 1.0];
+    rig.put(emitter);
+    rig.run_for(0.1);
+    assert_eq!(rig.editor.particle_preview.collider_builds().0, 1);
+    let mut floor = rig.editor.session.scene().objects[1].clone();
+    floor.transform.translation[1] = -1.5;
+    rig.put(floor);
+    rig.run_for(0.1);
+    assert_eq!(rig.editor.particle_preview.collider_builds().0, 2);
+}
+
+#[test]
+fn a_system_without_collision_builds_no_preview_colliders() {
+    let mut scene = drops();
+    let Component::ParticleSystem(system) = &mut scene.objects[0].components[0].kind else {
+        panic!("a Particle System");
+    };
+    system.collision = None;
+    let mut rig = Rig::new(scene);
+    rig.run_for(0.6);
+    assert_eq!(rig.editor.particle_preview.collider_builds().0, 0);
+    let positions = rig.editor.particle_preview.positions();
+    assert!(
+        positions.iter().any(|position| position[1] < -0.1),
+        "drops fall through the floor: {positions:?}"
+    );
+}
+
+#[test]
+fn the_size_curve_toggle_is_one_undo_step_and_disables_start_and_end() {
+    let mut scene = drops();
+    let Component::ParticleSystem(system) = &mut scene.objects[0].components[0].kind else {
+        panic!("a Particle System");
+    };
+    system.size_over_lifetime = [1.0, 0.25];
+    let mut rig = Rig::new(scene);
+    let before = rig.editor.session.scene().clone();
+    let revision = rig.editor.session.revision();
+
+    // Open the Size over Lifetime section.
+    let header = rig
+        .frame(vec![])
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text)
+                if text.galley.job.text == Text::ParticleSizeLifetime.plain() =>
+            {
+                Some(text.galley.rect.translate(text.pos.to_vec2()).center())
+            }
+            _ => None,
+        })
+        .expect("the Size over Lifetime section");
+    rig.click(header);
+    let toggle = rig
+        .rect(Text::ParticleSizeCurve)
+        .expect("the Size Curve toggle");
+    assert!(
+        rig.rect(Text::ScriptCurve).is_none(),
+        "no curve row while off"
+    );
+    rig.click(toggle.center());
+    assert_eq!(rig.editor.session.revision(), revision + 1, "one step");
+    assert_eq!(
+        rig.system().size_over_lifetime,
+        [1.0, 0.25],
+        "kept as it was"
+    );
+    // The new curve runs from the start size to the end size.
+    assert_eq!(
+        rig.system().size_curve.unwrap().keys,
+        vec![
+            CurveKey::new(0.0, 1.0, CurveEase::Linear),
+            CurveKey::new(1.0, 0.25, CurveEase::Linear),
+        ]
+    );
+    let strip = rig
+        .rect(Text::ScriptCurve)
+        .expect("the Size Multiplier row");
+    let shown = rig.frame(vec![]);
+    assert!(shown.iter().any(|shape| matches!(&shape.shape,
+        egui::Shape::Text(text) if text.galley.job.text == Text::ParticleSizeMultiplier.plain())));
+    rig.click(strip.center());
+    assert!(
+        rig.rect(Text::ScriptCurveKeys).is_some(),
+        "the curve editor opens"
+    );
+    assert_eq!(
+        rig.editor.session.revision(),
+        revision + 1,
+        "opening edits nothing"
+    );
+    let start = component_field::test_field(&rig.ctx, Text::ParticleStart)
+        .and_then(|id| rig.ctx.read_response(id))
+        .expect("the Start field");
+    assert!(!start.enabled(), "Start is disabled while the curve is on");
+
+    rig.editor.command(Action::Undo);
+    assert_eq!(rig.editor.session.scene(), &before);
+    rig.editor.command(Action::Redo);
+    assert!(rig.system().size_curve.is_some());
+}

@@ -424,6 +424,7 @@ impl ComponentWorld {
         dt: f64,
         commands: &[particles::Command],
         sprite_commands: &[sprite_animation::Command],
+        hit_listeners: &[usize],
     ) {
         // Sprite cells advance beside particles on every path.
         let sprites = self
@@ -433,27 +434,7 @@ impl ComponentWorld {
         // Colliding systems cast each particle's step against solid colliders.
         let physics = self.physics.as_ref().map(|physics| physics.borrow());
         let collide = |from: glam::Vec3, to: glam::Vec3| {
-            let step = to - from;
-            let length = step.length();
-            if !step.is_finite() || length <= 1e-6 || !from.is_finite() {
-                return None;
-            }
-            let hit = physics
-                .as_ref()?
-                .raycast(
-                    from.as_dvec3().to_array(),
-                    step.as_dvec3().to_array(),
-                    f64::from(length),
-                    crate::physics::PhysicsQueryFilter::default(),
-                    true,
-                )
-                .ok()??;
-            (!hit.is_sensor).then(|| {
-                (
-                    glam::DVec3::from_array(hit.point).as_vec3(),
-                    glam::DVec3::from_array(hit.normal).as_vec3(),
-                )
-            })
+            particles::particle_contact(physics.as_ref()?, from, to)
         };
         frame.set_particles(self.particles.advance(
             &self.scene,
@@ -462,6 +443,7 @@ impl ComponentWorld {
             dt,
             commands,
             physics.is_some().then_some(&collide),
+            hit_listeners,
         ));
         if let Some(message) = self.particles.take_warning() {
             logs.push(crate::ScriptLog {
@@ -801,6 +783,8 @@ mod component_ui;
 mod component_animation_events;
 #[path = "component_net_messages.rs"]
 mod component_net_messages;
+#[path = "component_particle_hits.rs"]
+mod component_particle_hits;
 use component_lifecycle::run_lifecycle_changes;
 
 fn topology_diagnostic(authoring: &Authoring, binding_id: &str, reason: &str) -> Diagnostic {
@@ -2564,6 +2548,7 @@ impl Engine {
             0.0,
             &[],
             &[],
+            &[],
         );
         runtime
             .draw_frame
@@ -3109,6 +3094,7 @@ impl Engine {
                 writes
                     .as_ref()
                     .map_or(&[], |writes| writes.sprites.as_slice()),
+                &[],
             );
         runtime
             .draw_frame
@@ -4123,6 +4109,7 @@ impl Engine {
                 reset_writes
                     .as_ref()
                     .map_or(&[], |writes| writes.sprites.as_slice()),
+                &[],
             );
             runtime
                 .draw_frame
@@ -4291,6 +4278,7 @@ impl Engine {
                 dt,
                 &[],
                 &[],
+                &[],
             );
             drop(span);
             world_mut.publish_shakes(
@@ -4428,6 +4416,7 @@ impl Engine {
                 &mut runtime.draw_frame,
                 &mut runtime.script_logs,
                 dt,
+                &[],
                 &[],
                 &[],
             );
@@ -5033,6 +5022,26 @@ impl Engine {
                 }
             }
         }
+        // Particle hits from the last tick follow contacts, in the order the
+        // systems logged them.
+        let mut had_particle_hit_writes = false;
+        if simulate {
+            let hits = world.particles.hit_log().hits();
+            if let (false, Some(modules), Some(callback)) =
+                (hits.is_empty(), modules.as_deref_mut(), callback.as_ref())
+            {
+                had_particle_hit_writes = component_particle_hits::dispatch(
+                    self,
+                    hits,
+                    world,
+                    &runtime.authoring,
+                    modules,
+                    callback,
+                    next,
+                    &mut staged_transforms,
+                )?;
+            }
+        }
         // Timeline events follow the Animators', on the Timeline's object.
         for (owner, name, value) in &timeline_events {
             animation_events.push(animator::AnimationEvent::named(
@@ -5067,6 +5076,7 @@ impl Engine {
                 || had_contact_writes
                 || had_animation_event_writes
                 || had_net_message_writes
+                || had_particle_hit_writes
             {
                 batch.resync_poses.set(true);
             }
@@ -5079,6 +5089,7 @@ impl Engine {
         }
         let mut force_resync = had_animation_writes
             || had_contact_writes
+            || had_particle_hit_writes
             || had_animation_event_writes
             || had_net_message_writes
             || !simulate && staged_transforms.is_some();
@@ -6139,9 +6150,12 @@ impl Engine {
             runtime.scene_flow.physics_settings(),
         );
         let span = self.system_span(System::Particles);
+        // Kept apart, as this tick's script logs replace the runtime's below.
+        let mut particle_logs = Vec::new();
+        let hit_listeners = component_particle_hits::listeners(world_mut, modules.as_deref());
         world_mut.publish_particles(
             &mut runtime.draw_frame,
-            &mut runtime.script_logs,
+            &mut particle_logs,
             elapsed,
             writes
                 .as_ref()
@@ -6149,6 +6163,7 @@ impl Engine {
             writes
                 .as_ref()
                 .map_or(&[], |writes| writes.sprites.as_slice()),
+            &hit_listeners,
         );
         drop(span);
         world_mut.publish_shakes(
@@ -6295,6 +6310,7 @@ impl Engine {
             runtime.state = next_state;
         }
         runtime.script_logs = script_logs;
+        runtime.script_logs.append(&mut particle_logs);
         if !net_warnings.is_empty() {
             let warnings = runtime.scene_flow.net.new_warnings(&net_warnings);
             crate::net_spawn::log_warnings(&mut runtime.script_logs, warnings);

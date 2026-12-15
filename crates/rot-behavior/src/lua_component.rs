@@ -1394,6 +1394,7 @@ pub(super) struct Module {
     on_trigger_exit: Option<Function>,
     on_animation_event: Option<Function>,
     on_net_message: Option<Function>,
+    on_particle_hit: Option<Function>,
     on_late_update: Option<Function>,
     pub(super) host: Table,
     pub(super) props: Table,
@@ -1424,6 +1425,10 @@ impl Module {
 
     pub(super) fn handles_net_message(&self) -> bool {
         self.on_net_message.is_some()
+    }
+
+    pub(super) fn handles_particle_hit(&self) -> bool {
+        self.on_particle_hit.is_some()
     }
 
     pub(super) fn handles_contact_event(&self, kind: ContactEventKind) -> bool {
@@ -6455,6 +6460,7 @@ impl Engine {
             let on_trigger_exit: Option<Function> = module.raw_get("on_trigger_exit")?;
             let on_animation_event: Option<Function> = module.raw_get("on_animation_event")?;
             let on_net_message: Option<Function> = module.raw_get("on_net_message")?;
+            let on_particle_hit: Option<Function> = module.raw_get("on_particle_hit")?;
             let on_late_update: Option<Function> = module.raw_get("on_late_update")?;
             let functions = script_calls::offered_functions(&self.lua, module)?;
             if start.is_none()
@@ -6471,6 +6477,7 @@ impl Engine {
                 && on_trigger_exit.is_none()
                 && on_animation_event.is_none()
                 && on_net_message.is_none()
+                && on_particle_hit.is_none()
                 && on_late_update.is_none()
                 && functions.is_none()
             {
@@ -6506,6 +6513,7 @@ impl Engine {
                 on_trigger_exit,
                 on_animation_event,
                 on_net_message,
+                on_particle_hit,
                 on_late_update,
                 host,
                 props,
@@ -6739,6 +6747,61 @@ impl Module {
             table.raw_set("object", handle)?;
             engine.profile_callback(
                 Profile::NetMessage,
+                callback,
+                Some(&self.source_hash),
+                || callback.call::<()>((&pose, &self.props, &table, &self.host)),
+            )?;
+            Ok(pose)
+        };
+        let output =
+            invoke().map_err(|e| engine.error(e, Phase::Update, DiagnosticCode::Runtime))?;
+        if let Some(code) = engine.failure.get() {
+            return Err(Diagnostic::plain(
+                code,
+                Phase::Update,
+                "behavior instruction budget or cancellation triggered",
+            ));
+        }
+        read_transform(&output)
+            .map_err(|e| engine.error(e, Phase::Output, DiagnosticCode::InvalidOutput))
+    }
+
+    /// `on_particle_hit(transform, properties, hit, host)`, where `hit` is
+    /// `{position, normal, object, object_id}`: the world point and surface
+    /// normal of the hit and the object hit, as a handle and an ID. Both
+    /// are `nil` when the object is gone.
+    pub(super) fn invoke_particle_hit(
+        &mut self,
+        engine: &Engine,
+        transform: &Transform,
+        contact: &crate::particles::Contact,
+        object: Option<&str>,
+        attempt: u64,
+    ) -> Result<Transform, Diagnostic> {
+        let callback = self
+            .on_particle_hit
+            .as_ref()
+            .expect("checked particle hit callback");
+        self.last_attempt = attempt;
+        engine.debug_phase(Phase::Update);
+        let invoke = || -> mlua::Result<Table> {
+            let lua = &engine.lua;
+            let pose = transform_table(lua, transform)?;
+            let table = lua.create_table_with_capacity(0, 4)?;
+            let vector = |value: glam::Vec3| lua.create_sequence_from(value.as_dvec3().to_array());
+            table.raw_set("position", vector(contact.point)?)?;
+            table.raw_set("normal", vector(contact.normal)?)?;
+            if let Some(object) = object {
+                let session = Rc::downgrade(&current_callback(lua)?.lookup.session);
+                let handle = lua.create_userdata(ObjectHandle {
+                    session,
+                    id: object.to_owned(),
+                })?;
+                table.raw_set("object", handle)?;
+                table.raw_set("object_id", object)?;
+            }
+            engine.profile_callback(
+                Profile::ParticleHit,
                 callback,
                 Some(&self.source_hash),
                 || callback.call::<()>((&pose, &self.props, &table, &self.host)),

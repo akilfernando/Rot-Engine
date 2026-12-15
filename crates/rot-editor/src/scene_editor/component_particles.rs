@@ -40,7 +40,7 @@ property_list! {
     Size => start_size, Color => start_color, Gravity => gravity_modifier, Drag => drag, Force => force,
     Space => simulation_space, Rate => emission_rate, Bursts => bursts,
     Shape => shape, ColorLifetime => color_over_lifetime, SizeLifetime => size_over_lifetime,
-    Texture => texture, Blend => blend, Collision => collision,
+    SizeCurve => size_curve, Texture => texture, Blend => blend, Collision => collision,
     StartRotation => start_rotation, Spin => spin, SpinDirection => random_spin_direction,
     SheetColumns => sheet_columns, SheetRows => sheet_rows, Frames => sheet_mode,
     FrameRate => sheet_frame_rate, Trail => trail,
@@ -339,19 +339,7 @@ fn draw_fields(
         );
     });
     ui_kit::section(ui, Text::ParticleSizeLifetime.plain(), false, |ui| {
-        record(
-            SizeLifetime,
-            shared_value(ui, Text::ParticleSizeLifetime, mixed(SizeLifetime), |ui| {
-                pair(
-                    ui,
-                    Text::ComponentSize,
-                    &mut value.size_over_lifetime,
-                    false,
-                    0.0..=LIMIT,
-                    "",
-                )
-            }),
-        );
+        size_over_lifetime(ui, value, &mixed, &mut record);
     });
     ui_kit::section(ui, Text::ParticleRenderer.plain(), false, |ui| {
         record(
@@ -563,6 +551,81 @@ fn target_field(ui: &mut egui::Ui, salt: &str, value: &mut String, choices: &[&O
     });
 }
 
+/// Start and end sizes, the Size Curve switch and, while it is on, the
+/// curve, which replaces the start and end sizes.
+fn size_over_lifetime(
+    ui: &mut egui::Ui,
+    value: &mut ParticleSystem,
+    mixed: &impl Fn(Property) -> bool,
+    record: &mut impl FnMut(Property, bool),
+) {
+    use super::script_curve_field::{curve_field_within, CurveLimits};
+    let curving = value.size_curve.is_some() && !mixed(Property::SizeCurve);
+    let pair_row = ui.add_enabled_ui(!curving, |ui| {
+        shared_value(
+            ui,
+            Text::ParticleSizeLifetime,
+            mixed(Property::SizeLifetime),
+            |ui| {
+                pair(
+                    ui,
+                    Text::ComponentSize,
+                    &mut value.size_over_lifetime,
+                    false,
+                    0.0..=LIMIT,
+                    "",
+                )
+            },
+        )
+    });
+    pair_row
+        .response
+        .on_disabled_hover_text(Text::ParticleSizeCurveOverrides.plain());
+    record(Property::SizeLifetime, pair_row.inner);
+    let mut on = value.size_curve.is_some();
+    if hinted(ui, Text::ParticleSizeCurveHint, |ui| {
+        checkbox(
+            ui,
+            Text::ParticleSizeCurve,
+            &mut on,
+            mixed(Property::SizeCurve),
+        )
+    }) {
+        // A new curve starts as the start and end sizes, so the effect
+        // looks the same until the curve is shaped.
+        let [start, end] = value.size_over_lifetime.map(f64::from);
+        value.size_curve = on.then(|| rot_scene::Curve {
+            keys: vec![
+                rot_scene::CurveKey::new(0.0, start, rot_scene::CurveEase::Linear),
+                rot_scene::CurveKey::new(1.0, end, rot_scene::CurveEase::Linear),
+            ],
+        });
+        record(Property::SizeCurve, true);
+    }
+    if mixed(Property::SizeCurve) {
+        return;
+    }
+    let Some(curve) = &mut value.size_curve else {
+        return;
+    };
+    ui.label(egui::RichText::new(Text::ParticleSizeCurveOverrides.plain()).weak());
+    let before = curve.clone();
+    curve_field_within(
+        ui,
+        Text::ParticleSizeMultiplier.plain(),
+        curve,
+        CurveLimits {
+            time: (0.0, 1.0),
+            value: (0.0, f64::from(LIMIT)),
+        },
+        Text::ParticleSizeMultiplierTip,
+    );
+    if *curve != before {
+        component_field::note(ui, Text::ParticleSizeCurve);
+        record(Property::SizeCurve, true);
+    }
+}
+
 /// Shows `hint` when the pointer rests anywhere on the rows `add` draws.
 fn hinted<R>(ui: &mut egui::Ui, hint: Text, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let shown = ui.scope(add);
@@ -696,9 +759,12 @@ fn trail(
 
 fn checkbox(ui: &mut egui::Ui, label: Text, value: &mut bool, mixed: bool) -> bool {
     let changed = ui_kit::property_row_with_label(ui, label.plain(), |ui, row| {
-        ui.add(egui::Checkbox::without_text(value).indeterminate(mixed))
-            .labelled_by(row)
-            .changed()
+        let response = ui
+            .add(egui::Checkbox::without_text(value).indeterminate(mixed))
+            .labelled_by(row);
+        #[cfg(test)]
+        component_field::remember_test_field(ui, label, response.id);
+        response.changed()
     });
     if changed {
         component_field::note(ui, label);
@@ -1065,6 +1131,84 @@ fn color_keys(ui: &mut egui::Ui, keys: &mut Vec<ColorKey>) -> bool {
 #[derive(Default)]
 pub(super) struct ScenePreview {
     current: Option<Preview>,
+    /// The scene's colliders, built while a previewed system collides.
+    colliders: Option<Colliders>,
+    /// How many times colliders were built, and how long the last build took.
+    builds: (usize, std::time::Duration),
+    #[cfg(test)]
+    last: Option<std::sync::Arc<rot_scene::particles::ParticleFrame>>,
+}
+
+/// Colliders built for a scene revision. An edit that leaves every
+/// collider and transform as it was keeps them.
+struct Colliders {
+    key: (u64, u64),
+    signature: u64,
+    built: Option<rot_behavior::PreviewColliders>,
+}
+
+/// A hash of everything colliders are built from: each object's place in
+/// the hierarchy, transform and enabled state, and its components other
+/// than Particle Systems and Scripts, with the asset revision for meshes.
+fn collider_signature(scene: &rot_scene::component_scene::ComponentScene, assets: u64) -> u64 {
+    use rot_scene::component_scene::Component;
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    assets.hash(&mut hasher);
+    for object in &scene.objects {
+        (&object.id, object.enabled, &object.parent, object.layer).hash(&mut hasher);
+        for value in [
+            object.transform.translation,
+            object.transform.rotation,
+            object.transform.scale,
+        ] {
+            value.map(f32::to_bits).hash(&mut hasher);
+        }
+        for component in &object.components {
+            if matches!(
+                component.kind,
+                Component::ParticleSystem(_) | Component::Script { .. }
+            ) {
+                continue;
+            }
+            serde_json::to_vec(component)
+                .unwrap_or_default()
+                .hash(&mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
+impl Colliders {
+    /// The colliders for `scene` at `key`, built again only when what they
+    /// are built from changed. A scene that cannot be built collides with
+    /// nothing. Returns how long a build took.
+    fn refresh(
+        slot: &mut Option<Self>,
+        scene: &rot_scene::component_scene::ComponentScene,
+        key: (u64, u64),
+        meshes: &rot_app::MeshMap,
+    ) -> Option<std::time::Duration> {
+        if slot.as_ref().is_some_and(|colliders| colliders.key == key) {
+            return None;
+        }
+        let signature = collider_signature(scene, key.1);
+        if let Some(colliders) = slot.as_mut().filter(|c| c.signature == signature) {
+            colliders.key = key;
+            return None;
+        }
+        let started = std::time::Instant::now();
+        *slot = Some(Self {
+            key,
+            signature,
+            built: rot_behavior::PreviewColliders::build(
+                scene,
+                &std::sync::Arc::new(meshes.clone()),
+            )
+            .ok(),
+        });
+        Some(started.elapsed())
+    }
 }
 
 struct Preview {
@@ -1080,15 +1224,35 @@ impl ScenePreview {
         self.current = None;
     }
 
+    /// How many times colliders were built, and the last build's time.
+    #[cfg(test)]
+    pub(super) fn collider_builds(&self) -> (usize, std::time::Duration) {
+        self.builds
+    }
+
+    /// The previewed particles' positions, after the last frame.
+    #[cfg(test)]
+    pub(super) fn positions(&self) -> Vec<[f32; 3]> {
+        self.last
+            .iter()
+            .flat_map(|frame| frame.particles.iter().map(|particle| particle.position))
+            .collect()
+    }
+
     /// Previews the selected object's systems and the systems their sub
     /// emitters target. `worlds` holds every object's world pose and
     /// `active` says whether an object is enabled with its parents.
+    /// Colliding systems hit the scene's solid colliders, built from
+    /// `scene` and `meshes` and kept until `key` (the session and asset
+    /// revisions) changes what they are built from.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw(
         &mut self,
         ui: &mut egui::Ui,
         surface: &mut rot_render::ViewportSurface,
         scene: &rot_scene::component_scene::ComponentScene,
+        key: (u64, u64),
+        meshes: &rot_app::MeshMap,
         selected: Option<usize>,
         worlds: &[glam::DMat4],
         active: impl Fn(usize) -> bool,
@@ -1118,7 +1282,21 @@ impl ScenePreview {
                     }
                 });
         }
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|current| current.runtime.collides())
+        {
+            if let Some(took) = Colliders::refresh(&mut self.colliders, scene, key, meshes) {
+                self.builds = (self.builds.0 + 1, took);
+            }
+        }
+        let colliders = self
+            .colliders
+            .as_ref()
+            .and_then(|colliders| colliders.built.as_ref());
         let current = self.current.as_mut()?;
+        let colliders = colliders.filter(|_| current.runtime.collides());
         let mut poses = Vec::with_capacity(current.runtime.objects().len());
         for &object in current.runtime.objects() {
             poses.push(*worlds.get(object)?);
@@ -1167,14 +1345,18 @@ impl ScenePreview {
             .pointer_hover_pos()
             .is_some_and(|pointer| shown.response.rect.contains(pointer));
         const STEP: f64 = 1.0 / 60.0;
-        let mut frame = current.runtime.advance_objects(&poses, gravity, 0.0);
+        let mut frame = current
+            .runtime
+            .advance_objects(&poses, gravity, 0.0, colliders);
         if current.playing && current.runtime.active() {
             current.accumulator += now
                 .duration_since(current.last)
                 .as_secs_f64()
                 .min(4.0 * STEP);
             while current.accumulator >= STEP {
-                frame = current.runtime.advance_objects(&poses, gravity, STEP);
+                frame = current
+                    .runtime
+                    .advance_objects(&poses, gravity, STEP, colliders);
                 current.accumulator -= STEP;
             }
             if current.runtime.active() {
@@ -1183,6 +1365,10 @@ impl ScenePreview {
             }
         }
         current.last = now;
+        #[cfg(test)]
+        {
+            self.last = frame.clone();
+        }
         frame
     }
 }
@@ -1245,7 +1431,7 @@ mod tests {
         assert_eq!(second.spin, [-30.0, 30.0]);
         assert_eq!([second.sheet_columns, second.sheet_rows], [2, 2]);
         assert_eq!(second.trail, None);
-        // All 28 fields fit the edit mask.
+        // All 29 fields fit the edit mask.
         assert!((Property::Trail as u32) < 32);
     }
 }

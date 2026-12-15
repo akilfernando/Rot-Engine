@@ -13,10 +13,12 @@ use std::{
     sync::{Arc, Weak},
 };
 
+pub(crate) mod hits;
 mod noise;
 mod ribbons;
 mod sub_emitters;
 mod trails;
+use hits::HitLog;
 use noise::NoiseField;
 pub(super) use ribbons::RibbonStates;
 use sub_emitters::{Recorder, SubEmitters};
@@ -133,9 +135,62 @@ impl Random {
     }
 }
 
-/// Finds what a particle's step from one world point to another hits
-/// first: the point and the surface normal there.
-pub(super) type Collide<'a> = &'a dyn Fn(Vec3, Vec3) -> Option<(Vec3, Vec3)>;
+/// What a particle's step from one world point to another hits first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Contact {
+    pub(crate) point: Vec3,
+    /// The surface normal there, in world space.
+    pub(crate) normal: Vec3,
+    /// The scene index of the object whose collider was hit.
+    pub(crate) object: usize,
+}
+
+/// Finds what a particle's step from one world point to another hits first.
+pub(crate) type Collide<'a> = &'a dyn Fn(Vec3, Vec3) -> Option<Contact>;
+
+/// How a particle's size changes over its life: the one rule for its drawn
+/// size and its collision radius, so Play, the preview and builds agree.
+#[derive(Clone, Debug)]
+enum SizeOverLife {
+    /// From `start` to `start + delta`, as Size over Lifetime sets.
+    Line { start: f32, delta: f32 },
+    /// A Size Curve over the life from 0 to 1.
+    Curve(rot_scene::Curve),
+}
+
+impl SizeOverLife {
+    fn of(authored: &ParticleSystem) -> Self {
+        match &authored.size_curve {
+            Some(curve) => Self::Curve(curve.clone()),
+            None => {
+                let [start, end] = authored.size_over_lifetime;
+                Self::Line {
+                    start,
+                    delta: end - start,
+                }
+            }
+        }
+    }
+
+    /// The multiplier on a particle's start size at `progress` through its
+    /// life, from 0 to 1.
+    #[inline(always)]
+    fn at(&self, progress: f32) -> f32 {
+        match self {
+            Self::Line { start, delta } => start + delta * progress,
+            Self::Curve(curve) => curve.evaluate(f64::from(progress)) as f32,
+        }
+    }
+}
+
+/// What a particle did in a step that sub emitters or scripts may hear.
+#[derive(Clone, Copy, Debug)]
+enum Event {
+    /// It ended here, in its system's space.
+    Death(Vec3),
+    /// It hit something: `at` is where it rests, in its system's space.
+    Hit { at: Vec3, contact: Contact },
+}
 
 /// How far off a surface a particle rests after a hit, in scene units.
 const SKIN: f32 = 0.002;
@@ -175,6 +230,7 @@ struct Emitter {
     time: f64,
     rate_remainder: f64,
     constant_color: Option<[f32; 4]>,
+    size: SizeOverLife,
     /// Seconds the noise field has scrolled for. `time` wraps with the
     /// duration, so the field keeps a clock of its own.
     noise_clock: f64,
@@ -200,6 +256,7 @@ impl Emitter {
             time: 0.0,
             rate_remainder: 0.0,
             constant_color: None,
+            size: SizeOverLife::of(authored),
             noise_clock: 0.0,
             subs: SubEmitters::default(),
         };
@@ -214,6 +271,7 @@ impl Emitter {
         self.texture = self.authored.texture.as_deref().map(Arc::from);
         self.frames = self.authored.sheet_frames();
         self.rotates = self.authored.rotates();
+        self.size = SizeOverLife::of(&self.authored);
         self.sync_trails();
         let keys = &self.authored.color_over_lifetime;
         self.constant_color = keys.first().and_then(|first| {
@@ -346,11 +404,12 @@ impl Emitter {
 
     #[cfg(test)]
     fn integrate(&mut self, dt: f64, gravity: Vec3, pose: Mat4, collide: Option<Collide<'_>>) {
-        self.integrate_recording(dt, gravity, pose, collide, None);
+        self.integrate_recording(dt, gravity, pose, collide, None, None);
     }
 
     /// Steps every particle. With a recorder, deaths and hits that fire one
-    /// of this system's sub emitters are recorded in its space.
+    /// of this system's sub emitters are recorded in its space. With a hit
+    /// log, every hit is logged for this system's object's scripts.
     fn integrate_recording(
         &mut self,
         dt: f64,
@@ -358,6 +417,7 @@ impl Emitter {
         pose: Mat4,
         collide: Option<Collide<'_>>,
         mut recorder: Option<&mut Recorder>,
+        mut hits: Option<&mut HitLog>,
     ) {
         let clock = self.noise_clock;
         self.noise_clock += dt;
@@ -365,13 +425,27 @@ impl Emitter {
             return;
         }
         let noise = NoiseField::new(self.authored.noise, clock);
-        let (watch_deaths, watch_hits) = match recorder {
+        let (watch_deaths, sub_hits) = match recorder {
             Some(_) => (self.subs.on_death, self.subs.on_hit),
             None => (false, false),
         };
-        let mut record = |trigger, position| {
-            if let Some(recorder) = recorder.as_deref_mut() {
-                recorder.record(trigger, position);
+        let watch_hits = sub_hits || hits.is_some();
+        let owner = self.owner;
+        let mut record = |event| match event {
+            Event::Death(at) => {
+                if let Some(recorder) = recorder.as_deref_mut() {
+                    recorder.record(SubEmitterTrigger::Death, at);
+                }
+            }
+            Event::Hit { at, contact } => {
+                if sub_hits {
+                    if let Some(recorder) = recorder.as_deref_mut() {
+                        recorder.record(SubEmitterTrigger::Collision, at);
+                    }
+                }
+                if let Some(hits) = hits.as_deref_mut() {
+                    hits.record(owner, contact);
+                }
             }
         };
         // A colliding system casts each particle's step against the world.
@@ -410,7 +484,6 @@ impl Emitter {
             let decay = (-drag * motion_dt).exp();
             (decay, (1.0 - decay) / drag, gravity / drag)
         });
-        let [size_start, size_end] = self.authored.size_over_lifetime;
         let stepper = Stepper {
             dt,
             motion_dt,
@@ -420,48 +493,17 @@ impl Emitter {
             to_local,
             local,
             pose,
-            size: [size_start, size_end],
+            size: &self.size,
             watch_deaths,
             watch_hits,
         };
-        // Without sub emitters to fire, the step records into nothing and
-        // compiles to the step it was before they existed.
+        // Without sub emitters to fire or scripts to tell, the step records
+        // into nothing and compiles to the step it was before they existed.
+        let (particles, trails) = (&mut self.particles, &mut self.trails);
         if watch_deaths || watch_hits {
-            self.retain_stepped(&stepper, noise.as_ref(), &mut record);
+            retain_stepped(particles, trails, &stepper, noise.as_ref(), &mut record);
         } else {
-            self.retain_stepped(&stepper, noise.as_ref(), &mut |_, _| {});
-        }
-    }
-
-    fn retain_stepped(
-        &mut self,
-        stepper: &Stepper<'_>,
-        noise: Option<&NoiseField>,
-        record: &mut impl FnMut(SubEmitterTrigger, Vec3),
-    ) {
-        let trailed = |trails: &mut Trails, particle: &mut Particle, alive: bool| {
-            if alive {
-                trails.record(particle.trail, particle.position, particle.age);
-            } else {
-                trails.end(particle.trail);
-            }
-            alive
-        };
-        match (&mut self.trails, noise) {
-            (None, None) => self
-                .particles
-                .retain_mut(|particle| stepper.step(particle, None, record)),
-            (None, Some(noise)) => self
-                .particles
-                .retain_mut(|particle| stepper.step(particle, Some(noise), record)),
-            (Some(trails), None) => self.particles.retain_mut(|particle| {
-                let alive = stepper.step(particle, None, record);
-                trailed(trails, particle, alive)
-            }),
-            (Some(trails), Some(noise)) => self.particles.retain_mut(|particle| {
-                let alive = stepper.step(particle, Some(noise), record);
-                trailed(trails, particle, alive)
-            }),
+            retain_stepped(particles, trails, &stepper, noise.as_ref(), &mut |_| {});
         }
     }
 
@@ -552,8 +594,6 @@ impl Emitter {
             return;
         }
         let start = frame.particles.len();
-        let [size_start, size_end] = self.authored.size_over_lifetime;
-        let size_delta = size_end - size_start;
         let draw = |particle: &Particle| {
             let progress = particle.age as f32 / particle.lifetime;
             let position = if local {
@@ -570,7 +610,7 @@ impl Emitter {
             Some(DrawParticle {
                 position: position.to_array(),
                 color,
-                size: particle.size * (size_start + size_delta * progress),
+                size: particle.size * self.size.at(progress),
             })
         };
         let sheet = self.frames > 1;
@@ -674,6 +714,38 @@ impl Emitter {
     }
 }
 
+/// Steps a system's particles, keeping those still alive and their trails.
+fn retain_stepped(
+    particles: &mut Vec<Particle>,
+    trails: &mut Option<Trails>,
+    stepper: &Stepper<'_>,
+    noise: Option<&NoiseField>,
+    record: &mut impl FnMut(Event),
+) {
+    let trailed = |trails: &mut Trails, particle: &mut Particle, alive: bool| {
+        if alive {
+            trails.record(particle.trail, particle.position, particle.age);
+        } else {
+            trails.end(particle.trail);
+        }
+        alive
+    };
+    match (trails, noise) {
+        (None, None) => particles.retain_mut(|particle| stepper.step(particle, None, record)),
+        (None, Some(noise)) => {
+            particles.retain_mut(|particle| stepper.step(particle, Some(noise), record))
+        }
+        (Some(trails), None) => particles.retain_mut(|particle| {
+            let alive = stepper.step(particle, None, record);
+            trailed(trails, particle, alive)
+        }),
+        (Some(trails), Some(noise)) => particles.retain_mut(|particle| {
+            let alive = stepper.step(particle, Some(noise), record);
+            trailed(trails, particle, alive)
+        }),
+    }
+}
+
 /// One tick's settings for every particle of a system.
 struct Stepper<'a> {
     dt: f64,
@@ -684,7 +756,7 @@ struct Stepper<'a> {
     to_local: Option<Mat4>,
     local: bool,
     pose: Mat4,
-    size: [f32; 2],
+    size: &'a SizeOverLife,
     watch_deaths: bool,
     watch_hits: bool,
 }
@@ -698,13 +770,13 @@ impl Stepper<'_> {
         &self,
         particle: &mut Particle,
         noise: Option<&NoiseField>,
-        record: &mut impl FnMut(SubEmitterTrigger, Vec3),
+        record: &mut impl FnMut(Event),
     ) -> bool {
         particle.age += self.dt;
         let lifetime = f64::from(particle.lifetime);
         if particle.age + lifetime * (128.0 * f64::EPSILON) >= lifetime {
             if self.watch_deaths {
-                record(SubEmitterTrigger::Death, particle.position);
+                record(Event::Death(particle.position));
             }
             return false;
         }
@@ -737,15 +809,13 @@ impl Stepper<'_> {
             // The part of the drawn billboard that collides reaches this
             // far from the centre, so the cast runs that much further.
             let progress = (particle.age / lifetime) as f32;
-            let radius = particle.size
-                * (self.size[0] + (self.size[1] - self.size[0]) * progress)
-                * 0.5
-                * settings.radius_scale;
+            let radius = particle.size * self.size.at(progress) * 0.5 * settings.radius_scale;
             let step = end - start;
             let Some(direction) = step.try_normalize() else {
                 return particle.position.is_finite();
             };
-            if let Some((point, normal)) = collide(start, end + direction * radius) {
+            if let Some(contact) = collide(start, end + direction * radius) {
+                let Contact { point, normal, .. } = contact;
                 // Rest where the edge meets the surface, just off it so the
                 // next step starts outside: back along the step until the
                 // centre is a radius from the surface, and never behind
@@ -766,12 +836,15 @@ impl Stepper<'_> {
                     None => (rest, bounced),
                 };
                 if self.watch_hits {
-                    record(SubEmitterTrigger::Collision, particle.position);
+                    record(Event::Hit {
+                        at: particle.position,
+                        contact,
+                    });
                 }
                 particle.age += lifetime * f64::from(settings.lifetime_loss);
                 if particle.age + lifetime * (128.0 * f64::EPSILON) >= lifetime {
                     if self.watch_deaths {
-                        record(SubEmitterTrigger::Death, particle.position);
+                        record(Event::Death(particle.position));
                     }
                     return false;
                 }
@@ -799,6 +872,7 @@ pub(super) struct ParticleRuntime {
     frame: Option<Arc<ParticleFrame>>,
     frames: Vec<Arc<ParticleFrame>>,
     sub_events: Recorder,
+    hits: HitLog,
 }
 
 impl ParticleRuntime {
@@ -822,6 +896,7 @@ impl ParticleRuntime {
         self.ribbons
             .take_warning()
             .or_else(|| self.sub_events.take_warning())
+            .or_else(|| self.hits.take_warning())
     }
 
     fn sync(&mut self, scene: &Arc<ComponentScene>, hierarchy: &ObjectHierarchy) -> bool {
@@ -882,6 +957,7 @@ impl ParticleRuntime {
         dt: f64,
         commands: &[Command],
         collide: Option<Collide<'_>>,
+        listeners: &[usize],
     ) -> Option<Arc<ParticleFrame>> {
         let scene_changed = self.sync(scene, hierarchy);
         let poses_changed = !std::ptr::eq(self.poses.as_ptr(), Arc::as_ptr(poses));
@@ -895,9 +971,25 @@ impl ParticleRuntime {
             commands,
             scene_changed || poses_changed,
             collide,
+            listeners,
         )
     }
 
+    /// Some enabled system collides, so its hits may reach scripts.
+    pub(super) fn collides(&self) -> bool {
+        self.emitters
+            .values()
+            .any(|emitter| emitter.authored.collision.is_some())
+    }
+
+    /// The hits scripts hear next, and how many were dropped this Play.
+    pub(crate) fn hit_log(&self) -> &HitLog {
+        &self.hits
+    }
+
+    /// `listeners` are the scene indices, in order, of objects whose scripts
+    /// define `on_particle_hit`; only their colliding systems log hits.
+    #[allow(clippy::too_many_arguments)]
     fn advance_emitters(
         &mut self,
         poses: &[DMat4],
@@ -906,6 +998,7 @@ impl ParticleRuntime {
         commands: &[Command],
         redraw: bool,
         collide: Option<Collide<'_>>,
+        listeners: &[usize],
     ) -> Option<Arc<ParticleFrame>> {
         if self.emitters.is_empty() && self.ribbons.is_empty() {
             self.frame = None;
@@ -914,10 +1007,24 @@ impl ParticleRuntime {
         let gravity = Vec3::from_array(gravity.unwrap_or([0.0, -9.81, 0.0]));
         let mut live = 0;
         self.sub_events.begin_tick();
+        // Hits are kept until the next tick that steps, whose scripts hear them.
+        if dt > 0.0 {
+            self.hits.begin_tick();
+        }
         for emitter in self.emitters.values_mut() {
             if dt > 0.0 {
                 let pose = poses[emitter.owner].as_mat4();
-                emitter.integrate_recording(dt, gravity, pose, collide, Some(&mut self.sub_events));
+                let heard = collide.is_some()
+                    && emitter.authored.collision.is_some()
+                    && listeners.binary_search(&emitter.owner).is_ok();
+                emitter.integrate_recording(
+                    dt,
+                    gravity,
+                    pose,
+                    collide,
+                    Some(&mut self.sub_events),
+                    heard.then_some(&mut self.hits),
+                );
                 let local = emitter.authored.simulation_space == SimulationSpace::Local;
                 self.sub_events
                     .finish_system(&emitter.subs, local.then_some(pose));
@@ -1234,17 +1341,25 @@ impl ParticlePreview {
     ) -> Option<Arc<ParticleFrame>> {
         let pose_changed = self.pose.replace(pose) != Some(pose);
         self.runtime
-            // The edit-mode preview has no physics world to hit.
-            .advance_emitters(&[pose], gravity, dt, &[], pose_changed, None)
+            // Without a scene, there is nothing to hit.
+            .advance_emitters(&[pose], gravity, dt, &[], pose_changed, None, &[])
+    }
+
+    /// Some previewed system collides, so the preview needs the scene's
+    /// colliders: see [`PreviewColliders`].
+    pub fn collides(&self) -> bool {
+        self.runtime.collides()
     }
 
     /// Advances a preview from [`Self::for_object`]; `poses` are the world
-    /// poses of [`Self::objects`], in order.
+    /// poses of [`Self::objects`], in order. Colliding systems hit the
+    /// solid colliders in `colliders`, as in Play.
     pub fn advance_objects(
         &mut self,
         poses: &[DMat4],
         gravity: Option<[f32; 3]>,
         dt: f64,
+        colliders: Option<&PreviewColliders>,
     ) -> Option<Arc<ParticleFrame>> {
         assert_eq!(poses.len(), self.objects.len().max(1), "a pose per object");
         let poses_changed = self.poses != poses;
@@ -1252,9 +1367,63 @@ impl ParticlePreview {
             self.poses.clear();
             self.poses.extend_from_slice(poses);
         }
-        self.runtime
-            .advance_emitters(poses, gravity, dt, &[], poses_changed, None)
+        let physics = colliders.and_then(|colliders| colliders.physics.as_ref());
+        let collide = |from: Vec3, to: Vec3| particle_contact(physics?, from, to);
+        self.runtime.advance_emitters(
+            poses,
+            gravity,
+            dt,
+            &[],
+            poses_changed,
+            physics.is_some().then_some(&collide),
+            &[],
+        )
     }
+}
+
+/// A scene's colliders as authored, for the Scene view's particle preview:
+/// bodies stay where the scene places them and nothing steps.
+pub struct PreviewColliders {
+    physics: Option<crate::physics::PhysicsState>,
+}
+
+impl PreviewColliders {
+    /// Builds every enabled collider of `scene`. Rebuild it when a collider
+    /// or a transform changes; it never changes by itself.
+    pub fn build(scene: &ComponentScene, meshes: &crate::CollisionMeshes) -> Result<Self, String> {
+        let authored = crate::nav_preview::authored(scene, meshes, &|| Ok(()))?;
+        Ok(Self {
+            physics: authored.physics,
+        })
+    }
+}
+
+/// What a particle's step from `from` to `to` hits first among solid
+/// colliders, ignoring sensors: the one rule Play and the preview share.
+pub(crate) fn particle_contact(
+    physics: &crate::physics::PhysicsState,
+    from: Vec3,
+    to: Vec3,
+) -> Option<Contact> {
+    let step = to - from;
+    let length = step.length();
+    if !step.is_finite() || length <= 1e-6 || !from.is_finite() {
+        return None;
+    }
+    let hit = physics
+        .raycast(
+            from.as_dvec3().to_array(),
+            step.as_dvec3().to_array(),
+            f64::from(length),
+            crate::physics::PhysicsQueryFilter::default(),
+            true,
+        )
+        .ok()??;
+    (!hit.is_sensor).then(|| Contact {
+        point: glam::DVec3::from_array(hit.point).as_vec3(),
+        normal: glam::DVec3::from_array(hit.normal).as_vec3(),
+        object: hit.owner_index,
+    })
 }
 
 fn set_playing(states: &mut Option<Arc<BTreeSet<String>>>, id: &str, playing: bool) {
@@ -1287,6 +1456,9 @@ mod noise_sub_tests;
 
 #[cfg(test)]
 mod ribbon_tests;
+
+#[cfg(test)]
+mod hit_tests;
 
 #[cfg(test)]
 mod tests {
