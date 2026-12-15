@@ -1227,10 +1227,13 @@ pub(in crate::scene_editor) fn sprite_fields(
 ) {
     texture_field(ui, &mut value.texture, assets, false);
     color(ui, Text::UiColor, &mut value.color);
-    let limit = rot_scene::sprite::SpriteRenderer::MAX_SIZE;
-    let [width, height] = &mut value.size;
-    for (label, side) in [(Text::UiWidth, width), (Text::UiHeight, height)] {
-        number(ui, label, side, 0.05, 0.01..=limit);
+    // Cut frames take their size from their pixels and Pixels Per Unit.
+    if value.frames.is_empty() {
+        let limit = rot_scene::sprite::SpriteRenderer::MAX_SIZE;
+        let [width, height] = &mut value.size;
+        for (label, side) in [(Text::UiWidth, width), (Text::UiHeight, height)] {
+            number(ui, label, side, 0.05, 0.01..=limit);
+        }
     }
     for (label, flip) in [
         (Text::SpriteFlipX, &mut value.flip_x),
@@ -1240,7 +1243,9 @@ pub(in crate::scene_editor) fn sprite_fields(
             component_field::note(ui, label);
         }
     }
+    super::component_sprite::frame_fields(ui, value, assets);
     sprite_sheet_fields(ui, value, layers);
+    super::component_sprite::clip_fields(ui, value);
 }
 
 /// Grid sheet, Sorting Order and Animation rows, kept valid as they change.
@@ -1250,15 +1255,22 @@ fn sprite_sheet_fields(
     layers: &rot_scene::sorting_layers::SortingLayers,
 ) {
     use rot_scene::sprite::{SpriteAnimation, SpriteRenderer};
-    let grid = 1..=SpriteRenderer::MAX_CELLS;
-    number(
-        ui,
-        Text::SpriteColumns,
-        &mut value.columns,
-        0.05,
-        grid.clone(),
-    );
-    number(ui, Text::SpriteRows, &mut value.rows, 0.05, grid);
+    // The grid counts frames only until the sheet is cut.
+    if value.frames.is_empty() {
+        let cells = value.frame_count();
+        let grid = 1..=SpriteRenderer::MAX_CELLS;
+        number(
+            ui,
+            Text::SpriteColumns,
+            &mut value.columns,
+            0.05,
+            grid.clone(),
+        );
+        number(ui, Text::SpriteRows, &mut value.rows, 0.05, grid);
+        if value.frame_count() != cells {
+            super::component_sprite::fit_to_frames(value);
+        }
+    }
     let last_cell = value.frame_count() - 1;
     value.frame = value.frame.min(last_cell);
     number(ui, Text::SpriteFrame, &mut value.frame, 0.05, 0..=last_cell);

@@ -117,6 +117,7 @@ pub use baked_lighting::{
 };
 pub mod sprite;
 pub mod sprite_clip;
+pub mod sprite_slice;
 pub mod tilemap;
 pub mod timeline;
 pub mod timeline_preview;

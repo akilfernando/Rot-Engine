@@ -4,7 +4,7 @@
 //! level of detail on screen, the default cube's eight corners and sprite
 //! quads. Foliage instances, skinned meshes, tilemaps and decals are left out
 //! here; the component preview also leaves out water.
-use super::{mesh_lod, model, DrawScene};
+use super::{mesh_lod, DrawScene};
 use eframe::egui;
 use glam::{DVec3, Mat4, Vec3, Vec4};
 use rot_assets::Mesh;
@@ -321,6 +321,7 @@ pub(super) fn nearest_vertex(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model;
     use rot_scene::{Object, Scene};
 
     fn view() -> (Mat4, egui::Rect) {

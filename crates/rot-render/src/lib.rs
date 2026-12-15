@@ -2347,6 +2347,8 @@ pub struct ViewportSurface {
     pub input_owned: bool,
     allow_solid_sdr: bool,
     preview_particles: Option<Arc<rot_scene::particles::ParticleFrame>>,
+    /// The selected sprite's previewed frame: its material ID and draw.
+    preview_sprite: Option<(String, rot_scene::sprite::SpriteDraw)>,
     transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
     /// The Camera component a player view draws, for its Post-processing;
     /// the frame's active camera when unset.
@@ -2767,6 +2769,7 @@ pub fn allocate_viewport_with_menus(
         input_owned: false,
         allow_solid_sdr: false,
         preview_particles: None,
+        preview_sprite: None,
         transform_camera: None,
         view_camera: None,
         camera_id,
@@ -3096,6 +3099,12 @@ impl ViewportSurface {
         frame: Option<Arc<rot_scene::particles::ParticleFrame>>,
     ) {
         self.preview_particles = frame;
+    }
+
+    /// Draw one sprite, by material ID, with a previewed frame instead of
+    /// its authored one. The scene is not changed.
+    pub fn set_preview_sprite(&mut self, sprite: Option<(String, rot_scene::sprite::SpriteDraw)>) {
+        self.preview_sprite = sprite;
     }
 
     pub fn set_transform_camera(

@@ -69,6 +69,9 @@ fn a_pivoted_frame_is_picked_where_it_draws_and_a_runtime_frame_moves_the_hit() 
         sorting_order: 0,
     };
     let table = SpriteFrame([(SpriteRenderer::material_id("hero-sprite"), draw)].into());
+    // The Scene view's preview draws the same table over the plan's.
+    let previewed = preview.sprites_with(SpriteRenderer::material_id("hero-sprite"), draw);
+    assert_eq!(previewed, table);
     let shown = DrawScene {
         sprites: Some(&table),
         ..preview.draw_scene()

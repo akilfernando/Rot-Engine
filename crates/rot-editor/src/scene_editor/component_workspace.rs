@@ -63,6 +63,8 @@ pub(super) mod component_net_sync;
 pub(super) mod component_ribbons;
 #[path = "component_sequencer.rs"]
 pub(super) mod component_sequencer;
+#[path = "component_sprite.rs"]
+pub(super) mod component_sprite;
 #[cfg(target_os = "linux")]
 #[path = "component_terrain.rs"]
 mod component_terrain;
@@ -74,6 +76,8 @@ pub(super) mod component_timeline;
 pub(super) mod component_water;
 #[path = "component_wind.rs"]
 mod component_wind;
+#[path = "sprite_preview.rs"]
+mod sprite_preview;
 
 #[path = "component_animation_preview.rs"]
 pub(super) mod component_animation_preview;
@@ -721,6 +725,7 @@ pub(super) struct ComponentWorkspace {
     preview_world: Vec<DMat4>,
     component_markers: component_markers::Guides,
     particle_preview: component_particles::ScenePreview,
+    sprite_preview: sprite_preview::ScenePreview,
     line_preview: component_ribbons::LinePreview,
     local_transform_copy: Option<Transform>,
     sequencer: component_sequencer::Sequencer,
@@ -1072,6 +1077,7 @@ impl ComponentWorkspace {
             preview_world,
             component_markers,
             particle_preview: Default::default(),
+            sprite_preview: Default::default(),
             line_preview: Default::default(),
             local_transform_copy: None,
             sequencer: Default::default(),
@@ -1848,6 +1854,7 @@ impl ComponentWorkspace {
         self.poll_music_composer(ctx);
         if self.runtime.in_play_mode() {
             self.particle_preview.clear();
+            self.sprite_preview.clear();
         }
         self.poll_debugger();
         self.runtime.reload_scripts(ctx, self.assets.as_ref());
@@ -4959,6 +4966,15 @@ impl ComponentWorkspace {
             authored.gravity,
             blocked,
         );
+        let sprite = self.sprite_preview.draw(
+            ui,
+            &mut surface,
+            authored,
+            particle_selection,
+            self.physics_settings.sorting_layers(),
+            blocked,
+        );
+        surface.set_preview_sprite(sprite);
         // Line Renderers show while editing, where a drag or a scrub puts them.
         let lines = if editing {
             let moved = self.transient_worlds(&self.preview_world);
