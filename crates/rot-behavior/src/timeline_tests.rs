@@ -18,6 +18,7 @@ fn key(time: f32, x: f32) -> TimelineKey {
         rotation: [0.0; 3],
         scale: [1.0; 3],
         ease: TimelineEase::Linear,
+        curve: None,
     }
 }
 

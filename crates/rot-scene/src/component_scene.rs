@@ -3605,6 +3605,7 @@ mod tests {
             rotation: [0.0, 0.5, 0.0],
             scale: [1.0; 3],
             ease,
+            curve: None,
         };
         let timeline = Timeline {
             duration: 2.0,

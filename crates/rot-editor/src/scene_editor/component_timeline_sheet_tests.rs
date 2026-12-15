@@ -827,6 +827,7 @@ fn a_property_row_sits_below_the_tracks_and_its_key_drags_as_one_undo_step() {
                     time,
                     value: TimelineValue::Number(value),
                     ease: rot_scene::timeline::TimelineEase::Linear,
+                    curve: None,
                 };
                 timeline.property_tracks.push(TimelinePropertyTrack {
                     target: "lamp".into(),

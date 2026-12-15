@@ -25,6 +25,7 @@ fn key(time: f32, value: TimelineValue) -> TimelinePropertyKey {
         time,
         value,
         ease: TimelineEase::Linear,
+        curve: None,
     }
 }
 
@@ -305,4 +306,88 @@ fn a_timeline_without_property_tracks_writes_no_overrides() {
     assert!(seen
         .iter()
         .all(|seen| seen.intensity == 4.0 && seen.alpha.is_none() && seen.volume == 1.0));
+}
+
+/// Curves between keys: the stopped preview shows what Play shows on every
+/// tick, for a transform track and a property track, run twice.
+#[test]
+fn the_preview_equals_play_on_every_tick_for_curved_transform_and_property_keys() {
+    use rot_scene::timeline::{CurvePreset, TimelineKey, TimelineTrack};
+    use rot_scene::timeline_preview::TimelinePreview;
+    use rot_scene::Transform;
+    let curved = |mut key: TimelineKey, preset: CurvePreset| {
+        key.ease = TimelineEase::Curve;
+        key.curve = Some(preset.handles());
+        key
+    };
+    let at = |time: f32, x: f32| {
+        TimelineKey::at(
+            time,
+            &Transform {
+                translation: [x, 2.0, 0.0],
+                ..Transform::default()
+            },
+        )
+    };
+    let scene = stage(|timeline| {
+        timeline.tracks.push(TimelineTrack {
+            target: "lamp".into(),
+            keys: vec![
+                curved(at(0.0, 0.0), CurvePreset::Overshoot),
+                curved(at(0.5, 3.0), CurvePreset::Anticipate),
+                at(1.0, 0.0),
+            ],
+        });
+        let lamp = &mut timeline.property_tracks[0].keys;
+        lamp[0].ease = TimelineEase::Curve;
+        lamp[0].curve = Some([0.2, -0.4, 0.6, 1.4]);
+        lamp[1].value = TimelineValue::Number(8.0);
+    });
+    let tick = 1.0 / 60.0;
+    let run = || {
+        let Component::Timeline(timeline) = &scene.objects.last().unwrap().components[0].kind
+        else {
+            unreachable!()
+        };
+        let mut preview = TimelinePreview::new(&scene, timeline, tick).unwrap();
+        let mut engine = Engine::new(Limits {
+            fixed_dt: tick,
+            ..Limits::default()
+        })
+        .unwrap();
+        let mut runtime = engine.reset_component(&scene, 0).unwrap();
+        let row = scene.objects.iter().position(|o| o.id == "lamp").unwrap();
+        let light = |frame: &rot_scene::SceneDrawFrame| {
+            frame
+                .hierarchy()
+                .unwrap()
+                .lighting()
+                .light("lamp-light")
+                .unwrap()
+                .intensity
+        };
+        let mut seen = Vec::new();
+        for index in 0..=75 {
+            let time = f64::from(index) * f64::from(tick);
+            let evaluated = preview.sample(time).unwrap();
+            engine.step(&mut runtime).unwrap();
+            let frame = runtime.draw_frame();
+            let lamp_x = runtime.object_translation("lamp").unwrap()[0];
+            assert_eq!(
+                preview.locals()[row].translation[0],
+                lamp_x,
+                "lamp at {time}"
+            );
+            assert_eq!(light(&evaluated.frame), light(frame), "light at {time}");
+            seen.push((lamp_x, light(frame)));
+        }
+        seen
+    };
+    let seen = run();
+    let peak = seen[..=30].iter().map(|(x, _)| *x).fold(f32::MIN, f32::max);
+    assert!(peak > 3.1, "the lamp overshoots 3: {peak}");
+    assert!((seen[30].0 - 3.0).abs() < 1e-4, "{}", seen[30].0);
+    assert!(seen[33].0 > 3.0, "and pulls back before falling");
+    assert!(seen[3].1 < 4.0, "the light dips first: {}", seen[3].1);
+    assert_eq!(run(), seen, "two runs give the same poses");
 }

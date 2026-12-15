@@ -998,6 +998,7 @@ mod tests {
                         time: 0.0,
                         value: crate::timeline_property::TimelineValue::Number(1.0),
                         ease: Default::default(),
+                        curve: None,
                     }],
                 }],
                 clips: vec![crate::timeline::TimelineClip {

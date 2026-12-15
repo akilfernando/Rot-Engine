@@ -3,7 +3,12 @@ use crate::component_scene::ObjectNode;
 use crate::timeline::Timeline;
 
 fn key(time: f32, value: TimelineValue, ease: TimelineEase) -> TimelinePropertyKey {
-    TimelinePropertyKey { time, value, ease }
+    TimelinePropertyKey {
+        time,
+        value,
+        ease,
+        curve: None,
+    }
 }
 
 fn track(field: &str, keys: Vec<TimelinePropertyKey>) -> TimelinePropertyTrack {
