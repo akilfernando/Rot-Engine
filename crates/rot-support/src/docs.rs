@@ -62,6 +62,7 @@ pub static PAGES: &[Page] = pages![
     "docs/guide/editor-scripts.md",
     "docs/guide/music.md",
     "docs/guide/components.md",
+    "docs/guide/upgrading.md",
     "docs/LUA-API.md",
     "docs/VISUAL-SCRIPT.md",
 ];

@@ -57,6 +57,36 @@ fn every_guide_link_resolves() {
     assert!(counts[0] > 100 && counts[1] > 50, "{counts:?}");
 }
 
+/// The upgrade page names the versions this build writes and runs; a
+/// version bump fails here until the page says what changed.
+#[test]
+fn the_upgrade_page_names_the_current_versions() {
+    use rot_behavior::*;
+    let page = PAGES[docs::page_index("docs/guide/upgrading.md").unwrap()].source;
+    let format = rot_scene::component_scene::FORMAT_VERSION;
+    let host_apis = [
+        HOST_API_VERSION,
+        INPUT_HOST_API_VERSION,
+        SPATIAL_HOST_API_VERSION,
+        STATE_HOST_API_VERSION,
+        LIFECYCLE_HOST_API_VERSION,
+        GROUP_ROTATION_HOST_API_VERSION,
+        KINEMATIC_HOST_API_VERSION,
+    ];
+    let newest_api = host_apis.into_iter().max().unwrap();
+    for wanted in [
+        format!("Scene format version {format}"),
+        format!("Versions 1 to {}", format - 1),
+        format!("`{LANGUAGE_ID}`, host API 1 to {newest_api}"),
+        format!("\n## {}\n", env!("CARGO_PKG_VERSION")),
+    ] {
+        assert!(page.contains(&wanted), "the upgrade page lacks {wanted:?}");
+    }
+    // The sections run newest first, under the formats table.
+    let versions: Vec<_> = docs::heading_anchors(page);
+    assert_eq!(versions[1], "formats-in-this-version");
+}
+
 #[test]
 fn blocks_keep_lists_code_tables_and_links() {
     let page = markdown::parse(concat!(
