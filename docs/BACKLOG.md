@@ -66,6 +66,10 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-OPEN-PROJECT](briefs/P5A-OPEN-PROJECT.md) | Browse to a project folder and open its startup scene | UX | in progress — Sol, 2026-12-13 |
 | [P5B-216](briefs/P5B-216.md) | Animation: root motion with height and from layers; editing the humanoid map, with fingers | Play | in progress — Opus helper, 2026-12-15 |
 | [P5B-217](briefs/P5B-217.md) | Scripting: pcall, group properties, data a kept script carries | Play | in progress — Opus helper, 2026-12-15 |
+| [P5B-218](briefs/P5B-218.md) | 2D: layers inside a Tilemap; polygon colliders | Play | in progress — Opus helper, 2026-12-15 |
+| [P5B-219](briefs/P5B-219.md) | Script debugger: step into and out, watches, stops in called scripts | Play | ready — after 217 |
+| [P5B-220](briefs/P5B-220.md) | Water: waves that move the surface; floating bodies that right themselves | Play | in progress — Opus helper, 2026-12-15 |
+| [P5B-221](briefs/P5B-221.md) | Inspector: multi-object editing for the remaining common components | Play | ready — after 217 |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 
