@@ -91,8 +91,18 @@ Values are copied each way, so a table the caller changes afterwards does
 not change the door's copy. If the door script is disabled, its object is
 inactive, it has not started or it has no such function, the call stops
 Play with an error that names the script and the object. Check
-`door.enabled` and `door.object.enabled` first when that can happen. The
-rules are in [Script](../LUA-API.md#script).
+`door.enabled` and `door.object.enabled` first when that can happen, or
+catch the error with `pcall`:
+
+```lua
+local ok, message = pcall(door.call, door, "open", host.self.name)
+if not ok then host.warn(message) end
+```
+
+`pcall` returns `false` and the message with its file and line, and Play
+goes on. It never catches the instruction or memory limit. The rules are
+in [Script](../LUA-API.md#script) and
+[Catching an error](../LUA-API.md#catching-an-error).
 
 To move a camera after everything else has moved in a tick, use
 `on_late_update` instead of `on_update`. It runs after every script's

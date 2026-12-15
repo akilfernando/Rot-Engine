@@ -359,7 +359,7 @@ impl SpawnedScripts {
                 engine
                     .load_component_instance(
                         &binding.source_id,
-                        &source.text,
+                        source,
                         &binding.properties,
                         movement == ScriptMovement::KinematicSphere,
                         session,

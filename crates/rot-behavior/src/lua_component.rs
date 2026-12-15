@@ -92,6 +92,9 @@ pub(super) struct ComponentEngineCache {
     type_fn: Function,
     assert_fn: Function,
     error_fn: Function,
+    pcall_fn: Function,
+    /// Script file paths by source id, for the messages `pcall` returns.
+    pub(super) chunk_paths: Rc<RefCell<HashMap<String, String>>>,
     k_math: LuaString,
     k_table: LuaString,
     k_string: LuaString,
@@ -107,6 +110,7 @@ pub(super) struct ComponentEngineCache {
     k_type: LuaString,
     k_assert: LuaString,
     k_error: LuaString,
+    k_pcall: LuaString,
     empty_props: Table,
     host_tables: [Table; 4],
     pub(super) batch_runner: Function,
@@ -240,6 +244,10 @@ pub(super) fn read_only_table(lua: &Lua, template: &Table) -> mlua::Result<Table
 
 impl ComponentEngineCache {
     pub(super) fn new(lua: &Lua) -> mlua::Result<Self> {
+        Self::with_guard(lua, crate::lua_pcall::PcallGuard::default())
+    }
+
+    pub(super) fn with_guard(lua: &Lua, guard: crate::lua_pcall::PcallGuard) -> mlua::Result<Self> {
         let globals = lua.globals();
 
         let orig_math: Table = globals.raw_get("math")?;
@@ -294,6 +302,7 @@ impl ComponentEngineCache {
         let co_tpl = lua.create_table()?;
         let co_yield: Function = orig_co.raw_get("yield")?;
         let co_resume: Function = orig_co.raw_get("resume")?;
+        let co_resume = crate::lua_pcall::checked_resume(lua, co_resume, &guard)?;
         co_tpl.raw_set("yield", &co_yield)?;
         co_tpl.raw_set("resume", &co_resume)?;
         for name in ["status", "isyieldable", "running"] {
@@ -421,6 +430,8 @@ impl ComponentEngineCache {
             type_fn: globals.raw_get("type")?,
             assert_fn: globals.raw_get("assert")?,
             error_fn: globals.raw_get("error")?,
+            chunk_paths: guard.paths.clone(),
+            pcall_fn: crate::lua_pcall::create(lua, guard)?,
             k_math: lua.create_string("math")?,
             k_table: lua.create_string("table")?,
             k_string: lua.create_string("string")?,
@@ -436,6 +447,7 @@ impl ComponentEngineCache {
             k_type: lua.create_string("type")?,
             k_assert: lua.create_string("assert")?,
             k_error: lua.create_string("error")?,
+            k_pcall: lua.create_string("pcall")?,
             empty_props,
             host_tables,
             batch_runner,
@@ -448,7 +460,7 @@ impl ComponentEngineCache {
     }
 
     pub(super) fn new_environment(&self, lua: &Lua) -> mlua::Result<Table> {
-        let env = lua.create_table_with_capacity(0, 15)?;
+        let env = lua.create_table_with_capacity(0, 16)?;
         env.raw_set(&self.k_math, &self.math_ro)?;
         env.raw_set(&self.k_table, &self.table_ro)?;
         env.raw_set(&self.k_string, &self.string_ro)?;
@@ -462,6 +474,7 @@ impl ComponentEngineCache {
         env.raw_set(&self.k_type, &self.type_fn)?;
         env.raw_set(&self.k_assert, &self.assert_fn)?;
         env.raw_set(&self.k_error, &self.error_fn)?;
+        env.raw_set(&self.k_pcall, &self.pcall_fn)?;
         env.raw_set(&self.k_vec3, &self.vec3_ro)?;
         env.raw_set(&self.k_euler, &self.euler_ro)?;
         Ok(env)
@@ -6533,16 +6546,32 @@ impl Engine {
         parse().map_err(|e| self.error(e, Phase::Module, DiagnosticCode::Runtime))
     }
 
+    /// Remember a script file's path by source id, so a message `pcall`
+    /// returns names the file rather than the source id.
+    pub(super) fn note_script_path(&self, id: &str, path: &str) {
+        let mut paths = self.component_cache.chunk_paths.borrow_mut();
+        if paths.get(id).is_none_or(|known| known != path) {
+            paths.insert(id.to_owned(), path.to_owned());
+        }
+    }
+
     pub(super) fn load_component_instance(
         &mut self,
         id: &str,
-        text: &str,
+        source: &BehaviorSource,
         properties: &BTreeMap<String, PropertyValue>,
         kinematic: bool,
         session: &Rc<ObjectSession>,
     ) -> Result<Option<Module>, Diagnostic> {
         self.binding_count.set(0);
-        let main = self.compile_lua(id, text)?;
+        if let Some(path) = source
+            .label
+            .as_deref()
+            .filter(|path| path.ends_with(".lua"))
+        {
+            self.note_script_path(id, path);
+        }
+        let main = self.compile_lua(id, &source.text)?;
         let environment = self
             .component_cache
             .new_environment(&self.lua)

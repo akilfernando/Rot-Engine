@@ -2890,7 +2890,7 @@ impl Engine {
                 let kinematic = slot.movement == ScriptMovement::KinematicSphere;
                 let mut module = self.load_component_instance(
                     source_id,
-                    &source.text,
+                    source,
                     &binding.properties,
                     kinematic,
                     &modules.lookup.session,
@@ -6447,7 +6447,10 @@ impl Engine {
                 ));
             }
             let main = match file {
-                Some(file) => self.compile_lua(&binding.source_id, &file.text),
+                Some(file) => {
+                    self.note_script_path(&binding.source_id, &file.path);
+                    self.compile_lua(&binding.source_id, &file.text)
+                }
                 None => self.compile(&binding.source_id, source),
             }
             .map_err(|mut failure| {
