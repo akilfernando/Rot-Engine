@@ -3194,7 +3194,10 @@ mod tests {
             texts.push(shown(runtime.app().runtime.as_ref().unwrap()));
         }
         let counts: Vec<u64> = texts.iter().map(|text| count(text)).collect();
-        eprintln!("floor hits after 1, 2.5 and 4 s: {} {} {}", counts[59], counts[149], counts[239]);
+        eprintln!(
+            "floor hits after 1, 2.5 and 4 s: {} {} {}",
+            counts[59], counts[149], counts[239]
+        );
         // Drops rise and fall for about 1.3 s before the first lands.
         assert_eq!(counts[60], 0, "{counts:?}");
         assert!(counts.windows(2).all(|pair| pair[0] <= pair[1]));
