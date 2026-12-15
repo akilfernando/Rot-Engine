@@ -12,7 +12,7 @@ when the project opens.
   120 fixed ticks. While playing the lift scene, save an edit to
   `Assets/Sliding Gate Motion.lua` to try live Lua reload.
   Drag the square **open** handle on the gate in the Scene view (or set
-  **Open X** on its **Sliding Gate Motion** Script) before starting Play to
+  **open_x** on its **Sliding Gate Motion** Script) before starting Play to
   change how far the gate travels; the handle moves **Gate Beacon** with it. Press **Space** to hear the gate latch and create a
   warning marker from the disabled template. Release it to remove the marker.
   The saved check replays two press-and-release cycles.

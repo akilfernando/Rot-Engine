@@ -412,7 +412,7 @@ fn the_sample_scene_report_lists_meshes_without_colliders_and_selects_them() {
                 editor.session.scene().objects.len()
             ),
             format!("row:Without a collider={}", expected.len()),
-            "progress:Objects not listed".to_owned(),
+            "progress:Objects not listed below".to_owned(),
             "separator".to_owned(),
         ]
     );

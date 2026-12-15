@@ -54,7 +54,7 @@ return {
         editor.report_heading("Meshes Without Colliders")
         editor.report_row("Objects checked", partial and ("first " .. checked) or checked)
         editor.report_row("Without a collider", #found)
-        editor.report_progress("Objects not listed", checked == 0 and 1 or 1 - #found / checked)
+        editor.report_progress("Objects not listed below", checked == 0 and 1 or 1 - #found / checked)
         editor.report_separator()
         if #found == 0 then
             editor.report("Every mesh has a collider.")

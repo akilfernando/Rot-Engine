@@ -277,13 +277,20 @@ impl ComponentWorkspace {
                             }
                             (EditorScriptReportKind::Row { value }, _) => {
                                 ui.horizontal(|ui| {
+                                    // The labels form a left-aligned column.
                                     let label = ui.available_width() * 0.38;
-                                    ui.add_sized(
-                                        [label, ui.spacing().interact_size.y],
-                                        egui::Label::new(
-                                            egui::RichText::new(line.text.as_str()).weak(),
-                                        )
-                                        .truncate(),
+                                    ui.allocate_ui_with_layout(
+                                        egui::vec2(label, ui.spacing().interact_size.y),
+                                        egui::Layout::left_to_right(egui::Align::Center),
+                                        |ui| {
+                                            ui.set_min_width(label);
+                                            ui.add(
+                                                egui::Label::new(
+                                                    egui::RichText::new(line.text.as_str()).weak(),
+                                                )
+                                                .truncate(),
+                                            );
+                                        },
                                     );
                                     ui.add(egui::Label::new(value.as_str()).selectable(true));
                                 });
