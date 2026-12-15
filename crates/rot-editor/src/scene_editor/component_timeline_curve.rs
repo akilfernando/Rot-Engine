@@ -195,16 +195,18 @@ fn plot(ui: &mut egui::Ui, salt: &str, handles: &mut CurveHandles) {
         )
     });
     if enabled && pressed && drag.is_none() {
-        let grabbed = pos.filter(|pos| rect.contains(*pos)).and_then(|pos| {
-            [0, 1]
-                .into_iter()
-                .map(|handle| {
-                    let [x, y] = [handles[handle * 2], handles[handle * 2 + 1]];
-                    (handle, to_screen(inner, range, x, y).distance(pos))
-                })
-                .filter(|(_, distance)| *distance <= HIT)
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-        });
+        let grabbed = pos
+            .filter(|pos| rect.contains(*pos) && response.contains_pointer())
+            .and_then(|pos| {
+                [0, 1]
+                    .into_iter()
+                    .map(|handle| {
+                        let [x, y] = [handles[handle * 2], handles[handle * 2 + 1]];
+                        (handle, to_screen(inner, range, x, y).distance(pos))
+                    })
+                    .filter(|(_, distance)| *distance <= HIT)
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+            });
         if let Some((handle, _)) = grabbed {
             response.request_focus();
             drag = Some(Drag {

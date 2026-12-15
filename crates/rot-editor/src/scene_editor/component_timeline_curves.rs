@@ -479,13 +479,16 @@ pub(in crate::scene_editor) fn curves_view(
         for (channel, name) in names.into_iter().enumerate() {
             let shown = !state.hidden[channel];
             let color = channel_color(ui, state.track, channel, count);
-            let text = egui::RichText::new(name.plain()).color(if shown {
-                color
+            // A shown line's name is in its colour; a hidden one's is dim
+            // and struck through.
+            let text = egui::RichText::new(name.plain());
+            let text = if shown {
+                text.color(color)
             } else {
-                ui_kit::colors(ui).secondary
-            });
+                text.color(ui_kit::colors(ui).secondary).strikethrough()
+            };
             let response = ui
-                .selectable_label(shown, text)
+                .add(egui::Button::new(text).frame(false))
                 .on_hover_text(Text::TimelineCurvesChannelHelp.plain());
             #[cfg(test)]
             ui.data_mut(|data| data.insert_temp(id.with(("test-channel", channel)), response.id));
@@ -499,6 +502,12 @@ pub(in crate::scene_editor) fn curves_view(
     let names = channel_names(timeline, track);
     let channels = names.len();
     state.selected = state.selected.min(channels - 1);
+    // A hidden line hands the selection to the first shown one.
+    if state.hidden[state.selected] {
+        if let Some(shown) = (0..channels).find(|channel| !state.hidden[*channel]) {
+            state.selected = shown;
+        }
+    }
     let field = match track {
         CurveTrack::Property(index) => Some(property_field(timeline, index, objects)),
         CurveTrack::Transform(_) => None,
@@ -541,7 +550,7 @@ pub(in crate::scene_editor) fn curves_view(
     });
     let mut seek = None;
     if pressed && drag.is_none() {
-        if let Some(pos) = pos.filter(|pos| rect.contains(*pos)) {
+        if let Some(pos) = pos.filter(|pos| rect.contains(*pos) && response.contains_pointer()) {
             let grab = access
                 .edit
                 .then(|| grab_at(timeline, track, field, channels, &state, bounds, inner, pos))
