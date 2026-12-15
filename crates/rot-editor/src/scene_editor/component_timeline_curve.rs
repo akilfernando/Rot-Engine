@@ -177,6 +177,8 @@ fn plot(ui: &mut egui::Ui, salt: &str, handles: &mut CurveHandles) {
     component_field::remember_test_field(ui, Text::TimelineCurveHandles, id);
     let range = drag.map_or_else(|| value_range(*handles), |held| held.range);
     let inner = rect.shrink(SPACE_XS + HANDLE_RADIUS);
+    #[cfg(test)]
+    ui.data_mut(|data| data.insert_temp(id.with("test-plot"), (rect, inner, range)));
     let enabled = ui.is_enabled();
 
     if let Some(held) = drag.as_mut().filter(|held| !held.cancelled) {
@@ -300,6 +302,35 @@ fn paint(
             egui::Stroke::new(1.5, palette.text),
         );
     }
+}
+
+/// Remember a key header's ID so a test can open it.
+#[cfg(test)]
+pub(super) fn remember_test_header(ui: &egui::Ui, salt: &str, id: egui::Id) {
+    ui.data_mut(|data| data.insert_temp(egui::Id::unique(("test-key-header", salt)), id));
+}
+
+/// A key header's ID, for a test.
+#[cfg(test)]
+pub(super) fn test_header(ctx: &egui::Context, salt: &str) -> Option<egui::Id> {
+    ctx.data(|data| data.get_temp(egui::Id::unique(("test-key-header", salt))))
+}
+
+/// Where a test finds a key's plot: its rectangle, the inner area handles
+/// are drawn in, and the value range shown.
+#[cfg(test)]
+pub(super) fn test_plot(
+    ctx: &egui::Context,
+    salt: &str,
+) -> Option<(egui::Rect, egui::Rect, (f32, f32))> {
+    let id = egui::Id::unique(("timeline-key-curve", salt));
+    ctx.data(|data| data.get_temp(id.with("test-plot")))
+}
+
+/// A handle's place on screen in a plot.
+#[cfg(test)]
+pub(super) fn test_point(inner: egui::Rect, range: (f32, f32), x: f32, y: f32) -> egui::Pos2 {
+    to_screen(inner, range, x, y)
 }
 
 #[cfg(test)]

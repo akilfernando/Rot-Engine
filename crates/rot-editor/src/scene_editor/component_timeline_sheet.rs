@@ -555,7 +555,7 @@ fn mark_at(
 
 /// A key's time moved to `time`, kept in the timeline and strictly between
 /// its neighbours. A key with no room keeps `original`.
-fn clamp_key(
+pub(super) fn clamp_key(
     time: f32,
     previous: Option<f32>,
     next: Option<f32>,

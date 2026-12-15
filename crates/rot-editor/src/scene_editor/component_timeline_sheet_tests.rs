@@ -647,6 +647,8 @@ struct Editor {
     ctx: egui::Context,
     time: f64,
     component: String,
+    /// The window's height; a tall one shows the whole Inspector.
+    height: f32,
 }
 
 impl Editor {
@@ -681,6 +683,7 @@ impl Editor {
             ctx,
             time: 0.0,
             component,
+            height: 1080.0,
         };
         rig.frame(vec![]);
         rig.editor.select(Some("director".into()));
@@ -696,7 +699,7 @@ impl Editor {
                 focused: true,
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(1920.0, 1080.0),
+                    egui::vec2(1920.0, self.height),
                 )),
                 time: Some(self.time),
                 events,
@@ -1068,4 +1071,72 @@ fn dragging_a_clip_bar_end_is_one_undo_step() {
     assert_eq!(trimmed.offset, timeline.clips[0].offset);
     rig.editor.command(crate::workspace::Action::Undo);
     assert_eq!(rig.timeline(), timeline);
+}
+
+#[test]
+fn a_curve_handle_drag_in_the_inspector_is_one_undo_step() {
+    use super::super::curve;
+    use rot_scene::timeline::{CurvePreset, TimelineEase};
+    let mut rig = Editor::with(|scene| {
+        for part in scene
+            .objects
+            .iter_mut()
+            .flat_map(|object| &mut object.components)
+        {
+            if let rot_scene::component_scene::Component::Timeline(timeline) = &mut part.kind {
+                let door = timeline
+                    .tracks
+                    .iter_mut()
+                    .find(|track| track.target == "door")
+                    .unwrap();
+                door.keys[1].ease = TimelineEase::Curve;
+                door.keys[1].curve = Some(CurvePreset::EaseInOut.handles());
+            }
+        }
+    });
+    rig.height = 8000.0;
+    rig.frame(vec![]);
+    let original = rig.timeline();
+    let track = original
+        .tracks
+        .iter()
+        .position(|track| track.target == "door")
+        .unwrap();
+    let component = rig.component.clone();
+    let header = curve::test_header(&rig.ctx, &format!("timeline_key_{component}_{track}_1"))
+        .expect("the key's header is drawn");
+    let at = rig.ctx.read_response(header).unwrap().rect.center();
+    rig.frame(vec![egui::Event::PointerMoved(at), button(at, true)]);
+    rig.frame(vec![button(at, false)]);
+    rig.frame(vec![]);
+    rig.frame(vec![]);
+    let salt = format!("timeline_ease_{component}_{track}_1");
+    let (_, inner, range) = curve::test_plot(&rig.ctx, &salt).expect("the curve plot opens");
+    let revision = rig.editor.session.revision();
+    let undo = rig.editor.session.history_position().0;
+    assert!(rig.draft_is_committed(), "opening the key changes nothing");
+
+    // The second handle, (2/3, 1), is dragged up and left.
+    let start = curve::test_point(inner, range, 2.0 / 3.0, 1.0);
+    rig.frame(vec![egui::Event::PointerMoved(start), button(start, true)]);
+    for step in 1..=3 {
+        rig.frame(vec![egui::Event::PointerMoved(
+            start + egui::vec2(-6.0, -10.0) * step as f32,
+        )]);
+        assert_eq!(rig.editor.session.revision(), revision, "no edit mid-drag");
+        assert!(rig.draft_is_committed(), "the draft is untouched mid-drag");
+    }
+    rig.frame(vec![button(start + egui::vec2(-18.0, -30.0), false)]);
+    rig.frame(vec![]);
+    assert_eq!(rig.editor.session.history_position().0, undo + 1);
+    let edited = rig.timeline();
+    let handles = edited.tracks[track].keys[1].curve.unwrap();
+    let before = CurvePreset::EaseInOut.handles();
+    assert_eq!(handles[..2], before[..2], "the first handle stays");
+    assert!(handles[2] < before[2] && handles[3] > 1.0, "{handles:?}");
+    let mut expected = original.clone();
+    expected.tracks[track].keys[1].curve = Some(handles);
+    assert_eq!(edited, expected, "only that handle changed");
+    rig.editor.command(crate::workspace::Action::Undo);
+    assert_eq!(rig.timeline(), original);
 }

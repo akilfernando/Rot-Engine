@@ -14,12 +14,19 @@ use rot_scene::timeline::{
 
 #[path = "component_timeline_curve.rs"]
 mod curve;
+#[path = "component_timeline_curves.rs"]
+mod curves;
 #[path = "component_timeline_lists.rs"]
 mod lists;
 #[path = "component_timeline_properties.rs"]
 mod properties;
 #[path = "component_timeline_sheet.rs"]
 mod sheet;
+pub(in crate::scene_editor) use curves::curves_view;
+#[cfg(test)]
+pub(in crate::scene_editor) use curves::{
+    test_channel as curves_test_channel, test_geometry as curves_test_geometry,
+};
 pub(in crate::scene_editor) use sheet::{
     adjacent_timeline_time, docked_timeline_has_focus, docked_timeline_sheet,
     drag_active as sheet_drag_active, TimelineSheetAccess, TimelineSheetViewport,
@@ -288,7 +295,7 @@ pub(in crate::scene_editor) fn timeline_fields(
         let keys = track.keys.len();
         for (number, key) in track.keys.iter_mut().enumerate() {
             let title = format!("{} {:.2} s", Text::TimelineKey.plain(), key.time);
-            egui::CollapsingHeader::new(title)
+            let _header = egui::CollapsingHeader::new(title)
                 .id_salt(format!("timeline_key_{component_id}_{index}_{number}"))
                 .show(ui, |ui| {
                     ui_kit::property_row_with_label(ui, Text::TimelineKeyTime.plain(), |ui, id| {
@@ -357,6 +364,12 @@ pub(in crate::scene_editor) fn timeline_fields(
                         }
                     });
                 });
+            #[cfg(test)]
+            curve::remember_test_header(
+                ui,
+                &format!("timeline_key_{component_id}_{index}_{number}"),
+                _header.header_response.id,
+            );
         }
         if let Some(number) = remove_key {
             track.keys.remove(number);
