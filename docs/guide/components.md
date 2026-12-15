@@ -509,21 +509,26 @@ Lets a player drag or step a value between a minimum and a maximum. Inspector he
 
 ## Sprite Renderer
 
-Draws a flat, unlit picture, or one cell of a sprite sheet, in the object's XY plane. Inspector header: **Sprite Renderer**. Catalog type: `sprite_renderer`.
+Draws a flat, unlit picture, or one frame of a sprite sheet, in the object's XY plane, and plays its named clips. Inspector header: **Sprite Renderer**. Catalog type: `sprite_renderer`.
 
 | Inspector | Field | Type | Range | Default |
 | --- | --- | --- | --- | --- |
 | Texture | `texture` | ID or null | Base Color texture asset ID. Where it is transparent the sprite is too. null draws a plain rectangle. | None |
 | Color | `color` | RGBA | Multiplies the texture, alpha included. Channels 0..1. | `[1.0,1.0,1.0,1.0]` |
-| Width, Height | `size` | number[2] | Width and height in scene units, each above 0 and at most 10000, before the object's scale. The sprite lies in the object's XY plane, unlit; nearer sprites draw over farther ones. | `[1.0,1.0]` |
+| Width, Height (when no frames are cut) | `size` | number[2] | Width and height in scene units, each above 0 and at most 10000, before the object's scale. The sprite lies in the object's XY plane, unlit; nearer sprites draw over farther ones. Unused once frames are cut: each frame draws at its pixels over pixels_per_unit. | `[1.0,1.0]` |
 | Flip X | `flip_x` | boolean | Mirror left to right. | `false` |
 | Flip Y | `flip_y` | boolean | Mirror top to bottom. | `false` |
-| Columns | `columns` | integer | 1..256: the texture is a grid sheet this many cells across | `1` |
-| Rows | `rows` | integer | 1..256 cells down the sheet | `1` |
-| Frame | `frame` | integer | The cell shown, below columns*rows, counted left to right then top to bottom from 0 | `0` |
+| Columns (when no frames are cut) | `columns` | integer | 1..256: the texture is a grid sheet this many cells across | `1` |
+| Rows (when no frames are cut) | `rows` | integer | 1..256 cells down the sheet | `1` |
+| Frame | `frame` | integer | The frame shown from 0: an index into frames, or without frames a cell below columns*rows, counted left to right then top to bottom | `0` |
 | Sorting Layer | `sorting_layer` | integer | Sorting Layer ID from scene_inspect project_physics.sorting_layers; layers draw in list order before sorting_order. 0 is Default; a removed layer's draws draw on Default | `0` |
 | Sorting Order | `sorting_order` | integer | -32768..32767, like Unity's Order in Layer: a higher order draws over a lower one whatever their distance; equal orders draw nearer over farther | `0` |
-| Animation, Frames per Second, First Frame, Last Frame, Loop, Play on Start | `animation` | object or null | {fps:0.1..240 default 12, first:cell default 0, last:cell or omitted for the sheet's last, looping default true, play_on_start default true}: plays cells first..last in Play without a script. Scripts use the SpriteRenderer handle. null or omitted is off. | None |
+| Animation, Frames per Second, First Frame, Last Frame, Loop, Play on Start | `animation` | object or null | {fps:0.1..240 default 12, first:frame default 0, last:frame or omitted for the last, looping default true, play_on_start default true}: plays frames first..last in Play without a script. Scripts use the SpriteRenderer handle. null or omitted is off. | None |
+| Not a row. Set by Apply Frames in the Sprite Editor from the sheet's pixel size. | `sheet_size` | integer[2] | The sheet's [width, height] in pixels, 1..16384, that frames are cut from; required with frames, [0,0] without | `[0,0]` |
+| Not a row. Cut in the Sprite Editor, opened with Edit Frames…: Slice Grid, Auto Slice, dragged rectangles and Pivot. | `frames` | array | Up to 4096 {rect:[left,top,width,height] pixels from the sheet's top-left, inside sheet_size, pivot?:[x,y] default [0.5,0.5]}. The pivot is a fraction of the frame from its bottom-left, -10..10, placed on the object's origin. Empty uses the columns by rows grid. | `[]` |
+| Pixels Per Unit (when frames are cut) | `pixels_per_unit` | number | 0.01..100000 sheet pixels per scene unit for cut frames | `100.0` |
+| Clips, Name, Clip Frames, Clip Frames per Second, Mode, Add Clip, Remove Clip | `clips` | array | Up to 256 {name:1..64 bytes, unique, frames:[frame,...] 1..4096 in play order, fps?:0.1..240 default 12, mode?:loop\|ping_pong\|once default loop}. Lua play(name) plays one; once holds its last frame. | `[]` |
+| Default Clip (when the sprite has a clip) | `default_clip` | string or null | A clip name that plays when Play starts, before any animation | None |
 
 ## Text
 

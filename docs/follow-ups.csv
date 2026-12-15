@@ -55,7 +55,7 @@ Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Pref
 2D,left out,Rule tiles and animated tiles,,package,open
 2D,left out,Tilemap layers inside one Tilemap,,package,open
 2D,left out,Sorting layers,,package,done
-2D,left out,Named sprite clips and an edit-mode animation preview,,package,open
+2D,left out,Named sprite clips and an edit-mode animation preview,,package,done
 2D,left out,A Character Controller plane lock,,small,open
 2D,flaw,`paint_tiles` arguments appear only in `rot_tools describe`,,small,open
 2D,not verified,Tilemap strokes were exercised by tests only,,user,open
@@ -750,3 +750,12 @@ Timeline and cinematics,not verified,A Timeline clip on an Animator whose bones 
 Timeline and cinematics,not verified,"A Timeline clip on a Net Sync follower shows the pose but its travel was reasoned about, not run across two games",P5B-210,small,open
 Timeline and cinematics,flaw,"The timeline sample had no README and no saved Play Check, though the P5B-210 brief asked to keep both current",P5B-210,small,open
 Timeline and cinematics,not verified,"Sound clip trim and fades have not been heard, nor a clip's pose watched, by a person; tests checked mixer commands, an offline render and bone values",P5B-210,user,open
+2D,not verified,"The Sprite Editor, clip rows and the Scene view Preview bar were driven by tests and injected input only; no person has cut a sheet or watched a preview",P5B-209,user,open
+2D,left out,The Sprite Editor has no zoom or pan and snaps to whole pixels; frames on a large sheet are small to drag,P5B-209,small,open
+2D,left out,Auto Slice reads uncompressed RGBA sheets only and joins pixels touching at corners; it has no alpha threshold,P5B-209,small,open
+2D,flaw,A Clip Frames entry that does not parse shows its message under the row until a valid entry replaces it,P5B-209,small,open
+2D,flaw,"The Scene view Preview plays only the first Sprite Renderer with clips or an Animation on the selected object, and starts paused",P5B-209,small,open
+2D,not verified,"The Preview reaches the renderer through set_preview_sprite in the Scene view; tests checked the table it draws and picking, not a GPU frame",P5B-209,small,open
+2D,not verified,Edit Frames… and the clip rows in Play Values during Play were not tried,P5B-209,small,open
+2D,flaw,Clearing frames or slicing fewer drops clip frames past the new count without asking; a clip left empty keeps frame 0,P5B-209,small,open
+Particles and effects,flaw,"The particle Preview overlay in the Scene view may stay clickable under an open dialog, as the sprite Preview bar did before P5B-209 disabled it; not checked",P5B-209,small,open

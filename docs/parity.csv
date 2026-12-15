@@ -584,8 +584,8 @@ Networking,Encrypt session traffic,Unity Transport DTLS,,advanced,none,follow-up
 Networking,Limit which objects each player receives,NetworkObject visibility,Net relevancy,advanced,none,
 Networking,Simulate lag and packet loss while testing,Network Simulator,Network Emulation,advanced,none,
 2D,Place a sprite in the scene,Sprite Renderer,Paper2D Sprite Actor,common,done,Object → 2D → Sprite; guide/scene.md
-2D,Cut a sprite sheet into frames,Sprite Editor: Slice,Extract Sprites,common,partial,Equal-cell grid only; no free slicing or pivots
-2D,Play a frame-by-frame sprite animation,Sprite animation clip,Flipbook,common,partial,One frame range per renderer; no named clips or edit-mode preview
+2D,Cut a sprite sheet into frames,Sprite Editor: Slice,Extract Sprites,common,done,Sprite Editor cuts by grid or alpha islands or by hand; each frame has a pivot (P5B-209)
+2D,Play a frame-by-frame sprite animation,Sprite animation clip,Flipbook,common,done,Named clips loop or ping-pong or play once; play(name) in Lua; a Scene view preview (P5B-209)
 2D,Flip a sprite to face the other way,SpriteRenderer.flipX,Negative sprite scale,common,done,Flip X and Y; SpriteRenderer:set_flip
 2D,Order overlapping sprites,Order in Layer,Translucency Sort Priority,common,done,Sorting Order
 2D,Group draw order into named sorting layers,Sorting Layers,,common,done,"Project Settings → Physics → Sorting Layers; Sorting Layer on Sprite, Tilemap and Decal (P5B-133)"

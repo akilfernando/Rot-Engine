@@ -264,10 +264,10 @@ impl ComponentWorkspace {
         let sprite_fit = (kind == FitKind::Box && renderer_id.is_none())
             .then(|| super::component_two_d::sprite_box(owner))
             .flatten();
-        let (renderer, center, fitted) = if let Some((sprite, half_extents)) = sprite_fit {
+        let (renderer, center, fitted) = if let Some((sprite, half_extents, center)) = sprite_fit {
             (
                 sprite,
-                [0.0; 3],
+                center,
                 FittedShape::Box {
                     half_extents,
                     minimum_axes: Vec::new(),

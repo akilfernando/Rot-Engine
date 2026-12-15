@@ -1930,12 +1930,30 @@ impl<'a> DrawScene<'a> {
             .objects
             .iter()
             .enumerate()
-            .map(move |(index, object)| {
-                let matrix = self
-                    .matrices
-                    .map_or_else(|| model(object), |matrices| matrices[index]);
-                (object, matrix)
-            })
+            .map(move |(index, object)| (object, self.row_matrix(index)))
+    }
+
+    /// The world matrix a row draws with.
+    fn row_matrix(self, row: usize) -> Mat4 {
+        let object = &self.scene.objects[row];
+        let matrix = self
+            .matrices
+            .map_or_else(|| model(object), |matrices| matrices[row]);
+        self.sprite_quad(object)
+            .map_or(matrix, |quad| matrix * quad)
+    }
+
+    /// A sprite showing a frame of another size or pivot than its authored
+    /// one: the change to its rectangle, so drawing, picking, culling and
+    /// framing all use the rectangle drawn.
+    fn sprite_quad(self, object: &Object) -> Option<Mat4> {
+        let sprites = self.sprites?;
+        let material = object.material.as_deref()?;
+        if object.primitive != Some(rot_scene::Primitive::Plane) || !material.starts_with("sprite.")
+        {
+            return None;
+        }
+        sprites.get(material)?.quad_matrix()
     }
 
     /// The object's mesh: a generated one by its ID, else the asset's.
@@ -2329,6 +2347,8 @@ pub struct ViewportSurface {
     pub input_owned: bool,
     allow_solid_sdr: bool,
     preview_particles: Option<Arc<rot_scene::particles::ParticleFrame>>,
+    /// The selected sprite's previewed frame: its material ID and draw.
+    preview_sprite: Option<(String, rot_scene::sprite::SpriteDraw)>,
     transform_camera: Option<rot_scene::component_scene::TransformCameraPose>,
     /// The Camera component a player view draws, for its Post-processing;
     /// the frame's active camera when unset.
@@ -2749,6 +2769,7 @@ pub fn allocate_viewport_with_menus(
         input_owned: false,
         allow_solid_sdr: false,
         preview_particles: None,
+        preview_sprite: None,
         transform_camera: None,
         view_camera: None,
         camera_id,
@@ -3078,6 +3099,12 @@ impl ViewportSurface {
         frame: Option<Arc<rot_scene::particles::ParticleFrame>>,
     ) {
         self.preview_particles = frame;
+    }
+
+    /// Draw one sprite, by material ID, with a previewed frame instead of
+    /// its authored one. The scene is not changed.
+    pub fn set_preview_sprite(&mut self, sprite: Option<(String, rot_scene::sprite::SpriteDraw)>) {
+        self.preview_sprite = sprite;
     }
 
     pub fn set_transform_camera(

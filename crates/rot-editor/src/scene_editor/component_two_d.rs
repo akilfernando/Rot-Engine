@@ -86,19 +86,23 @@ pub(super) fn camera_2d_object(id: String, component_id: String, name: &str) -> 
     }
 }
 
-/// The Sprite Renderer to fit a Box Collider to, and the box's half extents,
-/// when the object has exactly one sprite and no Mesh Renderer. The sprite's
-/// width and height are in object space, so the object's scale applies to the
-/// collider as it applies to the sprite; the depth is 1.
-pub(super) fn sprite_box(owner: &ObjectNode) -> Option<(String, [f32; 3])> {
+/// The Sprite Renderer to fit a Box Collider to, the box's half extents and
+/// its centre, when the object has exactly one sprite and no Mesh Renderer.
+/// The box is the rectangle the sprite draws for its Frame, pivot included.
+/// It is in object space, so the object's scale applies to the collider as it
+/// applies to the sprite; the depth is 1.
+pub(super) fn sprite_box(owner: &ObjectNode) -> Option<(String, [f32; 3], [f32; 3])> {
     let mut sprites = owner
         .components
         .iter()
         .filter_map(|component| match &component.kind {
-            Component::SpriteRenderer(sprite) => Some((component.id.as_str(), sprite.size)),
+            Component::SpriteRenderer(sprite) => Some((
+                component.id.as_str(),
+                sprite.quad(sprite.frame, sprite.flip_x, sprite.flip_y),
+            )),
             _ => None,
         });
-    let (id, [width, height]) = sprites.next()?;
+    let (id, ([width, height], [x, y])) = sprites.next()?;
     let has_mesh = owner
         .components
         .iter()
@@ -107,6 +111,7 @@ pub(super) fn sprite_box(owner: &ObjectNode) -> Option<(String, [f32; 3])> {
         (
             id.to_owned(),
             [width / 2.0, height / 2.0, COLLIDER_DEPTH / 2.0],
+            [x, y, 0.0],
         )
     })
 }
@@ -321,5 +326,46 @@ mod tests {
             }
         );
         assert_eq!(*offset, [0.0; 3]);
+    }
+
+    /// A cut frame standing on a bottom-centre pivot: the box is the frame's
+    /// rectangle, its centre half its height above the origin.
+    #[test]
+    fn fit_sizes_a_box_to_the_frame_drawn_with_its_pivot() {
+        use crate::scene_editor::component_workspace::component_collider_fit::FitKind;
+        use rot_scene::sprite::SheetFrame;
+        let folder = tempfile::tempdir().unwrap();
+        let mut editor = editor(&folder);
+        editor.command(Action::CreatePhysicsSprite);
+        let mut object = editor.session.scene().objects.last().unwrap().clone();
+        if let Component::SpriteRenderer(sprite) = &mut object.components[0].kind {
+            sprite.sheet_size = [64, 64];
+            sprite.frames = vec![
+                SheetFrame::new([0, 0, 16, 16]),
+                SheetFrame {
+                    rect: [16, 0, 32, 48],
+                    pivot: [0.5, 0.0],
+                },
+            ];
+            sprite.pixels_per_unit = 16.0;
+            sprite.frame = 1;
+        }
+        let revision = editor.session.revision();
+        let next = editor.session.put_object(revision, object.clone()).unwrap();
+        let collider = object.components[1].id.clone();
+        editor
+            .fit_collider_to_mesh(FitKind::Box, next, None, &object.id, &collider, None)
+            .unwrap();
+        let fitted = editor.session.scene().objects.last().unwrap();
+        let Component::Collider { shape, offset, .. } = &fitted.components[1].kind else {
+            panic!("collider")
+        };
+        assert_eq!(
+            *shape,
+            ColliderShape::Box {
+                half_extents: [1.0, 1.5, 0.5]
+            }
+        );
+        assert_eq!(*offset, [0.0, 1.5, 0.0]);
     }
 }

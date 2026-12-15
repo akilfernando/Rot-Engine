@@ -701,6 +701,18 @@ impl ComponentPreview {
         )
     }
 
+    /// The sprite table with one sprite drawn as `draw`, as the Scene
+    /// view's preview shows it.
+    pub fn sprites_with(
+        &self,
+        material: String,
+        draw: rot_scene::sprite::SpriteDraw,
+    ) -> rot_scene::sprite::SpriteFrame {
+        let mut table = self.sprites.as_deref().cloned().unwrap_or_default();
+        table.0.insert(material, draw);
+        table
+    }
+
     pub fn render(
         &self,
         ui: &mut egui::Ui,
@@ -711,11 +723,17 @@ impl ComponentPreview {
         mut surface: ViewportSurface,
     ) -> ViewportInteraction {
         let particles = surface.preview_particles.take();
+        let sprites = surface
+            .preview_sprite
+            .take()
+            .map(|(material, draw)| self.sprites_with(material, draw));
+        let draw = self.draw_scene();
         super::render_draw_scene(
             ui,
             DrawScene {
                 particles: particles.as_ref(),
-                ..self.draw_scene()
+                sprites: sprites.as_ref().or(draw.sprites),
+                ..draw
             },
             selected,
             meshes,
@@ -1875,3 +1893,7 @@ mod vertex_offset_cull_tests;
 #[cfg(test)]
 #[path = "modular_kit_tests.rs"]
 mod modular_kit_tests;
+
+#[cfg(test)]
+#[path = "sprite_pick_tests.rs"]
+mod sprite_pick_tests;
