@@ -720,7 +720,7 @@ Post-processing,flaw,"Mask materials draw motion vectors without their cutout: a
 Post-processing,not verified,"Motion vectors for occlusion copies, split-screen views and render scale have unit tests or reasoning only, no GPU probe",P5B-203,small,open
 Post-processing,not verified,"The Velocity pass's own GPU cost is not timed; bench_taa_pass times only the TAA resolve reading the vectors",P5B-203,small,open
 Post-processing,not verified,"Object motion blur and TAA judged by eye in a running game: the graded-look Moving scene and an animated character",P5B-203,user,open
-Scripting,flaw,A breakpoint in a script's function does not stop while another script runs it through Script:call; the debugger keeps the caller's context,P5B-205,small,open
+Scripting,flaw,A breakpoint in a script's function does not stop while another script runs it through Script:call; the debugger keeps the caller's context,P5B-205,small,done
 Scripting,left out,"In on_late_update, Object reads see poses staged this tick but raycasts, overlaps and sweeps still read the tick-start world",P5B-205,small,open
 Scripting,flaw,"A Script:call error cannot be caught: the sandbox has no pcall, so a caller must check Script.enabled and the object first",P5B-205,small,done
 Scripting,not verified,"Event-listener set_transform order against another script's write to the same object was not compared between the batch and per-slot paths; Script:call writes were",P5B-205,small,open
@@ -807,3 +807,8 @@ Scripting,not verified,"A group's dropped fields leave the scene file only when 
 Scripting,not verified,"Editing one group field with several objects selected was not tried; group rows follow the single-field rule by reasoning",P5B-217,small,open
 Scenes and game flow,left out,"on_carry data does not travel with a scene the network session host chooses, as kept objects do not",P5B-217,small,open
 Scenes and game flow,not verified,"The group foldout and on_carry were checked with injected events and tests, not by a person in the editor",P5B-217,user,open
+Profiling and debugging,left out,"Watches read the picked frame's locals only: upvalues such as a script's file-level locals and globals are not searched, and keys that are not names or integers cannot be named",P5B-219,small,open
+Profiling and debugging,left out,"MCP reports watch values for the stopped frame only; script_debugger_inspect has no frame argument",P5B-219,small,open
+Profiling and debugging,not verified,"Rot Yard has no Lua function of its own to step into; the recorded run used a copy of the Lift scene with a helper added to Sliding Gate Motion.lua",P5B-219,small,open
+Profiling and debugging,not verified,"Step Into, Step Out and watches were checked with tests and injected events, not by a person in the editor",P5B-219,user,open
+Profiling and debugging,not verified,"F10, F11 and Shift+F11 were checked with injected key events in a test; in the ui_drive window on workspace 2, Play Ctrl+P and the debugger keys did not act (the window was unfocused), so the recorded run used the buttons",P5B-219,small,open
