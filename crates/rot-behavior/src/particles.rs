@@ -949,6 +949,7 @@ impl ParticleRuntime {
         true
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn advance(
         &mut self,
         scene: &Arc<ComponentScene>,

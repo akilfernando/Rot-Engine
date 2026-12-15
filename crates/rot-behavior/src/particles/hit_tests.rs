@@ -404,7 +404,7 @@ fn hits_over_the_cap_are_dropped_counted_and_warned_about_once() {
     assert_eq!(most, hits::MAX_PARTICLE_HITS);
     assert_eq!(warnings, 1, "one Console warning a Play");
     let dropped = hit_log(&runtime).dropped();
-    assert!(dropped > 0 && dropped % (5_000 - 4_096) == 0, "{dropped}");
+    assert!(dropped > 0 && dropped.is_multiple_of(5_000 - 4_096), "{dropped}");
 }
 
 #[test]
