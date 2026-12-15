@@ -3719,6 +3719,8 @@ dependencies = [
  "pollster 0.4.0",
  "rot-assets",
  "rot-scene",
+ "serde_json",
+ "sha2",
  "tempfile",
  "wgpu",
 ]

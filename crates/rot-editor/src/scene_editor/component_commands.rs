@@ -777,6 +777,7 @@ mod tests {
                             | Action::ExportPackage
                             | Action::ImportPackage
                             | Action::BakeLightProbes
+                            | Action::BakeLighting
                     ),
                     "{action:?} is not routed through command_from_ui"
                 ),

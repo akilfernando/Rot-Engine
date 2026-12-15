@@ -243,6 +243,7 @@ mod tests {
                     priority: 0,
                     output: None,
                     post_processing,
+                    hidden_layers: 0,
                 },
             }],
         });

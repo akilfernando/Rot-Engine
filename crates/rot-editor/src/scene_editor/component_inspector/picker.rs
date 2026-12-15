@@ -175,6 +175,7 @@ impl ComponentPicker {
                     AddComponent::AudioListener,
                     AddComponent::AudioReverbZone,
                     AddComponent::PostProcessVolume,
+                    AddComponent::CameraArea,
                     AddComponent::ParticleSystem,
                     AddComponent::SpriteRenderer,
                     AddComponent::Tilemap,

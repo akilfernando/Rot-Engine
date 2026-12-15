@@ -152,6 +152,7 @@ pub(super) enum Action {
     PlayChecks,
     RunAllPlayChecks,
     BakeLightProbes,
+    BakeLighting,
     ScriptDebugger,
     DebugContinue,
     DebugStep,
@@ -202,7 +203,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 142 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 143 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -316,6 +317,7 @@ impl Action {
         Self::PlayChecks,
         Self::RunAllPlayChecks,
         Self::BakeLightProbes,
+        Self::BakeLighting,
         Self::ScriptDebugger,
         Self::DebugContinue,
         Self::DebugStep,
@@ -468,6 +470,7 @@ impl Action {
             Self::PlayChecks => Text::LabelPlayChecks.plain(),
             Self::RunAllPlayChecks => Text::LabelRunAllPlayChecks.plain(),
             Self::BakeLightProbes => Text::LightProbeBakeAll.plain(),
+            Self::BakeLighting => Text::BakeLighting.plain(),
             Self::ScriptDebugger => Text::ScriptDebugger.plain(),
             Self::DebugContinue => Text::DebuggerContinueCommand.plain(),
             Self::DebugStep => Text::DebuggerStepCommand.plain(),
@@ -620,6 +623,7 @@ impl Action {
             Self::PlayChecks => "Play checks",
             Self::RunAllPlayChecks => "Run all play checks",
             Self::BakeLightProbes => "Bake all light probes",
+            Self::BakeLighting => "Bake lighting",
             Self::ScriptDebugger => "Script debugger",
             Self::DebugContinue => "Continue Script",
             Self::DebugStep => "Step Script",
@@ -1076,6 +1080,7 @@ impl Default for Preferences {
                         Action::PlayChecks,
                         Action::RunAllPlayChecks,
                         Action::BakeLightProbes,
+                        Action::BakeLighting,
                         Action::ScriptDebugger,
                         Action::RecoveryCheckpoints,
                         Action::ReloadEditorScripts,

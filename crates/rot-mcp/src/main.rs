@@ -779,6 +779,9 @@ fn valid_arguments(name: &str, arguments: &Value) -> bool {
     if name == reflection_tools::LIGHT_BAKE {
         return reflection_tools::light_valid(arguments);
     }
+    if name == reflection_tools::LIGHTING_BAKE {
+        return reflection_tools::lighting_valid(arguments);
+    }
     if animation_tools::supported(name) {
         return animation_tools::valid(name, arguments);
     }
@@ -1735,6 +1738,7 @@ fn tools() -> Value {
     tools.extend(music_tools::list());
     tools.push(reflection_tools::definition());
     tools.push(reflection_tools::light_definition());
+    tools.push(reflection_tools::lighting_definition());
     tools.push(nav_tools::definition());
     tools.push(lua_completion_tools::definition());
     tools.extend(visual_script_tools::list());
@@ -3940,6 +3944,7 @@ mod tests {
                 "project_music_export_midi",
                 "scene_reflection_probe_bake",
                 "scene_light_probe_bake",
+                "scene_lighting_bake",
                 "scene_nav_path",
                 "project_lua_completion_write",
                 "visual_script_source_inspect",

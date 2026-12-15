@@ -172,7 +172,6 @@ impl Probe {
                         camera_projection: Mat4::IDENTITY,
                         local_casters: &[],
                         context,
-                        timestamps: None,
                         shader_time: 0.0,
                         wind: [0.0; 4],
                         max_sun_size: None,
@@ -180,6 +179,7 @@ impl Probe {
                     },
                     &mut [],
                     None,
+                    &mut crate::profiler::PassTimer::off(),
                 ));
                 // This is the actual production binding choice, including the
                 // neutral fallback while an occupied slot retains a live map.
@@ -558,6 +558,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
     };
     let first = SceneCallback {
         motion: None,
+        velocity: None,
         fixed_size: None,
         particles: None,
         background: None,
@@ -566,6 +567,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
         sky_image: None,
         reflection_probes: Default::default(),
         light_probes: Default::default(),
+        baked_lighting: Default::default(),
         fog: None,
         post_process: None,
         post_extras: Default::default(),
@@ -618,6 +620,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
     };
     let second = SceneCallback {
         motion: None,
+        velocity: None,
         particles: None,
         background: None,
         skin_matrices: Vec::new(),
@@ -625,6 +628,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
         sky_image: None,
         reflection_probes: Default::default(),
         light_probes: Default::default(),
+        baked_lighting: Default::default(),
         fog: None,
         post_process: None,
         post_extras: Default::default(),
@@ -789,6 +793,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
     // callback immediately, so omitting poll is not a deterministic barrier.
     let retained = SceneCallback {
         motion: None,
+        velocity: None,
         size: egui::vec2(63., 63.),
         shadow: None,
         receipt: FrameReceipt::default(),
@@ -800,6 +805,7 @@ fn verify_rejected_callback_paint(device: &wgpu::Device, queue: &wgpu::Queue) {
     };
     let pending = SceneCallback {
         motion: None,
+        velocity: None,
         display: rot_scene::DisplayProfile::SurfaceHdr { exposure_stops: 4. },
         receipt: FrameReceipt::default(),
         prepared: AtomicBool::new(false),
@@ -1059,6 +1065,7 @@ fn verify_asset_submission_backpressure(
         });
         SceneCallback {
             motion: None,
+            velocity: None,
             fixed_size: None,
             particles: None,
             background: None,
@@ -1067,6 +1074,7 @@ fn verify_asset_submission_backpressure(
             sky_image: None,
             reflection_probes: Default::default(),
             light_probes: Default::default(),
+            baked_lighting: Default::default(),
             fog: None,
             post_process: None,
             post_extras: Default::default(),

@@ -261,6 +261,10 @@ Camera with its complete `view`, adding
 `look_at: {target, offset, damping}`. `describe topic:components` through
 `rot_tools` lists the fields.
 
+An orthographic camera can instead slide across and up to keep an object
+in view, with a dead zone and level bounds: see
+[Follow the player with the camera](2d.md#follow-the-player-with-the-camera).
+
 ## Click the world and pin labels to objects
 
 Scripts convert between pixels of **Game** and the world through a
@@ -310,6 +314,60 @@ An exclusion removes that object's geometry and shadows from the camera.
 Add children separately when they draw their own geometry. If the editor
 reports a cycle, exclude the display objects that would make a camera
 sample its own image, directly or through another camera.
+
+## Hide layers from one camera
+
+A camera can leave out whole layers, for example a minimap that skips the
+player's weapon. Name a layer under **Edit → Project Settings → Physics**
+and choose it in each object's **Layer** row. Then select the camera and
+untick the layer under **Culling Layers**. The camera, its **Viewport**
+region, its **Render Texture** and **Camera Preview** stop drawing those
+objects, their shadows and their particles.
+Other cameras and the **Scene** view still draw them. Lights, the Canvas
+and debug shapes are never hidden.
+
+Each Culling Layers change is one Undo step. The camera stores the layers
+it hides, so a layer you add later is drawn until you untick it. Deleting
+a layer shows its objects again everywhere and clears it from cameras in
+the open scene. In **Play**, `object:set_layer` moves an object between
+layers from the next frame. A render texture's cycle check still reads
+only **Exclude Object**: hiding a monitor's layer does not stop a cycle
+report, so exclude the monitor itself.
+
+A connected AI app sets `hidden_layers` on the Camera with
+`scene_components_edit`: bit `n` hides layer `n`, and a replacement that
+leaves it out keeps it. The `examples/content/camera-looks` sample's right
+view hides one layer.
+
+## Switch cameras when the player enters an area
+
+A **Camera Area** shows its own camera while the player is inside a box,
+for example a fixed view of a room, and hands back when they leave. Add
+one with **Add Component** on an object placed in the room. The box is
+centred on the object and turns and scales with it; while the object is
+selected, the **Scene** view draws it. Set its **Size**, choose the
+**Camera** to show, then the **Target**: an object, or **Object with Tag**
+and a **Target Tag** such as `player`. Render texture cameras are not
+listed, since they never become the Game view.
+
+In **Play**, each fixed tick tests the target's position against every
+enabled area; no collider is needed. While the target is inside, the
+area's camera is shown over every camera **Priority**, blending in over
+**Blend In** seconds. When it leaves, the camera beneath comes back,
+blending over the area's **Blend Out** seconds. The camera beneath is the
+one priorities and `host.set_active_camera` choose; scripts keep changing
+it while an area holds, and `host.active_camera()` reports it. Where areas
+holding the target overlap, the highest **Priority** wins, then the first
+in the Hierarchy. A game that starts with the target inside an area shows
+that area's camera at once. A selected camera's **Active Camera** row
+reads *A Camera Area holds its target* while one does. Deleting an area's
+target or camera is refused while the area names it; a target or camera
+destroyed in **Play** is cleared from the area.
+
+A connected AI app adds `camera_area` with `scene_components_edit`:
+`size`, `camera`, `target` or `tag` (not both), `priority`, `blend_in` and
+`blend_out`. The `examples/content/platformer-2d` sample switches to a
+fixed camera in its back room.
 
 ## Reuse the assembly as a prefab
 

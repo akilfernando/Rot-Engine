@@ -217,6 +217,7 @@ impl Host {
             component.poll_asset_write(ctx, self.editor.ai_status.paused);
             component.poll_music_request(ctx, self.editor.ai_status.paused);
             component.poll_probe_bake(ctx, self.editor.ai_status.paused);
+            component.poll_lighting_bake(ctx, self.editor.ai_status.paused);
             component.poll_visual_script_write(ctx);
         }
         #[cfg(unix)]
@@ -501,6 +502,11 @@ impl Host {
                 #[cfg(any(target_os = "linux", windows))]
                 if op == "scene_light_probe_bake" {
                     component.dispatch_light_probe_bake(ctx, &token, &args, lease);
+                    return;
+                }
+                #[cfg(any(target_os = "linux", windows))]
+                if op == "scene_lighting_bake" {
+                    component.dispatch_lighting_bake(ctx, &token, &args, lease);
                     return;
                 }
                 #[cfg(windows)]

@@ -71,15 +71,15 @@ fn pack_spot_cone(rotation: [f32; 3], inner_degrees: f32, outer_degrees: f32) ->
     (axis, outer, inverse_width)
 }
 
-struct PackedLocalLight {
-    gpu: LocalLightGpu,
-    spot_cone: Option<[f32; 4]>,
-    inv_range_sq: f32,
-    inv_width: f32,
+pub(super) struct PackedLocalLight {
+    pub gpu: LocalLightGpu,
+    pub spot_cone: Option<[f32; 4]>,
+    pub inv_range_sq: f32,
+    pub inv_width: f32,
     shadow_caster: Option<(bool, f32, rot_scene::LocalShadow)>,
 }
 
-fn pack_local_light(light: &Light) -> PackedLocalLight {
+pub(super) fn pack_local_light(light: &Light) -> PackedLocalLight {
     let color = (Vec3::from(light.color) * light.intensity).to_array();
     let (range, spot, shadow) = match light.kind {
         LightKind::Point { range, shadow } => (range, None, shadow),
@@ -473,6 +473,14 @@ impl LightingGpu {
                     binding: 12,
                     resource: ibl.light.buffer().as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 13,
+                    resource: ibl.static_light.rows_buffer().as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 14,
+                    resource: ibl.static_light.values_buffer().as_entire_binding(),
+                },
             ],
         })
     }
@@ -612,6 +620,28 @@ impl LightingGpu {
                         ty: wgpu::BufferBindingType::Storage { read_only: true },
                         has_dynamic_offset: false,
                         min_binding_size: wgpu::BufferSize::new(super::light_probes::ROW_BYTES),
+                    },
+                    count: None,
+                },
+                // Baked lighting: the first texel per instance and the values,
+                // read by the vertex stage of static scenery.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 13,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(4),
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 14,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(8),
                     },
                     count: None,
                 },

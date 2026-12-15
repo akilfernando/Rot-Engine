@@ -158,6 +158,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
         material_probe::complete_submitted_assets(device, queue, &context, &mut resources);
         let callback = SceneCallback {
             motion: None,
+            velocity: None,
             fixed_size: None,
             particles: None,
             background: Some(BackgroundColor::new([0., 0., 0.]).unwrap()),
@@ -166,6 +167,7 @@ pub(super) fn verify(device: &wgpu::Device, queue: &wgpu::Queue, hdr_samples: u3
             sky_image: None,
             reflection_probes: Default::default(),
             light_probes: Default::default(),
+            baked_lighting: Default::default(),
             fog: None,
             post_process: Some(PostProcess {
                 grading: ColorGradingSettings {

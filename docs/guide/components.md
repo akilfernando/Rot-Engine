@@ -107,8 +107,23 @@ Shows the scene from this object in Game, a part of it, or a render texture. Ins
 | --- | --- | --- | --- | --- |
 | Priority | `priority` | integer | Signed 32-bit whole number. Highest enabled gameplay Camera priority supplies the primary Game view. Ties prefer gameplay_camera, then Hierarchy order. | `0` |
 | Output, Primary, Order, Exclude Object | `output` | object or null | {type:viewport, rect:[x,y,width,height], primary:boolean, order:integer} with normalized bottom-left coordinates; or {type:texture, name:ID, size:[width,height], format:rgba8_srgb, excluded_objects?:[object IDs]} with 1..4096 pixel dimensions. Omit for the legacy full Game view. Only primary viewports and cameras without an output enter gameplay selection. | None |
-| Camera Mode, Projection, Vertical FOV, Near Clip, Far Clip, Vertical Size, Target, Pivot Height, Arm Distance, Elevation, Probe Radius, Recovery Speed, Player Look, Look At, Look At Offset, Look At Damping | `view` | object | Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°. Third Person Follow uses type:third_person_follow and the fields described below. A Transform view's optional look_at, described below, turns it toward an object. | Required |
+| Camera Mode, Projection, Vertical FOV, Near Clip, Far Clip, Vertical Size, Target, Pivot Height, Arm Distance, Elevation, Probe Radius, Recovery Speed, Player Look, Look At, Look At Offset, Look At Damping, Follow Target, Follow Offset, Dead Zone, Follow Damping, Look Ahead, Level Bounds, Bounds Min, Bounds Max | `view` | object | Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°. Third Person Follow uses type:third_person_follow and the fields described below. A Transform view's optional look_at, described below, turns it toward an object; an orthographic one's optional follow slides it to keep an object in view. | Required |
 | Post-Processing, Scene, Off, Own, Override | `post_processing` | string or object | scene: the scene's post_process, host.post.set values and volumes. off: default values with the scene's anti_aliasing. {own: values shaped like a post_process_volume's overrides}: set at full weight after volumes; values not named still follow volumes. Same names, ranges and refusals as the volume's overrides. A texture output does not draw color_lookup, film_grain, chromatic_aberration or motion_blur. Omit when replacing to keep it. | `"scene"` |
+| Culling Layers | `hidden_layers` | integer | Culling Layers: bit n (0..31) leaves objects on collision layer n, and their shadows and particles, out of this camera's view, its render texture and its Camera Preview. 0 draws every layer. Layers come from project_physics; a deleted layer's bit hides nothing. Lights, UI, debug shapes and the Scene view are not culled. Omit when replacing to keep it. | `0` |
+
+## Camera Area
+
+Shows its camera in Play while a target object, or any object with a tag, is inside its box. Inspector header: **Camera Area**. Catalog type: `camera_area`.
+
+| Inspector | Field | Type | Range | Default |
+| --- | --- | --- | --- | --- |
+| Size | `size` | number[3] | Box width, height and depth, each above 0 and at most 10000, centred on the object and turning and scaling with it. | `[10.0,5.0,10.0]` |
+| Camera | `camera` | ID or null | Camera component shown while the target is inside: one with no output or a split region, not a render texture. Null does nothing. | None |
+| Target | `target` | ID or null | Object whose position is tested each fixed tick; no collider is needed. Use target or tag, not both. | None |
+| Target Tag (when Target is Object with Tag) | `tag` | string or null | Instead of a target: any enabled object with this tag. | None |
+| Priority | `priority` | integer | -1000..1000. Where areas holding their target overlap the highest wins, then the first in the Hierarchy. The area sits above Camera priorities and host.set_active_camera, which still apply beneath it. | `0` |
+| Blend In | `blend_in` | number | 0..30 seconds to blend to the area's camera on entering. | `0.5` |
+| Blend Out | `blend_out` | number | 0..30 seconds to blend back to the camera beneath on leaving. | `0.5` |
 
 ## Canvas
 
@@ -306,7 +321,7 @@ Draws a mesh with a material. Inspector header: **Mesh Renderer**. Catalog type:
 | Tint | `tint` | RGBA | Four numbers in 0..1 | Required |
 | Level of Detail | `lod_levels` | array | Ordered {screen_height, geometry} levels after the base geometry. Fractions must be strictly descending in (0,1]. Each level applies strictly below its threshold. | `[]` |
 | Cast Shadows | `cast_shadows` | string | on, off or shadows_only. off draws without a shadow; shadows_only casts a shadow without drawing, and the editor's Scene view draws it while selected. | `"on"` |
-| Static | `static` | boolean | Marks scenery that does not move. Saved only when true. It does not change how the renderer draws. | `false` |
+| Static | `static` | boolean | Marks scenery that does not move. Saved only when true. Bake Lighting bakes sky and bounce light into its vertices. | `false` |
 
 ## Nav Agent
 

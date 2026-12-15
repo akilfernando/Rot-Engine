@@ -55,7 +55,7 @@ impl PreviewPlan {
     fn build(
         source: PreviewSource,
         scene: &ComponentScene,
-        layers: &rot_scene::sorting_layers::SortingLayers,
+        settings: &rot_scene::physics_settings::PhysicsSettings,
     ) -> Result<Self, SceneError> {
         let hierarchy = ObjectHierarchy::build(&scene.objects)?;
         let indices = scene
@@ -64,7 +64,13 @@ impl PreviewPlan {
             .enumerate()
             .map(|(index, object)| (object.id.clone(), index))
             .collect();
-        let plan = ComponentDrawPlan::new(scene, &hierarchy, &indices, source.revision, layers)?;
+        let plan = ComponentDrawPlan::new(
+            scene,
+            &hierarchy,
+            &indices,
+            source.revision,
+            settings.sorting_layers(),
+        )?;
         let mut rotations = Vec::new();
         let authored = if source.play.is_none() {
             let local: Vec<_> = scene
@@ -79,7 +85,10 @@ impl PreviewPlan {
                 &mut world,
                 &mut rotations,
             )?;
-            let draw = plan.build_frame(scene, &world, &rotations)?;
+            let mut draw = plan.build_frame(scene, &world, &rotations)?;
+            draw.set_object_layers(rot_scene::camera_culling::object_layers(
+                scene, settings, None,
+            ));
             Some(AuthoredPreview { draw, world })
         } else {
             None
@@ -198,8 +207,7 @@ impl ComponentWorkspace {
             .as_ref()
             .is_none_or(|plan| plan.source != source)
         {
-            let layers = self.physics_settings.sorting_layers();
-            preview.plan = PreviewPlan::build(source, scene, layers).ok();
+            preview.plan = PreviewPlan::build(source, scene, &self.physics_settings).ok();
         }
         let Some((pose, draw)) = preview
             .plan
@@ -607,6 +615,7 @@ impl ComponentWorkspace {
                     priority: 0,
                     output: None,
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             }],
         };
@@ -822,6 +831,7 @@ impl ComponentWorkspace {
                     CameraSelectionReason::HighestPriority => Text::CameraHighestPriority,
                     CameraSelectionReason::PreferredTie => Text::CameraPreferredTie,
                     CameraSelectionReason::HierarchyTie => Text::CameraHierarchyTie,
+                    CameraSelectionReason::CameraArea => Text::CameraAreaHolds,
                 };
                 ui.vertical(|ui| {
                     ui.label(name).on_hover_text(&active.component_id);
@@ -1050,6 +1060,94 @@ pub(in crate::scene_editor) fn output_fields(
     (before != *output, reveal)
 }
 
+#[cfg(test)]
+fn culling_tick_id(layer: u8) -> egui::Id {
+    egui::Id::unique("camera-culling-tick").with(layer)
+}
+
+/// The id of a layer's Culling Layers tick in the last frame, for tests.
+#[cfg(test)]
+pub(in crate::scene_editor) fn culling_tick(ctx: &egui::Context, layer: u8) -> Option<egui::Id> {
+    ctx.data(|data| data.get_temp(culling_tick_id(layer)))
+}
+
+/// Culling Layers: one tick for each named project layer, ticked while
+/// this camera draws its objects. The camera stores what it hides, so a
+/// layer added later is ticked.
+pub(in crate::scene_editor) fn culling_fields(
+    ui: &mut egui::Ui,
+    hidden_layers: &mut u32,
+    settings: &rot_scene::physics_settings::PhysicsSettings,
+) -> bool {
+    let before = *hidden_layers;
+    let text = Text::CameraCullingLayers;
+    ui_kit::property_row_with_label(ui, text.plain(), |ui, label| {
+        ui.vertical(|ui| {
+            for layer in 0..rot_scene::physics_settings::LAYER_COUNT as u8 {
+                let Some(name) = settings.name(layer) else {
+                    continue;
+                };
+                let bit = 1u32 << layer;
+                let mut drawn = *hidden_layers & bit == 0;
+                let tick = ui
+                    .push_id(("camera-culling", layer), |ui| {
+                        ui.checkbox(&mut drawn, name)
+                    })
+                    .inner
+                    .labelled_by(label)
+                    .on_hover_text(Text::CameraCullingLayersHint.plain());
+                #[cfg(test)]
+                ui.data_mut(|data| data.insert_temp(culling_tick_id(layer), tick.id));
+                if tick.changed() {
+                    if drawn {
+                        *hidden_layers &= !bit;
+                    } else {
+                        *hidden_layers |= bit;
+                    }
+                }
+            }
+        });
+    });
+    if *hidden_layers != before {
+        component_field::note(ui, text);
+    }
+    *hidden_layers != before
+}
+
+/// A Camera's Culling Layers, when an AI app replaces the camera without
+/// naming them: kept, as its Post-processing is.
+pub(in crate::scene_editor) fn camera_culling_to_keep(
+    object: &ObjectNode,
+    fields: &serde_json::Value,
+) -> Option<(String, u32)> {
+    if fields.get("hidden_layers").is_some() || fields["type"] != "camera" {
+        return None;
+    }
+    let id = fields["id"].as_str()?;
+    object
+        .components
+        .iter()
+        .find_map(|component| match &component.kind {
+            Component::Camera { hidden_layers, .. }
+                if component.id == id && *hidden_layers != 0 =>
+            {
+                Some((id.to_owned(), *hidden_layers))
+            }
+            _ => None,
+        })
+}
+
+pub(in crate::scene_editor) fn keep_camera_culling(object: &mut ObjectNode, id: &str, kept: u32) {
+    for component in &mut object.components {
+        if let Component::Camera { hidden_layers, .. } = &mut component.kind {
+            if component.id == id {
+                *hidden_layers = kept;
+                return;
+            }
+        }
+    }
+}
+
 fn unique_texture_name(component: &str, objects: &[ObjectNode]) -> RenderTextureName {
     // Component IDs obey the shared ASCII ID grammar. Reserve room for a
     // readable prefix and numeric suffix within the 128 byte name limit.
@@ -1151,6 +1249,7 @@ mod tests {
                 }
                 .into(),
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         };
         scene.gameplay_camera = Some(camera.id.clone());

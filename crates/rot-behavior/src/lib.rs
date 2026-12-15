@@ -72,7 +72,10 @@ mod debug_draw;
 mod scene_flow;
 pub use scene_flow::{saved_window, SceneLoad, SceneRequest, SceneSession, SCENE_LOAD_STAGES};
 mod runtime_camera;
+mod runtime_camera_area;
 mod runtime_chase_camera;
+mod runtime_culling;
+mod runtime_follow_2d;
 mod runtime_look_at;
 mod runtime_shake;
 pub use component_runtime::{LiveComponentPatch, LiveDisplayPatch, PreparedComponentScene};
@@ -119,6 +122,7 @@ pub mod net;
 mod save_settings;
 pub mod script_profile;
 mod script_properties;
+pub mod system_profile;
 pub use script_properties::{
     fitted_property, inspect_script_properties, LayoutGroup, LayoutRow, PropertyHint,
     PropertyHints, PropertyLayout, ScriptProperties, ShowIf, MAX_LAYOUT_HEADING_CHARS,
@@ -2643,6 +2647,8 @@ mod lua_material_tests;
 #[cfg(test)]
 mod lua_net_tests;
 #[cfg(test)]
+mod lua_script_calls_tests;
+#[cfg(test)]
 mod navigation_tests;
 #[cfg(test)]
 mod net_anim_tests;
@@ -2672,6 +2678,8 @@ mod source_variation_tests;
 mod spatial_tests;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+mod system_profile_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -2776,6 +2784,7 @@ mod input_tests {
                 output: None,
                 view: CameraView::transform_perspective(45.),
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         });
         authored.gameplay_camera = Some("lens".into());
@@ -2883,6 +2892,7 @@ mod input_tests {
                 vertical_fov_degrees: 45.,
             }),
             post_processing: Default::default(),
+            hidden_layers: 0,
         };
         let mut runtime = engine.reset_component(&authored, 0).unwrap();
         engine.step_with_input(&mut runtime, &frame(false)).unwrap();

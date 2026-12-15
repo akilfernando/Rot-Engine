@@ -53,9 +53,10 @@ impl GameView {
     fn prepare_preview(
         &mut self,
         session: &ComponentSession,
-        layers: &rot_scene::sorting_layers::SortingLayers,
+        settings: &rot_scene::physics_settings::PhysicsSettings,
         needed: bool,
     ) {
+        let layers = settings.sorting_layers();
         let revision = session.revision();
         let relayered = &self.preview_layers != layers;
         if needed
@@ -73,6 +74,11 @@ impl GameView {
                 frame.set_particles(
                     rot_scene::ribbon::authored_lines(session.scene()).map(Arc::new),
                 );
+                frame.set_object_layers(rot_scene::camera_culling::object_layers(
+                    session.scene(),
+                    settings,
+                    None,
+                ));
             }
             self.preview = Some((revision, frame));
         }
@@ -528,7 +534,7 @@ impl ComponentWorkspace {
         let timeline = self.sequencer.frame().filter(|_| !in_play);
         self.game_view.prepare_preview(
             &self.session,
-            self.physics_settings.sorting_layers(),
+            &self.physics_settings,
             frame.is_none() && timeline.is_none(),
         );
         let (draw, source) = game_draw_frame(frame, timeline, self.game_view.preview.as_ref())
@@ -633,7 +639,7 @@ impl ComponentWorkspace {
         ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
         self.game_view.prepare_preview(
             &self.session,
-            self.physics_settings.sorting_layers(),
+            &self.physics_settings,
             frame.is_none() && !directing,
         );
         // A stopped Canvas shows the Language menu's choice.

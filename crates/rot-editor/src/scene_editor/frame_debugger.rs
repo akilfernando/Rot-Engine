@@ -426,6 +426,7 @@ fn pass_label(pass: Pass) -> String {
         Pass::Cluster => (Text::FrameDebugCluster, None),
         Pass::Color => (Text::FrameDebugColor, None),
         Pass::Selection => (Text::FrameDebugSelection, None),
+        Pass::Velocity => (Text::FrameDebugVelocity, None),
         Pass::Occlusion => (Text::FrameDebugOcclusion, None),
         Pass::OcclusionBlur => (Text::FrameDebugOcclusionBlur, None),
         Pass::BloomDown(index) => (Text::FrameDebugBloomDown, Some(index + 1)),

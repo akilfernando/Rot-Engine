@@ -33,7 +33,7 @@ use super::animator::{
 use super::component_topology::{ObjectSession, Population, TopologyEdits};
 use super::lua_component::{
     self, CallbackContext, CallbackWrites, CoroutineScheduler, CurrentCallback, EventBus,
-    Lifecycle, Module, ModuleProbe, Modules, ObjectLookup, SlotMeta,
+    Lifecycle, Module, ModuleProbe, Modules, ObjectLookup, ScriptCalls, SlotMeta,
 };
 use super::navigation::{NavAgentSlot, NavRuntime, NavTick};
 use super::net_sync::{NetSyncRuntime, NetSyncTick};
@@ -142,6 +142,10 @@ pub(crate) struct ComponentWorld {
     spare_rotations: ScratchPool<DQuat>,
     /// Running camera shakes by camera component ID.
     pub(super) shakes: super::runtime_shake::Shakes,
+    /// Objects' layers last published for Culling Layers.
+    pub(super) culling: super::runtime_culling::CullingCache,
+    /// The Camera Area holding its target, shown over every priority.
+    pub(super) camera_area: super::runtime_camera_area::AreaState,
 }
 
 impl Runtime {
@@ -220,6 +224,7 @@ impl RebuiltPopulation {
                 let modules = modules.as_deref_mut().expect("script slots have modules");
                 modules.instances[index] = None;
                 Rc::make_mut(&mut modules.host_per_slot)[index] = None;
+                modules.calls.clear(index);
                 modules.events.borrow_mut().prune_module(index);
                 modules.coroutines.borrow_mut().prune_module(index);
             }
@@ -785,6 +790,8 @@ impl ComponentWorld {
 mod component_population;
 use component_population::{sample_initial_animations, start_spawned_modules, SpawnedScripts};
 
+#[path = "component_late_update.rs"]
+mod component_late_update;
 #[path = "component_lifecycle.rs"]
 mod component_lifecycle;
 #[path = "component_ui.rs"]
@@ -1118,6 +1125,60 @@ fn stage_transform_write(
     let current = staged.as_deref().unwrap_or(committed);
     if !same_transform(&current[owner_idx], &pose) {
         staged.get_or_insert_with(|| committed.to_vec())[owner_idx] = pose;
+    }
+}
+
+#[cfg(test)]
+impl Runtime {
+    /// Whether this session's `on_update` callbacks run in one Lua batch.
+    pub(crate) fn runs_script_batch(&self) -> bool {
+        self.component_world
+            .as_ref()
+            .and_then(|world| world.modules.as_ref())
+            .is_some_and(|modules| modules.borrow().batch.is_some())
+    }
+
+    /// The properties table of a running script, for tests that carry a
+    /// Lua value from one Play session into the next.
+    pub(crate) fn script_properties(&self, component_id: &str) -> Option<mlua::Table> {
+        let world = self.component_world.as_ref()?;
+        let index = world
+            .scripts
+            .iter()
+            .position(|slot| slot.component_id == component_id)?;
+        let modules = world.modules.as_ref()?.borrow();
+        Some(modules.instances[index].as_ref()?.props.clone())
+    }
+}
+
+/// The call targets of the running scripts, taken before a pass that may
+/// run Lua outside each script's own callback.
+fn script_calls(runtime: &Runtime) -> Option<Rc<ScriptCalls>> {
+    let modules = runtime.component_world.as_ref()?.modules.as_ref()?;
+    Some(Rc::clone(&modules.borrow().calls))
+}
+
+/// After such a pass, a failure marks every event listener and callee that
+/// ran, as their Lua state moved on while the world rolled back. The next
+/// step is then refused until they are replaced or Play restarts.
+fn settle_calls(runtime: &Runtime, calls: Option<Rc<ScriptCalls>>, failed: bool) {
+    let Some(calls) = calls else {
+        return;
+    };
+    let ran = calls.take_ran();
+    if !failed || ran.is_empty() {
+        return;
+    }
+    let Some(modules) = runtime
+        .component_world
+        .as_ref()
+        .and_then(|world| world.modules.as_ref())
+    else {
+        return;
+    };
+    let mut modules = modules.borrow_mut();
+    if Rc::ptr_eq(&modules.calls, &calls) {
+        modules.mark_ran(&ran, runtime.tick.saturating_add(1));
     }
 }
 
@@ -1547,7 +1608,7 @@ impl Engine {
         if patch.is_empty() {
             return Ok(false);
         }
-        let camera_presentation = CameraPresentation::stage(&runtime.draw_frame, None);
+        let camera_presentation = CameraPresentation::stage(&runtime.draw_frame, None, false);
         let previous_chase = runtime.draw_frame.chase_camera_samples().cloned();
         let Some(world) = &runtime.component_world else {
             return Ok(false);
@@ -1992,6 +2053,7 @@ impl Engine {
                     | Component::KeepAcrossScenes
                     | Component::AudioReverbZone(_)
                     | Component::PostProcessVolume(_)
+                    | Component::CameraArea(_)
                     | Component::AnimationPlayer(_)
                     | Component::ParticleSystem(_)
                     | Component::LineRenderer(_)
@@ -2402,7 +2464,7 @@ impl Engine {
             for update in &script_prop_updates {
                 if let (Some(slot_idx), Some(table)) = (update.slot_index, &update.table) {
                     if let Some(module) = mods.instances[slot_idx].as_mut() {
-                        module.props = table.clone();
+                        module.set_props(table.clone());
                     }
                     if let Some(batch) = &mods.batch {
                         batch.update_slot_props(slot_idx, table).map_err(|error| {
@@ -2477,6 +2539,10 @@ impl Engine {
                 ));
             }
         }
+        // A live edit keeps the holding area; the next tick tests again.
+        world_mut
+            .update_camera_area(&mut runtime.draw_frame, false)
+            .map_err(invalid_commit)?;
         world_mut.publish_chase_cameras(
             &mut runtime.draw_frame,
             previous_chase.as_ref(),
@@ -2488,6 +2554,10 @@ impl Engine {
         }
         runtime.script_logs.clear();
         runtime.commit_revision = next_commit;
+        world_mut.publish_object_layers(
+            &mut runtime.draw_frame,
+            runtime.scene_flow.physics_settings(),
+        );
         world_mut.publish_particles(
             &mut runtime.draw_frame,
             &mut runtime.script_logs,
@@ -2635,6 +2705,17 @@ impl Engine {
         runtime: &mut Runtime,
         sources: &BTreeMap<String, (BehaviorSource, Option<String>)>,
     ) -> Result<bool, Diagnostic> {
+        let calls = script_calls(runtime);
+        let result = self.replace_live_sources(runtime, sources);
+        settle_calls(runtime, calls, result.is_err());
+        result
+    }
+
+    fn replace_live_sources(
+        &mut self,
+        runtime: &mut Runtime,
+        sources: &BTreeMap<String, (BehaviorSource, Option<String>)>,
+    ) -> Result<bool, Diagnostic> {
         let Some(world) = &runtime.component_world else {
             return Ok(false);
         };
@@ -2734,6 +2815,7 @@ impl Engine {
                 events: Some(Rc::clone(&trial_events)),
                 coroutines: Some(Rc::clone(&trial_coroutines)),
                 host_per_slot: Some(Rc::clone(&modules.host_per_slot)),
+                calls: Some(Rc::clone(&modules.calls)),
                 batch_state: None,
                 batch_slots: None,
                 chase_cameras: runtime.draw_frame.chase_camera_samples().cloned(),
@@ -2928,6 +3010,7 @@ impl Engine {
             .retain(|index| !affected_indices.contains(index));
         for (index, module) in replacements {
             hosts[index] = Some(module.host.clone());
+            modules_ref.calls.publish(index, Some(&module));
             modules_ref.instances[index] = Some(module);
         }
         modules_ref.max_attempt = modules_ref
@@ -2953,7 +3036,7 @@ impl Engine {
         }) = camera_update
         {
             let switch = camera_writes.and_then(|writes| writes.switch.as_ref());
-            let presentation = CameraPresentation::stage(&runtime.draw_frame, switch);
+            let presentation = CameraPresentation::stage(&runtime.draw_frame, switch, false);
             let world = runtime.component_world.as_mut().expect("component reload");
             if !Arc::ptr_eq(&scene, &world.scene) {
                 modules.lookup = Rc::new(ObjectLookup::new(
@@ -2969,6 +3052,10 @@ impl Engine {
             world.timeline.sync(&world.scene);
             world.visual_overrides = Arc::new(overrides);
             world.draw_plan = draw_plan;
+            // A holding area stays over the new priorities.
+            world
+                .update_camera_area(&mut draw, false)
+                .map_err(invalid_commit)?;
             world.publish_chase_cameras(
                 &mut draw,
                 runtime.draw_frame.chase_camera_samples(),
@@ -3002,6 +3089,14 @@ impl Engine {
             }
             runtime.binding_command = Some(command);
         }
+        runtime
+            .component_world
+            .as_mut()
+            .expect("component reload")
+            .publish_object_layers(
+                &mut runtime.draw_frame,
+                runtime.scene_flow.physics_settings(),
+            );
         runtime
             .component_world
             .as_mut()
@@ -3361,6 +3456,7 @@ impl Engine {
         let mut events_bus = None;
         let mut coroutines_sched = None;
         let mut host_per_slot = None;
+        let script_calls = ScriptCalls::new(scripts.len());
         let mut reset_writes = None;
         let mut startup_transforms_changed = false;
         let mut reset_cues = Vec::new();
@@ -3543,6 +3639,7 @@ impl Engine {
                         events: events_bus.as_ref().map(Rc::clone),
                         coroutines: coroutines_sched.as_ref().map(Rc::clone),
                         host_per_slot: host_per_slot.as_ref().map(Rc::clone),
+                        calls: Some(Rc::clone(&script_calls)),
                         batch_state: None,
                         batch_slots: None,
                         chase_cameras: None,
@@ -3567,6 +3664,7 @@ impl Engine {
                     &state,
                     Some((&mut module, lookup.as_ref().map(|lookup| &lookup.session))),
                 )?;
+                script_calls.publish(index, module.as_ref());
                 if let Some(module) = module {
                     callback
                         .as_ref()
@@ -3756,6 +3854,8 @@ impl Engine {
         let redraw =
             startup_transforms_changed || visual_overrides != RuntimeVisualOverrides::default();
         let visual_overrides = Arc::new(visual_overrides);
+        // Startup either commits as a whole or ends Play.
+        script_calls.take_ran();
         let built_modules = lookup.and_then(|lookup| {
             Modules::new(
                 self,
@@ -3765,6 +3865,7 @@ impl Engine {
                 lookup,
                 events_bus.unwrap_or_default(),
                 coroutines_sched.unwrap_or_default(),
+                script_calls,
             )
         });
         let nav_agents = built_modules.as_ref().map_or_else(
@@ -3778,7 +3879,7 @@ impl Engine {
         let camera_switch = reset_writes
             .as_ref()
             .and_then(|writes| writes.cameras.switch.as_ref());
-        let camera_presentation = CameraPresentation::stage(&draw_frame, camera_switch);
+        let camera_presentation = CameraPresentation::stage(&draw_frame, camera_switch, false);
         let staged_globals = globals
             .stage()
             .map_err(|error| self.error(error, Phase::Commit, DiagnosticCode::InvalidOutput))?;
@@ -3866,6 +3967,8 @@ impl Engine {
                 spare_world: ScratchPool::default(),
                 spare_rotations: ScratchPool::default(),
                 shakes: Default::default(),
+                culling: Default::default(),
+                camera_area: Default::default(),
             }),
         };
         {
@@ -3991,6 +4094,11 @@ impl Engine {
                 frame: None,
                 writes: reset_writes.as_ref().map(|writes| &writes.cameras.looks),
             };
+            // The first test after a load or Reset shows the area's camera
+            // at once.
+            world
+                .update_camera_area(&mut runtime.draw_frame, true)
+                .map_err(invalid_commit)?;
             world.publish_chase_cameras(&mut runtime.draw_frame, None, 0.0, Some(look));
             if let Some(presentation) = camera_presentation {
                 presentation.commit(&mut runtime.draw_frame, world, camera_switch);
@@ -4000,6 +4108,10 @@ impl Engine {
                 runtime.scene_flow.physics_settings().sorting_layers(),
                 &layered_scene,
                 &world.hierarchy,
+            );
+            world.publish_object_layers(
+                &mut runtime.draw_frame,
+                runtime.scene_flow.physics_settings(),
             );
             world.publish_particles(
                 &mut runtime.draw_frame,
@@ -4055,6 +4167,25 @@ impl Engine {
         devices: &InputDevices,
         ui_event: Option<&rot_scene::game_ui::UiInput>,
     ) -> Result<(), Diagnostic> {
+        let calls = script_calls(runtime);
+        let result = self.step_component_pass(runtime, input, mouse_position, devices, ui_event);
+        settle_calls(runtime, calls, result.is_err());
+        result
+    }
+
+    fn step_component_pass(
+        &mut self,
+        runtime: &mut Runtime,
+        input: &ActionFrame,
+        mouse_position: Option<MousePosition>,
+        devices: &InputDevices,
+        ui_event: Option<&rot_scene::game_ui::UiInput>,
+    ) -> Result<(), Diagnostic> {
+        use crate::system_profile::System;
+        // While a profile capture runs, the tick and each system's span are
+        // recorded; otherwise each span is one check.
+        let _tick = self.tick_span();
+        let span = self.system_span(System::Input);
         let advance = ui_event.is_none();
         let unscaled_dt = self.limits.fixed_dt;
         let dt = runtime.time_scale() * unscaled_dt;
@@ -4102,6 +4233,7 @@ impl Engine {
             unscaled_dt,
             advance,
         ));
+        drop(span);
         let next = runtime.tick.checked_add(1).ok_or_else(|| {
             diag(
                 DiagnosticCode::TickExhausted,
@@ -4126,9 +4258,13 @@ impl Engine {
                 .component_world
                 .as_mut()
                 .expect("component world checked above");
-            let presentation = previous_chase
-                .as_ref()
-                .and_then(|_| CameraPresentation::stage(&runtime.draw_frame, None));
+            let areas = world_mut.draw_plan.has_camera_areas();
+            let presentation = (previous_chase.is_some() || areas)
+                .then(|| CameraPresentation::stage(&runtime.draw_frame, None, areas))
+                .flatten();
+            let area_switch = world_mut
+                .update_camera_area(&mut runtime.draw_frame, true)
+                .map_err(invalid_commit)?;
             world_mut.publish_chase_cameras(
                 &mut runtime.draw_frame,
                 previous_chase.as_ref(),
@@ -4139,11 +4275,16 @@ impl Engine {
                 }),
             );
             if let Some(presentation) = presentation {
-                presentation.commit(&mut runtime.draw_frame, world_mut, None);
+                presentation.commit(&mut runtime.draw_frame, world_mut, area_switch.as_ref());
             }
             // Cleared first, so a particle warning from this tick reaches
             // the Console.
             runtime.script_logs.clear();
+            world_mut.publish_object_layers(
+                &mut runtime.draw_frame,
+                runtime.scene_flow.physics_settings(),
+            );
+            let span = self.system_span(System::Particles);
             world_mut.publish_particles(
                 &mut runtime.draw_frame,
                 &mut runtime.script_logs,
@@ -4151,6 +4292,7 @@ impl Engine {
                 &[],
                 &[],
             );
+            drop(span);
             world_mut.publish_shakes(
                 &mut runtime.draw_frame,
                 &[],
@@ -4199,9 +4341,11 @@ impl Engine {
                 .component_world
                 .as_mut()
                 .expect("component world checked above");
-            let presentation = previous_chase
-                .as_ref()
-                .and_then(|_| CameraPresentation::stage(&runtime.draw_frame, None));
+            let areas = world_mut.draw_plan.has_camera_areas();
+            let presentation = (previous_chase.is_some() || areas)
+                .then(|| CameraPresentation::stage(&runtime.draw_frame, None, areas))
+                .flatten();
+            let span = self.system_span(System::Physics);
             let (moved, staged_local) = {
                 let mut physics = world_mut
                     .physics
@@ -4259,6 +4403,10 @@ impl Engine {
                     world_mut.spare_rotations.put(vec);
                 }
             }
+            drop(span);
+            let area_switch = world_mut
+                .update_camera_area(&mut runtime.draw_frame, true)
+                .map_err(invalid_commit)?;
             world_mut.publish_chase_cameras(
                 &mut runtime.draw_frame,
                 previous_chase.as_ref(),
@@ -4269,8 +4417,13 @@ impl Engine {
                 }),
             );
             if let Some(presentation) = presentation {
-                presentation.commit(&mut runtime.draw_frame, world_mut, None);
+                presentation.commit(&mut runtime.draw_frame, world_mut, area_switch.as_ref());
             }
+            world_mut.publish_object_layers(
+                &mut runtime.draw_frame,
+                runtime.scene_flow.physics_settings(),
+            );
+            let span = self.system_span(System::Particles);
             world_mut.publish_particles(
                 &mut runtime.draw_frame,
                 &mut runtime.script_logs,
@@ -4278,6 +4431,7 @@ impl Engine {
                 &[],
                 &[],
             );
+            drop(span);
             world_mut.publish_shakes(
                 &mut runtime.draw_frame,
                 &[],
@@ -4348,6 +4502,7 @@ impl Engine {
             runtime.draw_frame.scene().revision,
             runtime.kinematic_owner.as_ref(),
         )?;
+        let span = self.system_span(System::Timeline);
         let mut staged_transforms: Option<Vec<Transform>> = None;
         // Timelines pose their targets first; animators and scripts may then
         // move the same objects.
@@ -4385,6 +4540,8 @@ impl Engine {
                 &mut timeline_writes.properties.ui,
             );
         }
+        drop(span);
+        let span = self.system_span(System::Animators);
         let mut staged_animator_states =
             (!world.animations.is_empty()).then(|| world.animator_states.clone());
         let mut single_clip_times = if world.animations.is_empty() {
@@ -4590,7 +4747,8 @@ impl Engine {
                 )?;
             }
         }
-
+        drop(span);
+        let span = self.system_span(System::Events);
         let had_animation_writes = staged_transforms.is_some();
         let audio_cues = world.audio_requests.as_ref().map(audio::CueRequests::trial);
         let debugger_armed = self.debugger_armed.get();
@@ -4643,6 +4801,7 @@ impl Engine {
                     events: Some(Rc::clone(&modules.events)),
                     coroutines: Some(Rc::clone(&modules.coroutines)),
                     host_per_slot: Some(Rc::clone(&modules.host_per_slot)),
+                    calls: Some(Rc::clone(&modules.calls)),
                     batch_state: use_batch
                         .then(|| modules.batch.as_ref().expect("checked batch").state.clone()),
                     batch_slots: use_batch.then(|| {
@@ -4861,6 +5020,8 @@ impl Engine {
                 )?;
             }
         }
+        drop(span);
+        let span = self.system_span(System::Scripts);
         if use_batch {
             let batch = modules
                 .as_ref()
@@ -5123,6 +5284,8 @@ impl Engine {
                 }
             }
         }
+        drop(span);
+        let span = self.system_span(System::Coroutines);
         if let (Some(modules_ref), Some(cb)) =
             (modules.as_mut().filter(|_| advance), callback.as_ref())
         {
@@ -5149,6 +5312,32 @@ impl Engine {
                 return Err(err);
             }
         }
+        drop(span);
+        let span = self.system_span(System::LateUpdate);
+        if let (Some(modules_ref), Some(cb)) = (
+            modules.as_deref_mut().filter(|_| simulate),
+            callback.as_ref(),
+        ) {
+            let pass = component_late_update::LatePass {
+                world,
+                authoring: &runtime.authoring,
+                queries: queries.as_deref(),
+                dt,
+                next,
+                debugger_armed,
+            };
+            match self.run_late_updates(cb, modules_ref, &mut staged_transforms, pass) {
+                Ok(moved) => force_resync |= moved,
+                Err(err) => {
+                    drop(callback.take());
+                    if use_batch {
+                        mark_batch_slots_attempted(&mut modules, batch_ran_upto, None, next);
+                    }
+                    return Err(err);
+                }
+            }
+        }
+        drop(span);
         if let (Some(modules), Some(cb)) = (modules.as_deref_mut(), callback.as_ref()) {
             let result = run_lifecycle_changes(
                 self,
@@ -5236,6 +5425,7 @@ impl Engine {
                     .unwrap_or(world.scene.objects[row].enabled)
             })
         };
+        let span = self.system_span(System::Ai);
         let staged_ai = if simulate && !world.ai.is_empty() {
             let position = |owner: usize| {
                 let Some(local) = staged_transforms.as_deref() else {
@@ -5267,9 +5457,11 @@ impl Engine {
         } else {
             AiStage::default()
         };
+        drop(span);
         // Nav Agents move after scripts have written and before the commit.
         // Explicit script destinations follow controller destinations.
         // Scenes with Navigation Areas keep them current for queries too.
+        let span = self.system_span(System::Navigation);
         let navigating =
             !world.nav_agents.is_empty() || !world.nav.area_cache.slots(&world.scene).is_empty();
         let staged_nav = if !navigating || (modules.is_none() && !simulate) {
@@ -5298,6 +5490,8 @@ impl Engine {
                 controller_enabled,
             )
         };
+        drop(span);
+        let span = self.system_span(System::NetSync);
         // Net Sync poses objects owned elsewhere, over scripts and Nav Agents.
         let net_view = advance.then(|| runtime.scene_flow.net.view());
         let staged_net_sync = net_view.as_ref().filter(|_| net_active).and_then(|view| {
@@ -5314,6 +5508,7 @@ impl Engine {
                 object_enabled,
             )
         });
+        drop(span);
         // Scripts run in a batch keep their own copy of each pose; a pose
         // moved here must be handed back to them.
         force_resync |=
@@ -5434,6 +5629,7 @@ impl Engine {
             force_resync = true;
         }
         // Two Bone IK bends its chains last, over every other writer.
+        let span = self.system_span(System::TwoBoneIk);
         let staged_ik = (!world.two_bone_ik.is_empty()).then(|| {
             world.two_bone_ik.step(
                 &world.local_transforms,
@@ -5444,10 +5640,15 @@ impl Engine {
             )
         });
         force_resync |= staged_ik.as_ref().is_some_and(|staged| staged.moved);
+        drop(span);
         let camera_switch = writes
             .as_ref()
             .and_then(|writes| writes.cameras.switch.as_ref());
-        let camera_presentation = CameraPresentation::stage(&runtime.draw_frame, camera_switch);
+        let camera_presentation = CameraPresentation::stage(
+            &runtime.draw_frame,
+            camera_switch,
+            world.draw_plan.has_camera_areas(),
+        );
         let (mut trial_overrides_owned, visual_changed) = if let Some(writes) = writes.as_ref() {
             // Without scripts only a Timeline's keyed values write here.
             let lookup = modules.as_ref().map(|modules| &*modules.lookup);
@@ -5472,6 +5673,7 @@ impl Engine {
                     .lifecycle_pending
                     .then(|| world.scene.as_ref().clone())
             });
+        let span = self.system_span(System::Transforms);
         let mut net_warnings = anim_warnings;
         let pre_commit: Result<_, Diagnostic> = (|| {
             let trial_overrides = trial_overrides_owned
@@ -5761,6 +5963,8 @@ impl Engine {
                 world_mut.visual_overrides = Arc::new(next_overrides);
             }
         }
+        drop(span);
+        let span = self.system_span(System::Physics);
         if let Some(physics_rc) = world_mut.physics.clone() {
             let mut post_physics_local: Option<Vec<Transform>> = None;
             let moved = {
@@ -5861,6 +6065,7 @@ impl Engine {
                 }
             }
         }
+        drop(span);
         if !topology_changed {
             for index in pressed {
                 runtime.animation_starts[index] = Some(next);
@@ -5872,6 +6077,11 @@ impl Engine {
         if let Some(draw) = staged_draw {
             runtime.draw_frame = draw;
         }
+        // Areas test the positions this tick committed; their switch wins
+        // over a script's, which applies beneath a holding area.
+        let area_switch = world_mut
+            .update_camera_area(&mut runtime.draw_frame, advance)
+            .map_err(invalid_commit)?;
         world_mut.publish_chase_cameras(
             &mut runtime.draw_frame,
             previous_chase.as_ref(),
@@ -5882,8 +6092,17 @@ impl Engine {
             }),
         );
         if let Some(presentation) = camera_presentation {
-            presentation.commit(&mut runtime.draw_frame, world_mut, camera_switch);
+            presentation.commit(
+                &mut runtime.draw_frame,
+                world_mut,
+                area_switch.as_ref().or(camera_switch),
+            );
         }
+        world_mut.publish_object_layers(
+            &mut runtime.draw_frame,
+            runtime.scene_flow.physics_settings(),
+        );
+        let span = self.system_span(System::Particles);
         world_mut.publish_particles(
             &mut runtime.draw_frame,
             &mut runtime.script_logs,
@@ -5895,6 +6114,7 @@ impl Engine {
                 .as_ref()
                 .map_or(&[], |writes| writes.sprites.as_slice()),
         );
+        drop(span);
         world_mut.publish_shakes(
             &mut runtime.draw_frame,
             writes
@@ -5911,6 +6131,7 @@ impl Engine {
             .draw_frame
             .set_ui_strings(runtime.scene_flow.ui_strings());
         runtime.scene_flow.publish_post(&mut runtime.draw_frame);
+        let span = self.system_span(System::Audio);
         let audio_paused = runtime.scene_flow.mixer().paused
             || runtime.ui_session.paused
             || runtime.scene_flow.scale() == 0.0;
@@ -5938,6 +6159,7 @@ impl Engine {
                 cues,
                 commands,
             });
+        drop(span);
         if advance {
             runtime.tick = next;
             runtime.scene_flow.advance(dt);
@@ -6290,6 +6512,7 @@ mod tests {
             gravity: None,
             shadow_distance: None,
             wind: None,
+            baked_lighting: None,
         }
     }
 
@@ -6895,6 +7118,7 @@ mod tests {
                     output: None,
                     view: CameraView::transform_perspective(60.0),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             }],
         );
@@ -7475,6 +7699,7 @@ mod tests {
                     output: None,
                     view: CameraView::transform_perspective(50.0),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             }],
         );
@@ -8126,6 +8351,7 @@ mod tests {
                         output: None,
                         view: CameraView::transform_perspective(45.0),
                         post_processing: Default::default(),
+                        hidden_layers: 0,
                     },
                 },
             ],

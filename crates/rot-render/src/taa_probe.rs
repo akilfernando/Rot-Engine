@@ -408,6 +408,7 @@ fn timed_step(
     shared: &post_taa::TaaShared,
     sampler: &wgpu::Sampler,
     targets: (&wgpu::TextureView, &wgpu::TextureView, &wgpu::TextureView),
+    velocity: crate::post_velocity::Vectors<'_>,
     plan: post_taa::Plan,
 ) -> f64 {
     let (device, queue) = (&harness.render.device, &harness.render.queue);
@@ -460,8 +461,10 @@ fn timed_step(
             size: [1920, 1080],
             color,
             depth,
+            velocity,
         },
         None,
+        &mut crate::profiler::PassTimer::off(),
     );
     mark(&mut encoder, false);
     encoder.resolve_query_set(&queries, 0..2, &resolve, 0);
@@ -516,6 +519,30 @@ fn bench_taa_pass() {
     );
     let depth = texture(wgpu::TextureFormat::Depth32Float, usage, [1920, 1080]);
     let marker = texture(HDR_COLOR, usage, [1, 1]);
+    // Every pixel holds a moving draw's vector: the most the resolve reads.
+    let velocity = texture(crate::post_velocity::FORMAT, usage, [1920, 1080]);
+    {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("TAA bench velocity"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &velocity,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: 0.004,
+                        g: 0.0,
+                        b: 0.0,
+                        a: 0.0,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        harness.render.queue.submit([encoder.finish()]);
+    }
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
@@ -525,10 +552,17 @@ fn bench_taa_pass() {
     let mut taa = post_taa::Taa::default();
     let turn = Mat4::from_rotation_y(0.002);
     let adapter = harness.render.adapter.get_info();
-    for (name, step) in [
-        ("moving", post_taa::Step::Moving { reproject: turn }),
-        ("still", post_taa::Step::Still { weight: 0.25 }),
-        ("held", post_taa::Step::Hold),
+    for (name, step, set) in [
+        ("moving", post_taa::Step::Moving { reproject: turn }, false),
+        (
+            "moving object",
+            post_taa::Step::Moving {
+                reproject: Mat4::IDENTITY,
+            },
+            true,
+        ),
+        ("still", post_taa::Step::Still { weight: 0.25 }, false),
+        ("held", post_taa::Step::Hold, false),
     ] {
         let plan = post_taa::Plan {
             step,
@@ -543,6 +577,10 @@ fn bench_taa_pass() {
                     &shared,
                     &sampler,
                     (&color, &depth, &marker),
+                    crate::post_velocity::Vectors {
+                        view: &velocity,
+                        set,
+                    },
                     plan,
                 )
             })

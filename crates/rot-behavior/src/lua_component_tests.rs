@@ -38,6 +38,7 @@ pub(super) fn empty_component_scene(id: &str) -> ComponentScene {
         gravity: None,
         shadow_distance: None,
         wind: None,
+        baked_lighting: None,
     }
 }
 
@@ -2322,6 +2323,7 @@ fn component_handles_and_logs_mutate_runtime_components_and_reflect_in_draw_fram
             output: None,
             view: CameraView::transform_perspective(60.0),
             post_processing: Default::default(),
+            hidden_layers: 0,
         },
     });
     scene.objects.push(cam);
@@ -3322,6 +3324,7 @@ fn lua_camera_switch_blends_moving_endpoints_and_commits_only_on_success() {
                 view: CameraView::transform_perspective(fov),
                 priority,
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         });
         scene.objects.push(object);
@@ -4469,6 +4472,7 @@ fn lua_camera_switch_uses_destination_viewport_and_ignores_auxiliary_priority() 
                 priority,
                 output,
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         });
         scene.objects.push(object);

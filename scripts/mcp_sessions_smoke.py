@@ -69,6 +69,11 @@ class WindowsEditor(Editor):
             return self
         except BaseException:
             self.cleanup()
+            # A startup crash shows only as an exited process; print the editor's own output.
+            log = self.run / "editor.log"
+            if log.exists():
+                print("--- editor.log, last 80 lines ---", flush=True)
+                print("\n".join(log.read_text(errors="replace").splitlines()[-80:]), flush=True)
             raise
 
     def cleanup(self):

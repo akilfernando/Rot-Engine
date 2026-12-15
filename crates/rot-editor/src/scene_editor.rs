@@ -24,8 +24,10 @@ mod component_behavior_tree;
 mod component_build;
 #[cfg(any(target_os = "linux", windows))]
 pub(crate) use component_build::{build_project_with, installed_player, ProjectBuild};
+mod component_camera_area;
 mod component_chase_camera;
 mod component_field;
+mod component_follow_2d;
 mod component_help;
 mod component_history_label;
 mod component_inspector;
@@ -108,6 +110,8 @@ pub(crate) const SCENE_CAPABILITIES: &[&str] = &[
     "scene_reflection_probe_bake",
     #[cfg(any(target_os = "linux", windows))]
     "scene_light_probe_bake",
+    #[cfg(any(target_os = "linux", windows))]
+    "scene_lighting_bake",
     "viewport_capture_start",
     "viewport_capture_inspect",
     "viewport_capture_pick",

@@ -629,7 +629,7 @@ AI workflow,flaw,At 1280×800 the default Agent dock showed a single clipped rep
 AI workflow,not verified,Antigravity ACP signed-in session with the Rot-only adapter plus native approval and Stop,P5B-AGENT-ANTIGRAVITY-ACP,package,open
 AI workflow,flaw,An exact asset_inspect of the attached material returned asset_not_found before the paged catalog succeeded.,P5B-AGENT-MATERIAL-ATTACHMENT,small,done
 Rendering at scale,left out,"Static batching (brief steps 3-5) not built: on the modular kit it could save at most 0.06 ms CPU a frame; revisit with a scene of many one-off meshes",P5B-196,package,open
-Rendering at scale,flaw,"The Static checkbox changes nothing until batching exists; whether to keep it, hide it or build batching is the user's call",P5B-196,user,open
+Rendering at scale,flaw,"The Static checkbox changes nothing until batching exists; whether to keep it, hide it or build batching is the user's call",P5B-196,user,done
 Rendering at scale,left out,"viewport_inspect reports draw calls only for a Scene or Game view that has drawn a frame; the offscreen Game capture and the Profiler have none",P5B-196,small,open
 Rendering at scale,not verified,"Kit numbers are one release run each on a shared machine (load about 7); GPU time was not compared on a quiet machine",P5B-196,small,open
 Rendering at scale,left out,"Lua and Visual Script cannot read or set a Mesh Renderer's Static, and Cast Shadows is still not a prefab override",P5B-196,small,open
@@ -705,3 +705,38 @@ Shaders,not verified,Dark spots where Normal From Height tilts steeply (Strength
 Shaders,not verified,"No human walkthrough of the Normals group, the puddle or the cobbles; only injected ui_drive input on the Intel adapter and in-process tests",P5B-204,user,open
 Shaders,not verified,"GPU checks for the noise, Normal From Height and the Normal output ran on the Intel adapter only; the NVIDIA driver here reports a library version mismatch",P5B-204,small,open
 Shaders,not verified,The puddle's drifting ripples were not watched moving; the screenshots are stills with Animate Materials off,P5B-204,small,open
+Lighting and shadows,not verified,"Nobody has judged baked lighting by eye; Beacon Workshop has two driven Scene view screenshots and the GPU probe compares pixels only",P5B-202,user,open
+Lighting and shadows,left out,"A lighting bake reads each material texture as one mean colour and ignores metallic and occlusion textures, so a patterned wall bounces its average",P5B-202,small,open
+Lighting and shadows,left out,MCP scene inspection does not say whether baked lighting is out of date; only the Scene view shows it,P5B-202,small,open
+Lighting and shadows,not verified,"The out-of-date check rebuilds the scene's frame on a worker after each change while a bake exists; it was never timed on a large scene",P5B-202,small,open
+Lighting and shadows,flaw,"Bake Lighting shows progress and Cancel Bake only over the Scene view; with the Scene view closed there is no progress or way to cancel",P5B-202,small,open
+Lighting and shadows,left out,"Lighting bakes only the open scene: additive scene parts and prefab stages cannot bake, and a part's scenery does not block or bounce light",P5B-202,small,open
+Lighting and shadows,left out,"Beacon Workshop's kiln Light Probe predates the room's lighting bake; rebaking it after lowers its values 2-8%, but its export test helper ignores baked lighting",P5B-202,small,open
+Post-processing,left out,"Motion blur stays within a moving object's outline: no tile-max dilation, so the blur does not spread over the background beside it",P5B-203,package,open
+Post-processing,left out,"No motion vectors for transparent objects, sprites, water, particles, Foliage wind or materials that move vertices, and no TAA reactive mask",P5B-203,package,open
+Post-processing,left out,"No teleport or camera-cut API: an object jump under 10 m a tick blurs for one frame, and a camera jump is not detected",P5B-203,small,open
+Post-processing,left out,"No per-renderer Motion Vectors setting; objects dragged in Edit mode draw no vectors, so under TAA in the Game view they trail as before",P5B-203,small,open
+Post-processing,flaw,"Mask materials draw motion vectors without their cutout: a cut-out pixel takes the object's vector where the surface behind is within the depth tolerance",P5B-203,small,open
+Post-processing,not verified,"Motion vectors for occlusion copies, split-screen views and render scale have unit tests or reasoning only, no GPU probe",P5B-203,small,open
+Post-processing,not verified,"The Velocity pass's own GPU cost is not timed; bench_taa_pass times only the TAA resolve reading the vectors",P5B-203,small,open
+Post-processing,not verified,"Object motion blur and TAA judged by eye in a running game: the graded-look Moving scene and an animated character",P5B-203,user,open
+Scripting,flaw,A breakpoint in a script's function does not stop while another script runs it through Script:call; the debugger keeps the caller's context,P5B-205,small,open
+Scripting,left out,"In on_late_update, Object reads see poses staged this tick but raycasts, overlaps and sweeps still read the tick-start world",P5B-205,small,open
+Scripting,flaw,"A Script:call error cannot be caught: the sandbox has no pcall, so a caller must check Script.enabled and the object first",P5B-205,small,open
+Scripting,not verified,"Event-listener set_transform order against another script's write to the same object was not compared between the batch and per-slot paths; Script:call writes were",P5B-205,small,open
+Scripting,not verified,Script calls and on_late_update were checked headlessly and in the player's play test only; not seen in an editor window or a built game window,P5B-205,small,open
+Scripting,not verified,"The on_late_update pose refresh was timed on a busy shared machine (about 0.1 ms a tick at 10,000 objects), not in a quiet interval",P5B-205,small,open
+Profiling and debugging,not verified,GPU pass times were probed on the Intel Iris Xe adapter only; the NVIDIA adapter was not run (driver mismatch on this machine),P5B-207,hardware,open
+Profiling and debugging,flaw,"The Frame Debugger lists a Temporal AA event on Reset and Hold frames, which run no TAA pass, so GPU Passes and the debugger differ on those frames",P5B-207,small,open
+Profiling and debugging,not verified,"Open Capture… goes through the native file dialog, which no test drives; tests open the saved file directly",P5B-207,small,open
+Profiling and debugging,not verified,"The GPU cost of the timestamp writes themselves was not measured; only the tick's CPU cost with system spans on and off was",P5B-207,small,open
+Profiling and debugging,left out,"The editor's Systems tab shows the Play tick drawn in the frame; ticks the worker ran between editor frames are not shown, as in Scripts",P5B-207,small,open
+Profiling and debugging,flaw,"While following the newest frame, GPU Passes shows Pending, and after Pause the newest frames show Unresolved at Pause; select an earlier frame to read passes",P5B-207,small,open
+Profiling and debugging,not verified,"The built game's GPU Passes and Systems sections and Save Capture were checked in an egui test only, not in a running Development Build",P5B-207,small,open
+Cameras,flaw,"Deleting a layer clears its Culling Layers tick only from cameras in the open scene; cameras in other scenes keep it and hide a new layer that reuses the slot",P5B-206,small,open
+Cameras,flaw,"host.active_camera() reports the camera beneath a Camera Area that holds its target, not the one shown; Lua cannot read which area holds (the helper's choice)",P5B-206,small,open
+Cameras,left out,"Spawn templates holding a Camera Area are refused, as Cameras are; areas placed in the editor, prefab instances included, work",P5B-206,small,open
+Cameras,flaw,"A Camera Area tests only its target's origin, not its collider or bounds; a large object counts as inside when its origin is (the helper's choice)",P5B-206,small,open
+Cameras,left out,"2D follow bounds are typed in the Inspector and not drawn in the Scene view; there are no handles for them or for the Camera Area box",P5B-206,small,open
+Cameras,flaw,"2D follow damps on the unscaled tick, as Third Person Follow and Look At do, so a slower time scale does not slow the camera (the helper's choice)",P5B-206,small,open
+Cameras,not verified,"Camera Area blends and 2D follow have not been watched by a person in a running game; tests checked poses, active cameras and blend lengths tick by tick",P5B-206,user,open

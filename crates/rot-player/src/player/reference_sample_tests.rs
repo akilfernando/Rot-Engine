@@ -88,10 +88,25 @@ fn play_with(folder: &str, scene: &str, configure: impl FnOnce(&mut PlayerApp)) 
         .unwrap()
     };
     app.route_script_logs_to_stderr();
+    if let Some(physics) = project_physics(&example) {
+        app.set_physics_settings(physics);
+    }
     configure(&mut app);
     let mut run = rot_app::Runtime::new(app, DT).unwrap();
     run.reset().unwrap();
     run
+}
+
+/// The project's collision and Sorting Layers, as a build carries them.
+fn project_physics(example: &Path) -> Option<rot_scene::physics_settings::PhysicsSettings> {
+    #[derive(serde::Deserialize)]
+    struct Project {
+        #[serde(default)]
+        physics: Option<rot_scene::physics_settings::PhysicsSettings>,
+    }
+    let example = example.canonicalize().unwrap();
+    let text = fs::read_to_string(example.join(".rot-project.json")).ok()?;
+    serde_json::from_str::<Project>(&text).unwrap().physics
 }
 
 fn game(run: &Run) -> &rot_behavior::Runtime {
@@ -422,6 +437,13 @@ fn beacon_workshop_sample_rolls_the_cart_into_the_kiln_room() {
         probes[0].weight_at(point)
     };
     let mut run = play("beacon-workshop", "workshop.scene.json");
+    // The room is Static and ships its baked lighting.
+    let frame = game(&run).draw_frame();
+    let rows = frame.hierarchy().unwrap().static_rows();
+    assert!(rows.has_baked(), "the workshop draws its baked lighting");
+    let texture = rows.texture().unwrap();
+    let baked = run.app().content.textures().get(texture).cloned().unwrap();
+    assert_eq!(baked.format, rot_assets::TextureFormat::Rgba16Float);
     let start = at(&run, "cart");
     assert_eq!(kiln_light(&run, start), 0.0, "the yard has the sky's light");
     // Hold D for three seconds at three metres a second.
@@ -1273,6 +1295,19 @@ fn camera_looks_sample_greys_the_right_view_and_keeps_the_left() {
         ["right-camera"],
         "the right view is a split region"
     );
+    // Culling Layers: the right view hides Marker, where the green block
+    // is; the left view draws it, and both draw the other blocks.
+    let culling = frame.hierarchy().unwrap().camera_culling();
+    let layers = frame.object_layers().expect("the project's layers");
+    let hides = |camera: &str, object: &str| {
+        let hidden = rot_scene::camera_culling::hidden_of(culling, Some(camera));
+        layers.hides(hidden, object)
+    };
+    assert!(hides("right-camera", "green-block"));
+    assert!(!hides("left-camera", "green-block"));
+    for block in ["red-block", "blue-block", "floor"] {
+        assert!(!hides("right-camera", block) && !hides("left-camera", block));
+    }
 }
 
 #[test]
@@ -1363,6 +1398,37 @@ fn graded_look_turn_sample_swings_its_camera_with_motion_blur() {
         .windows(2)
         .all(|pair| ((pair[1] - pair[0]) * 60.0 - 1.0).abs() < 1.0e-3));
     assert_eq!(turn(), (yaws, times));
+}
+
+#[test]
+fn graded_look_moving_sample_slides_its_block_past_a_still_camera() {
+    let slide = || {
+        let mut run = play("graded-look", "moving.scene.json");
+        let blur = game(&run).draw_frame().post_process().unwrap().motion_blur;
+        assert_eq!(blur.strength, 1.0);
+        let mut cameras = Vec::new();
+        let mut xs = Vec::new();
+        for _ in 0..ticks(4.0) {
+            run.step().unwrap();
+            let camera = game(&run).draw_frame().transform_camera().unwrap();
+            cameras.push((camera.eye, camera.forward));
+            xs.push(at(&run, "block")[0]);
+        }
+        (cameras, xs)
+    };
+    let (cameras, xs) = slide();
+    // The camera holds still, so only the block's own motion blurs.
+    assert!(cameras.iter().all(|camera| *camera == cameras[0]));
+    // It slides 1.8 m each way, 5.4 m a second through the middle: 0.09 m
+    // a tick, a blur of about 23 pixels at 1080 lines 5 m away.
+    let widest = xs.iter().fold(0_f32, |most, x| most.max(x.abs()));
+    assert!((widest - 1.8).abs() < 0.01, "{widest}");
+    let fastest = xs
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]).abs())
+        .fold(0_f32, f32::max);
+    assert!((fastest - 0.09).abs() < 0.001, "{fastest}");
+    assert_eq!(slide(), (cameras, xs), "a second run is identical");
 }
 
 #[test]
@@ -1762,6 +1828,135 @@ fn script_layout_sample_drones_walk_and_fly_and_replay_the_same() {
     }
     assert_eq!(said, ["Flyer turned", "Flyer turned"]);
     assert_eq!(fly(), (path, said), "a second run is identical");
+}
+
+#[test]
+fn script_calls_sample_lever_opens_the_door_and_the_camera_keeps_up() {
+    // README: when the runner passes the lever at x -2, the lever calls the
+    // door's `open` and logs what `is_open` and the door's properties say.
+    // The door rises three metres in two seconds; the runner waits at x 1
+    // until it is up, then walks to x 6. The camera follows in
+    // `on_late_update` at {0, 3, 9} from the runner's pose of the same tick.
+    let walk = || {
+        let mut run = play("script-calls", "lever-door.scene.json");
+        let (mut path, mut said) = (Vec::new(), Vec::new());
+        for tick in 0..ticks(8.0) as usize {
+            run.step().unwrap();
+            let logs = game(&run).script_logs();
+            said.extend(logs.iter().map(|e| (tick, e.message.clone())));
+            let (runner, camera) = (at(&run, "runner"), at(&run, "camera"));
+            let expected = [runner[0], runner[1] + 3.0, runner[2] + 9.0];
+            assert!(
+                (0..3).all(|axis| (camera[axis] - expected[axis]).abs() < 1e-5),
+                "tick {tick}: camera {camera:?} for runner {runner:?}"
+            );
+            path.push((runner, at(&run, "door")));
+        }
+        (path, said)
+    };
+    let (path, said) = walk();
+    let pulled = said[0].0;
+    assert_eq!(
+        said,
+        [
+            (pulled, "Door opened by Lever".to_owned()),
+            (pulled, "Door open: true, rising 3 m".to_owned()),
+        ]
+    );
+    let two_seconds = ticks(2.0) as usize;
+    assert!(
+        (two_seconds - 1..=two_seconds + 1).contains(&pulled),
+        "pulled at tick {pulled}"
+    );
+    assert!(path[..=pulled].iter().all(|(_, door)| door[1] == 1.5));
+    let door_at = |tick: usize| path[tick].1[1];
+    let halfway = door_at(pulled + ticks(1.0) as usize);
+    assert!((halfway - 3.0).abs() < 0.03, "{halfway}");
+    // The runner never passes x 1 before the door is all the way up, and it
+    // does wait there.
+    for (runner, door) in &path {
+        assert!(
+            door[1] > 4.4999 || runner[0] <= 1.0 + 1e-5,
+            "{runner:?} {door:?}"
+        );
+    }
+    let waited = path.iter().filter(|(runner, _)| runner[0] == 1.0).count();
+    assert!(waited > ticks(0.4) as usize, "waited {waited} ticks");
+    let (runner, door) = *path.last().unwrap();
+    assert_eq!(runner, [6.0, 0.5, 0.0]);
+    assert!((door[1] - 4.5).abs() < 1e-4, "{door:?}");
+    assert_eq!(walk(), (path, said), "a second run is identical");
+
+    // A Play Check of the same eight seconds ends in the same place.
+    let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/script-calls")
+        .canonicalize()
+        .unwrap();
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    let project = tempfile::Builder::new()
+        .prefix("script-calls-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    copy_dir(&example.join("Assets"), &project.path().join("Assets"));
+    let (assets, issues) = rot_assets::AssetStore::open_project(project.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let mut scene =
+        ComponentScene::read_project_scene(&example.join("lever-door.scene.json")).unwrap();
+    let sources = scene
+        .script_asset_ids()
+        .into_iter()
+        .map(|id| {
+            let (info, text) = assets.verify_script(id).unwrap();
+            let file = ScriptFile {
+                asset_id: id.to_owned(),
+                path: info.source.clone(),
+                text: text.to_string(),
+            };
+            (id.to_owned(), file)
+        })
+        .collect();
+    scene.bake_script_assets(sources).unwrap();
+    use rot_behavior::play_check::{self, CheckIdentity, Comparison, Expectation, Selection};
+    let identity = CheckIdentity::for_saved_scene(
+        "a".repeat(64),
+        &scene.actions,
+        "b".repeat(64),
+        DT.as_nanos() as u64,
+    )
+    .unwrap();
+    let ends = [
+        ("door", [2.0, 4.5, 0.0]),
+        ("runner", [6.0, 0.5, 0.0]),
+        ("camera", [6.0, 3.5, 9.0]),
+    ];
+    let case = play_check::PlayCheck {
+        format: play_check::FORMAT.into(),
+        version: play_check::VERSION,
+        name: "Script calls".into(),
+        identity: identity.clone(),
+        frames: vec![Default::default(); ticks(8.0) as usize],
+        expectations: ends
+            .iter()
+            .map(|(object, expected)| Expectation {
+                select: Selection::Translation {
+                    object_id: (*object).into(),
+                },
+                comparison: Comparison::Equals {
+                    expected: rot_scene::StateValue::Vec3(*expected),
+                    tolerance: Some(1e-4),
+                },
+            })
+            .collect(),
+        scene_load: None,
+    };
+    let report = play_check::run_component(
+        &scene,
+        &case,
+        identity,
+        &Default::default(),
+        Default::default(),
+    );
+    assert_eq!(report.status, play_check::Status::Passed, "{report:?}");
 }
 
 #[test]

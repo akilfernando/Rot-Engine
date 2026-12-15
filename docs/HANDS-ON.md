@@ -1,23 +1,23 @@
 # Hands-on checklist
 
-This covers all 76 open rows of size `user` in
+This covers all 79 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-14. They are of three kinds:
 
-- **Hands-on checks** (60 rows): something you do at the keyboard, mouse,
-  controller or speakers and see a result. They are in sections A to T,
-  grouped so each project is opened once. About 182 minutes of checks plus
+- **Hands-on checks** (64 rows): something you do at the keyboard, mouse,
+  controller or speakers and see a result. They are in sections A to U,
+  grouped so each project is opened once. About 197 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
   [Rows the owner cannot fully finish alone](#rows-the-owner-cannot-fully-finish-alone-on-this-laptop).
-- **Decisions and supplies** (12 rows): a question only you can answer, or
+- **Decisions and supplies** (11 rows): a question only you can answer, or
   something only you can provide. They have no steps; they are in the last
   section, [Decisions and things only you can supply](#decisions-and-things-only-you-can-supply).
 
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, and J2, N3, Q2 and T1 on 2026-12-14) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, and E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -194,6 +194,12 @@ A1 and A2 happen while you create the project, so they come first.
 - Works: Box paints exactly the 5 by 3 rectangle from the press cell to the release cell, and one Ctrl+Z removes it. Fill paints the empty cells joined to the one you clicked, and one Ctrl+Z removes them. The runner drops through only when you press S, passes up through the ledge from below and lands on top.
 - Fault: The rectangle is taller or shorter than the drag, it is offset from the pointer, Undo takes more than one step, or the runner sticks inside the ledge, cannot drop or cannot land on it.
 
+### E3. Cameras — Camera Area blends and 2D follow have not been watched by a person in a running game (4 min)
+- Open: the same copy. Needs an editor installed from main after P5B-206.
+- Do: 1. **Play** and run the runner right along the level for 20 s, jumping onto the platforms, then back left to the start. 2. Run right into the roofed back room at the far end, wait two seconds, then run back out. 3. **Stop**.
+- Works: The view holds still while the runner moves a little, then follows smoothly and a little ahead in the direction of travel; it never shows past the level's left, right, top or bottom edge. Entering the back room blends over about half a second to the room's camera, and leaving blends back to the following view.
+- Fault: The view jitters, lags far behind or overshoots, shows empty space past an edge of the level, cuts instead of blending, or stays on the room's camera after the runner leaves.
+
 ## F. Terrain copy (`~/rot-hands-on/terrain`, open `hills.scene.json`)
 
 ### F1. Terrain, foliage, water — The per-layer Tiling field was drawn but never typed into or dragged (1 min)
@@ -325,6 +331,12 @@ menu, Space closes it.
 - Works: Pillars smear sideways as the camera passes the middle and are sharp at each end. High is smoother than Low with no visible bands or speckle at the edges of a smear, and Motion Blur `0` is sharp throughout. The swing does not judder.
 - Fault: Smears show steps, a speckled pattern or a fixed grain at their edges, a pillar stays blurred while the camera is still, or the motion stutters.
 
+### J3. Post-processing — Object motion blur and TAA judged by eye in a running game: the graded-look Moving scene and an animated character (3 min)
+- Open: the same copy, but `moving.scene.json`. Needs an editor installed from main after P5B-203.
+- Do: 1. **Play** and watch the block slide across the hall for 20 s. 2. Choose **Edit → Scene Display → Post-Processing**, set **Anti-Aliasing** to TAA and **Motion Blur** to `0`, and watch the block for 10 s. 3. **Stop** and **Edit → Undo** until the sample's values return. 4. If you have a project with an animated character, set Motion Blur to `1` there, **Play** and watch its arms and legs.
+- Works: The block smears sideways as it passes the middle and is sharp at each end, while the pillars and walls stay sharp. Under TAA with no blur the block leaves no trail or ghost copy behind it. A moving arm or leg blurs along its own path.
+- Fault: The pillars blur while the camera is still, the block trails a smear or a double edge under TAA, the block is sharp in the middle of its slide, or the first frames after Play flash blurred.
+
 ## K. Timeline copy (`~/rot-hands-on/timeline`, open `lift-and-door.scene.json`)
 
 ### K1. Timeline and cinematics — A property key's Value was set by an injected set-value event, not typed; the built-game captures are not tied to a known timeline time (5 min)
@@ -371,6 +383,12 @@ menu, Space closes it.
 - Do: 1. Select **Westbound Conveyor**, choose **Edit Material…**, expand **Surface Shader** and choose **Edit Graph…**. Click the **Belt Scroll** card. 2. Choose **Edit Function…**. In the function, click the **Float** that multiplies **UV U** and type `6` in its value. Choose **Apply Function**. 3. Look at both conveyors in the Scene view. 4. Choose **Edit → Undo** once.
 - Works: The card shows **File Belt Scroll** and a **Speed** input; Edit Function opens **Material Function · Belt Scroll** with its Inputs and Output beside the nodes. After Apply both belts show six stripes or arrows instead of four, and one Undo returns both belts and the file.
 - Fault: Only one belt changes, Apply is refused without a reason, Undo restores one belt but not the other, or the editor stalls.
+
+### N4. Shaders — No human walkthrough of the puddle, the cobbles or the Normals group; only injected ui_drive input and in-process tests (3 min)
+- Open: Belt Crossing, after N3. Needs an editor installed from main after P5B-204.
+- Do: 1. Look at **Puddle** on the Dispatch deck and **Cobbled Patch** on the island in the Scene view, from a low angle and from above. 2. Tick **Animate Materials** in **View Presets** and watch the puddle for 10 s. 3. Select **Puddle**, choose **Edit Material…**, expand **Surface Shader**, choose **Edit Graph…** and choose **Add Node…**. Find **Gradient Noise**, **Voronoi** and **Normal From Height** in the list, then press Escape twice.
+- Works: The puddle shows soft ripples that catch the light and drift slowly; the cobbles look like rounded raised stones with darker mortar between them. The three nodes are listed with plain descriptions.
+- Fault: The surfaces look flat, speckled, striped in a repeating grid or lit from the wrong side, the ripples jump instead of drifting, or a node is missing from the list.
 
 ---
 
@@ -478,6 +496,14 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/script-layout ~/rot
 - Works: The window is titled with Inspector and the project; edits there change the scene and Ctrl+Z undoes them; closing it puts the Inspector back where it was; after a restart it opens in its own window again. On Scene, Game and Agent, **Pop Out** is greyed out. On Wayland the window opens where the desktop places it.
 - Fault: The window is blank or does not respond, keys go to the main window, closing it loses the Inspector or an edit, or it does not come back after a restart.
 
+## U. Beacon Workshop copy (`~/rot-hands-on/beacon-workshop`, open `workshop.scene.json`)
+
+### U1. Lighting and shadows — Nobody has judged baked lighting by eye; Beacon Workshop has two driven Scene view screenshots and the GPU probe compares pixels only (5 min)
+- Open: the copy. Needs an editor installed from main after P5B-202.
+- Do: 1. Look at the room in the Scene view: the corners, the underside of the window divider and the floor beside the furnace window. 2. Enable **Panel Shutter** and read the Scene view. 3. Choose **Tools → Bake Lighting** and wait for it to finish, then **Tools → Bake All Light Probes**. 4. Compare the room, then choose **Edit → Undo** until the shutter is disabled and the stored lighting is back. 5. **Play** and roll the cart into the kiln room.
+- Works: Corners and the faces against the floor are darker than open faces, and fittings near the furnace window pick up its amber. With the shutter enabled the Scene view says *Baked lighting: Out of date*; after baking the amber is gone. Undo brings the stored lighting back. In Play the room looks as it did in the Scene view and the cart's light matches the room around it.
+- Fault: The room looks blotchy or striped, a wall is black or glows, the out-of-date notice does not appear or does not clear, Undo does not restore the lighting, or Play looks different from the Scene view.
+
 ## Decisions and things only you can supply
 
 These rows have no steps. Each needs an answer or a file from you. Until
@@ -495,4 +521,3 @@ decided by you.
 - **Assets and import — "FBX curved keys: tangent slopes are read as value per second"** (P5B-123). Supply: an FBX animation with curved (not linear) keys, and one at a frame rate other than 30 fps, from a tool other than Blender, which writes linear keys. Now: the reading has no real file behind it. Closes when such files import and play as in their source tool.
 - **Scripting — "Lua Completion Files were never loaded in a Lua language server"** (P5B-150). Supply: your go-ahead for an agent to install `lua-language-server` (a download) and check the files, or try it yourself: in any project choose **Assets → Create → Lua Completion Files**, open a script in an editor with a Lua language server, and see whether `host.` and `vec3.` complete. Now: the files are written and are valid Lua; nothing has read them.
 - **Navigation and AI — "Projects with a collider 2 or more units above ground now get walkable ground under it"** (P5B-193). Question: should a project be able to keep the ground under a high collider (an arch, a canopy, a high shelf) off, so agents do not walk beneath it? Now: a helper agent made navigation find ground on every surface with 2.0 of headroom above it, so walkable ground appears under such colliders in existing projects; single-level samples bake the same ground as before. Closes when you say existing behaviour is fine (the row is dropped) or ask for a setting to keep it off (a package).
-- **Rendering at scale — "The Static checkbox changes nothing until batching exists"** (P5B-196). Question: keep the Mesh Renderer's **Static** checkbox, hide it, or have an agent build static batching? Now: a helper agent measured batching on a 432-piece kit and found at most 0.06 ms of CPU to gain, so it was not built; the checkbox is saved and changes nothing. Baked lighting (P5B-202, in progress) bakes light only onto Static objects, which would give the checkbox a use. Closes when you choose.

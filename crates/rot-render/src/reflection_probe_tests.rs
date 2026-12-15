@@ -386,7 +386,7 @@ fn reflection_shader_specialization_gpu_probe() {
             .surface_banks;
         [false, true].map(|local| {
             banks
-                .get_for((1, crate::LocalVariant::new(local, false)), &source)
+                .get_for((1, crate::LocalVariant::new(local, false, false)), &source)
                 .map_or(0, |bank| bank.built_variant_count())
         })
     };

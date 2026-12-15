@@ -294,6 +294,7 @@ fn verify_case(
     resources.insert(r);
     let callback = SceneCallback {
         motion: None,
+        velocity: None,
         particles: None,
         background: None,
         skin_matrices: Vec::new(),
@@ -301,6 +302,7 @@ fn verify_case(
         sky_image: None,
         reflection_probes: Default::default(),
         light_probes: Default::default(),
+        baked_lighting: Default::default(),
         fog: None,
         post_process: None,
         post_extras: Default::default(),

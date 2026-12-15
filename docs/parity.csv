@@ -187,7 +187,7 @@ Lighting and shadows,Light the scene from an HDRI image,Panoramic Skybox,HDRI Ba
 Lighting and shadows,Set ambient light from the sky,Environment Lighting,Sky Light,common,done,Sky & IBL in Scene Display
 Lighting and shadows,Bake local reflections for a room,Reflection Probe,Sphere Reflection Capture,common,done,guide/look.md; Beacon Workshop
 Lighting and shadows,Give moving objects the light of the room around them,Light Probe Group,Volumetric Lightmap,common,partial,Single baked probes; no grid or volume and one bounce (P5B-113)
-Lighting and shadows,Bake lighting into static scenery,Progressive Lightmapper,Lightmass,common,none,Follow-up P5B-113
+Lighting and shadows,Bake lighting into static scenery,Progressive Lightmapper,Lightmass,common,partial,"Per-vertex sky and one bounce on Static meshes; no lightmap textures or area lights (P5B-202)"
 Lighting and shadows,Get real-time bounced light,Realtime Global Illumination,Lumen,advanced,none,
 Lighting and shadows,Light from a rectangle or disc,Area Light,Rect Light,advanced,none,
 Lighting and shadows,Project a pattern through a light,Light Cookie,Light Function,advanced,none,
@@ -202,9 +202,9 @@ Post-processing,Grade with a lookup table,Color Lookup,Color Grading LUT,common,
 Post-processing,Darken the screen edges,Vignette,Vignette,common,done,
 Post-processing,Add ambient occlusion,Screen Space Ambient Occlusion,Ambient Occlusion,common,done,SSAO in Post-Processing
 Post-processing,Smooth jagged edges with MSAA or FXAA,MSAA and FXAA,MSAA and FXAA,common,done,
-Post-processing,Use temporal anti-aliasing,TAA,TAA and TSR,common,partial,"Game view and builds; no motion vectors, so objects moving past a still camera trail (P5B-201)"
+Post-processing,Use temporal anti-aliasing,TAA,TAA and TSR,common,done,"Game view and builds with object motion vectors; transparent objects and particles have none (P5B-203)"
 Post-processing,Blur what is out of focus,Depth of Field,Depth of Field,common,done,No bokeh shapes or physical aperture (P5B-107)
-Post-processing,Blur fast motion,Motion Blur,Motion Blur,common,partial,Camera motion only: objects moving past a still camera stay sharp (P5B-197)
+Post-processing,Blur fast motion,Motion Blur,Motion Blur,common,done,"Camera and object motion, skinned too; transparent objects, particles and sprites stay sharp (P5B-203)"
 Post-processing,Add distance and height fog,Fog,Exponential Height Fog,common,done,Linear and exponential with height; guide/look.md
 Post-processing,Change post-processing by area of the level,Volume,Post Process Volume,common,done,"A box or Global volume with Blend Distance, Weight and Priority; not anti-aliasing or the lookup (P5B-165)"
 Post-processing,Give one camera its own post-processing,Camera Volume Mask,Camera Post Process Settings,common,done,"Camera Post-Processing: Scene, Off or Own values; no own anti-aliasing or lookup table (P5B-188)"
@@ -237,11 +237,11 @@ Scripting,Read and set an object's position and rotation,Transform.position,SetA
 Scripting,Turn objects on and off from script,SetActive,SetActorHiddenInGame,common,done,Object:set_enabled
 Scripting,Wait for a time or run timed sequences,Coroutines,SetTimer and Delay,common,done,"host.start_coroutine, wait, wait_frames"
 Scripting,Send events between scripts,UnityEvent and C# events,Event Dispatchers,common,done,"host.on, host.emit"
-Scripting,Call another script's functions or read its fields directly,GetComponent<T>(),Cast To and Interfaces,common,partial,Only events and host.globals; no handle to another script instance
+Scripting,Call another script's functions or read its fields directly,GetComponent<T>(),Cast To and Interfaces,common,done,Object:script hands a Script; call its offered functions and read its properties (P5B-205)
 Scripting,Keep a manager and its data alive across scene loads,DontDestroyOnLoad,Game Instance,common,partial,Kept objects restart their scripts; data crosses in host.globals or Game Variables (P5B-176)
 Scripting,Share code between scripts in modules,Shared C# classes,Blueprint Function Library,common,done,require of project modules; LUA-API.md
 Scripting,Use vector and rotation math helpers,Vector3 and Quaternion,FVector and FRotator,common,done,vec3 and euler libraries on plain tables; no operators or quaternion type (P5B-150)
-Scripting,Run code at frame rate or after other updates,"Update, FixedUpdate, LateUpdate",Tick Groups,common,partial,on_update runs on the fixed tick only
+Scripting,Run code at frame rate or after other updates,"Update, FixedUpdate, LateUpdate",Tick Groups,common,partial,"on_late_update runs after every on_update; no per-frame callback, frames draw fixed ticks (P5B-205)"
 Scripting,Edit a script and see the change without restarting Play,Recompile And Continue Playing,Live Coding,common,done,Saving reloads the script and its dependents; scripting.md
 Scripting,See script errors with the line and open the file there,Console stack trace,Output Log,common,done,Console Open Source and external editor arguments
 Scripting,Pause on a breakpoint and inspect variables,Visual Studio or Rider debugger,Blueprint Debugger,common,done,Window → Script Debugger; scripting.md
@@ -360,18 +360,18 @@ Cameras,Switch cameras from script with a cut or a blend,Cinemachine Brain blend
 Cameras,Follow a character from behind and avoid walls,Cinemachine Third Person Follow,Spring Arm Component,common,done,Third Person Follow; P5B-102
 Cameras,Turn the follow camera with mouse or stick,Cinemachine Orbital Follow,Use Pawn Control Rotation,common,done,Look Yaw and Pitch actions; P5B-102
 Cameras,Make a first-person camera,Cinemachine Pan Tilt,Use Pawn Control Rotation,common,done,Parent a camera to the player and turn it in Lua; no ready rig
-Cameras,Follow a character smoothly in a 2D game,Cinemachine Position Composer,Spring Arm camera lag,common,partial,Third Person Follow is perspective only; 2D follow is scripted
+Cameras,Follow a character smoothly in a 2D game,Cinemachine Position Composer,Spring Arm camera lag,common,done,"Orthographic follow with a dead zone, damping, look-ahead and level bounds (P5B-206)"
 Cameras,Shake the camera on impacts,Cinemachine Impulse,Camera Shake,common,done,Camera:shake; host.set_shake_scale is the player's saved comfort setting (P5B-141)
 Cameras,Split the screen between cameras,Camera Viewport Rect,Split-screen,common,done,Viewport output rect; camera_output.rs
 Cameras,Render a camera into a texture for a monitor or minimap,Render Texture,Scene Capture 2D,common,done,Render Texture output; camera_output.rs
-Cameras,Hide chosen objects from one camera,Culling Mask,Hidden Actors,common,partial,Render Texture cameras exclude listed objects; no layer mask
+Cameras,Hide chosen objects from one camera,Culling Mask,Hidden Actors,common,done,"Culling Layers hide chosen layers and their shadows from a camera; the Scene view draws all (P5B-206)"
 Cameras,Turn a mouse position into a world ray,Camera.ScreenPointToRay,Deproject Screen to World,common,done,"Camera:screen_ray(x, y) in host.mouse_position pixels (P5B-141)"
 Cameras,Find where a world point appears on screen,Camera.WorldToScreenPoint,Project World to Screen,common,done,Camera:world_to_screen; UiText and UiImage set_screen_position (P5B-141)
-Cameras,Switch cameras when the player enters an area,Cinemachine Trigger Action,,common,partial,A trigger script calls set_active_camera; no camera volume component
+Cameras,Switch cameras when the player enters an area,Cinemachine Trigger Action,,common,done,A Camera Area box shows its camera with a blend while a target is inside (P5B-206)
 Cameras,Keep the camera aimed at a target,Cinemachine Rotation Composer,Lookat Tracking,common,done,Look At with Look At Offset and Look At Damping on Transform cameras (P5B-141)
 Cameras,Move the camera along a rail or path,Cinemachine Spline Dolly,Camera Rig Rail,advanced,none,
 Cameras,Frame a group of targets together,Cinemachine Target Group,,advanced,none,
-Cameras,Keep the camera inside level bounds,Cinemachine Confiner,,advanced,none,
+Cameras,Keep the camera inside level bounds,Cinemachine Confiner,,advanced,partial,Rectangular bounds for an orthographic follow; no 3D confiner or shaped bounds (P5B-206)
 Scenes and game flow,Choose which scenes ship and which one opens first,Build Settings scene list,Game Default Map,common,done,Scenes in Build in Project Settings; play-and-build.md
 Scenes and game flow,Load another scene from script,SceneManager.LoadScene,Open Level,common,done,host.load_scene
 Scenes and game flow,Restart the current scene,SceneManager.LoadScene,Open Level,common,done,host.reload_scene
@@ -510,12 +510,12 @@ Profiling and debugging,Draw debug lines and shapes from script,Debug.DrawLine,D
 Profiling and debugging,Set breakpoints in script code,Debugger breakpoints,Blueprint breakpoints,common,done,Script Debugger; guide scripting.md
 Profiling and debugging,Step through code and inspect variables,Step and Locals,Step and Watch,common,partial,Step over and continue only; no step into or out or watches
 Profiling and debugging,Record frame times over a session,Profiler,Unreal Insights,common,done,guide play-and-build.md
-Profiling and debugging,See which engine systems take each frame's time,Profiler Hierarchy view,Insights Timing view,common,partial,"Totals for editor, renderer and Lua only; no per-system tree or timeline"
+Profiling and debugging,See which engine systems take each frame's time,Profiler Hierarchy view,Insights Timing view,common,done,"Systems tab: each tick's engine systems as a tree and a timeline bar, editor and builds (P5B-207)"
 Profiling and debugging,Find the slowest script function,Profiler Hierarchy,Blueprint profiling in Insights,common,done,Lua self time per callback
-Profiling and debugging,Measure GPU time,GPU Usage module,ProfileGPU,common,partial,One span from shadows through color; no per-pass times
+Profiling and debugging,Measure GPU time,GPU Usage module,ProfileGPU,common,done,GPU Passes lists each render pass's time; composite and UI are not measured (P5B-207)
 Profiling and debugging,Check memory use,Memory Profiler,Memory Insights,common,partial,Process RSS and tracked GPU assets; no snapshot or per-object breakdown
 Profiling and debugging,Step through the draw calls of one frame,Frame Debugger,RenderDoc plugin,common,done,Frame Debugger; guide play-and-build.md
-Profiling and debugging,Profile a built game,Profiler attached to a player,Insights on a packaged build,common,partial,"Development Build Profiler charts frame, GPU and Lua time (P5B-171); no saved capture or editor link"
+Profiling and debugging,Profile a built game,Profiler attached to a player,Insights on a packaged build,common,partial,Development Build Profiler with passes and systems; Save Capture opens in the editor; no live link (P5B-207)
 Profiling and debugging,Show performance stats in a built game,Development Build,stat fps,common,done,Stats toggle in development builds (rot-app host.rs)
 Profiling and debugging,Read a built game's log afterwards,Player.log,Saved/Logs,common,done,"logs/player.log in the game's data folder, 1 MiB, one older file kept (P5B-143)"
 Profiling and debugging,Save a capture and open it later,Save and Load profile data,Trace files (.utrace),advanced,none,

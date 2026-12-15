@@ -1,9 +1,8 @@
-//! Motion blur from the camera. Each pixel is put back through its depth
-//! and the view-projection of the previous step of game time, and the
-//! scene colour is sampled along the line between where it is now and
-//! where it was. Only the camera's motion blurs: there is no velocity
-//! buffer, so an object moving past a still camera stays sharp, and one
-//! the camera follows smears while the camera turns.
+//! Motion blur. Where a draw that moved wrote a motion vector
+//! ([`super::post_velocity`]), a pixel blurs along it; elsewhere it is put
+//! back through its depth and the view-projection of the previous step of
+//! game time. The scene colour is sampled along the line between where the
+//! pixel is now and where it was.
 //!
 //! A view keeps the view-projection it drew at the previous game time.
 //! Redraws at the same time blur against the same matrix, and the blur is
@@ -193,6 +192,8 @@ struct MotionUniform {
     params: [f32; 4],
     /// xy: size in pixels, zw: 1 / size.
     sizes: [f32; 4],
+    /// x: 1 where the velocity image holds this frame's vectors.
+    velocity: [f32; 4],
 }
 
 #[derive(Clone)]
@@ -223,6 +224,7 @@ impl MotionShared {
                         },
                         count: None,
                     },
+                    texture_entry(4, false),
                 ],
             })
         };
@@ -265,6 +267,7 @@ pub(super) struct MotionInput<'a> {
     pub view_projection: Mat4,
     pub settings: MotionBlurSettings,
     pub frame: Frame,
+    pub velocity: super::post_velocity::Vectors<'a>,
 }
 
 /// The colour and depth views a bind group was made for, by address, with
@@ -275,7 +278,8 @@ struct Targets {
     size: [u32; 2],
     uniform: wgpu::Buffer,
     output: wgpu::TextureView,
-    bind: Option<(BindKey, wgpu::BindGroup)>,
+    /// With the velocity image it reads.
+    bind: Option<(BindKey, wgpu::TextureView, wgpu::BindGroup)>,
 }
 
 /// One view's motion blur: nothing at all while it is off.
@@ -314,6 +318,7 @@ impl Motion {
         encoder: &mut wgpu::CommandEncoder,
         input: Option<MotionInput<'_>>,
         debugger: Option<&mut crate::frame_debugger::Builder>,
+        timer: &mut crate::profiler::PassTimer<'_>,
     ) -> bool {
         let Some(input) = input else {
             self.history = History::default();
@@ -360,7 +365,11 @@ impl Motion {
             input.samples,
             input.size,
         );
-        if targets.bind.as_ref().is_none_or(|(k, _)| *k != key) {
+        if targets
+            .bind
+            .as_ref()
+            .is_none_or(|(k, velocity, _)| *k != key || velocity != input.velocity.view)
+        {
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("post motion blur bind"),
                 layout: if multisampled {
@@ -385,9 +394,13 @@ impl Motion {
                         binding: 3,
                         resource: wgpu::BindingResource::TextureView(input.depth),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(input.velocity.view),
+                    },
                 ],
             });
-            targets.bind = Some((key, bind));
+            targets.bind = Some((key, input.velocity.view.clone(), bind));
         }
         let step = self.history.advance(
             input.frame,
@@ -406,6 +419,7 @@ impl Motion {
                 SHARP_PIXELS,
             ],
             sizes: [width, height, 1.0 / width, 1.0 / height],
+            velocity: [f32::from(u8::from(input.velocity.set)), 0.0, 0.0, 0.0],
         };
         queue.write_buffer(&targets.uniform, 0, bytemuck::bytes_of(&uniform));
         {
@@ -420,6 +434,7 @@ impl Motion {
                         store: wgpu::StoreOp::Store,
                     },
                 })],
+                timestamp_writes: timer.render(crate::profiler::GpuPass::MotionBlur),
                 ..Default::default()
             });
             pass.set_pipeline(if multisampled {
@@ -427,7 +442,7 @@ impl Motion {
             } else {
                 &shared.blur_1x
             });
-            pass.set_bind_group(0, &targets.bind.as_ref().expect("created").1, &[]);
+            pass.set_bind_group(0, &targets.bind.as_ref().expect("created").2, &[]);
             pass.draw(0..3, 0..1);
         }
         if let Some(debugger) = debugger {

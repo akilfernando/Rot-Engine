@@ -733,15 +733,19 @@ impl PrefabSource {
                 .entry(id.clone())
                 .or_insert_with(|| instance_id(root, "source", id));
         }
-        // A Timeline names components on other objects of the prefab, so it
-        // maps through every part's component IDs at once.
+        // A Timeline or Camera Area names components on other objects of the
+        // prefab, so it maps through every part's component IDs at once.
         let component_ids: HashMap<&str, &str> = if self
             .scene
             .objects
             .iter()
             .flat_map(|object| &object.components)
-            .any(|component| matches!(component.kind, Component::Timeline(_)))
-        {
+            .any(|component| {
+                matches!(
+                    component.kind,
+                    Component::Timeline(_) | Component::CameraArea(_)
+                )
+            }) {
             instance
                 .parts
                 .values()
@@ -886,6 +890,9 @@ impl PrefabSource {
                         if let Some(target) = view.look_at_target_mut() {
                             *target = scene_id(target)?;
                         }
+                        if let Some(target) = view.follow_2d_target_mut() {
+                            *target = scene_id(target)?;
+                        }
                         if let Some(CameraOutput::Texture {
                             name,
                             excluded_objects,
@@ -925,6 +932,21 @@ impl PrefabSource {
                     Component::TwoBoneIk(ik) => {
                         for id in ik.target.iter_mut().chain(ik.pole.iter_mut()) {
                             *id = scene_id(id)?;
+                        }
+                    }
+                    Component::CameraArea(area) => {
+                        if let Some(id) = &mut area.target {
+                            *id = scene_id(id)?;
+                        }
+                        if let Some(id) = &mut area.camera {
+                            *id = component_ids
+                                .get(id.as_str())
+                                .map(|&mapped| mapped.to_owned())
+                                .ok_or_else(|| {
+                                    invalid(format!(
+                                        "Prefab reference {id} is outside its hierarchy."
+                                    ))
+                                })?;
                         }
                     }
                     Component::Vehicle(vehicle) => {
@@ -1238,6 +1260,7 @@ impl PrefabSource {
             gravity: None,
             shadow_distance: None,
             wind: None,
+            baked_lighting: None,
         })
     }
 
@@ -1325,6 +1348,16 @@ impl PrefabSource {
                         component.id
                     )));
                 }
+                Component::Camera { view, .. }
+                    if view
+                        .follow_2d_target()
+                        .is_some_and(|target| !ids.contains(target)) =>
+                {
+                    return Err(SceneError::Invalid(format!(
+                        "Camera {} follows an object outside the prefab.",
+                        component.id
+                    )));
+                }
                 Component::TwoBoneIk(ik)
                     if ik
                         .target
@@ -1403,6 +1436,22 @@ impl PrefabSource {
             .collect();
         for object in &scene.objects {
             for component in &object.components {
+                if let Component::CameraArea(area) = &component.kind {
+                    if area
+                        .target
+                        .as_ref()
+                        .is_some_and(|id| !ids.contains(id.as_str()))
+                        || area
+                            .camera
+                            .as_ref()
+                            .is_some_and(|id| !components.contains(id.as_str()))
+                    {
+                        return Err(invalid(format!(
+                            "Camera Area {} names a camera or target outside the prefab.",
+                            component.id
+                        )));
+                    }
+                }
                 let Component::Timeline(timeline) = &component.kind else {
                     continue;
                 };
@@ -1590,6 +1639,7 @@ mod tests {
             priority: 0,
             output: None,
             post_processing: Default::default(),
+            hidden_layers: 0,
         };
         let changed = PrefabSource::from_document(changed).unwrap();
         assert!(session

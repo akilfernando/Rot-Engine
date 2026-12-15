@@ -76,6 +76,7 @@ impl TexturePackets {
                 // as the screen colour shader does.
                 let scene = SceneCallback {
                     motion: None,
+                    velocity: None,
                     post_extras: Default::default(),
                     // Debug shapes are for the screen, not render textures.
                     debug_lines: None,
@@ -437,6 +438,7 @@ pub(crate) mod tests {
                 priority: 0,
                 output: Some(output),
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         )
     }

@@ -24,6 +24,7 @@ pub use game_ui_navigation::{GameUiInput, GameUiNavigation};
 mod host;
 pub mod hud;
 mod net;
+pub mod profile_capture;
 pub use net::{
     game_key, Dialer, Discovery, NetDriver, DISCOVERY_PORT, JOIN_TIMEOUT, SERVICE_INTERVAL,
 };
@@ -377,11 +378,17 @@ pub trait Application: 'static {
     fn service_network(&mut self) -> bool {
         false
     }
-    /// The Development Build's Profiler is on: time the tick's Lua callbacks.
-    /// Off, the tick runs untimed.
+    /// The Development Build's Profiler is on: time the tick's systems and
+    /// Lua callbacks. Off, the tick runs untimed.
     fn set_script_timing(&mut self, _on: bool) {}
-    /// Lua time of the ticks since the last call, while timing is on.
-    fn take_script_time(&mut self) -> Option<Duration> {
+    /// Each tick's report since the last call, with its tick number, while
+    /// timing is on.
+    fn take_script_reports(&mut self) -> Option<Vec<(u64, rot_behavior::script_profile::Report)>> {
+        None
+    }
+    /// The project path of a script source, such as `Assets/Door.lua`, to
+    /// name the Profiler's callback rows. None keeps the source's own name.
+    fn script_path(&self, _source_id: &str) -> Option<String> {
         None
     }
     fn ui(&mut self, _ui: &mut egui::Ui) -> Result<(), String> {

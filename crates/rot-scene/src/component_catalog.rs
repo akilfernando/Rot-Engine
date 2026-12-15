@@ -12,6 +12,7 @@ pub const COMPONENT_TYPES: &[&str] = &[
     "audio_source",
     "behavior_tree",
     "camera",
+    "camera_area",
     "character_controller",
     "collider",
     "decal",
@@ -174,6 +175,21 @@ fn audio_reverb_zone_entry() -> Value {
         "reverb": optional("number", zone.reverb, "0..1. The bus's reverb while the listener is inside."),
         "blend_distance": optional("number", zone.blend_distance, "0..1000 scene units outside the shape over which the amount blends back to the bus's own (Project Settings or set_bus_reverb)."),
         "priority": optional("integer", zone.priority, "-1000..1000. Where zones overlap the highest wins, then the nearest centre. Scripts read the bus's own amount with host.audio.bus_reverb.")
+    })
+}
+
+/// The Camera Area. Kept apart so the catalog's other entries stay as they
+/// were.
+fn camera_area_entry() -> Value {
+    let area = crate::camera_area::CameraArea::default();
+    json!({
+        "size": optional("number[3]", area.size, "Box width, height and depth, each above 0 and at most 10000, centred on the object and turning and scaling with it."),
+        "camera": optional("ID or null", Value::Null, "Camera component shown while the target is inside: one with no output or a split region, not a render texture. Null does nothing."),
+        "target": optional("ID or null", Value::Null, "Object whose position is tested each fixed tick; no collider is needed. Use target or tag, not both."),
+        "tag": optional("string or null", Value::Null, "Instead of a target: any enabled object with this tag."),
+        "priority": optional("integer", area.priority, "-1000..1000. Where areas holding their target overlap the highest wins, then the first in the Hierarchy. The area sits above Camera priorities and host.set_active_camera, which still apply beneath it."),
+        "blend_in": optional("number", area.blend_in, "0..30 seconds to blend to the area's camera on entering."),
+        "blend_out": optional("number", area.blend_out, "0..30 seconds to blend back to the camera beneath on leaving.")
     })
 }
 
@@ -427,7 +443,7 @@ pub fn catalog() -> Value {
             "tint": required("RGBA", "Four numbers in 0..1"),
             "material": optional("ID or null", Value::Null, "Existing scene material"),
             "cast_shadows": optional("string", json!("on"), "on, off or shadows_only. off draws without a shadow; shadows_only casts a shadow without drawing, and the editor's Scene view draws it while selected."),
-            "static": optional("boolean", false, "Marks scenery that does not move. Saved only when true. It does not change how the renderer draws.")
+            "static": optional("boolean", false, "Marks scenery that does not move. Saved only when true. Bake Lighting bakes sky and bounce light into its vertices.")
         },
         "script": {
             "binding": required("object", "For a Lua asset use {object_id:owner ID, source_id:Lua asset ID, enabled:same as component, properties:{}}. Up to 64 saved overrides. For Lua modules with a properties table, values follow the declared type and defaults are omitted. Values use {type,value}, with types number, bool, text, vec3, object_ref, asset_ref, prefab_ref, scene_ref, sound_ref and sensor_ref. Reference values use stable object or asset IDs; a scene_ref uses a saved scene's file name, such as room.scene.json. Legacy bindings can use a tagged target in place of object_id, plus optional state_defaults and commands."),
@@ -443,7 +459,7 @@ pub fn catalog() -> Value {
             "one_way": optional("enum or null", Value::Null, "up, down, left or right: a one-way platform bodies and Character Controllers land on from that side (the collider's own axes) and pass through from the others. Blockers only. null or omitted is an ordinary collider. Scripts drop through with RigidBody:drop_through(seconds) or CharacterController:drop_through(seconds).")
         },
         "camera": {
-            "view": required("object", "Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°. Third Person Follow uses type:third_person_follow and the fields described below. A Transform view's optional look_at, described below, turns it toward an object."),
+            "view": required("object", "Transform: {type:transform_perspective, vertical_fov_degrees:10..120} or {type:transform_orthographic, vertical_size:0.01..10000, clip:{near,far}}. Optional aspect_ratio:0.01..100. Perspective clip is optional; near > 0, far > near if given. Orbit: {anchor, yaw, pitch, distance, vertical_fov_degrees}; anchor is {type:fixed,position:vec3} or {type:follow,target_id,offset:vec3}, coordinates within ±10000, yaw within ±10000 radians, pitch within ±89° in radians, distance 0.1..1000, FOV 10..120°. Third Person Follow uses type:third_person_follow and the fields described below. A Transform view's optional look_at, described below, turns it toward an object; an orthographic one's optional follow slides it to keep an object in view."),
             "priority": optional("integer", 0, "Signed 32-bit whole number. Highest enabled gameplay Camera priority supplies the primary Game view. Ties prefer gameplay_camera, then Hierarchy order."),
             "output": optional("object or null", Value::Null, "{type:viewport, rect:[x,y,width,height], primary:boolean, order:integer} with normalized bottom-left coordinates; or {type:texture, name:ID, size:[width,height], format:rgba8_srgb, excluded_objects?:[object IDs]} with 1..4096 pixel dimensions. Omit for the legacy full Game view. Only primary viewports and cameras without an output enter gameplay selection.")
         },
@@ -637,10 +653,20 @@ pub fn catalog() -> Value {
         Value::Null,
         "Transform views only. {target: object ID, offset?: vec3 in the target's own axes within ±10000 default [0,0,0], damping?: 0..10 seconds default 0}. The camera keeps its position and turns toward target + offset every tick, upright; damping turns 95% of the way in that many seconds. A destroyed target leaves the last direction. Omit or null for none.",
     );
+    catalog["camera"]["view"]["follow"] = optional(
+        "object or null",
+        Value::Null,
+        "transform_orthographic only; not with look_at. 2D follow: {target: object ID, offset?: [right, up] within ±10000, dead_zone?: [width, height] 0..10000, damping?: [right, up] 0..10 seconds, look_ahead?: 0..10 seconds, bounds?: {min:[x,y], max:[x,y]} within ±10000, min below max}, all defaulting to 0 or none. Each fixed tick in Play the camera slides along its own right and up axes, keeping its depth and turn, so that target + offset + look_ahead times the target's velocity stays inside the dead zone around the view's centre; damping covers 95% of the remaining move in that many seconds. bounds keep the whole view inside using vertical_size and aspect_ratio; without aspect_ratio (Viewport Adaptive) they keep only the centre inside. Stopped, the view is centred on the target at once. A destroyed target leaves the view where it was. Omit or null for none.",
+    );
     catalog["camera"]["post_processing"] = optional(
         "string or object",
         "scene",
         "scene: the scene's post_process, host.post.set values and volumes. off: default values with the scene's anti_aliasing. {own: values shaped like a post_process_volume's overrides}: set at full weight after volumes; values not named still follow volumes. Same names, ranges and refusals as the volume's overrides. A texture output does not draw color_lookup, film_grain, chromatic_aberration or motion_blur. Omit when replacing to keep it.",
+    );
+    catalog["camera"]["hidden_layers"] = optional(
+        "integer",
+        0,
+        "Culling Layers: bit n (0..31) leaves objects on collision layer n, and their shadows and particles, out of this camera's view, its render texture and its Camera Preview. 0 draws every layer. Layers come from project_physics; a deleted layer's bit hides nothing. Lights, UI, debug shapes and the Scene view are not culled. Omit when replacing to keep it.",
     );
     catalog["timeline"]["property_tracks"] = property_tracks_entry();
     catalog["timeline"]["sequence"] = optional(
@@ -657,6 +683,7 @@ pub fn catalog() -> Value {
     catalog["collider"]["shape"]["types"] = json!(COLLIDER_SHAPES);
     catalog["audio_reverb_zone"] = audio_reverb_zone_entry();
     catalog["post_process_volume"] = post_process_volume_entry();
+    catalog["camera_area"] = camera_area_entry();
     catalog["nav_obstacle"] = nav_obstacle_entry();
     catalog["animation_player"] = animation_player_entry();
     for (name, fields) in catalog.as_object_mut().unwrap() {
@@ -765,6 +792,7 @@ mod tests {
             Component::UiLayout(_) => "ui_layout",
             Component::AudioReverbZone(_) => "audio_reverb_zone",
             Component::PostProcessVolume(_) => "post_process_volume",
+            Component::CameraArea(_) => "camera_area",
             Component::AnimationPlayer(_) => "animation_player",
         };
         ComponentInstance {
@@ -987,6 +1015,15 @@ mod tests {
                 blend_distance: 3.0,
                 priority: 7,
             }),
+            Component::CameraArea(crate::camera_area::CameraArea {
+                size: [1.0, 2.0, 3.0],
+                camera: Some("room-camera".into()),
+                target: Some("player".into()),
+                tag: Some("hero".into()),
+                priority: 7,
+                blend_in: 1.5,
+                blend_out: 2.5,
+            }),
             Component::PostProcessVolume(crate::post_volume::PostProcessVolume {
                 global: true,
                 size: [1.0, 2.0, 3.0],
@@ -1082,6 +1119,7 @@ mod tests {
                 }),
                 view: CameraView::transform_perspective(60.),
                 post_processing: crate::camera_post::CameraPostProcessing::Off,
+                hidden_layers: 1 << 3,
             },
             Component::CharacterController {
                 radius: 0.5,

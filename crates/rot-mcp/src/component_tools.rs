@@ -161,7 +161,7 @@ pub(super) fn list() -> [Value; 2] {
     });
     component["properties"]["static"] = json!({
         "type":"boolean",
-        "description":"Mesh Renderer. Marks scenery that does not move; drawing is unchanged. Omit when replacing to keep the current value."
+        "description":"Mesh Renderer. Marks scenery that does not move; scene_lighting_bake bakes its sky and bounce light. Omit when replacing to keep the current value."
     });
     component["properties"]["placements"] = json!({
         "type":"array","maxItems":rot_scene::foliage::MAX_PLACEMENTS,

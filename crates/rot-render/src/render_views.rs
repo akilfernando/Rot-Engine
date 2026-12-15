@@ -114,6 +114,8 @@ pub(super) struct ViewResources {
     pub(super) lighting: LightingGpu,
     pub(super) shadows: shadow_gpu::ShadowGpu,
     pub(super) post: post_gpu::PostGpu,
+    /// Motion vectors while motion blur or TAA runs; empty otherwise.
+    pub(super) velocity: crate::post_velocity::View,
     pub(super) particles: Option<particles::ParticleGpu>,
     /// Made on the first frame with `host.debug` line pieces.
     pub(super) debug_lines: Option<crate::debug_lines::DebugLinesGpu>,
@@ -138,7 +140,7 @@ pub(super) struct ViewResources {
     /// The lookup table and uniform while a post effect after the tonemapper is on.
     pub(super) post_extras: Option<crate::post_extras::ViewExtras>,
     pub(super) retained_image_eligible: std::sync::atomic::AtomicBool,
-    pub(super) timestamps: Option<Timestamps>,
+    pub(super) timestamps: Option<crate::profiler::Timestamps>,
     pub(super) metrics: MetricsHandle,
 
     pub generation: u64,
@@ -187,29 +189,7 @@ impl ViewResources {
             contents: bytemuck::cast_slice(&display_packet),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let timestamps = device
-            .features()
-            .contains(wgpu::Features::TIMESTAMP_QUERY)
-            .then(|| Timestamps {
-                queries: device.create_query_set(&wgpu::QuerySetDescriptor {
-                    label: Some("shadow/color GPU times"),
-                    ty: wgpu::QueryType::Timestamp,
-                    count: 4,
-                }),
-                resolve: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("scene timestamp resolve"),
-                    size: 32,
-                    usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-                    mapped_at_creation: false,
-                }),
-                read: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("scene timestamp readback"),
-                    size: 32,
-                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                    mapped_at_creation: false,
-                }),
-                pending: Arc::new(Mutex::new(false)),
-            });
+        let timestamps = crate::profiler::Timestamps::new(device);
         Self {
             capture_in_flight: std::sync::Weak::new(),
             ibl,
@@ -217,6 +197,7 @@ impl ViewResources {
             lighting,
             shadows,
             post,
+            velocity: Default::default(),
             particles: None,
             debug_lines: None,
             instances,
@@ -428,6 +409,7 @@ impl ViewResources {
             ..Default::default()
         });
         self.post.invalidate_views();
+        self.velocity.invalidate_views();
         let initial_post = self.post.initial_outputs();
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("scene composite"),

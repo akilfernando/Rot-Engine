@@ -43,7 +43,7 @@ enum Kind {
 pub(super) fn draws(
     frame: Option<&ParticleFrame>,
     textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
-    excluded_objects: &[String],
+    skip_owner: impl Fn(&str) -> bool,
     depth: impl Fn(Vec3) -> f32,
 ) -> Vec<Draw> {
     let Some(frame) = frame else {
@@ -53,11 +53,8 @@ pub(super) fn draws(
         .systems
         .iter()
         .filter_map(|system| {
-            if system
-                .owner_id
-                .as_deref()
-                .is_some_and(|owner| excluded_objects.iter().any(|excluded| excluded == owner))
-            {
+            // A render texture's exclusion or a camera's hidden layer.
+            if system.owner_id.as_deref().is_some_and(&skip_owner) {
                 return None;
             }
             let end = system.start.checked_add(system.count)?;
@@ -619,7 +616,7 @@ mod tests {
         trailed.systems[0].trail = Some(0..5);
         // Out of range: the particles still draw, without the trail.
         trailed.systems[1].trail = Some(3..9);
-        let drawn = draws(Some(&trailed), &BTreeMap::new(), &[], |_| 0.0);
+        let drawn = draws(Some(&trailed), &BTreeMap::new(), |_| false, |_| 0.0);
         assert_eq!(drawn[0].trail, Some(0..5));
         assert_eq!(drawn[0].trail_segments(), 4);
         assert_eq!(drawn[0].triangles(), 2 * (2 + 4));
@@ -647,7 +644,7 @@ mod tests {
             count: 0,
             ..Default::default()
         });
-        let drawn = draws(Some(&ribbons), &BTreeMap::new(), &[], |_| 0.0);
+        let drawn = draws(Some(&ribbons), &BTreeMap::new(), |_| false, |_| 0.0);
         assert_eq!(drawn.len(), 3);
         let ribbon = drawn.iter().find(|draw| draw.trail.is_some()).unwrap();
         assert_eq!(ribbon.instances(), 0);
@@ -660,7 +657,7 @@ mod tests {
     fn plain_billboards_keep_their_pipelines_and_upload_only_particles() {
         // 32 bytes a particle, as before; nothing else for a plain system.
         assert_eq!(size_of::<Instance>(), 32);
-        let draws = draws(Some(&frame(false)), &BTreeMap::new(), &[], |_| 0.0);
+        let draws = draws(Some(&frame(false)), &BTreeMap::new(), |_| false, |_| 0.0);
         let variants: Vec<_> = draws.iter().map(Draw::variant).collect();
         assert_eq!(variants, [2, 0]);
         assert!(draws.iter().all(|draw| draw.looks.is_none()));
@@ -669,12 +666,12 @@ mod tests {
     #[test]
     fn a_sheet_reads_its_looks_and_bad_ranges_are_skipped() {
         assert_eq!(size_of::<Look>(), 8);
-        let drawn = draws(Some(&frame(true)), &BTreeMap::new(), &[], |_| 0.0);
+        let drawn = draws(Some(&frame(true)), &BTreeMap::new(), |_| false, |_| 0.0);
         assert_eq!(drawn[1].looks, Some(0));
         assert!(drawn[1].variant() >= 4, "its own pipeline");
         let mut short = frame(true);
         short.looks.pop();
-        let drawn = draws(Some(&short), &BTreeMap::new(), &[], |_| 0.0);
+        let drawn = draws(Some(&short), &BTreeMap::new(), |_| false, |_| 0.0);
         assert_eq!(drawn.len(), 1, "a system with too few looks is not drawn");
     }
 }

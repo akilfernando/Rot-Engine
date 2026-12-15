@@ -236,6 +236,7 @@ fn transform_camera_pose_commits_with_animated_parent_owner_and_rejected_step() 
                     }),
                 ),
                 post_processing: Default::default(),
+                hidden_layers: 0,
             },
         });
     authored.gameplay_camera = Some("lens".into());
@@ -901,6 +902,7 @@ pub(crate) fn build_sm_scene(
         gravity: None,
         shadow_distance: None,
         wind: None,
+        baked_lighting: None,
     };
 
     let mut engine = Engine::new(Limits {

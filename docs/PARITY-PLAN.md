@@ -77,16 +77,16 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Prefabs | 2 | 9 of 10 done, 1 partial | Variants that add parts or change other fields, added or removed components as overrides, scene overrides on an inner prefab | 5B |
 | Materials | 2 | 14 of 15 done, 1 partial | Decals beyond base colour, changing maps or the shader from a script, and the remaining glTF material extensions | 5B |
 | Shaders | 2 | 13 of 17 done, 4 partial | Vector values in the graph, functions inside functions, full-screen passes and per-camera shader settings | 5B |
-| Lighting and shadows | 2 | 13 of 15 done, 1 partial | Baked lightmaps, probe grids and more than one bounce, area lights | 5B |
-| Post-processing | 2 | 16 of 18 done, 2 partial | Motion vectors for object motion blur and TAA; bokeh shapes and exposure metering choices; a camera's own anti-aliasing | 5B |
+| Lighting and shadows | 2 | 13 of 15 done, 2 partial | Lightmap textures, probe grids and more than one bounce, area lights | 5B |
+| Post-processing | 2 | 18 of 18 done, 0 partial | Motion vectors for transparent objects and particles; bokeh shapes and exposure metering choices; a camera's own anti-aliasing | 5B |
 | Rendering at scale | 2 | 7 of 9 done, 1 partial | Occlusion by meshes other than large cubes, static batching (measured small gain), streaming, an attributed mixed-scene tail | 5A, 5B |
-| Scripting | 2 | 16 of 20 done, 4 partial | Handles to other scripts, per-frame callbacks, nested Inspector fields, completion checked in a language server | Future scripting work |
+| Scripting | 2 | 17 of 20 done, 3 partial | Per-frame callbacks, catching call errors, nested Inspector fields, completion checked in a language server | Future scripting work |
 | Physics | 2 | 14 of 17 done, 3 partial | Vehicle gears, an engine curve, anti-roll, drift tuning and wheel effects; getting up from a ragdoll, partial ragdolls, self-collision control | 5A, 5B |
 | Animation | 2 | 14 of 17 done, 3 partial | Vertical root motion, foot placement on ground, look-at and longer IK chains, retargeting beyond humanoids, a graph view | 5B |
 | Audio | 2 | 16 of 17 done, 1 partial | A parametric EQ, compression, effect timing controls, mixer snapshots, and Windows listening | 5A, 5B |
 | Input | 2 | 13 of 15 done, 2 partial | Two real gamepads at once, a join flow and a keyboard-only player, rumble in the editor's Play view, physical controller and Windows coverage | 5A, 5B |
 | Game UI | 2 | 17 of 18 done, 1 partial | Caret movement, selection and IME in input fields | Future UI work |
-| Cameras | 2 | 14 of 17 done, 3 partial | Cursor lock with a real mouse, camera rails and volumes | 5A, 5B |
+| Cameras | 2 | 17 of 17 done, 0 partial | Cursor lock with a real mouse, camera rails, group framing and 3D confiners | 5A, 5B |
 | Scenes and game flow | 2 | 11 of 12 done, 1 partial | Streaming (a part's assets load with the scene that refers to it), kept objects whose scripts and sound carry on, loading progress by size, a timed built-game load | 5B |
 | Save data | 2 | 8 of 9 done, 1 partial | Native Windows end-to-end proof and a creator-facing save inspector | 5A; inspector unplanned |
 | Particles and effects | 2 | 18 of 20 done, 2 partial | Hit events, sub emitters on birth, GPU simulation | 5B |
@@ -94,7 +94,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Navigation and AI | 2 | 14 of 15 done, 1 partial | Behavior Tree graph view, decorators and script tasks; floors inside one mesh collider and an agent height | 5B |
 | Timeline and cinematics | 2 | 10 of 15 done, 5 partial | Property tracks for every field, curves, Animator states in Edit preview, clip blending, editing a Timeline file's keys | 5B |
 | Build and platforms | 1 | 14 of 17 done, 1 partial | Physical Windows proof of export and editor, an installer | 5A |
-| Profiling and debugging | 2 | 12 of 17 done, 5 partial | A saved capture from a built game, GPU time per pass and physical Windows verification | 5A |
+| Profiling and debugging | 2 | 14 of 17 done, 3 partial | A live link to a running game, step into and watches in the debugger, memory snapshots and physical Windows verification | 5A |
 | AI workflow | 3 | 6 of 11 done, 3 partial | ChatGPT first-run trial, new gameplay assets and levels, MCP build initiation, physical Windows transport proof | 5A, 5B |
 | Documentation | 2 | 7 of 10 done, 3 partial | A searchable docs site, an upgrade guide, a tooltip audit | Ongoing |
 | Extensibility | 2 | 7 of 13 done, 5 partial | Custom-drawn panels and inspectors, Scene view handles that edit values, scripts that create materials or binary assets, a package registry, MCP access to scripts | 5B |
@@ -103,7 +103,7 @@ re-rated by an agent on 2026-12-03 and the user rated Shaders and Terrain.
 | Visual scripting | 2 | 15 of 17 done, 2 partial | A node canvas, drag to reorder, breakpoints, more component properties; functions shared between files | 5B, 6 |
 | Localization | 2 | 13 of 14 done, 1 partial | The system language on Windows, right-to-left text, number and date formats, places and plurals in the stopped preview | 5B |
 
-Across the 34 areas parity.csv lists 524 common jobs: 442 done, 72 partial and 10 absent.
+Across the 34 areas parity.csv lists 524 common jobs: 450 done, 65 partial and 9 absent.
 
 Of 34 areas, 0 are at level 4, 1 at level 3, 31 at level 2, 2 at level 1
 and 0 at level 0. Build and platforms waits for a physical Windows machine

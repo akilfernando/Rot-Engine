@@ -53,6 +53,7 @@ fn noise_works_in_every_function_and_vertex_offset() {
         crate::LocalVariant {
             reflections: true,
             light_probes: true,
+            baked_lighting: true,
         },
     ] {
         assert_valid_module(

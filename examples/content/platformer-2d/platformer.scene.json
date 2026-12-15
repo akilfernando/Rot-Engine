@@ -33,10 +33,37 @@
             "type": "camera",
             "view": {
               "type": "transform_orthographic",
-              "vertical_size": 10.0,
+              "vertical_size": 8.0,
+              "aspect_ratio": 1.7777778,
               "clip": {
                 "near": 0.1,
                 "far": 100.0
+              },
+              "follow": {
+                "target": "runner",
+                "offset": [
+                  0.0,
+                  1.0
+                ],
+                "dead_zone": [
+                  1.5,
+                  1.5
+                ],
+                "damping": [
+                  0.25,
+                  0.5
+                ],
+                "look_ahead": 0.25,
+                "bounds": {
+                  "min": [
+                    -9.0,
+                    -3.5
+                  ],
+                  "max": [
+                    27.0,
+                    6.5
+                  ]
+                }
               }
             }
           }
@@ -173,9 +200,9 @@
             "columns": 4,
             "rows": 6,
             "cell_size": 0.5,
-            "width": 36,
+            "width": 72,
             "height": 9,
-            "cells": "AgACAAIAAgACAAcAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgAHAAIAAgACAAIAAgACAAIABwACAAIAAgACAAIAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARABIAEgASABIAEwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJAAoACgAKAAoACwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAQABAAEAAQABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAMAAwADAAMAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQABAAEAAQABAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAwADAAMAAwADAAAAAAAAAAAA",
+            "cells": "AgACAAIAAgACAAcAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgAHAAIAAgACAAIAAgACAAIABwACAAIAAgACAAIAAgACAAIAAgACAAcAAgACAAIAAgACAAIAAgACAAIAAgACAAcAAgACAAIAAgACAAIAAgACAAIAAgAHAAIAAgACAAIAAgACAAIAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARABIAEgASABIAEwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJAAoACgAKAAoACwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAIAAAAAAAAAAAAAAAAAAAAEAAQABAAEAAQABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQABAAEAAQABAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAAAAAAAAAAAAAAAAAAADAAMAAwADAAMAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQABAAEAAQABAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAwADAAMAAwADAAAAAAAEAAQABAAEAAQAAAAAAAAAAQABAAEAAQABAAEAAQABAAEAAQACAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAwADAAMAAwADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAMAAwADAAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEA",
             "collision": true,
             "rule_tiles": [
               {
@@ -595,7 +622,7 @@
         "parent": null,
         "transform": {
           "translation": [
-            0.0,
+            9.0,
             -1.0,
             0.0
           ],
@@ -622,13 +649,92 @@
               1.0
             ],
             "size": [
-              18.0,
+              36.0,
               3.0
             ],
             "flip_x": false,
             "flip_y": false,
             "sorting_order": 10,
             "sorting_layer": 1
+          }
+        ]
+      },
+      {
+        "id": "room-camera",
+        "name": "Room Camera",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            23.0,
+            -1.0,
+            10.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "room-camera-camera",
+            "enabled": true,
+            "type": "camera",
+            "view": {
+              "type": "transform_orthographic",
+              "vertical_size": 4.5,
+              "aspect_ratio": 1.7777778,
+              "clip": {
+                "near": 0.1,
+                "far": 100.0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "back-room",
+        "name": "Back Room",
+        "enabled": true,
+        "parent": null,
+        "transform": {
+          "translation": [
+            23.5,
+            -1.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "back-room-area",
+            "enabled": true,
+            "type": "camera_area",
+            "size": [
+              5.0,
+              2.0,
+              4.0
+            ],
+            "camera": "room-camera-camera",
+            "target": "runner",
+            "priority": 0,
+            "blend_in": 0.5,
+            "blend_out": 0.5
           }
         ]
       }

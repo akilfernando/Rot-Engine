@@ -279,6 +279,11 @@ def exercise(editor_path, out, *, native_close=False):
             try:
                 asset_id = create(editor, scene, native_close=native_close)
             except BaseException:
+                # The editor's own output names a crash that the driver only sees as a dropped socket.
+                log = editor.run / "editor.log"
+                if log.exists():
+                    print("--- editor.log, last 80 lines ---", flush=True)
+                    print("\n".join(log.read_text(errors="replace").splitlines()[-80:]), flush=True)
                 editor.dump_labels("failure")
                 editor.shot("failure")
                 raise

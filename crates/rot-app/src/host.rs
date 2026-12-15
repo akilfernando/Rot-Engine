@@ -6,6 +6,7 @@ use crate::creation::{PlayerWindow, PlayerWindowMode, MIN_WINDOW_SIZE};
 use crate::{egui, Application, Gamepads, InputFrame, Runtime};
 use eframe::egui_wgpu::{WgpuSetup, WgpuSetupCreateNew};
 use std::{
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -26,6 +27,9 @@ pub struct HostOptions {
     pub max_frames: Option<u64>,
     pub start_running: bool,
     pub initial_camera: Option<rot_render::CameraState>,
+    /// Where the Development Build's Profiler saves captures: the game's
+    /// logs folder. None offers no Save Capture.
+    pub capture_folder: Option<PathBuf>,
 }
 
 impl Default for HostOptions {
@@ -40,6 +44,7 @@ impl Default for HostOptions {
             max_frames: None,
             start_running: false,
             initial_camera: None,
+            capture_folder: None,
         }
     }
 }
@@ -202,10 +207,11 @@ fn run_host<A: Application>(
             app.gamepad_connection_changed(gamepads.poll().connected);
         }
         let adapter = render.adapter.get_info();
-        app.graphics_adapter(&format!(
+        let adapter = format!(
             "{} ({:?}, {} {})",
             adapter.name, adapter.backend, adapter.driver, adapter.driver_info
-        ));
+        );
+        app.graphics_adapter(&adapter);
         app.initialize_native()?;
         let mut runtime = Runtime::new(app, options.tick_duration)?;
         runtime.set_running(options.start_running);
@@ -233,6 +239,8 @@ fn run_host<A: Application>(
             last_buffered_input_frame: None,
             navigation: initial_navigation(options.initial_camera, development, development_build),
             profiler: None,
+            profiler_note: None,
+            adapter: Some(adapter),
             runtime, metrics, defer_scene_renderer, screen_color: Default::default(), render: Some(render.clone()), options, last_frame: Instant::now(), error: None,
             ui_frames: 0, exit_error: host_error,
         }))
@@ -264,6 +272,10 @@ struct Host<A: Application> {
     navigation: rot_render::NavigationOptions,
     /// The Development Build's Profiler; `None` while it is off.
     profiler: Option<rot_render::profiler::Recorder>,
+    /// Where the last Save Capture went, or why it failed.
+    profiler_note: Option<String>,
+    /// The graphics adapter a saved capture names.
+    adapter: Option<String>,
     game_ui_needs_focus: bool,
     action_surface: Option<egui::Id>,
     action_surface_rect: Option<egui::Rect>,
@@ -535,6 +547,7 @@ impl<A: Application> Host<A> {
             recorder
         });
         self.navigation.profiler = None;
+        self.profiler_note = None;
         self.runtime.app_mut().set_script_timing(on);
     }
 
@@ -552,8 +565,29 @@ impl<A: Application> Host<A> {
         let Some(recorder) = &mut self.profiler else {
             return;
         };
-        if let Some(time) = self.runtime.app_mut().take_script_time() {
+        if let Some(reports) = self.runtime.app_mut().take_script_reports() {
+            let time = reports.iter().map(|(_, report)| report.totals.time).sum();
             recorder.add_lua(time);
+            let app = self.runtime.app();
+            let labels: Vec<Vec<String>> = reports
+                .iter()
+                .map(|(_, report)| {
+                    let label = |row: &rot_behavior::script_profile::Row| {
+                        app.script_path(&row.source_id)
+                            .unwrap_or_else(|| crate::profile_capture::script_label(row).to_owned())
+                    };
+                    report.rows.iter().map(label).collect()
+                })
+                .collect();
+            let cpu = crate::profile_capture::cpu_frame_labelled(
+                reports
+                    .iter()
+                    .zip(&labels)
+                    .map(|((tick, report), labels)| (Some(*tick), report, labels.as_slice())),
+            );
+            if let Some(cpu) = cpu {
+                recorder.set_cpu(Arc::new(cpu));
+            }
         }
         recorder.arm(id, rot_render::profiler::resident_bytes);
     }
@@ -577,8 +611,45 @@ impl<A: Application> Host<A> {
                     return;
                 }
                 let id = recorder.frames[recorder.selection()].id;
-                ui.label(format!("Frame {id}"));
+                ui.horizontal(|ui| {
+                    ui.label(format!("Frame {id}"));
+                    let folder = self.options.capture_folder.as_ref();
+                    let save = ui
+                        .add_enabled(folder.is_some(), egui::Button::new("Save Capture"))
+                        .on_hover_text("Save the recorded frames to the game's logs folder")
+                        .on_disabled_hover_text("This run has no logs folder");
+                    if let Some(folder) = folder.filter(|_| save.clicked()) {
+                        let capture = crate::profile_capture::Capture {
+                            game: self.options.title.clone(),
+                            adapter: self.adapter.clone(),
+                            frames: recorder.frames.iter().cloned().collect(),
+                        };
+                        self.profiler_note =
+                            Some(match crate::profile_capture::save(folder, &capture) {
+                                Ok(path) => format!("Saved {}", path.display()),
+                                Err(error) => format!("Capture not saved: {error}"),
+                            });
+                    }
+                });
+                if let Some(note) = &self.profiler_note {
+                    ui.add(egui::Label::new(note.as_str()).truncate());
+                }
                 recorder.chart(ui, &rot_render::profiler::BUILD_TRACKS);
+                let frame = &recorder.frames[recorder.selection()];
+                let state = recorder.gpu_state_label(frame);
+                let height = (ui.ctx().content_rect().height() * 0.4).max(120.0);
+                egui::ScrollArea::vertical()
+                    .max_height(height)
+                    .show(ui, |ui| {
+                        egui::CollapsingHeader::new("GPU Passes")
+                            .id_salt("application-profiler-passes")
+                            .show(ui, |ui| {
+                                rot_render::profiler::gpu_passes_ui(ui, frame, state);
+                            });
+                        egui::CollapsingHeader::new("Systems")
+                            .id_salt("application-profiler-systems")
+                            .show(ui, |ui| rot_render::profiler::systems_ui(ui, frame, true));
+                    });
             });
         if !open {
             self.set_profiling(false);
@@ -1397,8 +1468,47 @@ mod tests {
         fn set_script_timing(&mut self, on: bool) {
             self.timing = on;
         }
-        fn take_script_time(&mut self) -> Option<Duration> {
-            self.timing.then_some(Duration::from_micros(500))
+        fn take_script_reports(
+            &mut self,
+        ) -> Option<Vec<(u64, rot_behavior::script_profile::Report)>> {
+            use rot_behavior::{script_profile, system_profile};
+            self.timing.then(|| {
+                let report = script_profile::Report {
+                    totals: script_profile::Totals {
+                        time: Duration::from_micros(500),
+                        calls: 1,
+                        failed: 0,
+                    },
+                    rows: vec![script_profile::Row {
+                        source_id: "file-lua-1".into(),
+                        origin: Some("@rot/file-lua-1".into()),
+                        source_hash: None,
+                        line: None,
+                        callback: script_profile::Callback::Update,
+                        event: None,
+                        totals: script_profile::Totals {
+                            time: Duration::from_micros(500),
+                            calls: 1,
+                            failed: 0,
+                        },
+                        owners: Vec::new(),
+                        other_owners: Default::default(),
+                    }],
+                    ticks: vec![system_profile::Tick {
+                        total: Duration::from_micros(800),
+                        spans: vec![system_profile::Span {
+                            system: system_profile::System::Physics,
+                            start: Duration::from_micros(100),
+                            duration: Duration::from_micros(300),
+                        }],
+                    }],
+                    ..Default::default()
+                };
+                vec![(3, report)]
+            })
+        }
+        fn script_path(&self, source_id: &str) -> Option<String> {
+            (source_id == "file-lua-1").then(|| "Assets/Door.lua".to_owned())
         }
     }
 
@@ -1424,6 +1534,8 @@ mod tests {
             last_buffered_input_frame: None,
             navigation: rot_render::NavigationOptions::default(),
             profiler: None,
+            profiler_note: None,
+            adapter: Some("Test Adapter".into()),
             runtime: Runtime::new(app, options.tick_duration).unwrap(),
             options,
             last_frame: Instant::now(),
@@ -1555,6 +1667,68 @@ mod tests {
         assert!(texts.iter().any(|(text, _)| text == "Lua (ms)  0.50"));
         assert!(texts.iter().any(|(text, _)| text == "CPU Work (ms)  4.00"));
         assert_eq!(repaint, Duration::MAX, "on, the panel asks for no repaint");
+        // The built game keeps each tick's systems with the frame.
+        let cpu = last.cpu.as_ref().expect("the tick's systems");
+        assert_eq!(cpu.ticks[0].number, Some(3));
+        assert_eq!(cpu.ticks[0].spans[0].system, "Physics");
+        // Callback rows name the script's project file, not its source key.
+        assert_eq!(cpu.scripts[0].script, "Assets/Door.lua");
+        let at = |texts: &[(String, egui::Pos2)], label: &str| {
+            texts
+                .iter()
+                .find_map(|(text, at)| text.ends_with(label).then_some(*at))
+        };
+        for section in ["GPU Passes", "Systems"] {
+            assert!(at(&texts, section).is_some(), "{section}: {texts:?}");
+        }
+        // Without a logs folder there is nothing to save into.
+        let save = at(&texts, "Save Capture").expect("Save Capture");
+        profiled_pass(&mut host, &ctx, click(save));
+        assert!(host.profiler_note.is_none());
+        // Open both sections; the game here has no scene callback, so its
+        // passes say so beside the row that is never measured.
+        // The anchored window settles its new height over a few frames.
+        let settle = |host: &mut Host<ProfiledApp>| {
+            (0..4)
+                .map(|_| profiled_pass(host, &ctx, Vec::new()).0)
+                .last()
+                .unwrap()
+        };
+        profiled_pass(&mut host, &ctx, click(at(&texts, "GPU Passes").unwrap()));
+        let texts = settle(&mut host);
+        profiled_pass(&mut host, &ctx, click(at(&texts, "Systems").unwrap()));
+        let texts = settle(&mut host);
+        for text in [
+            "Composite and UI",
+            "Not Measured",
+            "Tick 3  0.800 ms",
+            "Physics",
+            "Render Prepare",
+            "Other CPU Work",
+        ] {
+            assert!(at(&texts, text).is_some(), "{text}: {texts:?}");
+        }
+        let folder = tempfile::tempdir().unwrap();
+        host.options.capture_folder = Some(folder.path().to_owned());
+        let texts = profiled_pass(&mut host, &ctx, Vec::new()).0;
+        profiled_pass(&mut host, &ctx, click(at(&texts, "Save Capture").unwrap()));
+        let note = host.profiler_note.clone().expect("saved");
+        let saved = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect::<Vec<_>>();
+        assert_eq!(saved.len(), 1, "{note}");
+        assert_eq!(note, format!("Saved {}", saved[0].display()));
+        let capture = crate::profile_capture::open(&saved[0]).unwrap();
+        assert_eq!(capture.adapter.as_deref(), Some("Test Adapter"));
+        assert!(capture.frames.len() >= 5);
+        let last = capture.frames.last().unwrap();
+        assert_eq!(last.lua_ms, Some(0.5));
+        assert_eq!(last.cpu.as_ref().unwrap().ticks[0].number, Some(3));
+        assert_eq!(
+            last.cpu.as_ref().unwrap().scripts[0].script,
+            "Assets/Door.lua"
+        );
 
         profiled_pass(&mut host, &ctx, click(toggle));
         assert!(host.profiler.is_none() && !host.runtime.app().timing);
@@ -1677,6 +1851,8 @@ mod tests {
                 last_buffered_input_frame: None,
                 navigation: rot_render::NavigationOptions::default(),
                 profiler: None,
+                profiler_note: None,
+                adapter: Some("Test Adapter".into()),
                 runtime: Runtime::new(app, options.tick_duration).unwrap(),
                 options,
                 last_frame: Instant::now(),
@@ -1912,6 +2088,8 @@ mod tests {
             last_buffered_input_frame: None,
             navigation: rot_render::NavigationOptions::default(),
             profiler: None,
+            profiler_note: None,
+            adapter: Some("Test Adapter".into()),
             runtime: Runtime::new(app, options.tick_duration).unwrap(),
             options,
             last_frame: Instant::now(),
@@ -2324,6 +2502,8 @@ mod tests {
             last_buffered_input_frame: None,
             navigation: rot_render::NavigationOptions::default(),
             profiler: None,
+            profiler_note: None,
+            adapter: Some("Test Adapter".into()),
             runtime: Runtime::new(app, options.tick_duration).unwrap(),
             options,
             last_frame: Instant::now(),
@@ -2528,6 +2708,8 @@ mod tests {
             last_buffered_input_frame: None,
             navigation: rot_render::NavigationOptions::default(),
             profiler: None,
+            profiler_note: None,
+            adapter: Some("Test Adapter".into()),
             runtime: Runtime::new(app, options.tick_duration).unwrap(),
             options,
             last_frame: Instant::now(),

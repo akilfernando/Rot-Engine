@@ -164,6 +164,7 @@ fn frame(
     );
     let callback = SceneCallback {
         motion: None,
+        velocity: None,
         fixed_size: None,
         receipt: FrameReceipt::scene_callback(ViewKey::Scene, None, None),
         groups,
@@ -182,6 +183,7 @@ fn frame(
         sky_image: None,
         reflection_probes: Default::default(),
         light_probes: Default::default(),
+        baked_lighting: Default::default(),
         fog: None,
         post_process: None,
         post_extras: Default::default(),

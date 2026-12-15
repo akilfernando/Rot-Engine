@@ -2659,6 +2659,8 @@ impl ComponentWorkspace {
                 );
                 let kept_look =
                     super::component_post_volume::camera_post_to_keep(&changed[index], fields);
+                let kept_culling =
+                    super::component_camera::camera_culling_to_keep(&changed[index], fields);
                 action.apply(
                     &mut changed[index],
                     fields.get("movement").is_some(),
@@ -2673,6 +2675,9 @@ impl ComponentWorkspace {
                 }
                 if let Some((id, post)) = kept_look {
                     super::component_post_volume::keep_camera_post(&mut changed[index], &id, post);
+                }
+                if let Some((id, hidden)) = kept_culling {
+                    super::component_camera::keep_camera_culling(&mut changed[index], &id, hidden);
                 }
             }
         }
@@ -3023,6 +3028,7 @@ fn component_type(component: &Component) -> &'static str {
         Component::KeepAcrossScenes => "keep_across_scenes",
         Component::AudioReverbZone(_) => "audio_reverb_zone",
         Component::PostProcessVolume(_) => "post_process_volume",
+        Component::CameraArea(_) => "camera_area",
         Component::AnimationPlayer(_) => "animation_player",
         Component::ParticleSystem(_) => "particle_system",
         Component::SpriteRenderer(_) => "sprite_renderer",

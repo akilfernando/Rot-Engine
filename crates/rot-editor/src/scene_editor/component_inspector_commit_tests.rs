@@ -319,6 +319,7 @@ fn camera_fov_enter_saves_one_edit() {
                 output: None,
                 view: rot_scene::component_scene::CameraView::transform_perspective(65.0),
                 post_processing: Default::default(),
+                hidden_layers: 0,
             }
         },
     );
@@ -380,6 +381,7 @@ fn chase_camera_requires_a_target_and_keeps_keyboard_edits_in_shared_undo() {
             priority: 0,
             output: None,
             post_processing: Default::default(),
+            hidden_layers: 0,
         }
     };
     assert_eq!(created.objects[0].components[0].kind, kind(4.5));
@@ -500,6 +502,7 @@ fn chase_camera_player_look_speed_enter_saves_one_edit() {
                 priority: 0,
                 output: None,
                 post_processing: Default::default(),
+                hidden_layers: 0,
             }
         }
     };
@@ -3091,6 +3094,15 @@ mod component_reference_render;
 #[path = "camera_post_tests.rs"]
 mod camera_post;
 
+#[path = "camera_area_tests.rs"]
+mod camera_area;
+
+#[path = "camera_culling_tests.rs"]
+mod camera_culling;
+
+#[path = "camera_follow_2d_tests.rs"]
+mod camera_follow_2d;
+
 #[path = "mesh_static_tests.rs"]
 mod mesh_static;
 
@@ -3144,6 +3156,7 @@ fn look_at_target_and_damping_commit_one_edit_each() {
             priority: 0,
             output: None,
             post_processing: Default::default(),
+            hidden_layers: 0,
         }
     };
     let aimed = rig.editor.session.scene().clone();

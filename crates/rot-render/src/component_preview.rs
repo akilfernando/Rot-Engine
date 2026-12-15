@@ -44,6 +44,8 @@ pub struct ComponentPreview {
     foliage_rows: rot_scene::foliage::FoliageRows,
     /// Cast Shadows other than On, as in the Play draw plan.
     shadow_rows: rot_scene::ShadowCastRows,
+    /// Static Mesh Renderers and their baked lighting, as in the Play draw plan.
+    static_rows: rot_scene::StaticRows,
     skin: Option<Box<PreviewSkin>>,
     /// Sorted owner indices parallel to the enabled, bound probe descriptors.
     probe_owners: Vec<usize>,
@@ -55,6 +57,10 @@ pub struct ComponentPreview {
     /// Cameras whose Post-processing is not Scene, for the camera feeds the
     /// Scene view shows; the Scene view's own camera never takes one.
     camera_looks: Option<Arc<[rot_scene::camera_post::CameraLook]>>,
+    /// Cameras that hide a layer, for the camera feeds the Scene view shows.
+    camera_culling: Option<Arc<[rot_scene::camera_culling::CameraCulling]>>,
+    /// Objects' layers with the project's settings, while a camera hides one.
+    object_layers: Option<Arc<rot_scene::camera_culling::ObjectLayers>>,
     unpickable: BTreeSet<String>,
     light_budget_exceeded: bool,
     /// Sorting Orders other than 0, as in the Play draw plan.
@@ -404,7 +410,23 @@ impl ComponentPreview {
         )
     }
 
-    fn draw_scene(&self) -> DrawScene<'_> {
+    /// Resolve objects' layers with the project's settings so the camera
+    /// feeds this view shows leave out the layers their cameras hide. The
+    /// Scene view's own camera draws every layer.
+    pub fn with_object_layers(
+        mut self,
+        component_scene: &ComponentScene,
+        settings: &rot_scene::physics_settings::PhysicsSettings,
+    ) -> Self {
+        self.object_layers = self
+            .camera_culling
+            .is_some()
+            .then(|| rot_scene::camera_culling::object_layers(component_scene, settings, None))
+            .flatten();
+        self
+    }
+
+    pub(crate) fn draw_scene(&self) -> DrawScene<'_> {
         DrawScene {
             scene: &self.scene,
             reflection_probes: &self.scene.reflection_probes,
@@ -415,6 +437,7 @@ impl ComponentPreview {
             matrices: Some(&self.matrices),
             lod_rows: (!self.lod_rows.is_empty()).then_some(&self.lod_rows),
             shadow_rows: (!self.shadow_rows.is_empty()).then_some(&self.shadow_rows),
+            static_rows: Some(&self.static_rows).filter(|rows| rows.has_baked()),
             foliage: self.foliage_rows.as_slice(),
             generated: &self.generated,
             skin_matrices: self.skin.as_deref().map_or(&[][..], |s| &s.skin_matrices),
@@ -439,6 +462,10 @@ impl ComponentPreview {
             camera_post: None,
             camera_key: 0,
             debug_shapes: None,
+            motion_vectors: false,
+            camera_culling: self.camera_culling.as_deref().unwrap_or_default(),
+            object_layers: self.object_layers.as_deref(),
+            hidden_layers: 0,
         }
     }
 
@@ -867,6 +894,8 @@ pub fn project_editor_keeping_lights(
     let mut vertex_rows = Vec::new();
     let mut lod_rows = Vec::new();
     let mut shadow_rows = Vec::new();
+    let mut static_rows =
+        rot_scene::StaticRowsBuilder::new(component_scene.baked_lighting.as_ref());
     let mut draw_skins = Vec::new();
     let mut skin_bindings = Vec::new();
     let mut probe_owners = Vec::new();
@@ -947,8 +976,7 @@ pub fn project_editor_keeping_lights(
                     material,
                     lod_levels,
                     cast_shadows,
-                    // Static does not change how a renderer draws.
-                    is_static: _,
+                    is_static,
                 } => {
                     let mut draw = Object::cube(object.id.clone(), Some(object.name.clone()));
                     draw.transform = object.transform.clone();
@@ -957,6 +985,10 @@ pub fn project_editor_keeping_lights(
                         scene.objects.len(),
                         *cast_shadows,
                     );
+                    // Static scenery draws with the scene's baked lighting.
+                    if *is_static {
+                        static_rows.set(scene.objects.len(), &component.id);
+                    }
                     matrices.push(draw_matrix(world[index], &object.id)?);
                     locals.push(None);
                     vertex_rows.push(true);
@@ -1118,6 +1150,7 @@ pub fn project_editor_keeping_lights(
                 | Component::AudioListener
                 | Component::KeepAcrossScenes
                 | Component::AudioReverbZone(_)
+                | Component::CameraArea(_)
                 | Component::ParticleSystem(_)
                 | Component::LineRenderer(_)
                 | Component::TrailRenderer(_)
@@ -1201,6 +1234,7 @@ pub fn project_editor_keeping_lights(
             lod_rows: rot_scene::MeshLodRows::new(lod_rows),
             foliage_rows: rot_scene::foliage::FoliageRows::new(foliage_rows),
             shadow_rows: rot_scene::ShadowCastRows::new(shadow_rows),
+            static_rows: static_rows.finish(),
             skin,
             probe_owners,
             light_probe_owners,
@@ -1211,6 +1245,8 @@ pub fn project_editor_keeping_lights(
                 })
             }),
             camera_looks: rot_scene::camera_post::camera_looks(component_scene),
+            camera_culling: rot_scene::camera_culling::camera_culling(component_scene),
+            object_layers: None,
             unpickable,
             light_budget_exceeded,
             sprites: rot_scene::sprite::SpriteFrame::with_material_orders(
@@ -1349,6 +1385,7 @@ mod tests {
                     output: None,
                     view: CameraView::transform_perspective(45.),
                     post_processing: Default::default(),
+                    hidden_layers: 0,
                 },
             }],
         });
@@ -1609,6 +1646,7 @@ mod tests {
             skin_ranges: &[],
             lod_rows: None,
             shadow_rows: None,
+            static_rows: None,
             foliage: &[],
             generated: &rot_scene::tilemap::GeneratedMeshes::NONE,
             unpickable: None,
@@ -1624,6 +1662,10 @@ mod tests {
             camera_post: None,
             camera_key: 0,
             debug_shapes: None,
+            motion_vectors: false,
+            camera_culling: &[],
+            object_layers: None,
+            hidden_layers: 0,
         };
         let meshes = BTreeMap::new();
         let camera = super::super::Camera::fit_objects(draw.objects(), &meshes, 1.0).unwrap();

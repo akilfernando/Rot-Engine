@@ -848,6 +848,10 @@ impl ComponentWorkspace {
                 .as_ref()
                 .is_some_and(super::probe_bake::ProbeBake::publishing)
             || self
+                .lighting_bake
+                .as_ref()
+                .is_some_and(super::lighting_bake::LightingBake::publishing)
+            || self
                 .ai_asset_write
                 .as_ref()
                 .is_some_and(|pending| matches!(pending.phase, Phase::Publishing(_)))

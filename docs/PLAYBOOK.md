@@ -344,6 +344,9 @@ next package.
 - `python3 scripts/tidy.py` lists leftovers. Run it at the end of a package
   and remove what is yours, by name. Its `--apply` leaves anything younger
   than a day alone, so it cannot take another session's worktree.
+- `python3 scripts/clean_builds.py --apply` removes build output no build
+  has used for a week, in this checkout and its `.claude/worktrees`. It
+  skips a `target/` that is building, so a daily timer can run it.
 
 ## 13. Known gotchas
 

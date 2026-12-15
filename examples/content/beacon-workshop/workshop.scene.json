@@ -52,7 +52,8 @@
             "tint": [1, 1, 1, 1],
             "material": "concrete",
             "id": "plinth-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           },
           {
             "id": "plinth-collider",
@@ -77,7 +78,8 @@
             "tint": [1, 1, 1, 1],
             "material": "brick",
             "id": "room-floor-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -94,7 +96,8 @@
             "tint": [1, 1, 1, 1],
             "material": "brick",
             "id": "back-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -111,7 +114,8 @@
             "tint": [1, 1, 1, 1],
             "material": "brick",
             "id": "east-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -128,7 +132,8 @@
             "tint": [1, 1, 1, 1],
             "material": "iron",
             "id": "lintel-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -145,7 +150,8 @@
             "tint": [1, 1, 1, 1],
             "material": "iron",
             "id": "post-0-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -162,7 +168,8 @@
             "tint": [1, 1, 1, 1],
             "material": "iron",
             "id": "post-1-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -179,7 +186,8 @@
             "tint": [1, 1, 1, 1],
             "material": "iron",
             "id": "housing-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -196,7 +204,8 @@
             "tint": [1, 1, 1, 1],
             "material": "panel",
             "id": "furnace-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -213,7 +222,8 @@
             "tint": [1, 1, 1, 1],
             "material": "iron",
             "id": "mullion-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -230,7 +240,8 @@
             "tint": [1, 1, 1, 1],
             "material": "iron",
             "id": "shutter-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -247,7 +258,8 @@
             "tint": [1, 1, 1, 1],
             "material": "turquoise",
             "id": "marker-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -264,7 +276,8 @@
             "tint": [1, 1, 1, 1],
             "material": "iron",
             "id": "rail-0-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -281,7 +294,8 @@
             "tint": [1, 1, 1, 1],
             "material": "iron",
             "id": "rail-1-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -298,7 +312,8 @@
             "tint": [1, 1, 1, 1],
             "material": "stripe",
             "id": "index-0-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -315,7 +330,8 @@
             "tint": [1, 1, 1, 1],
             "material": "stripe",
             "id": "index-1-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -332,7 +348,8 @@
             "tint": [1, 1, 1, 1],
             "material": "stripe",
             "id": "index-2-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -349,7 +366,8 @@
             "tint": [1, 1, 1, 1],
             "material": "stripe",
             "id": "index-3-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -366,7 +384,8 @@
             "tint": [1, 1, 1, 1],
             "material": "stripe",
             "id": "index-4-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -383,7 +402,8 @@
             "tint": [1, 1, 1, 1],
             "material": "stripe",
             "id": "index-5-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -400,7 +420,8 @@
             "tint": [1, 1, 1, 1],
             "material": "stripe",
             "id": "index-6-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -417,7 +438,8 @@
             "tint": [1, 1, 1, 1],
             "material": "stripe",
             "id": "index-7-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -434,7 +456,8 @@
             "tint": [1, 1, 1, 1],
             "material": "stripe",
             "id": "index-8-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -451,7 +474,8 @@
             "tint": [1, 1, 1, 1],
             "material": "stripe",
             "id": "index-9-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -468,7 +492,8 @@
             "tint": [1, 1, 1, 1],
             "material": "stripe",
             "id": "index-10-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           }
         ]
       },
@@ -485,7 +510,8 @@
             "tint": [1, 1, 1, 1],
             "material": "enamel",
             "id": "west-stop-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           },
           {
             "id": "west-stop-collider",
@@ -510,7 +536,8 @@
             "tint": [1, 1, 1, 1],
             "material": "enamel",
             "id": "east-stop-mesh-renderer",
-            "enabled": true
+            "enabled": true,
+            "static": true
           },
           {
             "id": "east-stop-collider",
@@ -831,6 +858,27 @@
       "ground": [0.08, 0.12, 0.18],
       "intensity": 0.95,
       "show_backdrop": true
+    },
+    "baked_lighting": {
+      "texture": "workshop-lighting",
+      "inputs": "769efca48546eaae2ae20c712e08e4887de04aa6055b7a99f4fe2309464b3346",
+      "renderers": [
+        {"component": "plinth-mesh-renderer", "mesh": "1592b70ca57a92ed", "vertices": 24, "offset": 0},
+        {"component": "room-floor-mesh-renderer", "mesh": "1592b70ca57a92ed", "vertices": 24, "offset": 24},
+        {"component": "back-mesh-renderer", "mesh": "1592b70ca57a92ed", "vertices": 24, "offset": 48},
+        {"component": "east-mesh-renderer", "mesh": "1592b70ca57a92ed", "vertices": 24, "offset": 72},
+        {"component": "lintel-mesh-renderer", "mesh": "1592b70ca57a92ed", "vertices": 24, "offset": 96},
+        {"component": "post-0-mesh-renderer", "mesh": "1592b70ca57a92ed", "vertices": 24, "offset": 120},
+        {"component": "post-1-mesh-renderer", "mesh": "1592b70ca57a92ed", "vertices": 24, "offset": 144},
+        {"component": "housing-mesh-renderer", "mesh": "1592b70ca57a92ed", "vertices": 24, "offset": 168},
+        {"component": "furnace-mesh-renderer", "mesh": "1592b70ca57a92ed", "vertices": 24, "offset": 192},
+        {"component": "mullion-mesh-renderer", "mesh": "1592b70ca57a92ed", "vertices": 24, "offset": 216},
+        {"component": "marker-mesh-renderer", "mesh": "1592b70ca57a92ed", "vertices": 24, "offset": 240},
+        {"component": "rail-0-mesh-renderer", "mesh": "1592b70ca57a92ed", "vertices": 24, "offset": 264},
+        {"component": "rail-1-mesh-renderer", "mesh": "1592b70ca57a92ed", "vertices": 24, "offset": 288},
+        {"component": "west-stop-mesh-renderer", "mesh": "1592b70ca57a92ed", "vertices": 24, "offset": 312},
+        {"component": "east-stop-mesh-renderer", "mesh": "1592b70ca57a92ed", "vertices": 24, "offset": 336}
+      ]
     }
   }
 }

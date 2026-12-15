@@ -1,6 +1,10 @@
 //! Shared bounded 3D viewport. No application behavior or editor state lives here.
 mod asset_gpu;
+pub mod bake_inputs;
+pub mod bake_lighting;
 pub mod benchmark;
+#[cfg(test)]
+mod camera_culling_tests;
 #[cfg(test)]
 mod camera_post_tests;
 #[cfg(test)]
@@ -47,12 +51,16 @@ pub mod material_preview;
 mod mesh_lod;
 #[cfg(test)]
 mod motion_blur_probe;
+#[cfg(test)]
+mod object_motion_probe;
 mod occlusion;
 #[cfg(test)]
 mod occlusion_probe;
 #[cfg(test)]
 mod particle_probe;
 mod particles;
+#[cfg(test)]
+mod pass_time_probe;
 mod post_extras;
 #[cfg(test)]
 mod post_extras_probe;
@@ -60,6 +68,7 @@ mod post_gpu;
 mod post_lens;
 mod post_motion;
 mod post_taa;
+mod post_velocity;
 mod post_volumes;
 mod primitives;
 pub mod probe_capture;
@@ -71,6 +80,7 @@ mod render_scale_probe;
 mod render_views_probe;
 #[cfg(test)]
 mod sprite_probe;
+mod static_light;
 #[cfg(test)]
 mod taa_probe;
 #[cfg(test)]
@@ -132,6 +142,8 @@ mod shadow_controls_probe;
 mod shadow_lifecycle_probe;
 #[cfg(test)]
 mod shadow_probe;
+#[cfg(test)]
+mod static_light_probe;
 #[cfg(test)]
 mod unlit_probe;
 use cluster_gpu::{ClusterCamera, ClusterGpu};
@@ -195,25 +207,34 @@ pub fn surface_shader() -> &'static str {
 pub(crate) struct LocalVariant {
     pub reflections: bool,
     pub light_probes: bool,
+    /// Static scenery's baked indirect light replaces the sky's.
+    pub baked_lighting: bool,
 }
 
 impl LocalVariant {
-    const ALL: [Self; 4] = [
-        Self::new(false, false),
-        Self::new(true, false),
-        Self::new(false, true),
-        Self::new(true, true),
+    const ALL: [Self; 8] = [
+        Self::new(false, false, false),
+        Self::new(true, false, false),
+        Self::new(false, true, false),
+        Self::new(true, true, false),
+        Self::new(false, false, true),
+        Self::new(true, false, true),
+        Self::new(false, true, true),
+        Self::new(true, true, true),
     ];
 
-    const fn new(reflections: bool, light_probes: bool) -> Self {
+    const fn new(reflections: bool, light_probes: bool, baked_lighting: bool) -> Self {
         Self {
             reflections,
             light_probes,
+            baked_lighting,
         }
     }
 
     fn index(self) -> usize {
-        usize::from(self.reflections) | usize::from(self.light_probes) << 1
+        usize::from(self.reflections)
+            | usize::from(self.light_probes) << 1
+            | usize::from(self.baked_lighting) << 2
     }
 
     pub(crate) fn is_plain(self) -> bool {
@@ -222,7 +243,7 @@ impl LocalVariant {
 }
 
 fn surface_shader_variant(variant: LocalVariant) -> &'static str {
-    static SOURCES: [std::sync::OnceLock<String>; 4] = [const { std::sync::OnceLock::new() }; 4];
+    static SOURCES: [std::sync::OnceLock<String>; 8] = [const { std::sync::OnceLock::new() }; 8];
     if variant.is_plain() {
         return surface_shader();
     }
@@ -241,8 +262,81 @@ fn surface_shader_variant(variant: LocalVariant) -> &'static str {
                 shader = shader.replacen(&disabled, &format!("const {name}: bool = true;"), 1);
             }
         }
+        if variant.baked_lighting {
+            shader = with_baked_lighting(shader);
+        }
         shader
     })
+}
+
+/// The surface shader with baked indirect light: the vertex stage reads each
+/// vertex's baked value, and it replaces the sky's and the Light Probes'
+/// diffuse light. The plain shader stays byte-identical to the trunk's.
+fn with_baked_lighting(mut shader: String) -> String {
+    for (anchor, replacement) in [
+        (
+            "@group(2) @binding(12) var<storage, read> light_probe_rows: array<vec4<f32>>;\n",
+            "@group(2) @binding(12) var<storage, read> light_probe_rows: array<vec4<f32>>;\n\
+             // Baked lighting: row 0 is 1 when the view draws a bake, then one row\n\
+             // per instance, the texel of its first vertex or 0xffffffff. The\n\
+             // values are RGBA16F texels, one per baked vertex.\n\
+             @group(2) @binding(13) var<storage, read> baked_rows: array<u32>;\n\
+             @group(2) @binding(14) var<storage, read> baked_values: array<vec2<u32>>;\n",
+        ),
+        (
+            "    @location(10) @interpolate(flat) instance: u32,\n};\n",
+            "    @location(10) @interpolate(flat) instance: u32,\n\
+             \x20   // Baked indirect light in rgb; w is 1 where it replaces the sky's.\n\
+             \x20   @location(11) baked: vec4<f32>,\n};\n",
+        ),
+        (
+            "@vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32) -> Output {\n\
+             \x20   return emit_vertex(v, instance_index, true);\n}\n",
+            "fn baked_vertex(instance_index: u32, vertex_index: u32) -> vec4<f32> {\n\
+             \x20   if baked_rows[0] == 0u {\n\
+             \x20       return vec4<f32>(0.0);\n\
+             \x20   }\n\
+             \x20   let start = baked_rows[instance_index + 1u];\n\
+             \x20   if start == 0xffffffffu {\n\
+             \x20       return vec4<f32>(0.0);\n\
+             \x20   }\n\
+             \x20   let texel = baked_values[start + vertex_index];\n\
+             \x20   return vec4<f32>(unpack2x16float(texel.x), unpack2x16float(texel.y).x, 1.0);\n\
+             }\n\
+             @vertex fn vs(v: Vertex, @builtin(instance_index) instance_index: u32, @builtin(vertex_index) vertex_index: u32) -> Output {\n\
+             \x20   var o = emit_vertex(v, instance_index, true);\n\
+             \x20   o.baked = baked_vertex(instance_index, vertex_index);\n\
+             \x20   return o;\n}\n",
+        ),
+        (
+            "@vertex fn vs_white(v: VertexWhite, @builtin(instance_index) instance_index: u32) -> Output {\n\
+             \x20   return emit_vertex(Vertex(v.position, v.normal, v.uv, v.tangent, v.joints, v.weights, vec4<f32>(1.0)), instance_index, false);\n}\n",
+            "@vertex fn vs_white(v: VertexWhite, @builtin(instance_index) instance_index: u32, @builtin(vertex_index) vertex_index: u32) -> Output {\n\
+             \x20   var o = emit_vertex(Vertex(v.position, v.normal, v.uv, v.tangent, v.joints, v.weights, vec4<f32>(1.0)), instance_index, false);\n\
+             \x20   o.baked = baked_vertex(instance_index, vertex_index);\n\
+             \x20   return o;\n}\n",
+        ),
+        (
+            "    if (global_ibl || local.z > 0.0 || light_probe.z > 0.0) && response.x > 0.5 {\n",
+            "    if (global_ibl || local.z > 0.0 || light_probe.z > 0.0 || v.baked.w > 0.5) && response.x > 0.5 {\n",
+        ),
+        (
+            "        let spec_occ = clamp(",
+            "        if v.baked.w > 0.5 {\n\
+             \x20           // Static scenery's baked sky and bounce.\n\
+             \x20           irr = v.baked.rgb;\n\
+             \x20       }\n\
+             \x20       let spec_occ = clamp(",
+        ),
+    ] {
+        assert_eq!(
+            shader.matches(anchor).count(),
+            1,
+            "the surface shader has one {anchor:?}"
+        );
+        shader = shader.replacen(anchor, replacement, 1);
+    }
+    shader
 }
 
 /// Latest prepared display state; this is not GPU completion or HDR monitor output.
@@ -1628,6 +1722,8 @@ struct DrawScene<'a> {
     lod_rows: Option<&'a rot_scene::MeshLodRows>,
     /// Rows that do not cast a shadow or are not drawn; none at defaults.
     shadow_rows: Option<&'a rot_scene::ShadowCastRows>,
+    /// Static Mesh Renderers, when the scene has a bake to draw on them.
+    static_rows: Option<&'a rot_scene::StaticRows>,
     foliage: &'a [rot_scene::foliage::FoliageRow],
     /// Meshes built from components, read before `meshes` by mesh ID.
     generated: &'a rot_scene::tilemap::GeneratedMeshes,
@@ -1659,6 +1755,16 @@ struct DrawScene<'a> {
     camera_key: u64,
     /// Shapes a running game's scripts drew with `host.debug`.
     debug_shapes: Option<&'a Arc<rot_scene::debug_draw::DebugShapes>>,
+    /// Motion blur or TAA may run in this view: collect each draw row's
+    /// key and pose for motion vectors (`post_velocity`).
+    motion_vectors: bool,
+    /// Cameras that hide a layer, sorted by ID.
+    camera_culling: &'a [rot_scene::camera_culling::CameraCulling],
+    /// Objects' layers while a camera hides one; without them every object
+    /// counts as Default.
+    object_layers: Option<&'a rot_scene::camera_culling::ObjectLayers>,
+    /// The layers the camera this view draws hides; 0 for the Scene view.
+    hidden_layers: u32,
 }
 
 impl<'a> From<&'a Scene> for DrawScene<'a> {
@@ -1673,6 +1779,7 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             skin_ranges: &[],
             lod_rows: None,
             shadow_rows: None,
+            static_rows: None,
             foliage: &[],
             generated: &rot_scene::tilemap::GeneratedMeshes::NONE,
             particles: None,
@@ -1690,6 +1797,10 @@ impl<'a> From<&'a Scene> for DrawScene<'a> {
             camera_post: None,
             camera_key: 0,
             debug_shapes: None,
+            motion_vectors: false,
+            camera_culling: &[],
+            object_layers: None,
+            hidden_layers: 0,
         }
     }
 }
@@ -1719,6 +1830,9 @@ impl<'a> DrawScene<'a> {
             shadow_rows: prepared
                 .map(rot_scene::HierarchyDraw::shadow_rows)
                 .filter(|rows| !rows.is_empty()),
+            static_rows: prepared
+                .map(rot_scene::HierarchyDraw::static_rows)
+                .filter(|rows| rows.has_baked()),
             generated: frame.generated_meshes(),
             particles: frame.particles(),
             sprites: frame.sprites().map(Arc::as_ref),
@@ -1728,6 +1842,8 @@ impl<'a> DrawScene<'a> {
             post_process: frame.post_process(),
             post_volumes: prepared.map_or(&[], rot_scene::HierarchyDraw::post_volumes),
             camera_looks: prepared.map_or(&[], rot_scene::HierarchyDraw::camera_looks),
+            camera_culling: prepared.map_or(&[], rot_scene::HierarchyDraw::camera_culling),
+            object_layers: frame.object_layers().map(Arc::as_ref),
             camera_outputs: frame.camera_outputs(),
             debug_shapes: frame.debug_shapes().filter(|shapes| !shapes.is_empty()),
             ..frame.scene().into()
@@ -1750,7 +1866,8 @@ impl<'a> DrawScene<'a> {
     }
 
     /// This draw as the camera with this component ID sees it: with its
-    /// Post-processing choice, when that is not Scene.
+    /// Post-processing choice, when that is not Scene, and without the
+    /// layers it hides.
     fn for_camera(self, camera: Option<&str>) -> Self {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::hash::DefaultHasher::new();
@@ -1759,8 +1876,20 @@ impl<'a> DrawScene<'a> {
             camera_post: camera
                 .and_then(|id| rot_scene::camera_post::look_of(self.camera_looks, id)),
             camera_key: hasher.finish(),
+            hidden_layers: rot_scene::camera_culling::hidden_of(self.camera_culling, camera),
             ..self
         }
+    }
+
+    /// Whether this view leaves the object out: a render texture's
+    /// exclusion, or a layer its camera hides.
+    fn skips(&self, object: &str) -> bool {
+        self.excluded_objects.iter().any(|id| id == object)
+            || (self.hidden_layers != 0
+                && self.object_layers.map_or_else(
+                    || rot_scene::camera_culling::hides_without_layers(self.hidden_layers),
+                    |layers| layers.hides(self.hidden_layers, object),
+                ))
     }
 
     /// This view's place in game time, while the host draws motion blur or
@@ -1780,6 +1909,20 @@ impl<'a> DrawScene<'a> {
     fn pickable_objects(self) -> impl Iterator<Item = (&'a Object, Mat4)> {
         self.objects()
             .filter(move |(object, _)| self.unpickable.is_none_or(|ids| !ids.contains(&object.id)))
+    }
+
+    /// The frame's baked lighting for instances with these first texels.
+    fn baked_lighting(
+        self,
+        textures: &BTreeMap<String, Arc<rot_assets::Texture>>,
+        starts: Vec<u32>,
+    ) -> static_light::Plan {
+        let texture = self
+            .static_rows
+            .and_then(rot_scene::StaticRows::texture)
+            .and_then(|id| textures.get(id))
+            .cloned();
+        static_light::Plan::new(texture, starts)
     }
 
     fn objects(self) -> impl Iterator<Item = (&'a Object, Mat4)> {
@@ -3054,6 +3197,12 @@ fn render_draw_scene_to(
 ) -> ViewportInteraction {
     let draw = DrawScene {
         lod_bias: navigation.quality.lod_bias.get(),
+        // The Scene view draws every layer; its camera feeds still cull.
+        hidden_layers: if navigation.player_view {
+            draw.hidden_layers
+        } else {
+            0
+        },
         ..draw
     };
     let scene = draw.scene;
@@ -3389,12 +3538,22 @@ fn render_draw_scene_to(
     let start = Instant::now();
     let (lighting, shadow, invalid_lighting) = pack_view_lighting(draw);
     let shadow_enabled = shadow.is_some() || !lighting.local_shadow_casters.is_empty();
+    // Volumes resolve for this view only; `draw` keeps the frame's own
+    // settings so camera feeds resolve for their own cameras.
+    let view_post = post_volumes::for_single_view(draw, navigation, view);
+    let post = view_post.as_ref().or(draw.post_process);
+    let draw = DrawScene {
+        motion_vectors: post_velocity::wanted(post, navigation),
+        ..draw
+    };
     let PreparedDraws {
         groups,
         particles,
         culled_objects,
         triangles,
         debug_sources,
+        baked_starts,
+        velocity,
     } = if navigation.frame_debugger.is_some() {
         build_draw_groups_for_capture(
             &draw,
@@ -3486,10 +3645,6 @@ fn render_draw_scene_to(
         // ambient colour's spare lane. Scenes without one upload nothing new.
         let mut lighting = lighting;
         material_shader::set_view_time(&mut lighting, &groups, navigation, &draw);
-        // Volumes resolve for this view only; `draw` keeps the frame's own
-        // settings so camera feeds above resolve for their own cameras.
-        let view_post = post_volumes::for_single_view(draw, navigation, view);
-        let post = view_post.as_ref().or(draw.post_process);
         let callback = Arc::new(SceneCallback {
             receipt: receipt.clone(),
             groups,
@@ -3508,6 +3663,7 @@ fn render_draw_scene_to(
             sky_image: resolve_sky_image(scene, textures),
             reflection_probes: local_reflections::Plan::new(draw.reflection_probes, textures),
             light_probes: light_probes::Plan::new(draw.light_probes),
+            baked_lighting: draw.baked_lighting(textures, baked_starts),
             fog: scene.fog,
             post_process: post.cloned().map(|mut post| {
                 if !navigation.lens_effects {
@@ -3517,6 +3673,7 @@ fn render_draw_scene_to(
                 post
             }),
             motion: draw.motion_frame(navigation),
+            velocity,
             post_extras: post_extras::Input::new(
                 post,
                 textures,
@@ -3645,6 +3802,11 @@ struct PreparedDraws {
     culled_objects: usize,
     triangles: u64,
     debug_sources: Option<Arc<[frame_debugger::InstanceSource]>>,
+    /// Each instance's first baked texel, in instance order; empty when the
+    /// frame draws no bake.
+    baked_starts: Vec<u32>,
+    /// Each row's key and pose, when the view may draw motion vectors.
+    velocity: Option<Arc<post_velocity::Rows>>,
 }
 
 struct ParticleDraws {
@@ -3806,14 +3968,28 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     let mut mesh_joint_bounds: JointBoundsCache<'_> = BTreeMap::new();
     let mut culled_objects = 0usize;
     let first_foliage = draw.first_foliage();
+    // Baked lighting draws only with its texture loaded.
+    let baked_texels = draw.static_rows.and_then(|rows| {
+        let texture = textures.get(rows.texture()?)?;
+        let mip = texture.mips.first()?;
+        (texture.format == rot_assets::TextureFormat::Rgba16Float)
+            .then(|| u64::from(mip.width) * u64::from(mip.height))
+    });
+    let mut baked_starts = Vec::new();
     let mut grouped = BTreeMap::new();
+    // Motion vectors key each row and, like capture, need the row each
+    // instance came from.
+    let mut velocity = draw
+        .motion_vectors
+        .then(|| post_velocity::RowsBuilder::new(draw.scene.objects.len()));
+    let track = CAPTURE || velocity.is_some();
     // With no materials every binding is the same, single-sided and opaque.
     // Dropping those constant fields preserves the full key's sort order.
     // Capture still pairs the full keys with the recorded source indices.
-    let no_materials = !CAPTURE && scene.materials.is_empty();
+    let no_materials = !track && scene.materials.is_empty();
     let mut unbound_groups = BTreeMap::new();
-    let mut source_groups = CAPTURE.then(BTreeMap::new);
-    let mut source_order = CAPTURE.then(Vec::new);
+    let mut source_groups = track.then(BTreeMap::new);
+    let mut source_order = track.then(Vec::new);
     let mut blended = Vec::new();
     let mut triangles = 0u64;
     let eye_vec = Vec3::from_slice(&camera_eye_mode[..3]);
@@ -3987,7 +4163,15 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         visible_range: 0..0,
     };
     for (order_idx, (object, matrix)) in rows {
-        if draw.excluded_objects.contains(&object.id) {
+        // Every ordinary row counts, drawn or not, so a row keeps its key
+        // while another of its object's rows is hidden. Foliage plants
+        // draw no motion vectors.
+        let occurrence = velocity
+            .as_mut()
+            .filter(|_| order_idx < first_foliage)
+            .map(|velocity| velocity.occurrence(&object.id));
+        // Before the shadow check: a left-out object casts nothing here.
+        if draw.skips(&object.id) {
             continue;
         }
         let cast = draw
@@ -4000,7 +4184,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         if cast_only && !shadow_enabled {
             continue;
         }
-        let (mesh, key, primitive, imported, lod_bounds) = if HAS_LOD {
+        let (mesh, key, primitive, imported, lod_bounds, base_geometry) = if HAS_LOD {
             let (geometry, bounds) = draw.geometry_at(
                 order_idx,
                 object,
@@ -4009,18 +4193,20 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 view_projection,
                 &mut mesh_bounds,
             );
+            let base_primitive = object.mesh.is_none().then_some(object.primitive).flatten();
             (
                 geometry.mesh,
                 geometry.mesh.and(geometry.asset),
                 geometry.primitive,
                 geometry.asset.is_some(),
                 bounds,
+                geometry.asset == object.mesh.as_deref() && geometry.primitive == base_primitive,
             )
         } else {
             let mesh = draw.mesh(object, meshes);
             let key = mesh.and(object.mesh.as_deref());
             let primitive = object.mesh.is_none().then_some(object.primitive).flatten();
-            (mesh, key, primitive, object.mesh.is_some(), None)
+            (mesh, key, primitive, object.mesh.is_some(), None, true)
         };
         let raw_skin = draw.skin_ranges.get(order_idx).copied().unwrap_or((0, 0));
         let skin_range = if raw_skin.1 > 0
@@ -4083,6 +4269,13 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         } else {
             0.0
         };
+        // Before culling, so an object that comes into view knows where
+        // it was. Blended draws and moved vertices draw no vectors.
+        if let (Some(velocity), Some(occurrence)) = (velocity.as_mut(), occurrence) {
+            if alpha_mode != rot_scene::AlphaMode::Blend && vertex_pad == 0.0 {
+                velocity.record(order_idx, &object.id, occurrence, matrix, skin_range);
+            }
+        }
         let visible = frustum.as_ref().is_none_or(|frustum| {
             let (world_center, world_extents) = match (skinned_aabb, local_bounds) {
                 (Some((center, extents)), _) => (center, extents + Vec3::splat(vertex_pad)),
@@ -4124,6 +4317,17 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         if visible {
             triangles += mesh.map_or(12, |mesh| mesh.indices.len() as u64 / 3);
         }
+        let baked = match (baked_texels, draw.static_rows) {
+            (Some(texels), Some(rows)) if visible => baked_start(
+                rows.row(order_idx).and_then(|row| row.baked),
+                texels,
+                mesh,
+                imported,
+                base_geometry && skin_range.1 == 0,
+                material,
+            ),
+            _ => static_light::NONE,
+        };
         let binding = draw_material_binding(imported, mesh, material);
         let double_sided = material.is_some_and(|material| material.double_sided);
         let mut base_color = object.color;
@@ -4175,7 +4379,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                 alpha_mode,
                 cast.casts(),
             );
-            if CAPTURE {
+            if track {
                 let (visible_sources, hidden_sources): &mut (Vec<usize>, Vec<usize>) =
                     source_groups
                         .as_mut()
@@ -4199,6 +4403,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                         mesh,
                         cast.casts(),
                     ),
+                    Vec::new(),
                     Vec::new(),
                 )
             };
@@ -4225,21 +4430,29 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                         .consider(occluder_extent, entry.0.instances.len());
                 }
                 entry.0.instances.push(instance);
+                if baked_texels.is_some() {
+                    entry.2.push(baked);
+                }
             } else {
                 entry.1.push(instance);
             }
         }
     }
     let mut offset = 0;
-    let mut finish_group = |(mut group, shadow_only): (DrawGroup, Vec<Instance>)| {
-        let visible_len = group.instances.len() as u32;
-        group.instances.extend(shadow_only);
-        group.visible_range = offset..offset + visible_len;
-        group.range = offset..offset + group.instances.len() as u32;
-        offset = group.range.end;
-        group
-    };
-    let mut groups: Vec<DrawGroup> = if CAPTURE {
+    let mut finish_group =
+        |(mut group, shadow_only, baked): (DrawGroup, Vec<Instance>, Vec<u32>)| {
+            let visible_len = group.instances.len() as u32;
+            if baked_texels.is_some() {
+                baked_starts.extend(baked);
+                baked_starts.resize(baked_starts.len() + shadow_only.len(), static_light::NONE);
+            }
+            group.instances.extend(shadow_only);
+            group.visible_range = offset..offset + visible_len;
+            group.range = offset..offset + group.instances.len() as u32;
+            offset = group.range.end;
+            group
+        };
+    let mut groups: Vec<DrawGroup> = if track {
         let sources = source_groups.as_mut().expect("armed draw sources");
         let order = source_order.as_mut().expect("armed draw order");
         grouped
@@ -4260,7 +4473,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
     let particle_draws = particles::draws(
         draw.particles.map(Arc::as_ref),
         textures,
-        draw.excluded_objects,
+        |owner| draw.skips(owner),
         transparent_depth,
     );
     let mut transparent = Vec::new();
@@ -4285,7 +4498,7 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
             instance,
         ) in blended
         {
-            if CAPTURE {
+            if track {
                 source_order
                     .as_mut()
                     .expect("armed draw order")
@@ -4307,6 +4520,9 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
                         && last.double_sided == double_sided
                         && last.binding.as_borrowed() == binding
                 });
+            if baked_texels.is_some() {
+                baked_starts.push(static_light::NONE);
+            }
             if same_last {
                 let last = groups.last_mut().expect("checked");
                 last.instances.push(instance);
@@ -4343,6 +4559,10 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         snapshot: Arc::clone(draw.particles.expect("particle draws require a snapshot")),
         draws: particle_draws,
         transparent,
+    });
+    let velocity = velocity.map(|velocity| {
+        let order = source_order.as_deref().expect("armed draw order");
+        Arc::new(velocity.finish(order, draw.skin_matrices))
     });
     let debug_sources = if CAPTURE {
         let order = source_order.expect("armed draw order");
@@ -4381,7 +4601,46 @@ fn build_draw_groups_inner<'a, const CAPTURE: bool, const HAS_LOD: bool>(
         culled_objects,
         triangles,
         debug_sources,
+        baked_starts,
+        velocity,
     }
+}
+
+/// The first texel of a drawn instance's baked light, or none. Only LOD 0
+/// of a static, unskinned, opaque metallic-roughness renderer bakes, and
+/// only while its vertex count matches the bake's entry.
+fn baked_start(
+    span: Option<rot_scene::BakedSpan>,
+    texels: u64,
+    mesh: Option<&Arc<rot_assets::Mesh>>,
+    imported: bool,
+    base_geometry: bool,
+    material: Option<&rot_scene::OpaqueMaterial>,
+) -> u32 {
+    let Some(span) = span else {
+        return static_light::NONE;
+    };
+    let lit = material.is_some_and(|material| {
+        matches!(
+            material.response,
+            rot_scene::MaterialResponse::Dielectric { .. }
+        ) && material.alpha_mode != rot_scene::AlphaMode::Blend
+            && material.terrain_layers.is_empty()
+    });
+    // A missing imported mesh draws as the cube and was never baked.
+    let vertices = match mesh {
+        Some(mesh) => mesh.vertices.len(),
+        None if !imported => builtin_cube().vertices.len(),
+        None => return static_light::NONE,
+    };
+    if !lit
+        || !base_geometry
+        || vertices != span.vertices as usize
+        || u64::from(span.offset) + u64::from(span.vertices) > texels
+    {
+        return static_light::NONE;
+    }
+    span.offset
 }
 
 // Built-in primitives resolve to shared engine geometry. The cube stays None so
@@ -4900,12 +5159,6 @@ impl Target {
         }
     }
 }
-struct Timestamps {
-    queries: wgpu::QuerySet,
-    resolve: wgpu::Buffer,
-    read: wgpu::Buffer,
-    pending: Arc<Mutex<bool>>,
-}
 mod camera_presentation;
 mod camera_texture;
 mod game_capture;
@@ -4947,6 +5200,8 @@ struct SharedResources {
     post_extras: Option<post_extras::Shared>,
     /// Made the first time a view runs temporal anti-aliasing.
     taa: Option<post_taa::TaaShared>,
+    /// Made the first time a view draws motion vectors.
+    velocity: post_velocity::Shared,
     output_format: wgpu::TextureFormat,
     builtins: BuiltinMeshes,
     zero_uv: wgpu::Buffer,
@@ -5199,6 +5454,7 @@ impl SharedResources {
             composite,
             post_extras: None,
             taa: None,
+            velocity: Default::default(),
             output_format: output,
             builtins,
             zero_uv,
@@ -5866,11 +6122,16 @@ struct SceneCallback {
     sky_image: Option<ibl_gpu::SkyPanorama>,
     reflection_probes: local_reflections::Plan,
     light_probes: light_probes::Plan,
+    /// Static scenery's baked indirect light.
+    baked_lighting: static_light::Plan,
     fog: Option<rot_scene::Fog>,
     post_process: Option<rot_scene::PostProcess>,
     /// Where this frame is in game time and which shot it is, while the
     /// host draws motion blur or temporal anti-aliasing in this view.
     motion: Option<post_motion::Frame>,
+    /// Each draw row's key and pose, while the view may draw motion
+    /// vectors for motion blur or TAA.
+    velocity: Option<Arc<post_velocity::Rows>>,
     /// The lookup table and the rest of what the effects after the
     /// tonemapper need. Empty for render textures.
     post_extras: post_extras::Input,
@@ -6280,6 +6541,12 @@ impl SceneCallback {
         let local_lit = applied_hdr && effective_mode == ShadingMode::Lit;
         let local_probes = local_lit && !self.reflection_probes.is_empty();
         let light_probes = local_lit && !self.light_probes.is_empty();
+        let baked_lighting = local_lit && !self.baked_lighting.is_empty();
+        // Motion vectors, while motion blur or TAA runs in this view.
+        let velocity_rows = self
+            .velocity
+            .as_ref()
+            .filter(|_| motion_active || taa_frame.is_some());
         let color_ranges = if r.occlusion_enabled
             && r.builtin_appearance
             && effective_mode == ShadingMode::Lit
@@ -6292,7 +6559,7 @@ impl SceneCallback {
                 instance_count,
                 visible_count,
                 &device.limits(),
-                local_probes || light_probes,
+                local_probes || light_probes || baked_lighting || velocity_rows.is_some(),
             )
         } else {
             occlusion::ColorRanges::default()
@@ -6355,9 +6622,21 @@ impl SceneCallback {
         } else {
             view.ibl.light.disable()
         };
+        let baked_bind_changed = if baked_lighting {
+            view.ibl.static_light.prepare(
+                device,
+                queue,
+                &self.baked_lighting,
+                &color_ranges,
+                total_instances,
+            )
+        } else {
+            view.ibl.static_light.disable()
+        };
         let local_variant = LocalVariant {
             reflections: view.ibl.local.enabled,
             light_probes: view.ibl.light.enabled,
+            baked_lighting: view.ibl.static_light.enabled,
         };
         if !local_variant.is_plain() {
             r.ensure_local_pipelines(device, samples, local_variant);
@@ -6382,7 +6661,7 @@ impl SceneCallback {
             &self.lighting.uniform,
             debugger.as_mut(),
         );
-        if local_bind_changed || light_bind_changed || sky_bind_changed {
+        if local_bind_changed || light_bind_changed || baked_bind_changed || sky_bind_changed {
             view.lighting.rebuild_bind(device, &view.ibl, &view.cluster);
         }
         // Only the GPU camera and the particle camera take TAA's offset.
@@ -6428,9 +6707,40 @@ impl SceneCallback {
             bytemuck::cast_slice(&self.camera_eye_mode),
         );
         queue.write_buffer(&view.camera, 80, bytemuck::cast_slice(&self.wind));
-        // A moving frame puts its history back through this draw's depth.
+        let velocity_plan =
+            match velocity_rows {
+                Some(rows) => Some(view.velocity.plan(
+                    device,
+                    post_velocity::Input {
+                        frame: self.motion.expect("motion blur and TAA run on a frame"),
+                        view_projection: Mat4::from_cols_array(&self.camera),
+                        drawn: Mat4::from_cols_array(&gpu_camera),
+                        projection: Mat4::from_cols_array(&self.camera_projection),
+                        size,
+                        rows,
+                        instance_count,
+                        appended_sources: &color_ranges.appended_sources,
+                        blur: motion_active,
+                    },
+                    self.groups.iter().enumerate().map(|(index, group)| {
+                        post_velocity::DrawnGroup {
+                            blended: group.alpha_mode == rot_scene::AlphaMode::Blend,
+                            range: color_ranges.range(index, group),
+                        }
+                    }),
+                )),
+                None => {
+                    view.velocity.release();
+                    None
+                }
+            };
+        // A moving frame puts its history back through this draw's depth,
+        // as does a frame that draws motion vectors.
         let depth_read = depth_read
-            || taa_plan.is_some_and(|plan| matches!(plan.step, post_taa::Step::Moving { .. }));
+            || taa_plan.is_some_and(|plan| matches!(plan.step, post_taa::Step::Moving { .. }))
+            || velocity_plan
+                .as_ref()
+                .is_some_and(post_velocity::Plan::draws);
         if taa_plan.is_some() && r.taa.is_none() {
             r.taa = Some(post_taa::TaaShared::new(device));
         }
@@ -6513,10 +6823,12 @@ impl SceneCallback {
         } else {
             r.editor_grid_sdr.as_ref()
         };
-        let timing = view
-            .timestamps
-            .as_ref()
-            .filter(|t| !*t.pending.lock().expect("timestamp lock"));
+        // A frame the Frame Debugger captures shares its commands with the
+        // debugger's replays, so it is not timed.
+        let timestamps = view.timestamps.as_ref().filter(|_| debugger.is_none());
+        let slot = timestamps.and_then(|t| t.free().map(|slot| (t, slot)));
+        let mut timer = slot.map_or_else(profiler::PassTimer::off, |(t, slot)| t.timer(slot));
+        let captured = debugger.is_some();
         let mut updated_local_lights = if self.lighting.local_shadow_casters.is_empty() {
             Vec::new()
         } else {
@@ -6546,7 +6858,6 @@ impl SceneCallback {
                 camera_projection: Mat4::from_cols_array(&self.camera_projection),
                 local_casters: &self.lighting.local_shadow_casters,
                 context: &self.context,
-                timestamps: timing.map(|t| &t.queries),
                 shader_time: self.lighting.uniform.ambient[3],
                 wind: self.wind,
                 max_sun_size: self.quality.shadow_resolution,
@@ -6554,6 +6865,7 @@ impl SceneCallback {
             },
             &mut updated_local_lights,
             debugger.as_mut(),
+            &mut timer,
         );
         let local_lights_slice = if updated_local_lights.is_empty() {
             &self.lighting.local_lights
@@ -6567,6 +6879,7 @@ impl SceneCallback {
             self.cluster_camera,
             target.size,
             local_lights_slice,
+            &mut timer,
         );
         if dispatched {
             if let Some(debugger) = &mut debugger {
@@ -6668,11 +6981,9 @@ impl SceneCallback {
                     depth_ops,
                     stencil_ops: None,
                 }),
-                timestamp_writes: timing.map(|t| wgpu::RenderPassTimestampWrites {
-                    query_set: &t.queries,
-                    beginning_of_pass_write_index: opaque_pass.then_some(2),
-                    end_of_pass_write_index: (blended_pass || !split).then_some(3),
-                }),
+                // A split scene is one group: the opaque pass's start to
+                // the blended pass's end.
+                timestamp_writes: timer.render(profiler::GpuPass::Scene),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -6787,7 +7098,7 @@ impl SceneCallback {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: timer.render(profiler::GpuPass::Selection),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -6851,6 +7162,28 @@ impl SceneCallback {
                 );
             }
         }
+        let velocity = velocity_plan.and_then(|plan| {
+            view.velocity.draw(
+                device,
+                queue,
+                encoder,
+                &mut r.velocity,
+                post_velocity::Scene {
+                    groups: &self.groups,
+                    builtins: &r.builtins,
+                    meshes: &r.meshes,
+                    default_skin: &r.default_skin,
+                    instances: &view.instances,
+                    instance_capacity: total_instances,
+                    skin_matrices: &view.skin_matrices,
+                    depth: &target.depth,
+                    samples: target.samples,
+                },
+                plan,
+                debugger.as_mut(),
+                &mut timer,
+            )
+        });
         {
             let effective_post = match effective_mode {
                 ShadingMode::Lit => self.post_process.clone(),
@@ -6889,7 +7222,9 @@ impl SceneCallback {
                         || self.particles.is_some(),
                     motion: self.motion.filter(|frame| frame.blur),
                 },
+                velocity,
                 debugger.as_mut(),
+                &mut timer,
             );
             // Auto exposure still adapting, or TAA still settling.
             if post_out.repaint || taa_plan.is_some_and(|plan| plan.repaint) {
@@ -6917,54 +7252,36 @@ impl SceneCallback {
                 &self.context,
             );
         }
-        if let Some(t) = timing {
-            *t.pending.lock().expect("timestamp lock") = true;
-            let has_shadow = shadow.rendered;
-            let count = if has_shadow { 4 } else { 2 };
-            encoder.resolve_query_set(
-                &t.queries,
-                if has_shadow { 0..4 } else { 2..4 },
-                &t.resolve,
-                0,
-            );
-            encoder.copy_buffer_to_buffer(&t.resolve, 0, &t.read, 0, count * 8);
-            let buffer = t.read.clone();
-            let pending = t.pending.clone();
+        let timing = slot.is_some_and(|(timestamps, slot)| {
             let metrics = view.metrics.clone();
-            let period = queue.get_timestamp_period() as f64;
+            let period = f64::from(queue.get_timestamp_period());
             let record = view.metrics.lock().expect("metrics lock").frames >= 10;
             let profile = self.receipt.0.profiler.clone();
-            encoder.map_buffer_on_submit(&t.read, wgpu::MapMode::Read, .., move |result| {
-                if result.is_ok() {
-                    let bytes = buffer
-                        .slice(..)
-                        .get_mapped_range()
-                        .expect("completed timestamp mapping");
-                    let values: &[u64] = bytemuck::cast_slice(&bytes);
-                    let durations = gpu_durations(values, has_shadow, period);
+            timestamps.resolve(slot, timer, encoder, move |read| {
+                let Some((values, layout)) = read else {
                     if let Some(profile) = profile {
-                        profile.complete(durations.map(|(total, _, _)| total));
+                        profile.complete(None, Default::default());
                     }
-                    if let Some((total, color, depth)) = durations {
-                        let mut m = metrics.lock().expect("metrics lock");
-                        m.last_gpu_scene_us = Some(total);
-                        if record && m.gpu_scene_us.len() < MAX_SAMPLES {
-                            m.gpu_scene_us.push(total);
-                            m.gpu_color_us.push(color);
-                            m.gpu_shadow_us.push(depth);
-                        }
-                    }
-                    drop(bytes);
-                    buffer.unmap();
-                } else {
-                    if let Some(profile) = profile {
-                        profile.complete(None);
-                    }
-                    eprintln!("Rot Engine GPU timestamp readback failed: {result:?}");
+                    return;
+                };
+                let durations = profiler::scene_span(values, layout, period);
+                if let Some(profile) = profile {
+                    profile.complete(
+                        durations.map(|(total, _, _)| total),
+                        profiler::pass_times(values, layout, period),
+                    );
                 }
-                *pending.lock().expect("timestamp lock") = false;
-            });
-        }
+                if let Some((total, color, depth)) = durations {
+                    let mut m = metrics.lock().expect("metrics lock");
+                    m.last_gpu_scene_us = Some(total);
+                    if record && m.gpu_scene_us.len() < MAX_SAMPLES {
+                        m.gpu_scene_us.push(total);
+                        m.gpu_color_us.push(color);
+                        m.gpu_shadow_us.push(depth);
+                    }
+                }
+            })
+        });
         let mut metrics = view.metrics.lock().expect("metrics lock");
         metrics.frames += 1;
         if metrics.frames > 10 && metrics.cpu_prepare_us.len() < MAX_SAMPLES {
@@ -7030,7 +7347,8 @@ impl SceneCallback {
             profile.prepared(
                 self.cpu_us + start.elapsed().as_secs_f64() * 1.0e6,
                 &metrics,
-                timing.is_some(),
+                timing,
+                captured,
             );
         }
         self.receipt
@@ -7097,29 +7415,6 @@ fn composite_draw<'a>(
         },
         (Some((extras, shared)), None) => (&shared.host, Some(&extras.bind)),
         (None, effect) => (effect.map_or(&r.composite, PreparedScreenColor::host), None),
-    }
-}
-
-// Resolve only written queries. A missing shadow pass is None, not measured0;
-// total includes any real inter-pass GPU gap rather than summing subintervals.
-fn gpu_durations(values: &[u64], shadow: bool, period: f64) -> Option<(f64, f64, Option<f64>)> {
-    if !period.is_finite() || period <= 0. {
-        return None;
-    }
-    let us = |ticks: u64| ticks as f64 * period / 1000.;
-    if shadow {
-        let v = values.get(..4)?;
-        if v.windows(2).any(|p| p[1] < p[0]) {
-            return None;
-        }
-        Some((us(v[3] - v[0]), us(v[3] - v[2]), Some(us(v[1] - v[0]))))
-    } else {
-        let v = values.get(..2)?;
-        if v[1] < v[0] {
-            return None;
-        }
-        let color = us(v[1] - v[0]);
-        Some((color, color, None))
     }
 }
 
@@ -7482,31 +7777,6 @@ mod tests {
         assert_eq!(sources[1].object.as_ref(), "culled-opaque");
     }
     use super::*;
-    #[test]
-    fn gpu_intervals_preserve_missing_shadow_and_complete_scene_gap() {
-        assert_eq!(
-            gpu_durations(&[10, 30, 40, 70], true, 1000.),
-            Some((60., 30., Some(20.)))
-        );
-        assert_eq!(
-            gpu_durations(&[40, 70], false, 1000.),
-            Some((30., 30., None))
-        );
-        for values in [
-            &[10, 9, 40, 70][..],
-            &[10, 30, 29, 70],
-            &[10, 30, 40, 39],
-            &[10, 30, 40],
-        ] {
-            assert_eq!(gpu_durations(values, true, 1000.), None);
-        }
-        assert_eq!(gpu_durations(&[40, 39], false, 1000.), None);
-        assert_eq!(gpu_durations(&[], false, 1000.), None);
-        for period in [0., -1., f64::NAN, f64::INFINITY] {
-            assert_eq!(gpu_durations(&[10, 20], false, period), None);
-        }
-    }
-
     /// The surface shader declares every texture its pipeline layout holds
     /// for the fragment stage. The scene depth binding is the sixteenth:
     /// exactly wgpu's default limit, the one the editor requests.
@@ -7693,6 +7963,7 @@ mod tests {
             ("shadow_depth", include_str!("shadow_depth.wgsl")),
             ("shadow_depth_mask", include_str!("shadow_depth_mask.wgsl")),
             ("selection_mask", include_str!("selection_mask.wgsl")),
+            ("post_velocity", include_str!("post_velocity.wgsl")),
             (
                 "example_scene",
                 include_str!("../../../examples/content/scene.wgsl"),

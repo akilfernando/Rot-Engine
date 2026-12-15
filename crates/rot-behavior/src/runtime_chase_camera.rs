@@ -65,6 +65,7 @@ impl ComponentWorld {
         let cameras = self.draw_plan.chase_cameras();
         if cameras.is_empty()
             && self.draw_plan.look_at_cameras().is_empty()
+            && self.draw_plan.follow_cameras().is_empty()
             && draw.chase_camera_samples().is_none()
             && previous.is_none()
         {
@@ -145,8 +146,11 @@ impl ComponentWorld {
                 distance,
                 pose,
                 look,
+                follow: None,
             });
         }
+        // Follow first: Look At holds any camera left without a sample.
+        self.publish_follow_cameras(&mut samples, previous.map(|samples| &samples[..]), fixed_dt);
         self.publish_look_at_cameras(&mut samples, previous.map(|samples| &samples[..]), fixed_dt);
         samples.sort_unstable_by(|a, b| a.id.cmp(&b.id));
         if let Some(previous) = previous.filter(|previous| previous.as_ref() == samples) {

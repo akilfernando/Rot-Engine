@@ -56,6 +56,7 @@ fn camera(
             priority: 0,
             output,
             post_processing: post,
+            hidden_layers: 0,
         },
     )
 }

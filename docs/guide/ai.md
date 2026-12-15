@@ -619,6 +619,18 @@ result in the probe's `sh` field in one Undo step; it fails as stale if
 the scene changes during the bake. Unbaked probes have no `sh` and change
 nothing. `viewport_screenshot` shows the room's light on objects inside.
 
+## Bake lighting into static scenery
+
+Set `static` to true on the Mesh Renderers of scenery that never moves
+with `scene_components_edit`. Then call `scene_lighting_bake` with
+`expected_session_token` and `expected_revision` from `scene_inspect`. The
+editor traces sky light and one bounce at every vertex of those meshes,
+publishes the result as a content-addressed HDR under
+`Assets/BakedLighting` and stores it in the scene's `baked_lighting` in one
+Undo step. The result names the texture and counts the renderers and
+vertices. It fails as stale if the scene or project assets change during
+the bake. Bake Light Probes afterwards so they capture the baked room.
+
 ## Make a ragdoll
 
 There is no MCP command for **Component → Create Ragdoll**; ask the
