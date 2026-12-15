@@ -135,7 +135,7 @@ fn copy_move_delete_and_create_material_apply_when_the_run_succeeds() {
         "Files created Assets/Materials/Rust.material.json.",
         "Files copied Assets/Kit/lamp.lua to Assets/Kit/lamp copy.lua.",
         "Files moved Assets/Kit/door.lua to Assets/Archive/door.lua.",
-        "Files moved Assets/Kit/lamp.lua to the project's .rot-trash folder.",
+        "Files moved Assets/Kit/lamp.lua to .rot-trash.",
     ] {
         assert!(
             lines
