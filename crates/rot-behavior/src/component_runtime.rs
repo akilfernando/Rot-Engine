@@ -1357,7 +1357,7 @@ impl LiveComponentPatch {
         let mut patch = Self::default();
         for (id, material) in &after.physics_materials {
             if before.physics_materials.get(id) != Some(material) {
-                patch.physics_materials.insert(id.clone(), material.clone());
+                patch.physics_materials.insert(id.clone(), *material);
             }
         }
         for (id, material) in &after.materials {
@@ -1809,9 +1809,7 @@ impl Engine {
                 physics_dirty = true;
             }
             for (id, material) in &patch.physics_materials {
-                next_scene
-                    .physics_materials
-                    .insert(id.clone(), material.clone());
+                next_scene.physics_materials.insert(id.clone(), *material);
             }
 
             for (object_id, updated) in &patch.components {

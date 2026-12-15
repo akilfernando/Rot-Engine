@@ -168,7 +168,9 @@ fn a_missing_material_file_stops_play_with_its_name() {
     let mut scene = drop_scene(&["ball"]);
     set_material(&mut scene, "ball", Some("physmat-gone"), 0.0);
     let mut engine = Engine::new(Limits::default()).unwrap();
-    let error = engine.reset_component(&scene, 0).err().expect("an error");
+    let Err(error) = engine.reset_component(&scene, 0) else {
+        panic!("Play started without the file");
+    };
     let message = error.to_string();
     assert!(
         message.contains("physmat-gone") && message.contains("ball-col"),
