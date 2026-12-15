@@ -42,6 +42,9 @@ impl OneWay {
 }
 
 /// Local shape and dimensions, before the owning object's positive scale.
+// The Polygon outline is held inline (about 260 bytes) so colliders stay
+// plain Copy values; boxing it would make every Collider owner clone.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ColliderShape {
@@ -249,6 +252,9 @@ pub struct ResolvedCollider {
     pub shape: ResolvedShape,
 }
 
+// The Polygon outline is held inline (about 300 bytes) so colliders stay
+// plain Copy values; boxing it would make every Collider owner clone.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ResolvedShape {
     Sphere {
