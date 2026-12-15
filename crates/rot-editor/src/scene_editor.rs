@@ -978,6 +978,16 @@ impl Host {
 
 impl eframe::App for Host {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // A hidden test window never has the desktop's focus, and the Game
+        // view and shortcuts ignore input without it. An inspection build
+        // started with ROT_EDITOR_DRIVEN_FOCUS counts as focused, so driven
+        // events reach them.
+        #[cfg(feature = "inspection")]
+        if std::env::var_os("EGUI_INSPECTION").is_some()
+            && std::env::var_os("ROT_EDITOR_DRIVEN_FOCUS").is_some()
+        {
+            raw.focused = true;
+        }
         if let Some(component) = &mut self.editor.component {
             component.input_raw_focus(ctx, raw);
         }
