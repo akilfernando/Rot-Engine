@@ -197,6 +197,7 @@ pub(in crate::scene_editor) fn timeline_fields(
     component_id: &str,
     value: &mut Timeline,
     objects: &[ObjectNode],
+    assets: Option<&rot_assets::AssetStore>,
     preview: (bool, Option<PreviewControls<'_>>),
 ) -> Option<PreviewEdit> {
     ui_kit::property_row_with_label(ui, Text::TimelineDuration.plain(), |ui, id| {
@@ -483,7 +484,7 @@ pub(in crate::scene_editor) fn timeline_fields(
             value: None,
         });
     }
-    lists::timeline_lists(ui, component_id, value, objects);
+    lists::timeline_lists(ui, component_id, value, objects, assets);
     preview_edit.or_else(|| {
         save_track.map(|track| PreviewEdit::SaveTrackAsClip(component_id.into(), track))
     })
