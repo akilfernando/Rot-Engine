@@ -301,9 +301,16 @@ succeeds, and rolled back otherwise. Undo does not touch those text files.
 `editor_script_reload.rs` reloads scripts after the Assets watcher
 (`platform/watcher.rs`, which also watches `Editor/`) counts a save. A file's `gizmos.draw` runs through
 `rot-behavior/src/editor_gizmos.rs` (draw only, no `editor` table) from
-`editor_script_gizmos.rs`, which caches the shapes per scene, asset,
-selection and script change; `script_gizmos_paint.rs`, a child of
-`component_collider.rs`, paints them. See
+`editor_script_gizmos.rs`, which caches the shapes and handles per scene,
+asset, selection and script change; `script_gizmos_paint.rs`, a child of
+`component_collider.rs`, paints them. `script_handles.rs`, also a child of
+`component_collider.rs` so it shares the collider tool's `Projector`, hit
+tests and drags the handles; its `scene_pointer_tools` asks it before the
+collider tool, vertex snap and the transform gizmo, and a release queues
+`gizmos.on_handle` through `run_editor_handle` as an ordinary run.
+`editor.copy_asset`, `move_asset`, `delete_asset` and `create_material`
+stage in `editor_script_file_moves.rs`, a child of `editor_script_files.rs`,
+and commit after the text files with no-replace renames. See
 [the decision](decisions/2026-12-02-editor-scripts.md).
 
 ### 4.3b Run a hosted agent turn

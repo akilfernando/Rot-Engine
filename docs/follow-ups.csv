@@ -766,3 +766,7 @@ Documentation,left out,"The tooltip audit allows Hierarchy object rows (tip is t
 Documentation,not verified,"Opening a component scene newer than version 23 was not tried; rot-scene's version error reads supported versions are 1 through 22, the legacy limit",P5B-208,small,open
 Documentation,not verified,"The Documentation window and the new tips were checked with injected events and screenshots at 1280x800, not by a person; panes outside the core six were not audited",P5B-208,user,open
 Documentation,left out,"The tooltip audit covers six core panes; Timeline, Profiler, Project Settings, Agent and the other windows have no such test",P5B-208,small,open
+Extensibility,not verified,"Script handles, asset copy/move/delete and create_material were not built or run on Windows; Linux tests and gate only",P5B-213,small,open
+Extensibility,left out,"MCP cannot drag script handles or list them; an AI app changes the same values through scene_components_edit",P5B-213,small,open
+Extensibility,left out,"Undo does not restore files a script copied, moved, deleted or created; the Console says so and the trash keeps deletes",P5B-213,package,open
+Extensibility,not verified,"Handle drags were checked with injected pointer events and ui_drive captures, not a human walkthrough of feel and pick size",P5B-213,user,open
