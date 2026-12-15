@@ -330,6 +330,9 @@ mod prefabs;
 #[path = "audio_zone_mcp_tests.rs"]
 mod audio_zone_mcp_tests;
 #[cfg(test)]
+#[path = "button_counter_play_tests.rs"]
+mod button_counter_play_tests;
+#[cfg(test)]
 #[path = "component_behavior_tree_tests.rs"]
 mod component_behavior_tree_tests;
 #[cfg(test)]
@@ -353,9 +356,6 @@ mod keep_across_scenes_tests;
 #[cfg(test)]
 #[path = "loading_screen_play_tests.rs"]
 mod loading_screen_play_tests;
-#[cfg(test)]
-#[path = "button_counter_play_tests.rs"]
-mod button_counter_play_tests;
 #[cfg(test)]
 #[path = "nav_area_mcp_tests.rs"]
 mod nav_area_mcp_tests;
