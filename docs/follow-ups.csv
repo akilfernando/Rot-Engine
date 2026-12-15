@@ -53,7 +53,7 @@ Extensibility,not verified,"Script Panels: keyboard reach, scale 1.5 and the pal
 Extensibility,not verified,`refresh_prefab` inside a rollback is untested,,small,done
 Editor shell,not verified,"A rollback whose own Undo fails, and rollback in Prefab Mode",R-REDO,small,done
 2D,left out,Rule tiles and animated tiles,,package,open
-2D,left out,Tilemap layers inside one Tilemap,,package,open
+2D,left out,Tilemap layers inside one Tilemap,,package,done
 2D,left out,Sorting layers,,package,done
 2D,left out,Named sprite clips and an edit-mode animation preview,,package,done
 2D,left out,A Character Controller plane lock,,small,open
@@ -807,3 +807,10 @@ Scripting,not verified,"A group's dropped fields leave the scene file only when 
 Scripting,not verified,"Editing one group field with several objects selected was not tried; group rows follow the single-field rule by reasoning",P5B-217,small,open
 Scenes and game flow,left out,"on_carry data does not travel with a scene the network session host chooses, as kept objects do not",P5B-217,small,open
 Scenes and game flow,not verified,"The group foldout and on_carry were checked with injected events and tests, not by a person in the editor",P5B-217,user,open
+2D,not verified,"No human walkthrough of the Tilemap Layers list or Polygon point editing; only injected ui_drive input and in-process tests",P5B-218,user,open
+2D,left out,"Fit to Sprite has no MCP operation (one would grow the advertised tool list); AI apps write Polygon points directly",P5B-218,small,open
+2D,left out,"Polygon points and depth are not edited across a multi-selection; only switching the shape is",P5B-218,small,open
+2D,flaw,"With friction 0.5 a rotation-locked dynamic box creeps down a 14-degree slope, rotated Box and Polygon alike; friction 1 holds it",P5B-218,small,open
+2D,left out,"One Way on a Polygon Collider is not tested; it goes through the same per-collider contact rule as other shapes",P5B-218,small,open
+2D,not verified,"Four full 256x256 layers timed only in debug at load 14 (Intel): 154 ms mesh build, 148 ms per draw vs 81 ms empty; no release or quiet figure",P5B-218,small,open
+2D,not verified,"A four-layer 256x256 Tilemap took 4.3 s to draw its first frame in a debug build under load (Intel); later frames 148 ms; first-frame cost in release is unmeasured",P5B-218,small,open

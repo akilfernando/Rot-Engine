@@ -20,7 +20,7 @@ fn editor(folder: &tempfile::TempDir) -> ComponentWorkspace {
         panic!("a Tilemap")
     };
     assert_eq!((tilemap.width, tilemap.height), (16, 8));
-    assert!(tilemap.cells.is_empty());
+    assert!(tilemap.layers[0].cells.is_empty());
     (tilemap.columns, tilemap.rows) = (4, 2);
     editor
         .session
@@ -51,9 +51,9 @@ fn a_stroke_is_one_undo_entry_written_on_release_and_escape_cancels_it() {
     assert!(editor.tile_tool.owner.is_some(), "Paint Tiles is armed");
     editor.tile_tool.tile = 3;
     let revision = editor.session.revision();
-    editor.stroke_tile(&component, (0, 0));
-    editor.stroke_tile(&component, (3, 0));
-    editor.stroke_tile(&component, (3, 2));
+    editor.stroke_tile(&component, 0, (0, 0));
+    editor.stroke_tile(&component, 0, (3, 0));
+    editor.stroke_tile(&component, 0, (3, 2));
     assert_eq!(
         editor.session.revision(),
         revision,
@@ -69,14 +69,23 @@ fn a_stroke_is_one_undo_entry_written_on_release_and_escape_cancels_it() {
     assert_eq!(editor.session.history_label(true), Some("Paint Tiles"));
     let (_, _, painted) = tilemap(&editor);
     for (x, y) in [(0, 0), (1, 0), (2, 0), (3, 0), (3, 1), (3, 2)] {
-        assert_eq!(painted.cell(x, y), 3, "({x}, {y}) joined into the stroke");
+        assert_eq!(
+            painted.cell(0, x, y),
+            3,
+            "({x}, {y}) joined into the stroke"
+        );
     }
     assert_eq!(
-        painted.cells.as_slice().iter().filter(|&&c| c != 0).count(),
+        painted.layers[0]
+            .cells
+            .as_slice()
+            .iter()
+            .filter(|&&c| c != 0)
+            .count(),
         6
     );
 
-    editor.stroke_tile(&component, (5, 5));
+    editor.stroke_tile(&component, 0, (5, 5));
     editor.escape_tile_tool();
     assert!(
         editor.tile_tool.owner.is_some(),
@@ -95,20 +104,24 @@ fn a_stroke_is_one_undo_entry_written_on_release_and_escape_cancels_it() {
     );
 
     editor.command(Action::EraseTiles);
-    editor.stroke_tile(&component, (1, 0));
-    editor.stroke_tile(&component, (2, 0));
+    editor.stroke_tile(&component, 0, (1, 0));
+    editor.stroke_tile(&component, 0, (2, 0));
     editor.finish_tile_stroke();
     assert_eq!(editor.session.history_label(true), Some("Erase Tiles"));
     let (_, _, erased) = tilemap(&editor);
     assert_eq!(
-        (erased.cell(0, 0), erased.cell(1, 0), erased.cell(2, 0)),
+        (
+            erased.cell(0, 0, 0),
+            erased.cell(0, 1, 0),
+            erased.cell(0, 2, 0)
+        ),
         (3, 0, 0)
     );
 
     editor.command(Action::Undo);
-    assert_eq!(tilemap(&editor).2.cell(1, 0), 3);
+    assert_eq!(tilemap(&editor).2.cell(0, 1, 0), 3);
     editor.command(Action::Undo);
-    assert!(tilemap(&editor).2.cells.is_empty());
+    assert!(tilemap(&editor).2.layers[0].cells.is_empty());
 }
 
 #[test]
@@ -138,7 +151,10 @@ fn mcp_paints_cells_and_fills_as_one_guarded_edit_and_pages_rows() {
     assert_eq!(painted["result"]["painted_count"], 17);
     assert_eq!(editor.session.revision(), revision + 1);
     let (_, _, map) = tilemap(&editor);
-    assert_eq!((map.cell(15, 0), map.cell(2, 3), map.cell(2, 2)), (1, 8, 0));
+    assert_eq!(
+        (map.cell(0, 15, 0), map.cell(0, 2, 3), map.cell(0, 2, 2)),
+        (1, 8, 0)
+    );
 
     for (fields, field) in [
         (json!({"cells":[[0,0,9]]}), "Tile 9"),
@@ -184,7 +200,7 @@ fn mcp_paints_cells_and_fills_as_one_guarded_edit_and_pages_rows() {
 
     editor.command(Action::Undo);
     assert!(
-        tilemap(&editor).2.cells.is_empty(),
+        tilemap(&editor).2.layers[0].cells.is_empty(),
         "one Undo removes the paint"
     );
 }
@@ -262,16 +278,21 @@ fn box_and_fill_are_one_undo_step_each_with_the_brush_or_the_eraser() {
     let (owner, component, _) = tilemap(&editor);
     let painted = |editor: &ComponentWorkspace, tile: u16| {
         let map = tilemap(editor).2;
-        map.cells.as_slice().iter().filter(|&&c| c == tile).count()
+        map.layers[0]
+            .cells
+            .as_slice()
+            .iter()
+            .filter(|&&c| c == tile)
+            .count()
     };
     editor.command(Action::PaintTiles);
     editor.tile_tool.shape = Shape::Box;
     editor.tile_tool.tile = 2;
     let revision = editor.session.revision();
     // A Box drag keeps only its corners: the rectangle is where it ends.
-    editor.stroke_tile(&component, (1, 1));
-    editor.stroke_tile(&component, (6, 2));
-    editor.stroke_tile(&component, (4, 3));
+    editor.stroke_tile(&component, 0, (1, 1));
+    editor.stroke_tile(&component, 0, (6, 2));
+    editor.stroke_tile(&component, 0, (4, 3));
     assert_eq!(
         editor.session.revision(),
         revision,
@@ -287,14 +308,18 @@ fn box_and_fill_are_one_undo_step_each_with_the_brush_or_the_eraser() {
     let boxed = tilemap(&editor).2;
     assert_eq!(painted(&editor, 2), 4 * 3);
     assert_eq!(
-        (boxed.cell(1, 1), boxed.cell(4, 3), boxed.cell(5, 2)),
+        (
+            boxed.cell(0, 1, 1),
+            boxed.cell(0, 4, 3),
+            boxed.cell(0, 5, 2)
+        ),
         (2, 2, 0)
     );
 
     // Fill paints the empty cells joined to the clicked one: all but the box.
     editor.tile_tool.shape = Shape::Fill;
     editor.tile_tool.tile = 3;
-    editor.fill_tiles(&owner, &component, (0, 0));
+    editor.fill_tiles(&owner, &component, 0, (0, 0));
     assert_eq!(editor.session.revision(), revision + 2, "one edit per Fill");
     assert_eq!(painted(&editor, 3), 16 * 8 - 12);
     assert_eq!(painted(&editor, 2), 12);
@@ -302,15 +327,15 @@ fn box_and_fill_are_one_undo_step_each_with_the_brush_or_the_eraser() {
     // Fill with the eraser clears only the box's joined cells.
     editor.command(Action::EraseTiles);
     assert_eq!(editor.tile_tool.shape, Shape::Fill, "the shape stays");
-    editor.fill_tiles(&owner, &component, (2, 2));
+    editor.fill_tiles(&owner, &component, 0, (2, 2));
     assert_eq!(editor.session.revision(), revision + 3);
     assert_eq!(editor.session.history_label(true), Some("Erase Tiles"));
     assert_eq!((painted(&editor, 2), painted(&editor, 0)), (0, 12));
 
     // A Box with the eraser.
     editor.tile_tool.shape = Shape::Box;
-    editor.stroke_tile(&component, (0, 0));
-    editor.stroke_tile(&component, (15, 0));
+    editor.stroke_tile(&component, 0, (0, 0));
+    editor.stroke_tile(&component, 0, (15, 0));
     editor.finish_tile_stroke();
     assert_eq!(editor.session.revision(), revision + 4);
     assert_eq!(painted(&editor, 0), 12 + 16);
@@ -324,7 +349,7 @@ fn box_and_fill_are_one_undo_step_each_with_the_brush_or_the_eraser() {
     assert_eq!((painted(&editor, 2), painted(&editor, 3)), (12, 0));
     editor.command(Action::Undo);
     assert!(
-        tilemap(&editor).2.cells.is_empty(),
+        tilemap(&editor).2.layers[0].cells.is_empty(),
         "the last removes the box"
     );
 }
@@ -359,7 +384,10 @@ fn mcp_flood_fills_like_the_palette_and_is_checked() {
     assert_eq!(flooded["result"]["painted_count"], 8 + 5 * 8);
     assert_eq!(editor.session.revision(), revision + 2, "one edit each");
     let (_, _, map) = tilemap(&editor);
-    assert_eq!((map.cell(4, 7), map.cell(5, 3), map.cell(6, 0)), (4, 1, 0));
+    assert_eq!(
+        (map.cell(0, 4, 7), map.cell(0, 5, 3), map.cell(0, 6, 0)),
+        (4, 1, 0)
+    );
     for (fields, field) in [
         (json!({"flood":[16,0,1]}), "outside"),
         (json!({"flood":[0,0,9]}), "Tile 9"),
@@ -380,7 +408,7 @@ fn mcp_flood_fills_like_the_palette_and_is_checked() {
     );
     editor.command(Action::Undo);
     assert_eq!(
-        tilemap(&editor).2.cell(0, 0),
+        tilemap(&editor).2.cell(0, 0, 0),
         0,
         "one Undo takes back the flood"
     );
@@ -421,40 +449,44 @@ fn a_rule_tile_stroke_is_one_undo_step_that_restores_every_neighbour() {
     editor.tile_tool.rule = Some("ground".into());
     // A Box from (1, 1) to (3, 3) picks corners, edges and centre.
     editor.tile_tool.shape = Shape::Box;
-    editor.stroke_tile(&component, (1, 1));
-    editor.stroke_tile(&component, (3, 3));
+    editor.stroke_tile(&component, 0, (1, 1));
+    editor.stroke_tile(&component, 0, (3, 3));
     editor.finish_tile_stroke();
     let square = tilemap(&editor).2;
     assert_eq!(
-        [3, 2, 1].map(|y| [1, 2, 3].map(|x| square.cell(x, y))),
+        [3, 2, 1].map(|y| [1, 2, 3].map(|x| square.cell(0, x, y))),
         [0, 1, 2].map(|row| [0, 1, 2].map(|column| piece(row, column)))
     );
     // A brush stroke out of the right edge: the edge it leaves from becomes
     // a centre, and its own cells end in the strip's right end.
     editor.tile_tool.shape = Shape::Brush;
     let revision = editor.session.revision();
-    editor.stroke_tile(&component, (4, 2));
-    editor.stroke_tile(&component, (6, 2));
+    editor.stroke_tile(&component, 0, (4, 2));
+    editor.stroke_tile(&component, 0, (6, 2));
     editor.finish_tile_stroke();
     assert_eq!(editor.session.revision(), revision + 1, "one edit");
     assert_eq!(editor.session.history_label(true), Some("Paint Tiles"));
     let grown = tilemap(&editor).2;
     assert_eq!(
-        (grown.cell(3, 2), grown.cell(5, 2), grown.cell(6, 2)),
+        (
+            grown.cell(0, 3, 2),
+            grown.cell(0, 5, 2),
+            grown.cell(0, 6, 2)
+        ),
         (piece(1, 1), piece(3, 1), piece(3, 2))
     );
     // The eraser takes out the centre; its four neighbours pick again.
     editor.command(Action::EraseTiles);
-    editor.stroke_tile(&component, (2, 2));
+    editor.stroke_tile(&component, 0, (2, 2));
     editor.finish_tile_stroke();
     let holed = tilemap(&editor).2;
-    assert_eq!(holed.cell(2, 3), piece(3, 1));
-    assert_eq!(holed.cell(1, 2), piece(1, 3));
+    assert_eq!(holed.cell(0, 2, 3), piece(3, 1));
+    assert_eq!(holed.cell(0, 1, 2), piece(1, 3));
     // One Undo each puts every neighbour back as it was.
     editor.command(Action::Undo);
-    assert_eq!(tilemap(&editor).2.cells, grown.cells);
+    assert_eq!(tilemap(&editor).2.layers[0].cells, grown.layers[0].cells);
     editor.command(Action::Undo);
-    assert_eq!(tilemap(&editor).2.cells, square.cells);
+    assert_eq!(tilemap(&editor).2.layers[0].cells, square.layers[0].cells);
 }
 
 #[test]
@@ -466,20 +498,23 @@ fn fill_treats_a_rule_tiles_cells_as_one_tile() {
     // Fill the empty map with the rule tile: one block of 16 by 8.
     editor.tile_tool.rule = Some("ground".into());
     editor.tile_tool.shape = Shape::Fill;
-    editor.fill_tiles(&owner, &component, (0, 0));
+    editor.fill_tiles(&owner, &component, 0, (0, 0));
     let filled = tilemap(&editor).2;
     assert_eq!(
-        (filled.cell(0, 7), filled.cell(5, 4), filled.cell(15, 0)),
+        (
+            filled.cell(0, 0, 7),
+            filled.cell(0, 5, 4),
+            filled.cell(0, 15, 0)
+        ),
         (piece(0, 0), piece(1, 1), piece(2, 2))
     );
     // A plain Fill from the centre reaches every edge and corner too.
     editor.tile_tool.rule = None;
     editor.tile_tool.tile = 2;
     let revision = editor.session.revision();
-    editor.fill_tiles(&owner, &component, (5, 4));
+    editor.fill_tiles(&owner, &component, 0, (5, 4));
     assert_eq!(editor.session.revision(), revision + 1);
-    assert!(tilemap(&editor)
-        .2
+    assert!(tilemap(&editor).2.layers[0]
         .cells
         .as_slice()
         .iter()
@@ -517,10 +552,10 @@ fn mcp_paints_with_a_rule_tile_and_refuses_an_unknown_name() {
     let map = tilemap(&editor).2;
     assert_eq!(
         [
-            map.cell(0, 0),
-            map.cell(1, 0),
-            map.cell(2, 0),
-            map.cell(1, 1)
+            map.cell(0, 0, 0),
+            map.cell(0, 1, 0),
+            map.cell(0, 2, 0),
+            map.cell(0, 1, 1)
         ],
         [piece(3, 0), piece(2, 1), piece(3, 2), piece(0, 3)]
     );
@@ -548,4 +583,173 @@ fn mcp_paints_with_a_rule_tile_and_refuses_an_unknown_name() {
         revision + 2,
         "refusals change nothing"
     );
+}
+
+/// The demo Tilemap with layers Ground, Decoration and Foreground, the
+/// last hidden, through the Layers list's own edits.
+fn layered_editor(folder: &tempfile::TempDir) -> ComponentWorkspace {
+    use layers::LayerEdit;
+    let mut editor = editor(folder);
+    let (owner, component, _) = tilemap(&editor);
+    for edit in [
+        LayerEdit::Rename(0, "Ground".into()),
+        LayerEdit::Add,
+        LayerEdit::Rename(1, "Decoration".into()),
+        LayerEdit::Add,
+        LayerEdit::Rename(2, "Foreground".into()),
+        LayerEdit::Order(2, 2),
+        LayerEdit::Show(2, false),
+    ] {
+        let revision = editor.session.revision();
+        editor
+            .edit_tile_layers(&owner, &component, edit, revision)
+            .unwrap();
+        assert_eq!(editor.session.revision(), revision + 1, "one Undo step");
+    }
+    editor
+}
+
+#[test]
+fn layer_edits_are_one_undo_step_each_and_pick_the_layer() {
+    use layers::LayerEdit;
+    let folder = tempfile::tempdir().unwrap();
+    let mut editor = layered_editor(&folder);
+    let (owner, component, map) = tilemap(&editor);
+    let names: Vec<_> = map.layers.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["Ground", "Decoration", "Foreground"]);
+    assert_eq!((map.layers[2].order, map.layers[2].visible), (2, false));
+    assert_eq!(editor.tile_tool.layer, 2, "the last edit picks its layer");
+    assert_eq!(
+        editor.session.history_label(true),
+        Some("Edit Tilemap Layers")
+    );
+    // Moving a layer keeps its cells and the pick follows it.
+    let revision = editor.session.revision();
+    editor
+        .edit_tile_layers(&owner, &component, LayerEdit::Move(2, 0), revision)
+        .unwrap();
+    assert_eq!(tilemap(&editor).2.layers[0].name, "Foreground");
+    assert_eq!(editor.tile_tool.layer, 0);
+    assert_eq!(editor.session.history_label(true), Some("Move Up"));
+    editor.command(Action::Undo);
+    assert_eq!(tilemap(&editor).2.layers[2].name, "Foreground");
+    // A name another layer has is refused and changes nothing.
+    let revision = editor.session.revision();
+    let taken = editor.edit_tile_layers(
+        &owner,
+        &component,
+        LayerEdit::Rename(1, "Ground".into()),
+        revision,
+    );
+    assert!(taken.is_err());
+    assert_eq!(editor.session.revision(), revision);
+    // Undo walks back through every layer edit to the one plain layer.
+    for _ in 0..7 {
+        editor.command(Action::Undo);
+    }
+    let plain = tilemap(&editor).2;
+    assert_eq!(plain.layers.len(), 1);
+    assert_eq!(plain.layers[0].name, "Layer 1");
+}
+
+#[test]
+fn a_stroke_paints_the_picked_layer_only_in_one_undo_step() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut editor = layered_editor(&folder);
+    let (_, component, _) = tilemap(&editor);
+    editor.command(Action::PaintTiles);
+    editor.tile_tool.pick_layer(1);
+    editor.tile_tool.tile = 2;
+    let revision = editor.session.revision();
+    editor.stroke_tile(&component, 1, (0, 0));
+    editor.stroke_tile(&component, 1, (3, 0));
+    editor.finish_tile_stroke();
+    assert_eq!(editor.session.revision(), revision + 1, "one edit");
+    let map = tilemap(&editor).2;
+    assert_eq!(
+        (0..4).map(|x| map.cell(1, x, 0)).collect::<Vec<_>>(),
+        [2; 4]
+    );
+    assert!(map.layers[0].cells.is_empty() && map.layers[2].cells.is_empty());
+    // A Fill on Ground leaves Decoration's row alone.
+    editor.tile_tool.tile = 1;
+    let (owner, component, _) = tilemap(&editor);
+    editor.fill_tiles(&owner, &component, 0, (0, 0));
+    let filled = tilemap(&editor).2;
+    assert_eq!(filled.cell(0, 0, 0), 1);
+    assert_eq!(filled.cell(1, 0, 0), 2);
+    assert_eq!(filled.cell(1, 5, 5), 0);
+    // The hidden Foreground refuses paint, naming the reason.
+    let revision = editor.session.revision();
+    editor.stroke_tile(&component, 2, (0, 0));
+    editor.finish_tile_stroke();
+    assert_eq!(editor.session.revision(), revision);
+    assert_eq!(
+        editor.error.as_deref(),
+        Some("Foreground is hidden. Show it to paint.")
+    );
+    editor.command(Action::Undo);
+    assert!(tilemap(&editor).2.layers[0].cells.is_empty());
+    assert_eq!(tilemap(&editor).2.cell(1, 3, 0), 2, "Undo takes one edit");
+}
+
+#[test]
+fn mcp_paints_a_layer_by_name_and_refuses_an_unknown_one() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut editor = layered_editor(&folder);
+    let (owner, component, _) = tilemap(&editor);
+    let mcp = |editor: &mut ComponentWorkspace, fields: serde_json::Value| {
+        let mut edit =
+            json!({"operation":"paint_tiles","object_id":owner,"component_id":component});
+        edit.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        editor.ai_command(
+            "session",
+            "scene_components_edit",
+            &json!({
+                "expected_session_token":"session",
+                "expected_revision":editor.session.revision().to_string(),
+                "edits":[edit],
+            }),
+        )
+    };
+    let revision = editor.session.revision();
+    let named = mcp(&mut editor, json!({"layer":"Decoration","cells":[[1,1,3]]}));
+    assert_eq!(named["ok"], true, "{named}");
+    let first = mcp(&mut editor, json!({"fill":[0,0,1,0,1]}));
+    assert_eq!(first["ok"], true, "{first}");
+    let map = tilemap(&editor).2;
+    assert_eq!(
+        (map.cell(1, 1, 1), map.cell(0, 1, 1), map.cell(0, 1, 0)),
+        (3, 0, 1),
+        "no name means the first layer"
+    );
+    for (fields, expected) in [
+        (
+            json!({"layer":"Sky","cells":[[0,0,1]]}),
+            "no layer named \\\"Sky\\\"",
+        ),
+        (json!({"layer":"Foreground","cells":[[0,0,1]]}), "hidden"),
+        (json!({"layer":4,"cells":[[0,0,1]]}), "(layer)"),
+    ] {
+        let refused = mcp(&mut editor, fields);
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert!(
+            refused.to_string().contains(expected),
+            "{refused} names {expected}"
+        );
+    }
+    assert_eq!(editor.session.revision(), revision + 2);
+    // Inspect gives each layer its own rows.
+    let page = editor.ai_command(
+        "session",
+        "scene_components_inspect",
+        &json!({"object_id":owner,"component_id":component}),
+    );
+    let layers = page["result"]["component"]["layers"].as_array().unwrap();
+    assert_eq!(layers[1]["name"], "Decoration");
+    assert_eq!(layers[1]["rows"][1][1], 3);
+    assert_eq!(layers[0]["rows"][0][0], 1);
+    assert!(layers.iter().all(|layer| layer.get("cells").is_none()));
 }

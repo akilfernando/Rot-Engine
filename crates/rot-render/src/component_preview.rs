@@ -1068,18 +1068,21 @@ pub fn project_editor_keeping_lights(
                     }
                 }
                 Component::Tilemap(tilemap) => {
-                    let Some((draw, mesh)) = tilemap.draw(object, &component.id) else {
-                        continue;
-                    };
-                    let id = draw.mesh.clone().expect("a tilemap draw names its mesh");
-                    matrices.push(draw_matrix(world[index], &object.id)?);
-                    locals.push(None);
-                    vertex_rows.push(false);
-                    draw_skins.push(None);
-                    scene.materials.insert(id.clone(), tilemap.material());
-                    scene.objects.push(draw);
-                    generated.insert(id, mesh);
-                    tilemaps.push((component.id.as_str(), tilemap.sort_key(layers)));
+                    for tile in tilemap.draws(object, &component.id, layers) {
+                        let id = tile
+                            .object
+                            .mesh
+                            .clone()
+                            .expect("a tilemap draw names its mesh");
+                        matrices.push(draw_matrix(world[index], &object.id)?);
+                        locals.push(None);
+                        vertex_rows.push(false);
+                        draw_skins.push(None);
+                        scene.materials.insert(id.clone(), tilemap.material());
+                        scene.objects.push(tile.object);
+                        generated.insert(id.clone(), tile.mesh);
+                        tilemaps.push((id, tile.sort_key));
+                    }
                 }
                 // Water is the built-in Plane at its size with its own lit,
                 // blended material, as in the Play draw plan.

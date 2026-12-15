@@ -591,12 +591,12 @@ Networking,Simulate lag and packet loss while testing,Network Simulator,Network 
 2D,Group draw order into named sorting layers,Sorting Layers,,common,done,"Project Settings → Physics → Sorting Layers; Sorting Layer on Sprite, Tilemap and Decal (P5B-133)"
 2D,View the game through an orthographic camera,Orthographic Camera,Orthographic projection,common,done,Object → 2D → 2D Camera
 2D,Edit the scene in a flat 2D view,Scene view 2D mode,Orthographic viewport,common,done,2D button on the Scene view bar
-2D,Give sprites physics bodies and colliders,Rigidbody 2D and Collider 2D,Paper2D sprite collision,common,partial,"3D bodies frozen to the plane; no polygon, edge or composite 2D colliders"
+2D,Give sprites physics bodies and colliders,Rigidbody 2D and Collider 2D,Paper2D sprite collision,common,done,3D bodies frozen to the plane; Box and Sphere and Capsule and Polygon outlines (P5B-218); no edge collider
 2D,Make one-way platforms,Platform Effector 2D,,common,done,Collider One Way and Tilemap One Way Tiles; drop_through from Lua (P5B-133)
 2D,Paint a level with tiles from a palette,Tilemap and Tile Palette,Paper2D Tile Map editor,common,done,"Tilemap brush, one Undo per stroke; platformer-2d sample"
 2D,Make painted tiles solid,Tilemap Collider 2D,Tile Set collision,common,done,Tilemap Collision merges cells into boxes
 2D,Fill areas of a tilemap with box or bucket tools,Tile Palette Box and Fill tools,Tile Map Fill tool,common,done,"Tile Palette Box and Fill, one Undo step each; MCP flood (P5B-133)"
-2D,Stack several tile layers in one map,Tilemap layers under a Grid,Tile Map layers,common,partial,Separate Tilemap objects only; follow-ups: tilemap layers left out
+2D,Stack several tile layers in one map,Tilemap layers under a Grid,Tile Map layers,common,done,Up to 8 named layers in a Tilemap with order and visible and collision switches (P5B-218)
 2D,Set or clear tiles from script,Tilemap.SetTile,Set Tile,common,done,Tilemap:set_cell and set_cells; not saved with the game (P5B-133)
 2D,Use tiles that connect to their neighbours automatically,Rule Tile,,common,done,"Rule Tiles: a 4 × 4 block picked by four neighbours; no inner corners, random or animated tiles (P5B-166)"
 2D,Animate tiles,Animated Tile,,advanced,none,

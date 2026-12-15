@@ -2367,6 +2367,24 @@ impl ComponentWorkspace {
                             "center":world.center, "rotation_xyzw":world.rotation,
                             "radius":radius, "height":2.0 * (radius + half_height)})
                     }
+                    Ok(WorldCollider::Polygon(world, outline, depth)) => {
+                        let corners: Vec<_> = outline
+                            .points()
+                            .iter()
+                            .map(|&[x, y]| {
+                                world
+                                    .transform_point3(glam::DVec3::new(
+                                        f64::from(x),
+                                        f64::from(y),
+                                        0.0,
+                                    ))
+                                    .to_array()
+                            })
+                            .collect();
+                        json!({"status":"resolved", "effective_enabled":enabled, "shape":"polygon",
+                            "world_matrix":world.to_cols_array(), "points":corners,
+                            "local_depth":depth, "convex":outline.is_convex()})
+                    }
                     Ok(WorldCollider::Mesh(world)) => {
                         let geometry = self.session.scene().objects[row].collider_geometry();
                         json!({"status":if geometry.is_some() {"resolved"} else {"missing_mesh_renderer"},
@@ -2387,7 +2405,8 @@ impl ComponentWorkspace {
                     rot_scene::ColliderShape::Box { .. } => Some("fit_box_to_mesh"),
                     rot_scene::ColliderShape::Sphere { .. } => Some("fit_sphere_to_mesh"),
                     rot_scene::ColliderShape::Capsule { .. } => Some("fit_capsule_to_mesh"),
-                    rot_scene::ColliderShape::Mesh { .. } => None,
+                    rot_scene::ColliderShape::Mesh { .. }
+                    | rot_scene::ColliderShape::Polygon { .. } => None,
                 };
                 if let Some(operation) = fit_operation {
                     response["fit_to_mesh"] = json!(format!("Use one scene_components_edit {operation} with object_id and component_id. Include renderer_component_id for multiple same-owner Mesh Renderers and expected_asset_revision for an imported mesh. Fits indexed object-local geometry."));

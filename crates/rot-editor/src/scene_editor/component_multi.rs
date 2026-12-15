@@ -347,6 +347,7 @@ fn dimensions(shape: ColliderShape) -> (f32, [f32; 3], f32, bool) {
         }
         ColliderShape::Capsule { radius, height } => (radius, [1.0; 3], height, false),
         ColliderShape::Mesh { convex } => (0.5, [1.0; 3], 2.0, convex),
+        ColliderShape::Polygon { .. } => (0.5, [1.0; 3], 2.0, false),
     }
 }
 
@@ -574,7 +575,7 @@ impl SharedComponent {
                                 fields.radius.dirty() || fields.height.dirty()
                             }
                             Some(ColliderKind::Mesh) => fields.convex.edit.is_some(),
-                            None => false,
+                            Some(ColliderKind::Polygon) | None => false,
                         }
                 }
                 Properties::RigidBody(fields) => {
@@ -744,7 +745,8 @@ impl SharedComponent {
                                     component_field::note(ui, Text::ColliderConvex);
                                 }
                             }
-                            None => {}
+                            // Points and depth are edited one collider at a time.
+                            Some(ColliderKind::Polygon) | None => {}
                         }
                         edit.submit |= number_row(ui, Text::ColliderFriction, &mut fields.friction);
                         edit.submit |= number_row(ui, Text::ColliderBounciness, &mut fields.bounciness);

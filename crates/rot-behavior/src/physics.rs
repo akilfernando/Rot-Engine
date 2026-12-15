@@ -452,6 +452,29 @@ fn mesh_pose_and_transform(world: DMat4, rotation: DQuat, offset: [f32; 3]) -> (
     )
 }
 
+/// A Polygon collider as one convex prism, or a compound of them for a
+/// concave outline.
+pub(crate) fn polygon_shape(shape: &ResolvedShape) -> Option<SharedShape> {
+    let mut prisms = shape
+        .polygon_prisms()
+        .into_iter()
+        .map(|corners| {
+            let points: Vec<_> = corners.into_iter().map(Vector::from_array).collect();
+            SharedShape::convex_hull(&points)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    match prisms.len() {
+        0 => None,
+        1 => prisms.pop(),
+        _ => Some(SharedShape::compound(
+            prisms
+                .into_iter()
+                .map(|prism| (Pose::IDENTITY, prism))
+                .collect(),
+        )),
+    }
+}
+
 fn locked_axes(lock_translation: [bool; 3], lock_rotation: [bool; 3]) -> LockedAxes {
     let mut axes = LockedAxes::empty();
     if lock_translation[0] {
@@ -828,6 +851,19 @@ impl PhysicsState {
                         } => ColliderBuilder::capsule_y(half_height, radius),
                         ResolvedShape::Mesh { .. } => {
                             unreachable!("mesh geometry is cooked separately")
+                        }
+                        ResolvedShape::Polygon { .. } => {
+                            let Some(shape) = polygon_shape(&resolved.shape) else {
+                                return Err(Diagnostic::plain(
+                                    DiagnosticCode::InvalidOutput,
+                                    Phase::Setup,
+                                    &format!(
+                                        "{}: the polygon collider could not be built",
+                                        slot.component_id
+                                    ),
+                                ));
+                            };
+                            ColliderBuilder::new(shape)
                         }
                     };
                     (pose, builder, None)

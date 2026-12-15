@@ -60,7 +60,7 @@ fn frame(cells: &[(u32, u32, u16)]) -> SceneDrawFrame {
         height: 2,
         ..Tilemap::default()
     };
-    tilemap.cells = tilemap.painted(cells.iter().copied()).unwrap();
+    tilemap.layers[0].cells = tilemap.painted(0, cells.iter().copied()).unwrap();
     scene.objects = vec![ObjectNode {
         tags: Vec::new(),
         layer: 0,
@@ -138,5 +138,119 @@ fn tilemap_cells_probe() {
             harness.pixel(&image, px, py),
             "cell ({x}, {y}) is unchanged"
         );
+    }
+}
+
+/// A 256 by 256 map of 0.015-unit cells, its corner at (-1.92, -1.92),
+/// with `full` of its four layers painted in every cell.
+fn layered(full: usize) -> ComponentScene {
+    let mut scene =
+        ComponentScene::from_legacy(&rot_scene::Session::new(Scene::empty("tiles")).unwrap())
+            .unwrap();
+    let mut tilemap = Tilemap {
+        texture: Some("sheet".into()),
+        columns: 4,
+        rows: 2,
+        cell_size: 0.015,
+        width: 256,
+        height: 256,
+        ..Tilemap::default()
+    };
+    for index in 0..4 {
+        if index > 0 {
+            let name = format!("Layer {}", index + 1);
+            tilemap
+                .layers
+                .push(rot_scene::tilemap::TileLayer::new(name));
+        }
+        if index < full {
+            let tile = move |x: u32, y: u32| ((x + y + index as u32) % 8 + 1) as u16;
+            let cells = (0..256u32).flat_map(|y| (0..256u32).map(move |x| (x, y, tile(x, y))));
+            tilemap.layers[index].cells = tilemap.painted(index, cells).unwrap();
+        }
+    }
+    scene.objects = vec![ObjectNode {
+        tags: Vec::new(),
+        layer: 0,
+        layer_generation: 0,
+        id: "ground".into(),
+        name: "Ground".into(),
+        parent: None,
+        transform: Transform {
+            translation: [-1.92, -1.92, 0.0],
+            ..Transform::default()
+        },
+        enabled: true,
+        components: vec![ComponentInstance {
+            id: "ground-tiles".into(),
+            enabled: true,
+            kind: Component::Tilemap(tilemap),
+        }],
+    }];
+    scene.validate().unwrap();
+    scene
+}
+
+#[test]
+#[ignore = "timing of a 256 by 256 Tilemap with four full layers on the GPU"]
+fn tilemap_four_layer_cost_probe() {
+    use std::time::Instant;
+    let textures = [("sheet".into(), sheet())].into();
+    let harness = Harness::new([1280, 720], 1);
+    let median = |mut samples: Vec<f64>| {
+        samples.sort_by(f64::total_cmp);
+        samples[samples.len() / 2]
+    };
+    let mut report = Vec::new();
+    for full in [0, 4] {
+        // The draw plan builds each visible layer's mesh; a fresh scene has
+        // no cached mesh.
+        let builds: Vec<f64> = (0..5)
+            .map(|_| {
+                let scene = layered(full);
+                let start = Instant::now();
+                let frame =
+                    ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
+                let took = start.elapsed().as_secs_f64() * 1000.0;
+                let meshes = (0..4)
+                    .filter(|&layer| {
+                        let id = rot_scene::tilemap::Tilemap::layer_draw_id("ground-tiles", layer);
+                        frame.generated_meshes().get(&id).is_some()
+                    })
+                    .count();
+                assert_eq!(meshes, full);
+                took
+            })
+            .collect();
+        let scene = layered(full);
+        let frame = ComponentDrawPlan::build_initial_frame(&scene, 1, &Default::default()).unwrap();
+        let start = Instant::now();
+        harness.draw(&frame, &textures, true);
+        let first = start.elapsed().as_secs_f64() * 1000.0;
+        let draws: Vec<f64> = (0..20)
+            .map(|_| {
+                let start = Instant::now();
+                harness.draw(&frame, &textures, true);
+                start.elapsed().as_secs_f64() * 1000.0
+            })
+            .collect();
+        report.push(format!(
+            "{full} full layers: plan and mesh build median {:.2} ms, first draw {:.2} ms, \
+             later draws median {:.2} ms (each with readback)",
+            median(builds),
+            first,
+            median(draws)
+        ));
+    }
+    let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+    let adapter = harness.render.adapter.get_info();
+    println!(
+        "tilemap cost on {} ({:?}); load {}",
+        adapter.name,
+        adapter.backend,
+        load.trim()
+    );
+    for line in report {
+        println!("{line}");
     }
 }

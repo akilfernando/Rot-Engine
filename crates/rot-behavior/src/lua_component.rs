@@ -3096,8 +3096,8 @@ pub(super) struct CallbackWrites {
     /// one-way platforms, by component ID, with the seconds.
     pub(super) drops: BTreeMap<String, f64>,
     /// Tilemap cells scripts set this tick, by component ID, in order:
-    /// `(x, y, tile)`. At most `lua_tilemap::MAX_SCRIPT_TILES` in all.
-    pub(super) tiles: BTreeMap<String, Vec<(u32, u32, u16)>>,
+    /// `(layer, x, y, tile)`. At most `lua_tilemap::MAX_SCRIPT_TILES` in all.
+    pub(super) tiles: BTreeMap<String, Vec<(usize, u32, u32, u16)>>,
 }
 
 #[derive(Clone, Copy, Default)]

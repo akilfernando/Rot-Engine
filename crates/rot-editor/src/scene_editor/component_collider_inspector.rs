@@ -47,11 +47,17 @@ pub(in crate::scene_editor) enum ColliderKind {
     Sphere,
     Capsule,
     Mesh,
+    Polygon,
 }
 
 impl ColliderKind {
-    pub(in crate::scene_editor) const ALL: [Self; 4] =
-        [Self::Box, Self::Sphere, Self::Capsule, Self::Mesh];
+    pub(in crate::scene_editor) const ALL: [Self; 5] = [
+        Self::Box,
+        Self::Sphere,
+        Self::Capsule,
+        Self::Mesh,
+        Self::Polygon,
+    ];
 
     pub(in crate::scene_editor) fn of(shape: ColliderShape) -> Self {
         match shape {
@@ -59,6 +65,7 @@ impl ColliderKind {
             ColliderShape::Sphere { .. } => Self::Sphere,
             ColliderShape::Capsule { .. } => Self::Capsule,
             ColliderShape::Mesh { .. } => Self::Mesh,
+            ColliderShape::Polygon { .. } => Self::Polygon,
         }
     }
 
@@ -68,6 +75,7 @@ impl ColliderKind {
             Self::Sphere => Text::ComponentSphere,
             Self::Capsule => Text::ColliderCapsule,
             Self::Mesh => Text::ColliderMesh,
+            Self::Polygon => Text::ColliderPolygon,
         }
     }
 
@@ -80,6 +88,10 @@ impl ColliderKind {
                 height: 2.0,
             },
             Self::Mesh => ColliderShape::Mesh { convex: false },
+            Self::Polygon => ColliderShape::Polygon {
+                points: rot_scene::Outline::default(),
+                depth: 1.0,
+            },
         }
     }
 }
@@ -208,6 +220,21 @@ pub(super) fn collider_fields(
                     component_field::note(ui, Text::ColliderConvex);
                 }
             });
+        }
+        ColliderShape::Polygon { points, depth } => {
+            ui_kit::property_row_with_label(ui, Text::ColliderPoints.plain(), |ui, label| {
+                ui.label(points.points().len().to_string())
+                    .labelled_by(label)
+                    .on_hover_text(Text::ColliderPointsHint.plain());
+            });
+            submit |= number_field(
+                ui,
+                Text::ColliderDepth,
+                depth,
+                0.01,
+                0.001..=1000.0,
+                Text::ColliderDepthHint,
+            );
         }
     }
     if *role == ColliderRole::Blocker {
