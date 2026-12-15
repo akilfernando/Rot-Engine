@@ -600,7 +600,7 @@ pub fn catalog() -> Value {
     });
     let water = crate::water::Water::default();
     catalog["water"] = json!({
-        "size": optional("number[2]", water.size, "Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A flat, lit, see-through surface over the object's XZ plane; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only."),
+        "size": optional("number[2]", water.size, "Width along X and depth along Z in scene units, each above 0 and at most 100000, before the object's scale. A lit, see-through surface over the object's XZ plane that its waves move; one per object, not beside a mesh_renderer or sprite_renderer. Waves show in the Surface HDR display only."),
         "color": optional("RGB", water.color, "Colour of shallow water, linear 0..1."),
         "deep_color": optional("RGB", water.deep_color, "Colour where the ground is far below; troughs lean toward it. Linear 0..1."),
         "clarity": optional("number", water.clarity, "0.05..100 metres of depth at which the colour reaches deep_color."),
@@ -611,7 +611,7 @@ pub fn catalog() -> Value {
         "wave_length": optional("number", water.wave_length, "0.1..10000 scene units, crest to crest of the longest of three waves."),
         "wave_speed": optional("number", water.wave_speed, "0..1000 scene units per second. Waves move with the Play clock."),
         "direction": optional("number", water.direction, "-360..360 degrees the waves travel: 0 is +X, 90 is +Z."),
-        "buoyancy": optional("number", water.buoyancy, "0..10. Lifts Dynamic rigid bodies whose centre is over the surface, with the waves: 1 floats any body half submerged, below 0.5 sinks slowly, 0 is off. The Inspector's Add Component starts at 1."),
+        "buoyancy": optional("number", water.buoyancy, "0..10. Lifts Dynamic rigid bodies whose centre is over the surface, on nine points, so they tilt with the waves and right themselves: 1 floats any body half submerged, below 0.5 sinks slowly, 0 is off. The Inspector's Add Component starts at 1."),
         "drag": optional("number", water.drag, "0..20 per second. Slows the speed and spin of bodies in the water so they settle."),
         "foam": optional("number", water.foam, "0..10 metres of depth the foam line covers where the water meets the ground and around anything standing in it; 0 is none. The Inspector's Add Component starts at 0.15."),
         "foam_color": optional("RGB", water.foam_color, "Colour of the shore foam and whitecaps, linear 0..1."),

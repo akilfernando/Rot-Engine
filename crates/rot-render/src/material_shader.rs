@@ -650,6 +650,7 @@ fn composed_with_surface(source: &str, surface: &str) -> Result<String, String> 
     let mut shader = surface.to_owned();
     if let Some(call) = vertex_call(
         &checked,
+        source,
         "v.position, vec2<f32>(v.uv.x, 1.0 - v.uv.y) * inst.uv_transform.xy + inst.uv_transform.zw, world_pos",
         "lighting.ambient.w",
     ) {
@@ -777,14 +778,42 @@ fn call(checked: &Checked, index: usize, head: &str, time: &str) -> Option<Strin
     })
 }
 
-/// The offset a vertex moves by, held within [`MAX_VERTEX_OFFSET`] on each
+/// The offset a vertex moves by, held within [`vertex_bound`] on each
 /// axis, or `None` for a source without `vertex_offset`.
-fn vertex_call(checked: &Checked, head: &str, time: &str) -> Option<String> {
-    call(checked, VERTEX_CONTRACT, head, time).map(|call| {
-        format!(
-            "clamp({call}, vec3<f32>(-{MAX_VERTEX_OFFSET:.1}), vec3<f32>({MAX_VERTEX_OFFSET:.1}))"
-        )
-    })
+fn vertex_call(checked: &Checked, source: &str, head: &str, time: &str) -> Option<String> {
+    let bound = vertex_bound(source);
+    call(checked, VERTEX_CONTRACT, head, time)
+        .map(|call| format!("clamp({call}, vec3<f32>(-{bound:.1}), vec3<f32>({bound:.1}))"))
+}
+
+/// The most a source's `vertex_offset` may move a vertex on each axis:
+/// [`MAX_VERTEX_OFFSET`], or the tallest Wave Height for the engine's
+/// water, whose waves lift its surface by up to their height.
+fn vertex_bound(source: &str) -> f32 {
+    if source == rot_scene::water::WATER_SHADER {
+        rot_scene::water::Water::MAX_WAVE_HEIGHT
+    } else {
+        MAX_VERTEX_OFFSET
+    }
+}
+
+/// How far a material moves its draw's vertices on each axis, the room
+/// its bounds need when culled: none for a material that does not move
+/// them, the Wave Height for the engine's water, else
+/// [`MAX_VERTEX_OFFSET`].
+pub(crate) fn vertex_reach(material: &rot_scene::OpaqueMaterial) -> f32 {
+    let Some(source) = material.surface_shader.as_deref() else {
+        return 0.0;
+    };
+    if source == rot_scene::water::WATER_SHADER {
+        let waves = material.shader_parameters.get("waves");
+        return waves.map_or(0.0, |waves| waves[0].clamp(0.0, vertex_bound(source)));
+    }
+    if moves_vertices(source) {
+        MAX_VERTEX_OFFSET
+    } else {
+        0.0
+    }
 }
 
 fn insert_after(shader: &mut String, anchor: &str, text: &str) {
@@ -842,6 +871,7 @@ pub(crate) fn shadow_mask_shader(source: &str) -> Option<String> {
         .map(|call| call.replace("(out_alpha,", "(alpha,"));
     let vertex = vertex_call(
         &checked,
+        source,
         "v.position, vec2<f32>(v.uv.x, 1.0 - v.uv.y) * inst.uv_transform.xy + inst.uv_transform.zw, world",
         "sun_shadow.parameters.w",
     );

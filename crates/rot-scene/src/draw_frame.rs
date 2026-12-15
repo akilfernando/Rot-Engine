@@ -1045,7 +1045,7 @@ pub struct ComponentDrawPlan {
     audio: Option<crate::component_audio::AudioPlan>,
     /// Authored Sorting Orders; none when every sprite's is 0.
     sprites: Option<Arc<crate::sprite::SpriteFrame>>,
-    /// Tilemap meshes; none in a scene without one.
+    /// Tilemap and moving water meshes; none in a scene without one.
     meshes: crate::tilemap::GeneratedMeshes,
 }
 
@@ -1402,16 +1402,23 @@ impl ComponentDrawPlan {
                         draw_skins.push(None);
                         tilemaps.push((component.id.as_str(), tilemap.sort_key(layers)));
                     }
-                    // Water is the built-in Plane at its size with its own
-                    // lit, blended material; the waves are in its shading.
+                    // Water is a grid over the built-in Plane's square at its
+                    // size, whose vertices its material lifts with the waves,
+                    // or the Plane itself at Wave Height 0.
                     Component::ReflectionProbe(_) | Component::LightProbe(_) => {}
                     Component::Water(water) => {
                         let mut draw =
                             Object::procedural(object.id.clone(), Some(object.name.clone()), None);
                         draw.transform = object.transform.clone();
                         draw.color = [1.0; 4];
-                        draw.primitive = Some(crate::Primitive::Plane);
                         let material = crate::water::Water::material_id(&component.id);
+                        match water.surface_mesh() {
+                            Some(mesh) => {
+                                draw.mesh = Some(material.clone());
+                                generated.insert(material.clone(), mesh);
+                            }
+                            None => draw.primitive = Some(crate::Primitive::Plane),
+                        }
                         base.materials.insert(material.clone(), water.material());
                         draw.material = Some(material);
                         base.objects.push(draw);
@@ -2590,6 +2597,7 @@ mod tests {
                 Water {
                     size: [8.0, 30.0],
                     opacity: 0.5,
+                    wave_height: 0.0,
                     ..Water::default()
                 },
             ),
@@ -2617,6 +2625,14 @@ mod tests {
         assert_eq!(plan.draw_component_ids, ["pond-water", "lake-water"]);
         assert_eq!(draws[0].primitive, Some(crate::Primitive::Plane));
         assert_eq!(draws[0].material.as_deref(), Some("water.pond-water"));
+        // Calm water is the Plane; water with waves is a grid its material
+        // lifts, generated once and shared.
+        assert_eq!(draws[0].mesh, None);
+        assert_eq!(draws[1].primitive, None);
+        assert_eq!(draws[1].mesh.as_deref(), Some("water.lake-water"));
+        let grid = plan.meshes.get("water.lake-water").unwrap();
+        assert!(Arc::ptr_eq(grid, &Water::default().surface_mesh().unwrap()));
+        assert!(plan.meshes.get("water.pond-water").is_none());
         let pond = &plan.base_scene.materials["water.pond-water"];
         let lake = &plan.base_scene.materials["water.lake-water"];
         assert_eq!(pond.alpha_mode, crate::AlphaMode::Blend);

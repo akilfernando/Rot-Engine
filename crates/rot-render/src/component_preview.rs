@@ -1081,14 +1081,21 @@ pub fn project_editor_keeping_lights(
                     generated.insert(id, mesh);
                     tilemaps.push((component.id.as_str(), tilemap.sort_key(layers)));
                 }
-                // Water is the built-in Plane at its size with its own lit,
-                // blended material, as in the Play draw plan.
+                // Water is a grid at its size, or the built-in Plane at Wave
+                // Height 0, with its own lit, blended material, as in the
+                // Play draw plan.
                 Component::Water(water) => {
+                    let mesh = water.surface_mesh();
                     let mut draw = Object::procedural(
                         object.id.clone(),
                         Some(object.name.clone()),
-                        Some(rot_scene::Primitive::Plane),
+                        mesh.is_none().then_some(rot_scene::Primitive::Plane),
                     );
+                    if let Some(mesh) = mesh {
+                        let id = rot_scene::water::Water::material_id(&component.id);
+                        draw.mesh = Some(id.clone());
+                        generated.insert(id, mesh);
+                    }
                     draw.transform = object.transform.clone();
                     let local = water.plane_matrix();
                     matrices.push(draw_matrix(world[index] * local, &object.id)?);
