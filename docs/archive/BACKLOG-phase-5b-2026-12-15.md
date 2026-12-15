@@ -1,0 +1,50 @@
+# Phase 5B packages completed from 2026-12-09 to 2026-12-14
+
+Moved from [Backlog](../BACKLOG.md#done) to keep it under its size limit. The package number follows each outcome. Nothing here was re-run.
+
+- Foliage Draw Distance, quality density and wind: 155.
+- Scene view script gizmos: 160.
+- A Canvas and a Timeline in an added scene: 157.
+- Materials from scripts and an editor preview: 156.
+- Fixed Game resolution, Mute Audio: 158.
+- Timeline Record, event values: 161.
+- Shader vertex movement: 159.
+- Generated LODs: 162.
+- Line, Trail Renderers: 163.
+- Script property sliders and dropdowns: 167.
+- Rule Tiles: 166.
+- Post Process Volume: 165.
+- Maximize any pane and saved layouts: 168.
+- Game Variables: 170.
+- Navigation Obstacle: 169.
+- Guide pages for input and localization: 173.
+- Profiler in a Development Build: 171.
+- Texture Compression choice: 174.
+- Hierarchy type and tag filter, whole-branch expand: 175.
+- Animation Clip and Animation Player: 172.
+- Objects kept across a scene change: 176.
+- Prefab Variant: 178.
+- Particle Noise and Sub Emitters: 177.
+- Audio Mixer pane: 179.
+- Visual Script component properties: 180.
+- Inspector lock: 181.
+- Play From Scene View: 183.
+- Game view Language preview: 184.
+- Several gamepads: 182.
+- Loading screen: 185.
+- Curve script property: 186.
+- Vertex snap: 187.
+- A camera's own look: 188.
+- Visual Script functions: 189.
+- Script Inspector layout: 190.
+- Material Graph node preview: 191.
+- Navigation under roofs and bridges: 193.
+- Timeline files: 192.
+- Project-wide Input Actions: 194.
+- Behavior Tree: 195.
+- Static flag and draw counts, batching measured and not built: 196.
+- Camera motion blur: 197.
+- Humanoid clip retargeting: 198.
+- Material Graph functions: 199.
+- Temporal anti-aliasing: 201.
+- Pop-out panes: 200.

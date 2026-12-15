@@ -55,6 +55,9 @@ BUILD_CHECK_REPLY = "The build finished and Counter is still open."
 BUILD_REPLY = "Open Review Build Request in Agent to choose a build folder."
 FAULT_SOURCE = "Assets/Marker.lua"
 FAULT_MARKER = "Counter Marker smoke fault"
+LUA_TYPO_FIXED = b"pcall("
+LUA_TYPO = b"pcal("
+LUA_TYPO_NAME = "'pcal'"
 FAULT_PROMPT = "Explain the attached Marker runtime fault from the current Play run."
 FAULT_REPLY = "The Marker runtime diagnostic matches the attached Console fault."
 LUA_AUTO_PROMPT = "Add an explanatory comment to Marker.lua."
@@ -465,7 +468,7 @@ def propose_lua_repair(rot, directory, instructions, context):
     fault = context["script_fault"]
     assert context["scene"] == "counter.scene.json"
     assert fault["source"] == expected["source"] and fault["line"] == expected["line"]
-    assert "'buton'" in fault["message"] and "'buton'" not in instructions
+    assert LUA_TYPO_NAME in fault["message"] and LUA_TYPO_NAME not in instructions
     receipt_path = directory / "lua-proposal-id"
     previous_id = receipt_path.read_text(encoding="utf-8") if receipt_path.is_file() else None
     source = expected["source"]
@@ -476,11 +479,11 @@ def propose_lua_repair(rot, directory, instructions, context):
         assert observed["source_digest"] == source["accepted_hash"] and observed["next_offset"] is None
         original = observed["text"].encode("utf-8")
         assert sha256(original).hexdigest() == source["accepted_hash"]
-        assert original.count(b"host.buton(") == 1
-        typo = original.index(b"host.buton(")
+        assert original.count(LUA_TYPO) == 1
+        typo = original.index(LUA_TYPO)
         assert original[:typo].count(b"\n") + 1 == fault["line"]
-        offset = typo + len(b"host.but")
-        assert sha256(original[:offset] + b"t" + original[offset:]).hexdigest() == expected["repaired_hash"]
+        offset = typo + len(LUA_TYPO) - 1
+        assert sha256(original[:offset] + b"l" + original[offset:]).hexdigest() == expected["repaired_hash"]
         request = {"action": "call", "name": LUA_PROPOSE}
         guards = {
             "asset_id": observed["asset_id"], "expected_session_token": observed["session_token"],
@@ -499,7 +502,7 @@ def propose_lua_repair(rot, directory, instructions, context):
                 assert rejected.get("ok") is False and "result" not in rejected
                 assert rejected["error"]["code"] == code
         receipt = panel_call(client, "rot_tools", {
-            **request, "arguments": {**guards, "start": offset, "end": offset, "text": "t"},
+            **request, "arguments": {**guards, "start": offset, "end": offset, "text": "l"},
         })
         assert receipt["status"] == "awaiting_review" and receipt["asset_id"] == source["asset_id"]
         assert receipt["source"] == FAULT_SOURCE and receipt["review"] == f"Agent → {LUA_REVIEW}"

@@ -1,11 +1,11 @@
 # Hands-on checklist
 
-This covers all 87 open rows of size `user` in
+This covers all 89 open rows of size `user` in
 [follow-ups.csv](follow-ups.csv) on 2026-12-15. They are of three kinds:
 
-- **Hands-on checks** (72 rows): something you do at the keyboard, mouse,
+- **Hands-on checks** (74 rows): something you do at the keyboard, mouse,
   controller or speakers and see a result. They are in sections A to U,
-  grouped so each project is opened once. About 220 minutes of checks plus
+  grouped so each project is opened once. About 227 minutes of checks plus
   10 of setup; D2 and G4 are matters of taste and can wait.
 - **Another machine or other people** (4 rows): checks this laptop cannot
   give alone. They are listed in
@@ -17,7 +17,7 @@ This covers all 87 open rows of size `user` in
 Agents wrote the steps (sections A to H on 2026-12-04, B3, E2, G8 and
 I to Q on 2026-12-05, the "Also covers" notes as packages P5B-149 to
 P5B-153 landed, and D3, K2 and the P5B-151 and P5B-154 notes in D2 and G7
-on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5 and the P5B-208 note in B3 on 2026-12-15) from the guide, the editor's strings, the samples and the
+on 2026-12-08, I3, I4 and D4 on 2026-12-09, P2, R1, S1 and N2 on 2026-12-10, E3, J2, J3, N3, N4, Q2, T1 and U1 on 2026-12-14, and C4, E4, G9, K3, K4, L2, N5, R2, V1 and the P5B-208 note in B3 on 2026-12-15) from the guide, the editor's strings, the samples and the
 code. Nobody has walked them, and six steps are marked
 **UNCONFIRMED**. The CSV rows are the record: tell an agent what you saw
 or decided and it marks the row done or files the fault.
@@ -520,6 +520,12 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/button-counter ~/ro
 - Works: You can tell at a glance that an input of a function is not an Input Action, and which value each **Run Function** row sets.
 - Fault: The two uses of "input" read as the same thing, or a row leaves you unsure what it sets. Say which wording you would rather see.
 
+### R2. Scenes and game flow — The group foldout and on_carry were checked with injected events and tests, not by a person in the editor (3 min)
+- Open: the copy above, `counter.scene.json`. Needs an editor installed from main after P5B-217.
+- Do: 1. Select **Marker**. Under **Script**, open the **rise** foldout and drag **step** from 0.5 to 1. 2. Press Ctrl+Z once, then Ctrl+Shift+Z. 3. **Play**, open the **Console**, and press Space three times, a second apart. Wait for the Tally scene. 4. **Stop**.
+- Works: **rise** opens to two sliders, **step** and **most**. One Ctrl+Z puts **step** back to 0.5 and redo returns it to 1. In Play the Marker rises a whole unit a press, and after Tally loads the Console says `Marker kept at` its height `after 3 rises`.
+- Fault: The foldout shows no fields or will not open, one drag takes several undos, or the Console line is missing or says 0 rises.
+
 ## S. Script Layout copy (`~/rot-hands-on/script-layout`, open `drones.scene.json`)
 
 Copy it first: `cp -r ~/Projects/rot_engine/examples/content/script-layout ~/rot-hands-on/`. Needs an editor installed from main after P5B-190.
@@ -546,6 +552,16 @@ Copy it first: `cp -r ~/Projects/rot_engine/examples/content/script-layout ~/rot
 - Do: 1. Look at the room in the Scene view: the corners, the underside of the window divider and the floor beside the furnace window. 2. Enable **Panel Shutter** and read the Scene view. 3. Choose **Tools → Bake Lighting** and wait for it to finish, then **Tools → Bake All Light Probes**. 4. Compare the room, then choose **Edit → Undo** until the shutter is disabled and the stored lighting is back. 5. **Play** and roll the cart into the kiln room.
 - Works: Corners and the faces against the floor are darker than open faces, and fittings near the furnace window pick up its amber. With the shutter enabled the Scene view says *Baked lighting: Out of date*; after baking the amber is gone. Undo brings the stored lighting back. In Play the room looks as it did in the Scene view and the cart's light matches the room around it.
 - Fault: The room looks blotchy or striped, a wall is black or glows, the out-of-date notice does not appear or does not clear, Undo does not restore the lighting, or Play looks different from the Scene view.
+
+## V. Retarget copy (`~/rot-hands-on/retarget`, open `retarget.scene.json`)
+
+In a terminal first: `cp -r ~/Projects/rot_engine/examples/content/retarget ~/Projects/rot_engine/examples/content/root-motion ~/rot-hands-on/`.
+
+### V1. Animation — Nobody has picked a Humanoid bone by hand, used Reset to Automatic or watched the climb sample; driven screenshots and in-process tests only (4 min)
+- Open: the copy. Needs an editor installed from main after P5B-216.
+- Do: 1. In **Assets**, select **Mannequin.glb**. In the Inspector open **Humanoid** and, beside **Neck**, pick **None**. 2. Read the **Neck** row and the **Copies** line, then **Play** for 3 s and **Stop**. 3. Press Ctrl+Z once and read the **Neck** row again. 4. Open **Left Fingers** and read the rows. 5. Open `climb.scene.json` from the `root-motion` copy, **Play**, watch for 5 s, then **Stop**.
+- Works: After the pick the row reads **None**, **Reset to Automatic** can be chosen, **Copies** still lists Run and Wave, and the Mannequin still runs in Play. One Ctrl+Z puts **neck_01** back. The finger rows name a node for the thumb and index bones and **None** for the others. In the climb scene the walker rises onto the ledge and stands on it.
+- Fault: The pick does not show, the copies vanish, Ctrl+Z needs more than one press, a finger row names the wrong hand, or the walker sinks through the ledge, floats above it or keeps climbing.
 
 ## Decisions and things only you can supply
 

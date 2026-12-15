@@ -168,6 +168,7 @@ fn a_timeline_clip_moves_a_root_motion_target_by_the_clips_travel() {
         *root_motion = Some(rot_scene::RootMotion {
             node: "Rig/Arm".into(),
             target: None,
+            include_height: false,
         });
     });
     let mut runtime = engine.reset_component(&scene, 0).unwrap();

@@ -66,7 +66,7 @@ Localization,flaw,"With no save store, Reset returns to the first language",R-LO
 Localization,not verified,The asynchronous scene load path keeps the string table,R-LOCALE,small,done
 Particles and effects,left out,"A sphere cast for collision, collision in the Scene preview, hit callbacks","P5B-42, 43",package,done
 Particles and effects,left out,Sub-emitters,"P5B-42, 43",package,done
-Scripting,left out,"Script list properties: lists of vectors and of sounds, nested fields; MCP replaces a whole list, not one entry",P5B-150,small,open
+Scripting,left out,"Script list properties: lists of vectors, of sounds and of groups; MCP replaces a whole list, not one entry",P5B-150,small,open
 Physics,left out,"Joint position and spring drives, Ball joints, breakable joints",P5B-20,package,open
 Physics,flaw,"Joint Limits, Collide Connected and Motor checkboxes report an empty name when focused by keyboard",,small,done
 Physics,flaw,Scripts that set a motor velocity reversed in P5B-61; only files were converted,P5B-61,small,open
@@ -149,7 +149,7 @@ Materials,left out,"Decals: normal-map and roughness decals, decals on blended s
 Materials,flaw,"Clicking inside a decal's box in the Scene view selects the decal, not the surface under it",P5B-105,small,done
 Materials,not verified,Decal cost: every scene pipeline's fragment stage now reads the instance buffer and each decal pixel does 8 depth reads; the render benchmark was not run,P5B-105,small,open
 Materials,not verified,The decal probe catches large wrong-mip jumps only; no real AI client was run,P5B-105,small,open
-Animation,left out,"Root motion: vertical travel, a script callback for the change, layers, networked root motion",P5B-106,package,open
+Animation,left out,"Root motion: a script callback for the change, networked root motion",P5B-106,package,open
 Animation,not verified,"Root motion on a skinned mesh, in a blend-tree state in a sample, and onto a Kinematic body",P5B-106,small,done
 Animation,not verified,"Root motion costs about 1.9 µs per Animator per tick (0.105 to 0.291 ms for 100), measured on a busy machine",P5B-106,small,open
 Editor shell,not verified,Ctrl+Z sent by the UI driver did not undo an Inspector edit while Edit → Undo did; may be the driver or focus,P5B-106,small,done
@@ -722,7 +722,7 @@ Post-processing,not verified,"The Velocity pass's own GPU cost is not timed; ben
 Post-processing,not verified,"Object motion blur and TAA judged by eye in a running game: the graded-look Moving scene and an animated character",P5B-203,user,open
 Scripting,flaw,A breakpoint in a script's function does not stop while another script runs it through Script:call; the debugger keeps the caller's context,P5B-205,small,open
 Scripting,left out,"In on_late_update, Object reads see poses staged this tick but raycasts, overlaps and sweeps still read the tick-start world",P5B-205,small,open
-Scripting,flaw,"A Script:call error cannot be caught: the sandbox has no pcall, so a caller must check Script.enabled and the object first",P5B-205,small,open
+Scripting,flaw,"A Script:call error cannot be caught: the sandbox has no pcall, so a caller must check Script.enabled and the object first",P5B-205,small,done
 Scripting,not verified,"Event-listener set_transform order against another script's write to the same object was not compared between the batch and per-slot paths; Script:call writes were",P5B-205,small,open
 Scripting,not verified,Script calls and on_late_update were checked headlessly and in the player's play test only; not seen in an editor window or a built game window,P5B-205,small,open
 Scripting,not verified,"The on_late_update pose refresh was timed on a busy shared machine (about 0.1 ms a tick at 10,000 objects), not in a quiet interval",P5B-205,small,open
@@ -793,3 +793,17 @@ Shaders,left out,"After an inner function edit, function files that no open mate
 Shaders,not verified,"scene_color, time and the Color parameter ran on the Intel adapter only; the NVIDIA driver here reports a library version mismatch",P5B-215,small,open
 Shaders,not verified,"No human walkthrough of the Color parameter, nested functions or the outline scene; only injected ui_drive input and in-process tests",P5B-215,user,open
 Shaders,not verified,"A 9-tap scene_color blur at 1080p cost less than the run-to-run noise of whole-frame time on Intel (debug build under load); the composite pass has no GPU timer",P5B-215,small,open
+Animation,left out,"Include Height has no Inspector warning when the target has gravity from a script; the guide says to skip gravity while a climb plays",P5B-216,small,open
+Animation,left out,"Root motion from a layer always reads the layer clip as looping, as layer poses do; a one-shot climb needs a script to turn the layer off",P5B-216,small,open
+Animation,left out,"The Humanoid map picker lists every candidate node in one flat menu; no search or hierarchy view for large rigs",P5B-216,small,open
+Animation,left out,"Finger bones carry turns only; a finger the source has and the target lacks is dropped, and there is no finger spread or curl control",P5B-216,small,open
+Animation,not verified,"Nobody has picked a Humanoid bone by hand, used Reset to Automatic or watched the climb sample; driven screenshots and in-process tests only",P5B-216,user,open
+Animation,not verified,"The climb sample rests 0.1 mm higher on its ledge in the player than in editor Play at 3 s (y 0.5201 against 0.5200); the test allows 1e-3 there",P5B-216,small,open
+Animation,not verified,"100 Animators with root motion read 0.166 ms median after and 0.156 ms before, at load averages 5 and 11; the difference is inside the noise",P5B-216,small,open
+Scripting,left out,"pcall returns an error value as text: a table passed to error() arrives as its text, not the table",P5B-217,small,open
+Scripting,left out,"host.wait and coroutine.yield inside pcall fail the tick instead of yielding through it",P5B-217,small,open
+Scripting,not verified,"The debugger call depth restored after a caught error and pcall inside editor.call in editor scripts have no tests",P5B-217,small,open
+Scripting,not verified,"A group's dropped fields leave the scene file only when the group is next edited, not on a plain save",P5B-217,small,open
+Scripting,not verified,"Editing one group field with several objects selected was not tried; group rows follow the single-field rule by reasoning",P5B-217,small,open
+Scenes and game flow,left out,"on_carry data does not travel with a scene the network session host chooses, as kept objects do not",P5B-217,small,open
+Scenes and game flow,not verified,"The group foldout and on_carry were checked with injected events and tests, not by a person in the editor",P5B-217,user,open

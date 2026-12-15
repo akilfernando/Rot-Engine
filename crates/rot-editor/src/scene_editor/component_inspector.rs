@@ -575,6 +575,8 @@ pub(super) struct ComponentEdits {
     pub(super) mesh_reveal: Option<String>,
     pub(super) light_aim: Option<String>,
     pub(super) script_reveal: Option<Reveal>,
+    /// Console notes for saved group fields an edit dropped.
+    pub(super) group_notes: Vec<String>,
     pub(super) script_property: Option<super::component_workspace::component_property::Request>,
     pub(super) manual_property_menu_focus: Option<egui::Id>,
     pub(super) sound_cue: Option<super::component_workspace::component_sound::Request>,
@@ -635,6 +637,8 @@ pub(super) fn components(
     let mut script_property = None;
     let mut manual_property_menu_focus = None;
     let mut script_reveal = None;
+    let mut group_notes = Vec::new();
+    let draft_name = draft.name.clone();
     let mut sensor_binding = None;
     let mut material_request = None;
     let mut collider_request = None;
@@ -1306,6 +1310,14 @@ pub(super) fn components(
                         allow_script_properties,
                     );
                     submit |= edits.changed;
+                    if !edits.dropped.is_empty() {
+                        group_notes.push(
+                            Text::ScriptGroupDropped
+                                .plain()
+                                .replace("{fields}", &edits.dropped.join(", "))
+                                .replace("{object}", &draft_name),
+                        );
+                    }
                     if let Some(reveal) = edits.reveal {
                         script_reveal = Some(reveal);
                     }
@@ -1650,6 +1662,7 @@ pub(super) fn components(
         script_property,
         manual_property_menu_focus,
         script_reveal,
+        group_notes,
         sound_cue,
         sensor_binding,
         reflection_probe,

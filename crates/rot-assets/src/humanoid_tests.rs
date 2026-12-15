@@ -168,7 +168,10 @@ fn bone_names_from_common_rigs_read_as_standard_bones() {
         "LeftKneeCtrl",
         "Head_end",
         "LeftToes_end",
-        "LeftHandIndex1",
+        "LeftHandIndex3_end",
+        "LeftHandIndex4",
+        "index_metacarpal_l",
+        "Finger0",
         "upperarm_twist_01_l",
         "ik_foot_l",
         "Arm",
@@ -186,7 +189,30 @@ fn the_runner_maps_every_standard_bone() {
     let runner = glb::decode("runner", "Assets/Runner.glb", &fs::read(path).unwrap())
         .unwrap()
         .info;
-    let found = map(&runner).unwrap();
+    let mut found = map(&runner).unwrap();
+    // Two thumb and three index bones on each hand.
+    let fingers: Vec<(HumanBone, String)> = names(&runner, &found)
+        .into_iter()
+        .filter(|(bone, _)| bone.finger().is_some())
+        .collect();
+    use HumanBone::*;
+    assert_eq!(
+        fingers,
+        [
+            (LeftThumbProximal, "LeftHandThumb1"),
+            (LeftThumbIntermediate, "LeftHandThumb2"),
+            (LeftIndexProximal, "LeftHandIndex1"),
+            (LeftIndexIntermediate, "LeftHandIndex2"),
+            (LeftIndexDistal, "LeftHandIndex3"),
+            (RightThumbProximal, "RightHandThumb1"),
+            (RightThumbIntermediate, "RightHandThumb2"),
+            (RightIndexProximal, "RightHandIndex1"),
+            (RightIndexIntermediate, "RightHandIndex2"),
+            (RightIndexDistal, "RightHandIndex3"),
+        ]
+        .map(|(bone, name)| (bone, name.to_owned()))
+    );
+    found.retain(|bone, _| bone.finger().is_none());
     assert_eq!(found.len(), 22, "{found:?}");
     let expected = [
         "Hips",
@@ -219,6 +245,57 @@ fn the_runner_maps_every_standard_bone() {
     assert_eq!(got, expected);
     let required = HumanBone::ALL.iter().filter(|bone| bone.required()).count();
     assert_eq!(required, 15);
+}
+
+#[test]
+fn finger_names_from_common_rigs_read_as_finger_bones() {
+    use HumanBone::*;
+    for (name, bone) in [
+        ("LeftHandIndex1", LeftIndexProximal),
+        ("mixamorig:RightHandThumb2", RightThumbIntermediate),
+        ("mixamorig:LeftHandPinky3", LeftLittleDistal),
+        ("index_03_r", RightIndexDistal),
+        ("pinky_01_l", LeftLittleProximal),
+        ("ring_02_r", RightRingIntermediate),
+        ("f_middle.02.L", LeftMiddleIntermediate),
+        ("DEF-thumb.01.R", RightThumbProximal),
+        ("Bip01 L Finger0", LeftThumbProximal),
+        ("Bip01 R Finger12", RightIndexDistal),
+        ("Bip01 L Finger42", LeftLittleDistal),
+        ("LeftRingProximal", LeftRingProximal),
+        ("Left Little Distal", LeftLittleDistal),
+        ("RightMiddleIntermediate", RightMiddleIntermediate),
+    ] {
+        assert_eq!(bone_of(name), Some(bone), "{name}");
+        assert!(!bone.required(), "{bone:?} is optional");
+    }
+    assert_eq!(HumanBone::ALL.len(), 52);
+    for bone in HumanBone::ALL {
+        if let Some((finger, segment)) = bone.finger() {
+            assert_eq!(
+                HumanBone::of_finger(bone.side().unwrap(), finger, segment),
+                Some(bone)
+            );
+        }
+    }
+    assert_eq!(LeftLittleDistal.label(), "Left Little Distal");
+    assert_eq!(
+        RightThumbProximal.side(),
+        Some(humanoid::Side::Right),
+        "fingers keep their hand's side"
+    );
+}
+
+#[test]
+fn an_empty_edited_entry_maps_the_bone_to_no_node() {
+    let mut model = rig(UNREAL);
+    model.humanoid.insert(HumanBone::LeftToes, String::new());
+    let report = Humanoid::of(&model);
+    assert!(!report.bones.contains_key(&HumanBone::LeftToes));
+    assert!(report.missing.is_empty() && report.problems.is_empty());
+    model.humanoid.insert(HumanBone::LeftHand, String::new());
+    let message = map(&model).unwrap_err().to_string();
+    assert!(message.contains("Left Hand"), "{message}");
 }
 
 #[test]

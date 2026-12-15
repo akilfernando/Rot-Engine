@@ -982,6 +982,88 @@ fn root_motion_directions_sample_blends_on_two_parameters_with_breathing_added()
 }
 
 #[test]
+fn root_motion_climb_sample_reaches_its_ledge_the_same_in_editor_play_and_the_player() {
+    // examples/content/root-motion/climb.scene.json: the figure starts at
+    // (0, 0, -1). Its Climb layer walks 0.4 m, rises 0.52 m in place, walks
+    // 1 m on over the 0.5 m ledge and stands; Assets/climb.lua turns the
+    // layer off after 140 ticks.
+    let walker = |runtime: &rot_behavior::Runtime| {
+        let scene = runtime.component_scene().unwrap();
+        let index = scene.objects.iter().position(|o| o.id == "walker").unwrap();
+        runtime.component_transforms().unwrap()[index].translation
+    };
+    let checkpoints = [0.5, 1.3, 3.0];
+    let mut run = play("root-motion", "climb.scene.json");
+    let mut player = Vec::new();
+    for seconds in checkpoints {
+        while run.tick() < ticks(seconds) {
+            run.step().unwrap();
+        }
+        player.push(walker(game(&run)));
+    }
+    let [floor, risen, ledge] = [player[0], player[1], player[2]];
+    assert!(
+        floor[1].abs() < 0.03 && (floor[2] + 0.6).abs() < 0.03,
+        "{floor:?}"
+    );
+    assert!(
+        (risen[1] - 0.52).abs() < 0.03 && (risen[2] + 0.6).abs() < 0.03,
+        "{risen:?}"
+    );
+    assert!(
+        (0.48..0.56).contains(&ledge[1]) && (ledge[2] - 0.4).abs() < 0.03,
+        "on the ledge: {ledge:?}"
+    );
+
+    // Editor Play steps the same scene in the behaviour engine.
+    let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/content/root-motion")
+        .canonicalize()
+        .unwrap();
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    fs::create_dir_all(&tmp).unwrap();
+    let project = tempfile::Builder::new()
+        .prefix("climb-")
+        .tempdir_in(tmp.canonicalize().unwrap())
+        .unwrap();
+    copy_dir(&example.join("Assets"), &project.path().join("Assets"));
+    let (assets, issues) = rot_assets::AssetStore::open_project(project.path()).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let mut scene = ComponentScene::read_project_scene(&example.join("climb.scene.json")).unwrap();
+    let sources = scene
+        .script_asset_ids()
+        .into_iter()
+        .map(|id| {
+            let (info, text) = assets.verify_script(id).unwrap();
+            let file = ScriptFile {
+                asset_id: id.to_owned(),
+                path: info.source.clone(),
+                text: text.to_string(),
+            };
+            (id.to_owned(), file)
+        })
+        .collect();
+    scene.bake_script_assets(sources).unwrap();
+    let mut engine = rot_behavior::Engine::new(rot_behavior::Limits::default()).unwrap();
+    engine.set_clips(rot_behavior::decode_clips(&assets.clip_snapshots()).unwrap());
+    let mut editor = engine.reset_component(&scene, 0).unwrap();
+    let mut tick = 0;
+    for (seconds, expected) in checkpoints.into_iter().zip(&player) {
+        while tick < ticks(seconds) {
+            engine.step(&mut editor).unwrap();
+            tick += 1;
+        }
+        let at = walker(&editor);
+        // The controller settles onto the ledge within 0.1 mm differently
+        // in the two; the clip's travel itself matches to 1e-6.
+        assert!(
+            (0..3).all(|axis| (at[axis] - expected[axis]).abs() < 1e-3),
+            "editor Play at {seconds} s: {at:?}, the player: {expected:?}"
+        );
+    }
+}
+
+#[test]
 fn two_bone_ik_sample_keeps_the_hand_on_the_swinging_lever() {
     let position = |run: &Run, id: &str| {
         let scene = game(run).component_scene().unwrap();

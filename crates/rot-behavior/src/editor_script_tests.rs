@@ -207,9 +207,11 @@ fn the_sandbox_has_no_file_process_or_loader_access() {
     let (result, _) = run(r#"return { name = "Probe", run = function()
         for _, name in ipairs({ "io", "os", "package", "require", "load", "loadstring",
             "dofile", "loadfile", "debug", "collectgarbage", "rawset", "setmetatable",
-            "getmetatable", "_G", "pcall", "xpcall" }) do
+            "getmetatable", "_G", "xpcall" }) do
             if _ENV[name] ~= nil then error("exposed " .. name) end
         end
+        -- The Script pcall, which never catches a limit.
+        if type(pcall) ~= "function" then error("no pcall") end
         if string.dump ~= nil then error("exposed string.dump") end
     end }"#);
     assert_eq!(result, Ok(()));

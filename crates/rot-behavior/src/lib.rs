@@ -99,6 +99,7 @@ mod game_vars;
 pub use game_vars::GameVars;
 mod kept;
 pub use kept::{KeptArrival, KeptObjects};
+mod carried;
 #[cfg(test)]
 mod game_vars_tests;
 mod lua_component;
@@ -108,6 +109,7 @@ mod lua_gamepad;
 mod lua_json;
 mod lua_locale;
 mod lua_modules;
+mod lua_pcall;
 mod lua_source;
 pub use lua_source::lua_source_tokens;
 mod lua_nav;
@@ -970,12 +972,19 @@ impl Engine {
         lua.set_memory_limit(limits.memory_bytes).map_err(|e| {
             Diagnostic::plain(DiagnosticCode::MemoryLimit, Phase::Setup, &e.to_string())
         })?;
-        let component_cache = lua_component::ComponentEngineCache::new(&lua).map_err(|e| {
-            Diagnostic::plain(DiagnosticCode::Runtime, Phase::Setup, &e.to_string())
-        })?;
+        let failure = Rc::new(Cell::new(None));
+        let debugger = Rc::new(RefCell::new(None));
+        let guard = lua_pcall::PcallGuard {
+            failure: Rc::clone(&failure),
+            debugger: Rc::clone(&debugger),
+            ..Default::default()
+        };
+        let component_cache = lua_component::ComponentEngineCache::with_guard(&lua, guard)
+            .map_err(|e| {
+                Diagnostic::plain(DiagnosticCode::Runtime, Phase::Setup, &e.to_string())
+            })?;
         let binding_count = Rc::new(Cell::new(0u64));
         let tick_count = Rc::new(Cell::new(0u64));
-        let failure = Rc::new(Cell::new(None));
         let debugger_armed = Rc::new(Cell::new(false));
         let batch_state = Rc::new(RefCell::new(None));
         let batch_active = Rc::new(Cell::new(false));
@@ -993,7 +1002,7 @@ impl Engine {
             collision_meshes: Arc::default(),
             failure,
             debugger_armed,
-            debugger: Rc::new(RefCell::new(None)),
+            debugger,
             batch_state,
             batch_active,
             batch_last_cursor,
@@ -1200,13 +1209,7 @@ impl Engine {
         Ok(())
     }
     fn error(&self, error: mlua::Error, phase: Phase, fallback: DiagnosticCode) -> Diagnostic {
-        fn memory(error: &mlua::Error) -> bool {
-            match error {
-                mlua::Error::MemoryError(_) => true,
-                mlua::Error::CallbackError { cause, .. } => memory(cause),
-                _ => false,
-            }
-        }
+        let memory = lua_pcall::memory;
         let message = error.to_string();
         let mut diagnostic = Diagnostic::plain(
             self.failure.get().unwrap_or(if memory(&error) {
@@ -2557,6 +2560,13 @@ fn property_value(lua: &Lua, property: &PropertyValue) -> mlua::Result<Value> {
         PropertyValue::Curve(curve) => {
             Value::UserData(lua.create_userdata(lua_curve::CurveHandle(curve.clone()))?)
         }
+        PropertyValue::Group(fields) => {
+            let table = lua.create_table_with_capacity(0, fields.len())?;
+            for (name, field) in fields {
+                table.raw_set(name.as_str(), property_value(lua, field)?)?;
+            }
+            Value::Table(table)
+        }
         // Scripts receive handles from build_props_table; this is the
         // plain form: IDs, and `false` for an empty entry.
         PropertyValue::ObjectList(entries)
@@ -2629,6 +2639,8 @@ mod animation_player_tests;
 #[cfg(test)]
 mod audio_filter_tests;
 #[cfg(test)]
+mod carried_tests;
+#[cfg(test)]
 mod group_rotation_tests;
 #[cfg(test)]
 mod input_host_tests;
@@ -2648,6 +2660,8 @@ mod lua_component_tests;
 mod lua_material_tests;
 #[cfg(test)]
 mod lua_net_tests;
+#[cfg(test)]
+mod lua_pcall_tests;
 #[cfg(test)]
 mod lua_script_calls_tests;
 #[cfg(test)]
@@ -2669,9 +2683,15 @@ mod physics_lock_tests;
 #[cfg(test)]
 mod ragdoll_tests;
 #[cfg(test)]
+mod root_motion_height_tests;
+#[cfg(test)]
+mod root_motion_layer_tests;
+#[cfg(test)]
 mod root_motion_tests;
 #[cfg(test)]
 mod scene_load_tests;
+#[cfg(test)]
+mod script_group_tests;
 #[cfg(test)]
 mod source_fade_tests;
 #[cfg(test)]

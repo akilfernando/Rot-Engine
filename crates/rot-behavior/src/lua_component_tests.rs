@@ -2461,7 +2461,7 @@ fn component_sandbox_blocks_unsafe_globals_and_library_mutation() {
         return {
             on_start = function(t, p, host)
                 if io or os or debug or package or load or loadfile or dofile
-                    or pcall or xpcall or _G or setmetatable or getmetatable
+                    or xpcall or not pcall or _G or setmetatable or getmetatable
                     or not math.random or not math.randomseed or string.dump
                 then
                     host.warn("leak")

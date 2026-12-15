@@ -55,7 +55,7 @@ Inspector,Type a maths expression into a number field,Math expressions in fields
 Inspector,Choose a colour with a picker,Color Picker,Color Picker,common,done,
 Inspector,Assign an object or asset by dragging it or by a picker,Object field,Asset picker,common,done,component_declared_properties.rs
 Inspector,Edit a script's exposed variables,SerializeField,Instance Editable variables,common,done,guide scripting.md
-Inspector,"Edit lists, ranges, dropdowns and nested data in script fields","Lists, Range and enums","Arrays, ClampMin and enums",common,partial,"Lists, ranges as sliders and choices as dropdowns (P5B-150, 167); no nested fields"
+Inspector,"Edit lists, ranges, dropdowns and nested data in script fields","Lists, Range and enums","Arrays, ClampMin and enums",common,done,Lists; ranges as sliders; choices as dropdowns; groups of named fields (P5B-150 and 167 and 217)
 Inspector,Edit one field on several selected objects at once,Multi-object editing,Multi-select Details,common,partial,"Mesh Renderer, Collider, Rigid Body, Light, Audio, Particles and Script only"
 Inspector,Edit a curve value in the Inspector,AnimationCurve field,Curve Float editor,common,done,Script curve property with a key editor; no tangents or zoom or curve assets (P5B-186)
 Inspector,Lock the Inspector to one object or open a second one,Inspector lock,Details lock and Details 2,common,done,Padlock in the Inspector's first row (P5B-181); no second Inspector pane
@@ -229,7 +229,7 @@ Rendering at scale,Draw very dense geometry without hand-made LODs,,Nanite,advan
 Scripting,Write a gameplay script and attach it to an object,MonoBehaviour script,Blueprint or C++ Actor Component,common,done,Lua Script component; guide/scripting.md
 Scripting,"Run code on start, every tick and when an object is destroyed","Start, Update, OnDestroy","BeginPlay, Tick, EndPlay",common,done,LUA-API.md Script lifecycle
 Scripting,Expose tuning values in the Inspector,SerializeField,UPROPERTY(EditAnywhere),common,done,"Numbers, Booleans, text and vectors from the properties table"
-Scripting,Expose lists of values in the Inspector,Serialized arrays and lists,TArray properties,common,done,"Lists of text, numbers and object, asset, prefab or scene references; no nested fields (P5B-150)"
+Scripting,Expose lists of values in the Inspector,Serialized arrays and lists,TArray properties,common,done,Lists of text and numbers and references; groups of named fields; no lists of groups (P5B-150 and 217)
 Scripting,"Reference other objects, assets and prefabs from a script field",Object reference fields,Actor and asset references,common,done,"object, asset, prefab, scene and sound property types"
 Scripting,Find objects by name or tag,"GameObject.Find, FindWithTag",Get All Actors With Tag,common,done,"host.find, find_all, find_with_tag"
 Scripting,Get a component on an object and change it from script,GetComponent,GetComponentByClass,common,done,Object:component covers 22 component kinds
@@ -238,7 +238,7 @@ Scripting,Turn objects on and off from script,SetActive,SetActorHiddenInGame,com
 Scripting,Wait for a time or run timed sequences,Coroutines,SetTimer and Delay,common,done,"host.start_coroutine, wait, wait_frames"
 Scripting,Send events between scripts,UnityEvent and C# events,Event Dispatchers,common,done,"host.on, host.emit"
 Scripting,Call another script's functions or read its fields directly,GetComponent<T>(),Cast To and Interfaces,common,done,Object:script hands a Script; call its offered functions and read its properties (P5B-205)
-Scripting,Keep a manager and its data alive across scene loads,DontDestroyOnLoad,Game Instance,common,partial,Kept objects restart their scripts; data crosses in host.globals or Game Variables (P5B-176)
+Scripting,Keep a manager and its data alive across scene loads,DontDestroyOnLoad,Game Instance,common,done,host.keep carries objects; on_carry and host.carried carry a kept script's data (P5B-176 and 217)
 Scripting,Share code between scripts in modules,Shared C# classes,Blueprint Function Library,common,done,require of project modules; LUA-API.md
 Scripting,Use vector and rotation math helpers,Vector3 and Quaternion,FVector and FRotator,common,done,vec3 and euler libraries on plain tables; no operators or quaternion type (P5B-150)
 Scripting,Run code at frame rate or after other updates,"Update, FixedUpdate, LateUpdate",Tick Groups,common,partial,"on_late_update runs after every on_update; no per-frame callback, frames draw fixed ticks (P5B-205)"
@@ -280,10 +280,10 @@ Animation,Blend directional movement on two parameters,2D Blend Tree,Blend Space
 Animation,Play an upper-body clip over locomotion with a mask,Layers and Avatar Mask,Layered blend per bone,common,done,P5B-ANIMATOR-MASKS; Runner Wave sample
 Animation,Add a clip on top of the pose as an additive layer,Additive layer,Apply Additive,common,done,"Layer Blending Additive with Reference Time; clips only; shown in Play, not Edit preview (P5B-147)"
 Animation,Call script code at a point in a clip,Animation Events,Anim Notifies,common,done,on_animation_event
-Animation,Let the clip move the character,Apply Root Motion,Root Motion,common,partial,"P5B-106; no vertical travel, no root motion from layers"
+Animation,Let the clip move the character,Apply Root Motion,Root Motion,common,done,Travel with optional height and from masked layers (P5B-216); no script callback or networked root motion
 Animation,Attach a prop to a bone,Child of bone Transform,Sockets,common,done,Bones are Hierarchy objects under the placed model
 Animation,Edit the state machine as a node graph,Animator window,Animation Blueprint graph,common,partial,States and transitions are Inspector lists; no graph view
-Animation,Reuse clips on characters with a different skeleton,Humanoid Avatar retargeting,IK Retargeter,common,partial,"22 humanoid bones, copies baked at import; no fingers, IK fix-ups or map editing (P5B-198)"
+Animation,Reuse clips on characters with a different skeleton,Humanoid Avatar retargeting,IK Retargeter,common,done,Humanoid map with fingers; editable per model; copies baked at import; no IK fix-ups (P5B-198 and 216)
 Animation,Keyframe an object's properties into a reusable clip,Animation window,,common,done,"Animation Clip files and an Animation Player, relative to the saved pose (P5B-172); eases only, no curves"
 Animation,Bend an arm or leg to reach a target,Two Bone IK Constraint,Two Bone IK node,common,done,P5B-109
 Animation,Plant feet on uneven ground,Foot IK,Foot Placement node,advanced,none,Follow-ups row P5B-109
@@ -376,7 +376,7 @@ Scenes and game flow,Choose which scenes ship and which one opens first,Build Se
 Scenes and game flow,Load another scene from script,SceneManager.LoadScene,Open Level,common,done,host.load_scene
 Scenes and game flow,Restart the current scene,SceneManager.LoadScene,Open Level,common,done,host.reload_scene
 Scenes and game flow,Keep scores and other data across scene changes,Static fields or DontDestroyOnLoad,Game Instance,common,done,host.globals; plain data only
-Scenes and game flow,Keep chosen objects alive across a scene change,DontDestroyOnLoad,Seamless Travel actor list,common,partial,host.keep and Keep Across Scenes carry objects (P5B-176); their scripts restart and their sound stops
+Scenes and game flow,Keep chosen objects alive across a scene change,DontDestroyOnLoad,Seamless Travel actor list,common,partial,Objects carry over and on_carry hands their scripts' data on (P5B-176 and 217); their sound stops
 Scenes and game flow,Pause the game while menus keep working,Time.timeScale = 0,Set Game Paused,common,done,host.ui.pause and host.set_time_scale
 Scenes and game flow,Slow down or speed up game time,Time.timeScale,Set Global Time Dilation,common,done,host.set_time_scale
 Scenes and game flow,Wait in real time while the game is paused,WaitForSecondsRealtime,Tick Even When Paused,common,done,Unscaled waits; host.unscaled_dt

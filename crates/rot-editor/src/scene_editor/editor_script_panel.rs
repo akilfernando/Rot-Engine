@@ -193,6 +193,7 @@ impl ComponentWorkspace {
             changed: false,
             reveal: None,
             sound: None,
+            dropped: Vec::new(),
         };
         ui.spacing_mut().interact_size.x = 64.0;
         for (name, value) in values.iter_mut() {

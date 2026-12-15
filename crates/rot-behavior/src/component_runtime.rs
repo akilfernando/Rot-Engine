@@ -387,6 +387,11 @@ fn retain_animation_rows<T>(rows: &mut Vec<T>, keep: &[bool]) {
 }
 
 impl ComponentWorld {
+    /// The running scripts' modules, once Play has started them.
+    pub(crate) fn modules(&self) -> Option<&Rc<RefCell<Modules>>> {
+        self.modules.as_ref()
+    }
+
     fn sync_ai(
         &mut self,
         scene: &ComponentScene,
@@ -2890,7 +2895,7 @@ impl Engine {
                 let kinematic = slot.movement == ScriptMovement::KinematicSphere;
                 let mut module = self.load_component_instance(
                     source_id,
-                    &source.text,
+                    source,
                     &binding.properties,
                     kinematic,
                     &modules.lookup.session,
@@ -4201,6 +4206,9 @@ impl Engine {
         let calls = script_calls(runtime);
         let result = self.step_component_pass(runtime, input, mouse_position, devices, ui_event);
         settle_calls(runtime, calls, result.is_err());
+        if result.is_ok() {
+            self.collect_carried(runtime);
+        }
         result
     }
 
@@ -4671,8 +4679,8 @@ impl Engine {
                             // A press restarts the clip, which moves nothing.
                             let cycles = st.playback_speed / f64::from(clip.duration());
                             let from = before.min(st.state_time) * cycles;
-                            let delta = root.between(clip, from, st.state_time * cycles, *looping);
-                            root_moves.push((index, delta));
+                            let delta = root.step(clip, from, st.state_time * cycles, *looping);
+                            root_moves.push((index, root_motion::RootMove::new(delta)));
                         }
                     }
                     ResolvedAnimatorMode::StateMachine(sm) if follows(index) => {
@@ -4772,15 +4780,18 @@ impl Engine {
                         &error.to_string(),
                     )
                 })?;
-                let Some((root, start)) = animation
+                let Some((root, clip_root)) = animation
                     .root_motion
                     .as_ref()
                     .filter(|_| anim_states[shown.animator].root_motion)
-                    .zip(pose.root.as_ref().map(rot_scene::RootClip::start))
+                    .zip(pose.root.as_ref())
                 else {
                     continue;
                 };
-                rot_scene::hold_in_place(&mut transforms[root.node], start);
+                rot_scene::hold_in_place(&mut transforms[root.node], clip_root.start());
+                if root.height {
+                    rot_scene::hold_height(&mut transforms[root.node], clip_root.start_height());
+                }
                 if follows(shown.animator) {
                     continue;
                 }
@@ -6447,7 +6458,10 @@ impl Engine {
                 ));
             }
             let main = match file {
-                Some(file) => self.compile_lua(&binding.source_id, &file.text),
+                Some(file) => {
+                    self.note_script_path(&binding.source_id, &file.path);
+                    self.compile_lua(&binding.source_id, &file.text)
+                }
                 None => self.compile(&binding.source_id, source),
             }
             .map_err(|mut failure| {
