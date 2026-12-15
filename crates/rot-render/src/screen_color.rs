@@ -1405,7 +1405,7 @@ mod gpu_probe {
                             allocate_viewport(&mut view, frame.scene(), &[], &mut navigation);
                         receipts[index] = render_viewport_draw_frame(
                             &mut view,
-                            &frame,
+                            frame,
                             &[],
                             &BTreeMap::new(),
                             &BTreeMap::new(),

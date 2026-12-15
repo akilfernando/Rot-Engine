@@ -948,7 +948,12 @@ pub(crate) fn parameter_bits(material: &rot_scene::OpaqueMaterial) -> [u32; 16] 
         // Validation already produced the parameter layout when this source
         // was published: one slot per parameter, by name. Bypass the
         // source-keyed cache per draw.
-        for (slot, (name, parameter)) in bits.chunks_exact_mut(4).zip(graph.parameters()) {
+        for (slot, (name, parameter)) in bits
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(graph.parameters())
+        {
             let value = material
                 .shader_parameters
                 .get(name)
