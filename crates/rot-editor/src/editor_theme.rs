@@ -403,10 +403,17 @@ pub fn playback_button(
         }
     }
     paint_focus_ring(ui, &response);
+    let tip = match icon {
+        PlaybackIcon::Play => crate::strings::Text::PlayTip,
+        PlaybackIcon::Pause => crate::strings::Text::PauseTip,
+        PlaybackIcon::Step => crate::strings::Text::StepTip,
+        PlaybackIcon::Stop => crate::strings::Text::StopTip,
+    }
+    .plain();
     let tooltip = if shortcut.is_empty() {
-        label.to_owned()
+        tip.to_owned()
     } else {
-        format!("{label} ({shortcut})")
+        format!("{tip} ({shortcut})")
     };
     response
         .on_hover_text(&tooltip)

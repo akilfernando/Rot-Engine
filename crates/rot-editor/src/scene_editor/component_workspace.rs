@@ -3523,7 +3523,8 @@ impl ComponentWorkspace {
                 );
             })
             .response
-            .labelled_by(label.id);
+            .labelled_by(label.id)
+            .on_hover_text(Text::ComponentParentTip.plain());
         if let Some(parent) = change {
             // The Parent row reparents what the Inspector shows.
             let ids = self.inspected_ids();
@@ -5235,25 +5236,32 @@ impl ComponentWorkspace {
 
     fn transform_options(&mut self, ui: &mut egui::Ui) {
         let (local, pivot) = (self.transform_tool.local, self.transform_tool.pivot);
-        egui::ComboBox::from_id_salt("component_move_space")
+        let space = if self.transform_tool.local {
+            Text::Local.plain()
+        } else {
+            Text::World.plain()
+        };
+        let space_combo = egui::ComboBox::from_id_salt("component_move_space")
             .width(56.0)
-            .selected_text(if self.transform_tool.local {
-                Text::Local.plain()
-            } else {
-                Text::World.plain()
-            })
+            .selected_text(space)
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut self.transform_tool.local, false, Text::World.plain());
                 ui.selectable_value(&mut self.transform_tool.local, true, Text::Local.plain());
             })
-            .response
-            .on_hover_text(Text::SceneEditorHandleOrientationWorldOr.plain());
+            .response;
+        crate::ui_kit::name_control(
+            &space_combo,
+            egui::Role::ComboBox,
+            Text::HandleOrientation.plain(),
+            Some(space),
+        );
+        space_combo.on_hover_text(Text::SceneEditorHandleOrientationWorldOr.plain());
         let pivot_label = |pivot| match pivot {
             Pivot::Center => Text::ComponentCenter.plain(),
             Pivot::Active => Text::Active.plain(),
             Pivot::Individual => Text::ComponentIndividual.plain(),
         };
-        egui::ComboBox::from_id_salt("component_transform_pivot")
+        let pivot_combo = egui::ComboBox::from_id_salt("component_transform_pivot")
             .width(64.0)
             .selected_text(pivot_label(self.transform_tool.pivot))
             .show_ui(ui, |ui| {
@@ -5261,17 +5269,24 @@ impl ComponentWorkspace {
                     ui.selectable_value(&mut self.transform_tool.pivot, pivot, pivot_label(pivot));
                 }
             })
-            .response
-            .on_hover_text(Text::ComponentTransformPivotHint.plain());
+            .response;
+        crate::ui_kit::name_control(
+            &pivot_combo,
+            egui::Role::ComboBox,
+            Text::Pivot.plain(),
+            Some(pivot_label(self.transform_tool.pivot)),
+        );
+        pivot_combo.on_hover_text(Text::ComponentTransformPivotHint.plain());
         let mut snap_surface = None;
         let can_snap = self.can_snap_to_surface();
-        egui::ComboBox::from_id_salt("component_move_snap")
+        let snap_text = if self.transform_tool.snap {
+            Text::SnapOn.plain()
+        } else {
+            Text::Snap.plain()
+        };
+        let snap_combo = egui::ComboBox::from_id_salt("component_move_snap")
             .width(64.0)
-            .selected_text(if self.transform_tool.snap {
-                Text::SnapOn.plain()
-            } else {
-                Text::Snap.plain()
-            })
+            .selected_text(snap_text)
             .show_ui(ui, |ui| {
                 ui.checkbox(
                     &mut self.transform_tool.snap,
@@ -5315,7 +5330,15 @@ impl ComponentWorkspace {
                         snap_surface = Some(action);
                     }
                 }
-            });
+            })
+            .response;
+        crate::ui_kit::name_control(
+            &snap_combo,
+            egui::Role::ComboBox,
+            Text::Snap.plain(),
+            Some(snap_text),
+        );
+        snap_combo.on_hover_text(Text::SnapTip.plain());
         if let Some(action) = snap_surface {
             self.command_from_ui(&ui.ctx().clone(), action);
         }

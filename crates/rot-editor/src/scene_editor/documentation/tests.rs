@@ -269,7 +269,10 @@ fn draw_cost() {
     docs.open_at(PAGES[largest].path, None);
     for _ in 0..2000 {
         frame(&ctx, &mut time, vec![], &mut docs);
-        if !docs.parsed[largest].as_ref().is_some_and(markdown::Page::measuring) {
+        if !docs.parsed[largest]
+            .as_ref()
+            .is_some_and(markdown::Page::measuring)
+        {
             break;
         }
     }

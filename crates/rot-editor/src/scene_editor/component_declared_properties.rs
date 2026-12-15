@@ -1063,14 +1063,16 @@ fn drop_reference(
 }
 
 pub(in crate::scene_editor) fn tags(ui: &mut egui::Ui, object: &mut ObjectNode) {
-    ui_kit::property_row(ui, Text::ObjectTags.plain(), |ui| {
+    ui_kit::property_row_with_label(ui, Text::ObjectTags.plain(), |ui, label| {
         let mut added = String::new();
         let width = ui.available_width();
         component_field::text(ui, &mut added, |edit| {
             edit.hint_text(Text::ObjectAddTag.plain())
                 .char_limit(128)
                 .desired_width(width)
-        });
+        })
+        .labelled_by(label)
+        .on_hover_text(Text::ObjectTagsTip.plain());
         let added = added.trim();
         if !added.is_empty() && !object.tags.iter().any(|tag| tag == added) {
             object.tags.push(added.to_owned());

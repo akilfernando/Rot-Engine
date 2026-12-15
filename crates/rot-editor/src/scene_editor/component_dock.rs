@@ -1565,7 +1565,8 @@ impl ComponentWorkspace {
         if transform_active {
             ui.disable();
         }
-        editor_theme::text_menu(ui, Text::ComponentCreate.plain(), |ui| self.create_menu(ui));
+        editor_theme::text_menu(ui, Text::ComponentCreate.plain(), |ui| self.create_menu(ui))
+            .on_hover_text(Text::HierarchyCreateTip.plain());
         // egui tracks click counts across widgets. Require both clicks on
         // this name button, including when a disclosure is nearby.
         let prior_name_click = ui
@@ -1584,7 +1585,9 @@ impl ComponentWorkspace {
         });
         let mut rename_step = RenameStep::FocusLost;
         let mut rename = None;
-        let root = ui.selectable_label(self.selection.is_empty(), Text::ComponentSceneRoot.plain());
+        let root = ui
+            .selectable_label(self.selection.is_empty(), Text::ComponentSceneRoot.plain())
+            .on_hover_text(Text::HierarchySceneRootTip.plain());
         if self.rows.is_empty() {
             ui.weak(Text::EmptyHierarchy.plain());
         }
@@ -2341,12 +2344,18 @@ impl ComponentWorkspace {
                                 Text::ComponentName,
                                 ui.next_auto_id(),
                             );
-                            component_field::text(ui, &mut draft.name, |edit| {
+                            let name = component_field::text(ui, &mut draft.name, |edit| {
                                 edit.hint_text(Text::ComponentName.plain())
                                     .desired_width(width)
                                     .min_size(egui::vec2(width, CONTROL_HEIGHT))
-                            })
-                            .on_hover_text(Text::ComponentName.plain());
+                            });
+                            crate::ui_kit::name_control(
+                                &name,
+                                egui::Role::TextInput,
+                                Text::ComponentName.plain(),
+                                Some(&draft.name),
+                            );
+                            name.on_hover_text(Text::ObjectNameTip.plain());
                             if draft.name != before {
                                 component_field::note(ui, Text::ComponentName);
                             }
@@ -2355,7 +2364,7 @@ impl ComponentWorkspace {
                                     [CONTROL_HEIGHT, CONTROL_HEIGHT],
                                     egui::Checkbox::without_text(&mut draft.enabled),
                                 )
-                                .on_hover_text(Text::ComponentEnabled.plain());
+                                .on_hover_text(Text::ObjectEnabledTip.plain());
                             enabled.widget_info(|| {
                                 egui::WidgetInfo::selected(
                                     egui::Role::CheckBox,
@@ -2718,6 +2727,10 @@ mod build_result_tests;
 #[cfg(test)]
 #[path = "documentation_window_tests.rs"]
 mod documentation_window_tests;
+
+#[cfg(test)]
+#[path = "tooltip_audit_tests.rs"]
+mod tooltip_audit_tests;
 
 #[cfg(test)]
 mod tests {

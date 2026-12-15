@@ -379,7 +379,7 @@ impl ComponentPicker {
         // closes it from inside, so the search field also stays usable.
         let config = egui::menu::MenuConfig::find(ui)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-        let (_, popup) = if egui::menu::is_in_menu(ui) {
+        let (button, popup) = if egui::menu::is_in_menu(ui) {
             egui::menu::SubMenuButton::new(label.plain())
                 .config(config)
                 .ui(ui, contents)
@@ -388,6 +388,9 @@ impl ComponentPicker {
                 .config(config)
                 .ui(ui, contents)
         };
+        if label == Text::ComponentAdd {
+            button.on_hover_text(Text::ComponentAddTip.plain());
+        }
         let visible =
             popup.is_some_and(|p| !p.response.should_close()) && add.is_none() && !self.ragdoll;
         // A menu bar opens the popup in a hidden sizing pass. It can drop

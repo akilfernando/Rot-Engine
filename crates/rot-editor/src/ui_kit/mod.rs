@@ -265,6 +265,21 @@ pub fn icon_button(
     shortcut: Option<&str>,
     selected: bool,
 ) -> egui::Response {
+    let tip = match shortcut {
+        Some(keys) => format!("{name} ({keys})"),
+        None => name.to_owned(),
+    };
+    icon_button_with_tip(ui, icon, name, &tip, selected)
+}
+
+/// An icon button named `name` whose tooltip says what it does.
+pub fn icon_button_with_tip(
+    ui: &mut egui::Ui,
+    icon: &str,
+    name: &str,
+    tip: &str,
+    selected: bool,
+) -> egui::Response {
     let response = ui.add(
         egui::Button::selectable(selected, RichText::new(icon).size(ICON))
             .min_size(egui::vec2(MIN_HIT, CONTROL_HEIGHT)),
@@ -272,11 +287,19 @@ pub fn icon_button(
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, response.enabled(), selected, name)
     });
-    let tip = match shortcut {
-        Some(keys) => format!("{name} ({keys})"),
-        None => name.to_owned(),
-    };
-    response.on_hover_text(&tip).on_disabled_hover_text(tip)
+    response.on_hover_text(tip).on_disabled_hover_text(tip)
+}
+
+/// Name a control that shows no words of its own, such as a combo box that
+/// shows only its value. Call it before `on_hover_text`, which otherwise
+/// names the control by its tip.
+pub fn name_control(response: &egui::Response, role: egui::Role, name: &str, value: Option<&str>) {
+    let enabled = response.enabled();
+    response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(role, enabled, name);
+        info.current_text_value = value.map(str::to_owned);
+        info
+    });
 }
 
 /// A single-line status label with space reserved for adjacent controls.
