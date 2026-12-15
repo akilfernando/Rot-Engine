@@ -13,6 +13,7 @@ use input_recording::{InputRecording, RecordingSettings};
 pub(crate) use play_start::PlayStart;
 mod runtime_commands;
 mod runtime_debug;
+pub(crate) use runtime_debug::node_wire;
 mod runtime_input;
 mod runtime_state;
 #[cfg(test)]

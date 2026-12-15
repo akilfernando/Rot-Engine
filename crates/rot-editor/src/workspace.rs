@@ -156,6 +156,8 @@ pub(super) enum Action {
     ScriptDebugger,
     DebugContinue,
     DebugStep,
+    DebugStepInto,
+    DebugStepOut,
     DebugStop,
     RecoveryCheckpoints,
     ReloadEditorScripts,
@@ -203,7 +205,7 @@ impl Action {
         matches!(self, Self::Copy | Self::Cut | Self::Paste)
     }
 
-    pub const ALL: [Self; 143 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
+    pub const ALL: [Self; 145 + 3 * cfg!(any(target_os = "linux", windows)) as usize] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -321,6 +323,8 @@ impl Action {
         Self::ScriptDebugger,
         Self::DebugContinue,
         Self::DebugStep,
+        Self::DebugStepInto,
+        Self::DebugStepOut,
         Self::DebugStop,
         Self::RecoveryCheckpoints,
         Self::ReloadEditorScripts,
@@ -474,6 +478,8 @@ impl Action {
             Self::ScriptDebugger => Text::ScriptDebugger.plain(),
             Self::DebugContinue => Text::DebuggerContinueCommand.plain(),
             Self::DebugStep => Text::DebuggerStepCommand.plain(),
+            Self::DebugStepInto => Text::DebuggerStepIntoCommand.plain(),
+            Self::DebugStepOut => Text::DebuggerStepOutCommand.plain(),
             Self::DebugStop => Text::DebuggerStopCommand.plain(),
             Self::RecoveryCheckpoints => Text::LabelRecoveryCheckpoints.plain(),
             Self::ReloadEditorScripts => Text::LabelReloadEditorScripts.plain(),
@@ -627,6 +633,8 @@ impl Action {
             Self::ScriptDebugger => "Script debugger",
             Self::DebugContinue => "Continue Script",
             Self::DebugStep => "Step Script",
+            Self::DebugStepInto => "Step Into Script",
+            Self::DebugStepOut => "Step Out of Script",
             Self::DebugStop => "Stop Debugging",
             Self::RecoveryCheckpoints => "Recovery checkpoints",
             Self::ReloadEditorScripts => "Reload editor scripts",
@@ -941,6 +949,8 @@ impl Default for Preferences {
             (Action::Play, Key::P, true, false),
             (Action::DebugContinue, Key::F5, false, false),
             (Action::DebugStep, Key::F10, false, false),
+            (Action::DebugStepInto, Key::F11, false, false),
+            (Action::DebugStepOut, Key::F11, false, true),
             (Action::DebugStop, Key::F5, false, true),
             (Action::Pause, Key::P, true, true),
             (Action::NextPanel, Key::F6, false, false),
@@ -2257,6 +2267,8 @@ impl Workspace {
                         | Action::Step
                         | Action::DebugContinue
                         | Action::DebugStep
+                        | Action::DebugStepInto
+                        | Action::DebugStepOut
                         | Action::DebugStop
                         | Action::NextPanel
                         | Action::PreviousPanel

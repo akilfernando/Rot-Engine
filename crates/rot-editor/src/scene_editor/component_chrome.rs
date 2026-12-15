@@ -75,6 +75,8 @@ impl ComponentWorkspace {
                         ui.add_enabled_ui(!blocked && stopped, |ui| {
                             self.menu_action(ui, Action::DebugContinue);
                             self.menu_action(ui, Action::DebugStep);
+                            self.menu_action(ui, Action::DebugStepInto);
+                            self.menu_action(ui, Action::DebugStepOut);
                             self.menu_action(ui, Action::DebugStop);
                         });
                     });
