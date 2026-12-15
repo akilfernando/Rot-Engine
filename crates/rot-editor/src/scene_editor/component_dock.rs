@@ -2550,13 +2550,19 @@ impl ComponentWorkspace {
                             self.restore_previewed_values(previewed);
                             submit |= edits.submit;
                             if let Some((index, component_menu::Action::OpenHelp)) = edits.menu {
-                                self.url_request = self
+                                if let Some(anchor) = self
                                     .draft
                                     .as_ref()
                                     .and_then(|draft| draft.components.get(index))
                                     .map(|item| {
-                                        crate::scene_editor::component_help::url(&item.kind)
-                                    });
+                                        crate::scene_editor::component_help::anchor(&item.kind)
+                                    })
+                                {
+                                    self.documentation.open_at(
+                                        crate::scene_editor::component_help::REFERENCE_PATH,
+                                        Some(&anchor),
+                                    );
+                                }
                             } else if let Some((index, action)) = edits.menu {
                                 let asset_revision = self.material_asset_revision();
                                 if let Some(draft) = self.draft.as_mut() {
@@ -2708,6 +2714,10 @@ mod dock_popout_tests;
 #[cfg(all(test, any(target_os = "linux", windows)))]
 #[path = "build_result_tests.rs"]
 mod build_result_tests;
+
+#[cfg(test)]
+#[path = "documentation_window_tests.rs"]
+mod documentation_window_tests;
 
 #[cfg(test)]
 mod tests {

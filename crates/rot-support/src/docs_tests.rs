@@ -172,6 +172,22 @@ fn anchors_follow_github() {
     );
 }
 
+/// Help → Authoring Guides opens each guide in the Documentation window.
+#[test]
+fn authoring_guides_open_embedded_headings() {
+    let corpus = corpus();
+    for guide in crate::authoring_guides::search("") {
+        let (path, anchor) = match guide.guide_path.split_once('#') {
+            Some((path, anchor)) => (path, Some(anchor)),
+            None => (guide.guide_path, None),
+        };
+        let page = page_index(path).unwrap_or_else(|| panic!("{path} is not embedded"));
+        if let Some(anchor) = anchor {
+            assert!(corpus.find(page, anchor).is_some(), "{}", guide.guide_path);
+        }
+    }
+}
+
 #[test]
 fn links_resolve_to_sections_the_repository_or_the_web() {
     let corpus = corpus();

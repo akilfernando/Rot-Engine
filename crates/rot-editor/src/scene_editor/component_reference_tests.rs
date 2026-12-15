@@ -977,17 +977,17 @@ fn component_reference_open_help_reaches_every_heading() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), anchors.len(), "no heading repeats");
+    let corpus = rot_support::docs::corpus();
+    let embedded = rot_support::docs::page_index(REFERENCE_PATH).expect("an embedded page");
     for sample in samples() {
-        let url = url(&sample);
-        let (page_url, fragment) = url.split_once('#').unwrap();
-        assert_eq!(page_url, REFERENCE_URL);
+        let fragment = anchor(&sample);
         assert!(
-            anchors.iter().any(|anchor| anchor == fragment),
+            anchors.contains(&fragment),
             "{} opens #{fragment}, which {PAGE} lacks",
             type_key(&sample)
         );
+        assert!(corpus.find(embedded, &fragment).is_some(), "{fragment}");
     }
-    assert!(REFERENCE_URL.starts_with("https://"));
     assert!(Text::ComponentOpenHelp.plain().chars().count() <= 80);
 }
 

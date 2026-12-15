@@ -798,6 +798,7 @@ pub(super) struct ComponentWorkspace {
     asset_uses: Option<std::sync::Arc<component_asset_uses::AssetUses>>,
     asset_uses_dialog: Option<component_asset_uses::Dialog>,
     authoring_guides: Option<component_authoring_guides::Dialog>,
+    pub(super) documentation: super::documentation::Documentation,
     asset_use_reveal: Option<(usize, String)>,
     edit_scene_during_play: bool,
     live_inspector: component_live::LiveInspectorState,
@@ -1268,6 +1269,7 @@ impl ComponentWorkspace {
             asset_uses: None,
             asset_uses_dialog: None,
             authoring_guides: None,
+            documentation: Default::default(),
             asset_use_reveal: None,
             edit_scene_during_play: false,
             live_inspector: Default::default(),
@@ -3714,9 +3716,14 @@ impl ComponentWorkspace {
             .filter(|object| self.inspected().contains(&object.id))
             .filter_map(|object| menu.index(object).map(|index| (object, index)));
         if menu.action == component_menu::Action::OpenHelp {
-            self.url_request = objects.into_iter().next().map(|(object, index)| {
-                crate::scene_editor::component_help::url(&object.components[index].kind)
-            });
+            if let Some(anchor) = objects.into_iter().next().map(|(object, index)| {
+                crate::scene_editor::component_help::anchor(&object.components[index].kind)
+            }) {
+                self.documentation.open_at(
+                    crate::scene_editor::component_help::REFERENCE_PATH,
+                    Some(&anchor),
+                );
+            }
             return;
         }
         if menu.action == component_menu::Action::Copy {
@@ -4461,7 +4468,7 @@ impl ComponentWorkspace {
                 return Handled::Done;
             }
             Action::Documentation => {
-                self.url_request = Some(component_commands::DOCUMENTATION_URL.into());
+                self.documentation.open();
                 return Handled::Done;
             }
             Action::AuthoringGuides => {
@@ -5865,6 +5872,10 @@ impl ComponentWorkspace {
             return self.show_project_switch(ui);
         }
         let guides_open = self.show_authoring_guides(&ctx);
+        // Before the workspace's own keys, so Escape in the window closes it.
+        if let Some(url) = self.documentation.show(&ctx) {
+            self.url_request = Some(url);
+        }
         #[cfg(any(target_os = "linux", windows))]
         let agent_modal_open = {
             let capture_requested = self.agent_panel.capture_dialog_open();

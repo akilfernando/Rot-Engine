@@ -106,6 +106,32 @@ pub fn striped_row(
     response
 }
 
+/// Column widths for a text table whose longest cells hold `column_chars`
+/// characters: each column at least four characters wide, sharing what is
+/// left in proportion to its longest cell. The flag says the minimum widths
+/// do not fit in `available`.
+pub fn table_column_widths(
+    column_chars: &[usize],
+    available: f32,
+    font_size: f32,
+) -> (Vec<f32>, bool) {
+    let columns = column_chars.len();
+    let minimum = font_size * 4.0;
+    let spacing = columns.saturating_sub(1) as f32 * SPACE_S;
+    let minimum_total = columns as f32 * minimum + spacing;
+    let mut widths: Vec<_> = column_chars
+        .iter()
+        .map(|&count| (count as f32 * font_size * 0.6).max(minimum))
+        .collect();
+    let desired_total = widths.iter().sum::<f32>() + spacing;
+    let fraction =
+        ((available - minimum_total) / (desired_total - minimum_total).max(1.0)).clamp(0.0, 1.0);
+    for width in &mut widths {
+        *width = minimum + (*width - minimum) * fraction;
+    }
+    (widths, available < minimum_total)
+}
+
 /// A standard text button at control height.
 pub fn button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     ui.add(egui::Button::new(label).min_size(egui::vec2(MIN_HIT, CONTROL_HEIGHT)))
