@@ -65,7 +65,9 @@ P4-EXIT is complete. Use the first open package with completed dependencies in e
 | [P5A-GAME-ID](briefs/P5A-GAME-ID.md) | Separate player progress for unrelated games | Repair | in progress — Sol, 2026-12-13 |
 | [P5A-OPEN-PROJECT](briefs/P5A-OPEN-PROJECT.md) | Browse to a project folder and open its startup scene | UX | in progress — Sol, 2026-12-13 |
 | [P5B-214](briefs/P5B-214.md) | Particles: a size curve, collision in the Scene preview, a hit callback | Look | in progress — Opus helper, 2026-12-15 |
-| [P5B-215](briefs/P5B-215.md) | Shaders: colour parameters in graphs, nested Functions, screen effects that read neighbours | Look | ready — Claude, 2026-12-15 |
+| [P5B-215](briefs/P5B-215.md) | Shaders: colour parameters in graphs, nested Functions, screen effects that read neighbours | Look | in progress — Opus helper, 2026-12-15 |
+| [P5B-216](briefs/P5B-216.md) | Animation: root motion with height and from layers; editing the humanoid map, with fingers | Play | in progress — Opus helper, 2026-12-15 |
+| [P5B-217](briefs/P5B-217.md) | Scripting: pcall, group properties, data a kept script carries | Play | ready — Claude, 2026-12-15 |
 | [P5A-04](briefs/P5A-04.md) | Build and run Canopy on Windows | Ship | deferred — physical Windows validation |
 | [P5A-EXIT](briefs/P5A-EXIT.md) | Ship the platformer on Windows and Linux | Ship | deferred — P5A-04 |
 
