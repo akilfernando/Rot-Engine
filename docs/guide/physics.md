@@ -156,6 +156,21 @@ differentials, anti-roll bars or tyre models yet.
    [Lua API](../LUA-API.md#script-lifecycle) lists collision and trigger
    callbacks and the [Controller API](../LUA-API.md#charactercontroller) shows movement calls.
 
+To find everything inside an area from a script, call
+`host.overlap_all` with a sphere, box or capsule. It returns each object
+inside once, in Hierarchy order, and takes the same `layers`,
+`include_sensors`, `exclude_self` and `exclude` options as
+`host.raycast`:
+
+```lua
+local inside = host.overlap_all({type = "box", half_extents = {2, 1, 2}}, {0, 1, 0},
+    {layers = {"Pickup"}, include_sensors = true})
+for _, hit in ipairs(inside) do host.log(hit.object_id) end
+```
+
+It lists up to 256 objects and raises an error past that; see
+[Physics queries](../LUA-API.md#physics-queries-and-kinematic-sphere-movement).
+
 Terrain, sculpting, ground textures and foliage have their own page: [Make a terrain](terrain.md).
 
 ## Paint foliage on terrain

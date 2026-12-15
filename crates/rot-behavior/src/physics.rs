@@ -18,7 +18,7 @@ use rapier3d_f64::geometry::{
 };
 use rapier3d_f64::math::{Pose, Rotation, Vector};
 use rapier3d_f64::parry::query::ShapeCastOptions;
-use rapier3d_f64::parry::shape::{Ball, Capsule, Cuboid, Shape};
+use rapier3d_f64::parry::shape::Capsule;
 use rapier3d_f64::parry::utils::PoseOpt;
 use rapier3d_f64::pipeline::{
     ActiveEvents, ActiveHooks, CollisionPipeline, EventHandler, PhysicsPipeline, PhysicsWorld,
@@ -92,6 +92,7 @@ pub(crate) enum CastShapeSpec {
     Capsule {
         radius: f64,
         half_height: f64,
+        rotation: [f64; 3],
     },
 }
 
@@ -1309,54 +1310,7 @@ impl PhysicsState {
             return Err("shapecast requires finite origin and positive max_distance".into());
         }
         let unit = dir / len_sq.sqrt();
-        let (pose, shape_box): (Pose, Box<dyn Shape>) = match spec {
-            CastShapeSpec::Sphere { radius } => {
-                if !radius.is_finite() || !(0.001..=1_000.0).contains(&radius) {
-                    return Err("shapecast sphere radius must be finite in 0.001..=1000".into());
-                }
-                (
-                    Pose::from_translation(Vector::from_array(origin)),
-                    Box::new(Ball::new(radius)),
-                )
-            }
-            CastShapeSpec::Box {
-                half_extents,
-                rotation,
-            } => {
-                if !half_extents
-                    .iter()
-                    .all(|v| v.is_finite() && (0.001..=1_000.0).contains(v))
-                    || !rotation.iter().all(|v| v.is_finite())
-                {
-                    return Err("shapecast box half_extents and rotation must be valid".into());
-                }
-                let q = DQuat::from_euler(EulerRot::ZYX, rotation[2], rotation[1], rotation[0])
-                    .normalize();
-                (
-                    Pose::from_parts(
-                        Vector::from_array(origin),
-                        Rotation::from_array([q.x, q.y, q.z, q.w]),
-                    ),
-                    Box::new(Cuboid::new(Vector::from_array(half_extents))),
-                )
-            }
-            CastShapeSpec::Capsule {
-                radius,
-                half_height,
-            } => {
-                if !radius.is_finite()
-                    || !(0.001..=1_000.0).contains(&radius)
-                    || !half_height.is_finite()
-                    || !(0.0..=1_000.0).contains(&half_height)
-                {
-                    return Err("shapecast capsule radius and half_height must be valid".into());
-                }
-                (
-                    Pose::from_translation(Vector::from_array(origin)),
-                    Box::new(Capsule::new_y(half_height, radius)),
-                )
-            }
-        };
+        let (pose, shape_box) = overlap::query_shape(spec, origin, "shapecast")?;
 
         let predicate = |_, collider: &rapier3d_f64::geometry::Collider| query.allows(collider);
         let filter = query.rapier_filter(&predicate);
@@ -2365,6 +2319,8 @@ fn build_generic_joint(j: &JointAuthoring) -> GenericJoint {
 mod net;
 #[path = "physics_one_way.rs"]
 pub(crate) mod one_way;
+#[path = "physics_overlap.rs"]
+pub(crate) mod overlap;
 #[path = "physics_ragdoll.rs"]
 pub(crate) mod ragdoll;
 #[path = "physics_vehicle.rs"]
@@ -2379,6 +2335,9 @@ mod mesh_tests;
 #[cfg(test)]
 #[path = "physics_one_way_tests.rs"]
 mod one_way_tests;
+#[cfg(test)]
+#[path = "physics_overlap_tests.rs"]
+mod overlap_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {
