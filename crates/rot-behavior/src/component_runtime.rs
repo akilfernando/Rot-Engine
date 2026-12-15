@@ -2923,6 +2923,7 @@ impl Engine {
                     implicit,
                 );
                 module.source_hash.clone_from(&self.cache[source_id].hash);
+                module.call.set_source_hash(&module.source_hash);
                 module.last_attempt = runtime.tick;
                 Ok(module)
             })();
@@ -6547,6 +6548,7 @@ impl Engine {
                 module
                     .source_hash
                     .clone_from(&self.cache[&binding.source_id].hash);
+                module.call.set_source_hash(&module.source_hash);
                 *probe = Some(module);
             }
             let cleanup = self
