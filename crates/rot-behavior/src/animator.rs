@@ -1251,7 +1251,10 @@ pub(super) fn sample_state_machine(
         // An override layer over the root moves where it is held as well;
         // an additive one adds travel only.
         for layer in sm.layers.iter().filter(|_| state.started) {
-            let Some(layer_root) = layer.root.as_ref().filter(|_| layer.additive_reference.is_none())
+            let Some(layer_root) = layer
+                .root
+                .as_ref()
+                .filter(|_| layer.additive_reference.is_none())
             else {
                 continue;
             };

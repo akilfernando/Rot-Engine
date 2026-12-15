@@ -779,3 +779,7 @@ Extensibility,not verified,"Script handles, asset copy/move/delete and create_ma
 Extensibility,left out,"MCP cannot drag script handles or list them; an AI app changes the same values through scene_components_edit",P5B-213,small,open
 Extensibility,left out,"Undo does not restore files a script copied, moved, deleted or created; the Console says so and the trash keeps deletes",P5B-213,package,open
 Extensibility,not verified,"Handle drags were checked with injected pointer events and ui_drive captures, not a human walkthrough of feel and pick size",P5B-213,user,open
+Animation,left out,"Include Height has no Inspector warning when the target has gravity from a script; the guide says to skip gravity while a climb plays",P5B-216,small,open
+Animation,left out,"Root motion from a layer always reads the layer clip as looping, as layer poses do; a one-shot climb needs a script to turn the layer off",P5B-216,small,open
+Animation,left out,"The Humanoid map picker lists every candidate node in one flat menu; no search or hierarchy view for large rigs",P5B-216,small,open
+Animation,left out,"Finger bones carry turns only; a finger the source has and the target lacks is dropped, and there is no finger spread or curl control",P5B-216,small,open

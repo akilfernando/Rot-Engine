@@ -133,7 +133,10 @@ fn a_climb_clip_raises_a_plain_object_and_a_controller_by_its_travel() {
     let mut engine = engine(1.0 / 60.0, climb());
     let runtime = run(&mut engine, &scene(false, false, false, Vec::new()), 90);
     let walker = pose(&runtime, "walker").translation;
-    assert!(walker[1].abs() < 1e-6 && (walker[2] - 1.0).abs() < 1e-4, "{walker:?}");
+    assert!(
+        walker[1].abs() < 1e-6 && (walker[2] - 1.0).abs() < 1e-4,
+        "{walker:?}"
+    );
     assert!((pose(&runtime, "root").translation[1] - 1.9).abs() < 1e-4);
 }
 
@@ -150,7 +153,10 @@ fn a_ceiling_stops_the_controller() {
     let mut engine = engine(1.0 / 60.0, climb());
     let runtime = run(&mut engine, &scene(false, true, true, vec![ceiling]), 90);
     let walker = pose(&runtime, "walker").translation;
-    assert!((0.45..0.56).contains(&walker[1]), "stopped under the ceiling: {walker:?}");
+    assert!(
+        (0.45..0.56).contains(&walker[1]),
+        "stopped under the ceiling: {walker:?}"
+    );
     // Forward travel carries on under it.
     assert!((walker[2] - 1.0).abs() < 2e-2, "{walker:?}");
 }
@@ -190,7 +196,10 @@ fn a_height_loop_does_not_drift_over_600_ticks_and_60_and_20_hz_agree() {
         finals.push(walker);
     }
     for axis in 0..3 {
-        assert!((finals[0][axis] - finals[1][axis]).abs() < 1e-3, "{finals:?}");
+        assert!(
+            (finals[0][axis] - finals[1][axis]).abs() < 1e-3,
+            "{finals:?}"
+        );
     }
 }
 

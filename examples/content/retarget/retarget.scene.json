@@ -2937,6 +2937,11 @@
                 "Mannequin/root/pelvis/thigh_l/calf_l": "mannequin-rig-calf-l",
                 "Mannequin/root/pelvis/thigh_l/calf_l/foot_l": "mannequin-rig-foot-l",
                 "Mannequin/root/pelvis/thigh_l/calf_l/foot_l/ball_l": "mannequin-rig-ball-l",
+                "Mannequin/root/pelvis/spine_01/spine_02/spine_03/spine_04/clavicle_l/upperarm_l/lowerarm_l/hand_l/thumb_01_l": "mannequin-rig-thumb-01-l",
+                "Mannequin/root/pelvis/spine_01/spine_02/spine_03/spine_04/clavicle_l/upperarm_l/lowerarm_l/hand_l/thumb_01_l/thumb_02_l": "mannequin-rig-thumb-02-l",
+                "Mannequin/root/pelvis/spine_01/spine_02/spine_03/spine_04/clavicle_l/upperarm_l/lowerarm_l/hand_l/index_01_l": "mannequin-rig-index-01-l",
+                "Mannequin/root/pelvis/spine_01/spine_02/spine_03/spine_04/clavicle_l/upperarm_l/lowerarm_l/hand_l/index_01_l/index_02_l": "mannequin-rig-index-02-l",
+                "Mannequin/root/pelvis/spine_01/spine_02/spine_03/spine_04/clavicle_l/upperarm_l/lowerarm_l/hand_l/index_01_l/index_02_l/index_03_l": "mannequin-rig-index-03-l",
                 "Mannequin/root/pelvis/spine_01/spine_02/spine_03/spine_04/clavicle_r": "mannequin-rig-clavicle-r",
                 "Mannequin/root/pelvis/spine_01/spine_02/spine_03/spine_04/clavicle_r/upperarm_r": "mannequin-rig-upperarm-r",
                 "Mannequin/root/pelvis/spine_01/spine_02/spine_03/spine_04/clavicle_r/upperarm_r/lowerarm_r": "mannequin-rig-lowerarm-r",
@@ -2944,7 +2949,12 @@
                 "Mannequin/root/pelvis/thigh_r": "mannequin-rig-thigh-r",
                 "Mannequin/root/pelvis/thigh_r/calf_r": "mannequin-rig-calf-r",
                 "Mannequin/root/pelvis/thigh_r/calf_r/foot_r": "mannequin-rig-foot-r",
-                "Mannequin/root/pelvis/thigh_r/calf_r/foot_r/ball_r": "mannequin-rig-ball-r"
+                "Mannequin/root/pelvis/thigh_r/calf_r/foot_r/ball_r": "mannequin-rig-ball-r",
+                "Mannequin/root/pelvis/spine_01/spine_02/spine_03/spine_04/clavicle_r/upperarm_r/lowerarm_r/hand_r/thumb_01_r": "mannequin-rig-thumb-01-r",
+                "Mannequin/root/pelvis/spine_01/spine_02/spine_03/spine_04/clavicle_r/upperarm_r/lowerarm_r/hand_r/thumb_01_r/thumb_02_r": "mannequin-rig-thumb-02-r",
+                "Mannequin/root/pelvis/spine_01/spine_02/spine_03/spine_04/clavicle_r/upperarm_r/lowerarm_r/hand_r/index_01_r": "mannequin-rig-index-01-r",
+                "Mannequin/root/pelvis/spine_01/spine_02/spine_03/spine_04/clavicle_r/upperarm_r/lowerarm_r/hand_r/index_01_r/index_02_r": "mannequin-rig-index-02-r",
+                "Mannequin/root/pelvis/spine_01/spine_02/spine_03/spine_04/clavicle_r/upperarm_r/lowerarm_r/hand_r/index_01_r/index_02_r/index_03_r": "mannequin-rig-index-03-r"
               }
             }
           }
@@ -3614,6 +3624,211 @@
         ]
       },
       {
+        "id": "mannequin-rig-thumb-01-l",
+        "name": "thumb_01_l",
+        "enabled": true,
+        "parent": "mannequin-rig-hand-l",
+        "transform": {
+          "translation": [
+            0.027204813435673714,
+            0.030094733461737633,
+            0.003491509472951293
+          ],
+          "rotation": [
+            -0.5642954707145691,
+            -0.2732419967651367,
+            1.1006019115447998
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "mannequin-rig-thumb-01-l-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-45eff4787b2a2a1fcd5feb47e65da1c6765651178c89094a1835290fc4e1d8eb"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "mannequin-rig-limb"
+          }
+        ]
+      },
+      {
+        "id": "mannequin-rig-thumb-02-l",
+        "name": "thumb_02_l",
+        "enabled": true,
+        "parent": "mannequin-rig-thumb-01-l",
+        "transform": {
+          "translation": [
+            0.05208684876561165,
+            8.673617379884035e-18,
+            6.938893903907228e-18
+          ],
+          "rotation": [
+            -3.851859888774472e-34,
+            2.7755575615628914e-17,
+            -2.7755575615628914e-17
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "mannequin-rig-thumb-02-l-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-0a3db7510669d2d1062a000dff6f7d1a57a00ff9a4619208120ccda4807ef589"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "mannequin-rig-limb"
+          }
+        ]
+      },
+      {
+        "id": "mannequin-rig-index-01-l",
+        "name": "index_01_l",
+        "enabled": true,
+        "parent": "mannequin-rig-hand-l",
+        "transform": {
+          "translation": [
+            0.06803300231695175,
+            -0.004577751271426678,
+            -0.0007565758423879743
+          ],
+          "rotation": [
+            -7.692801773373503e-08,
+            -0.10242129117250443,
+            -0.0671847015619278
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "mannequin-rig-index-01-l-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-7a242b9d18623213cf9147152a88cebebbe0a9af932203c21e93ace5c4ea1514"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "mannequin-rig-limb"
+          }
+        ]
+      },
+      {
+        "id": "mannequin-rig-index-02-l",
+        "name": "index_02_l",
+        "enabled": true,
+        "parent": "mannequin-rig-index-01-l",
+        "transform": {
+          "translation": [
+            0.05550799518823624,
+            4.336808689942018e-19,
+            -1.3010426069826053e-18
+          ],
+          "rotation": [
+            2.0808176515174637e-08,
+            -0.16293230652809143,
+            -8.767431722844776e-07
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "mannequin-rig-index-02-l-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-701e7c6652a58e3bcdbf49c35daf3d7347292eeeb771846738aae73f3c43782f"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "mannequin-rig-limb"
+          }
+        ]
+      },
+      {
+        "id": "mannequin-rig-index-03-l",
+        "name": "index_03_l",
+        "enabled": true,
+        "parent": "mannequin-rig-index-02-l",
+        "transform": {
+          "translation": [
+            0.0502483993768692,
+            0.0,
+            -8.673617379884035e-19
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "mannequin-rig-index-03-l-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-395a9c07e824f057004221a90fd7d54470fb3e04502dc18f77bde5faa5561e7f"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "mannequin-rig-limb"
+          }
+        ]
+      },
+      {
         "id": "mannequin-rig-clavicle-r",
         "name": "clavicle_r",
         "enabled": true,
@@ -3930,6 +4145,211 @@
             "geometry": {
               "type": "imported",
               "asset": "glb-mesh-19d8bcad48780063d9b599677157ec322c22fdf53c161b8427a367116d4ff395"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "mannequin-rig-limb"
+          }
+        ]
+      },
+      {
+        "id": "mannequin-rig-thumb-01-r",
+        "name": "thumb_01_r",
+        "enabled": true,
+        "parent": "mannequin-rig-hand-r",
+        "transform": {
+          "translation": [
+            0.027204900979995728,
+            0.03009474277496338,
+            -0.0034916670992970467
+          ],
+          "rotation": [
+            0.5642975568771362,
+            0.2732449471950531,
+            1.1005998849868774
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "mannequin-rig-thumb-01-r-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-d1856afa44a445c4d7169875b6cb02b140ed1350c895f8dee4db9ad177cb444b"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "mannequin-rig-limb"
+          }
+        ]
+      },
+      {
+        "id": "mannequin-rig-thumb-02-r",
+        "name": "thumb_02_r",
+        "enabled": true,
+        "parent": "mannequin-rig-thumb-01-r",
+        "transform": {
+          "translation": [
+            0.05208682268857956,
+            1.1275702593849246e-17,
+            0.0
+          ],
+          "rotation": [
+            3.851859888774472e-34,
+            1.3877787807814457e-17,
+            5.551115123125783e-17
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "mannequin-rig-thumb-02-r-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-12324ee55c2d9934e4e620b5616dd86b29f4bb0e9b98c38d28a91c070fa6c055"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "mannequin-rig-limb"
+          }
+        ]
+      },
+      {
+        "id": "mannequin-rig-index-01-r",
+        "name": "index_01_r",
+        "enabled": true,
+        "parent": "mannequin-rig-hand-r",
+        "transform": {
+          "translation": [
+            0.0680331438779831,
+            -0.004577717278152704,
+            0.0007565703126601875
+          ],
+          "rotation": [
+            4.271449860482335e-09,
+            0.10241756588220596,
+            -0.0671854019165039
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "mannequin-rig-index-01-r-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-ccaabd44819c032de3da454abbd342a8c7c8bc1250335120de91cf3f7f374dfc"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "mannequin-rig-limb"
+          }
+        ]
+      },
+      {
+        "id": "mannequin-rig-index-02-r",
+        "name": "index_02_r",
+        "enabled": true,
+        "parent": "mannequin-rig-index-01-r",
+        "transform": {
+          "translation": [
+            0.05550813302397728,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -1.201563719632759e-07,
+            0.16291825473308563,
+            -7.823585406185884e-07
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "mannequin-rig-index-02-r-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-1d64d1637d1439f9f78a9f2add67beaad6902b5058d2bdc4f4db50f5fea987fd"
+            },
+            "tint": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "material": "mannequin-rig-limb"
+          }
+        ]
+      },
+      {
+        "id": "mannequin-rig-index-03-r",
+        "name": "index_03_r",
+        "enabled": true,
+        "parent": "mannequin-rig-index-02-r",
+        "transform": {
+          "translation": [
+            0.05024845898151398,
+            8.673617379884035e-19,
+            -8.673617379884035e-19
+          ],
+          "rotation": [
+            0.0,
+            -2.7755575615628914e-17,
+            0.0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "id": "mannequin-rig-index-03-r-mesh",
+            "enabled": true,
+            "type": "mesh_renderer",
+            "geometry": {
+              "type": "imported",
+              "asset": "glb-mesh-dfd301b3e28eb1fda44588c403061dc0f169a6b5ba9481936872f886cd5b16f4"
             },
             "tint": [
               1.0,

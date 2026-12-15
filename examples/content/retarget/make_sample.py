@@ -5,9 +5,11 @@ the Runner's, and the scene where both play the Runner's Run clip.
 The Mannequin's bones have Unreal names (pelvis, spine_01, upperarm_l, ...),
 each bone's X axis points along the bone where the Runner's Y axis does, its
 spine has four bones where the Runner's has three, its legs are 1.3 times as
-long, its torso 0.9 times and its forearms 1.2 times. Its rest pose follows
-the Runner's, so the same arm swing points both arms the same way. It has no
-clips of its own: its sidecar takes the Runner's.
+long, its torso 0.9 times and its forearms 1.2 times. It has a thumb and an
+index finger on each hand (thumb_01_l, index_03_r, ...), which carry the
+Runner's finger motion. Its rest pose follows the Runner's, so the same arm
+swing points both arms the same way. It has no clips of its own: its sidecar
+takes the Runner's.
 
 Reads Assets/Runner.glb for the Runner's rest pose and the Runner's placed
 objects from ../runner-wave/run-and-wave.scene.json. Writes
@@ -56,11 +58,16 @@ for s, side in SIDES:
         (f"calf_{s}", f"thigh_{s}", f"{side}Leg", f"foot_{s}"),
         (f"foot_{s}", f"calf_{s}", f"{side}Foot", f"ball_{s}"),
         (f"ball_{s}", f"foot_{s}", f"{side}Toes", None),
+        (f"thumb_01_{s}", f"hand_{s}", f"{side}HandThumb1", f"thumb_02_{s}"),
+        (f"thumb_02_{s}", f"thumb_01_{s}", f"{side}HandThumb2", None),
+        (f"index_01_{s}", f"hand_{s}", f"{side}HandIndex1", f"index_02_{s}"),
+        (f"index_02_{s}", f"index_01_{s}", f"{side}HandIndex2", f"index_03_{s}"),
+        (f"index_03_{s}", f"index_02_{s}", f"{side}HandIndex3", None),
     ]
 # Box half-thickness of each bone's mesh, and its material.
 THICKNESS = {"pelvis": 0.11, "spine": 0.1, "neck": 0.035, "head": 0.09, "clavicle": 0.03,
              "upperarm": 0.035, "lowerarm": 0.03, "hand": 0.03, "thigh": 0.05, "calf": 0.04,
-             "foot": 0.035, "ball": 0.03}
+             "foot": 0.035, "ball": 0.03, "thumb": 0.012, "index": 0.01}
 MATERIALS = {"Shell": [0.86, 0.55, 0.27], "Limb": [0.27, 0.5, 0.68]}
 
 
@@ -183,7 +190,7 @@ def mannequin_rest():
             or next(b[2] for b in BONES if b[0] == parent and b[2])]
         part = name.split("_")[0]
         k = LEGS if part in ("thigh", "calf", "foot", "ball") else (
-            FOREARMS if part in ("lowerarm", "hand") else TORSO)
+            FOREARMS if part in ("lowerarm", "hand", "thumb", "index") else TORSO)
         anchor = at[parent] if source not in ("Chest", "UpperChest") else None
         if anchor is None:
             # Chest and Upper Chest follow the Runner's spine above the hips.
@@ -242,7 +249,8 @@ def nodes():
         if part in THICKNESS:
             w = THICKNESS[part]
             length = math.sqrt(dot(sub(at[toward], at[name]), sub(at[toward], at[name]))) \
-                if toward else {"head": 0.2, "hand": 0.09, "ball": 0.07}[part]
+                if toward else {"head": 0.2, "hand": 0.09, "ball": 0.07, "thumb": 0.035,
+                                "index": 0.03}[part]
             shape = (0.0, -w, -w, length, w, w) if part != "pelvis" else (-0.04, -w, -w, length, w, w)
         out.append((name, parent, local_t, local_r, shape))
     return out

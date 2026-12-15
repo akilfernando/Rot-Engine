@@ -34,6 +34,22 @@ parameter to 0 under **Play Values** to stop it.
 Stop Play and drag the point on the **Blend Point** pad under the Move state
 to see any blend in the Scene view without changing the scene.
 
-`make_walker.py` builds `Assets/Walker.glb`, `Assets/steer.lua` and both
-scenes with the Python standard library. Change the route, the figure or the
-clips there and run it again.
+## Climb
+
+Open [Climb](climb.scene.json) and press **Play**. The figure walks up to a
+0.5 m ledge, pulls itself up and walks on over it, then stands on top.
+
+The Climb clip lifts the `Root` bone as well as moving it forward. Select
+**Walker Figure**: under **Apply Root Motion**, **Include Height** is ticked,
+so the rise moves Walker Body up through its Character Controller and the bone
+holds its starting height. The clip plays on the Climb layer, whose **Mask
+Root** is `Root`, over an Idle base state; a layer whose mask holds the root
+bone moves the object as the base layer would. After the climb,
+`Assets/climb.lua` sets the `climb` parameter to 0 and the figure stands.
+
+Untick **Include Height** and press **Play** again: the bone rises inside the
+figure, Walker Body stays on the floor and the ledge stops it.
+
+`make_walker.py` builds `Assets/Walker.glb`, `Assets/steer.lua`,
+`Assets/climb.lua` and the three scenes with the Python standard library.
+Change the route, the figure or the clips there and run it again.

@@ -124,8 +124,9 @@ keys inside the mask. A turn is added on top of the current turn, a move
 is added to the current position, and a size change multiplies the
 current size. At half weight the turn is half as large. A clip that does
 not move adds nothing. Layers apply in list order, after the base motion
-and before root motion holds the root bone in place, so an additive layer
-does not move the character. Two-bone IK runs after all of them.
+and before root motion holds the root bone in place. With root motion an
+additive layer over the root bone adds its travel to the character's (see
+below). Two-bone IK runs after all of them.
 
 ## Walk with root motion
 
@@ -143,9 +144,32 @@ In Play the Animator takes the bone's forward and sideways travel and its
 turn about the vertical, and moves the chosen object by them each tick.
 The bone keeps its height and tilt, so a hip bob still plays, but it stays
 where the clip starts. Travel across a loop adds up without a jump, and a
-cross-fade or blend tree blends the travel with the pose. Layers do not
-add travel. A target with a **Dynamic** Rigid Body is refused when Play
-starts; make it **Kinematic** or give it a Character Controller.
+cross-fade or blend tree blends the travel with the pose. A target with a
+**Dynamic** Rigid Body is refused when Play starts; make it **Kinematic**
+or give it a Character Controller.
+
+### Climb, vault and jump
+
+Tick **Include Height** for a clip that lifts or lowers the character,
+such as a climb onto a ledge. The bone's rise and fall then move the
+object too, and the bone holds the height it has on the clip's first
+frame. A loop that ends at its starting height returns to it each cycle.
+Leave it off for walks, so a hip bob stays on the bone.
+
+Through a **Character Controller** the rise is part of the controller's
+move, so a ceiling stops a climb and a floor stops a drop. The controller
+has no gravity of its own. Root motion moves it first in each tick; a
+script's `controller:move` then adds to it. A script that applies gravity
+adds its fall to the clip's rise, so skip gravity while a climb plays.
+
+### Root motion from layers
+
+A layer whose **Mask Root** holds the root bone moves the object as its
+pose moves the bone. An **Override** layer replaces the base travel by its
+weight: at weight 1 its clip moves the object as it would on the base
+layer, at 0.5 half way between the two. An **Additive** layer adds its
+clip's travel, scaled by its weight. A layer whose mask leaves the root
+out, such as an upper-body wave, adds no travel.
 
 A script can turn it off and on with `animator.root_motion` (see
 [the Animator API](../LUA-API.md#animator)). Root motion moves the object
@@ -154,7 +178,8 @@ before scripts run, so a `controller:move` in the same tick adds to it.
 Open the [Root Motion sample](../../examples/content/root-motion/README.md)
 for a figure that walks a path with two turns and stops at a wall. Its
 Directions scene blends the same figure on two parameters with breathing
-added on top.
+added on top, and its Climb scene lifts it onto a ledge from a layer with
+**Include Height**.
 
 ## Reach a target with two-bone IK
 
@@ -206,22 +231,50 @@ baked again. If the source is missing or its bones do not map, the model
 imports without copies and the Console says why. An agent sets the same
 list with `retarget_from` in `asset_import_scale`.
 
-Rot matches these 22 bones by name. The 15 required ones are Hips, Spine,
-Head, and on each side the Upper Arm, Lower Arm, Hand, Upper Leg, Lower Leg
-and Foot. Chest, Upper Chest, Neck, and each side's Shoulder and Toes are
-optional. Names from Mixamo (`mixamorig:LeftUpLeg`), Unreal (`thigh_l`,
-`spine_01`, `clavicle_l`), Blender (`upper_arm.L`, `shin.L`), 3ds Max Biped
-(`Bip01 L Thigh`) and Unity (`LeftUpperArm`) all match. In a skinned model
-only the skin's joints count, and the first match in the hierarchy wins.
-Numbered spine bones fill Spine, Chest and Upper Chest in order. To pick a
-different node for a bone, add a `humanoid` entry to the model's
-`.rotmeta` sidecar, such as `"humanoid": {"left_hand": "Armature/hips/…/wrist_l"}`,
-with the node's full path.
+Rot matches 22 body bones and 30 finger bones by name. The 15 required
+ones are Hips, Spine, Head, and on each side the Upper Arm, Lower Arm,
+Hand, Upper Leg, Lower Leg and Foot. Chest, Upper Chest, Neck, each side's
+Shoulder and Toes, and every finger bone are optional. Names from Mixamo
+(`mixamorig:LeftUpLeg`), Unreal (`thigh_l`, `spine_01`, `clavicle_l`),
+Blender (`upper_arm.L`, `shin.L`), 3ds Max Biped (`Bip01 L Thigh`) and
+Unity (`LeftUpperArm`) all match. In a skinned model only the skin's joints
+count, and the first match in the hierarchy wins. Numbered spine bones fill
+Spine, Chest and Upper Chest in order.
+
+Each finger, Thumb, Index, Middle, Ring and Little, has a Proximal,
+Intermediate and Distal bone, from the hand out. Mixamo `LeftHandIndex1`
+to `3`, Unreal `index_01_l` to `03`, Blender `f_index.01.L` and
+`thumb.01.L`, Biped `Bip01 L Finger0` (thumb) to `Finger42` (little,
+third) and Unity `LeftIndexProximal` all match; `pinky` reads as Little.
+
+### Edit the humanoid map
+
+The Humanoid list has a picker on each bone, as Unity's Avatar mapping
+screen does. Fingers are under **Left Fingers** and **Right Fingers**.
+
+1. Select the model in **Assets** and expand **Humanoid**.
+2. Click the node next to a bone and choose another node, or **None** to
+   leave the bone unmapped. A required bone with no node shows **Missing**,
+   and the list names every missing bone under it.
+3. The change is saved in the model's `.rotmeta` sidecar as a `humanoid`
+   entry, the model is imported again and its copies are baked again.
+   Edit → Undo puts the map back in one step.
+4. **Reset to Automatic** removes every pick and maps each bone by its name
+   again.
+
+The sidecar entry holds only the picks, by full node path, such as
+`"humanoid": {"left_hand": "Armature/hips/…/wrist_l", "neck": ""}`; an
+empty path maps the bone to no node. An agent reads the map with
+`humanoid: {}` in `asset_import_scale`, sets bones with
+`{"left_hand": "wrist_l"}` (a node path or a unique node name) and resets
+with `humanoid: null`.
 
 What the copy carries:
 
 - Each mapped bone turns in the world as the source bone turns from its
-  rest pose, so bones with different axes still move the same way.
+  rest pose, so bones with different axes still move the same way. This
+  includes finger bones that both models map; a finger only one of them
+  has keeps its rest pose.
 - The hips move as the source hips do, scaled by the ratio of the two rest
   hips heights. Every other bone keeps its own rest length.
 - A bone that maps to nothing, such as an extra spine bone or a twist
@@ -231,7 +284,7 @@ Limits:
 
 - Both characters need the same rest pose. A T-pose model and an A-pose
   model give arms that point differently.
-- Fingers, eyes, jaw and twist bones are not carried.
+- Eyes, jaw and twist bones are not carried.
 - Feet can slide or sink when the legs differ in length; there is no foot
   placement pass.
 - The copy is baked at import, not while the game runs, and is never

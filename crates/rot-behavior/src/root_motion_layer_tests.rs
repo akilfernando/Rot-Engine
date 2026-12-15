@@ -108,7 +108,10 @@ fn an_override_layer_over_the_root_moves_the_walker_as_the_base_layer_does() {
 
 #[test]
 fn a_mask_without_the_root_moves_nothing_and_half_weight_travels_half() {
-    let hips_only = walk(&scene(IDLE, json!([layer("Rig/Root/Hips", 1.0, false)])), 120);
+    let hips_only = walk(
+        &scene(IDLE, json!([layer("Rig/Root/Hips", 1.0, false)])),
+        120,
+    );
     assert_eq!(z(&hips_only), 0.0);
     let half = walk(&scene(IDLE, json!([layer("Rig/Root", 0.5, false)])), 120);
     assert!((z(&half) - 2.0).abs() < 1e-3, "{}", z(&half));
@@ -125,7 +128,10 @@ fn an_additive_layer_adds_its_travel() {
 #[test]
 fn a_layer_outside_the_root_leaves_the_travel_exactly_as_before() {
     let plain = walk(&scene(WALK, json!([])), 150);
-    let layered = walk(&scene(WALK, json!([layer("Rig/Root/Hips", 1.0, false)])), 150);
+    let layered = walk(
+        &scene(WALK, json!([layer("Rig/Root/Hips", 1.0, false)])),
+        150,
+    );
     let walker = |poses: &[(Transform, Transform)]| -> Vec<Transform> {
         poses.iter().map(|pose| pose.0.clone()).collect()
     };
