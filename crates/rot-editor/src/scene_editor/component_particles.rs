@@ -52,10 +52,76 @@ impl Property {
     }
 }
 
+/// Noise and Sub Emitter values a multi-object edit sets one by one, so
+/// each system keeps the ones not edited.
+#[derive(Clone, Copy)]
+enum Part {
+    NoiseOn,
+    Strength,
+    Frequency,
+    Scroll,
+    /// Sub Emitter `n`'s Trigger, then its Count.
+    Trigger(usize),
+    Count(usize),
+}
+
+impl Part {
+    fn bit(self) -> u32 {
+        1 << match self {
+            Self::NoiseOn => 0,
+            Self::Strength => 1,
+            Self::Frequency => 2,
+            Self::Scroll => 3,
+            Self::Trigger(index) => 4 + 2 * index,
+            Self::Count(index) => 5 + 2 * index,
+        }
+    }
+}
+
+const NOISE_VALUES: u32 = 0b1110;
+
+fn part_difference(left: &ParticleSystem, right: &ParticleSystem) -> u32 {
+    let mut parts = 0;
+    match (&left.noise, &right.noise) {
+        (Some(left), Some(right)) => {
+            for (part, differs) in [
+                (Part::Strength, left.strength != right.strength),
+                (Part::Frequency, left.frequency != right.frequency),
+                (Part::Scroll, left.scroll_speed != right.scroll_speed),
+            ] {
+                if differs {
+                    parts |= part.bit();
+                }
+            }
+        }
+        (None, None) => {}
+        _ => parts |= Part::NoiseOn.bit() | NOISE_VALUES,
+    }
+    for (index, (left, right)) in left
+        .sub_emitters
+        .iter()
+        .zip(&right.sub_emitters)
+        .enumerate()
+    {
+        if left.trigger != right.trigger {
+            parts |= Part::Trigger(index).bit();
+        }
+        if left.count != right.count {
+            parts |= Part::Count(index).bit();
+        }
+    }
+    parts
+}
+
 pub(in crate::scene_editor) struct MultiFields {
     values: ParticleSystem,
     mixed: u32,
     edits: u32,
+    /// Noise and Sub Emitter parts that differ, and those edited.
+    parts_mixed: u32,
+    parts_edited: u32,
+    /// Sub Emitters are shared only while every system has as many.
+    same_sub_emitters: bool,
 }
 
 impl MultiFields {
@@ -64,18 +130,24 @@ impl MultiFields {
             values: value.clone(),
             mixed: 0,
             edits: 0,
+            parts_mixed: 0,
+            parts_edited: 0,
+            same_sub_emitters: true,
         }
     }
 
     pub(in crate::scene_editor) fn observe(&mut self, other: &ParticleSystem) {
         self.mixed |= difference(&self.values, other);
+        self.parts_mixed |= part_difference(&self.values, other);
+        self.same_sub_emitters &= self.values.sub_emitters.len() == other.sub_emitters.len();
     }
 
     pub(in crate::scene_editor) fn dirty(&self) -> bool {
-        self.edits != 0
+        self.edits != 0 || self.parts_edited != 0
     }
 
-    /// Noise and Sub Emitters are left out across several systems.
+    /// Noise values and each Sub Emitter's Trigger and Count are shared one
+    /// by one; a Sub Emitter's target object stays per system.
     pub(in crate::scene_editor) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -83,11 +155,87 @@ impl MultiFields {
     ) -> bool {
         let changed = draw_fields(ui, &mut self.values, self.mixed & !self.edits, assets, None);
         self.edits |= changed;
-        changed != 0
+        let mixed = self.parts_mixed & !self.parts_edited;
+        let mut parts = 0;
+        ui_kit::section(ui, Text::ParticleNoise.plain(), false, |ui| {
+            parts |= noise(ui, &mut self.values, mixed);
+        });
+        ui_kit::section(ui, Text::ParticleSubEmitters.plain(), false, |ui| {
+            if self.same_sub_emitters {
+                parts |= shared_sub_emitters(ui, &mut self.values.sub_emitters, mixed);
+            } else {
+                ui.label(egui::RichText::new(Text::ScriptEditOneAtATime.plain()).weak())
+                    .on_hover_text(Text::ParticleSubEmittersDiffer.plain());
+            }
+        });
+        // Noise turned on in a mixed selection keeps each system's values.
+        if parts & Part::NoiseOn.bit() != 0 {
+            self.parts_mixed &= !NOISE_VALUES;
+        }
+        self.parts_edited |= parts;
+        changed != 0 || parts != 0
+    }
+
+    /// Set Noise Strength as typing it in the shared field does.
+    #[cfg(test)]
+    pub(in crate::scene_editor) fn edit_noise_strength(&mut self, strength: f32) {
+        assert!(
+            self.parts_mixed & Part::Strength.bit() != 0,
+            "mixed strength"
+        );
+        if let Some(noise) = &mut self.values.noise {
+            noise.strength = strength;
+        }
+        self.parts_edited |= Part::Strength.bit();
+    }
+
+    /// Choose a Sub Emitter's Trigger as the shared dropdown does.
+    #[cfg(test)]
+    pub(in crate::scene_editor) fn edit_sub_trigger(
+        &mut self,
+        index: usize,
+        trigger: SubEmitterTrigger,
+    ) {
+        assert!(self.same_sub_emitters);
+        self.values.sub_emitters[index].trigger = trigger;
+        self.parts_edited |= Part::Trigger(index).bit();
     }
 
     pub(in crate::scene_editor) fn write(&self, value: &mut ParticleSystem) {
         apply(&self.values, self.edits, value);
+        let edited = |part: Part| self.parts_edited & part.bit() != 0;
+        if edited(Part::NoiseOn) {
+            value.noise = match (&self.values.noise, value.noise) {
+                (None, _) => None,
+                (Some(_), Some(own)) => Some(own),
+                (Some(shared), None) => Some(*shared),
+            };
+        }
+        if let (Some(shared), Some(own)) = (&self.values.noise, &mut value.noise) {
+            if edited(Part::Strength) {
+                own.strength = shared.strength;
+            }
+            if edited(Part::Frequency) {
+                own.frequency = shared.frequency;
+            }
+            if edited(Part::Scroll) {
+                own.scroll_speed = shared.scroll_speed;
+            }
+        }
+        for (index, (shared, own)) in self
+            .values
+            .sub_emitters
+            .iter()
+            .zip(&mut value.sub_emitters)
+            .enumerate()
+        {
+            if edited(Part::Trigger(index)) {
+                own.trigger = shared.trigger;
+            }
+            if edited(Part::Count(index)) {
+                own.count = shared.count;
+            }
+        }
     }
 }
 
@@ -389,7 +537,7 @@ fn draw_fields(
     });
     if let Some(owner) = owner {
         ui_kit::section(ui, Text::ParticleNoise.plain(), false, |ui| {
-            noise(ui, value)
+            noise(ui, value, 0);
         });
         ui_kit::section(ui, Text::ParticleSubEmitters.plain(), false, |ui| {
             sub_emitters(ui, &mut value.sub_emitters, owner)
@@ -399,16 +547,28 @@ fn draw_fields(
 }
 
 /// The Noise switch and, while on, its strength, frequency and scroll speed.
-fn noise(ui: &mut egui::Ui, value: &mut ParticleSystem) {
+/// `mixed` holds the [`Part`]s that differ across systems; returns those
+/// changed.
+fn noise(ui: &mut egui::Ui, value: &mut ParticleSystem, mixed: u32) -> u32 {
+    let mut changed = 0;
     let mut on = value.noise.is_some();
-    if checkbox(ui, Text::ParticleNoiseEnabled, &mut on, false) {
+    if hinted(ui, Text::ParticleNoiseHint, |ui| {
+        checkbox(
+            ui,
+            Text::ParticleNoiseEnabled,
+            &mut on,
+            mixed & Part::NoiseOn.bit() != 0,
+        )
+    }) {
         value.noise = on.then(ParticleNoise::default);
+        changed |= Part::NoiseOn.bit();
     }
     let Some(noise) = &mut value.noise else {
-        return;
+        return changed;
     };
-    for (label, hint, field, limits, suffix) in [
+    for (part, label, hint, field, limits, suffix) in [
         (
+            Part::Strength,
             Text::ParticleNoiseStrength,
             Text::ParticleNoiseStrengthHint,
             &mut noise.strength,
@@ -416,6 +576,7 @@ fn noise(ui: &mut egui::Ui, value: &mut ParticleSystem) {
             " /s",
         ),
         (
+            Part::Frequency,
             Text::ParticleNoiseFrequency,
             Text::ParticleNoiseFrequencyHint,
             &mut noise.frequency,
@@ -423,6 +584,7 @@ fn noise(ui: &mut egui::Ui, value: &mut ParticleSystem) {
             "",
         ),
         (
+            Part::Scroll,
             Text::ParticleNoiseScroll,
             Text::ParticleNoiseScrollHint,
             &mut noise.scroll_speed,
@@ -430,10 +592,57 @@ fn noise(ui: &mut egui::Ui, value: &mut ParticleSystem) {
             " /s",
         ),
     ] {
-        hinted(ui, hint, |ui| {
-            number(ui, label, field, 0.01, limits, false, suffix)
+        let mixed = mixed & part.bit() != 0;
+        if hinted(ui, hint, |ui| {
+            number(ui, label, field, 0.01, limits, mixed, suffix)
+        }) {
+            changed |= part.bit();
+        }
+    }
+    changed
+}
+
+/// Each Sub Emitter's Trigger and Count across systems with as many; the
+/// target object stays per system.
+fn shared_sub_emitters(ui: &mut egui::Ui, values: &mut [SubEmitter], mixed: u32) -> u32 {
+    let mut changed = 0;
+    for (index, sub) in values.iter_mut().enumerate() {
+        ui.push_id(("shared-sub-emitter", index), |ui| {
+            if hinted(ui, Text::ParticleSubTriggerHint, |ui| {
+                choice(
+                    ui,
+                    Text::ParticleSubTrigger,
+                    &mut sub.trigger,
+                    mixed & Part::Trigger(index).bit() != 0,
+                    &[
+                        (SubEmitterTrigger::Death, Text::ParticleSubDeath),
+                        (SubEmitterTrigger::Collision, Text::ParticleCollision),
+                    ],
+                )
+            }) {
+                changed |= Part::Trigger(index).bit();
+            }
+            let mut count = sub.count as i32;
+            if hinted(ui, Text::ParticleCountHint, |ui| {
+                number(
+                    ui,
+                    Text::ParticleCount,
+                    &mut count,
+                    1.0,
+                    1..=LIMIT as i32,
+                    mixed & Part::Count(index).bit() != 0,
+                    "",
+                )
+            }) {
+                sub.count = count as u32;
+                changed |= Part::Count(index).bit();
+            }
         });
     }
+    if values.is_empty() {
+        ui.label(egui::RichText::new(Text::ParticleSubNone.plain()).weak());
+    }
+    changed
 }
 
 /// One row group per sub emitter: Trigger, Target and Count, then Add.
@@ -627,8 +836,9 @@ fn size_over_lifetime(
 }
 
 /// Shows `hint` when the pointer rests anywhere on the rows `add` draws.
+/// `add` with `hint` as the tip of its row label and of the whole row.
 fn hinted<R>(ui: &mut egui::Ui, hint: Text, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    let shown = ui.scope(add);
+    let shown = ui.scope(|ui| ui_kit::with_row_tip(ui, Some(hint.plain()), add));
     shown.response.on_hover_text(hint.plain());
     shown.inner
 }

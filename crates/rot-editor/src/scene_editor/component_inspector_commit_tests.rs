@@ -5,17 +5,17 @@ use rot_scene::component_scene::{
 };
 use rot_scene::{AnimationBinding, ColliderShape, PropertyValue};
 
-struct Rig {
+pub(super) struct Rig {
     _dir: tempfile::TempDir,
-    editor: ComponentWorkspace,
-    ctx: egui::Context,
+    pub(super) editor: ComponentWorkspace,
+    pub(super) ctx: egui::Context,
     time: f64,
     size: egui::Vec2,
     focused: bool,
 }
 
 impl Rig {
-    fn new(build: impl FnOnce(&mut ComponentScene)) -> Self {
+    pub(super) fn new(build: impl FnOnce(&mut ComponentScene)) -> Self {
         Self::in_dir(tempfile::tempdir().unwrap(), build)
     }
 
@@ -52,7 +52,11 @@ impl Rig {
         rig
     }
 
-    fn frame(&mut self, events: Vec<egui::Event>) -> Vec<egui::epaint::ClippedShape> {
+    pub(super) fn frame(&mut self, events: Vec<egui::Event>) -> Vec<egui::epaint::ClippedShape> {
+        self.frame_output(events).shapes
+    }
+
+    pub(super) fn frame_output(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
         self.time += 0.02;
         let mut output = self.ctx.run_ui(
             egui::RawInput {
@@ -67,10 +71,10 @@ impl Rig {
             },
         );
         output.textures_delta.clear();
-        output.shapes
+        output
     }
 
-    fn key(&mut self, key: egui::Key) -> Vec<egui::epaint::ClippedShape> {
+    pub(super) fn key(&mut self, key: egui::Key) -> Vec<egui::epaint::ClippedShape> {
         self.frame(
             [true, false]
                 .into_iter()
@@ -85,7 +89,7 @@ impl Rig {
         )
     }
 
-    fn type_in(&mut self, field: Text, value: &str) {
+    pub(super) fn type_in(&mut self, field: Text, value: &str) {
         let id = component_field::test_field(&self.ctx, field)
             .unwrap_or_else(|| panic!("Missing {}", field.plain()));
         self.ctx.memory_mut(|memory| memory.request_focus(id));
@@ -105,7 +109,7 @@ impl Rig {
         ]);
     }
 
-    fn assert_change(
+    pub(super) fn assert_change(
         &mut self,
         before: ComponentScene,
         label: &str,

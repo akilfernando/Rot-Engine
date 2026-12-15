@@ -73,6 +73,30 @@ impl ComponentWorkspace {
             .collect()
     }
 
+    /// Declarations of the scripts the inspected objects run, for a
+    /// multi-object Inspector.
+    pub(in crate::scene_editor) fn multi_script_metadata(&self) -> BTreeMap<String, Metadata> {
+        let inspected = self.inspected();
+        self.session
+            .scene()
+            .objects
+            .iter()
+            .filter(|object| inspected.contains(&object.id))
+            .flat_map(|object| &object.components)
+            .filter_map(|component| match &component.kind {
+                Component::Script {
+                    binding,
+                    source_kind: Some(ScriptSourceKind::Asset),
+                    ..
+                } => Some(binding.source_id.as_str()),
+                _ => None,
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .filter_map(|id| Some((id.to_owned(), self.property_metadata(id)?)))
+            .collect()
+    }
+
     pub(in crate::scene_editor) fn reveal_script_reference(&mut self, target: Reveal) {
         match target {
             Reveal::Asset(id) => {
@@ -872,7 +896,7 @@ fn reference_list_field(
                 entry.as_deref(),
                 references,
                 false,
-                false,
+                (false, false),
             );
             if let Some(id) = chosen {
                 *entry = id;
@@ -966,8 +990,29 @@ pub(in crate::scene_editor) fn reference_field(
         current,
         references,
         allow_edit_sound,
-        true,
+        (true, false),
     )
+}
+
+/// A reference field for several objects: `current` is `None` while their
+/// targets differ, which the field shows as Mixed. Returns the pick.
+pub(in crate::scene_editor) fn shared_reference_field(
+    ui: &mut egui::Ui,
+    (name, label): (&str, egui::Id),
+    kind: ReferenceKind,
+    current: Option<Option<&str>>,
+    references: &References<'_>,
+) -> Option<Option<String>> {
+    let (chosen, _, _) = reference_field_with(
+        ui,
+        (name, label),
+        kind,
+        current.flatten(),
+        references,
+        false,
+        (true, current.is_none()),
+    );
+    chosen
 }
 
 /// A reference field; a list row leaves out the kind icon, which its
@@ -980,16 +1025,20 @@ fn reference_field_with(
     current: Option<&str>,
     references: &References<'_>,
     allow_edit_sound: bool,
-    icon: bool,
+    (icon, mixed): (bool, bool),
 ) -> (Option<Option<String>>, Option<Reveal>, bool) {
     let display = current.and_then(|id| references.label(kind, id));
     let missing = current
         .filter(|_| display.is_none())
         .map(|id| format!("{} ({id})", Text::AssetMissing.plain()));
-    let title = display
-        .map(|name| leaf(kind, name))
-        .or(missing.as_deref())
-        .unwrap_or_else(|| kind.empty().plain());
+    let title = if mixed {
+        Text::ComponentMixed.plain()
+    } else {
+        display
+            .map(|name| leaf(kind, name))
+            .or(missing.as_deref())
+            .unwrap_or_else(|| kind.empty().plain())
+    };
     if icon {
         let icon_size = ui_kit::tokens::ICON;
         let (rect, _) =
@@ -1042,7 +1091,7 @@ fn reference_field_with(
         .selected_text("")
         .show_ui(ui, |ui| {
             if ui
-                .selectable_label(current.is_none(), kind.empty().plain())
+                .selectable_label(!mixed && current.is_none(), kind.empty().plain())
                 .clicked()
             {
                 chosen = Some(None);
